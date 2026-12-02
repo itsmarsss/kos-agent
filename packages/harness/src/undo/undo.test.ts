@@ -1,0 +1,384 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FileHome } from "@kos/shared";
+
+import { CronStore } from "../cron/store.js";
+import { FactsStore } from "../memory/facts.js";
+import { Workspace } from "../store/workspace.js";
+import { ProjectManifest } from "../systems/manifest.js";
+import { Migrator } from "../systems/migrate.js";
+import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "./index.js";
+
+describe("undo a turn", () => {
+  let root: string;
+  let dir: string;
+  let ws: Workspace;
+  let manifest: ProjectManifest;
+  let migrator: Migrator;
+  let store: UndoStore;
+  let recorder: UndoRecorder;
+  let undo: TurnUndo;
+  const restored = vi.fn();
+  const audited = vi.fn();
+  let turnBytes = 1024 * 1024;
+
+  const boot = (): void => {
+    store = openUndoStore(ws, dir);
+    recorder = new UndoRecorder({
+      journal: store.journal,
+      files: store.files,
+      db: () => ws.db,
+      taskTables: () => ["lists_items"],
+      scrub: (text) => text.replaceAll("hunter2-secret", "[secret]"),
+      turnBytes,
+    });
+    undo = new TurnUndo({
+      journal: store.journal,
+      blobs: store.blobs,
+      files: store.files,
+      db: () => ws.db,
+      migrator: () => migrator,
+      scrub: (text) => text.replaceAll("hunter2-secret", "[secret]"),
+      artifactLink: (id) => `#/artifacts/${id}`,
+      restored,
+      audit: audited,
+    });
+  };
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "kos-undo-ws-")));
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-undo-journal-")));
+    ws = Workspace.open(root);
+    manifest = new ProjectManifest(ws.db);
+    migrator = new Migrator(ws.db, manifest);
+    turnBytes = 1024 * 1024;
+    restored.mockClear();
+    audited.mockClear();
+    boot();
+  });
+
+  afterEach(() => {
+    store.journal.close();
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const put = (rel: string, text: string): void => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  const read = (rel: string): string => readFileSync(join(root, rel), "utf8");
+  const there = (rel: string): boolean => existsSync(join(root, rel));
+
+  /** One call of a turn: looked at before `act` changes things, journaled after. */
+  const call = (turn: string, tool: string, input: Record<string, unknown>, act: () => void, home: FileHome = { folder: "" }): void => {
+    const done = recorder.watch({ key: turn, conversationId: "chat-1" }, tool, input, { home });
+    act();
+    done?.();
+  };
+
+  const states = (turn: string): Record<string, string> => Object.fromEntries(undo.sheet(turn)!.items.map((i) => [i.label, i.state]));
+
+  describe("files", () => {
+    it("puts back what the file tools changed: a new file and its folders go, an edit returns, a removed folder comes back", () => {
+      put("notes/plan.md", "one");
+      put("keep/a.txt", "a");
+      put("keep/deep/b.txt", "b");
+      call("t1", "files.write", { path: "new/deep/n.txt" }, () => put("new/deep/n.txt", "made"));
+      call("t1", "files.edit", { path: "notes/plan.md" }, () => put("notes/plan.md", "two"));
+      call("t1", "files.rm", { path: "keep" }, () => rmSync(join(root, "keep"), { recursive: true }));
+
+      const sheet = undo.sheet("t1")!;
+      expect(sheet.items.every((i) => i.state === "ready")).toBe(true);
+      expect(sheet.items.find((i) => i.label === "notes/plan.md")).toMatchObject({ kind: "file", change: "changed", detail: ["3 B → 3 B"] });
+      expect(sheet.items.find((i) => i.label === "new/")).toMatchObject({ kind: "folder", change: "created" });
+
+      const out = undo.apply({ turn: "t1" }, "owner");
+      expect(out.left).toEqual([]);
+      expect(there("new")).toBe(false);
+      expect(read("notes/plan.md")).toBe("one");
+      expect(read("keep/a.txt")).toBe("a");
+      expect(read("keep/deep/b.txt")).toBe("b");
+      expect(undo.sheet("t1")!.items.every((i) => i.state === "undone")).toBe(true);
+      expect(audited).toHaveBeenCalledWith(expect.objectContaining({ turn: "t1", by: "owner", left: [] }));
+    });
+
+    it("takes back a move and a folder made", () => {
+      put("a.txt", "alpha");
+      put("b.txt", "beta");
+      call("t1", "files.mv", { from: "a.txt", to: "b.txt" }, () => {
+        unlinkSync(join(root, "b.txt"));
+        writeFileSync(join(root, "b.txt"), read("a.txt"));
+        unlinkSync(join(root, "a.txt"));
+      });
+      call("t1", "files.mkdir", { path: "m/n" }, () => mkdirSync(join(root, "m/n"), { recursive: true }));
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("a.txt")).toBe("alpha");
+      expect(read("b.txt")).toBe("beta");
+      expect(there("m")).toBe(false);
+    });
+
+    it("places a path from the turn's home", () => {
+      call("t1", "files.write", { path: "draft.md" }, () => put("projects/p/draft.md", "x"), { folder: "projects/p" });
+      expect(Object.keys(states("t1"))).toEqual(["projects/", "projects/p/", "projects/p/draft.md"]);
+    });
+
+    it("refuses a file changed since, unless the owner says to put it back anyway", () => {
+      put("f.txt", "before");
+      call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "turn"));
+      put("f.txt", "owner edited it after");
+      const sheet = undo.sheet("t1")!;
+      expect(sheet.items[0]).toMatchObject({ state: "conflict", why: "changed since this turn" });
+      const left = undo.apply({ turn: "t1" }, "owner");
+      expect(left.undone).toEqual([]);
+      expect(left.left).toEqual([{ id: sheet.items[0]!.id, why: "changed since this turn" }]);
+      expect(read("f.txt")).toBe("owner edited it after");
+      undo.apply({ turn: "t1", force: [sheet.items[0]!.id] }, "owner");
+      expect(read("f.txt")).toBe("before");
+    });
+
+    it("lists a file past the turn's cap without keeping it, and leaves it", () => {
+      turnBytes = 4;
+      boot();
+      put("big.txt", "far more than four bytes");
+      call("t1", "files.write", { path: "big.txt" }, () => put("big.txt", "x"));
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "kept", why: "what it was is not kept: past the turn's cap on copies" });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("big.txt")).toBe("x");
+    });
+
+    it("warns when a later turn in the chat changed the same file", () => {
+      call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "one"));
+      call("t2", "files.write", { path: "f.txt" }, () => put("f.txt", "two"));
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "conflict", later: ["t2"] });
+      // Newest first: the later turn goes back cleanly, and then the earlier one.
+      undo.apply({ turn: "t2" }, "owner");
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "ready" });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(there("f.txt")).toBe(false);
+    });
+
+    it("leaves a turn that changed nothing in the end off the list", () => {
+      put("f.txt", "same");
+      call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "changed"));
+      call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "same"));
+      expect(undo.turns("chat-1")).toEqual([]);
+    });
+  });
+
+  describe("programs", () => {
+    it("puts back what a shell run wrote in its home's folder", () => {
+      put("projects/p/a.txt", "a");
+      put("projects/p/b.txt", "b");
+      put("elsewhere.txt", "untouched");
+      call("t1", "shell.run", { command: "make" }, () => {
+        put("projects/p/a.txt", "rewritten");
+        unlinkSync(join(root, "projects/p/b.txt"));
+        put("projects/p/out/c.txt", "new");
+        put("scratch/tmp.txt", "scratch");
+      }, { folder: "projects/p" });
+      expect(Object.keys(states("t1")).sort()).toEqual(["projects/p/a.txt", "projects/p/b.txt", "projects/p/out/", "projects/p/out/c.txt", "scratch/", "scratch/tmp.txt"]);
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("projects/p/a.txt")).toBe("a");
+      expect(read("projects/p/b.txt")).toBe("b");
+      expect(there("projects/p/out")).toBe(false);
+      expect(there("scratch")).toBe(false);
+      expect(read("elsewhere.txt")).toBe("untouched");
+    });
+
+    it("watches the whole workspace for a run allowed to write there, and nothing for a line that only reads", () => {
+      put("x/y.txt", "y");
+      call("t1", "shell.run", { command: "ls -la" }, () => undefined);
+      call("t1", "shell.run", { command: "rm x/y.txt", writes: "workspace" }, () => unlinkSync(join(root, "x/y.txt")), { folder: "projects/p" });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("x/y.txt")).toBe("y");
+    });
+
+    it("takes away a python run's new outputs", () => {
+      put("scratch/python/old/plot.png", "old");
+      call("t1", "python.run", { code: "plot()" }, () => put("scratch/python/r1/plot.png", "new"));
+      expect(Object.keys(states("t1")).sort()).toEqual(["scratch/python/r1/", "scratch/python/r1/plot.png"]);
+      undo.apply({ turn: "t1" }, "owner");
+      expect(there("scratch/python/r1")).toBe(false);
+      expect(read("scratch/python/old/plot.png")).toBe("old");
+    });
+  });
+
+  describe("rows", () => {
+    beforeEach(() => {
+      manifest.createProject({ name: "Books", type: "books" });
+      migrator.migrate("books", {
+        op: "create_table",
+        table: "shelf",
+        columns: [
+          { name: "id", type: "INTEGER", primaryKey: true },
+          { name: "title", type: "TEXT" },
+          { name: "pages", type: "INTEGER" },
+          { name: "cover", type: "BLOB" },
+          { name: "password", type: "TEXT" },
+        ],
+      });
+      const add = ws.db.prepare(`INSERT INTO books_shelf (id, title, pages, cover, password) VALUES (?, ?, ?, ?, ?)`);
+      add.run(1, "Dune", 9007199254740993n, Buffer.from([0, 1, 2]), "pw-one");
+      add.run(2, "Emma", 400, null, "pw-two");
+    });
+
+    const rows = (): unknown[] => ws.db.prepare(`SELECT id, title, pages, hex(cover) AS cover, password FROM books_shelf ORDER BY id`).safeIntegers(true).all();
+
+    it("puts back rows a sql write changed, removed and added, exactly", () => {
+      const before = rows();
+      const sql = (text: string): void => call("t1", "sql", { sql: text }, () => ws.db.exec(text));
+      sql("UPDATE books_shelf SET pages = 1, cover = NULL WHERE id = 1");
+      sql("DELETE FROM books_shelf WHERE id = 2");
+      sql("INSERT INTO books_shelf (id, title) VALUES (3, 'Ulysses')");
+      const sheet = undo.sheet("t1")!;
+      expect(sheet.items.map((i) => [i.label, i.change])).toEqual([
+        ["books_shelf #1", "changed"],
+        ["books_shelf #2", "removed"],
+        ["books_shelf #3", "added"],
+      ]);
+      // A secret-shaped column is never shown; the rest is clipped.
+      expect(sheet.items[1]!.detail).toContain("password: (hidden)");
+      expect(sheet.items[0]!.detail).toEqual(["pages: 9007199254740993 → 1", "cover: 3 bytes → empty"]);
+      undo.apply({ turn: "t1" }, "owner");
+      expect(rows()).toEqual(before);
+      expect(restored).toHaveBeenCalledWith(new Set(["books_shelf"]));
+    });
+
+    it("refuses a row changed since and keeps the rest of the database untouched when one fails", () => {
+      call("t1", "sql", { sql: "UPDATE books_shelf SET title = 'X'" }, () => ws.db.exec("UPDATE books_shelf SET title = 'X'"));
+      ws.db.exec("UPDATE books_shelf SET title = 'Owner' WHERE id = 2");
+      expect(states("t1")).toEqual({ "books_shelf #1": "ready", "books_shelf #2": "conflict" });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(rows().map((r) => (r as { title: string }).title)).toEqual(["Dune", "Owner"]);
+    });
+
+    it("does not read a sql statement that only reads", () => {
+      expect(recorder.watch({ key: "t1", conversationId: "chat-1" }, "sql", { sql: "SELECT * FROM books_shelf" })).toBeUndefined();
+    });
+  });
+
+  describe("schema", () => {
+    beforeEach(() => {
+      manifest.createProject({ name: "Gym", type: "gym" });
+    });
+    const tables = (): string[] => (ws.db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'gym_%'`).all() as { name: string }[]).map((r) => r.name);
+
+    it("drops a table the turn made, with the rows it put in, and its record", () => {
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }, { name: "reps", type: "INTEGER" }] }));
+      call("t1", "sql", { sql: "INSERT INTO gym_sets (reps) VALUES (5)" }, () => ws.db.exec("INSERT INTO gym_sets (reps) VALUES (5), (8)"));
+      expect(states("t1")).toEqual({ "gym: create table": "ready", "gym_sets #1": "ready", "gym_sets #2": "ready" });
+      expect(undo.apply({ turn: "t1" }, "owner").left).toEqual([]);
+      expect(tables()).toEqual([]);
+      expect(migrator.history("gym")).toEqual([]);
+    });
+
+    it("keeps a table the turn made once another turn has put rows in it", () => {
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }] }));
+      ws.db.exec("INSERT INTO gym_sets (id) VALUES (1)");
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "kept", why: "gym_sets holds 1 row the turn did not add" });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(tables()).toEqual(["gym_sets"]);
+    });
+
+    it("reverses an added column and a rename, and never a dropped column", () => {
+      migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }, { name: "note", type: "TEXT" }] });
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "kg", type: "REAL" } }));
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "rename_column", table: "sets", from: "note", to: "memo" }));
+      undo.apply({ turn: "t1" }, "owner");
+      const columns = (ws.db.prepare(`SELECT name FROM pragma_table_info('gym_sets')`).all() as { name: string }[]).map((c) => c.name);
+      expect(columns).toEqual(["id", "note"]);
+      call("t2", "systems.migrate", {}, () => migrator.migrate("gym", { op: "drop_column", table: "sets", column: "note" }));
+      expect(undo.sheet("t2")!.items[0]).toMatchObject({ state: "kept", why: "drop_column has no reverse: what it removed is gone" });
+    });
+
+    it("keeps a change a later one was made on top of", () => {
+      migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }] });
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "kg", type: "REAL" } }));
+      migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "lb", type: "REAL" } });
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "kept", why: "a later schema change of gym came after it" });
+    });
+  });
+
+  describe("KOS's own stores", () => {
+    it("puts back a schedule made and one removed, and tells the scheduler", () => {
+      const crons = new CronStore(ws.db);
+      const kept = crons.create({ name: "morning", schedule: "0 7 * * *", type: "self_prompt", prompt: "brief" });
+      call("t1", "cron.schedule", {}, () => crons.create({ name: "spam", schedule: "* * * * *", type: "self_prompt", prompt: "x" }));
+      call("t1", "cron.remove", { id: kept.id }, () => crons.delete(kept.id));
+      undo.apply({ turn: "t1" }, "owner");
+      expect(crons.list().map((j) => j.name)).toEqual(["morning"]);
+      expect(crons.get(kept.id)?.prompt).toBe("brief");
+      expect(restored).toHaveBeenCalledWith(new Set(["crons"]));
+    });
+
+    it("puts back what memory believed", () => {
+      const facts = new FactsStore(ws.db);
+      facts.upsert("owner", { key: "coffee", value: "black", kind: "preference" });
+      call("t1", "memory.remember", {}, () => facts.upsert("owner", { key: "coffee", value: "oat latte", kind: "preference" }));
+      call("t1", "memory.remember", {}, () => facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact" }));
+      undo.apply({ turn: "t1" }, "owner");
+      expect(facts.get("owner", "coffee")?.value).toBe("black");
+      expect(facts.get("owner", "city")).toBeUndefined();
+    });
+
+    it("takes back a task added to a list", () => {
+      ws.db.exec("CREATE TABLE lists_items (id INTEGER PRIMARY KEY, title TEXT, done INTEGER DEFAULT 0)");
+      ws.db.exec("INSERT INTO lists_items (title) VALUES ('milk')");
+      call("t1", "tasks.add", {}, () => ws.db.exec("INSERT INTO lists_items (title) VALUES ('eggs')"));
+      call("t1", "tasks.complete", {}, () => ws.db.exec("UPDATE lists_items SET done = 1 WHERE title = 'milk'"));
+      undo.apply({ turn: "t1" }, "owner");
+      expect(ws.db.prepare("SELECT title, done FROM lists_items").all()).toEqual([{ title: "milk", done: 0 }]);
+    });
+  });
+
+  describe("beyond KOS", () => {
+    it("lists what was done outside as can't undo, scrubbed, and never attempts it", () => {
+      call("t1", "notify", { text: "the code is hunter2-secret" }, () => undefined);
+      call("t1", "http.fetch", { url: "https://example.com/a", method: "POST" }, () => undefined);
+      call("t1", "http.fetch", { url: "https://example.com/b" }, () => undefined);
+      const items = undo.sheet("t1")!.items;
+      expect(items.map((i) => [i.kind, i.state, i.tool])).toEqual([
+        ["outside", "outside", "notify"],
+        ["outside", "outside", "http.fetch"],
+      ]);
+      expect(items[0]!.label).not.toContain("hunter2-secret");
+      expect(undo.turns("chat-1")).toEqual([expect.objectContaining({ turn: "t1", changes: 0, outside: 2 })]);
+      expect(undo.apply({ turn: "t1" }, "owner")).toEqual({ undone: [], left: [] });
+    });
+
+    it("lists a call it could not look at, rather than losing it", () => {
+      vi.spyOn(store.files, "after").mockImplementation(() => {
+        throw new Error("disk full");
+      });
+      const done = recorder.watch({ key: "t1", conversationId: "chat-1" }, "files.write", { path: "a.txt" });
+      put("a.txt", "x");
+      done?.();
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ kind: "outside", state: "outside" });
+      expect(undo.sheet("t1")!.items[0]!.label).toMatch(/KOS could not journal it/);
+    });
+  });
+
+  describe("sweep", () => {
+    it("forgets turns past the window and the copies only they held", () => {
+      put("f.txt", "kept copy");
+      call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "new"));
+      const now = Date.now();
+      expect(undo.sweep(14, now)).toEqual({ turns: 0, blobs: 0 });
+      expect(undo.sweep(14, now + 15 * 24 * 60 * 60 * 1000)).toEqual({ turns: 1, blobs: 1 });
+      expect(undo.sheet("t1")).toBeUndefined();
+      expect(() => undo.apply({ turn: "t1" }, "owner")).toThrow(/no journal left/);
+    });
+  });
+
+  it("keeps the journal and its copies outside the workspace", () => {
+    put("f.txt", "secret plan");
+    call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "new"));
+    expect(existsSync(join(dir, "journal.sqlite"))).toBe(true);
+    expect(dir.startsWith(root)).toBe(false);
+  });
+});

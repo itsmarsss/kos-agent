@@ -321,6 +321,32 @@ export function buildMigrationSql(slug: string, spec: ChangeSpec): string {
   }
 }
 
+/**
+ * The DDL that takes a change back, or undefined when it has none: a
+ * dropped column's values are gone, so it is not reversed (KOS.md: a
+ * snapshot restore is the rollback for that).
+ */
+export function reverseSql(slug: string, spec: ChangeSpec): string | undefined {
+  switch (spec.op) {
+    case "create_table":
+      return `DROP TABLE ${projectTable(slug, spec.table)}`;
+    case "add_column":
+      // SQLite cannot drop a key or a unique column.
+      return spec.column.primaryKey || spec.column.unique ? undefined : `ALTER TABLE ${projectTable(slug, spec.table)} DROP COLUMN ${spec.column.name}`;
+    case "rename_column":
+      return `ALTER TABLE ${projectTable(slug, spec.table)} RENAME COLUMN ${spec.to} TO ${spec.from}`;
+    case "rename_table":
+      return `ALTER TABLE ${projectTable(slug, spec.to)} RENAME TO ${projectTable(slug, spec.from)}`;
+    case "create_index": {
+      const create = buildMigrationSql(slug, spec);
+      const name = /INDEX (\S+) ON/.exec(create)?.[1];
+      return name ? `DROP INDEX ${name}` : undefined;
+    }
+    case "drop_column":
+      return undefined;
+  }
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
   id INTEGER PRIMARY KEY,
@@ -450,6 +476,52 @@ export class Migrator {
     return (
       this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
     ).map((c) => c.name);
+  }
+
+  /** A recorded change, by its id. */
+  record(id: number): MigrationRecord | undefined {
+    const row = this.db.prepare(`SELECT * FROM schema_migrations WHERE id = ?`).get(id) as MigrationRow | undefined;
+    return row ? toRecord(row) : undefined;
+  }
+
+  /**
+   * Why a change cannot be taken back now, or undefined when it can: it has
+   * a reverse, it is still its project's newest (once `goingFirst`, later
+   * changes taken back before it, are gone), and a table it made holds no
+   * rows. What an undo of the turn that made it checks first.
+   */
+  revertRefusal(id: number, goingFirst: ReadonlySet<number> = new Set()): string | undefined {
+    const record = this.record(id);
+    if (!record) return "that schema change is no longer recorded";
+    if (reverseSql(record.projectSlug, record.spec) === undefined) return `${record.op} has no reverse: what it removed is gone`;
+    const rest = (this.db.prepare(`SELECT id, version FROM schema_migrations WHERE project_slug = ?`).all(record.projectSlug) as { id: number; version: number }[]).filter((m) => !goingFirst.has(m.id));
+    const newest = Math.max(...rest.map((m) => m.version));
+    if (newest !== record.version) return `a later schema change of ${record.projectSlug} came after it`;
+    if (record.spec.op === "create_table") {
+      const phys = projectTable(record.projectSlug, record.spec.table);
+      const { n } = this.db.prepare(`SELECT count(*) AS n FROM ${phys}`).get() as { n: number };
+      if (n > 0) return `${phys} holds ${n} row${n === 1 ? "" : "s"} the turn did not add`;
+    }
+    return undefined;
+  }
+
+  /**
+   * Take a change back, the newest of its project: its reverse runs and its
+   * record goes, so the history reads as if it had not been made. Only an
+   * undo of the owner's asks for this, never a tool.
+   */
+  revert(id: number): void {
+    const refused = this.revertRefusal(id);
+    if (refused) throw new Error(refused);
+    const record = this.record(id)!;
+    const sql = reverseSql(record.projectSlug, record.spec)!;
+    this.db.transaction(() => {
+      this.db.exec(sql);
+      this.db.prepare(`DELETE FROM schema_migrations WHERE id = ?`).run(id);
+      this.manifest.touchProject(record.projectSlug);
+    })();
+    const back = record.spec.op === "rename_table" ? { op: "rename_table" as const, from: record.spec.to, to: record.spec.from } : record.spec.op === "rename_column" ? { ...record.spec, from: record.spec.to, to: record.spec.from } : undefined;
+    if (back) for (const listener of this.appliedListeners) listener(record.projectSlug, back);
   }
 
   history(slug: string): MigrationRecord[] {

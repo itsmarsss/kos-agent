@@ -223,7 +223,7 @@ export function copiedCells(before: Snapshot, after: Snapshot, values: readonly 
 }
 
 /** Whether a table has a trigger, or another table a foreign key to it: a write to it can change rows elsewhere. */
-function reachesFurther(db: Db, tables: readonly string[]): boolean {
+export function reachesFurther(db: Db, tables: readonly string[]): boolean {
   const lower = new Set(tables.map((t) => t.toLowerCase()));
   const triggers = db.prepare(`SELECT tbl_name FROM sqlite_master WHERE type = 'trigger'`).all() as { tbl_name: string }[];
   if (triggers.some((t) => lower.has(t.tbl_name.toLowerCase()))) return true;

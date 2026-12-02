@@ -1,0 +1,199 @@
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync, type Stats } from "node:fs";
+import { dirname } from "node:path";
+
+import { isReservedName } from "../kernel/files.js";
+import type { Workspace } from "../store/workspace.js";
+import { hashFile, type BlobStore } from "./blobs.js";
+
+/**
+ * What a call did to files, told by looking before and after: every file
+ * and folder under the paths it could change, the files staged first so
+ * the ones it changed can be put back exactly.
+ */
+
+export type FileState = { kind: "absent" } | { kind: "dir" } | { kind: "file"; sha: string; size: number; mode: number };
+
+export interface FileChange {
+  path: string;
+  before: FileState;
+  after: FileState;
+  /** False when what it was could not be kept: the turn's cap, or a folder too big to copy before the call. */
+  kept: boolean;
+  why?: string;
+}
+
+/** Bytes a turn may keep of files as they were; past it, a changed file is listed but not put back. */
+export const TURN_BYTES_MAX = 256 * 1024 * 1024;
+/** Files and bytes one call's paths are copied for; past either, the call's changes are listed, not kept. */
+export const CALL_FILES_MAX = 20_000;
+export const CALL_BYTES_MAX = 1024 * 1024 * 1024;
+
+/** Folders never journaled: dependencies, history and KOS's own, rebuilt rather than restored. */
+const SKIPPED = new Set(["node_modules", ".git", ".kos", ".venv", "__pycache__"]);
+
+type Seen = { kind: "dir" } | { kind: "file"; sig: string; size: number; mode: number; staged?: string };
+
+/** One call's look before it ran. */
+export interface Watched {
+  roots: string[];
+  seen: Map<string, Seen>;
+  stage?: string;
+  /** Why nothing was staged: too many files, or a run whose writes are only new outputs. */
+  unstaged?: string;
+}
+
+/** What is left of a turn's cap; shared by its calls. */
+export interface Budget {
+  left: number;
+}
+
+const sigOf = (st: Stats): string => `${st.ino}:${st.size}:${st.mtimeMs}`;
+
+/**
+ * The first part of a path that is not there yet, or the path itself: a
+ * write to a/b/c.txt where a/ is missing makes a/ too, which is the turn's.
+ */
+function rootOf(ws: Workspace, rel: string): string {
+  const parts = rel.split("/").filter(Boolean);
+  for (let i = 1; i <= parts.length; i++) {
+    const prefix = parts.slice(0, i).join("/");
+    if (!existsSync(ws.resolve(prefix))) return prefix;
+  }
+  return parts.join("/");
+}
+
+export class FileWatch {
+  constructor(
+    private readonly ws: Workspace,
+    private readonly blobs: BlobStore,
+    private readonly limits = { files: CALL_FILES_MAX, bytes: CALL_BYTES_MAX },
+  ) {}
+
+  /** Look at these workspace paths before a call; with `stage`, copy every file under them. */
+  before(paths: readonly string[], stage: boolean, unstaged = "only its new outputs are listed"): Watched {
+    const roots = [...new Set(paths.map((p) => rootOf(this.ws, p)))];
+    const seen = this.walk(roots);
+    const files = [...seen.values()].filter((s) => s.kind === "file");
+    const bytes = files.reduce((sum, s) => sum + (s.kind === "file" ? s.size : 0), 0);
+    if (!stage) return { roots, seen, unstaged };
+    if (files.length > this.limits.files || bytes > this.limits.bytes) {
+      return { roots, seen, unstaged: `too many files to copy before the call (${files.length} files, ${Math.round(bytes / 1048576)} MB)` };
+    }
+    const dir = this.blobs.stage();
+    let n = 0;
+    for (const [path, s] of seen) {
+      if (s.kind !== "file") continue;
+      try {
+        s.staged = this.blobs.copyInto(dir, this.ws.resolve(path), n++);
+      } catch {
+        // Gone or unreadable between the look and the copy: not kept, and said so if it changed.
+      }
+    }
+    return { roots, seen, stage: dir };
+  }
+
+  /** What changed since `before`, keeping what each changed file was while the turn's cap lasts. */
+  after(before: Watched, budget: Budget): FileChange[] {
+    const now = this.walk(before.roots);
+    const out: FileChange[] = [];
+    try {
+      for (const path of [...new Set([...before.seen.keys(), ...now.keys()])].sort()) {
+        const was = before.seen.get(path);
+        const is = now.get(path);
+        if (was?.kind === "dir" && is?.kind === "dir") continue;
+        if (was?.kind === "file" && is?.kind === "file" && was.sig === is.sig) continue;
+        const after: FileState = !is ? { kind: "absent" } : is.kind === "dir" ? { kind: "dir" } : this.stateOf(path, is);
+        const kept = this.keepBefore(was, before, budget);
+        if (kept.state.kind === "file" && after.kind === "file" && kept.state.sha === after.sha) continue;
+        out.push({ path, before: kept.state, after, kept: kept.why === undefined, ...(kept.why ? { why: kept.why } : {}) });
+      }
+    } finally {
+      if (before.stage) this.blobs.drop(before.stage);
+    }
+    return out;
+  }
+
+  /** A path as it is now: what a later undo compares against what the turn left. */
+  now(path: string): FileState {
+    const abs = this.ws.resolve(path);
+    let st: Stats;
+    try {
+      st = lstatSync(abs);
+    } catch {
+      return { kind: "absent" };
+    }
+    if (st.isDirectory()) return { kind: "dir" };
+    if (!st.isFile()) return { kind: "absent" };
+    return { kind: "file", sha: hashFile(abs), size: st.size, mode: st.mode & 0o777 };
+  }
+
+  /** Put a path back as it was. A folder is taken away only when it is empty. */
+  restore(path: string, to: FileState): void {
+    const abs = this.ws.resolve(path);
+    if (to.kind === "dir") {
+      if (existsSync(abs) && !lstatSync(abs).isDirectory()) rmSync(abs, { force: true });
+      mkdirSync(abs, { recursive: true });
+      return;
+    }
+    if (to.kind === "absent") {
+      if (!existsSync(abs)) return;
+      if (lstatSync(abs).isDirectory()) rmdirSync(abs);
+      else rmSync(abs, { force: true });
+      return;
+    }
+    if (!this.blobs.has(to.sha)) throw new Error("the copy kept of it is gone");
+    if (existsSync(abs) && lstatSync(abs).isDirectory()) rmdirSync(abs);
+    mkdirSync(dirname(abs), { recursive: true });
+    copyFileSync(this.blobs.path(to.sha), abs);
+    chmodSync(abs, to.mode);
+  }
+
+  private stateOf(path: string, seen: Extract<Seen, { kind: "file" }>): FileState {
+    try {
+      return { kind: "file", sha: hashFile(this.ws.resolve(path)), size: seen.size, mode: seen.mode };
+    } catch {
+      return { kind: "absent" };
+    }
+  }
+
+  private keepBefore(was: Seen | undefined, before: Watched, budget: Budget): { state: FileState; why?: string } {
+    if (!was) return { state: { kind: "absent" } };
+    if (was.kind === "dir") return { state: { kind: "dir" } };
+    const unkept = (why: string): { state: FileState; why: string } => ({ state: { kind: "file", sha: "", size: was.size, mode: was.mode }, why });
+    if (!was.staged) return unkept(`what it was is not kept: ${before.unstaged ?? "it could not be copied"}`);
+    if (was.size > budget.left) return unkept("what it was is not kept: past the turn's cap on copies");
+    budget.left -= was.size;
+    const sha = this.blobs.keep(was.staged);
+    return { state: { kind: "file", sha, size: was.size, mode: was.mode } };
+  }
+
+  /** Every file and folder under these roots, by workspace path; links and KOS's own left out. */
+  private walk(roots: readonly string[]): Map<string, Seen> {
+    const out = new Map<string, Seen>();
+    const visit = (rel: string): void => {
+      if (out.size > this.limits.files * 2) return;
+      let st: Stats;
+      try {
+        st = lstatSync(this.ws.resolve(rel));
+      } catch {
+        return;
+      }
+      if (st.isFile()) {
+        out.set(rel, { kind: "file", sig: sigOf(st), size: st.size, mode: st.mode & 0o777 });
+        return;
+      }
+      if (!st.isDirectory()) return;
+      if (rel !== "") out.set(rel, { kind: "dir" });
+      for (const name of readdirSync(this.ws.resolve(rel))) {
+        if (SKIPPED.has(name) || (rel === "" && isReservedName(name))) continue;
+        visit(rel ? `${rel}/${name}` : name);
+      }
+    };
+    for (const root of roots) {
+      const top = root.split("/")[0] ?? "";
+      if (SKIPPED.has(top) || (top !== "" && isReservedName(top))) continue;
+      visit(root);
+    }
+    return out;
+  }
+}

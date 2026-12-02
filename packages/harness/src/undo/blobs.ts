@@ -1,0 +1,98 @@
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * Content-addressed copies of files as they were before a turn changed them.
+ *
+ * Kept beside the journal in KOS's own home, outside the workspace, so no
+ * file tool, jailed program or sql statement can read or rewrite them. A
+ * file is first staged (a clone where the disk can, so a folder watched
+ * before a run costs little), then kept under its hash only if the call
+ * changed it; the rest of the stage is dropped.
+ */
+export class BlobStore {
+  private readonly blobs: string;
+  private readonly stages: string;
+  private ready = false;
+
+  /** Nothing is made on disk until a file is first staged: a workspace that never changes a file has no folder here. */
+  constructor(dir: string) {
+    this.blobs = join(dir, "blobs");
+    this.stages = join(dir, "stage");
+  }
+
+  private ensure(): void {
+    if (this.ready) return;
+    mkdirSync(this.blobs, { recursive: true, mode: 0o700 });
+    // A stage left by a host that stopped mid-call is nobody's.
+    rmSync(this.stages, { recursive: true, force: true });
+    mkdirSync(this.stages, { recursive: true, mode: 0o700 });
+    this.ready = true;
+  }
+
+  /** A fresh folder to stage one call's files in. */
+  stage(): string {
+    this.ensure();
+    const dir = join(this.stages, randomBytes(6).toString("hex"));
+    mkdirSync(dir, { mode: 0o700 });
+    return dir;
+  }
+
+  /** A copy of `abs` in a stage, a clone where the disk can make one. */
+  copyInto(stage: string, abs: string, n: number): string {
+    const to = join(stage, String(n));
+    copyFileSync(abs, to, constants.COPYFILE_FICLONE);
+    return to;
+  }
+
+  /** Keep a staged copy under its hash, moving it there; the hash. */
+  keep(staged: string): string {
+    const sha = hashFile(staged);
+    const at = this.path(sha);
+    if (existsSync(at)) rmSync(staged, { force: true });
+    else renameSync(staged, at);
+    return sha;
+  }
+
+  /** Where a kept copy is, by its hash. */
+  path(sha: string): string {
+    if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error("not a blob hash");
+    return join(this.blobs, sha);
+  }
+
+  has(sha: string): boolean {
+    return existsSync(this.path(sha));
+  }
+
+  drop(stage: string): void {
+    rmSync(stage, { recursive: true, force: true });
+  }
+
+  /** Remove every kept copy no live journal entry names; how many went. */
+  sweep(live: ReadonlySet<string>): number {
+    if (!existsSync(this.blobs)) return 0;
+    let removed = 0;
+    for (const name of readdirSync(this.blobs)) {
+      if (live.has(name)) continue;
+      rmSync(join(this.blobs, name), { force: true });
+      removed += 1;
+    }
+    return removed;
+  }
+}
+
+/** A file's SHA-256, read a megabyte at a time. */
+export function hashFile(abs: string): string {
+  const hash = createHash("sha256");
+  const fd = openSync(abs, "r");
+  try {
+    const buf = Buffer.allocUnsafe(1 << 20);
+    for (let n = readSync(fd, buf, 0, buf.length, null); n > 0; n = readSync(fd, buf, 0, buf.length, null)) {
+      hash.update(buf.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
