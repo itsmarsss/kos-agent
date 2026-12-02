@@ -1,8 +1,9 @@
-import { cronFailure, cronOutcome, type CronExecResult } from "../cron/executor.js";
+import { cronDeferred, cronFailure, cronOutcome, type CronExecResult } from "../cron/executor.js";
 import { CronScheduler, type FireOutcome, type KillSwitch } from "../cron/scheduler.js";
 import type { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import type { RunRecord, RunStatus } from "../ops/runs.js";
+import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { cronSessionId } from "./session.js";
 
 /**
@@ -55,6 +56,12 @@ export interface CronServiceDeps {
    * there rather than running beside it. Its own thread by default.
    */
   place?: (job: CronJob) => string;
+  /** Why a scheduled run should wait now (the model out of reach, a dark wake), or null when it may start. */
+  ready?: (job: CronJob) => Promise<string | null>;
+  /** Told that a run fired and never reached the model, so the outage is watched from then. */
+  unreachable?: (job: CronJob, detail: string) => void;
+  /** Told that a run reached the model, which ends any outage its route had. */
+  reached?: (job: CronJob) => void;
 }
 
 export const BACKUP_JOB = "kos.backup";
@@ -79,6 +86,9 @@ export class CronService {
         timezone: () => this.deps.timezone(),
         catchUpLimitHours: () => this.deps.catchUpHours(),
         onSkip: (job, missedAt, reason) => this.skipped(job, missedAt, reason),
+        ...(this.deps.ready ? { ready: this.deps.ready } : {}),
+        deferredBy: (result) => cronDeferred(result as CronExecResult),
+        onDefer: (job, _slot, reason) => this.deferred(job, reason),
       },
     );
     this.scheduler.start();
@@ -137,6 +147,7 @@ export class CronService {
     // "It fired" is not "it worked": a job every one of whose actions
     // errored fires perfectly well, and reporting that as a success is how
     // a broken job gets confirmed as healthy by the person checking it.
+    if (outcome.deferred) return { outcome, ok: false, error: `${UNREACHABLE_REASON}: ${outcome.deferred}` };
     const failure = cronFailure(outcome.result as CronExecResult);
     return failure ? { outcome, ok: false, error: failure } : { outcome, ok: true };
   }
@@ -195,6 +206,11 @@ export class CronService {
     this.deps.runs.finish(this.deps.runs.start("cron", ref), "skipped", reason);
   }
 
+  /** A scheduled run left for later before it started, on the record in Runs only. */
+  private deferred(job: CronJob, reason: string): void {
+    this.deps.runs.finish(this.deps.runs.start("cron", String(job.id)), "skipped", `${reason}; it runs once that changes`);
+  }
+
   /**
    * A run's end, on the record. A job whose condition said "not now" did
    * what it was written to do, so it is healthy rather than nothing having
@@ -204,6 +220,13 @@ export class CronService {
   private settle(runId: number, job: CronJob, result: CronExecResult): void {
     const outcome = cronOutcome(result);
     this.deps.runs.finish(runId, outcome.status, outcome.error);
+    // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.
+    const unreachable = cronDeferred(result);
+    if (unreachable) {
+      this.deps.unreachable?.(job, unreachable);
+      return;
+    }
+    if (result.ran && result.type === "self_prompt") this.deps.reached?.(job);
     const problem = outcome.status === "error" ? outcome.error : null;
     this.deps.report(`cron:${job.id}`, job.name, problem === null, problem);
   }

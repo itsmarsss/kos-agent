@@ -196,6 +196,11 @@ export class ModelRouter {
     return task === "screen" ? (this.routing.screen ?? this.routing.reasoning) : this.routing[task];
   }
 
+  /** The base URL a task's requests go to, when its provider says. */
+  endpointFor(task: Task): string | undefined {
+    return this.providers.get(this.routeFor(task).provider)?.endpoint?.();
+  }
+
   /**
    * Which model answers each task class.
    *

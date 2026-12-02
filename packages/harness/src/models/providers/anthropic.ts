@@ -250,9 +250,18 @@ export function fromAnthropicResponse(
   };
 }
 
+/** Where the Anthropic client sends requests, for this provider and the subscription engine alike. */
+export function anthropicEndpoint(): string {
+  return process.env.ANTHROPIC_BASE_URL?.trim() || "https://api.anthropic.com";
+}
+
 export class AnthropicProvider implements Provider {
   readonly name = "anthropic";
   readonly keyName = "anthropic";
+
+  endpoint(): string {
+    return anthropicEndpoint();
+  }
 
   async generate(
     req: GenerateRequest,

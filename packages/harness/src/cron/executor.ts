@@ -1,4 +1,5 @@
 import { runAgent, type Inference, type ToolBox } from "../agent/loop.js";
+import { modelUnreachable, UNREACHABLE_REASON, unreachableReply } from "../models/unreachable.js";
 import { NO_STEPS, outcomeOf, type RunOutcome, type StepTally } from "../ops/outcome.js";
 import type { Db } from "../store/db.js";
 import { evaluateCondition, queryScope, readerOf } from "./conditions.js";
@@ -23,6 +24,8 @@ export interface JobTurn {
   quiet: number;
   /** Why it ended without its reply, when it did. */
   stopped?: string;
+  /** The model was never reached and the turn did nothing: what the engine threw. */
+  unreachable?: string;
 }
 
 export interface SelfPromptResult {
@@ -34,6 +37,8 @@ export interface SelfPromptResult {
   stopped?: string;
   /** Why the job, written to post with notify, posted nothing and did not say it chose to. */
   undelivered?: string;
+  /** The model was never reached, so the job did nothing: what the engine said. Not the job's failure; it is tried again. */
+  unreachable?: string;
   /** The turn is waiting on the owner: how it ends, once it does. The run is judged on that, not on this. */
   later?: Promise<SelfPromptResult>;
 }
@@ -125,6 +130,25 @@ export async function runCronJob(
   return { ran: true, type: "self_prompt", finalText: result.finalText, steps: NO_STEPS };
 }
 
+/** A run that never reached the model, as its result. */
+function unreachableRun(detail: string): SelfPromptResult & { unreachable: string } {
+  return { ran: true, type: "self_prompt", finalText: "", steps: NO_STEPS, unreachable: detail };
+}
+
+/**
+ * A job turn that threw, as a turn that never reached the model when that
+ * is what it was: the error says the model was out of reach and the turn
+ * did nothing, no call, no post, no quiet ending. Anything else, a throw
+ * after work was done above all, is rethrown and judged as the job's
+ * failure: run again, it would repeat what it already did.
+ */
+export function thrownTurn(err: unknown, did: Pick<JobTurn, "steps" | "delivered" | "quiet">): JobTurn {
+  const message = err instanceof Error ? err.message : String(err);
+  const nothingDone = did.steps.total === 0 && did.delivered === 0 && did.quiet === 0;
+  if (!nothingDone || !modelUnreachable(message)) throw err;
+  return { reply: "", ...did, unreachable: message };
+}
+
 /** What a job was written to do: its prompt, and the brief of the blob it runs as, when it is one's. */
 export interface WrittenJob {
   prompt?: string | null;
@@ -148,6 +172,9 @@ export function asksToNotify(job: WrittenJob): boolean {
  * quiet) says so, and is what tells that from a message never sent.
  */
 export function selfPromptResult(job: WrittenJob, turn: JobTurn): SelfPromptResult {
+  // A turn that did nothing because the model was never there is not judged on what it delivered.
+  if (turn.unreachable) return unreachableRun(turn.unreachable);
+  if (turn.delivered === 0 && turn.quiet === 0 && unreachableReply(turn.reply, turn.steps.total)) return unreachableRun(turn.reply);
   return {
     ran: true,
     type: "self_prompt",
@@ -182,9 +209,10 @@ function undeliveredBy(job: WrittenJob, turn: JobTurn): { undelivered?: string }
  * steps that all failed. Written once because the scheduled path and the
  * run-it-now path must agree on what "failed" means, and they did not.
  */
-export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: null } {
+export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: string | null } {
   if (!result.ran) return { status: "skipped", error: null };
   if (result.type === "self_prompt") {
+    if (result.unreachable) return { status: "skipped", error: `${UNREACHABLE_REASON}: ${result.unreachable}` };
     if (result.stopped) return { status: "error", error: `Stopped before it finished: ${result.stopped}` };
     if (result.undelivered) return { status: "error", error: result.undelivered };
     return outcomeOf(result.steps, true);
@@ -198,4 +226,9 @@ export function cronOutcome(result: CronExecResult): RunOutcome | { status: "ski
 export function cronFailure(result: CronExecResult): string | null {
   const outcome = cronOutcome(result);
   return outcome.status === "error" ? outcome.error : null;
+}
+
+/** Why a run was left for later, when it never reached the model; null for any other. */
+export function cronDeferred(result: CronExecResult): string | null {
+  return result.ran && result.type === "self_prompt" && result.unreachable ? result.unreachable : null;
 }

@@ -22,6 +22,8 @@ export interface Inference {
   generate(task: Task, req: GenerateRequest): Promise<ModelResponse>;
   /** What answers a task, where the inference can say. */
   routeFor?(task: Task): Route;
+  /** The base URL a task's requests go to, where the inference can say. */
+  endpointFor?(task: Task): string | undefined;
   /** Whether a task can be asked at all, where the inference can say. */
   ready?(task: Task): boolean;
 }

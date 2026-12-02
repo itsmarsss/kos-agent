@@ -63,6 +63,8 @@ export interface NotifyPayload {
   silent?: boolean;
   /** The scheduled job whose run sent it, with its place: a blob's job speaks in the blob's channel, not a thread of its own. */
   job?: number;
+  /** A standing notice this is news of, by key: a silent one edits the last one posted under the key where the surface can. */
+  notice?: string;
 }
 
 /** What a surface says it did with a message: the id of a post, and where it went when that was not where asked. */
