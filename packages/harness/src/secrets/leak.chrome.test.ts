@@ -208,13 +208,16 @@ describe.skipIf(!findChrome(undefined))("a secret filled into KOS's browser neve
 
   afterAll(async () => {
     vi.restoreAllMocks();
-    await kernel?.closeBrowser();
-    kernel?.close();
-    for (const s of [site, pay, provider]) {
-      s?.closeAllConnections();
-      s?.close();
+    try {
+      await kernel?.closeBrowser();
+      kernel?.close();
+    } finally {
+      for (const s of [site, pay, provider]) {
+        s?.closeAllConnections();
+        s?.close();
+      }
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   const leaks = (text: string): string[] => {

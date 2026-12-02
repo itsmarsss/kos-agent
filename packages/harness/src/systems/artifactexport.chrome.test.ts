@@ -62,8 +62,11 @@ describe.skipIf(!chrome || !existsSync(join(BUILT, "kos-deck.js")))("artifact ex
   });
 
   afterAll(async () => {
-    await checker?.dispose();
-    rmSync(captures, { recursive: true, force: true });
+    try {
+      await checker?.dispose();
+    } finally {
+      rmSync(captures, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 
   describe("on a slow machine", () => {
