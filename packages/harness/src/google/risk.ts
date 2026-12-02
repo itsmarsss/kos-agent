@@ -140,6 +140,9 @@ const READS = new Set([
   "list_document_comments",
 ]);
 
+/** The tools that only look, by their name on the server: what the owner's own chats are offered at the root and in a project. */
+export const GOOGLE_READS: readonly string[] = [...READS];
+
 /** The one tool that sends mail. */
 const SEND = "send_gmail_message";
 

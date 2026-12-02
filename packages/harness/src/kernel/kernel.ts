@@ -12,6 +12,8 @@ import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
 import type { GoogleConnection, Warm } from "../google/connection.js";
+import { GOOGLE_READ_TOOLS, googleLine } from "../google/reach.js";
+import { googleView } from "../google/routes.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
@@ -142,7 +144,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { caller, guestOrigin, isAttended, isOwnerTurn, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -395,8 +397,12 @@ const SURFACE_BRIEF = [
  * the conversation cannot drift it, and it holds for workspaces that predate
  * it. The chats.* tools are restricted and arrive separately as a grant;
  * kos.status is here so KOS at the root can say how KOS itself is doing.
+ * Google's read tools are here by name: the root and a project's thread are
+ * the owner's own chats, and asked "what is on my calendar" the root had no
+ * way to look and told the owner Google was not connected. Its writes are
+ * not, so they stay with an ordinary chat, where they ask.
  */
-const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL];
+const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, ...GOOGLE_READ_TOOLS];
 
 /**
  * What a project's own orchestrator is granted: the root's chats, blobs and
@@ -1391,6 +1397,14 @@ export class Kernel {
         const mark = randomBytes(4).toString("hex");
         // The job behind a schedule's run, whose unaddressed messages go to its place.
         const scheduledId = opts.via === "schedule" && opts.from?.kind === "schedule" && opts.from.id ? Number(opts.from.id) : undefined;
+        // null is unrestricted; an array is the exact scope, empty included.
+        // An explicit override wins: it says what this caller is, and the
+        // conversation's own scope is what the owner set for ordinary turns.
+        // A guest's work, on whatever hop, has the guest tools that scope
+        // allows and no grant: it never gains a tool by being passed on.
+        const allow: string[] | undefined = guest
+          ? guestTools(opts.allow ?? conversation?.toolAllow, guest.home !== undefined)
+          : (opts.allow ?? conversation?.toolAllow ?? undefined);
         const tools = this.guardedTools({
           userId,
           conversationId: sessionId,
@@ -1412,19 +1426,7 @@ export class Kernel {
           ...(opts.channel && text.trim() ? { origin: { surface: opts.channel, said: text } } : {}),
           heard: () => this.hear(sessionId, mark),
           onQueued: (action) => suspend?.(action),
-          // null is unrestricted; an array is the exact scope, empty included.
-          // An explicit override wins: it says what this caller is, and the
-          // conversation's own scope is what the owner set for ordinary turns.
-          // A guest's work, on whatever hop, has the guest tools that scope
-          // allows and no grant: it never gains a tool by being passed on.
-          ...(guest
-            ? { allow: guestTools(opts.allow ?? conversation?.toolAllow, guest.home !== undefined) }
-            : opts.allow !== undefined
-              ? { allow: opts.allow }
-              : conversation?.toolAllow !== null &&
-                  conversation?.toolAllow !== undefined
-                ? { allow: conversation.toolAllow }
-                : {}),
+          ...(allow !== undefined ? { allow } : {}),
           ...(opts.grant?.length && !guest ? { grant: opts.grant } : {}),
         });
 
@@ -1496,7 +1498,10 @@ export class Kernel {
         // A job with a fixed post, on either engine, learns how to send it.
         const fixedTo = scheduledId !== undefined ? this.crons.get(scheduledId)?.postTemplate?.to : undefined;
         const fixedNote = fixedTo ? fixedPostNote(fixedTo) : null;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        // How Google stands, for a turn that may read it: never a guest's, nor one whose scope leaves it out.
+        const google = !guest && allowsTool(allow, GOOGLE_READ_TOOLS[0]!) ? googleLine(googleView(this)) : undefined;
+        const googleNote = google ? `## Connections\n${google}` : null;
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, googleNote, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
