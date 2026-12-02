@@ -335,6 +335,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         tags: f.tags,
         pinned: f.pinned,
         source: f.source,
+        ...(f.trust === "external" ? { trust: "external" } : {}),
       }));
       if (input.history === true && deps.events && query) {
         const [embedding] = deps.embedder ? await deps.embedder.embed([query], "query") : [undefined];
@@ -352,6 +353,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
             who: e.role,
             ...(e.projectSlug ? { project: e.projectSlug } : {}),
             ...(e.conversationId ? { conversation: e.conversationId } : {}),
+            ...(e.trust === "external" ? { trust: "external" } : {}),
             text: e.text.slice(0, 500),
           }));
         return JSON.stringify({ found, history });

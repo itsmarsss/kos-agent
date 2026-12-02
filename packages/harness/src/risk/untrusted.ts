@@ -19,7 +19,12 @@ export interface ReadContext {
   guestTables?: readonly string[];
   /** Tables a tainted turn wrote: rows read from them are as untrusted as what that turn read. */
   taintedTables?: readonly string[];
+  /** Whether a chat's history holds text the owner did not write, for a read of that chat. */
+  chatTainted?: (conversationId: string) => boolean;
 }
+
+/** Memory tools whose answer may hold a claim or an event from outside text, marked as such. */
+const MEMORY_READS = new Set(["memory.recall", "memory.unread", "memory.review", "memory.trace", "memory.page", "memory.pages"]);
 
 /** Browser tools whose answer is KOS's own or the owner's, not a page's. */
 const BROWSER_OWN = new Set(["browser.new_tab", "browser.handoff"]);
@@ -132,6 +137,12 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     return { kind: "chat", ...(chat ? { where: `the chat ${chat}` } : {}) };
   }
   if (tool === "kos.log") return { kind: "log" };
+  // Memory written from outside text steers whoever reads it back.
+  if (MEMORY_READS.has(tool)) return /"trust"\s*:\s*"external"/.test(result) ? { kind: "stored", where: "memory" } : undefined;
+  if (tool === "memory.thread") {
+    const id = str(input, "id");
+    return id && context.chatTainted?.(id) ? { kind: "chat", where: `the chat ${id}` } : undefined;
+  }
   if (tool === "daemons.logs") {
     const id = input["id"];
     return { kind: "program", where: typeof id === "number" || typeof id === "string" ? `daemon ${id}` : "a daemon" };

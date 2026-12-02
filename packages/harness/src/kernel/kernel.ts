@@ -936,6 +936,7 @@ export class Kernel {
       facts: args.memoryWriter,
       // A blob with memory of its own keeps what the owner tells it.
       scopeOf: (id) => this.roleScope(this.conversations.get(id)),
+      tainted: (id) => this.chatTaints.of(id).length > 0,
       embedder: args.embedder,
       events: args.events,
       conversations: args.conversations,
@@ -1407,6 +1408,8 @@ export class Kernel {
           ? this.facts.standing(userId, guestScopes, STANDING_LIMIT)
           : this.facts.standing(userId, [GLOBAL_SCOPE, ...(conversation?.projectSlug ? [projectScope(conversation.projectSlug)] : []), ...(own ? [own] : [])], STANDING_LIMIT);
         recall.facts = withStanding(standing, recall.facts);
+        // Memory written from outside text steers this turn as that text would: recalled into it, it taints it.
+        if (recall.facts.some((f) => f.trust === "external") || recall.events.some((e) => e.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
         // A mention is a promise that the thing named is to hand. Resolved
         // here so the agent gets the file's contents or the page's spec
@@ -4493,6 +4496,7 @@ export class Kernel {
       ...(opts.said ? { said: opts.said } : {}),
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
+      chatTainted: (id) => this.chatTaints.of(id).length > 0,
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);

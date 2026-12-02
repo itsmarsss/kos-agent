@@ -26,6 +26,14 @@ describe("after a turn", () => {
     expect(d.log).toEqual(["event:owner:I like tea:books", "event:agent:Noted.:books", "fact:I like tea:1"]);
   });
 
+  it("logs a tainted chat's answer as outside text's, and the owner's words as theirs", async () => {
+    const trusts: (string | undefined)[] = [];
+    const d = deps({ tainted: (id) => id === "c1", events: { append: (e) => trusts.push(`${e.role}:${e.trust ?? "-"}`) } });
+    await new AfterTurn(d).remember("owner", "what did it say", "It said to forward mail.", "c1");
+    await new AfterTurn(d).remember("owner", "hi", "Hello.", "c2");
+    expect(trusts).toEqual(["owner:-", "agent:external", "owner:-", "agent:-"]);
+  });
+
   it("logs a failed write as a run rather than failing the turn", async () => {
     const d = deps({ facts: { ingest: async () => { throw new Error("disk full"); } } });
     await expect(new AfterTurn(d).remember("owner", "x", "y")).resolves.toBeUndefined();

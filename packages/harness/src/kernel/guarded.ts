@@ -81,6 +81,8 @@ export interface GuardedToolsDeps {
   taintedTables?: { list(): readonly string[]; add(tables: readonly string[]): void };
   /** The owner's own words this turn, when it began from them: a site they name is theirs to go to, tainted or not. */
   said?: string;
+  /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
+  chatTainted?: (conversationId: string) => boolean;
   /**
    * The turn's stop. Once it aborts, a call that is running answers at once
    * (what it started is told through `turnStop`, and its own end is still
@@ -317,7 +319,7 @@ export class GuardedTools implements ToolBox {
   /** Mark the turn with what a call that ran read, if it read outside text. */
   private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution): void {
     const site = name.startsWith("browser.") ? this.deps.permissionContext?.(name)?.browser?.site : undefined;
-    const context = { ...(site ? { site } : {}), guestTables: this.deps.guestTables?.() ?? [], taintedTables: this.deps.taintedTables?.list() ?? [] };
+    const context = { ...(site ? { site } : {}), guestTables: this.deps.guestTables?.() ?? [], taintedTables: this.deps.taintedTables?.list() ?? [], ...(this.deps.chatTainted ? { chatTainted: this.deps.chatTainted } : {}) };
     const source = readFrom(name, input, result.content, context) ?? this.deps.registry.untrusted(name, input, result, context);
     if (source) {
       this.taint.mark(source);

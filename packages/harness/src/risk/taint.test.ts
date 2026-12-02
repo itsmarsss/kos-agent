@@ -153,5 +153,9 @@ describe("what a call read that the owner did not write", () => {
     expect(readFrom("shell.run", { command: "ls" }, "")).toBeUndefined();
     expect(readFrom("sql", { sql: "SELECT * FROM jobs_leads" }, "", { taintedTables: ["jobs_leads"] })).toEqual({ kind: "stored", where: "jobs_leads" });
     expect(readFrom("artifacts.get", { id: "a1" }, "")).toEqual({ kind: "file", where: "artifact a1" });
+    expect(readFrom("memory.recall", {}, '{"found":[{"key":"k","trust":"external"}]}')).toEqual({ kind: "stored", where: "memory" });
+    expect(readFrom("memory.recall", {}, '{"found":[{"key":"k"}]}')).toBeUndefined();
+    expect(readFrom("memory.thread", { id: "c9" }, "", { chatTainted: (id) => id === "c9" })).toEqual({ kind: "chat", where: "the chat c9" });
+    expect(readFrom("memory.thread", { id: "c1" }, "", { chatTainted: (id) => id === "c9" })).toBeUndefined();
   });
 });

@@ -24,6 +24,8 @@ export interface AfterTurnDeps {
    * not a fact about the owner everywhere.
    */
   scopeOf?: (conversationId: string) => string | undefined;
+  /** Whether a chat's history holds text the owner did not write: its answers are logged as outside text's. */
+  tainted?: (conversationId: string) => boolean;
   embedder: { embed: (texts: string[]) => Promise<number[][]> };
   events: { append: (event: NewEvent, embedding?: number[]) => number };
   conversations: {
@@ -68,7 +70,9 @@ export class AfterTurn {
       const [a, b] = (await Promise.race([this.deps.embedder.embed([words, answered]).catch(() => undefined), deadline(EMBED_MS)])) ?? [undefined, undefined];
       const place = { conversationId: conversationId ?? null, projectSlug: where?.projectSlug ?? null };
       saidId ??= this.deps.events.append({ userId, role: "owner", text: words, ...place }, a);
-      if (answered) this.deps.events.append({ userId, role: "agent", text: answered, ...place }, b);
+      // An answer in a chat that read outside text may carry it: logged as outside text's, so a claim drawn from it is too.
+      const outside = conversationId && this.deps.tainted?.(conversationId) ? { trust: "external" as const, caller: "outside text" } : {};
+      if (answered) this.deps.events.append({ userId, role: "agent", text: answered, ...place, ...outside }, b);
     });
     const scope = conversationId ? this.deps.scopeOf?.(conversationId) : undefined;
     await record("memory.facts", () =>
