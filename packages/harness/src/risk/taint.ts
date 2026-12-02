@@ -135,6 +135,8 @@ export interface TaintedCall {
   said?: string;
   /** The calling turn's folder, "" at the workspace root: a root chat's writes are held to scratch/ once tainted. */
   home?: string;
+  /** A run of KOS's own upkeep (kos.memory, kos.dream): its memory changes are held by the tools, not asked about. */
+  upkeep?: boolean;
 }
 
 /** Why, in a tainted turn, a risky call asks though a saved yes would cover it. */
@@ -264,7 +266,7 @@ function writesOutsideScratch(call: Pick<TaintedCall, "tool" | "input" | "home">
  * or reach a site nobody named, a root chat's write outside scratch/, and
  * work set up for later. A post the owner alone reads stays unasked.
  */
-export function taintRaises(call: Pick<TaintedCall, "tool" | "input" | "site" | "said" | "home">, taint: Taint): string | false {
+export function taintRaises(call: Pick<TaintedCall, "tool" | "input" | "site" | "said" | "home" | "upkeep">, taint: Taint): string | false {
   if (!taint.tainted) return false;
   const { tool } = call;
   if (tool.startsWith("browser.") || /^mcp\.[^.]*browser/.test(tool)) {
@@ -275,7 +277,8 @@ export function taintRaises(call: Pick<TaintedCall, "tool" | "input" | "site" | 
   if (tool === "cron.schedule") return "schedules work that runs later without you";
   if (tool === "blobs.create") return "sets up a standing helper";
   if (tool === "improve.suggest") return "suggests work for later";
-  if (MEMORY_CHANGES.has(tool)) return "changes what KOS remembers";
+  // KOS's own memory upkeep is held by the memory tools instead (outside text's claims alone), so it runs unattended without asks.
+  if (MEMORY_CHANGES.has(tool) && !call.upkeep) return "changes what KOS remembers";
   return false;
 }
 
@@ -295,7 +298,7 @@ export function taintBars(call: TaintedCall, taint: Taint): TaintBar | false {
     const sql = typeof input["sql"] === "string" ? input["sql"] : "";
     return writtenTables(codeOf(sql)).some(isKernelTable) || assessment.reason === "writes KOS's own tables" ? { why: "changes KOS's own tables" } : false;
   }
-  if (MEMORY_CHANGES.has(tool)) return { why: "changes what KOS remembers" };
+  if (MEMORY_CHANGES.has(tool)) return call.upkeep ? false : { why: "changes what KOS remembers" };
   if (inFamily(tool, LOCAL_FAMILIES)) return false;
   if (tool.startsWith("browser.")) {
     const address = addressesAsk(browserAddresses(input), call, taint);

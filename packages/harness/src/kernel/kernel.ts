@@ -1364,6 +1364,8 @@ export class Kernel {
           ...(guest ? { guest } : {}),
           taint,
           ...(scheduledId !== undefined ? { scheduled: scheduledId } : {}),
+          // KOS's own upkeep: once tainted, its memory changes are held by the tools, not asked about.
+          ...(scheduledId !== undefined && this.crons.get(scheduledId)?.name.startsWith("kos.") ? { upkeep: true } : {}),
           // A repair KOS began on its own has nobody watching: what it asks waits in the Inbox for the owner rather than lapsing in half an hour.
           ...(opts.via === "fix" && !owner ? { waitForApproval: false } : {}),
           // Where the words were said, for a start on that device that needs no ask from a tool.
@@ -4469,6 +4471,8 @@ export class Kernel {
     taint?: Taint;
     /** The owner's own words this turn, when it began from them. */
     said?: string;
+    /** A run of KOS's own upkeep. */
+    upkeep?: boolean;
   } = {}): GuardedTools {
     const shelf = this.shelf && this.behaviour().smartContext ? this.shelf : undefined;
     return new GuardedTools({
@@ -4523,6 +4527,7 @@ export class Kernel {
       ...(opts.origin ? { origin: opts.origin } : {}),
       ...(opts.taint ? { taint: opts.taint } : {}),
       ...(opts.said ? { said: opts.said } : {}),
+      ...(opts.upkeep ? { upkeep: true } : {}),
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
       chatTainted: (id) => this.chatTaints.of(id).length > 0,

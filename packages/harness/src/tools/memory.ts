@@ -13,7 +13,7 @@ import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { historySize, toExchanges } from "../kernel/session.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { turnTaint } from "../kernel/caller.js";
+import { isUpkeepRun, turnTaint } from "../kernel/caller.js";
 import { maintains } from "./fence.js";
 import { reachOf } from "./sql.js";
 
@@ -273,13 +273,17 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       // The owner's word only where what they said holds the claim's own words: citing an event is not saying this.
       const cites = trustOf(cited);
       const trust = tainted ? "external" : cites === "owner" && !cited.some((e) => groundedIn(value, e.text)) ? "agent" : cites;
+      const scope = fenced(scopeOf(input.scope));
+      // Outside text's word never replaces the owner's or a clean claim of KOS's under the same key.
+      const existing = tainted ? facts.get(ownerId, key, scope) : undefined;
+      if (existing && existing.trust !== "external") throw new Error(`this turn read text the owner did not write, so it cannot replace ${scope}/${key}, which is the owner's or KOS's own; use another key, or tell the owner`);
       const written = facts.upsert(
         ownerId,
         {
           key,
           value,
           kind: input.kind === "preference" ? "preference" : "fact",
-          scope: fenced(scopeOf(input.scope)),
+          scope,
           trust,
           ...(evidence.length ? { evidence } : {}),
           ...(tags.length ? { tags } : {}),
@@ -409,6 +413,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       const who = caller();
       // The root and Maintenance forget a key in every scope at once; anyone else, in a scope it may change.
       const scope = input.scope !== undefined ? fenced(scopeOf(input.scope)) : who.everywhere ? undefined : who.here;
+      if (heldUpkeep()) onlyOutsideClaims(scope === undefined ? facts.all(ownerId).filter((f) => f.key === key) : [facts.get(ownerId, key, scope)], "forget");
       const gone = facts.delete(ownerId, key, scope);
       // Forgotten means gone: the words it was drawn from leave the log too,
       // or a search by meaning would hand it straight back.
@@ -536,10 +541,12 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     (input) => {
       const keep = { key: normalizeKey(str(input, "keep")), scope: fenced(scopeArg(input.keepScope)) };
       const drop = { key: normalizeKey(str(input, "drop")), scope: fenced(scopeArg(input.dropScope)) };
+      const held = heldUpkeep();
+      if (held) onlyOutsideClaims([facts.get(ownerId, keep.key, keep.scope), facts.get(ownerId, drop.key, drop.scope)], "merge");
       const kept = facts.merge(ownerId, keep, drop, source());
       if (!kept) throw new Error("one of those claims is not current, or they are the same claim");
       if (typeof input.value === "string" && input.value.trim() && input.value.trim() !== kept.value) {
-        facts.upsert(ownerId, { key: kept.key, value: input.value.trim(), kind: kept.kind, scope: kept.scope }, source());
+        facts.upsert(ownerId, { key: kept.key, value: input.value.trim(), kind: kept.kind, scope: kept.scope, ...(held ? { trust: "external" as const } : {}) }, source());
       }
       return JSON.stringify({ kept: `${keep.scope}/${keep.key}`, dropped: `${drop.scope}/${drop.key}` });
     },
@@ -556,6 +563,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     async (input) => {
       const key = normalizeKey(str(input, "key"));
       const scope = fenced(scopeArg(input.scope));
+      if (heldUpkeep()) onlyOutsideClaims([facts.get(ownerId, key, scope)], "archive");
       const archived = facts.archive(ownerId, key, scope, source(), str(input, "reason"));
       if (!archived) throw new Error(`no current claim ${scope}/${key}`);
       return JSON.stringify({ archived: `${scope}/${key}` });
@@ -602,7 +610,8 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       // to decide it: closed as KOS's, however unsure. The owner was being
       // asked to adjudicate contradictions KOS itself would have left alone.
       const leaves = resolution.action === "both" || resolution.action === "dismiss";
-      if (leaves || (threshold !== undefined && sure * 100 >= threshold)) {
+      // A held upkeep run changes nothing on its own say: its sure leans wait for the owner under Memory, not in the Inbox.
+      if (leaves || (!heldUpkeep() && threshold !== undefined && sure * 100 >= threshold)) {
         const report = applyResolution(facts, deps.review, ownerId, item.id, resolution, { by: "KOS", source: source(), sure });
         if (report) return JSON.stringify({ decided: item.id, kind: item.kind, keys: item.keys, lean, archived: report.archived, promoted: report.promoted });
       }
@@ -619,6 +628,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       inputSchema: { type: "object", properties: { name: { type: "string" }, markdown: { type: "string" } }, required: ["name", "markdown"] },
     },
     (input) => {
+      if (heldUpkeep()) throw new Error(PAGES_WAIT);
       const ws = requireServices(ctx).workspace;
       const markdown = str(input, "markdown");
       const page = writePage(ws, str(input, "name"), markdown);
@@ -638,6 +648,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     },
     (input) => {
       if (!deps.pages) throw new Error("no page log");
+      if (heldUpkeep()) throw new Error(PAGES_WAIT);
       const ws = requireServices(ctx).workspace;
       const name = str(input, "name");
       fenced(pageScope(name));
@@ -812,6 +823,27 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     { floor: "safe" },
     { tags: ["memory"] },
   );
+}
+
+/**
+ * Whether the current call is an upkeep run (kos.memory, kos.dream) that
+ * has read outside text. Nobody is there to ask, so instead of asking it
+ * is held: it changes only claims already kept as outside text's, never
+ * the owner's or a clean claim of KOS's, and what it writes stays external.
+ */
+function heldUpkeep(): boolean {
+  return isUpkeepRun() && turnTaint()?.tainted === true;
+}
+
+/** Why a held upkeep run leaves pages alone: a page the owner reads, or one read back into claims of every trust. */
+const PAGES_WAIT = "this run read text the owner did not write, so pages wait for a run that read nothing from outside; carry on with the rest";
+
+/** Refused, not asked: a held upkeep run reaching a claim that is not outside text's. */
+function onlyOutsideClaims(claims: readonly ({ key: string; scope: string; trust: string } | undefined)[], verb: string): void {
+  const kept = claims.filter((c): c is { key: string; scope: string; trust: string } => c !== undefined && c.trust !== "external");
+  if (kept.length) {
+    throw new Error(`this run read text the owner did not write, so it may ${verb} only claims kept from outside text; ${kept.map((c) => `${c.scope}/${c.key}`).join(", ")} ${kept.length === 1 ? "is" : "are"} the owner's or KOS's own. Leave ${kept.length === 1 ? "it" : "them"} for a run that read nothing from outside, or flag it.`);
+  }
 }
 
 export function createMemoryModule(deps: MemoryToolDeps): KosModule {

@@ -197,6 +197,19 @@ export function guestCannot(what: string): string | false {
  */
 export const tainting = new AsyncLocalStorage<Taint>();
 
+/**
+ * Whether the current call is part of a run of KOS's own upkeep (a job
+ * named kos.*: memory, dream). Such a run, once tainted, changes only
+ * memory kept from outside text, held by the memory tools rather than
+ * asked about, since nobody is there to ask.
+ */
+export const upkeepRun = new AsyncLocalStorage<boolean>();
+
+/** True inside a call of an upkeep run. */
+export function isUpkeepRun(): boolean {
+  return upkeepRun.getStore() === true;
+}
+
 /** The current call's turn's taint, when inside one. */
 export function turnTaint(): Taint | undefined {
   return tainting.getStore();

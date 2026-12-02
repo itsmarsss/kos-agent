@@ -17,7 +17,7 @@ import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { codeOf } from "../tools/fence.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, attendance, caller, guested, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, attendance, caller, guested, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -83,6 +83,8 @@ export interface GuardedToolsDeps {
   said?: string;
   /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
   chatTainted?: (conversationId: string) => boolean;
+  /** A run of KOS's own upkeep (a kos.* job): see `upkeepRun`. */
+  upkeep?: boolean;
   /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /**
@@ -492,7 +494,7 @@ export class GuardedTools implements ToolBox {
     const scope = { allow: this.deps.allow };
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
-      tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work)))))))));
+      upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));
     const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string }): Promise<ToolExecution> => {
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.
       const placed = placeSecrets(n, i, registry.secretSlots(n), secrets, who);
@@ -582,7 +584,7 @@ export class GuardedTools implements ToolBox {
     const tabSite = callPlace?.browser?.site;
     const home = callPlace?.home?.folder;
     const said = owner && this.deps.ownWords === true ? this.deps.said : undefined;
-    const judged = { tool: name, input, secret, ...(tabSite ? { site: tabSite } : {}), ...(said ? { said } : {}), ...(home !== undefined ? { home } : {}) };
+    const judged = { tool: name, input, secret, ...(tabSite ? { site: tabSite } : {}), ...(said ? { said } : {}), ...(home !== undefined ? { home } : {}), ...(this.deps.upkeep ? { upkeep: true } : {}) };
     const raised = classified.tier === "safe" ? taintRaises(judged, taint) : false;
     const lifted: RiskAssessment = raised ? { tier: "risky", escalated: true, reason: raised, neverLearned: true } : classified;
     // What KOS's own rules put beyond a chat's Auto, beside what the tool's own says.

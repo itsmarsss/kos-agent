@@ -55,6 +55,9 @@ describe("what a tainted turn's saved yes no longer covers", () => {
     expect(taintRaises(call("memory.page"), mail)).toBe("changes what KOS remembers");
     expect(taintBars(call("memory.forget"), mail)).toEqual({ why: "changes what KOS remembers" });
     expect(taintRaises(call("improve.suggest"), mail)).toBe("suggests work for later");
+    // KOS's own upkeep is held by the memory tools instead: no ask for it.
+    expect(taintRaises(call("memory.page", {}, { upkeep: true }), mail)).toBe(false);
+    expect(taintBars(call("memory.forget", {}, { upkeep: true }), mail)).toBe(false);
   });
 
   it("keeps covering what stays inside the workspace", () => {

@@ -97,6 +97,7 @@ could have triggered.
 | Dec 1 | #630 | H, injection | Memory kept from outside text reached clean turns: recalled claims and a tainted chat's answers, logged as the agent's, steered them untainted. | A recalled external claim taints the turn; a tainted chat's answers are logged as outside text's and recalled only in that chat; memory reads that return outside text taint the reader. |
 | Dec 1 | #630 | M, injection | With the owner's data read, which of the page's own links a turn followed could spell it out. | After a private read, one linked address unless the owner named the site; another asks. |
 | Dec 1 | #630 | M, injection | A file kept no provenance: moved or copied out of uploads, written by a tainted turn, or read by a program with a path that did not say uploads, it read as clean. | Files keep where they came from (`taint.files`): moves and copies carry it, tainted turns' writes get it, reads of them taint, and a shell or Python run in a folder holding one is a source. Trusting a chat again does not clear it. |
+| Dec 1 | #630 | M | Memory upkeep would have asked the owner whenever its input held outside text, which is noise from unattended work. | A tainted upkeep run is held to external claims and refused elsewhere, never asked; a tainted turn cannot replace the owner's claim by key. |
 | Dec 1 | #630 | M, injection | A job's runs shared one history, so one run's read steered and tainted every later run. | Each run of a job starts from no history (the last set aside, still shown); a blob keeps its history and taint until trusted again on its page. |
 
 ## Prompt injection
@@ -204,6 +205,12 @@ later (`cron.schedule`, `blobs.create`, `improve.suggest`). A risky step
 on a page is covered only on a site the owner named this turn, after
 reading only that site and nothing of theirs.
 
+KOS's own memory upkeep (kos.memory, kos.dream) is not asked about: a
+tainted run is held by the memory tools to claims already kept as
+outside text's, and refused, not asked, anywhere else (see Jobs below).
+In any tainted turn, `memory.remember` refuses to replace a claim that is
+the owner's or a clean one of KOS's.
+
 Reads stay free, and so does a post the owner alone reads, without its
 card's link or pictures and without previews. `memory.remember` runs, but
 its claim is kept as outside text's: external, unpinned, citing nothing.
@@ -242,10 +249,11 @@ no history.
 - **Monthly watch: LFX and Apart**: the second site's visit, and any page
   neither linked, asks once a month. Exception, not enabled: count
   addresses written in a job's own prompt as the owner's.
-- **kos.memory and kos.dream**: a run whose unread events or reviewed
-  claims include outside text's is tainted, so its merges, pages, forgets
-  and archives ask, and what it remembers is kept as external. Expect
-  these asks after the owner's chats read pages or mail.
+- **kos.memory and kos.dream**: no new asks. A run whose unread events or
+  reviewed claims include outside text's is held instead: it merges,
+  forgets and archives only claims kept as external, refuses (never asks)
+  to touch the owner's or a clean claim of KOS's, leaves pages for a clean
+  run, applies no sure lean on its own, and what it writes stays external.
 - **Hourly AI research scan**: unchanged itself, but the rows it writes in
   a tainted run (`interview_prep_leads`) are kept as tainted, so an owner
   chat reading them is tainted too.

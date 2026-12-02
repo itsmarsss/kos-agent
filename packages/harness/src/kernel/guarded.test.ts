@@ -932,6 +932,17 @@ describe("GuardedTools", () => {
       expect(elsewhere.taint.tainted).toBe(false);
     });
 
+    it("runs a tainted upkeep run's memory tidying unasked, where a chat's asks", async () => {
+      read();
+      registry.register({ name: "memory.merge", description: "m", inputSchema: { type: "object" } }, () => "merged");
+      const dream = guarded({ conversationId: "cron:10", attended: false, waitForApproval: false, scheduled: 10, upkeep: true });
+      await dream.execute("mcp.mail.read", {});
+      expect((await dream.execute("memory.merge", { keep: "a", drop: "b" })).content).toBe("merged");
+      const chat = guarded({ conversationId: "c1", waitForApproval: false });
+      await chat.execute("mcp.mail.read", {});
+      expect((await chat.execute("memory.merge", { keep: "a", drop: "b" })).content).toMatch(/Queued for approval/);
+    });
+
     it("starts tainted when handed a turn's taint, so work passed on asks as its sender would", async () => {
       post();
       const permissions = new PermissionStore(ws.db);
