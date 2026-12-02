@@ -10,7 +10,7 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
-import { Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
+import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import { isSqlWrite, writtenTables } from "../risk/rules.js";
 import { readFrom, readsPrivate } from "../risk/untrusted.js";
@@ -326,6 +326,7 @@ export class GuardedTools implements ToolBox {
       this.taint.saw(result.content);
     }
     if (readsPrivate(name, input)) this.taint.markPrivate();
+    noteFollowed(name, input, this.taint);
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back.
     const sql = name === "sql" && typeof input["sql"] === "string" ? input["sql"] : "";
     if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) this.deps.taintedTables?.add(writtenTables(codeOf(sql)));

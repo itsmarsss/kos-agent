@@ -32,6 +32,8 @@ export class Taint {
   private readonly read: TaintSource[] = [];
   private readonly links = new Set<string>();
   private privateRead = false;
+  /** Linked addresses gone to after the owner's data was read: which of fifty links a turn picks can spell out what it read. */
+  private readonly followed = new Set<string>();
   private readonly listeners: ((source: TaintSource) => void)[] = [];
 
   constructor(from: readonly TaintSource[] = []) {
@@ -64,6 +66,16 @@ export class Taint {
   /** Whether outside text this turn named this address, exactly. */
   linked(url: string): boolean {
     return this.links.has(sameUrl(url));
+  }
+
+  /** Note a linked address the turn went to with the owner's data read. */
+  follow(url: string): void {
+    if (this.privateRead && this.linked(url)) this.followed.add(sameUrl(url));
+  }
+
+  /** Whether going to a linked address now could spell something out: one has been gone to already, and this is another. */
+  choosing(url: string): boolean {
+    return this.privateRead && this.followed.size > 0 && !this.followed.has(sameUrl(url));
   }
 
   /** Mark the turn as having read the owner's own data: memory, their files, their tables, other chats. */
@@ -202,7 +214,6 @@ function browserAddresses(input: Record<string, unknown>): string[] {
 export function addressAsks(url: string, call: Pick<TaintedCall, "site" | "said">, taint: Taint): string | false {
   const said = call.said ?? "";
   if (said && urlsIn(said).some((u) => sameUrl(u) === sameUrl(url))) return false;
-  if (taint.linked(url)) return false;
   let parsed: URL;
   try {
     parsed = new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`);
@@ -210,12 +221,20 @@ export function addressAsks(url: string, call: Pick<TaintedCall, "site" | "said"
     return `opens ${url.slice(0, 60)}`;
   }
   const host = parsed.hostname.toLowerCase();
+  // A link the page gave carries nothing of the owner's, but with their data read, which links a turn follows can: one, unless the owner named the site.
+  if (taint.linked(url)) return taint.choosing(url) && !namedBy(call.said, host) ? `follows another link on ${host} after reading your data` : false;
   const known = new Set(taint.sites());
   if (call.site) known.add(siteOf(call.site));
   if (!known.has(siteOf(host)) && !namedBy(call.said, host)) return `opens ${host}, a site this turn had not been on`;
   if (parsed.search || parsed.hash) return `opens an address on ${host} that carries data in its query`;
   if (parsed.pathname.replace(/\/+$/, "") !== "") return `opens an address on ${host} that nothing it read linked`;
   return false;
+}
+
+/** Note the linked addresses a call that ran went to, for `choosing`. */
+export function noteFollowed(tool: string, input: Record<string, unknown>, taint: Taint): void {
+  if (!taint.private || !(tool.startsWith("browser.") || tool === "http.fetch")) return;
+  for (const url of tool === "http.fetch" ? (typeof input["url"] === "string" ? [input["url"]] : []) : browserAddresses(input)) taint.follow(url);
 }
 
 /** The first address of a call that asks in a tainted turn, as the card says it, or false. */

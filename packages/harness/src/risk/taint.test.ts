@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { namedBy, Taint, taintBars, taintRaises, type TaintedCall } from "./taint.js";
+import { namedBy, noteFollowed, Taint, taintBars, taintRaises, type TaintedCall } from "./taint.js";
 import type { RiskAssessment } from "./tiers.js";
 import { readFrom, readsPrivate } from "./untrusted.js";
 
@@ -101,6 +101,17 @@ describe("what a tainted turn asks for that would have run unasked", () => {
     // What the owner wrote is theirs.
     expect(taintRaises(call("browser.visit", { url: "https://www.walmart.com/ip/1" }, { said: "and https://www.walmart.com/ip/1 too" }), news)).toBe(false);
     expect(taintRaises(call("browser.visit", { url: "https://walmart.com/" }, { said: "compare with walmart.com" }), news)).toBe(false);
+  });
+
+  it("follows one link the page gave after the owner's data was read, and asks for a second", () => {
+    const board = page("attacker.example");
+    board.saw(Array.from({ length: 50 }, (_, i) => `https://attacker.example/l${i}`).join(" "));
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l7" }), board)).toBe(false);
+    board.markPrivate();
+    noteFollowed("browser.visit", { url: "https://attacker.example/l7" }, board);
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l7" }), board)).toBe(false);
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l3" }), board)).toBe("follows another link on attacker.example after reading your data");
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l3" }, { said: "browse attacker.example" }), board)).toBe(false);
   });
 
   it("work set up for later", () => {
