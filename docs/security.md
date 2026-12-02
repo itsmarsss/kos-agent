@@ -128,6 +128,10 @@ could have triggered.
 | Dec 1 | #633 | M, injection | A clean `UPDATE t SET a = b` copied a kept cell within its row unseen: the plan opens t for writing only. | A write's own tables count as read. |
 | Dec 1 | #633 | M | The ask cards showed the fixed post as a cut summary line, so a yes could still be given to words not seen. | Every surface shows the post whole; the stamp stays off the card. |
 | Dec 1 | #633 | L, injection | A promoted skill's clean run could copy a kept value into a post's table unmarked. | Its changes to those tables are checked for a kept cell's text, and such cells are marked. |
+| Dec 2 | #637 | M, injection | Google reads offered to project threads would let an owner turn in a guest-visible channel, carrying the room's talk, read the owner's mail into it. | Google reads at the root only; no Google tools or status where the place is not the owner's alone or room talk rides in. |
+| Dec 2 | #637 | L | A build allowed the Agent tool and asked, rather than refused, an MCP tool it was never handed. | Agent denied with Task; any mcp__ tool denied. |
+| Dec 2 | #637 | L | The per-turn Google status decrypted the client and could throw into a turn. | Presence read from the vault's list; any failure gives no line. |
+| Dec 2 | #637 | L, injection | A Google read did not count as reading the owner's data, so same-site browsing exceptions held after reading mail. | Google reads are private reads. |
 
 ## Prompt injection
 
