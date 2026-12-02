@@ -31,22 +31,17 @@ export interface PostRow {
   rowid: number;
 }
 
-/** Why a fixed post is the owner's to decide, and the row it would post. */
-export interface HeldPost {
-  why: string;
-  row: PostRow;
-}
-
 const ROW = "__kos_row";
-/** What makes a query's row stand for no one row of its table. */
-const NOT_ONE_ROW = /\b(?:group\s+by|distinct|union|intersect|except|window|over\s*\(|count|sum|avg|min|max|total|group_concat|json_group_array|json_group_object)\b/i;
+/** What makes a query's row stand for no one row of its table: grouping, a compound, a window, or an aggregate called. */
+const NOT_ONE_ROW = /\b(?:group\s+by|distinct|union|intersect|except|window|over)\b|\b(?:count|sum|avg|min|max|total|group_concat|string_agg|json_group_array|json_group_object)\s*\(/i;
 const CARRIES =
-  "a post template's query reads one table row by row (no WITH, join, subquery of another table, GROUP BY, DISTINCT, aggregate or UNION), so KOS can tell which row it posts";
+  "a post template's query reads one table row by row (no WITH, join, subquery, GROUP BY, DISTINCT, aggregate or UNION), so KOS can tell which row it posts";
 
 /** The query as run: the same, with the rowid of the row it reads first; and that table. Throws when no one row stands behind it. */
 export function carried(query: string, reader: Db): { sql: string; table: string } {
   const code = codeOf(query);
-  if (!/^\s*select\b/i.test(code) || NOT_ONE_ROW.test(code)) throw new Error(CARRIES);
+  // One SELECT: a subquery, even of the same table, reads another row than the one posted.
+  if (!/^\s*select\b/i.test(code) || (code.match(/\bselect\b/gi) ?? []).length !== 1 || NOT_ONE_ROW.test(code)) throw new Error(CARRIES);
   const reads = planOf(reader, query)?.reads ?? [];
   if (reads.length !== 1) throw new Error(CARRIES);
   const sql = query.trim().replace(/^select\b/i, `SELECT rowid AS ${ROW},`);
@@ -116,38 +111,4 @@ export function marksRead(template: PostTemplate, row: PostRow, marks: readonly 
       (m.rowid === "*" || m.rowid === row.rowid) &&
       (m.columns === "*" || read === "*" || m.columns.some((c) => read.includes(c))),
   );
-}
-
-/**
- * Why a job's fixed post is the owner's to decide this time, or false: the
- * row it would post has a cell it reads that the model wrote in a tainted
- * turn (this run's or an earlier one's, a guest's included), or its table
- * is marked whole. A run that read outside text could have put anything
- * there, the owner's private data included. Read here, in-process, once:
- * the query is one table, row by row, and finished in time when it was saved.
- */
-export function heldJobPost(template: PostTemplate, marks: readonly RowMark[], reader: Db, scrub: (text: string) => string = (t) => t): HeldPost | false {
-  if (!marks.length) return false;
-  let carry: { sql: string; table: string };
-  try {
-    carry = carried(template.query, reader);
-  } catch {
-    return false;
-  }
-  if (!marks.some((m) => m.table === carry.table)) return false;
-  const first = reader.prepare(carry.sql).get() as Record<string, unknown> | undefined;
-  if (!first) return false;
-  const row = { table: carry.table, rowid: Number(first[ROW]) };
-  const hit = marksRead(template, row, marks);
-  if (!hit.length) return false;
-  if (hit.some((m) => m.rowid === "*")) return { why: `its fixed post reads ${row.table}, which a run changed whole after reading text you did not write`, row };
-  // The row as its table holds it, by its own column names, for the card.
-  const raw = (reader.prepare(`SELECT * FROM "${row.table.replace(/"/g, '""')}" WHERE rowid = ?`).get(row.rowid) ?? {}) as Record<string, unknown>;
-  const read = columnsRead(template);
-  const cells = [...new Set(hit.flatMap((m) => (m.columns === "*" ? Object.keys(raw) : m.columns)))].filter((c) => read === "*" || read.includes(c.toLowerCase()));
-  const shown = cells
-    .filter((c) => c in raw)
-    .map((c) => `${c}: "${scrub(String(raw[c] ?? "")).replace(/\s+/g, " ").slice(0, 60)}"`)
-    .join(", ");
-  return { why: `its fixed post shows row ${row.rowid} of ${row.table}, written by a run after reading text you did not write${shown ? ` (${shown})` : ""}`, row };
 }

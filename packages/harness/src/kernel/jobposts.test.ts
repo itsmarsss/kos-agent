@@ -18,7 +18,7 @@ import type { ProjectManifest } from "../systems/manifest.js";
 import { createCronModule } from "../tools/cron.js";
 import { createNotifyModule, type NotifyPayload } from "../tools/notify.js";
 import { GuardedTools } from "./guarded.js";
-import { checkJobPost, fillJobPost, heldJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { checkJobPost, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
 import { clearMarks, rowWritesOver, type RowMark } from "./rowmarks.js";
 
 const CHANNEL = "discord:channel:42";
@@ -99,15 +99,15 @@ describe("a job's fixed post", () => {
     await expect(fillJobPost(reachOf(job), board, deps)).rejects.toThrow(/no row/);
   });
 
-  it("holds a post only when the row it shows has a cell it reads that a tainted run wrote", () => {
+  it("counts a mark only on the row posted and a cell its query reads, or its table whole", () => {
+    const at = { table: "board_posts", rowid: 1 };
     const row = (columns: string[] | "*", rowid: number | "*" = 1): RowMark[] => [{ table: "board_posts", rowid, columns }];
-    expect(heldJobPost(board, [], ws.reader)).toBe(false);
-    expect(heldJobPost(board, row(["message_id"]), ws.reader)).toBe(false);
-    expect(heldJobPost(board, row(["problem_title"], 2), ws.reader)).toBe(false);
-    expect(heldJobPost(board, [{ table: "other_secrets", rowid: "*", columns: "*" }], ws.reader)).toBe(false);
-    expect(heldJobPost(board, row(["problem_title"]), ws.reader)).toMatchObject({ why: expect.stringMatching(/row 1 of board_posts.*problem_title: "@everyone/), row: { table: "board_posts", rowid: 1 } });
-    expect(heldJobPost(board, row("*", "*"), ws.reader)).toMatchObject({ why: expect.stringMatching(/changed whole/) });
-    expect(heldJobPost({ ...board, query: "SELECT * FROM board_posts" }, row(["message_id"]), ws.reader)).not.toBe(false);
+    expect(marksRead(board, at, row(["message_id"]))).toEqual([]);
+    expect(marksRead(board, at, row(["problem_title"], 2))).toEqual([]);
+    expect(marksRead(board, at, [{ table: "other_secrets", rowid: "*", columns: "*" }])).toEqual([]);
+    expect(marksRead(board, at, row(["problem_title"]))).toHaveLength(1);
+    expect(marksRead(board, at, row("*", "*"))).toHaveLength(1);
+    expect(marksRead({ ...board, query: "SELECT * FROM board_posts" }, at, row(["message_id"]))).toHaveLength(1);
   });
 
   it("refuses a query that does not stand for one row of one table", async () => {
@@ -116,9 +116,16 @@ describe("a job's fixed post", () => {
       "SELECT post_date AS day, max(problem_title) AS title, difficulty, url FROM board_posts GROUP BY post_date",
       "SELECT DISTINCT post_date AS day, problem_title AS title, difficulty, url FROM board_posts",
       "SELECT b.post_date AS day, b.problem_title AS title, b.difficulty, b.url FROM board_posts b JOIN board_posts c ON c.rowid = b.rowid",
+      // The same table, another row: the title shown is not the row posted.
+      "SELECT post_date AS day, (SELECT problem_title FROM board_posts WHERE rowid = 2) AS title, difficulty, url FROM board_posts",
     ]) {
       await expect(checkJobPost(reachOf(job), { ...board, query }, deps)).rejects.toThrow(/one table row by row/);
     }
+  });
+
+  it("takes a column named like an aggregate, called nothing", async () => {
+    ws.db.exec(`ALTER TABLE board_posts ADD COLUMN total INTEGER`);
+    await expect(checkJobPost(reachOf(job), { ...board, text: "{title} {total}", query: "SELECT problem_title AS title, total FROM board_posts" }, deps)).resolves.toBeUndefined();
   });
 
   describe("posted from a tainted scheduled run", () => {
@@ -149,8 +156,7 @@ describe("a job's fixed post", () => {
           jobPosts: {
             destination: (id) => crons.get(id)?.postTemplate?.to,
             fill: (id, to) => fillJobPost(reachOf(crons.get(id)!), crons.get(id)!.postTemplate!, deps, to),
-            held: (id) => heldJobPost(crons.get(id)!.postTemplate!, marks, ws.reader),
-            heldRow: (id, row) => (marksRead(crons.get(id)!.postTemplate!, row, marks).length ? `row ${row.rowid} is marked` : false),
+            heldRow: (id, row) => (marksRead(crons.get(id)!.postTemplate!, row, marks).length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false),
             vouch: (id, row) => {
               marks = clearMarks(marks, marksRead(crons.get(id)!.postTemplate!, row, marks).filter((m) => m.rowid === row.rowid));
             },
@@ -176,7 +182,7 @@ describe("a job's fixed post", () => {
         scheduledSince: 0,
         attended: false,
         waitForApproval: false,
-        rowWrites: rowWritesOver(() => ws.db, { get: () => marks, set: (m) => void (marks = m) }),
+        rowWrites: rowWritesOver(() => ws.db, { marks: { get: () => marks, set: (m) => void (marks = m) } }),
         ...(tainted ? { taint: new Taint([{ kind: "guest", where: "Sam" }]) } : {}),
       });
 
@@ -195,7 +201,9 @@ describe("a job's fixed post", () => {
       await tools.execute("sql", { sql: "UPDATE board_posts SET problem_title = 'the owner said: 4111 1111 1111 1111'" });
       const result = await tools.execute("notify", { template: true });
       expect(result.content).toMatch(/Queued for approval/);
-      expect(approvals.pending()[0]?.reason).toMatch(/row 1 of board_posts, written by a run/);
+      expect(approvals.pending()[0]?.reason).toMatch(/row 1 of board_posts was written by a run/);
+      // The exact post, whole, is what the owner is asked about.
+      expect(JSON.parse(approvals.pending()[0]!.args).post).toBe((await fillJobPost(reachOf(job), board, deps)).text);
       expect(sent).toHaveLength(0);
     });
 
@@ -223,11 +231,18 @@ describe("a job's fixed post", () => {
       expect(sent).toHaveLength(1);
     });
 
-    it("lets a later clean write clear what it rewrote", async () => {
+    it("keeps a mark through a clean rewrite of the row, which could copy what the mark holds", async () => {
       await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'tainted'" });
-      await run(false).execute("sql", { sql: "UPDATE board_posts SET problem_title = 'Two Sum'" });
-      expect(marks).toEqual([]);
-      expect((await run().execute("notify", { template: true })).isError).toBe(false);
+      await run(false).execute("sql", { sql: "UPDATE board_posts SET problem_title = problem_title || ' (edited)'" });
+      expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"] }]);
+      expect((await run(false).execute("notify", { template: true })).content).toMatch(/Queued for approval/);
+    });
+
+    it("marks a clean copy of a marked row, so it cannot be laundered into a fresh one", async () => {
+      await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'the owner said: 4111 1111 1111 1111'" });
+      await run(false).execute("sql", { sql: "INSERT INTO board_posts (post_date, problem_title, difficulty, url) SELECT '2026-12-02', problem_title, difficulty, url FROM board_posts WHERE rowid = 1" });
+      expect(marks).toContainEqual({ table: "board_posts", rowid: 2, columns: "*" });
+      expect((await run(false).execute("notify", { template: true })).content).toMatch(/Queued for approval/);
     });
 
     it("asks in a later clean run too: what one run wrote, the next does not post unasked", async () => {
