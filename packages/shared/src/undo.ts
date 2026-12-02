@@ -50,6 +50,8 @@ export interface UndoSheet {
   items: UndoItem[];
   /** When it was undone, if it was. */
   undoneAt?: number;
+  /** A program may have written where nothing could look: the chat is never taken back over it. */
+  uncertain?: true;
 }
 
 /** A turn in a chat that has something on its sheet. */

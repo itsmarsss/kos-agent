@@ -41,10 +41,10 @@ export interface UndoStore {
 }
 
 /** A workspace's journal, its copies and the watch that fills them; nothing is made on disk until first used. */
-export function openUndoStore(ws: Workspace, dir = undoDir(ws.root)): UndoStore {
+export function openUndoStore(ws: Workspace, dir = undoDir(ws.root), options: { free?: () => number } = {}): UndoStore {
   if (process.platform === "darwin" && !process.env.KOS_UNDO_DIR?.trim()) keepOutOfBackups(undoBase());
   const blobs = new BlobStore(dir);
-  return { journal: new UndoJournal(join(dir, "journal.sqlite")), blobs, files: new FileWatch(ws, blobs) };
+  return { journal: new UndoJournal(join(dir, "journal.sqlite")), blobs, files: new FileWatch(ws, blobs, options.free ? { free: options.free } : {}) };
 }
 
 /**

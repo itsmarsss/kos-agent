@@ -63,7 +63,7 @@ describe.each(["api", "sdk"] as const)("undoing a turn on the %s engine", (engin
 
   const boot = async (): Promise<string> => {
     root = mkdtempSync(join(tmpdir(), "kos-undo-e2e-"));
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: scripted(), notify: async () => undefined, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: scripted(), notify: async () => undefined, chrome: { port: 1, exists: () => false }, undoFree: () => 100 * 1024 ** 3 });
     kernel.settings.set(BEHAVIOUR_KEY, { engine });
     sdk.run = async (o) => {
       for (const c of CALLS) await o.tools.execute(c.name, c.input);

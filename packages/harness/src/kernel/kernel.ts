@@ -238,6 +238,8 @@ export interface KernelOptions {
   sessionless?: boolean;
   /** How KOS's Chrome is found and started: another port for a second KOS on the machine; tests point it at none. */
   chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+  /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
+  undoFree?: () => number;
   /** How the Google server is fetched ahead of a sign-in; tests record it rather than download it. */
   googleWarm?: Warm;
 }
@@ -803,6 +805,7 @@ export class Kernel {
     restart?: () => Promise<void>;
     discord?: DiscordServices;
     chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+    undoFree?: () => number;
   }) {
     this.workspace = args.workspace;
     this.chromeExists = args.chrome?.exists;
@@ -867,7 +870,7 @@ export class Kernel {
     this.config = args.config;
     this.pages = args.pages;
     this.crons = args.crons;
-    this.undoStore = openUndoStore(args.workspace);
+    this.undoStore = openUndoStore(args.workspace, undefined, args.undoFree ? { free: args.undoFree } : {});
     this.undoRecorder = new UndoRecorder({
       journal: this.undoStore.journal,
       files: this.undoStore.files,
@@ -955,7 +958,7 @@ export class Kernel {
       permissions: args.permissions,
       jobMadeAt: (id) => this.crons.get(id)?.createdAt,
       rowWrites: this.rowWrites,
-      undo: (action, input) => (action.conversationId ? this.undoRecorder.watch({ key: `approval-${action.id}`, conversationId: action.conversationId }, action.tool, input, { home: this.fileHome(action.conversationId) }) : undefined),
+      undo: (action, input) => (action.conversationId ? this.undoRecorder.watch({ key: `approval-${action.id}`, conversationId: action.conversationId }, action.tool, input, { home: this.fileHome(action.conversationId), wide: this.projectOf(action.conversationId) === MAINTENANCE.slug }) : undefined),
       homeOf: (conversationId) => ({ home: this.fileHome(conversationId ?? undefined), root: args.workspace.root }),
       audit: args.audit,
       registry: args.registry,
@@ -4821,7 +4824,8 @@ export class Kernel {
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
       rowWrites: this.rowWrites,
-      undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, place) : undefined),
+      // Maintenance's programs may write the whole workspace, whatever its folder.
+      undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, { ...place, wide: this.projectOf(opts.conversationId) === MAINTENANCE.slug }) : undefined),
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
       taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
       marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },

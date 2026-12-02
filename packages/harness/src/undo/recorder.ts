@@ -35,10 +35,17 @@ export interface RecorderDeps {
 /** Where a call runs: its turn's home, for placing paths and a program's write roots. */
 export interface CallPlace {
   home?: FileHome;
+  /** The run's jail may write the whole workspace (Maintenance): what it changes past the watched folders is looked for too. */
+  wide?: boolean;
 }
+
+/** The target of the item that says a program may have written where nothing could look. */
+export const UNWATCHED = "unwatched";
 
 interface Before {
   files?: Watched;
+  /** A wide writer's whole write scope, looked at without copies, and the roots that were copied. */
+  scope?: { watched: Watched; copied: string[] };
   tables?: Tables;
   artifacts?: Artifacts;
   migration: number;
@@ -111,8 +118,12 @@ export class UndoRecorder {
     const paths = this.pathsOf(effects, input, place.home ?? { folder: "" });
     const tables = this.tablesOf(db, effects, input);
     const pages = effects.artifacts ? this.deps.pages?.() : undefined;
+    const home = place.home ?? { folder: "" };
+    // A program that may write past what is copied is looked at whole, without copies, so nothing it changed goes unlisted.
+    const wide = effects.writeRoots === true && !paths.includes("") && (place.wide === true || effects.wide === true || home.folder === "");
     return {
       ...(paths.length ? { files: this.deps.files.before(paths, effects.stage === true) } : {}),
+      ...(wide ? { scope: { watched: this.deps.files.before([""], false), copied: paths } } : {}),
       ...(tables.length ? { tables: readTables(db, tables) } : {}),
       ...(pages ? { artifacts: readArtifacts(pages) } : {}),
       migration: newestMigration(db),
@@ -133,10 +144,11 @@ export class UndoRecorder {
     }
     if (before.files) {
       const budget = this.budgetOf(turn.key);
-      for (const c of this.deps.files.after(before.files, budget)) {
+      for (const c of this.deps.files.after(before.files, budget).changes) {
         entries.push({ kind: "file", target: c.path, before: c.before, after: c.after, kept: c.kept, ...(c.why ? { why: c.why } : {}) });
       }
     }
+    if (before.scope) entries.push(...this.beyondCopied(before.scope, entries));
     if (before.tables) {
       const { rows, large } = rowChanges(before.tables, readTables(db, [...before.tables.keys()]));
       for (const r of rows) entries.push({ kind: "row", target: `${r.table}#${r.rowid}`, before: r.before, after: r.after, kept: true });
@@ -150,6 +162,17 @@ export class UndoRecorder {
       }
     }
     return entries;
+  }
+
+  /** What a wide writer changed past the folders copied for it: listed, never put back; or, when the look was capped, that it may have. */
+  private beyondCopied(scope: NonNullable<Before["scope"]>, seen: readonly Entry[]): Entry[] {
+    const { changes, truncated } = this.deps.files.after(scope.watched, { left: 0 });
+    if (truncated) return [{ kind: "outside", target: UNWATCHED, before: null, after: null, kept: false, why: "A program may have written outside the watched folders: too many files to look at them all" }];
+    const known = new Set(seen.filter((e) => e.kind === "file").map((e) => e.target));
+    const under = (path: string): boolean => scope.copied.some((r) => path === r || path.startsWith(`${r}/`));
+    return changes
+      .filter((c) => !known.has(c.path) && !under(c.path))
+      .map((c) => ({ kind: "file", target: c.path, before: c.before.kind === "absent" ? { kind: "absent" } : c.before, after: c.after, kept: false, why: "changed by a program, not kept" }));
   }
 
   /** The workspace paths a call could change, placed from its home; a path outside the workspace is the jail's to refuse. */
@@ -204,7 +227,7 @@ const NAMED_MAX = 32;
  */
 export function writeRoots(input: Record<string, unknown>, home: FileHome): string[] {
   if (input["writes"] === "workspace") return [""];
-  if (home.folder !== "") return [home.folder, "scratch"];
+  if (home.folder !== "") return [home.folder, ...(home.also ?? []), "scratch"];
   const cwd = typeof input["cwd"] === "string" && input["cwd"].trim() ? placePath(home, input["cwd"].trim()).path : "";
   const command = typeof input["command"] === "string" ? input["command"] : "";
   const words = command

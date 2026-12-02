@@ -11,6 +11,8 @@ export interface Effects {
   paths?: string[];
   /** The turn's write roots: a program's folder, or the workspace. */
   writeRoots?: true;
+  /** Its jail may write the whole workspace whatever its home: what it changes past the roots is looked for too. */
+  wide?: true;
   /** Copy files before the call; false for a run that only adds new outputs. */
   stage?: boolean;
   /** Which tables to read: the sql statement's plan, the tasks lists, every project table, or KOS's own. */
@@ -57,7 +59,7 @@ export function effectsOf(tool: string, input: Record<string, unknown>): Effects
   if (tool === "sql") return isSqlWrite(typeof input["sql"] === "string" ? input["sql"] : "") ? { tables: "plan" } : {};
   // A line that provably only reads runs jailed read-only (tools/shell.ts): nothing to look at.
   if (tool === "shell.run") return readOnlyLine(typeof input["command"] === "string" ? input["command"] : "") !== undefined ? {} : { writeRoots: true, stage: true };
-  if (tool === "skills.run") return { writeRoots: true, stage: true, tables: "projects", ...(typeof input["name"] === "string" ? { paths: [`skills/${input["name"]}`] } : {}) };
+  if (tool === "skills.run") return { writeRoots: true, wide: true, stage: true, tables: "projects", ...(typeof input["name"] === "string" ? { paths: [`skills/${input["name"]}`] } : {}) };
   if (tool === "python.run") return { paths: ["scratch/python"], stage: false };
   if (tool === "tasks.add" || tool === "tasks.complete") return { tables: "tasks" };
   if (tool === "tasks.create_list" || tool === "systems.project_create") return { tables: PROJECT_TABLES, schema: true };

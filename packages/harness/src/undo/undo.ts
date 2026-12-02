@@ -10,6 +10,7 @@ import { readArtifacts, restoreArtifact, sameArtifact } from "./artifacts.js";
 import type { FileState, FileWatch } from "./files.js";
 import type { JournalItem, JournalTurn, UndoJournal } from "./journal.js";
 import { hasColumns, restoreRow, rowNow, sameRow, type Row } from "./rows.js";
+import { UNWATCHED } from "./recorder.js";
 import { noChange, shown } from "./sheet.js";
 
 /**
@@ -83,6 +84,7 @@ export class TurnUndo {
       last: turn.last,
       items: items.map((i) => this.itemOf(turn, i, states.get(i.id)!)),
       ...(turn.undoneAt !== undefined ? { undoneAt: turn.undoneAt } : {}),
+      ...(items.some((i) => i.kind === "outside" && i.target.startsWith(`${UNWATCHED}#`)) ? { uncertain: true as const } : {}),
     };
   }
 

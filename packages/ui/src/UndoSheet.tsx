@@ -114,6 +114,11 @@ export function UndoSheet({
   }, [turn]);
 
   const changes = sheet?.items.filter((i) => i.kind !== "outside") ?? [];
+  /**
+   * The chat goes back only when the turn's changes all can: none that
+   * stays, and nothing a program may have written where KOS could not look.
+   */
+  const canCut = rewindIndex !== undefined && sheet !== null && !sheet.uncertain && !changes.some((i) => i.state === "kept");
   const outside = sheet?.items.filter((i) => i.kind === "outside") ?? [];
   const tick = (id: number, on: boolean): void =>
     setChosen((was) => {
@@ -133,9 +138,10 @@ export function UndoSheet({
       // What the owner saw, so a change made since the sheet opened is not overwritten.
       const seen = Object.fromEntries(forced.flatMap((i) => (i.seen ? [[String(i.id), i.seen]] : [])));
       const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen }) : { undone: [], left: [] };
-      // The chat goes back only when what was chosen did: words cut from under changes still in place would mislead.
-      const cut = rewind && rewindIndex !== undefined && out.left.length === 0;
-      if (cut) await api.rewind(conversationId, rewindIndex, { cut: true });
+      // The chat goes back only when every change did: words cut from under changes still in place would mislead.
+      const all = changes.every((i) => i.state === "undone" || chosen.has(i.id));
+      const cut = rewind && canCut && all && out.left.length === 0;
+      if (cut) await api.rewind(conversationId, rewindIndex!, { cut: true });
       const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
       if (out.left.length) toast({ kind: "warn", text: `${back}; ${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
       else toast({ kind: "ok", text: cut ? `${back} and took the chat back to before the turn` : back });
@@ -161,7 +167,7 @@ export function UndoSheet({
             onCancel={onClose}
             {...(held ? { held } : {})}
             note={
-              rewindIndex !== undefined ? (
+              canCut ? (
                 <label className="undo-rewind">
                   <input type="checkbox" className="kos-check" checked={rewind} disabled={busy} onChange={(e) => setRewind(e.target.checked)} />
                   Also take the chat back to before this turn

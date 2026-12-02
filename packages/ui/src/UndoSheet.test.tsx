@@ -46,18 +46,20 @@ describe("the undo sheet", () => {
     expect(firstChoice(SHEET.items)).toEqual(new Set([1]));
   });
 
+  /** The sheet with no change that stays: the chat may go back. */
+  const CUTTABLE: Sheet = { ...SHEET, items: SHEET.items.filter((i) => i.state !== "kept") };
+
   it("sends a conflict ticked as forced and one unticked as skipped, then takes the chat back when asked", async () => {
-    vi.spyOn(api, "undoSheet").mockResolvedValue(SHEET);
+    vi.spyOn(api, "undoSheet").mockResolvedValue(CUTTABLE);
     const undo = vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [2], left: [] });
     const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "chat-1" });
     const done = vi.fn();
     render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={done} />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Put back: notes/plan.md" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Put back anyway: budget_rows #4" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Put back anyway: budget_rows #4" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
-    fireEvent.click(screen.getByRole("button", { name: "Undo 1 change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo 2 changes" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [1], force: [2], seen: { "2": "abc123" } });
+    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [], force: [2], seen: { "2": "abc123" } });
     expect(rewind).toHaveBeenCalledWith("chat-1", 3, { cut: true });
   });
 
@@ -69,8 +71,20 @@ describe("the undo sheet", () => {
     await waitFor(() => expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [2], force: [], seen: {} }));
   });
 
-  it("does not take the chat back when something could not be put back", async () => {
+  it("offers no way back for the chat while a change stays, or where a program may have written unseen", async () => {
     vi.spyOn(api, "undoSheet").mockResolvedValue(SHEET);
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={() => undefined} />);
+    await screen.findByText("notes/plan.md");
+    expect(screen.queryByRole("checkbox", { name: /take the chat back/ })).toBeNull();
+    cleanup();
+    vi.spyOn(api, "undoSheet").mockResolvedValue({ ...CUTTABLE, uncertain: true });
+    render(<UndoSheet turn="41" conversationId="chat-1" rewindIndex={3} onClose={() => undefined} onDone={() => undefined} />);
+    await screen.findByText("notes/plan.md");
+    expect(screen.queryByRole("checkbox", { name: /take the chat back/ })).toBeNull();
+  });
+
+  it("does not take the chat back when something could not be put back", async () => {
+    vi.spyOn(api, "undoSheet").mockResolvedValue(CUTTABLE);
     vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [], left: [{ id: 1, why: "the copy kept of it is gone" }] });
     const rewind = vi.spyOn(api, "rewind").mockResolvedValue({ reply: "", conversationId: "chat-1" });
     const done = vi.fn();

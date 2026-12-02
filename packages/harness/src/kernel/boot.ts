@@ -906,6 +906,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     ...(options.restart ? { restart: options.restart } : {}),
     ...(options.discord ? { discord: options.discord } : {}),
     ...(options.chrome ? { chrome: options.chrome } : {}),
+    ...(options.undoFree ? { undoFree: options.undoFree } : {}),
   });
   if (adopted) kernelRef.caretaker.tell(adopted);
   // A chat deleted anywhere (the dashboard, chats.delete) is announced, so
