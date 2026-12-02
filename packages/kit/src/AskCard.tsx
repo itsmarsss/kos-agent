@@ -207,8 +207,10 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       </div>
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
       <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
-        <Breakable text={view.title} />
+        <Breakable text={view.post ? "Fixed post" : view.title} />
       </p>
+      {/* A job's fixed post: the post itself, whole, exactly as a yes sends it. */}
+      {view.post && <pre className="kos-ask-post">{view.post}</pre>}
       {view.place && (
         <p className="kos-ask-place">
           <PlaceMark tool={tool} />

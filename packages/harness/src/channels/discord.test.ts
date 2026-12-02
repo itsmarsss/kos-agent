@@ -692,6 +692,18 @@ describe("who a message may ping", () => {
     expect(payloads[0]?.allowedMentions).toEqual({ parse: [], users: ["222"] });
   });
 
+  it("sends a fixed post as filled: no member named into a ping, no channel or link made of its words", async () => {
+    const payloads: Record<string, unknown>[] = [];
+    const adapter = new DiscordAdapter({ token: "t", ownerId: "222" });
+    (adapter as unknown as { membersSeen: Map<string, string> }).membersSeen.set("amy", "111");
+    const channel = { id: "c9", isSendable: () => true, send: async (p: Record<string, unknown>) => { payloads.push(p); return { id: "m1" }; } };
+    (adapter as unknown as { client: { channels: unknown } }).client = { channels: { fetch: async () => channel } };
+    const text = "**Board**\nAsk @amy \\<\\@222\\> in #general";
+    expect(await adapter.sendTo({ kind: "channel", id: "c9" }, { text, fixed: true })).toEqual({ id: "m1" });
+    expect(payloads[0]?.content).toBe(text);
+    expect(payloads[0]?.allowedMentions).toEqual({ parse: [] });
+  });
+
   it("posts a tainted chat's addresses in angle brackets, so Discord fetches no preview of them", async () => {
     const payloads: Record<string, unknown>[] = [];
     const adapter = new DiscordAdapter({ token: "t", ownerId: "222" });

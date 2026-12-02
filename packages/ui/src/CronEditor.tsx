@@ -6,6 +6,7 @@ import { Field, SheetFoot, StatusPill, When } from "@kos/kit";
 import { api, fieldErrorOf, type CronJob, type JobSpend, type RunRecord, type SkillInfo } from "./api.js";
 import { scriptIn, withScript } from "./cronscript.js";
 import { ConfirmButton } from "./kit.js";
+import { CronPostTemplate } from "./CronPostTemplate.js";
 import { cronProblem, describeCron } from "./schedule.js";
 import { SchedulePicker } from "./SchedulePicker.js";
 import { jobTitle } from "./schedulewords.js";
@@ -547,6 +548,8 @@ export function CronEditor({
           </>
         )}
       </div>
+
+      {job && <CronPostTemplate jobId={job.id} stored={job.postTemplate} {...(onNotice ? { onSaved: onNotice } : {})} />}
 
       {/* The only delete lived in a panel the schedule list does not open, so
           from here a schedule could be paused forever and never removed. At

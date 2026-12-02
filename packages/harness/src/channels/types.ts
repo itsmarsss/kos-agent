@@ -284,6 +284,8 @@ export interface OutboundMessage {
   silent?: boolean;
   /** From a turn that read text the owner did not write: the surface makes no link preview, which it would fetch. */
   noPreviews?: boolean;
+  /** A job's fixed post, its values escaped for this surface already: sent as written, with no markup of KOS's own read into it and no one pinged. */
+  fixed?: boolean;
   /** The chat it was said in, for a surface whose buttons act back on it. */
   conversationId?: string;
   /**

@@ -8,6 +8,7 @@ import { DaemonStore } from "../daemons/store.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
+import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
 import type { GoogleConnection, Warm } from "../google/connection.js";
@@ -101,6 +102,10 @@ import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/c
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
+import { carried, checkJobPost, columnsRead, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
+import { projectTable } from "../systems/identifiers.js";
+import type { JobPosts } from "../tools/notify.js";
 import {
   FactsStore,
   MemoryRetriever,
@@ -151,7 +156,7 @@ import { PageQueries } from "../systems/pagequeries.js";
 import { ownerOfRecord, PageStore, type PageRecord } from "../systems/pages.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
-import { offeredSkills, readSkills } from "../skills/manifest.js";
+import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
 import { CHAT_TOOLS } from "../tools/chats.js";
 import { STATUS_TOOL } from "../tools/status.js";
@@ -160,7 +165,7 @@ import { BLOB_TOOLS, type BlobJob } from "../tools/agents.js";
 import { DISCORD_TOOLS, type Audience, type BoundThread, type DiscordServices, type Listen, type ServerPlace } from "../tools/discord.js";
 import { outcomeOf } from "../ops/outcome.js";
 import { agentConversationId, agentScope, KOS_FACE_KEY, parseFaceLook, type FaceLook, type Role, type RoleRecord, type RoleStore } from "../agents/roles.js";
-import { type NotifyPayload, type NotifySent, parseTarget, QUIET_ENDING_NOTE } from "../tools/notify.js";
+import { fixedPostNote, type NotifyPayload, type NotifySent, parseTarget, QUIET_ENDING_NOTE } from "../tools/notify.js";
 import { createHeartbeatModule, heartbeatBeat } from "./heartbeat.js";
 import type { EventBus } from "../modules/events.js";
 import type { SuggestionStore } from "../improve/store.js";
@@ -265,6 +270,12 @@ export const BUILD_SETTINGS_KEY = "builds";
 export const CHANNEL_AUDIENCE_KEY = "discord.audience";
 /** Where the tables tainted turns wrote are kept (risk/taint.ts). */
 export const TAINTED_TABLES_KEY = "taint.tables";
+/** The cells tainted turns wrote, row by row (kernel/rowmarks.ts). */
+export const TAINTED_ROWS_KEY = "taint.rows";
+/** How long a job's fixed post may take to read its row, as a page's query: past it, the post is not sent. */
+const JOB_POST_QUERY_MS = 2000;
+/** The most kept cells looked for in what the owner's code wrote. */
+const MARKED_VALUES_MAX = 2000;
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
 const TAINTED_FILES_MAX = 5000;
@@ -822,6 +833,15 @@ export class Kernel {
     this.registry = args.registry;
     this.manifest = args.manifest;
     this.migrator = args.migrator;
+    // A table's marks follow it when it is renamed, and go with a column or table dropped.
+    this.migrator.onApplied((slug, spec) => {
+      const change =
+        spec.op === "rename_table" ? { table: projectTable(slug, spec.from), renameTo: projectTable(slug, spec.to) }
+        : spec.op === "rename_column" ? { table: projectTable(slug, spec.table), column: spec.from, columnTo: spec.to }
+        : spec.op === "drop_column" ? { table: projectTable(slug, spec.table), column: spec.column }
+        : undefined;
+      if (change && this.rowMarks().some((m) => m.table === change.table.toLowerCase())) this.setRowMarks(migrateMarks(this.rowMarks(), change));
+    });
     this.config = args.config;
     this.pages = args.pages;
     this.crons = args.crons;
@@ -880,6 +900,7 @@ export class Kernel {
       approvals: args.approvals,
       permissions: args.permissions,
       jobMadeAt: (id) => this.crons.get(id)?.createdAt,
+      rowWrites: this.rowWrites,
       homeOf: (conversationId) => ({ home: this.fileHome(conversationId ?? undefined), root: args.workspace.root }),
       audit: args.audit,
       registry: args.registry,
@@ -1472,7 +1493,10 @@ export class Kernel {
         const devicesNote = guest ? undefined : pairedNote(this.paired?.());
         // A schedule's run, on either engine, learns how to end with nothing to post without reading as a failure.
         const quietNote = scheduledId !== undefined ? QUIET_ENDING_NOTE : null;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, quietNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        // A job with a fixed post, on either engine, learns how to send it.
+        const fixedTo = scheduledId !== undefined ? this.crons.get(scheduledId)?.postTemplate?.to : undefined;
+        const fixedNote = fixedTo ? fixedPostNote(fixedTo) : null;
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -2074,6 +2098,114 @@ export class Kernel {
       projects: this.manifest.list().map((p) => ({ slug: p.slug, name: p.name })),
       owner: false,
     };
+  }
+
+  /**
+   * What a job's fixed post reads its rows with: judged on the read-only
+   * handle through the job's own fence, run apart from the server under the
+   * time limit a page's query has, and checked for secrets' values.
+   */
+  get jobPostDeps(): JobPostDeps {
+    return {
+      reader: this.workspace.reader,
+      db: this.workspace.db,
+      firstRow: async (sql) => (await this.pageQueries.run(sql, [], { rowCap: 1, timeoutMs: JOB_POST_QUERY_MS, key: "job-post" })).rows[0],
+      scrub: (text) => this.secrets.scrub(text),
+    };
+  }
+
+  /** Scheduled jobs' fixed posts, as notify({template: true}) sends them: the stored template, filled now. */
+  readonly jobPosts: JobPosts = {
+    destination: (id) => this.crons.get(id)?.postTemplate?.to,
+    fill: async (id, to) => {
+      const job = this.crons.get(id);
+      if (!job?.postTemplate) throw new Error("this job has no post template");
+      return fillJobPost(this.jobReach(job), job.postTemplate, this.jobPostDeps, to);
+    },
+    heldRow: (id, row) => {
+      const template = this.crons.get(id)?.postTemplate;
+      if (!template) return false;
+      const hit = marksRead(template, row, this.rowMarks());
+      return hit.length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false;
+    },
+    vouch: (id, row) => {
+      const template = this.crons.get(id)?.postTemplate;
+      if (!template) return;
+      const cleared = marksRead(template, row, this.rowMarks()).filter((m) => m.rowid === row.rowid);
+      if (cleared.length) this.setRowMarks(clearMarks(this.rowMarks(), cleared));
+    },
+  };
+
+  /**
+   * Set or clear a job's post template, as the owner: from the dashboard or
+   * the CLI. Checked against the job's own rows before it is kept.
+   */
+  async setPostTemplate(id: number, raw: unknown): Promise<CronJob> {
+    const job = this.crons.get(id);
+    if (!job) throw new Error(`no such job: ${id}`);
+    if (raw === null) return this.crons.setPostTemplate(id, null)!;
+    const template = parsePostTemplate(raw);
+    await checkJobPost(this.jobReach(job), template, this.jobPostDeps);
+    return this.crons.setPostTemplate(id, template)!;
+  }
+
+  /** The marks on a job's fixed post's table that its template reads (kernel/rowmarks.ts), each with what its row shows now. */
+  postMarks(id: number): { table: string; rowid: number | "*"; columns: string[] | "*"; shows: string }[] {
+    const template = this.crons.get(id)?.postTemplate;
+    if (!template) throw new Error("this job has no post template");
+    const read = columnsRead(template);
+    let table: string;
+    try {
+      table = carried(template.query, this.workspace.reader).table;
+    } catch {
+      return [];
+    }
+    const quoted = `"${table.replace(/"/g, '""')}"`;
+    return this.rowMarks()
+      .filter((m) => m.table === table && (m.columns === "*" || read === "*" || m.columns.some((c) => read.includes(c))))
+      .map((m) => {
+        if (m.rowid === "*") return { ...m, shows: "the whole table" };
+        const row = this.workspace.reader.prepare(`SELECT * FROM ${quoted} WHERE rowid = ?`).get(m.rowid) as Record<string, unknown> | undefined;
+        const cells = m.columns === "*" ? Object.keys(row ?? {}) : m.columns;
+        // Every cell whole, as the post would carry it: nothing cut that the owner then clears unseen.
+        const shows = row ? cells.filter((c) => c in row).map((c) => `${c}: ${this.secrets.scrub(String(row[c] ?? ""))}`).join("\n") : "gone";
+        return { ...m, shows };
+      });
+  }
+
+  /** Clear the marks a job's fixed post reads, as the owner: on its schedule's panel, never a tool. Audited. */
+  clearPostMarks(id: number): number {
+    const template = this.crons.get(id)?.postTemplate;
+    if (!template) throw new Error("this job has no post template");
+    const read = columnsRead(template);
+    let table: string;
+    try {
+      table = carried(template.query, this.workspace.reader).table;
+    } catch {
+      return 0;
+    }
+    const before = this.rowMarks();
+    const kept = before.flatMap((m): RowMark[] => {
+      if (m.table !== table) return [m];
+      if (m.columns === "*" || read === "*") return [];
+      const left = m.columns.filter((c) => !read.includes(c));
+      return left.length === m.columns.length ? [m] : left.length ? [{ ...m, columns: left }] : [];
+    });
+    const cleared = before.filter((m) => !kept.includes(m)).length;
+    this.setRowMarks(kept);
+    this.audit.record({ tool: "cron.clear_post_marks", args: { job: id, table }, result: `cleared ${cleared} mark${cleared === 1 ? "" : "s"} its fixed post reads`, isError: false, riskTier: "risky", userId: this.profile.ownerId, approvedBy: this.profile.ownerId, decidedVia: "dashboard" });
+    return cleared;
+  }
+
+  /** A job's post as it would go now, filled from current rows: its stored template, or a draft of one. */
+  async previewPost(id: number, raw?: unknown): Promise<{ text: string; to: string }> {
+    const job = this.crons.get(id);
+    if (!job) throw new Error(`no such job: ${id}`);
+    const template = raw === undefined ? job.postTemplate : parsePostTemplate(raw);
+    if (!template) throw new Error("this job has no post template");
+    const reach = this.jobReach(job);
+    await checkJobPost(reach, template, this.jobPostDeps);
+    return { text: (await fillJobPost(reach, template, this.jobPostDeps)).text, to: template.to };
   }
 
   /** The conversation a job's runs speak from, without making it: the blob's thread, or the job's own. */
@@ -4165,6 +4297,60 @@ export class Kernel {
     return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
   }
 
+  /** The cells a tainted turn's writes changed (kernel/rowmarks.ts): out of sql's reach, in KOS's settings. */
+  rowMarks(): RowMark[] {
+    const kept = this.settings.get(TAINTED_ROWS_KEY);
+    return Array.isArray(kept) ? kept.filter(isRowMark) : [];
+  }
+
+  private setRowMarks(marks: readonly RowMark[]): void {
+    this.settings.set(TAINTED_ROWS_KEY, [...marks]);
+  }
+
+  /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
+  readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, {
+    marks: { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) },
+    taintedTable: (table) => {
+      const lower = table.toLowerCase();
+      return this.taintedTables().includes(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
+    },
+    ownerCode: (tool, input) => tool === "skills.run" && typeof input["name"] === "string" && this.promotedNow(input["name"]),
+    postTables: () =>
+      this.crons.list().flatMap((job) => {
+        if (!job.postTemplate) return [];
+        try {
+          return [carried(job.postTemplate.query, this.workspace.reader).table];
+        } catch {
+          return [];
+        }
+      }),
+    markedValues: () => this.markedValues(),
+  });
+
+  /** The text of every kept cell as it is now, for spotting where it was copied: a whole-table mark has none to give. */
+  private markedValues(): string[] {
+    const out = new Set<string>();
+    for (const mark of this.rowMarks()) {
+      if (mark.rowid === "*" || out.size >= MARKED_VALUES_MAX) continue;
+      try {
+        const row = this.workspace.reader.prepare(`SELECT * FROM "${mark.table.replace(/"/g, '""')}" WHERE rowid = ?`).get(mark.rowid) as Record<string, unknown> | undefined;
+        for (const [column, value] of Object.entries(row ?? {})) {
+          if ((mark.columns === "*" || mark.columns.includes(column.toLowerCase())) && value !== null && value !== undefined) out.add(String(value));
+        }
+      } catch {
+        // Its table is gone: nothing left to copy.
+      }
+    }
+    return [...out];
+  }
+
+  /** Whether a script skill is promoted and its files are still as they were approved. */
+  private promotedNow(name: string): boolean {
+    const skill = readSkills(this.workspace).skills.find((s) => s.manifest.name === name);
+    const hash = skill ? skillHashNow(this.workspace, skill) : undefined;
+    return hash !== undefined && parseSkillSettings(this.settings.get(SKILLS_KEY)).promoted[name] === hash;
+  }
+
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
   private taintedFiles(): string[] {
     const kept = this.settings.get(TAINTED_FILES_KEY);
@@ -4184,7 +4370,7 @@ export class Kernel {
 
   private keepTaintedTables(tables: readonly string[]): void {
     const kept = this.taintedTables();
-    const fresh = tables.filter((t) => !isKernelTable(t) && !kept.includes(t));
+    const fresh = [...new Set(tables)].filter((t) => !isKernelTable(t) && !kept.includes(t));
     if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...kept, ...fresh]);
   }
 
@@ -4559,6 +4745,7 @@ export class Kernel {
       ...(opts.upkeep ? { upkeep: true } : {}),
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
+      rowWrites: this.rowWrites,
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
       taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
       marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },

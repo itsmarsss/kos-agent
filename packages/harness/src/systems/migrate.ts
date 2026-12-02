@@ -357,12 +357,19 @@ function toRecord(row: MigrationRow): MigrationRecord {
 }
 
 export class Migrator {
+  private readonly appliedListeners: ((slug: string, spec: ChangeSpec) => void)[] = [];
+
   constructor(
     private readonly db: Db,
     private readonly manifest: ProjectManifest,
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+  }
+
+  /** Told after a change is applied, so what is kept of a table by name (its rows' marks) follows it. */
+  onApplied(listener: (slug: string, spec: ChangeSpec) => void): void {
+    this.appliedListeners.push(listener);
   }
 
   /** Apply a schema change to a project: validate, run DDL, record, touch. */
@@ -407,6 +414,7 @@ export class Migrator {
     });
 
     const id = run();
+    for (const listener of this.appliedListeners) listener(slug, spec);
     const row = this.db
       .prepare(`SELECT * FROM schema_migrations WHERE id = ?`)
       .get(id) as MigrationRow;

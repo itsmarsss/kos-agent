@@ -1,5 +1,7 @@
 import { primarySessionId, type Kernel } from "@kos/harness";
 
+import { cronCommand, type TemplateHost } from "./crontemplate.js";
+
 /**
  * CLI command dispatch, kept separate from IO so it is testable. Each command
  * takes the booted kernel and returns text to print. The REPL maps slash
@@ -43,6 +45,7 @@ const HELP = `kos commands:
   status               crons, queue, kill switch, pending, host info
   approvals | approve | deny | halt | resume
   crons | snapshot | clear | memory | pages
+  cron template <id> [show | preview [file.json] | set <file.json> | clear]  a job's fixed post, filled from its rows
   doctor               preflight checks
   secrets <init|status|unlock|list|add|rm|rotate|export|wipe>  the encrypted vault (kos secrets help)
   eval memory [--agent] | recall | dream | observe  score a memory job on its golden set; --agent runs kos.memory itself; recall scores what a turn is given
@@ -91,6 +94,20 @@ export function statusLine(kernel: Kernel): string {
     `pages: ${kernel.pages.list().length}`,
     ...(reasoning ? [`model: ${reasoning.model}`] : []),
   ].join(" | ");
+}
+
+/** A local kernel's jobs, for `kos cron template`. */
+function kernelTemplates(kernel: Kernel): TemplateHost {
+  return {
+    job: async (id) => {
+      const job = kernel.crons.get(id);
+      return job ? { name: job.name, postTemplate: job.postTemplate ?? null } : undefined;
+    },
+    set: async (id, template) => {
+      await kernel.setPostTemplate(id, template);
+    },
+    preview: async (id, template) => kernel.previewPost(id, template),
+  };
 }
 
 /** Run a non-chat command. Returns text to print, or null for unknown. */
@@ -144,6 +161,9 @@ export async function runCommand(
         .join("\n");
     }
 
+    case "cron":
+      return cronCommand(kernelTemplates(kernel), rest);
+
     case "snapshot": {
       await kernel.backup.ensureRepo();
       const sha = await kernel.backup.snapshot(rest.join(" ") || undefined);
@@ -185,6 +205,7 @@ export const OFFLINE_COMMANDS = new Set([
   "halt",
   "resume",
   "crons",
+  "cron",
   "snapshot",
   "clear",
   "memory",

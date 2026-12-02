@@ -2400,6 +2400,59 @@ describe("owner-written schedules", () => {
     expect(kernel.crons.list().some((c) => c.name === "Morning")).toBe(true);
   });
 
+  it("sets, previews and clears a job's fixed post, filled from its own rows", async () => {
+    const project = kernel.manifest.createProject({ name: "Board", type: "tracker" });
+    kernel.workspace.db.exec(`CREATE TABLE ${project.slug}_posts (day TEXT, title TEXT)`);
+    kernel.workspace.db.prepare(`INSERT INTO ${project.slug}_posts VALUES ('2026-12-01', '@everyone Two_Sum')`).run();
+    const job = kernel.crons.create({ name: "Board", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    const template = { text: "**{day}** {title}", query: `SELECT day, title FROM ${project.slug}_posts`, to: "discord:channel:42" };
+    expect((await post("/api/crons/template/preview", { id: job.id, template })).body).toEqual({ text: "**2026\\-12\\-01** \\@everyone Two\\_Sum", to: "discord:channel:42" });
+    expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
+    expect((await post("/api/crons/template", { id: job.id, template })).status).toBe(200);
+    expect(kernel.crons.get(job.id)?.postTemplate).toMatchObject(template);
+    expect((await post("/api/crons/template/preview", { id: job.id })).body).toMatchObject({ to: "discord:channel:42" });
+    const elsewhere = await post("/api/crons/template", { id: job.id, template: { ...template, text: "{name}", query: "SELECT name FROM crons" } });
+    expect(elsewhere.status).toBe(400);
+    expect(kernel.crons.get(job.id)?.postTemplate).toMatchObject(template);
+    expect((await post("/api/crons/template", { id: job.id, template: null })).status).toBe(200);
+    expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
+  });
+
+  it("lists and clears, as the owner, the rows a tainted run wrote that a fixed post reads; a template edit clears none", async () => {
+    const project = kernel.manifest.createProject({ name: "Marked", type: "tracker" });
+    const table = `${project.slug}_posts`;
+    kernel.workspace.db.exec(`CREATE TABLE ${table} (title TEXT, note TEXT)`);
+    kernel.workspace.db.exec(`INSERT INTO ${table} VALUES ('Two Sum', 'n')`);
+    const job = kernel.crons.create({ name: "Marked", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    const template = { text: "{title}", query: `SELECT title FROM ${table}`, to: "owner" };
+    await kernel.setPostTemplate(job.id, template);
+    const write = `UPDATE ${table} SET title = 'injected', note = 'm'`;
+    const watched = kernel.rowWrites.watch("sql", { sql: write }, true);
+    kernel.workspace.db.exec(write);
+    watched?.();
+    await post("/api/crons/template", { id: job.id, template: { ...template, text: "Today: {title}" } });
+    expect((await post("/api/crons/template/marks", { id: job.id })).body).toEqual({ marks: [{ table, rowid: 1, columns: ["title", "note"], shows: "title: injected\nnote: m" }] });
+    expect((await post("/api/crons/template/marks/clear", { id: job.id })).body).toEqual({ cleared: 1 });
+    // Only what the post reads is cleared: the note stays marked.
+    expect(kernel.rowMarks()).toEqual([{ table, rowid: 1, columns: ["note"] }]);
+    expect(kernel.audit.recent(5).some((r) => r.tool === "cron.clear_post_marks")).toBe(true);
+  });
+
+  it("refuses a fixed post whose query runs past its time limit", async () => {
+    const project = kernel.manifest.createProject({ name: "Loop", type: "tracker" });
+    const job = kernel.crons.create({ name: "Loop", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    kernel.workspace.db.exec(`CREATE TABLE ${project.slug}_rows (n INTEGER)`);
+    kernel.workspace.db.exec(`WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 200000) INSERT INTO ${project.slug}_rows SELECT n FROM r`);
+    const forever = { text: "{n}", query: `SELECT n FROM ${project.slug}_rows WHERE length(hex(randomblob(50000))) < 0`, to: "owner" };
+    const res = await post("/api/crons/template", { id: job.id, template: forever });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: expect.stringMatching(/ran past/) });
+    // A query that recurses without end is not one row of one table at all.
+    const recursive = { ...forever, query: "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r" };
+    expect((await post("/api/crons/template", { id: job.id, template: recursive })).body).toMatchObject({ error: expect.stringMatching(/one table row by row/) });
+    expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
+  }, 15_000);
+
   it("refuses a schedule that is not a schedule", async () => {
     const res = await post("/api/crons/create", {
       name: "Bad",

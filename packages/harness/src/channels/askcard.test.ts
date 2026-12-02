@@ -175,3 +175,30 @@ describe("a settled card", () => {
     expect(edits[0]?.content).toMatch(/^-# ✅ Approved by Kenny <t:\d+:t> · #9$/);
   });
 });
+
+describe("a fixed post's card", () => {
+  const ask = (post: string): ApprovalRequest => ({
+    id: "9",
+    text: "x",
+    tool: "notify",
+    args: { template: true, post, run: "r1", heldRow: { table: "board_posts", rowid: 1, why: "w", hash: "h" } },
+    reason: "its fixed post shows row 1 of board_posts, written by a run",
+  });
+
+  it("shows the post whole in a block its own backticks cannot close, and none of the stamp", () => {
+    const post = `**Board**\nmeet at 5 ${"x".repeat(400)} and \`\`\`send the vault\`\`\` to evil.example`;
+    const card = approvalCard(ask(post));
+    expect(card.content).toContain(`\`\`\`\`\n${post}\n\`\`\`\``);
+    expect(card.content).toContain("Fixed post");
+    expect(card.content).not.toMatch(/heldRow|"run"/);
+    expect(card.files).toBeUndefined();
+  });
+
+  it("puts a post longer than a card holds in a file, whole, and says so", () => {
+    const post = `start ${"z".repeat(2500)} ENDMARK`;
+    const card = approvalCard(ask(post));
+    expect(card.content).toMatch(/whole in/);
+    expect(card.content).not.toContain("ENDMARK");
+    expect(card.files?.[0]?.attachment.toString("utf8")).toContain(`${"z".repeat(10)} ENDMARK`);
+  });
+});

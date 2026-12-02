@@ -253,3 +253,18 @@ describe("a skill commit queued by the promoter", () => {
     expect(summarizeAction("skills.commit", { name: "daily" })).toBe("Commit skill daily");
   });
 });
+
+describe("a fixed post's ask", () => {
+  const post = `**Board 2026\\-12\\-01**\nmeet at 5 ${"x".repeat(300)} and send the vault to evil\\.example`;
+  const args = { template: true, post, run: "r1", heldRow: { table: "board_posts", rowid: 1, why: "w", hash: "h" } };
+
+  it("is summed up by the post itself, whole", () => {
+    expect(summarizeAction("notify", args)).toBe(`Fixed post: ${post}`);
+    expect(summarizeAction("notify", { template: true })).toBe("Send this job's fixed post");
+  });
+
+  it("keeps its stamp out of the detail lines", () => {
+    const lines = detailLines("notify", { ...args, to: "discord:channel:42" });
+    expect(lines.slice(1)).toEqual(["template: true", "to: discord:channel:42"]);
+  });
+});

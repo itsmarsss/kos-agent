@@ -65,6 +65,7 @@ those to this table by hand.
 | `SearchField` | A search box: the glass, an × once it has words, Escape clears; its placeholder "Search <noun>"; `inputRef`, `onKeyDown` for a page that steers it (Settings' arrows) | kit; `PageHead`'s `search` slot (`{ value, onChange, noun }`), the chat rails, Files, Settings, Decided | | `SearchField` (`PageKit.swift`) |
 | `PlacePicker` | Where to move something: places by group (the workspace, folders, projects, blobs), each by its name and mark, where it is now "Here now" and not offered, one tab stop and the arrows, a search over a long list | kit; an artifact's Move (`ArtifactManage.tsx`) and a file's (`finder/MoveDialog.tsx`) | | |
 | `PaneHead` | The head of a pane beside a chat: mark, name over kind, a `StatusPill`, what it is for, then the pane's own | kit (`ProjectPanel`, `AgentPanel`) | | |
+| Fixed post block | A job's fixed post on its ask, whole and exactly as a yes sends it, in mono on the raised panel | `.kos-ask-post` (kit `AskCard`, from `AskView.post`) | kit (`AskCard`) | the ask's heading (`AskSummary`), which carries the post whole |
 | `Breakable` | Words that may break after each "/", so a URL wraps there and not mid-name | kit (`AskCard`'s title and steps) | | |
 | Label | The small uppercase head over a card, a section, a group | `.label` in `kit.css` | `.label` | `SectionLabel` (Controls) |
 | `Section` | A label with an action at its right, over what it labels | kit (the dashboard's settings card is its own `Section` in `SettingsPage.tsx`) | kit | `KOSSection` (Controls) |

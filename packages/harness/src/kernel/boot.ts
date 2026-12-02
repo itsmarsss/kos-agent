@@ -445,6 +445,16 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         target.id !== undefined &&
         options.discord?.ownerAlone?.(target.id) === true &&
         (scheduledJob() === undefined || kernelRef?.behaviour().jobsPostUnasked !== false),
+      // A job's fixed post, read from the job as stored when the run sends it.
+      jobPosts: {
+        destination: (id) => kernelRef?.jobPosts.destination(id),
+        fill: async (id, to) => {
+          if (!kernelRef) throw new Error("KOS is still starting");
+          return kernelRef.jobPosts.fill(id, to);
+        },
+        heldRow: (id, row) => kernelRef?.jobPosts.heldRow(id, row) ?? "KOS is still starting",
+        vouch: (id, row) => kernelRef?.jobPosts.vouch(id, row),
+      },
     }),
     createCronModule({
       // The same path the schedule uses, so a job tried by hand is a job
@@ -454,6 +464,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         return { ok: result.ok, ...(result.error ? { error: result.error } : {}) };
       },
       projectOf: (conversationId) => kernelRef!.conversations.get(conversationId)?.projectSlug ?? null,
+      postDeps: () => kernelRef!.jobPostDeps,
     }),
     createHttpModule({
       // Passed through as given: the host supplies a function that reads

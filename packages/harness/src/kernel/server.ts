@@ -1533,6 +1533,49 @@ export async function handleApiRequest(
     }
   }
 
+  /*
+   * A job's fixed post (cron/posttemplate.ts), set or cleared by the owner
+   * here or with kos cron template: its runs send it unasked, so it is never
+   * a chat's to write (crons is a trust table sql cannot touch), and a
+   * template null clears it.
+   */
+  if (method === "POST" && path === "/api/crons/template") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    if (body.template === undefined) return { status: 400, body: { error: "template required; null clears it" } };
+    try {
+      return ok(await kernel.setPostTemplate(id, body.template));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
+  /*
+   * What its fixed post reads that a tainted run wrote, with each row as it
+   * is now, and the owner's clearing of it: on the schedule's panel alone,
+   * never a tool, audited. Neither /trust nor a template edit clears these.
+   */
+  if (method === "POST" && (path === "/api/crons/template/marks" || path === "/api/crons/template/marks/clear")) {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    try {
+      return ok(path.endsWith("/clear") ? { cleared: kernel.clearPostMarks(id) } : { marks: kernel.postMarks(id) });
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
+  // The post as it would go now, from current rows: the stored template, or a draft of one.
+  if (method === "POST" && path === "/api/crons/template/preview") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    try {
+      return ok(await kernel.previewPost(id, body.template ?? undefined));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
   // A schedule's saved yeses stay when what it does is edited; the owner clears them here, and its runs ask again.
   if (method === "POST" && path === "/api/crons/forget-permissions") {
     const id = Number(body.id);
