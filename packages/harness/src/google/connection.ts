@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, watch, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -60,6 +61,10 @@ export const GOOGLE_CALLBACK_PORT = googlePort({});
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 /** How long a sign-in waits for the owner in the browser. */
 export const SIGN_IN_WAIT_MS = 10 * 60_000;
+/** How long the server may take to come up for a sign-in: the first run downloads it, some 400 MB. */
+export const SIGN_IN_START_MS = 10 * 60_000;
+/** How long fetching the server ahead of a sign-in may run before it is stopped. */
+export const WARM_MS = 15 * 60_000;
 
 export interface GoogleSettings {
   /** Use the account at all; off keeps the sign-in and stops the server. */
@@ -125,6 +130,8 @@ export interface GoogleStatus {
   /** Scopes the mode needs that the sign-in lacks. */
   missing: string[];
   signingIn: boolean;
+  /** Google's address for the waiting sign-in, once the server has given it; absent while it starts. */
+  signInUrl?: string;
   /** What holds the server: KOS's jail, the container, or nothing (said to the owner); null before it first starts. */
   jail: JailKind | null;
   /** Why the server is not jailed, or would not start because it could not be. */
@@ -145,14 +152,26 @@ export interface GoogleConnectionOptions {
   secrets: SecretsRegistry;
   places?: GooglePlaces;
   port?: number;
-  /** Bring up a server for a sign-in. Defaults to spawning it; a test supplies one. */
-  authSession?: (config: McpServerConfig, email: string) => Promise<AuthSession>;
+  /** Bring up a server for a sign-in, given up on when the signal aborts. Defaults to spawning it; a test supplies one. */
+  authSession?: (config: McpServerConfig, email: string, signal: AbortSignal) => Promise<AuthSession>;
   /** For revoking at Google. Defaults to fetch. */
   fetch?: RevokeFetch;
   /** How often a sign-in looks for the token file, and how long it waits. */
   pollMs?: number;
   waitMs?: number;
+  /** Fetch the server into its cache ahead of a sign-in. Defaults to running it once; a test records it. */
+  warm?: Warm;
 }
+
+/** A program run once, to its end or its time limit. */
+export interface WarmRun {
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+}
+
+export type Warm = (run: WarmRun, timeoutMs: number) => Promise<void>;
 
 /** The sign-in address in the server's answer. */
 export function authUrlIn(text: string): string | undefined {
@@ -189,7 +208,13 @@ export class GoogleConnection {
   readonly places: GooglePlaces;
   readonly port: number;
   private signingIn = false;
+  /** Which sign-in is current: one cancelled or replaced finds it changed and stops. */
+  private attempt = 0;
+  private signInUrl: string | undefined;
+  private warming: Promise<void> | undefined;
   private session: AuthSession | undefined;
+  /** Aborts a sign-in server still coming up. */
+  private starting: AbortController | undefined;
   private timer: NodeJS.Timeout | undefined;
   private failure: string | undefined;
   private jail: { kind: JailKind; problem?: string } | undefined;
@@ -247,6 +272,7 @@ export class GoogleConnection {
       settings,
       missing: account ? missingScopes(scopesFor(settings), account.scopes) : [],
       signingIn: this.signingIn,
+      ...(this.signingIn && this.signInUrl ? { signInUrl: this.signInUrl } : {}),
       jail: this.jail?.kind ?? null,
       ...(this.jail?.problem ? { jailProblem: this.jail.problem } : {}),
       ...(this.failure ? { error: this.failure } : {}),
@@ -258,7 +284,32 @@ export class GoogleConnection {
   importClient(json: unknown): { id: string } {
     const client = parseClientJson(json, redirectUri(this.port));
     storeClient(this.options.secrets, client);
+    this.warm();
     return { id: client.id };
+  }
+
+  /**
+   * Fetch the pinned server into its uv cache in the background, so the
+   * first sign-in does not wait on the download. It runs as the server does,
+   * jailed with the same home and pins, asked only for its help, with no
+   * client or account in its environment, and is stopped past WARM_MS. Where
+   * the server could not be jailed it is not run.
+   */
+  private warm(): void {
+    if (this.warming) return;
+    let run: ReturnType<typeof jailed>;
+    try {
+      preparePlaces(this.places);
+      run = jailed(this.places, this.port, [...serverArgs(), "--help"]);
+    } catch {
+      return;
+    }
+    const env = { ...placeEnv(this.places), BROWSER: "true" };
+    this.warming = (this.options.warm ?? spawnWarm)({ command: run.command, args: run.args, cwd: this.places.home, env }, WARM_MS)
+      .catch(() => undefined)
+      .finally(() => {
+        this.warming = undefined;
+      });
   }
 
   /**
@@ -322,7 +373,7 @@ export class GoogleConnection {
    */
   private spawnConfig(client: GoogleClient, settings: GoogleSettings, email: string, withAuthTool = false): McpServerConfig {
     preparePlaces(this.places);
-    const args = ["--exclude-newer", RESOLVED_BEFORE, WORKSPACE_MCP, "--single-user", ...permissionArgs(settings), ...(withAuthTool ? [] : ["--disabled-tools", "start_google_auth"])];
+    const args = [...serverArgs(), "--single-user", ...permissionArgs(settings), ...(withAuthTool ? [] : ["--disabled-tools", "start_google_auth"])];
     const run = jailed(this.places, this.port, args);
     if (run.jail === "none" && this.jail?.kind !== "none") console.warn(`[google] running without the jail: ${run.problem ?? "none on this computer"}`);
     this.jail = { kind: run.jail, ...(run.problem ? { problem: run.problem } : {}) };
@@ -331,9 +382,7 @@ export class GoogleConnection {
       args: run.args,
       cwd: this.places.home,
       env: {
-        HOME: this.places.home,
-        USERPROFILE: this.places.home,
-        TMPDIR: this.places.tmp,
+        ...placeEnv(this.places),
         GOOGLE_OAUTH_CLIENT_ID: client.id,
         GOOGLE_OAUTH_CLIENT_SECRET: client.secret,
         GOOGLE_OAUTH_REDIRECT_URI: redirectUri(this.port),
@@ -353,35 +402,59 @@ export class GoogleConnection {
 
   /**
    * Sign in: the tool server is taken down (it would hold the callback
-   * port), a server of the same mode is brought up for the sign-in alone,
-   * and the address it gives is handed back for the owner's browser. It
-   * waits there for Google to send the browser back; once the token file
-   * is written it closes, and the tool server comes up signed in.
+   * port), and a server of the same mode is brought up for the sign-in
+   * alone. This answers once the sign-in has begun; the server can take
+   * minutes to come up the first time, so Google's address arrives later,
+   * on status().signInUrl. The sign-in waits there for Google to send the
+   * browser back; once the token file is written it closes, and the tool
+   * server comes up signed in. A sign-in that fails says why in status().error.
    */
-  async signIn(address?: string): Promise<{ url: string }> {
-    if (this.signingIn) throw new Error("a Google sign-in is already waiting in the browser");
+  async signIn(address?: string): Promise<void> {
+    if (this.signingIn) throw new Error("a Google sign-in is already waiting; cancel it to start over");
     const client = readClient(this.options.secrets);
     if (!client) throw new Error(`import the Google OAuth client first${vaultProblem(this.options.secrets) ? `: ${vaultProblem(this.options.secrets)}` : ""}`);
     const kept = this.email();
     const email = address === undefined || address === "" ? kept : addressOf(address);
     if (!email) throw new Error(address ? `${address} is not an email address` : "say which Google address to sign in as");
     if (kept && kept !== email) throw new Error(`KOS is signed in as ${kept}; disconnect first to use ${email}`);
+    const config = this.spawnConfig(client, this.settings(), email, true);
     this.failure = undefined;
     writeSettingsFile(this.places, { ...readSettingsFile(this.places), email });
     const before = this.account()?.savedAt;
+    const attempt = ++this.attempt;
     this.signingIn = true;
+    this.signInUrl = undefined;
+    this.starting = new AbortController();
     await this.changed();
+    void this.openSignIn(attempt, config, email, before, this.starting.signal);
+  }
+
+  /** End a waiting sign-in, started or still starting, so the owner can begin again. False when none was waiting. */
+  async cancelSignIn(): Promise<boolean> {
+    if (!this.signingIn) return false;
+    await this.endSignIn();
+    return true;
+  }
+
+  private current(attempt: number): boolean {
+    return this.signingIn && attempt === this.attempt;
+  }
+
+  /** Bring the sign-in server up and keep the address it gives; a sign-in ended meanwhile closes it unused. */
+  private async openSignIn(attempt: number, config: McpServerConfig, email: string, before: number | undefined, signal: AbortSignal): Promise<void> {
+    if (!this.current(attempt)) return;
     try {
-      const session = await (this.options.authSession ?? spawnAuthSession)(this.spawnConfig(client, this.settings(), email, true), email);
+      const session = await (this.options.authSession ?? spawnAuthSession)(config, email, signal);
+      if (!this.current(attempt)) return void (await session.close().catch(() => undefined));
       this.session = session;
       const said = await session.start();
+      if (!this.current(attempt)) return;
       const url = authUrlIn(said);
       if (!url) throw new Error(`the Google server gave no sign-in address${said.trim() ? `: ${said.trim().slice(0, 300)}` : ""}`);
-      this.wait(email, before);
-      return { url };
+      this.signInUrl = url;
+      this.wait(attempt, email, before);
     } catch (err) {
-      await this.endSignIn(err instanceof Error ? err.message : String(err));
-      throw err;
+      if (this.current(attempt)) await this.endSignIn(`the sign-in did not start: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -390,13 +463,14 @@ export class GoogleConnection {
    * written or the wait runs out. A sign-in as any other account is revoked
    * and deleted the moment it lands, and the sign-in fails saying so.
    */
-  private wait(email: string, before: number | undefined): void {
+  private wait(attempt: number, email: string, before: number | undefined): void {
     const started = Date.now();
     const tick = (): void => {
+      if (!this.current(attempt)) return;
       const others = otherAccounts(this.places, email);
       if (others.length) {
         void forget(this.places, this.revokeFetch(), others).then(() =>
-          this.endSignIn(`Google signed in as ${others.join(", ")}, not ${email}; that sign-in was revoked and deleted. Sign in again as ${email}.`),
+          this.current(attempt) ? this.endSignIn(`Google signed in as ${others.join(", ")}, not ${email}; that sign-in was revoked and deleted. Sign in again as ${email}.`) : undefined,
         );
         return;
       }
@@ -415,8 +489,9 @@ export class GoogleConnection {
   /** Close the sign-in server, keep why it failed if it did, and bring the tool server back. */
   private async endSignIn(failure?: string): Promise<void> {
     if (!this.signingIn) return;
-    await this.stopSignIn();
+    // Said before the sign-in reads as over, so no one sees it ended without why.
     this.failure = failure;
+    await this.stopSignIn();
     if (existsSync(this.places.credentials)) preparePlaces(this.places);
     await this.changed();
   }
@@ -424,9 +499,12 @@ export class GoogleConnection {
   private async stopSignIn(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.starting?.abort();
+    this.starting = undefined;
     const session = this.session;
     this.session = undefined;
     this.signingIn = false;
+    this.signInUrl = undefined;
     await session?.close().catch(() => undefined);
   }
 
@@ -494,13 +572,37 @@ export function jailed(
   }
 }
 
+/** The pinned server, as uvx is asked for it. */
+function serverArgs(): string[] {
+  return ["--exclude-newer", RESOLVED_BEFORE, WORKSPACE_MCP];
+}
+
+/** The server's home, profile and temp: KOS's Google folder, so its uv cache is there too. */
+function placeEnv(places: GooglePlaces): Record<string, string> {
+  return { HOME: places.home, USERPROFILE: places.home, TMPDIR: places.tmp };
+}
+
+/** Run the program once with nothing on its input, stopped at the time limit. */
+export function spawnWarm(run: WarmRun, timeoutMs: number): Promise<void> {
+  return new Promise((done) => {
+    const child = spawn(run.command, run.args, { cwd: run.cwd, env: childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env), stdio: "ignore" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    const end = (): void => {
+      clearTimeout(timer);
+      done();
+    };
+    child.on("error", end);
+    child.on("exit", end);
+  });
+}
+
 /** A path as a regex matching it exactly, for the jail's rules. */
 function regexOf(path: string): string {
   return path.replace(/[.^$*+?()[\]{}|\\]/g, "\\$&");
 }
 
 /** The sign-in server, spawned as the tool server is, with the same environment hygiene. */
-async function spawnAuthSession(config: McpServerConfig, email: string): Promise<AuthSession> {
+async function spawnAuthSession(config: McpServerConfig, email: string, signal: AbortSignal): Promise<AuthSession> {
   const env = config.env ?? {};
   const client = new Client({ name: "kos", version: "1.0.0" });
   await client.connect(
@@ -511,6 +613,7 @@ async function spawnAuthSession(config: McpServerConfig, email: string): Promise
       ...(config.cwd ? { cwd: config.cwd } : {}),
       stderr: "ignore",
     }),
+    { timeout: SIGN_IN_START_MS, signal },
   );
   return {
     start: async () => {

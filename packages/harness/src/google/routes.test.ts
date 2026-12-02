@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { Kernel } from "../kernel/kernel.js";
@@ -26,7 +26,7 @@ describe("the Google routes", () => {
     await vault.init();
     const secrets = new SecretsRegistry();
     secrets.attachVault(vault);
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { port: 1, exists: () => false } });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { port: 1, exists: () => false }, googleWarm: async () => undefined });
   });
 
   afterEach(() => {
@@ -61,6 +61,21 @@ describe("the Google routes", () => {
     const res = await call("POST", "/api/google/signin");
     expect(res.status).toBe(400);
     expect((res.body as { error: string }).error).toMatch(/import the Google OAuth client first/);
+  });
+
+  it("answers a sign-in at once, before the server is up, and ends a waiting one on cancel", async () => {
+    await call("POST", "/api/google/client", { json: CLIENT });
+    // The server's start can take minutes the first time; the route does not wait for it.
+    const begun = vi.spyOn(kernel.google, "signIn").mockResolvedValue(undefined);
+    const res = await call("POST", "/api/google/signin", { email: "me@example.com" });
+    expect(res.status).toBe(200);
+    expect(begun).toHaveBeenCalledWith("me@example.com");
+    expect(res.body).not.toHaveProperty("url");
+    const none = await call("POST", "/api/google/signin/cancel");
+    expect(none.body).toMatchObject({ cancelled: false, signingIn: false });
+    const ended = vi.spyOn(kernel.google, "cancelSignIn").mockResolvedValue(true);
+    expect((await call("POST", "/api/google/signin/cancel")).body).toMatchObject({ cancelled: true });
+    expect(ended).toHaveBeenCalledOnce();
   });
 
   it("disconnects with nothing signed in", async () => {
