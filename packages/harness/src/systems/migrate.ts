@@ -508,9 +508,10 @@ export class Migrator {
   /**
    * Take a change back, the newest of its project: its reverse runs and its
    * record goes, so the history reads as if it had not been made. Only an
-   * undo of the owner's asks for this, never a tool.
+   * undo of the owner's asks for this, never a tool. Returns what tells the
+   * listeners, for the caller to call once its own transaction has held.
    */
-  revert(id: number): void {
+  revert(id: number): () => void {
     const refused = this.revertRefusal(id);
     if (refused) throw new Error(refused);
     const record = this.record(id)!;
@@ -521,7 +522,9 @@ export class Migrator {
       this.manifest.touchProject(record.projectSlug);
     })();
     const back = record.spec.op === "rename_table" ? { op: "rename_table" as const, from: record.spec.to, to: record.spec.from } : record.spec.op === "rename_column" ? { ...record.spec, from: record.spec.to, to: record.spec.from } : undefined;
-    if (back) for (const listener of this.appliedListeners) listener(record.projectSlug, back);
+    return () => {
+      if (back) for (const listener of this.appliedListeners) listener(record.projectSlug, back);
+    };
   }
 
   history(slug: string): MigrationRecord[] {

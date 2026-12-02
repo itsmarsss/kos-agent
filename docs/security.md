@@ -153,6 +153,13 @@ could have triggered.
 | Dec 2 | #637 | L | A build allowed the Agent tool and asked, rather than refused, an MCP tool it was never handed. | Agent denied with Task; any mcp__ tool denied. |
 | Dec 2 | #637 | L | The per-turn Google status decrypted the client and could throw into a turn. | Presence read from the vault's list; any failure gives no line. |
 | Dec 2 | #637 | L, injection | A Google read did not count as reading the owner's data, so same-site browsing exceptions held after reading mail. | Google reads are private reads. |
+| Dec 2 | undo | H | A journal that could not be written threw into a call that had already run, losing its result and its row marks. | The hook never throws; a failed write is logged. |
+| Dec 2 | undo | H | A file look capped at its limit could read a file that was there as made by the call, and undo would delete it. | A capped look keeps nothing under its roots. |
+| Dec 2 | undo | M | Rows restored one by one could trip a unique key handed between them, rolling back the whole undo. | Added rows go first, then changed, then removed. |
+| Dec 2 | undo | M | A schema revert told its listeners inside a transaction that could still roll back. | Told after commit. |
+| Dec 2 | undo | M | A row whose table lost a column since failed the whole undo. | Shown as kept, never attempted. |
+| Dec 2 | undo | M | The chat was cut back even when changes were left in place; a late yes's turn offered a rewind to an unrelated message. | Cut only when all went back; none for those turns. |
+| Dec 2 | undo | L | A KOS_UNDO_DIR outside ~/.kos was not hidden from jailed programs. | Added to the jail's secret paths. |
 
 ## Prompt injection
 

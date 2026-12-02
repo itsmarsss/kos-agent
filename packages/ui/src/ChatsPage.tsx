@@ -641,7 +641,8 @@ export function ChatsPage({
     visible.forEach((e, i) => {
       if (e.kind === "message" && e.role === "you" && i > lastLine) owner++;
       const at = anchors.get(i);
-      if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine ? { rewind: owner } : {}) });
+      // A yes that ran after its turn ended answered no message of the owner's: nothing to go back to.
+      if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine && !at.turn.startsWith("approval-") ? { rewind: owner } : {}) });
     });
   }
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */

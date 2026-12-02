@@ -7,7 +7,7 @@ import type { BlobStore } from "./blobs.js";
 import { readArtifacts, restoreArtifact, sameArtifact } from "./artifacts.js";
 import type { FileState, FileWatch } from "./files.js";
 import type { JournalItem, JournalTurn, UndoJournal } from "./journal.js";
-import { restoreRow, rowNow, sameRow } from "./rows.js";
+import { hasColumns, restoreRow, rowNow, sameRow } from "./rows.js";
 import { noChange, shown } from "./sheet.js";
 
 /**
@@ -90,17 +90,22 @@ export class TurnUndo {
     const undone: number[] = [];
     const tables = new Set<string>();
     const inDb = newestFirst.filter((i) => i.kind === "row" || i.kind === "schema");
+    const announce: (() => void)[] = [];
     try {
       this.deps.db().transaction(() => {
-        for (const item of inDb) {
-          if (item.kind === "row") {
+        for (const group of dbGroups(inDb)) {
+          if (group.kind === "schema") {
+            announce.push(this.deps.migrator().revert(Number(group.item.target)));
+            continue;
+          }
+          for (const item of group.rows) {
             restoreRow(this.deps.db(), tableOf(item.target), rowidOf(item.target), item.before);
             tables.add(tableOf(item.target));
-          } else {
-            this.deps.migrator().revert(Number(item.target));
           }
         }
       })();
+      // Told only once it has all gone back: a rollback would have left what they keep by name wrong.
+      for (const tell of announce) tell();
       undone.push(...inDb.map((i) => i.id));
     } catch (err) {
       // Nothing in the database went back; the disk is left alone too, so the turn is not half undone.
@@ -167,6 +172,9 @@ export class TurnUndo {
         const why = attempt(() => this.schemaRefusal(item, items, goingFirst));
         out.set(item.id, why ? { state: "kept", why } : { state: "ready" });
         if (!why) goingFirst.add(Number(item.target));
+      } else if (item.kind === "row" && item.before && !hasColumns(this.deps.db(), tableOf(item.target), Object.keys(item.before))) {
+        // Its table lost or renamed a column since: the row cannot go back as it was, forced or not.
+        out.set(item.id, { state: "kept", why: "its table's columns changed since this turn" });
       } else {
         const why = this.conflict(item, artifacts);
         out.set(item.id, why ? { state: "conflict", why } : { state: "ready" });
@@ -199,9 +207,34 @@ export class TurnUndo {
     if (!refused || item.after?.op !== "create_table") return refused;
     const table = /^CREATE TABLE (\S+)/.exec(item.after.sql)?.[1] ?? "";
     const added = new Set(all.filter((i) => i.kind === "row" && i.before === null && tableOf(i.target) === table).map((i) => rowidOf(i.target)));
-    const rowids = (this.deps.db().prepare(`SELECT rowid AS id FROM ${table}`).all() as { id: number }[]).map((r) => r.id);
+    const rowids = (this.deps.db().prepare(`SELECT rowid AS id FROM "${table.replace(/"/g, '""')}"`).all() as { id: number }[]).map((r) => r.id);
     return rowids.every((id) => added.has(id)) && !/later schema change/.test(refused) ? undefined : refused;
   }
+}
+
+type RowItem = Extract<JournalItem, { kind: "row" }>;
+type DbGroup = { kind: "rows"; rows: RowItem[] } | { kind: "schema"; item: Extract<JournalItem, { kind: "schema" }> };
+
+/**
+ * The database's items in the order they go back: newest first, split at
+ * each schema change; within a run of rows, the ones the turn added are
+ * taken away first, then changed ones put back, then removed ones added
+ * again, so a unique key a row gave up to another (a memory replaced) is
+ * free before it is taken back.
+ */
+function dbGroups(items: readonly JournalItem[]): DbGroup[] {
+  const out: DbGroup[] = [];
+  for (const item of items) {
+    if (item.kind === "schema") out.push({ kind: "schema", item });
+    else if (item.kind === "row") {
+      const last = out[out.length - 1];
+      if (last?.kind === "rows") last.rows.push(item);
+      else out.push({ kind: "rows", rows: [item] });
+    }
+  }
+  const rank = (i: RowItem): number => (i.before === null ? 0 : i.after !== null ? 1 : 2);
+  for (const g of out) if (g.kind === "rows") g.rows.sort((a, b) => rank(a) - rank(b));
+  return out;
 }
 
 /** What a check says, or what stopped it. */

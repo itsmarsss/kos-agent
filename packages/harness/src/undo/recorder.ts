@@ -61,12 +61,12 @@ export class UndoRecorder {
   watch(turn: TurnRef, tool: string, input: Record<string, unknown>, place: CallPlace = {}): (() => void) | undefined {
     const effects = effectsOf(tool, input);
     if (!Object.keys(effects).length) return undefined;
-    if (effects.outside) return () => this.deps.journal.record(turn, tool, [this.outside(tool, input)]);
+    if (effects.outside) return () => this.keep(turn, tool, [this.outside(tool, input)]);
     let before: Before;
     try {
       before = this.before(effects, input, place);
     } catch (err) {
-      return () => this.deps.journal.record(turn, tool, [this.unwatched(tool, input, err)]);
+      return () => this.keep(turn, tool, [this.unwatched(tool, input, err)]);
     }
     const call = ++this.calls;
     const started = Date.now();
@@ -77,8 +77,17 @@ export class UndoRecorder {
       } catch (err) {
         entries = [this.unwatched(tool, input, err)];
       }
-      this.deps.journal.record(turn, tool, entries);
+      this.keep(turn, tool, entries);
     };
+  }
+
+  /** Into the journal; a journal that cannot be written never fails the call, which has already run. */
+  private keep(turn: TurnRef, tool: string, entries: readonly Entry[]): void {
+    try {
+      this.deps.journal.record(turn, tool, entries);
+    } catch (err) {
+      console.warn(`[undo] could not journal ${tool}:`, err instanceof Error ? err.message : String(err));
+    }
   }
 
   /**

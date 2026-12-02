@@ -122,6 +122,12 @@ function writable(db: Db, table: string): Set<string> {
   return new Set(info.filter((c) => c.hidden === 0).map((c) => c.name));
 }
 
+/** Whether a table still has every one of these columns (a generated one counts). */
+export function hasColumns(db: Db, table: string, columns: readonly string[]): boolean {
+  const now = new Set((db.prepare(`SELECT name FROM pragma_table_xinfo(?)`).all(table) as { name: string }[]).map((c) => c.name));
+  return now.size > 0 && columns.every((c) => now.has(c));
+}
+
 /** Put a row back as `to` (null: take it away), by rowid. */
 export function restoreRow(db: Db, table: string, rowid: number, to: Row | null): void {
   const t = quote(table);

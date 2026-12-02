@@ -28,6 +28,9 @@ export const TURN_BYTES_MAX = 256 * 1024 * 1024;
 export const CALL_FILES_MAX = 10_000;
 export const CALL_BYTES_MAX = 256 * 1024 * 1024;
 
+/** The largest file copied before a call that may change it. */
+export const FILE_STAGE_MAX = 32 * 1024 * 1024;
+
 /** Folders never journaled: dependencies, history and KOS's own, rebuilt rather than restored. */
 const SKIPPED = new Set(["node_modules", ".git", ".kos", ".venv", "__pycache__"]);
 
@@ -40,6 +43,8 @@ export interface Watched {
   stage?: string;
   /** Why nothing was staged: too many files, or a run whose writes are only new outputs. */
   unstaged?: string;
+  /** The look stopped at the file cap: what is past it is unknown, so nothing under these roots is put back. */
+  truncated?: boolean;
 }
 
 /** What is left of a turn's cap; shared by its calls. */
@@ -72,7 +77,8 @@ export class FileWatch {
   /** Look at these workspace paths before a call; with `stage`, copy every file under them. */
   before(paths: readonly string[], stage: boolean, unstaged = "only its new outputs are listed"): Watched {
     const roots = [...new Set(paths.map((p) => rootOf(this.ws, p)))];
-    const seen = this.walk(roots);
+    const { seen, truncated } = this.walk(roots);
+    if (truncated) return { roots, seen, truncated, unstaged: "too many files under it to look at" };
     const files = [...seen.values()].filter((s) => s.kind === "file");
     const bytes = files.reduce((sum, s) => sum + (s.kind === "file" ? s.size : 0), 0);
     if (!stage) return { roots, seen, unstaged };
@@ -82,7 +88,8 @@ export class FileWatch {
     const dir = this.blobs.stage();
     let n = 0;
     for (const [path, s] of seen) {
-      if (s.kind !== "file") continue;
+      // A big file is not copied on the chance the call changes it; if it does, it is listed and stays.
+      if (s.kind !== "file" || s.size > FILE_STAGE_MAX) continue;
       try {
         s.staged = this.blobs.copyInto(dir, this.ws.resolve(path), n++);
       } catch {
@@ -94,7 +101,9 @@ export class FileWatch {
 
   /** What changed since `before`, keeping what each changed file was while the turn's cap lasts. */
   after(before: Watched, budget: Budget): FileChange[] {
-    const now = this.walk(before.roots);
+    const { seen: now, truncated } = this.walk(before.roots);
+    // A capped look cannot tell a file the call made from one past the cap the first time: none is put back.
+    const blind = before.truncated === true || truncated;
     const out: FileChange[] = [];
     try {
       for (const path of [...new Set([...before.seen.keys(), ...now.keys()])].sort()) {
@@ -103,7 +112,7 @@ export class FileWatch {
         if (was?.kind === "dir" && is?.kind === "dir") continue;
         if (was?.kind === "file" && is?.kind === "file" && was.sig === is.sig) continue;
         const after: FileState = !is ? { kind: "absent" } : is.kind === "dir" ? { kind: "dir" } : this.stateOf(path, is);
-        const kept = this.keepBefore(was, before, budget);
+        const kept = blind ? { state: this.unknown(was), why: "what it was is not kept: too many files under it to look at" } : this.keepBefore(was, before, budget);
         if (kept.state.kind === "file" && after.kind === "file" && kept.state.sha === after.sha) continue;
         out.push({ path, before: kept.state, after, kept: kept.why === undefined, ...(kept.why ? { why: kept.why } : {}) });
       }
@@ -148,6 +157,12 @@ export class FileWatch {
     chmodSync(abs, to.mode);
   }
 
+  /** What a path was, as far as a capped look can say: never a claim that it was not there. */
+  private unknown(was: Seen | undefined): FileState {
+    if (was?.kind === "dir") return { kind: "dir" };
+    return { kind: "file", sha: "", size: was?.kind === "file" ? was.size : 0, mode: was?.kind === "file" ? was.mode : 0o644 };
+  }
+
   private stateOf(path: string, seen: Extract<Seen, { kind: "file" }>): FileState {
     try {
       return { kind: "file", sha: hashFile(this.ws.resolve(path)), size: seen.size, mode: seen.mode };
@@ -160,18 +175,22 @@ export class FileWatch {
     if (!was) return { state: { kind: "absent" } };
     if (was.kind === "dir") return { state: { kind: "dir" } };
     const unkept = (why: string): { state: FileState; why: string } => ({ state: { kind: "file", sha: "", size: was.size, mode: was.mode }, why });
-    if (!was.staged) return unkept(`what it was is not kept: ${before.unstaged ?? "it could not be copied"}`);
+    if (!was.staged) return unkept(`what it was is not kept: ${before.unstaged ?? (was.size > FILE_STAGE_MAX ? "it was too big to copy before the call" : "it could not be copied")}`);
     if (was.size > budget.left) return unkept("what it was is not kept: past the turn's cap on copies");
     budget.left -= was.size;
     const sha = this.blobs.keep(was.staged);
     return { state: { kind: "file", sha, size: was.size, mode: was.mode } };
   }
 
-  /** Every file and folder under these roots, by workspace path; links and KOS's own left out. */
-  private walk(roots: readonly string[]): Map<string, Seen> {
+  /** Every file and folder under these roots, by workspace path; links and KOS's own left out; `truncated` past the cap. */
+  private walk(roots: readonly string[]): { seen: Map<string, Seen>; truncated: boolean } {
     const out = new Map<string, Seen>();
+    let truncated = false;
     const visit = (rel: string): void => {
-      if (out.size > this.limits.files * 2) return;
+      if (out.size >= this.limits.files) {
+        truncated = true;
+        return;
+      }
       let st: Stats;
       try {
         st = lstatSync(this.ws.resolve(rel));
@@ -194,6 +213,6 @@ export class FileWatch {
       if (SKIPPED.has(top) || (top !== "" && isReservedName(top))) continue;
       visit(root);
     }
-    return out;
+    return { seen: out, truncated };
   }
 }

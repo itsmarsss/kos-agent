@@ -130,10 +130,12 @@ export function UndoSheet({
       const skip = sheet.items.filter((i) => (i.state === "ready" || i.state === "conflict") && !chosen.has(i.id)).map((i) => i.id);
       const force = sheet.items.filter((i) => i.state === "conflict" && chosen.has(i.id)).map((i) => i.id);
       const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force }) : { undone: [], left: [] };
-      if (rewind && rewindIndex !== undefined) await api.rewind(conversationId, rewindIndex, { cut: true });
+      // The chat goes back only when what was chosen did: words cut from under changes still in place would mislead.
+      const cut = rewind && rewindIndex !== undefined && out.left.length === 0;
+      if (cut) await api.rewind(conversationId, rewindIndex, { cut: true });
       const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
       if (out.left.length) toast({ kind: "warn", text: `${back}; ${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
-      else toast({ kind: "ok", text: rewind ? `${back} and took the chat back to before the turn` : back });
+      else toast({ kind: "ok", text: cut ? `${back} and took the chat back to before the turn` : back });
       onDone();
       onClose();
     } catch (err) {

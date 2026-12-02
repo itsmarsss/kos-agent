@@ -307,6 +307,14 @@ describe("undo a turn", () => {
       expect(undo.sheet("t2")!.items[0]).toMatchObject({ state: "kept", why: "drop_column has no reverse: what it removed is gone" });
     });
 
+    it("keeps a row whose table lost a column since", () => {
+      migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }, { name: "note", type: "TEXT" }] });
+      ws.db.exec("INSERT INTO gym_sets (id, note) VALUES (1, 'a')");
+      call("t1", "sql", { sql: "UPDATE gym_sets SET note = 'b'" }, () => ws.db.exec("UPDATE gym_sets SET note = 'b'"));
+      migrator.migrate("gym", { op: "drop_column", table: "sets", column: "note" });
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "kept", why: "its table's columns changed since this turn" });
+    });
+
     it("keeps a change a later one was made on top of", () => {
       migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }] });
       call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "kg", type: "REAL" } }));
@@ -374,6 +382,32 @@ describe("undo a turn", () => {
       done?.();
       expect(undo.sheet("t1")!.items[0]).toMatchObject({ kind: "outside", state: "outside" });
       expect(undo.sheet("t1")!.items[0]!.label).toMatch(/KOS could not journal it/);
+    });
+  });
+
+  describe("never in the way", () => {
+    it("lets the call stand when the journal cannot be written", () => {
+      vi.spyOn(store.journal, "record").mockImplementation(() => {
+        throw new Error("disk full");
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      expect(() => call("t1", "files.write", { path: "a.txt" }, () => put("a.txt", "x"))).not.toThrow();
+      expect(warn).toHaveBeenCalled();
+    });
+
+    it("puts nothing back under a folder too big to look at whole", () => {
+      store = { ...store, files: new (store.files.constructor as typeof import("./files.js").FileWatch)(ws, store.blobs, { files: 3, bytes: 1 << 20 }) };
+      recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t });
+      for (const n of [1, 2, 3, 4, 5]) put(`big/${n}.txt`, String(n));
+      call("t1", "shell.run", { command: "make" }, () => {
+        unlinkSync(join(root, "big/1.txt"));
+        put("big/6.txt", "6");
+      });
+      const items = undo.sheet("t1")!.items;
+      expect(items.length).toBeGreaterThan(0);
+      expect(items.every((i) => i.state === "kept")).toBe(true);
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("big/2.txt")).toBe("2");
     });
   });
 
