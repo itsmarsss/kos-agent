@@ -127,30 +127,6 @@ export function writtenTables(sql: string): string[] {
   return out;
 }
 
-/** A table a write statement changes, and which of its columns: "*" for rows added or removed, or a SET this cannot read. */
-export interface WrittenTable {
-  table: string;
-  columns: string[] | "*";
-}
-
-/**
- * What a write statement changes, by table and column, from its code
- * (literals and comments out, as `codeOf` gives it). An UPDATE that names
- * its columns in a plain SET changes those; anything else (an insert, a
- * delete, an upsert, a SET of a row value) is the whole table. Over-reading
- * is the safe side: every `name =` in a SET counts, a comparison in a
- * subquery included.
- */
-export function writtenColumns(code: string): WrittenTable[] {
-  const tables = writtenTables(code);
-  // UPDATE OR REPLACE may delete the rows it collides with, so it is the whole table too.
-  const update = /^\s*update\s+(or\s+\w+\s+)?[`"[]?([a-z_][a-z0-9_]*)[`"\]]?\s+set\s+([\s\S]*?)(?:\bwhere\b|\breturning\b|\bfrom\b|$)/i.exec(code);
-  if (update?.[1]) return [{ table: update[2]!.toLowerCase(), columns: "*" }];
-  if (!update || /^\s*\(/.test(update[3]!)) return tables.map((table) => ({ table, columns: "*" }));
-  const columns = [...update[3]!.matchAll(/[`"[]?([a-z_][a-z0-9_]*)[`"\]]?\s*=/gi)].map((m) => m[1]!.toLowerCase());
-  return tables.map((table) => ({ table, columns: table === update[2]!.toLowerCase() && columns.length ? [...new Set(columns)] : "*" }));
-}
-
 /**
  * The first word of a shell command, when it is one command and not a
  * pipeline, a chain, a substitution or an assignment. Undefined otherwise,

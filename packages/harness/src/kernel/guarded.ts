@@ -12,7 +12,8 @@ import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
 import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
-import { isSqlWrite, writtenColumns, writtenTables, type WrittenTable } from "../risk/rules.js";
+import { isSqlWrite, writtenTables } from "../risk/rules.js";
+import type { RowWrites } from "./rowmarks.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { codeOf } from "../tools/fence.js";
 import { changed } from "./marks.js";
@@ -80,8 +81,13 @@ export interface GuardedToolsDeps {
   guestTables?: () => readonly string[];
   /** Tables tainted turns wrote, and the hook that keeps more: rows read back from them taint the turn that reads them. */
   taintedTables?: { list(): readonly string[]; add(tables: readonly string[]): void };
-  /** Keeps what the model's own sql wrote in a tainted turn, by table and column: a job's fixed post read from it asks (kernel/jobposts.ts). */
-  modelWrites?: { add(writes: readonly WrittenTable[]): void };
+  /**
+   * Reads what a call could write before it runs and returns what compares
+   * after (kernel/rowmarks.ts): a tainted turn's changes are kept cell by
+   * cell, and a clean write clears what it rewrote. A job's fixed post read
+   * from a kept row asks (kernel/jobposts.ts).
+   */
+  rowWrites?: RowWrites;
   /** The owner's own words this turn, when it began from them: a site they name is theirs to go to, tainted or not. */
   said?: string;
   /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
@@ -380,10 +386,7 @@ export class GuardedTools implements ToolBox {
     noteFollowed(name, input, this.taint);
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back.
     const sql = name === "sql" && typeof input["sql"] === "string" ? input["sql"] : "";
-    if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) {
-      this.deps.taintedTables?.add(writtenTables(codeOf(sql)));
-      this.deps.modelWrites?.add(writtenColumns(codeOf(sql)));
-    }
+    if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) this.deps.taintedTables?.add(writtenTables(codeOf(sql)));
     // A file keeps where it came from: written by a tainted turn, or moved or copied from one that came from outside.
     if (!result.isError && FILE_WRITES.has(name)) {
       const from = typeof input["from"] === "string" ? fileTainted(place(input["from"]), context) : false;
@@ -539,7 +542,10 @@ export class GuardedTools implements ToolBox {
       try {
         const execute = (): Promise<ToolExecution> => (site ? onSite.run(site, () => registry.execute(n, placed.input)) : registry.execute(n, placed.input));
         const watched = this.watchWrites(n, placed.input);
+        // Whether this turn had read outside text before the call, not after what the call itself returns.
+        const rows = this.deps.rowWrites?.watch(n, placed.input, this.taint.tainted);
         const done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
+        if (!done.isError) rows?.();
         const scrubbed = { ...done, content: secrets.scrub(done.content) };
         this.noteRead(n, placed.input, scrubbed);
         watched?.();
