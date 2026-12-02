@@ -2,13 +2,18 @@ import { spawnSync } from "node:child_process";
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { ToolRegistry } from "../agent/registry.js";
 
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
+import { createMcpModule, type McpServerConfig } from "../tools/mcp.js";
 import { LOG_MAX_BYTES, forget, googlePlaces, preparePlaces, readAccount, readSettingsFile, writeSettingsFile } from "./account.js";
 import { GOOGLE_HARNESS } from "./client.js";
-import { GoogleConnection, RESOLVED_BEFORE, SIGN_IN_AGAIN, WORKSPACE_MCP, jailed, missingScopes, permissionArgs, presentResult, scopesFor, spawnWarm, installArgs, warmRun, type AuthSession, type WarmRun } from "./connection.js";
+import { GOOGLE_SERVER, GoogleConnection, RESOLVED_BEFORE, SIGN_IN_AGAIN, WORKSPACE_MCP, jailed, missingScopes, permissionArgs, presentResult, scopesFor, spawnWarm, installArgs, warmRun, type AuthSession, type WarmRun } from "./connection.js";
 
 const CLIENT = { installed: { client_id: "123-abc.apps.googleusercontent.com", client_secret: "GOCSPX-not-a-real-secret-0000" } };
 const URL_SAID = "**ACTION REQUIRED**\n   Authorization URL: https://accounts.google.com/o/oauth2/auth?client_id=123&state=s\n2. ...";
@@ -560,3 +565,84 @@ describe("disconnecting", () => {
     expect(c.account()).toBeUndefined();
   });
 });
+
+describe("the vault opening after boot", () => {
+  const PASS = "a passphrase long enough to keep";
+
+  /** A host restarted on a passphrase vault: the client and sign-in are there, the vault locked until the owner opens it. */
+  async function restarted(settings: Partial<{ on: boolean }> = {}) {
+    const dir = join(root, "locked");
+    const before = new Vault({ dir });
+    await before.init({ passphrase: PASS });
+    const places = googlePlaces({ KOS_GOOGLE_DIR: join(root, "google") });
+    const first = new SecretsRegistry();
+    first.attachVault(before);
+    const setup = new GoogleConnection({ secrets: first, places, warm: async () => undefined });
+    setup.importClient(CLIENT);
+    signInAs(setup, "me@example.com", scopesFor({ on: true, changes: false, send: false }));
+    if (settings.on === false) await setup.setSettings({ on: false });
+    await setup.close();
+
+    const locked = new Vault({ dir });
+    const registry = new SecretsRegistry();
+    registry.attachVault(locked);
+    const google = new GoogleConnection({ secrets: registry, places, warm: async () => undefined });
+    let starts = 0;
+    const mcp = createMcpModule({
+      workspaceRoot: root,
+      secrets: registry,
+      config: () => {
+        const own = google.server();
+        const servers: Record<string, McpServerConfig> = own ? { [GOOGLE_SERVER]: own } : {};
+        return { servers };
+      },
+      transportFor: () => {
+        starts++;
+        return toolServer();
+      },
+      report: () => undefined,
+    });
+    // As boot wires it: a change of Google's brings the MCP set in line.
+    google.onChange(() => mcp.reload());
+    const tools = new ToolRegistry();
+    await mcp.activate({ registerTool: (d, f, r, m) => tools.register(d, f, r, m) });
+    return { vault: locked, google, mcp, starts: () => starts, up: () => mcp.status()[GOOGLE_SERVER]?.connected === true };
+  }
+
+  it("brings the server up once when the vault is unlocked, and takes it down when it locks", async () => {
+    const h = await restarted();
+    expect(h.google.status().vault).toMatch(/locked/);
+    expect(h.up()).toBe(false);
+    await h.vault.unlock(PASS);
+    await until(h.up);
+    expect(h.up()).toBe(true);
+    // An edit that leaves the vault open, and a reload from elsewhere, start nothing again.
+    h.vault.add({ label: "a note", kind: "note", values: { text: "nothing here" } });
+    await h.mcp.reload();
+    expect(h.starts()).toBe(1);
+    // A vault file that no longer opens is a vault locked: the server goes.
+    writeFileSync(join(root, "locked", "vault.kosv"), "not a vault", { mode: 0o600 });
+    h.vault.status();
+    await until(() => !h.up());
+    expect(h.mcp.status()[GOOGLE_SERVER]).toBeUndefined();
+    await h.mcp.deactivate!();
+  });
+
+  it("starts nothing when Google is switched off", async () => {
+    const h = await restarted({ on: false });
+    await h.vault.unlock(PASS);
+    await h.mcp.reload();
+    expect(h.starts()).toBe(0);
+    expect(h.up()).toBe(false);
+    await h.mcp.deactivate!();
+  });
+});
+
+/** A tool server in this process, over the SDK's in-memory transport: nothing is spawned. */
+function toolServer(): InMemoryTransport {
+  const server = new McpServer({ name: "fake-google", version: "0.0.0" });
+  server.registerTool("list_calendars", { description: "Lists calendars", inputSchema: {} }, async () => ({ content: [{ type: "text", text: "none" }] }));
+  const [client, serverSide] = InMemoryTransport.createLinkedPair();
+  void server.connect(serverSide);
+  return client;
+}

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { ToolRegistry } from "../agent/registry.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { Vault } from "../secrets/vault.js";
 import {
   createMcpModule,
   floorFor,
@@ -374,6 +375,46 @@ describe("an MCP server's secrets", () => {
         server.closeAllConnections();
         server.close();
       }
+    }
+  });
+});
+
+describe("a server whose secret is in a vault opened after boot", () => {
+  it("comes up when the vault is unlocked, once, however many reloads are asked together", async () => {
+    const root = mkdtempSync(join(tmpdir(), "kos-mcp-vault-"));
+    try {
+      const pass = "a passphrase long enough to keep";
+      const first = new Vault({ dir: join(root, "secrets") });
+      await first.init({ passphrase: pass });
+      const handle = first.add({ label: "Notion", kind: "apikey", values: { token: "ntn_vault_secret_value_0000" }, policy: { unattended: true } });
+      const vault = new Vault({ dir: join(root, "secrets") });
+      const secrets = new SecretsRegistry({}, { [handle]: { servers: ["notion"] } });
+      secrets.attachVault(vault);
+      const fake = fakeServer();
+      let starts = 0;
+      const registry = new ToolRegistry();
+      const module = createMcpModule({
+        workspaceRoot: root,
+        secrets,
+        config: () => ({ servers: { notion: { command: "unused", env: { NOTION_TOKEN: `{{secret:${handle}}}` } } } }),
+        // Placed as a spawn would place them: a secret the locked vault cannot give fails the start.
+        transportFor: (name, server) => {
+          mcpSettings(name, server, secrets);
+          starts++;
+          return fake.transport();
+        },
+        report: () => undefined,
+      });
+      await module.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+      expect(module.status().notion).toMatchObject({ connected: false, error: expect.stringMatching(/no secret named/) });
+      await vault.unlock(pass);
+      await Promise.all([module.reload(), module.reload()]);
+      expect(module.status().notion?.connected).toBe(true);
+      expect(starts).toBe(1);
+      expect(registry.defs().map((d) => d.name)).toContain("mcp.notion.add");
+      await module.deactivate!();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
