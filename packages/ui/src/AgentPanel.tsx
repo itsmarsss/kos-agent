@@ -195,6 +195,15 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
                 {paused ? "Resume" : "Pause"}
               </button>
             </div>
+            {/* Its history is its memory, so its taint stays with it until you trust it again. */}
+            {agent.thread?.tainted && (
+              <p className="chats-tainted" role="note" title={agent.thread.tainted}>
+                Read outside text
+                <button type="button" className="link" disabled={busy} onClick={() => void run(() => api.trustChat(agent.conversationId).then(() => undefined), `${title} is trusted again`)}>
+                  Trust this chat again
+                </button>
+              </p>
+            )}
           </>
         ) : (
           <>

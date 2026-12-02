@@ -55,6 +55,10 @@ import {
   type Tab,
   type Then,
 } from "@kos/browser";
+import { hostOf } from "../risk/rules.js";
+import { ChatTaints } from "./chattaint.js";
+import { fileMarks, tableMarks } from "./marks.js";
+import { Taint } from "../risk/taint.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
 /** What a checkout check reads of a page: the first checkout phrase anywhere in its words, a card field, a payment provider's frame. */
@@ -78,7 +82,7 @@ import { bootKernel, callerBlobOf } from "./boot.js";
 import { fileHomeOf, homeNote } from "./home.js";
 import { artifactFileRefusal, whyNot } from "../tools/systems.js";
 import { isKosState } from "../tools/files.js";
-import { fence, type Reach } from "../tools/fence.js";
+import { fence, isKernelTable, type Reach } from "../tools/fence.js";
 import { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 export { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 import { CronService, type CronFireResult } from "./cronservice.js";
@@ -133,7 +137,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { caller, guestOrigin, isAttended, isOwnerTurn, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { caller, guestOrigin, isAttended, isOwnerTurn, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -175,7 +179,7 @@ import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type ThemeMode } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -257,6 +261,13 @@ export const BUILD_SETTINGS_KEY = "builds";
 
 /** Who may see each Discord server channel, by binding; absent means the owner alone. */
 export const CHANNEL_AUDIENCE_KEY = "discord.audience";
+/** Where the tables tainted turns wrote are kept (risk/taint.ts). */
+export const TAINTED_TABLES_KEY = "taint.tables";
+/** Where the files that came from outside, or that tainted turns wrote, are kept. */
+export const TAINTED_FILES_KEY = "taint.files";
+const TAINTED_FILES_MAX = 5000;
+/** A file that came from outside: what the owner was sent, what a browser downloaded. */
+const INBOUND_FILE = /(^|\/)(uploads|downloads)\//i;
 /** When each server channel's members reach its chat, by what it is bound to; absent means always. */
 export const CHANNEL_LISTEN_KEY = "discord.listen";
 /** Which Discord thread stands for which chat. */
@@ -426,7 +437,7 @@ export function notRunNote(said: string[]): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -571,6 +582,8 @@ export class Kernel {
   readonly settings: SettingsStore;
   /** Each chat's mode: Ask, or Auto within its bounds. */
   readonly modes: ChatModes;
+  /** What each chat's history holds that the owner did not write (chattaint.ts). */
+  private readonly chatTaints: ChatTaints;
   /** Whether each chat's latest turn began under Auto, for a surface to say so with its answer. */
   private readonly underAuto = new Map<string, boolean>();
   readonly memoryWriter: MemoryWriter;
@@ -881,6 +894,7 @@ export class Kernel {
       },
       onToolRan: (tool) => this.afterToolRan(tool),
       handleMessage: (text, opts) => this.resumeDecided(text, opts),
+      guestTables: () => this.guestTablePrefixes(),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
       codes: args.secrets.codes,
@@ -942,6 +956,7 @@ export class Kernel {
       facts: args.memoryWriter,
       // A blob with memory of its own keeps what the owner tells it.
       scopeOf: (id) => this.roleScope(this.conversations.get(id)),
+      tainted: (id) => this.chatTaints.of(id).length > 0,
       embedder: args.embedder,
       events: args.events,
       conversations: args.conversations,
@@ -957,6 +972,7 @@ export class Kernel {
     this.settings = args.settings;
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
+    this.chatTaints = new ChatTaints(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
     if (this.modes.migrated.length) {
       const named = this.modes.migrated.map((id) => this.conversations.get(id)?.title ?? id).join(", ");
@@ -1066,6 +1082,8 @@ export class Kernel {
       context?: string;
       /** That context only says where: the words may still be taken into a turn already running, with it. */
       contextRides?: boolean;
+      /** What the context quoted that the owner did not write: the turn starts tainted with it. */
+      contextTaint?: TaintSource;
       /** What the owner quoted with the words: kept with the message and shown with it, told to the model as the page's words. */
       quote?: Quote;
       /** What guests said in the room in between: kept beside the words as untrusted room talk, never read as them. */
@@ -1092,6 +1110,10 @@ export class Kernel {
       priorTurns?: ModelMessage[];
       /** Left waiting by the last process and run now: nothing on its surface is waiting to post the answer. */
       replayed?: boolean;
+      /** The taint of the turn passing this work on, shared: what either reads taints both (risk/taint.ts). */
+      taint?: Taint;
+      /** What the turn this carries on had read that the owner did not write: a decision's resume starts tainted with it. */
+      tainted?: readonly TaintSource[];
     } = {},
   ): Promise<HandleResult> {
     if (this.killSwitch.halted) {
@@ -1175,7 +1197,7 @@ export class Kernel {
     /** The waiting row this turn runs, so a page showing it waiting knows which went. */
     let ran: number | undefined;
     // Heard mid-turn only when they are the owner's own words: another chat's or a door's passed on run as a turn of their own, judged as theirs.
-    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.roomTalk && !opts.quote) {
+    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.contextTaint && !opts.roomTalk && !opts.quote) {
       const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
@@ -1249,6 +1271,12 @@ export class Kernel {
       replayed?: boolean;
       /** The waiting row these words were, when they waited. */
       pendingId?: number;
+      /** The taint of the turn passing this work on, shared. */
+      taint?: Taint;
+      /** What the turn this carries on had read that the owner did not write. */
+      tainted?: readonly TaintSource[];
+      /** What the words' context quoted that the owner did not write. */
+      contextTaint?: TaintSource;
       /** The secrets whose values were masked out of these words on the way in. */
       masked?: string[];
       /** The vault was locked then, so only shapes and the scrub index were looked for. */
@@ -1274,6 +1302,9 @@ export class Kernel {
       this.underAuto.set(sessionId, false);
       // A guest's words reach no further than their room's project, here and wherever the work is passed.
       const guest = opts.guested ?? (opts.guest ? this.guestRoomOf(sessionId) : undefined);
+      const taint = this.turnTaint(sessionId, opts);
+      // What it reads stays in this chat's history, and so with the chat (chattaint.ts); an aside records nothing.
+      if (!opts.noSession) taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
       const stop = this.stopFor(sessionId, turnId);
       const previousConversation = this.currentConversationId;
       this.currentConversationId = sessionId;
@@ -1346,8 +1377,12 @@ export class Kernel {
           attended,
           owner,
           ownWords,
+          ...(ownWords && text.trim() ? { said: text } : {}),
           ...(guest ? { guest } : {}),
+          taint,
           ...(scheduledId !== undefined ? { scheduled: scheduledId } : {}),
+          // KOS's own upkeep: once tainted, its memory changes are held by the tools, not asked about.
+          ...(scheduledId !== undefined && this.crons.get(scheduledId)?.name.startsWith("kos.") ? { upkeep: true } : {}),
           // A repair KOS began on its own has nobody watching: what it asks waits in the Inbox for the owner rather than lapsing in half an hour.
           ...(opts.via === "fix" && !owner ? { waitForApproval: false } : {}),
           // Where the words were said, for a start on that device that needs no ask from a tool.
@@ -1395,6 +1430,10 @@ export class Kernel {
           ? this.facts.standing(userId, guestScopes, STANDING_LIMIT)
           : this.facts.standing(userId, [GLOBAL_SCOPE, ...(conversation?.projectSlug ? [projectScope(conversation.projectSlug)] : []), ...(own ? [own] : [])], STANDING_LIMIT);
         recall.facts = withStanding(standing, recall.facts);
+        // An answer given in a chat that read outside text is that chat's to recall, not every chat's: left out here.
+        recall.events = recall.events.filter((e) => e.trust !== "external" || e.conversationId === sessionId);
+        // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
+        if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
         // A mention is a promise that the thing named is to hand. Resolved
         // here so the agent gets the file's contents or the page's spec
@@ -1958,7 +1997,7 @@ export class Kernel {
    * unaddressed messages go to the job's place, and its answer is told as a
    * run's, once it ends, rather than as a conversation's.
    */
-  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean }): Promise<HandleResult> {
+  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; tainted?: readonly TaintSource[] }): Promise<HandleResult> {
     const { unattended, ...resume } = opts;
     const job = unattended ? this.jobOfThread(opts.sessionId) : undefined;
     if (!job) return this.handleMessage(text, resume);
@@ -2112,6 +2151,17 @@ export class Kernel {
 
   private async runJobTurn(prompt: string, job: CronJob): Promise<JobTurn & { later?: Promise<JobTurn> }> {
     const id = this.jobThread(job);
+    /*
+     * Each run of a job starts from no history, so one run's reads neither
+     * steer nor taint the next: a job's prompt says all it needs. A blob's
+     * history is its memory, so a blob keeps it, and its taint with it,
+     * until the owner trusts it again on its page.
+     */
+    if (!job.agent) {
+      // Set aside, not lost: the thread still shows last week's run above this one.
+      this.sessions.clear(id, "run");
+      this.chatTaints.clear(id);
+    }
     const mark = this.audit.lastId();
     const since = Date.now();
     /*
@@ -3312,9 +3362,11 @@ export class Kernel {
      * no more than: read from the call that sends it unless said, so a
      * guest's or a schedule's turn handing work on hands on none of the
      * owner's reach, and a guest's none past their room's project. A door
-     * outside any turn (the dashboard) says so itself.
+     * outside any turn (the dashboard) says so itself. The sender's taint
+     * is shared rather than copied: what the target reads taints the turn
+     * waiting on its reply too.
      */
-    as: { attended: boolean; owner: boolean; guest?: GuestOrigin } = { attended: isAttended(), owner: isOwnerTurn(), guest: guestOrigin() },
+    as: { attended: boolean; owner: boolean; guest?: GuestOrigin; taint?: Taint } = { attended: isAttended(), owner: isOwnerTurn(), guest: guestOrigin(), taint: turnTaint() },
   ): Promise<{ reply: string; conversationId: string }> {
     const conversation = this.conversations.get(conversationId);
     if (!conversation) throw new Error(`no such conversation: ${conversationId}`);
@@ -3337,6 +3389,7 @@ export class Kernel {
         attended: as.attended,
         owner: as.owner,
         ...(as.guest ? { guested: as.guest } : {}),
+        ...(as.taint ? { taint: as.taint } : {}),
         ...(from ? { from } : {}),
         ...(trail.length ? { trail } : {}),
         // A guest's work is no orchestrator's: it runs with the guest tools the target's own scope allows.
@@ -3384,6 +3437,8 @@ export class Kernel {
       sessionId: conversation.id,
       userId: this.profile.ownerId,
       origin: "system",
+      // A suggestion raised after outside text carries it: the yes is to the suggestion, not to that text.
+      ...(suggestion.taint?.length ? { tainted: suggestion.taint } : {}),
     }).catch(() => undefined);
     this.suggestions.resolve(id, `accepted; working in ${conversation.id}`);
     return { conversationId: conversation.id, title };
@@ -3391,6 +3446,7 @@ export class Kernel {
 
   clearSession(sessionId: string): void {
     this.sessions.clear(sessionId);
+    this.chatTaints.clear(sessionId);
   }
 
   /**
@@ -3477,6 +3533,8 @@ export class Kernel {
       case "clear": {
         if (history.length === 0) return { reply: "Nothing to forget; this chat is empty." };
         this.sessions.clear(conversationId);
+        // Out of the model's context, what it held is no longer in the chat's turns.
+        this.chatTaints.clear(conversationId);
         // Careful about what this actually promises. Clearing takes the
         // transcript out of the model's context, not anything saved to
         // memory, and saved facts are recalled into later turns: the first
@@ -3505,6 +3563,15 @@ export class Kernel {
             result.summary,
           ].join("\n"),
         };
+      }
+
+      case "trust": {
+        // Loosens what runs unasked here, so the owner's alone, and never from a text message.
+        if (!owner) return { reply: "Only the owner trusts a chat again." };
+        if (!CONTROL_SURFACES.has(channel)) return { reply: controlElsewhere("Trusting a chat again") };
+        const read = taintLine(this.chatTaints.of(conversationId));
+        if (!this.chatTaints.clear(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
+        return { reply: `Trusted again: ${read ? read.replace(/^After reading: /, "what it read (") + ") " : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
       }
 
       case "fork": {
@@ -3691,7 +3758,7 @@ export class Kernel {
 
   /** A copy of a conversation's settings under a new title, in the same project. */
   private forkOf(source: Conversation, title: string, channel?: string): Conversation {
-    return this.conversations.create({
+    const fork = this.conversations.create({
       userId: source.userId,
       title,
       ...(channel ? { channel } : {}),
@@ -3699,6 +3766,19 @@ export class Kernel {
       ...(source.toolAllow !== null ? { toolAllow: source.toolAllow } : {}),
       ...(source.projectSlug ? { projectSlug: source.projectSlug } : {}),
     });
+    // A copy of the history holds what it held.
+    this.chatTaints.copy(source.id, fork.id);
+    return fork;
+  }
+
+  /** What this chat's history holds that the owner did not write: its turns start tainted with it. */
+  chatTaint(conversationId: string): TaintSource[] {
+    return this.chatTaints.of(conversationId);
+  }
+
+  /** The owner trusts the chat again: its history is theirs, and its turns start clean. True when it was tainted. */
+  trustChat(conversationId: string): boolean {
+    return this.chatTaints.clear(conversationId);
   }
 
   /**
@@ -4055,6 +4135,68 @@ export class Kernel {
   }
 
   /** Who may see each server channel, by what it is bound to; absent means the owner alone. */
+  /**
+   * A turn's taint as it starts: shared with the turn that passed the work
+   * on, else what the turn it carries on had read, and marked with what
+   * arrives with its words that the owner did not write: a guest's
+   * message, room talk, a quoted page, a file.
+   */
+  private turnTaint(sessionId: string, opts: { taint?: Taint; tainted?: readonly TaintSource[]; guest?: Guest; guested?: GuestOrigin; roomTalk?: string; quote?: Quote; attachments?: Attachment[]; contextTaint?: TaintSource; contextFrom?: string }): Taint {
+    const taint = opts.taint ?? new Taint(opts.tainted ?? []);
+    // What the chat's history holds, or the history an aside borrows.
+    for (const source of this.chatTaints.of(opts.contextFrom ?? sessionId)) taint.mark(source);
+    if (opts.contextTaint) taint.mark(opts.contextTaint);
+    if (opts.guest) taint.mark({ kind: "guest", where: opts.guest.name });
+    else if (opts.guested) taint.mark({ kind: "guest" });
+    if (opts.roomTalk?.trim()) taint.mark({ kind: "guest", where: "people in the room" });
+    if (opts.quote) {
+      const host = hostOf(opts.quote.from) ?? opts.quote.from;
+      taint.mark({ kind: "page", ...(host ? { where: host } : {}) });
+    }
+    for (const file of opts.attachments ?? []) taint.mark({ kind: "file", where: file.name });
+    return taint;
+  }
+
+  /** Tables a tainted turn wrote, kept so a turn reading them back is tainted too: out of sql's reach, in KOS's settings. */
+  private taintedTables(): string[] {
+    const kept = this.settings.get(TAINTED_TABLES_KEY);
+    return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
+  }
+
+  /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
+  private taintedFiles(): string[] {
+    const kept = this.settings.get(TAINTED_FILES_KEY);
+    return Array.isArray(kept) ? kept.filter((p): p is string => typeof p === "string") : [];
+  }
+
+  private keepTaintedFiles(paths: readonly string[]): void {
+    const kept = this.taintedFiles();
+    const fresh = [...new Set(paths)].filter((p) => p && !kept.includes(p));
+    if (!fresh.length) return;
+    // Past the cap, the oldest of what tainted turns wrote goes first; a file that came from outside is never let go.
+    const all = [...kept, ...fresh];
+    const inbound = all.filter((p) => INBOUND_FILE.test(p));
+    const written = all.filter((p) => !INBOUND_FILE.test(p));
+    this.settings.set(TAINTED_FILES_KEY, [...inbound, ...written.slice(Math.max(0, written.length - Math.max(0, TAINTED_FILES_MAX - inbound.length)))]);
+  }
+
+  private keepTaintedTables(tables: readonly string[]): void {
+    const kept = this.taintedTables();
+    const fresh = tables.filter((t) => !isKernelTable(t) && !kept.includes(t));
+    if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...kept, ...fresh]);
+  }
+
+  /** Table prefixes of the projects a guest may write in: every project with a place opened to guests. */
+  private guestTablePrefixes(): string[] {
+    const slugs = new Set<string>();
+    for (const [key, audience] of Object.entries(this.channelAudiences())) {
+      if (audience !== "guests") continue;
+      const slug = this.projectOf(key) ?? (key.startsWith("project:") ? key.slice("project:".length) : null);
+      if (slug) slugs.add(slug);
+    }
+    return [...slugs].map((slug) => `${slug}_`);
+  }
+
   channelAudiences(): Record<string, Audience> {
     const raw = this.settings.get(CHANNEL_AUDIENCE_KEY);
     if (typeof raw !== "object" || raw === null) return {};
@@ -4130,6 +4272,8 @@ export class Kernel {
     roomTalk?: string;
     /** That context only says where: it rides with the words into a turn already running. */
     contextRides?: boolean;
+    /** What the context quoted that the owner did not write. */
+    contextTaint?: TaintSource;
     /** What the owner quoted with the words, and where from. */
     quote?: Quote;
     /** The surface keeps to its own chats: its commands list and move among those alone. */
@@ -4221,6 +4365,7 @@ export class Kernel {
       ...(input.members?.length ? { members: input.members } : {}),
       ...(input.context ? { context: input.context } : {}),
       ...(input.contextRides ? { contextRides: true } : {}),
+      ...(input.contextTaint ? { contextTaint: input.contextTaint } : {}),
       ...(input.quote ? { quote: input.quote } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
       /*
@@ -4349,6 +4494,12 @@ export class Kernel {
     heard?: () => HeardWords | undefined;
     /** The turn's stop. */
     signal?: AbortSignal;
+    /** What the turn has read that the owner did not write. */
+    taint?: Taint;
+    /** The owner's own words this turn, when it began from them. */
+    said?: string;
+    /** A run of KOS's own upkeep. */
+    upkeep?: boolean;
   } = {}): GuardedTools {
     const shelf = this.shelf && this.behaviour().smartContext ? this.shelf : undefined;
     return new GuardedTools({
@@ -4401,6 +4552,14 @@ export class Kernel {
       ...(opts.scheduled !== undefined && this.crons.get(opts.scheduled) ? { scheduledSince: this.crons.get(opts.scheduled)!.createdAt } : {}),
       ...(opts.guest ? { guest: opts.guest } : {}),
       ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.taint ? { taint: opts.taint } : {}),
+      ...(opts.said ? { said: opts.said } : {}),
+      ...(opts.upkeep ? { upkeep: true } : {}),
+      guestTables: () => this.guestTablePrefixes(),
+      taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
+      chatTainted: (id) => this.chatTaints.of(id).length > 0,
+      taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
+      marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);
@@ -4670,6 +4829,7 @@ export class Kernel {
         // simply sent twice) is the file already there, not a copy of it.
         const final = keepFile(this.workspace, dir, name, Buffer.from(file.data, "base64"));
         kept.push({ name: file.name, path: `${dir}/${final}` });
+        this.keepTaintedFiles([`${dir}/${final}`]);
       } catch (err) {
         console.warn(`[kernel] could not keep ${file.name}:`, err instanceof Error ? err.message : String(err));
       }

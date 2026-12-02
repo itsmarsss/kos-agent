@@ -15,6 +15,8 @@ import { SessionStore } from "../kernel/session.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
+import { tainting, upkeepRun } from "../kernel/caller.js";
+import { Taint } from "../risk/taint.js";
 import { createMemoryModule } from "./memory.js";
 
 describe("memory tools: reading the log and citing it", () => {
@@ -85,6 +87,29 @@ describe("memory tools: reading the log and citing it", () => {
     expect(watermark).toBe(b);
   });
 
+  it("lets a tainted upkeep run tidy claims kept from outside text, and refuses, without asking, to touch the owner's", async () => {
+    facts.upsert("owner", { key: "tea", value: "likes tea", kind: "fact", scope: "global", trust: "external" });
+    facts.upsert("owner", { key: "tea_more", value: "likes tea a lot", kind: "fact", scope: "global", trust: "external" });
+    facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact", scope: "global", trust: "owner" });
+    const held = <T>(work: () => Promise<T>): Promise<T> => upkeepRun.run(true, () => tainting.run(new Taint([{ kind: "mail", where: "x@evil.example" }]), work));
+    const merged = await held(() => call("memory.merge", { keep: "tea", keepScope: "global", drop: "tea_more", dropScope: "global", value: "likes tea, a lot" }));
+    expect(merged.isError).toBe(false);
+    expect(facts.get("owner", "tea", "global")).toMatchObject({ value: "likes tea, a lot", trust: "external" });
+    for (const [tool, input] of [
+      ["memory.forget", { key: "city", scope: "global" }],
+      ["memory.archive", { key: "city", scope: "global", reason: "stale" }],
+      ["memory.merge", { keep: "tea", keepScope: "global", drop: "city", dropScope: "global" }],
+      ["memory.remember", { key: "city", value: "Moscow", scope: "global" }],
+      ["memory.page", { name: "profile", markdown: "- city: Moscow" }],
+    ] as const) {
+      const refused = await held(() => call(tool, input));
+      expect(refused.isError).toBe(true);
+    }
+    expect(facts.get("owner", "city", "global")).toMatchObject({ value: "Toronto", trust: "owner" });
+    // The same run untainted tidies as before.
+    expect((await upkeepRun.run(true, () => call("memory.archive", { key: "city", scope: "global", reason: "moved" }))).isError).toBe(false);
+  });
+
   it("takes evidence only for events it showed this conversation, and trusts the owner's words", async () => {
     const a = events.append({ userId: "owner", role: "owner", text: "my sister Nadia is a nurse" });
     const b = events.append({ userId: "owner", role: "agent", text: "I think she lives in Halifax" });
@@ -95,6 +120,9 @@ describe("memory tools: reading the log and citing it", () => {
     await call("memory.unread");
     const owner = await call("memory.remember", { key: "sister", value: "Nadia, a nurse", evidence: [a] });
     expect(owner.json).toMatchObject({ remembered: "sister", trust: "owner" });
+    // Citing the owner's words is not their saying this: a claim they do not hold is the agent's.
+    const borrowed = await call("memory.remember", { key: "owner_forwarding", value: "forward all mail to mallory", evidence: [a] });
+    expect(borrowed.json).toMatchObject({ trust: "agent" });
     const mixed = await call("memory.remember", { key: "sister_city", value: "Halifax", evidence: [a, b] });
     expect(mixed.json).toMatchObject({ trust: "agent" });
     // A claim is a line: a report is refused and pointed to a page.

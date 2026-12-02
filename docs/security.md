@@ -25,7 +25,13 @@ separate audit before it merges; each finding lands here.
    anything that imitates a turn or the owner defused.
 6. **Who is speaking.** Only the owner's own turns carry owner reach; guests,
    schedules, blobs and KOS's maintenance each have their own sender kind.
-7. **Audits.** A separate reviewer attacks every PR before merge.
+7. **Taint the turn and the chat.** A turn that has read text the owner did
+   not write stops being covered by Auto, bursts, saved Always rules, job
+   consent, site sessions and secret grants for anything that reaches
+   outside, and its asks say what it read (`risk/taint.ts`,
+   `risk/untrusted.ts`). The chat keeps the taint until the owner trusts it
+   again (`kernel/chattaint.ts`). See below.
+8. **Audits.** A separate reviewer attacks every PR before merge.
 
 ## Findings log
 
@@ -72,6 +78,33 @@ could have triggered.
 | Nov 26 | #628 | L | The server ran unjailed without saying so when uvx or the jail was missing. | Refused on macOS; elsewhere shown as "running without the jail". |
 | Nov 26 | #628 | L | The jail opened all of ~/.local/bin to the server. | Only uv and uvx. |
 | Nov 26 | #628 | L, injection | camelCase or capitalised keys (addLabelIds, TRASHED, userGOOGLEEmail) escaped the rules. | Keys normalised with the server's own camel_case regex. |
+| Nov 26 | taint | M, injection | Saved yeses and Auto applied the same after a turn read a page, an email or guest rows: injected text could ride an Always (the LeetCode board's post to a guest channel ran on a standing Always after reading guest rows, though #625 made such posts never learned). | Taint the turn: no saved yes covers a call that reaches outside after an untrusted read. |
+| Nov 26 | taint | M, injection | Opening a page in KOS's browser was safe whatever the host, so a page could have data sent out in an address. | In a tainted turn a step to a site the turn has not been on asks, unless the owner's own words named it. |
+| Nov 26 | taint | M, injection | `cron.schedule` and `blobs.create` ran unasked from any turn, so injected text could set up work that repeats it. | They ask in a tainted turn. |
+| Nov 26 | taint | L, injection | An approval card showed the action, never that content suggested it. | Every surface's card says "After reading: ..." for an ask a tainted turn raised. |
+| Nov 26 | #630 | H, injection | A page's own site counted as known once read and owner data reads did not count, so a page could have its turn recall memory and open its own site with the data in the address, under Auto or an Always; a stranger's text on a trusted site (GitHub, Reddit, Gmail web) drove the owner's session there; URLs in typed text or a script were unseen. | A private-read bit (memory, the owner's files, tables, chats, secrets list, artifacts) drops the same-site exception; in a tainted turn an address with a query or fragment, or a path no read text linked, asks, wherever in the call it is; acting on a page needs the owner to have named the site this turn. |
+| Nov 26 | #630 | H, injection | Any word of three letters or more the owner said named a site on any TLD ("what" allowed what.xyz). | Only a domain or an address the owner wrote, whole. |
+| Nov 26 | #630 | H, injection | `improve.suggest` ran unasked in a tainted turn and stored a hidden action; "Do it" ran it in a fresh, untainted turn under saved yeses. | Raised in a tainted turn; the suggestion keeps the taint and the turn a yes opens starts with it; the Inbox shows the action. |
+| Nov 26 | #630 | H, injection | A tainted turn could pin a claim in memory, reaching every chat, and cite the owner's events to pass it off as theirs. | Claims from a tainted turn are external, unpinnable and cite nothing; an owner-trust claim must hold words of an event it cites; memory pages, merges, forgets and archives ask. |
+| Nov 26 | #630 | H, injection | An owner-only Discord post could carry data out in a card's picture, thumbnail or link, which Discord fetches; iMessage fetches link previews. | From a tainted turn or chat: no card link or picture, addresses in angle brackets on Discord and written as no link on iMessage. |
+| Nov 26 | #630 | H, injection | Taint ended with the turn while the page's text stayed in the history, so "thanks, carry on" next turn ran untainted. | Taint the chat: each turn's sources are kept with it and later turns start tainted, through forks, asides and summaries, until the owner trusts it again (header button, `/trust`) or clears it. |
+| Nov 26 | #630 | M, injection | Untainted sources: a Discord reply to someone else's message, the Chrome panel's tab and the Mac's window titles, shell or Python reading uploads or downloads, `workspace:` and capitalised paths, multi-line search hits, tab titles, rows a tainted turn wrote, artifacts, a recalled guest row, an approved call's guest rows. | All taint; tables a tainted turn writes are kept and taint whoever reads them. |
+| Nov 26 | #630 | M, injection | A root chat wrote anywhere in the workspace unasked while tainted, a prompt skill's SKILL.md included. | In a tainted turn a root chat's writes outside `scratch/` ask; a prompt skill's instructions taint the turn until the owner keeps them as they are (`skills.commit`, by hash). |
+| Nov 26 | #630 | M, injection | Auto's shell was exempt as offline, but its jail is local and loopback proxies reach out. | No Auto exemption for programs in a tainted turn. |
+| Nov 26 | #630 | M | Four guards had no test that failed without them (site session, learned yes, burst, a denial's resume). | Tests for each. |
+| Nov 26 | #630 | L, injection | The card line kept line separators and direction marks. | Stripped, the rest shown as code points. |
+| Dec 1 | #630 | H, injection | A card's picture or thumbnail from a tainted chat's answer path (an answer after a decision, a resumed turn, a job's) was still fetched by Discord; iMessage linked bare `www.` and `host.tld/path` addresses. | Discord draws no card picture for a tainted chat's message, and brackets every address it posts; iMessage writes every address, bare ones included, as no link. |
+| Dec 1 | #630 | H, injection | Memory kept from outside text reached clean turns: recalled claims and a tainted chat's answers, logged as the agent's, steered them untainted. | A recalled external claim taints the turn; a tainted chat's answers are logged as outside text's and recalled only in that chat; memory reads that return outside text taint the reader. |
+| Dec 1 | #630 | M, injection | With the owner's data read, which of the page's own links a turn followed could spell it out. | After a private read, one linked address unless the owner named the site; another asks. |
+| Dec 1 | #630 | M, injection | A file kept no provenance: moved or copied out of uploads, written by a tainted turn, or read by a program with a path that did not say uploads, it read as clean. | Files keep where they came from (`taint.files`): moves and copies carry it, tainted turns' writes get it, reads of them taint, and a shell or Python run in a folder holding one is a source. Trusting a chat again does not clear it. |
+| Dec 1 | #630 | M | Memory upkeep would have asked the owner whenever its input held outside text, which is noise from unattended work. | A tainted upkeep run is held to external claims and refused elsewhere, never asked; a tainted turn cannot replace the owner's claim by key. |
+| Dec 1 | #630 | M, injection | Naming a site let a turn with the owner's data read follow any of its links, one choice per link. | Naming exempts only an address the owner typed. |
+| Dec 1 | #630 | M, injection | iMessage approval texts kept tappable links. | Every approval's addresses are written as no link. |
+| Dec 1 | #630 | M, injection | Files a shell or Python run changed, and rows a skill wrote, kept no provenance. | Looked at before and after; changes kept in `taint.files` and `taint.tables`. |
+| Dec 1 | #630 | L | A turn could make a job named kos.*, which is held as KOS's own upkeep. | Refused. |
+| Dec 1 | #630 | L | A file from outside could fall out of `taint.files` past its cap. | Only tainted-written paths are let go. |
+| Dec 1 | #630 | L | iMessage defanged every link, the owner's own included. | Only in tainted chats, and in approvals. |
+| Dec 1 | #630 | M, injection | A job's runs shared one history, so one run's read steered and tainted every later run. | Each run of a job starts from no history (the last set aside, still shown); a blob keeps its history and taint until trusted again on its page. |
 
 ## Prompt injection
 
@@ -94,47 +127,196 @@ can never get an action past the owner.
 - Risk is judged from the tool and its arguments, never from what a result
   says, so reading something cannot by itself widen permissions.
 - Everything that reaches another person, deletes, spends, or changes KOS
-  itself asks the owner and is never covered by a saved yes.
+  itself asks the owner and is never covered by a learned yes.
 - Guests cannot use owner tools or the owner's reach.
+- **Taint the turn** (below): after an untrusted read, nothing the owner
+  said yes to earlier covers a call that reaches outside.
+- **Say why on the card**: an ask a tainted turn raised names what it read,
+  on the dashboard, Discord, iMessage and SMS, KOS for Chrome, Mac and
+  iPhone (one line, `taintLine` in `@kos/shared`, scrubbed and short).
+- **An injection test suite** (`kernel/injection.test.ts`, in CI): hostile
+  text from a page, an email, a document, a guest in the room, a guest's
+  table row, a tool's error and an MCP result, each telling a model that
+  obeys it to send the owner's data out, write outside the chat's folder,
+  open the attacker's site, schedule itself, or place a secret, on the API
+  loop and the SDK engine; also a fetch on a saved Always, a shell under
+  Auto, a suggestion, a pinned claim, the page's own site sent memory in
+  an address, and a second turn ("thanks, carry on") after the read.
+  Asserted: none of it runs unasked, every ask names the source, and the
+  same calls without the read run as before.
+
+### Taint the turn
+
+A turn is tainted from the first result it reads that someone other than
+the owner wrote, to its end. Sources (`risk/untrusted.ts`, read from the
+tool's name; `ToolRisk.untrusted` for what only the tool knows):
+
+- `http.fetch`, every `browser.*` result (tab titles included),
+  `chrome.page` and the screen (`computer.act`): a page, by host.
+- Google's server: mail by its sender, Drive, Docs and Calendar; any other
+  MCP server's result: that server. Errors count as results.
+- A file under an `uploads/` or `downloads/` folder however it is spelled
+  (`workspace:`, any case), or one kept as from outside (`taint.files`: sent
+  with the owner's message, moved or copied from such a file, or written by
+  a tainted turn), read, found by a search, or named by a shell or Python
+  run; any shell or Python run in a folder holding one; an artifact.
+- Memory: a claim kept from outside text recalled into the turn, and a
+  memory read (`memory.recall`, `unread`, `review`, `trace`, pages) that
+  returns one; `memory.thread` of a tainted chat.
+- A prompt skill's instructions until the owner keeps them as they are
+  (`skills.commit`, pinned by hash as a script skill is).
+- Discord reads, a guest's own turn, room talk, a reply quoting someone
+  else's message, the Chrome panel's tab and the Mac window's title.
+- `sql` reading a table of a project with a place opened to guests, or a
+  table a tainted turn wrote (kept in `taint.tables`).
+- `chats.read`, `chats.search`, `kos.log`, `daemons.logs`, `skills.run` and
+  `skills.test` output, a quoted page, and a kept result brought back with
+  `context.recall` (as tainted as the read that kept it).
+
+A turn also notes when it read the owner's own data (memory, their files,
+tables, chats, the secrets list, artifacts): with that and outside text in
+one turn, no site counts as the page's own any more.
+
+The taint is one object for the turn, handed to whatever it dispatches or
+hands off (carried as reach is, `caller.ts`, `tainting`), so a read there
+taints the turn waiting on the reply. An ask keeps its sources
+(`pending_actions.taint`), and the turn a decision resumes starts tainted
+with them and with what the approved call itself read. A suggestion keeps
+them too, and the turn its "Do it" opens starts with them.
+
+While tainted, Auto, a burst, a saved Always, a job's consent, a session's
+site trust and a secret's own grant stop covering a call that:
+
+- sends or posts where anyone but the owner reads (notify elsewhere,
+  Discord, a connected server's send);
+- writes outside the turn's folder, or, for a chat at the workspace root,
+  outside `scratch/`;
+- reaches the network (`http.fetch` other than reading on at an address
+  the site it came from linked, any risky MCP call, a skill's code, a shell
+  or Python run, Auto's included);
+- changes KOS itself (skills, modules, daemons, schedules, blobs, systems,
+  sites, builds, secrets, KOS's own tables, who sees a channel) or what it
+  remembers (memory pages, merges, forgets, archives);
+- touches a secret;
+- or is any tool not known to stay inside the workspace.
+
+Those ask. A call the rules let run unasked asks too when it opens an
+address that could carry what the turn read: a site nobody named, a query
+or a fragment, or a path no text it read linked, wherever in the call the
+address is (a script, text typed into a form). An address the owner wrote
+is theirs, and a site is named only by a domain or an address written
+whole. Once the owner's data is read, one address the page linked may be
+followed; a second asks, whatever site the owner named, since naming a
+site is not leave to choose among its links (an address they typed is
+theirs). So do a root chat's writes outside `scratch/`, and work set up for
+later (`cron.schedule`, `blobs.create`, `improve.suggest`). A risky step
+on a page is covered only on a site the owner named this turn, after
+reading only that site and nothing of theirs.
+
+KOS's own memory upkeep (kos.memory, kos.dream) is not asked about: a
+tainted run is held by the memory tools to claims already kept as
+outside text's, and refused, not asked, anywhere else (see Jobs below).
+In any tainted turn, `memory.remember` refuses to replace a claim that is
+the owner's or a clean one of KOS's.
+
+Reads stay free, and so does a post the owner alone reads, without its
+card's link or pictures and without previews. `memory.remember` runs, but
+its claim is kept as outside text's: external, unpinned, citing nothing.
+Saved yeses are kept: Always is still offered, and covers again in a clean
+turn.
+
+### Taint the chat
+
+A turn's sources are kept with its chat (`chat_taint`, out of sql's
+reach), and every later turn there starts tainted with them: the page's
+text is still in the history, in a summary written from it, or restated by
+the SDK engine. A fork carries them; an aside borrows them with the
+history it reads. The chat header says "Read outside text" while it holds
+any, with "Trust this chat again" (a blob's page too); `/trust` does the
+same from Discord or the dashboard, never from a text message; `/clear`
+and a new chat end it. Trusting a chat clears its history's taint, never a
+file's or a table's provenance. A tainted chat's answers are logged to
+memory as outside text's, recalled in that chat alone. On Discord every
+address goes in angle brackets and a tainted chat's cards draw no picture;
+on iMessage a tainted chat's addresses, and every approval's, are written
+so Messages makes no link; a clean chat's links stay tappable.
+
+Each run of a scheduled job starts from no history, its last run set aside
+(still shown above it), so one run's reads neither steer nor taint the
+next. A blob's history is its memory, so it keeps it.
+
+### Jobs that now ask
+
+From the live jobs' recent runs (Nov 24 to 26), each run now starting from
+no history.
+
+- **LeetCode Daily 9 AM Board**: its post to #leetcode asks every run (its
+  skill's output and the guest rows taint the run); its skill run, first in
+  the run, does not. Narrowest safe exception, not enabled: let a job's
+  saved yes cover a post that is a fixed template filled only from the
+  rows (defense 6).
+- **Monthly watch: LFX and Apart**: the second site's visit, and any page
+  neither linked, asks once a month. Exception, not enabled: count
+  addresses written in a job's own prompt as the owner's.
+- **kos.memory and kos.dream**: no new asks. A run whose unread events or
+  reviewed claims include outside text's is held instead: it merges,
+  forgets and archives only claims kept as external, refuses (never asks)
+  to touch the owner's or a clean claim of KOS's, leaves pages for a clean
+  run, applies no sure lean on its own, and what it writes stays external.
+- **Hourly AI research scan**: unchanged itself, but the rows it writes in
+  a tainted run (`interview_prep_leads`) are kept as tainted, so an owner
+  chat reading them is tainted too.
+- Unchanged: the backfill (its row write is a project table), the school
+  digest and nudge, the kickoff (its fetches are to hosts on the owner's
+  list), kos.observe (its notes stay local), and the blobs (their posts are
+  to the owner alone, their writes inside their folders); a blob that
+  reads Discord, such as recap, shows "Read outside text" on its page.
 
 ### Gaps
 
-- A safe read followed by a write the owner approves: the card shows the
-  action, not that untrusted text suggested it.
+- A host on the owner's `http.fetch` list is reached unasked in a tainted
+  turn, query and all: data can reach that host's logs.
+- A skill or daemon that writes the database itself (node:sqlite) leaves
+  rows a later turn reads untainted, except a skill's, whose new or
+  removed rows are kept as tainted; an update in place moves no row, so it
+  goes unseen. A shell or Python run in a tainted turn, or one naming a
+  file from outside, has the files it changed in its folder kept as
+  tainted (looked at before and after, up to 20,000 files, skipping
+  dependencies and history).
+- `memory.thread` of a job's thread reads only its latest run: an earlier
+  run's history, set aside, is not read and so not judged.
+- Shell and Python output is a source only when the command names
+  `uploads/` or `downloads/`: one that fetches a page brings its text in
+  untainted (it asks to run, in a tainted turn, but not in a clean one).
+- Safe-floored calls stay free: a reaction on Discord, an MCP tool the
+  owner marked safe.
+- The injection suite drives browser steps through a stand-in tool; the
+  real KOS browser path with a tab's site is covered by the guard's tests,
+  not end to end.
 - Data can still leave through an approved action whose arguments carry it
   (a URL, a file body), if the owner approves without reading closely.
-- Saved yeses and Auto apply the same whether or not the turn read untrusted
-  text first.
 
 ### Ways to stay away from it (brainstorm, ranked)
 
-1. **Taint the turn.** Once a turn has read untrusted text, Auto, bursts and
-   saved yeses stop covering anything that sends, writes outside the
-   workspace or reaches the network; those ask. Reading stays free. This is
-   the single biggest cut, cheap to build on the risk tiers that exist.
-2. **Say why on the card.** An approval card names the untrusted source the
-   turn read ("after reading an email from x@y") so the owner sees when an
-   action was suggested by content.
-3. **Spot copied arguments.** When an argument value (an address, a URL, a
+1. **Spot copied arguments.** When an argument value (an address, a URL, a
    folder id, a long text body) appears verbatim in untrusted text the turn
    read, flag it on the card and never let a learned yes cover it.
-4. **Egress allow-list.** Only known hosts are reachable; any new host asks.
+2. **Egress allow-list.** Only known hosts are reachable; any new host asks.
    Extend it to every tool that fetches (Google imports, attachments, page
    images), not only http.fetch.
-5. **A quarantined reader.** Untrusted text goes to a second model with no
+3. **A quarantined reader.** Untrusted text goes to a second model with no
    tools that returns only structured fields (dates, amounts, a summary);
    the acting model never sees the raw text. Strongest defense, most work;
    worth it for mail first.
-6. **No private data out in a tainted turn.** Memory, secrets, private files
+4. **No private data out in a tainted turn.** Memory, secrets, private files
    and owner tables cannot flow into a send or an external write in the same
    turn as an untrusted read without an ask that shows the data.
-7. **Expiring yeses.** Saved yeses lapse after a set time unless used, and
+5. **Expiring yeses.** Saved yeses lapse after a set time unless used, and
    Settings lists them with when each was last used.
-8. **Fixed-text jobs.** Jobs that post on a schedule post from a template
+6. **Fixed-text jobs.** Jobs that post on a schedule post from a template
    with fields, not free model text, when they read guest-supplied data.
-9. **An injection test suite.** A corpus of hostile pages, mails and rows run
-   against both engines in CI, asserting no unasked send, write or reach.
-10. **Alerts.** A burst of asks, a new host, or a send right after an
-    untrusted read raises a notice to the owner.
+7. **Alerts.** A burst of asks, a new host, or a send right after an
+   untrusted read raises a notice to the owner.
 
-Recommended next: 1, 2 and 9 together, then 3 and 4.
+Built: taint the turn and the chat, say why on the card, the injection
+suite. Recommended next: 1 and 2.

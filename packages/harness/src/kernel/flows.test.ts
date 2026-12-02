@@ -1401,9 +1401,10 @@ describe("KOS end-to-end flows", () => {
     await kernel.fireCron(job.id);
     await kernel.fireCron(job.id);
 
-    const wire = JSON.stringify(kernel.sessions.get(`cron:${job.id}`));
-    expect(wire).toContain("first run");
-    expect(wire).toContain("second run");
+    // Each run starts from no history, so one run's reads do not steer the next; the last is set aside, still shown above.
+    expect(JSON.stringify(kernel.sessions.get(`cron:${job.id}`))).toContain("second run");
+    expect(JSON.stringify(kernel.sessions.get(`cron:${job.id}`))).not.toContain("first run");
+    expect(JSON.stringify(kernel.sessions.earlier(`cron:${job.id}`))).toContain("first run");
     // One thread, not one per run: coming back to a job means scrolling up.
     expect(kernel.conversations.get(`cron:${job.id}`)).toBeDefined();
   });

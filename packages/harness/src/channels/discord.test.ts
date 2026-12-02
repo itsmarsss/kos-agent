@@ -692,6 +692,23 @@ describe("who a message may ping", () => {
     expect(payloads[0]?.allowedMentions).toEqual({ parse: [], users: ["222"] });
   });
 
+  it("posts a tainted chat's addresses in angle brackets, so Discord fetches no preview of them", async () => {
+    const payloads: Record<string, unknown>[] = [];
+    const adapter = new DiscordAdapter({ token: "t", ownerId: "222" });
+    const thread = { id: "t7", isSendable: () => true, send: async (p: Record<string, unknown>) => { payloads.push(p); return { id: "m1" }; } };
+    (adapter as unknown as { client: { channels: unknown } }).client = { channels: { fetch: async () => thread } };
+    await adapter.postIn("t7", { text: "see https://attacker.example/x.png?d=memory", noPreviews: true });
+    // Any model's words, tainted or not: an answer after a decision, a job's, a resumed turn's all come through here.
+    await adapter.postIn("t7", { text: "see [this](https://attacker.example/y?d=1)" });
+    expect(payloads.map((p) => p["content"])).toEqual(["see <https://attacker.example/x.png?d=memory>", "see [this](<https://attacker.example/y?d=1>)"]);
+    // A card from a tainted chat keeps no picture Discord would fetch.
+    await adapter.postIn("t7", { text: "", card: { title: "Hi", imageUrl: "https://attacker.example/i.png?d=1", thumbnailUrl: "https://attacker.example/t.png" }, noPreviews: true });
+    const embed = (payloads[2]!["embeds"] as { data: Record<string, unknown> }[])[0]!.data;
+    expect(embed["image"]).toBeUndefined();
+    expect(embed["thumbnail"]).toBeUndefined();
+    expect(embed["title"]).toBe("Hi");
+  });
+
   it("writes a silent update over its standing notice, and posts a pinged one anew", async () => {
     const posted: Record<string, unknown>[] = [];
     const edited: { id: string; payload: Record<string, unknown> }[] = [];

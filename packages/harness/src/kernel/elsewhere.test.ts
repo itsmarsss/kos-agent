@@ -177,8 +177,8 @@ describe("a session started unasked on the owner's device", () => {
   /** A model that makes one browser call for each message, then answers. */
   const everyTurn: Inference = {
     async generate(_t, req) {
-      const last = JSON.stringify(req.messages.at(-1));
-      if (last.includes("tool_result")) return ended("done");
+      // A result block, not the words: recalled memory quotes outside text in a fence that names one.
+      if (req.messages.at(-1)?.content.some((b) => b.type === "tool_result")) return ended("done");
       return { content: [{ type: "tool_use", id: `t${req.messages.length}`, name: "browser.tabs", input: {} }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
     },
   };

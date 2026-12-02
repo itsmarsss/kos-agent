@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { Taint } from "../risk/taint.js";
+
 /**
  * Which conversation is making the current tool call.
  *
@@ -185,4 +187,30 @@ export function guestOrigin(): GuestOrigin | undefined {
  */
 export function guestCannot(what: string): string | false {
   return guestOrigin() ? `${what} is the owner's to set up, and a guest's words started this work. Tell the owner what was asked (notify) instead.` : false;
+}
+
+/**
+ * What the current call's turn has read that the owner did not write
+ * (risk/taint.ts): one object for the turn, handed to work it dispatches or
+ * hands off as reach is, so a read there taints the turn waiting on its
+ * reply too. Absent outside a turn.
+ */
+export const tainting = new AsyncLocalStorage<Taint>();
+
+/**
+ * Whether the current call is part of a run of KOS's own upkeep (a job
+ * named kos.*: memory, dream). Such a run, once tainted, changes only
+ * memory kept from outside text, held by the memory tools rather than
+ * asked about, since nobody is there to ask.
+ */
+export const upkeepRun = new AsyncLocalStorage<boolean>();
+
+/** True inside a call of an upkeep run. */
+export function isUpkeepRun(): boolean {
+  return upkeepRun.getStore() === true;
+}
+
+/** The current call's turn's taint, when inside one. */
+export function turnTaint(): Taint | undefined {
+  return tainting.getStore();
 }

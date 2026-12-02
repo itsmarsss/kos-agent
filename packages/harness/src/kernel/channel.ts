@@ -103,6 +103,7 @@ export function connectChannel(
         ...(ctx.members?.length ? { members: ctx.members } : {}),
         ...(ctx.context ? { context: ctx.context } : {}),
         ...(ctx.contextRides ? { contextRides: true } : {}),
+        ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
         ...(ctx.quote ? { quote: ctx.quote } : {}),
         ...(ctx.roomTalk ? { roomTalk: ctx.roomTalk } : {}),
         ...(ctx.late ? { late: true } : {}),
@@ -124,7 +125,8 @@ export function connectChannel(
       // A chat in Auto went ahead without asking: its answer says so where no chip shows it.
       const reply = res.reply && kernel.ranUnderAuto(res.conversationId) ? `${AUTO_MARK} ${res.reply}` : res.reply;
       // The chat it was said in rides along, so a button on it acts there.
-      const said = { conversationId: res.conversationId, ...waiting };
+      // A chat whose history holds outside text answers without link previews, which the surface would fetch.
+      const said = { conversationId: res.conversationId, ...waiting, ...(kernel.chatTaint(res.conversationId).length ? { noPreviews: true } : {}) };
       if (res.from && reply) return { text: reply, from: res.from, ...said };
       return { text: reply || "(no reply)", ...said };
     },
@@ -169,7 +171,9 @@ export function connectChannel(
           // A row that was already gone was never settled in place either, so
           // silence here would be a press that did nothing and said nothing.
           else if (!res.ok) text = res.message;
-          if (text) await adapter.send(options.ownerRecipientId, { text });
+          // The answer a decision resumes is the asking chat's: without previews while that chat is tainted.
+          const quiet = chat && kernel.chatTaint(chat).length ? { noPreviews: true } : {};
+          if (text) await adapter.send(options.ownerRecipientId, { text, ...quiet });
         })
         .catch((err: unknown) => console.error(`[channels] approval #${id} failed after it was recorded: ${err instanceof Error ? err.message : String(err)}`));
       // Nothing was decided: no outcome to label, only what went wrong to say.

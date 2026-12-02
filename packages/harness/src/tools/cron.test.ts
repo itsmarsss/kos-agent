@@ -48,6 +48,11 @@ describe("cronModule", () => {
     expect(store.list()[0]?.name).toBe("weekly");
   });
 
+  it("refuses a kos. name, kept for KOS's own upkeep", async () => {
+    expect(await registry.refusal("cron.schedule", { name: "kos.memory", schedule: "0 * * * *", type: "self_prompt", prompt: "x" })).toMatch(/KOS's own upkeep/);
+    expect(await registry.refusal("cron.schedule", { name: "daily", schedule: "0 * * * *", type: "self_prompt", prompt: "x" })).toBeFalsy();
+  });
+
   it("rejects an invalid schedule", async () => {
     const res = await registry.execute("cron.schedule", {
       name: "bad",
