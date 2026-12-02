@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { errorWords } from "@kos/shared";
 import { Field } from "@kos/kit";
 
-import { api, type PostTemplate } from "./api.js";
+import { api, type PostMark, type PostTemplate } from "./api.js";
 import { ConfirmButton } from "./kit.js";
 
 /** What the owner is typing: the stored template's fields, as text. */
@@ -52,9 +52,28 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
 
   // The stored post, filled from the rows as they are now, when the sheet opens for a job.
   const hasStored = Boolean(stored);
+  const [marks, setMarks] = useState<PostMark[]>([]);
+  const readMarks = (): void => {
+    void api.cronTemplateMarks(jobId).then(
+      (r) => setMarks(r.marks),
+      () => setMarks([]),
+    );
+  };
   useEffect(() => {
-    if (hasStored) show();
+    if (!hasStored) return;
+    show();
+    readMarks();
   }, [jobId]);
+
+  const clearMarks = (): void => {
+    void api.clearCronTemplateMarks(jobId).then(
+      (r) => {
+        readMarks();
+        onSaved?.(r.cleared ? `Cleared ${r.cleared}. Its posts of those rows stop asking.` : "There was nothing to clear.");
+      },
+      (err: unknown) => setProblem(errorWords(err instanceof Error ? err.message : String(err))),
+    );
+  };
 
   const keep = (template: PostTemplate | null): void => {
     setBusy(true);
@@ -110,6 +129,23 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
         </button>
         {kept && <ConfirmButton label="Remove" className="btn btn--sm" text="Remove this schedule's fixed post? Its runs ask before posting again." onConfirm={() => keep(null)} />}
       </div>
+      {kept && marks.length > 0 && (
+        <Field
+          group
+          label="Rows a run wrote"
+          hint="Written by a run after it read text you did not write. A post of one of these asks first. Clear them once you have looked; a later edit of the row by you or a clean run clears it too."
+        >
+          <ul className="cron-post-marks">
+            {marks.map((m) => (
+              <li key={`${m.table}:${m.rowid}`}>
+                <span className="kos-mono">{m.rowid === "*" ? `${m.table}, every row` : `${m.table} row ${m.rowid}`}</span>
+                {m.rowid !== "*" && <span className="hint">{m.shows}</span>}
+              </li>
+            ))}
+          </ul>
+          <ConfirmButton label="Clear model-written marks" className="btn btn--sm" text="Clear these marks? Posts of these rows stop asking." onConfirm={clearMarks} />
+        </Field>
+      )}
     </section>
   );
 }

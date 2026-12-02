@@ -1550,6 +1550,21 @@ export async function handleApiRequest(
     }
   }
 
+  /*
+   * What its fixed post reads that a tainted run wrote, with each row as it
+   * is now, and the owner's clearing of it: on the schedule's panel alone,
+   * never a tool, audited. Neither /trust nor a template edit clears these.
+   */
+  if (method === "POST" && (path === "/api/crons/template/marks" || path === "/api/crons/template/marks/clear")) {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    try {
+      return ok(path.endsWith("/clear") ? { cleared: kernel.clearPostMarks(id) } : { marks: kernel.postMarks(id) });
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
   // The post as it would go now, from current rows: the stored template, or a draft of one.
   if (method === "POST" && path === "/api/crons/template/preview") {
     const id = Number(body.id);

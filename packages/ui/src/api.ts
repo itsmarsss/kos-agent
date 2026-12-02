@@ -504,6 +504,15 @@ export interface PostTemplate {
   fieldMax?: number;
 }
 
+/** A row, or a whole table, a fixed post reads that a run wrote after reading outside text. */
+export interface PostMark {
+  table: string;
+  rowid: number | "*";
+  columns: string[] | "*";
+  /** What the row shows now, its cells cut short. */
+  shows: string;
+}
+
 export interface CronJob {
   id: number;
   name: string;
@@ -1574,6 +1583,10 @@ export const api = {
   /** Set a schedule's fixed post, or clear it with null. */
   setCronTemplate: (id: number, template: PostTemplate | null) =>
     post<CronJob>("/api/crons/template", { id, template }),
+  /** The rows a schedule's fixed post reads that a run wrote after reading outside text, each as it is now. */
+  cronTemplateMarks: (id: number) => post<{ marks: PostMark[] }>("/api/crons/template/marks", { id }),
+  /** Clear those marks, as the owner: its posts of those rows stop asking. */
+  clearCronTemplateMarks: (id: number) => post<{ cleared: number }>("/api/crons/template/marks/clear", { id }),
   /** A schedule's fixed post as it would go now: its stored one, or a draft. */
   previewCronTemplate: (id: number, template?: PostTemplate) =>
     post<{ text: string; to: string }>("/api/crons/template/preview", { id, ...(template ? { template } : {}) }),

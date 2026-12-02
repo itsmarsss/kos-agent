@@ -5577,6 +5577,10 @@ a.health {
 .cron-editor .set-group :is(h2, h3) { margin-bottom: -0.35rem; }
 .cron-editor .set-group > .hint { margin: 0; }
 
+/* The rows a fixed post reads that a tainted run wrote, each with what it shows. */
+.cron-post-marks { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.cron-post-marks li { display: flex; flex-direction: column; gap: 0.1rem; }
+
 /* A fixed post as it would go now: its words as sent, markup and escapes shown. */
 .cron-post-preview { display: flex; flex-direction: column; gap: 0.4rem; }
 .cron-post-preview > .hint { margin: 0; }

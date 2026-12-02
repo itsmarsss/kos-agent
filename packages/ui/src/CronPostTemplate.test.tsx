@@ -14,6 +14,7 @@ const stored: PostTemplate = { text: "**Daily {day}**\n{title}", query: "SELECT 
 const job = (over: Partial<CronJob> = {}): CronJob => ({ id: 20, name: "Board", schedule: "0 9 * * *", type: "self_prompt", enabled: true, prompt: "post it", projectSlug: "board", ...over });
 const sheet = (j: CronJob): void => {
   vi.spyOn(api, "skills").mockResolvedValue({ skills: [] } as unknown as Awaited<ReturnType<typeof api.skills>>);
+  if (!vi.isMockFunction(api.cronTemplateMarks)) vi.spyOn(api, "cronTemplateMarks").mockResolvedValue({ marks: [] });
   render(<CronEditor job={j} onDone={() => {}} onCancel={() => {}} />);
 };
 
@@ -50,5 +51,20 @@ describe("a schedule's fixed post", () => {
     fireEvent.change(screen.getByLabelText("Posts to"), { target: { value: stored.to } });
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/streak/));
+  });
+
+  it("lists the rows a run wrote that the post reads, and the owner clears them", async () => {
+    vi.spyOn(api, "previewCronTemplate").mockResolvedValue({ text: "x", to: "discord:channel:42" });
+    const marks = vi.spyOn(api, "cronTemplateMarks").mockResolvedValue({ marks: [{ table: "board_posts", rowid: 7, columns: ["problem_title"], shows: "problem_title: the owner said hi" }] });
+    const clear = vi.spyOn(api, "clearCronTemplateMarks").mockResolvedValue({ cleared: 1 });
+    sheet(job({ postTemplate: stored }));
+    await waitFor(() => expect(screen.getByText("board_posts row 7")).toBeTruthy());
+    expect(screen.getByText("problem_title: the owner said hi")).toBeTruthy();
+    marks.mockResolvedValue({ marks: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Clear model-written marks" }));
+    const confirms = screen.getAllByRole("button", { name: "Clear model-written marks" });
+    fireEvent.click(confirms[confirms.length - 1]!);
+    await waitFor(() => expect(clear).toHaveBeenCalledWith(20));
+    await waitFor(() => expect(screen.queryByText("board_posts row 7")).toBeNull());
   });
 });
