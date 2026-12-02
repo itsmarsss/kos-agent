@@ -39,7 +39,20 @@ separate audit before it merges; each finding lands here.
    and post it, so it asks nothing even in a tainted run to a channel guests
    read; any other words or destination ask (`cron/posttemplate.ts`,
    `kernel/jobposts.ts`). See below.
-9. **Audits.** A separate reviewer attacks every PR before merge.
+9. **Undo a turn.** Each turn's journal (`undo/`) keeps what KOS's own tools
+   changed as it was before: files as content-addressed copies, rows and
+   KOS's own stores (schedules, memory claims, the project list) cell by
+   cell, schema changes with their reverse, artifacts by version. It lives
+   in KOS's home (`~/.kos/undo/<workspace>`, `KOS_UNDO_DIR`), never the
+   workspace, so no sql statement, file tool or jailed program reads a
+   pre-image or rewrites one into something to restore. Pre-images are kept
+   exactly, secrets and all; the sheet clips every value, scrubs the vault's
+   secrets and never shows a column named like one. Undo is the owner's
+   alone: a dashboard route behind the write key, never a tool, each undo in
+   the audit log; an item changed since the turn is refused unless the
+   owner ticks it. Things done beyond KOS (a message sent, a site acted on,
+   an MCP or Google write) are listed and never attempted.
+10. **Audits.** A separate reviewer attacks every PR before merge.
 
 ## Findings log
 
