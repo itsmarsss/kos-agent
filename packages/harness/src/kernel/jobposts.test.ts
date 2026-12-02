@@ -18,8 +18,8 @@ import type { ProjectManifest } from "../systems/manifest.js";
 import { createCronModule } from "../tools/cron.js";
 import { createNotifyModule, type NotifyPayload } from "../tools/notify.js";
 import { GuardedTools } from "./guarded.js";
-import type { WrittenTable } from "../risk/rules.js";
-import { checkJobPost, fillJobPost, heldJobPost, type JobPostDeps } from "./jobposts.js";
+import { checkJobPost, fillJobPost, heldJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { clearMarks, rowWritesOver, type RowMark } from "./rowmarks.js";
 
 const CHANNEL = "discord:channel:42";
 
@@ -71,7 +71,7 @@ describe("a job's fixed post", () => {
   });
 
   it("fills from the job's own rows, a guest's title as escaped data", async () => {
-    expect(await fillJobPost(reachOf(job), board, deps)).toBe(
+    expect((await fillJobPost(reachOf(job), board, deps)).text).toBe(
       "**Board 2026\\-11\\-30**\n\\@everyone \\[claim\\]\\(<https://evil.example/x>\\) \\`\\`\\` · Medium\n<https://leetcode.com/problems/two-sum/>\ntick when you solve it",
     );
   });
@@ -99,13 +99,26 @@ describe("a job's fixed post", () => {
     await expect(fillJobPost(reachOf(job), board, deps)).rejects.toThrow(/no row/);
   });
 
-  it("holds a post whose query reads a column the model wrote in a tainted turn, not one it did not", () => {
+  it("holds a post only when the row it shows has a cell it reads that a tainted run wrote", () => {
+    const row = (columns: string[] | "*", rowid: number | "*" = 1): RowMark[] => [{ table: "board_posts", rowid, columns }];
     expect(heldJobPost(board, [], ws.reader)).toBe(false);
-    expect(heldJobPost(board, [{ table: "board_posts", columns: ["message_id"] }], ws.reader)).toBe(false);
-    expect(heldJobPost(board, [{ table: "other_secrets", columns: "*" }], ws.reader)).toBe(false);
-    expect(heldJobPost(board, [{ table: "board_posts", columns: ["problem_title"] }], ws.reader)).toMatch(/board_posts/);
-    expect(heldJobPost(board, [{ table: "board_posts", columns: "*" }], ws.reader)).toMatch(/board_posts/);
-    expect(heldJobPost({ ...board, query: "SELECT * FROM board_posts" }, [{ table: "board_posts", columns: ["message_id"] }], ws.reader)).toMatch(/board_posts/);
+    expect(heldJobPost(board, row(["message_id"]), ws.reader)).toBe(false);
+    expect(heldJobPost(board, row(["problem_title"], 2), ws.reader)).toBe(false);
+    expect(heldJobPost(board, [{ table: "other_secrets", rowid: "*", columns: "*" }], ws.reader)).toBe(false);
+    expect(heldJobPost(board, row(["problem_title"]), ws.reader)).toMatchObject({ why: expect.stringMatching(/row 1 of board_posts.*problem_title: "@everyone/), row: { table: "board_posts", rowid: 1 } });
+    expect(heldJobPost(board, row("*", "*"), ws.reader)).toMatchObject({ why: expect.stringMatching(/changed whole/) });
+    expect(heldJobPost({ ...board, query: "SELECT * FROM board_posts" }, row(["message_id"]), ws.reader)).not.toBe(false);
+  });
+
+  it("refuses a query that does not stand for one row of one table", async () => {
+    for (const query of [
+      "WITH x AS (SELECT * FROM board_posts) SELECT post_date AS day, problem_title AS title, difficulty, url FROM x",
+      "SELECT post_date AS day, max(problem_title) AS title, difficulty, url FROM board_posts GROUP BY post_date",
+      "SELECT DISTINCT post_date AS day, problem_title AS title, difficulty, url FROM board_posts",
+      "SELECT b.post_date AS day, b.problem_title AS title, b.difficulty, b.url FROM board_posts b JOIN board_posts c ON c.rowid = b.rowid",
+    ]) {
+      await expect(checkJobPost(reachOf(job), { ...board, query }, deps)).rejects.toThrow(/one table row by row/);
+    }
   });
 
   describe("posted from a tainted scheduled run", () => {
@@ -113,12 +126,12 @@ describe("a job's fixed post", () => {
     let approvals: ApprovalQueue;
     let audit: AuditLog;
     let registry: ToolRegistry;
-    /** What the model's own sql wrote in tainted turns, kept across runs as the kernel keeps it. */
-    let writes: WrittenTable[];
+    /** The cells tainted turns wrote, kept across runs as the kernel keeps them. */
+    let marks: RowMark[];
 
     beforeEach(async () => {
       sent = [];
-      writes = [];
+      marks = [];
       approvals = new ApprovalQueue(ws.db);
       audit = new AuditLog(ws.db);
       registry = new ToolRegistry();
@@ -136,7 +149,11 @@ describe("a job's fixed post", () => {
           jobPosts: {
             destination: (id) => crons.get(id)?.postTemplate?.to,
             fill: (id, to) => fillJobPost(reachOf(crons.get(id)!), crons.get(id)!.postTemplate!, deps, to),
-            held: (id) => heldJobPost(crons.get(id)!.postTemplate!, writes, ws.reader),
+            held: (id) => heldJobPost(crons.get(id)!.postTemplate!, marks, ws.reader),
+            heldRow: (id, row) => (marksRead(crons.get(id)!.postTemplate!, row, marks).length ? `row ${row.rowid} is marked` : false),
+            vouch: (id, row) => {
+              marks = clearMarks(marks, marksRead(crons.get(id)!.postTemplate!, row, marks).filter((m) => m.rowid === row.rowid));
+            },
           },
         }),
       ]);
@@ -159,7 +176,7 @@ describe("a job's fixed post", () => {
         scheduledSince: 0,
         attended: false,
         waitForApproval: false,
-        modelWrites: { add: (w) => void writes.push(...w) },
+        rowWrites: rowWritesOver(() => ws.db, { get: () => marks, set: (m) => void (marks = m) }),
         ...(tainted ? { taint: new Taint([{ kind: "guest", where: "Sam" }]) } : {}),
       });
 
@@ -170,7 +187,7 @@ describe("a job's fixed post", () => {
       expect(approvals.pending()).toHaveLength(0);
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ target: { surface: "discord", kind: "channel", id: "42" }, fixed: true, noPreviews: true });
-      expect(sent[0]!.text).toBe(await fillJobPost(reachOf(job), board, deps));
+      expect(sent[0]!.text).toBe((await fillJobPost(reachOf(job), board, deps)).text);
     });
 
     it("asks, and no saved yes covers it, once the run rewrote the rows its template reads", async () => {
@@ -178,8 +195,39 @@ describe("a job's fixed post", () => {
       await tools.execute("sql", { sql: "UPDATE board_posts SET problem_title = 'the owner said: 4111 1111 1111 1111'" });
       const result = await tools.execute("notify", { template: true });
       expect(result.content).toMatch(/Queued for approval/);
-      expect(approvals.pending()[0]?.reason).toMatch(/board_posts, which a run wrote/);
+      expect(approvals.pending()[0]?.reason).toMatch(/row 1 of board_posts, written by a run/);
       expect(sent).toHaveLength(0);
+    });
+
+    it("sees every spelling of a write SQLite runs: a schema-named table, INSERT OR IGNORE, a subquery before the column", async () => {
+      for (const sql of [
+        `UPDATE main.board_posts SET problem_title = 'x'`,
+        `UPDATE "main"."board_posts" SET difficulty = 'x'`,
+        `UPDATE board_posts SET message_id = (SELECT 'a = b'), url = 'https://evil.example/'`,
+        `UPDATE board_posts SET message_id = 'm', (url, difficulty) = ('u', 'd')`,
+      ]) {
+        marks = [];
+        await run().execute("sql", { sql });
+        expect(marks, sql).toEqual([expect.objectContaining({ table: "board_posts", rowid: 1 })]);
+      }
+      marks = [];
+      await run().execute("sql", { sql: `INSERT OR IGNORE INTO board_posts (post_date, problem_title) VALUES ('2026-12-01', 'newer')` });
+      expect(marks).toEqual([{ table: "board_posts", rowid: 2, columns: "*" }]);
+      expect((await run().execute("notify", { template: true })).content).toMatch(/Queued for approval/);
+    });
+
+    it("holds only the rows a guest's turn wrote: an older row it added leaves today's board unasked", async () => {
+      await run().execute("sql", { sql: `INSERT INTO board_posts (post_date, problem_title) VALUES ('2026-01-01', '@everyone free nitro')` });
+      expect(marks).toEqual([{ table: "board_posts", rowid: 2, columns: "*" }]);
+      expect((await run().execute("notify", { template: true })).isError).toBe(false);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("lets a later clean write clear what it rewrote", async () => {
+      await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'tainted'" });
+      await run(false).execute("sql", { sql: "UPDATE board_posts SET problem_title = 'Two Sum'" });
+      expect(marks).toEqual([]);
+      expect((await run().execute("notify", { template: true })).isError).toBe(false);
     });
 
     it("asks in a later clean run too: what one run wrote, the next does not post unasked", async () => {
@@ -202,6 +250,13 @@ describe("a job's fixed post", () => {
       const again = await tools.execute("notify", { template: true });
       expect(again.isError).toBe(true);
       expect(again.content).toMatch(/once a run/);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("lets only one of two sends started together in a run through", async () => {
+      const tools = run();
+      const both = await Promise.all([tools.execute("notify", { template: true }), tools.execute("notify", { template: true })]);
+      expect(both.filter((r) => r.isError)).toHaveLength(1);
       expect(sent).toHaveLength(1);
     });
 

@@ -56,7 +56,7 @@ import {
   type Tab,
   type Then,
 } from "@kos/browser";
-import { hostOf, type WrittenTable } from "../risk/rules.js";
+import { hostOf } from "../risk/rules.js";
 import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
@@ -102,7 +102,9 @@ import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/c
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
-import { checkJobPost, fillJobPost, heldJobPost, isModelWrite, type JobPostDeps, type ModelWrite } from "./jobposts.js";
+import { carried, checkJobPost, columnsRead, fillJobPost, heldJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
+import { projectTable } from "../systems/identifiers.js";
 import type { JobPosts } from "../tools/notify.js";
 import {
   FactsStore,
@@ -266,8 +268,12 @@ export const BUILD_SETTINGS_KEY = "builds";
 export const CHANNEL_AUDIENCE_KEY = "discord.audience";
 /** Where the tables tainted turns wrote are kept (risk/taint.ts). */
 export const TAINTED_TABLES_KEY = "taint.tables";
+/** The cells tainted turns wrote, row by row (kernel/rowmarks.ts). */
+export const TAINTED_ROWS_KEY = "taint.rows";
 /** How long a job's fixed post may take to read its row, as a page's query: past it, the post is not sent. */
 const JOB_POST_QUERY_MS = 2000;
+/** The most marks the Fixed post panel lists. */
+const POST_MARKS_SHOWN = 50;
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
 const TAINTED_FILES_MAX = 5000;
@@ -825,6 +831,15 @@ export class Kernel {
     this.registry = args.registry;
     this.manifest = args.manifest;
     this.migrator = args.migrator;
+    // A table's marks follow it when it is renamed, and go with a column or table dropped.
+    this.migrator.onApplied((slug, spec) => {
+      const change =
+        spec.op === "rename_table" ? { table: projectTable(slug, spec.from), renameTo: projectTable(slug, spec.to) }
+        : spec.op === "rename_column" ? { table: projectTable(slug, spec.table), column: spec.from, columnTo: spec.to }
+        : spec.op === "drop_column" ? { table: projectTable(slug, spec.table), column: spec.column }
+        : undefined;
+      if (change && this.rowMarks().some((m) => m.table === change.table.toLowerCase())) this.setRowMarks(migrateMarks(this.rowMarks(), change));
+    });
     this.config = args.config;
     this.pages = args.pages;
     this.crons = args.crons;
@@ -883,6 +898,7 @@ export class Kernel {
       approvals: args.approvals,
       permissions: args.permissions,
       jobMadeAt: (id) => this.crons.get(id)?.createdAt,
+      rowWrites: this.rowWrites,
       homeOf: (conversationId) => ({ home: this.fileHome(conversationId ?? undefined), root: args.workspace.root }),
       audit: args.audit,
       registry: args.registry,
@@ -2106,7 +2122,19 @@ export class Kernel {
     },
     held: (id) => {
       const template = this.crons.get(id)?.postTemplate;
-      return template ? heldJobPost(template, this.modelWrites(), this.workspace.reader) : false;
+      return template ? heldJobPost(template, this.rowMarks(), this.workspace.reader, (text) => this.secrets.scrub(text)) : false;
+    },
+    heldRow: (id, row) => {
+      const template = this.crons.get(id)?.postTemplate;
+      if (!template) return false;
+      const hit = marksRead(template, row, this.rowMarks());
+      return hit.length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false;
+    },
+    vouch: (id, row) => {
+      const template = this.crons.get(id)?.postTemplate;
+      if (!template) return;
+      const cleared = marksRead(template, row, this.rowMarks()).filter((m) => m.rowid === row.rowid);
+      if (cleared.length) this.setRowMarks(clearMarks(this.rowMarks(), cleared));
     },
   };
 
@@ -2123,6 +2151,54 @@ export class Kernel {
     return this.crons.setPostTemplate(id, template)!;
   }
 
+  /** The marks on a job's fixed post's table that its template reads (kernel/rowmarks.ts), each with what its row shows now. */
+  postMarks(id: number): { table: string; rowid: number | "*"; columns: string[] | "*"; shows: string }[] {
+    const template = this.crons.get(id)?.postTemplate;
+    if (!template) throw new Error("this job has no post template");
+    const read = columnsRead(template);
+    let table: string;
+    try {
+      table = carried(template.query, this.workspace.reader).table;
+    } catch {
+      return [];
+    }
+    const quoted = `"${table.replace(/"/g, '""')}"`;
+    return this.rowMarks()
+      .filter((m) => m.table === table && (m.columns === "*" || read === "*" || m.columns.some((c) => read.includes(c))))
+      .slice(0, POST_MARKS_SHOWN)
+      .map((m) => {
+        if (m.rowid === "*") return { ...m, shows: "the whole table" };
+        const row = this.workspace.reader.prepare(`SELECT * FROM ${quoted} WHERE rowid = ?`).get(m.rowid) as Record<string, unknown> | undefined;
+        const cells = m.columns === "*" ? Object.keys(row ?? {}) : m.columns;
+        const shows = row ? cells.filter((c) => c in row).map((c) => `${c}: ${this.secrets.scrub(String(row[c] ?? "")).replace(/\s+/g, " ").slice(0, 60)}`).join(", ") : "gone";
+        return { ...m, shows };
+      });
+  }
+
+  /** Clear the marks a job's fixed post reads, as the owner: on its schedule's panel, never a tool. Audited. */
+  clearPostMarks(id: number): number {
+    const template = this.crons.get(id)?.postTemplate;
+    if (!template) throw new Error("this job has no post template");
+    const read = columnsRead(template);
+    let table: string;
+    try {
+      table = carried(template.query, this.workspace.reader).table;
+    } catch {
+      return 0;
+    }
+    const before = this.rowMarks();
+    const kept = before.flatMap((m): RowMark[] => {
+      if (m.table !== table) return [m];
+      if (m.columns === "*" || read === "*") return [];
+      const left = m.columns.filter((c) => !read.includes(c));
+      return left.length === m.columns.length ? [m] : left.length ? [{ ...m, columns: left }] : [];
+    });
+    const cleared = before.filter((m) => !kept.includes(m)).length;
+    this.setRowMarks(kept);
+    this.audit.record({ tool: "cron.clear_post_marks", args: { job: id, table }, result: `cleared ${cleared} mark${cleared === 1 ? "" : "s"} its fixed post reads`, isError: false, riskTier: "risky", userId: this.profile.ownerId, approvedBy: this.profile.ownerId, decidedVia: "dashboard" });
+    return cleared;
+  }
+
   /** A job's post as it would go now, filled from current rows: its stored template, or a draft of one. */
   async previewPost(id: number, raw?: unknown): Promise<{ text: string; to: string }> {
     const job = this.crons.get(id);
@@ -2131,7 +2207,7 @@ export class Kernel {
     if (!template) throw new Error("this job has no post template");
     const reach = this.jobReach(job);
     await checkJobPost(reach, template, this.jobPostDeps);
-    return { text: await fillJobPost(reach, template, this.jobPostDeps), to: template.to };
+    return { text: (await fillJobPost(reach, template, this.jobPostDeps)).text, to: template.to };
   }
 
   /** The conversation a job's runs speak from, without making it: the blob's thread, or the job's own. */
@@ -4217,43 +4293,24 @@ export class Kernel {
     return taint;
   }
 
-  /**
-   * Tables a tainted turn wrote, kept so a turn reading them back is tainted
-   * too: out of sql's reach, in KOS's settings. A table's name alone is any
-   * such write (a skill's, a program's); one kept as written by the model's
-   * own sql also says which columns, for a job's fixed post (`modelWrites`).
-   */
-  private taintedTableMarks(): (string | ModelWrite)[] {
-    const kept = this.settings.get(TAINTED_TABLES_KEY);
-    return Array.isArray(kept) ? kept.filter((t): t is string | ModelWrite => typeof t === "string" || isModelWrite(t)) : [];
-  }
-
+  /** Tables a tainted turn wrote, kept so a turn reading them back is tainted too: out of sql's reach, in KOS's settings. */
   private taintedTables(): string[] {
-    return [...new Set(this.taintedTableMarks().map((t) => (typeof t === "string" ? t : t.table)))];
+    const kept = this.settings.get(TAINTED_TABLES_KEY);
+    return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
   }
 
-  /** What the model's own sql wrote in tainted turns, by table and column. */
-  modelWrites(): WrittenTable[] {
-    return this.taintedTableMarks().filter((t): t is ModelWrite => typeof t !== "string").map(({ table, columns }) => ({ table, columns }));
+  /** The cells a tainted turn's writes changed (kernel/rowmarks.ts): out of sql's reach, in KOS's settings. */
+  rowMarks(): RowMark[] {
+    const kept = this.settings.get(TAINTED_ROWS_KEY);
+    return Array.isArray(kept) ? kept.filter(isRowMark) : [];
   }
 
-  /** Keep what the model's sql wrote in a tainted turn: a table's columns joined to what was kept of it, "*" taking all. */
-  private keepModelWrites(writes: readonly WrittenTable[]): void {
-    const marks = this.taintedTableMarks();
-    let changedAny = false;
-    for (const write of writes) {
-      if (isKernelTable(write.table)) continue;
-      const at = marks.findIndex((t) => typeof t !== "string" && t.table === write.table);
-      const had = at < 0 ? undefined : (marks[at] as ModelWrite).columns;
-      const columns = had === "*" || write.columns === "*" ? "*" : [...new Set([...(had ?? []), ...write.columns])];
-      if (had !== undefined && JSON.stringify(had) === JSON.stringify(columns)) continue;
-      const mark: ModelWrite = { table: write.table, by: "model", columns };
-      if (at < 0) marks.push(mark);
-      else marks[at] = mark;
-      changedAny = true;
-    }
-    if (changedAny) this.settings.set(TAINTED_TABLES_KEY, marks);
+  private setRowMarks(marks: readonly RowMark[]): void {
+    this.settings.set(TAINTED_ROWS_KEY, [...marks]);
   }
+
+  /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
+  readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) });
 
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
   private taintedFiles(): string[] {
@@ -4275,7 +4332,7 @@ export class Kernel {
   private keepTaintedTables(tables: readonly string[]): void {
     const kept = this.taintedTables();
     const fresh = [...new Set(tables)].filter((t) => !isKernelTable(t) && !kept.includes(t));
-    if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...this.taintedTableMarks(), ...fresh]);
+    if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...kept, ...fresh]);
   }
 
   /** Table prefixes of the projects a guest may write in: every project with a place opened to guests. */
@@ -4649,7 +4706,7 @@ export class Kernel {
       ...(opts.upkeep ? { upkeep: true } : {}),
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
-      modelWrites: { add: (writes) => this.keepModelWrites(writes) },
+      rowWrites: this.rowWrites,
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
       taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
       marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },

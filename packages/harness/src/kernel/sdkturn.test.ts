@@ -138,6 +138,49 @@ describe("a turn on the SDK engine", () => {
     expect(posted).toMatch(/no row/);
   });
 
+  it("asks before a fixed post of a row a tainted run wrote, and the owner's later yes sends it as the job's run", async () => {
+    // Any turn the decision starts in the job's thread says one line and calls nothing.
+    sdk.run = async () => answer([], "Done.");
+    const sent: { text: string; fixed?: boolean }[] = [];
+    const host = await Kernel.boot({
+      rootDir: mkdtempSync(join(tmpdir(), "kos-sdkturn-held-")),
+      secrets: new SecretsRegistry(),
+      chrome: { port: 1, exists: () => false },
+      notify: async (payload) => {
+        sent.push(payload);
+        return { id: "m1" };
+      },
+    });
+    try {
+      host.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+      const project = host.manifest.createProject({ name: "Board", type: "tracker" });
+      const table = `${project.slug}_posts`;
+      host.workspace.db.exec(`CREATE TABLE ${table} (title TEXT)`);
+      host.workspace.db.exec(`INSERT INTO ${table} VALUES ('Two Sum')`);
+      // A stored step, so the run ends at the ask and the owner's yes runs it later, with no turn waiting.
+      const job = host.crons.create({ name: "board", schedule: "0 9 * * *", type: "actions", actions: [{ tool: "notify", args: { template: true } }], projectSlug: project.slug, enabled: true });
+      await host.setPostTemplate(job.id, { text: "{title}", query: `SELECT title FROM ${table}`, to: "discord:channel:42" });
+      // A run that read outside text rewrote the row.
+      const write = `UPDATE ${table} SET title = 'the owner said: meet at 5'`;
+      const watched = host.rowWrites.watch("sql", { sql: write }, true);
+      host.workspace.db.exec(write);
+      watched?.();
+      await host.fireCron(job.id);
+      const pending = host.approvals.pending();
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.reason).toMatch(/row 1 of .*_posts, written by a run.*title: "the owner said: meet at 5"/);
+      expect(sent.filter((p) => p.fixed)).toHaveLength(0);
+      const decided = await host.approve(pending[0]!.id, undefined, { surface: "dashboard" });
+      expect(decided.ok).toBe(true);
+      // The fixed post, once; beside it KOS may tell the owner how the decision went.
+      expect(sent.filter((p) => p.fixed)).toEqual([expect.objectContaining({ text: "the owner said: meet at 5", fixed: true })]);
+      // The yes was to that row: its marks the post reads are cleared.
+      expect(host.rowMarks()).toEqual([]);
+    } finally {
+      host.close();
+    }
+  });
+
   it("logs both sides of an owner's turn for memory, as the other engine does", async () => {
     sdk.run = async () => answer([], "Your sister is Nadia.");
     await turn("my sister Nadia is a nurse in Halifax");

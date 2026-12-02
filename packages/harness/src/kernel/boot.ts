@@ -453,6 +453,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           return kernelRef.jobPosts.fill(id, to);
         },
         held: (id) => kernelRef?.jobPosts.held(id) ?? false,
+        heldRow: (id, row) => kernelRef?.jobPosts.heldRow(id, row) ?? "KOS is still starting",
+        vouch: (id, row) => kernelRef?.jobPosts.vouch(id, row),
       },
     }),
     createCronModule({
