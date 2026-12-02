@@ -3064,6 +3064,14 @@ li:hover .chats-more,
 .turn:hover .acts, .acts:focus-within, .turn.is-timed .acts { opacity: 1; }
 /* KOS's time ends its actions row. */
 .acts .msg-time { align-self: center; margin-left: 0.4rem; }
+/* The owner's time sits left of their bubble; on a narrow window a full
+   bubble leaves no room there and the time ran off the column's edge, so it
+   starts the actions row under the bubble instead. */
+.turn--you > .acts > .msg-time { display: none; order: -1; margin: 0 0.4rem 0 0; }
+@media (max-width: 640px) {
+  .turn--you > .turn-said > .msg-time { display: none; }
+  .turn--you > .acts > .msg-time { display: inline; }
+}
 
 /* The owner's bubble with its time on the left, a note with its time after it
    (kit.css .msg-time). The row is as wide as the bubble alone was, and the
