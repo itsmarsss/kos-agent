@@ -12,7 +12,7 @@ import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
 import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
-import { isSqlWrite, writtenTables } from "../risk/rules.js";
+import { isSqlWrite, writtenColumns, writtenTables, type WrittenTable } from "../risk/rules.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { codeOf } from "../tools/fence.js";
 import { changed } from "./marks.js";
@@ -80,6 +80,8 @@ export interface GuardedToolsDeps {
   guestTables?: () => readonly string[];
   /** Tables tainted turns wrote, and the hook that keeps more: rows read back from them taint the turn that reads them. */
   taintedTables?: { list(): readonly string[]; add(tables: readonly string[]): void };
+  /** Keeps what the model's own sql wrote in a tainted turn, by table and column: a job's fixed post read from it asks (kernel/jobposts.ts). */
+  modelWrites?: { add(writes: readonly WrittenTable[]): void };
   /** The owner's own words this turn, when it began from them: a site they name is theirs to go to, tainted or not. */
   said?: string;
   /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
@@ -378,7 +380,10 @@ export class GuardedTools implements ToolBox {
     noteFollowed(name, input, this.taint);
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back.
     const sql = name === "sql" && typeof input["sql"] === "string" ? input["sql"] : "";
-    if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) this.deps.taintedTables?.add(writtenTables(codeOf(sql)));
+    if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) {
+      this.deps.taintedTables?.add(writtenTables(codeOf(sql)));
+      this.deps.modelWrites?.add(writtenColumns(codeOf(sql)));
+    }
     // A file keeps where it came from: written by a tainted turn, or moved or copied from one that came from outside.
     if (!result.isError && FILE_WRITES.has(name)) {
       const from = typeof input["from"] === "string" ? fileTainted(place(input["from"]), context) : false;
@@ -621,7 +626,8 @@ export class GuardedTools implements ToolBox {
     const lifted: RiskAssessment = raised ? { tier: "risky", escalated: true, reason: raised, neverLearned: true } : classified;
     // What KOS's own rules put beyond a chat's Auto, beside what the tool's own says.
     const assessment = withBeyondAuto(lifted, name, input);
-    const bar: TaintBar | false = raised ? { why: raised } : assessment.tier === "risky" ? taintBars({ ...judged, assessment }, taint) : false;
+    // Held by the tool's own rule, as a tainted turn's call is: nothing saved covers it.
+    const bar: TaintBar | false = raised ? { why: raised } : assessment.held ? { why: assessment.held } : assessment.tier === "risky" ? taintBars({ ...judged, assessment }, taint) : false;
 
     /*
      * Readied before it is judged on where it runs: a browser call from the
@@ -734,12 +740,12 @@ export class GuardedTools implements ToolBox {
       // and-remember would keep, and a picture of the page a browser action
       // is aimed at, which the arguments alone cannot show.
       // Nor for what only a tainted turn asks about: untainted it runs unasked, so there is nothing to remember.
-      const named = always || beyond || raised ? undefined : this.deps.permissions?.ruleFor?.(name, input, this.deps.projectSlug?.() ?? null, context);
+      const named = always || beyond || raised || assessment.held ? undefined : this.deps.permissions?.ruleFor?.(name, input, this.deps.projectSlug?.() ?? null, context);
       // A scheduled run's Always is kept for its job alone, for what a job may keep: a named shape. One that names the whole
       // tool (a skill run, an MCP tool) is the standing Always it always was, the owner's to press; nothing learned covers it.
       const rule = job === undefined ? named : named && mayLearn && !pays ? (named.scope !== null ? { ...named, job } : named) : undefined;
       // Said on the card where only the taint kept a saved yes from it: what asks every time, or is beyond Auto, says its own reason.
-      const heldByTaint = bar !== false && !raised && !always && !beyond;
+      const heldByTaint = bar !== false && !raised && !assessment.held && !always && !beyond;
       const picture = await this.deps.pictureFor?.(name, input).catch(() => undefined);
       const site = context?.browser?.site;
       const why = this.deps.whyFor?.(conversationId)?.trim();
