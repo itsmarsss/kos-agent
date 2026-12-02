@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskSecret, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme } from "@kos/shared";
+import type { AskSecret, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -907,6 +907,8 @@ export interface Behaviour {
   extractEveryChars: number;
   /** Percent sure the tidy job must be to settle a memory question itself rather than ask. */
   memoryDecideAbove: number;
+  /** Days a turn's journal is kept for you to undo it. */
+  undoDays: number;
 }
 
 export interface FailingJob {
@@ -1893,17 +1895,25 @@ export const api = {
     ),
   stopConversation: (sessionId: string) =>
     post<{ stopping: boolean }>("/api/conversations/stop", { sessionId }),
-  /** Retry, edit and fork: rewind to an owner message and run from there. */
+  /** Retry, edit and fork: rewind to an owner message and run from there; `cut` drops it and what followed, asking nothing again. */
   rewind: (
     sessionId: string,
     index: number,
-    opts: { text?: string; forkTitle?: string } = {},
+    opts: { text?: string; forkTitle?: string; cut?: true } = {},
   ) =>
     post<{ reply: string; conversationId: string }>("/api/conversations/rewind", {
       sessionId,
       index,
       ...opts,
     }),
+  /** A chat's turns with something to undo. */
+  undoTurns: (conversationId: string) => get<{ turns: UndoTurn[] }>(`/api/undo/turns?conversationId=${encodeURIComponent(conversationId)}`),
+  /** What the undo journal holds on disk, and its cap. */
+  undoUsage: () => get<{ bytes: number; cap: number }>("/api/undo/usage"),
+  /** A turn's undo sheet: what it changed, where each stands now, and what it did beyond KOS. */
+  undoSheet: (turn: string) => post<UndoSheet>("/api/undo/sheet", { turn }),
+  /** Put back what the owner chose on the sheet. */
+  undoTurn: (choice: UndoChoice) => post<UndoOutcome>("/api/undo/apply", choice),
   /** Set a chat's mode: Ask, or Auto with its bounds. */
   setChatMode: (id: string, mode: ChatMode) => post<{ id: string; mode: ChatMode }>("/api/conversations/mode", { id, mode }),
   trustChat: (id: string) => post<{ id: string; trusted: boolean }>("/api/conversations/trust", { id }),

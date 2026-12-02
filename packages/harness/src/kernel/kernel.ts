@@ -30,6 +30,8 @@ const BROWSER_STRICT = ["browser.eval", "browser.handoff"];
 /** A tab nobody has used this long is closed; checked this often. */
 const IDLE_TAB_MS = 20 * 60_000;
 const IDLE_SWEEP_MS = 5 * 60_000;
+/** How often the undo journal is swept for turns past the owner's window. */
+const UNDO_SWEEP_MS = 60 * 60_000;
 /** How often a wanted restart checks whether the host has gone idle. */
 const RESTART_POLL_MS = 2_000;
 /** How much of what a conversation said before a call is kept for the ask. */
@@ -105,8 +107,9 @@ import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCust
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
-import { clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
+import { addMarks, clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
 import { projectTable } from "../systems/identifiers.js";
+import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "../undo/index.js";
 import type { JobPosts } from "../tools/notify.js";
 import {
   FactsStore,
@@ -235,6 +238,8 @@ export interface KernelOptions {
   sessionless?: boolean;
   /** How KOS's Chrome is found and started: another port for a second KOS on the machine; tests point it at none. */
   chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+  /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
+  undoFree?: () => number;
   /** How the Google server is fetched ahead of a sign-in; tests record it rather than download it. */
   googleWarm?: Warm;
 }
@@ -548,6 +553,11 @@ export class Kernel {
   readonly builds: BuildRegistry;
   readonly audit: AuditLog;
   readonly runs: RunsLog;
+  /** Each turn's journal, for the owner to undo what it changed (undo/). */
+  private readonly undoStore: UndoStore;
+  readonly undo: TurnUndo;
+  private readonly undoRecorder: UndoRecorder;
+  private undoSweptAt = 0;
   readonly health: HealthMonitor;
   readonly approvals: ApprovalQueue;
   readonly killSwitch: PersistentKillSwitch;
@@ -795,6 +805,7 @@ export class Kernel {
     restart?: () => Promise<void>;
     discord?: DiscordServices;
     chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+    undoFree?: () => number;
   }) {
     this.workspace = args.workspace;
     this.chromeExists = args.chrome?.exists;
@@ -838,7 +849,10 @@ export class Kernel {
       this.idleSweep = setInterval(() => this.sweepIdleTabs(), IDLE_SWEEP_MS);
       this.idleSweep.unref?.();
     }
-    this.expirySweep = setInterval(() => this.sweepExpiredApprovals(), IDLE_SWEEP_MS);
+    this.expirySweep = setInterval(() => {
+      this.sweepExpiredApprovals();
+      this.sweepUndo();
+    }, IDLE_SWEEP_MS);
     this.expirySweep.unref?.();
     this.secrets = args.secrets;
     this.registry = args.registry;
@@ -856,6 +870,38 @@ export class Kernel {
     this.config = args.config;
     this.pages = args.pages;
     this.crons = args.crons;
+    this.undoStore = openUndoStore(args.workspace, undefined, args.undoFree ? { free: args.undoFree } : {});
+    this.undoRecorder = new UndoRecorder({
+      journal: this.undoStore.journal,
+      files: this.undoStore.files,
+      db: () => this.workspace.db,
+      pages: () => this.pages,
+      taskTables: () => this.manifest.list().filter((p) => p.module === "tasks").map((p) => projectTable(p.slug, "items")),
+      scrub: (text) => this.secrets.scrub(text),
+    });
+    this.undo = new TurnUndo({
+      journal: this.undoStore.journal,
+      blobs: this.undoStore.blobs,
+      files: this.undoStore.files,
+      db: () => this.workspace.db,
+      migrator: () => this.migrator,
+      pages: () => this.pages,
+      scrub: (text) => this.secrets.scrub(text),
+      artifactLink: (id) => `#/artifacts/${encodeURIComponent(id)}`,
+      restored: (tables) => {
+        if (tables.has("crons")) this.reloadCron();
+      },
+      busy: () => (this.working.size > 0 ? "a chat is working: let it finish or stop it, then undo" : undefined),
+      tainted: {
+        rows: (rows) => {
+          const marks = rows.filter((r) => !isKernelTable(r.table)).map((r) => ({ table: r.table.toLowerCase(), rowid: r.rowid, columns: "*" as const }));
+          if (marks.length) this.setRowMarks(addMarks(this.rowMarks(), marks));
+        },
+        files: (paths) => this.keepTaintedFiles(paths),
+      },
+      audit: ({ turn, conversationId, undone, left, by }) =>
+        this.audit.record({ tool: "undo.turn", args: { turn, undone, left: left.map((l) => l.id) }, result: `put back ${undone.length}, left ${left.length}`, isError: false, userId: by, conversationId, decidedVia: "dashboard" }),
+    });
     this.spend = args.spend;
     this.pending = args.pending;
     this.builds = args.builds;
@@ -912,6 +958,7 @@ export class Kernel {
       permissions: args.permissions,
       jobMadeAt: (id) => this.crons.get(id)?.createdAt,
       rowWrites: this.rowWrites,
+      undo: (action, input) => (action.conversationId ? this.undoRecorder.watch({ key: `approval-${action.id}`, conversationId: action.conversationId }, action.tool, input, { home: this.fileHome(action.conversationId), wide: this.projectOf(action.conversationId) === MAINTENANCE.slug }) : undefined),
       homeOf: (conversationId) => ({ home: this.fileHome(conversationId ?? undefined), root: args.workspace.root }),
       audit: args.audit,
       registry: args.registry,
@@ -4777,6 +4824,8 @@ export class Kernel {
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
       rowWrites: this.rowWrites,
+      // Maintenance's programs may write the whole workspace, whatever its folder.
+      undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, { ...place, wide: this.projectOf(opts.conversationId) === MAINTENANCE.slug }) : undefined),
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
       taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
       marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
@@ -5246,6 +5295,17 @@ export class Kernel {
    * one sentence. A chat mid-turn gets the live note only, since its
    * transcript is being written.
    */
+  /** Forget turn journals older than the owner's undo window, at most hourly. */
+  sweepUndo(now = Date.now()): void {
+    if (now - this.undoSweptAt < UNDO_SWEEP_MS) return;
+    this.undoSweptAt = now;
+    try {
+      this.undo.sweep(this.behaviour().undoDays, now);
+    } catch (err) {
+      console.warn("[kernel] could not sweep the undo journal:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
   sweepExpiredApprovals(): PendingAction[] {
     const hours = this.behaviour().approvalExpiryHours;
     const lapsed = this.approvals.expire(hours * 3_600_000);
@@ -6318,8 +6378,8 @@ export class Kernel {
   async rewind(
     sessionId: string,
     userTurnIndex: number,
-    /** owner: the owner's own hand asked for it, from a door of theirs. */
-    opts: { text?: string; forkTitle?: string; owner?: boolean } = {},
+    /** owner: the owner's own hand asked for it, from a door of theirs. cut: drop from there and ask nothing again (an undone turn's words). */
+    opts: { text?: string; forkTitle?: string; owner?: boolean; cut?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const source = this.conversations.get(sessionId);
     if (!source) throw new Error(`no such conversation: ${sessionId}`);
@@ -6334,6 +6394,13 @@ export class Kernel {
     });
     const at = anchors[userTurnIndex];
     if (at === undefined) throw new Error(`no message #${userTurnIndex} to rewind to`);
+
+    if (opts.cut) {
+      if (this.working.has(sessionId)) throw new Error("this chat is working: stop it or wait, then rewind");
+      this.sessions.set(sessionId, history.slice(0, at));
+      this.conversations.touch(sessionId);
+      return { reply: "", halted: false, sessionId, conversationId: sessionId };
+    }
 
     const original = history[at];
     // A guest's message is asked again as theirs and nobody else's: their reach, their name, not the owner's.
@@ -6493,6 +6560,7 @@ export class Kernel {
     } catch {
       // A store already closed (a second close) has nothing left to close.
     }
+    this.undoStore.journal.close();
     this.workspace.close();
   }
 }

@@ -8,6 +8,7 @@ import { defineConfig } from "vitest/config";
  */
 export default defineConfig({
   test: {
+    globalSetup: ["./vitest.undo-setup.ts"],
     setupFiles: ["./vitest.setup.ts"],
     exclude: [
       "**/node_modules/**",

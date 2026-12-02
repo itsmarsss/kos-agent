@@ -39,7 +39,31 @@ separate audit before it merges; each finding lands here.
    and post it, so it asks nothing even in a tainted run to a channel guests
    read; any other words or destination ask (`cron/posttemplate.ts`,
    `kernel/jobposts.ts`). See below.
-9. **Audits.** A separate reviewer attacks every PR before merge.
+9. **Undo a turn.** Each turn's journal (`undo/`) keeps what KOS's own tools
+   changed as it was before: files as content-addressed copies, rows and
+   KOS's own stores (schedules, memory claims, the project list) cell by
+   cell, artifacts by version; of schema changes only a table the turn made
+   and filled and an index are reversed, the rest are a snapshot's to roll
+   back (KOS.md). It lives
+   in KOS's home (`~/.kos/undo/<workspace>`, `KOS_UNDO_DIR`), never the
+   workspace, so no sql statement, file tool or jailed program reads a
+   pre-image or rewrites one into something to restore. Pre-images are kept
+   exactly, secrets and all (as copy-on-write clones where the disk can,
+   none below 2 GB free, the oldest turns dropped past 1 GB); the sheet clips every value, scrubs the vault's
+   secrets and never shows a column named like one. Undo is the owner's
+   alone: a dashboard route behind the write key, never a tool, each undo in
+   the audit log; an item changed since the turn is refused unless the
+   owner ticks it, and then only over the state the sheet showed. What goes
+   back is marked untrusted again (row marks, tainted files), so an undo
+   cannot launder a tainted row or file. Nothing goes back while a chat is
+   working. A program whose jail may write the whole workspace (a root
+   chat's, Maintenance's, a skill's) is also looked at whole, without
+   copies, so what it changed past its copied folders is listed as not
+   kept, never silently left out. A long call is credited with every row and schema change made
+   in its tables while it ran, by anyone: rows are compared before and
+   after, not traced to their writer. Things done beyond KOS (a message sent, a site acted on,
+   an MCP or Google write) are listed and never attempted.
+10. **Audits.** A separate reviewer attacks every PR before merge.
 
 ## Findings log
 
@@ -140,6 +164,26 @@ could have triggered.
 | Dec 2 | #637 | L | A build allowed the Agent tool and asked, rather than refused, an MCP tool it was never handed. | Agent denied with Task; any mcp__ tool denied. |
 | Dec 2 | #637 | L | The per-turn Google status decrypted the client and could throw into a turn. | Presence read from the vault's list; any failure gives no line. |
 | Dec 2 | #637 | L, injection | A Google read did not count as reading the owner's data, so same-site browsing exceptions held after reading mail. | Google reads are private reads. |
+| Dec 2 | undo | H | A journal that could not be written threw into a call that had already run, losing its result and its row marks. | The hook never throws; a failed write is logged. |
+| Dec 2 | undo | H | A file look capped at its limit could read a file that was there as made by the call, and undo would delete it. | A capped look keeps nothing under its roots. |
+| Dec 2 | undo | M | Rows restored one by one could trip a unique key handed between them, rolling back the whole undo. | Added rows go first, then changed, then removed. |
+| Dec 2 | undo | M | A schema revert told its listeners inside a transaction that could still roll back. | Only lossless reverses remain (a made table, an index); none tells a listener. |
+| Dec 2 | undo | M | A row whose table lost a column since failed the whole undo. | Shown as kept, never attempted. |
+| Dec 2 | undo | M | The chat was cut back even when changes were left in place; a late yes's turn offered a rewind to an unrelated message. | Cut only when all went back; none for those turns. |
+| Dec 2 | undo | L | A KOS_UNDO_DIR outside ~/.kos was not hidden from jailed programs. | Added to the jail's secret paths. |
+| Dec 2 | #639 | M | Reverse DDL for added columns and renames went past KOS.md, which settles schema rollback as a snapshot restore. | Only a made table whose rows are all the turn's and an index are reversed; the rest are kept. |
+| Dec 2 | #639 | M | A row or file put back came back without its taint, so a turn could launder tainted content through an undo. | Everything restored is marked untrusted again. |
+| Dec 2 | #639 | M | KOS_UNDO_DIR could point inside the workspace. | Refused at or under the workspace root (real paths); the jail hides its real path. |
+| Dec 2 | #639 | M | A column named rowid or oid hid the rowid that rows are kept and restored by. | Those names are reserved; a table with one is compared whole. |
+| Dec 2 | #639 | L | A turn read as undone while changes it made stayed. | Undone only when nothing is left in place; the sheet marks each item put back. |
+| Dec 2 | #639 | L | Forgotten pre-images stayed in free pages and backups. | secure_delete on, the log truncated after each sweep, Time Machine told to skip the folder. |
+| Dec 2 | #639 | L | An undo could race a working chat, or overwrite a change made after the sheet was shown. | Refused while any chat works; checked under BEGIN IMMEDIATE; a forced item carries the fingerprint the sheet showed. |
+| Dec 2 | #639 | L | A file was restored by writing in place, through a hard link or onto a half-written file. | Written beside it and renamed; a hard-linked file is refused. |
+| Dec 2 | #639 | L | A schedule brought back by undo did not say where it posts or what it may use; its runs counted as edits. | The sheet says its post destination, tools, actions, query and project; run times are not compared. |
+| Dec 2 | #639 | M | A root chat's, Maintenance's or a skill's run could write past the folders watched for it, so undo said everything went back and could cut the chat. | Their whole write scope is looked at without copies: changes past the copied folders are listed as not kept; a capped look says the run may have written unseen; the chat is cut only when every change went back and nothing is unseen. A home's other folders are copied too. |
+| Dec 2 | #639 | L | A workspace database restored without its -wal or -journal could be torn. | A database file with its journal beside it is listed, never restored. |
+| Dec 2 | #639 | L | build, target, venv and caches were skipped everywhere, hiding the owner's own folders of those names. | Skipped only beside a tool's project file (a venv by its pyvenv.cfg). |
+| Dec 2 | #639 | L | The cap counted the journal's database, so a large one could make the sweep forget every turn. | The cap counts kept copies only. |
 
 ## Prompt injection
 

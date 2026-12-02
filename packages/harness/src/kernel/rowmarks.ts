@@ -1,5 +1,6 @@
 import { isSqlWrite } from "../risk/rules.js";
 import type { Db } from "../store/db.js";
+import { ROWID_NAMES } from "../systems/identifiers.js";
 import { isKernelTable, planOf, tableNames } from "../tools/fence.js";
 
 /**
@@ -55,7 +56,9 @@ export function snapshot(db: Db, tables: readonly string[]): Snapshot {
     const quoted = `"${table.replace(/"/g, '""')}"`;
     try {
       const { n } = db.prepare(`SELECT count(*) AS n FROM ${quoted}`).get() as { n: number };
-      if (n > ROWS_MAX) {
+      // A column named for the rowid hides it: such a table is marked whole.
+      const hides = (db.prepare(`SELECT name FROM pragma_table_xinfo(?)`).all(table) as { name: string }[]).some((c) => ROWID_NAMES.has(c.name.toLowerCase()));
+      if (n > ROWS_MAX || hides) {
         out.set(table, "large");
         continue;
       }
@@ -223,7 +226,7 @@ export function copiedCells(before: Snapshot, after: Snapshot, values: readonly 
 }
 
 /** Whether a table has a trigger, or another table a foreign key to it: a write to it can change rows elsewhere. */
-function reachesFurther(db: Db, tables: readonly string[]): boolean {
+export function reachesFurther(db: Db, tables: readonly string[]): boolean {
   const lower = new Set(tables.map((t) => t.toLowerCase()));
   const triggers = db.prepare(`SELECT tbl_name FROM sqlite_master WHERE type = 'trigger'`).all() as { tbl_name: string }[];
   if (triggers.some((t) => lower.has(t.tbl_name.toLowerCase()))) return true;

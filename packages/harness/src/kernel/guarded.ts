@@ -13,6 +13,7 @@ import { learnable } from "../risk/learned.js";
 import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { RowWrites } from "./rowmarks.js";
+import type { CallPlace } from "../undo/index.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { changed } from "./marks.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
@@ -98,6 +99,11 @@ export interface GuardedToolsDeps {
   chatTainted?: (conversationId: string) => boolean;
   /** A run of KOS's own upkeep (a kos.* job): see `upkeepRun`. */
   upkeep?: boolean;
+  /**
+   * Looks at what a call could change before it runs and returns the hook
+   * that journals what it did, for the owner to undo the turn (undo/).
+   */
+  undo?: (tool: string, input: Record<string, unknown>, place: CallPlace) => (() => void) | undefined;
   /** Looks at a folder's files and at the workspace's tables, before and after a program runs (marks.ts). */
   marks?: { files(folder: string): Map<string, string>; tables(): Map<string, string> };
   /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
@@ -548,7 +554,14 @@ export class GuardedTools implements ToolBox {
         const watched = this.watchWrites(n, placed.input);
         // Whether this turn had read outside text before the call, not after what the call itself returns.
         const rows = this.deps.rowWrites?.watch(n, placed.input, this.taint.tainted);
-        const done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
+        // Journaled from the call as stamped, its secrets still named rather than placed.
+        const journaled = this.deps.undo?.(n, i, { home: this.deps.permissionContext?.(n)?.home ?? { folder: "" } });
+        let done: ToolExecution;
+        try {
+          done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
+        } finally {
+          journaled?.();
+        }
         const changed = !done.isError && rows ? rows() : [];
         const scrubbed = { ...done, content: secrets.scrub(done.content) };
         this.noteRead(n, placed.input, scrubbed, changed);

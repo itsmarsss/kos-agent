@@ -8,14 +8,21 @@
 const IDENTIFIER_RE = /^[a-z][a-z0-9_]*$/;
 const MAX_IDENTIFIER_LEN = 63;
 
+/**
+ * Names SQLite keeps for a row's own id: a column called one hides the
+ * rowid, so what is read and written "by rowid" (undo/rows.ts,
+ * kernel/rowmarks.ts) would be that column instead.
+ */
+export const ROWID_NAMES: ReadonlySet<string> = new Set(["rowid", "oid", "_rowid_"]);
+
 export function isValidIdentifier(s: string): boolean {
-  return s.length > 0 && s.length <= MAX_IDENTIFIER_LEN && IDENTIFIER_RE.test(s);
+  return s.length > 0 && s.length <= MAX_IDENTIFIER_LEN && IDENTIFIER_RE.test(s) && !ROWID_NAMES.has(s);
 }
 
 export function assertIdentifier(s: string, what = "identifier"): string {
   if (!isValidIdentifier(s)) {
     throw new Error(
-      `invalid ${what}: ${JSON.stringify(s)} (expected ^[a-z][a-z0-9_]*$, <= ${MAX_IDENTIFIER_LEN} chars)`,
+      `invalid ${what}: ${JSON.stringify(s)} (expected ^[a-z][a-z0-9_]*$, <= ${MAX_IDENTIFIER_LEN} chars, not rowid or oid)`,
     );
   }
   return s;

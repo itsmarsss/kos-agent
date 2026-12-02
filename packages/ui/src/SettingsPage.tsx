@@ -1,5 +1,5 @@
 import { m } from "motion/react";
-import { marksOfLetters, toolWords } from "@kos/shared";
+import { bytesWords, marksOfLetters, toolWords } from "@kos/shared";
 import { announce, CloseIcon, ease, EmptyState, pageArrive, Field, IconButton, KOS_SEED, Marked, Pill, RefChip, SearchField, SheetFoot, Switch, Tag, useOverlayScroll } from "@kos/kit";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, type ReactNode } from "react";
 
@@ -64,6 +64,7 @@ const BEHAVIOUR_FALLBACK: Behaviour = {
   smartContext: true,
   extractEveryChars: 6000,
   memoryDecideAbove: 80,
+  undoDays: 14,
 };
 
 /**
@@ -424,6 +425,11 @@ export function SettingsPage({
   const [savedHow, setSavedHow] = useState<Behaviour>(BEHAVIOUR_FALLBACK);
   const [defaults, setDefaults] = useState<Behaviour>(BEHAVIOUR_FALLBACK);
   const [limits, setLimits] = useState<Record<string, [number, number]>>({});
+  /** What the undo journal holds on disk, for the window's hint. */
+  const [undoUse, setUndoUse] = useState<{ bytes: number; cap: number } | null>(null);
+  useEffect(() => {
+    void api.undoUsage().then(setUndoUse).catch(() => setUndoUse(null));
+  }, []);
   /** ModelSettings owns its draft, so it hands its save up to the footer. */
   const saveModels = useRef<(() => void) | null>(null);
   /** ModelSettings owns its draft, so it reports whether that draft differs. */
@@ -1231,6 +1237,13 @@ export function SettingsPage({
                   onChange={(approvalExpiryHours) =>
                     setHow({ ...how, approvalExpiryHours })
                   }
+                />
+                <Limit
+                  label="Days a turn can be undone"
+                  hint={`What a turn changed is kept this long so you can undo it from the chat; after that its copies are cleared, and the oldest go sooner past ${undoUse ? bytesWords(undoUse.cap) : "1 GB"} on disk. Usually ${defaults.undoDays}.${undoUse ? ` Using ${bytesWords(undoUse.bytes)} now.` : ""}`}
+                  value={how.undoDays}
+                  range={limits.undoDays}
+                  onChange={(undoDays) => setHow({ ...how, undoDays })}
                 />
                 <Limit
                   label="Minutes a build may run"
