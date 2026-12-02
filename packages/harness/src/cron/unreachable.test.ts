@@ -7,7 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import { ToolRegistry } from "../agent/registry.js";
 import { NO_STEPS } from "../ops/outcome.js";
 import { Workspace } from "../store/workspace.js";
-import { cronDeferred, cronOutcome, runCronJob, type JobTurn } from "./executor.js";
+import { cronDeferred, cronOutcome, runCronJob, thrownTurn, type JobTurn } from "./executor.js";
 import type { CronJob } from "./types.js";
 
 const SDK_ERROR = "API Error: Can't reach the API server, check your internet or DNS (ENOTFOUND)";
@@ -55,21 +55,23 @@ describe("a scheduled run that never reached the model", () => {
     expect(cronOutcome(result)).toEqual({ status: "skipped", error: `couldn't reach the model: ${SDK_ERROR}` });
   });
 
-  it("is left for later on the API loop, whose turn throws the provider's connection error", async () => {
+  it("is left for later on the API loop, whose turn throws the provider's connection error before doing anything", async () => {
     for (const message of ["Connection error.", "fetch failed", "getaddrinfo ENOTFOUND api.openai.com", "529 {\"type\":\"overloaded_error\"}", "429 Rate limit reached"]) {
-      const result = await runCronJob(digest, { db: ws.db, tools, inference: never, runInConversation: async () => { throw new Error(message); } });
+      const result = await runCronJob(digest, { db: ws.db, tools, inference: never, runInConversation: async () => thrownTurn(new Error(message), turn("")) });
       expect(cronDeferred(result)).toBe(message);
       expect(cronOutcome(result).status).toBe("skipped");
     }
   });
 
-  it("is left for later on the bare loop too", async () => {
-    const down: Inference = { generate: async () => { throw new Error("connect ECONNREFUSED 127.0.0.1:11434"); } };
-    const result = await runCronJob(digest, { db: ws.db, tools, inference: down });
-    expect(cronDeferred(result)).toMatch(/ECONNREFUSED/);
+  it("is the job's failure when the throw came after work: a post sent, then the model overloaded", async () => {
+    const posted = { ...turn("", 1), delivered: 1 };
+    expect(() => thrownTurn(new Error("529 Overloaded"), posted)).toThrow("529 Overloaded");
+    expect(() => thrownTurn(new Error("fetch failed"), turn("", 2))).toThrow("fetch failed");
+    expect(() => thrownTurn(new Error("fetch failed"), { ...turn(""), quiet: 1 })).toThrow("fetch failed");
   });
 
   it("still fails a run for anything else the turn throws", async () => {
+    expect(() => thrownTurn(new Error("no such table: tasks"), turn(""))).toThrow("no such table");
     await expect(runCronJob(digest, { db: ws.db, tools, inference: never, runInConversation: async () => { throw new Error("no such table: tasks"); } })).rejects.toThrow("no such table");
   });
 

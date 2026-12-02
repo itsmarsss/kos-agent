@@ -7,7 +7,7 @@ import { BindingGoneError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomCo
 import { DaemonStore } from "../daemons/store.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
-import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
+import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
 import type { GoogleConnection } from "../google/connection.js";
@@ -900,7 +900,7 @@ export class Kernel {
     });
     this.reach = new ModelReach({
       // The route scheduled runs take: the subscription engine runs Claude whatever the routing says.
-      endpoint: () => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.("reasoning")),
+      endpoint: (task) => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.(task)),
       tell: (text, how) => this.caretaker.tell(text, how),
       timezone: () => this.profile.timezone,
     });
@@ -922,8 +922,9 @@ export class Kernel {
       backup: args.backup,
       run: (job) => this.runScheduledJob(job),
       place: (job) => this.jobPlace(job),
-      ready: () => this.reach.ready(),
-      unreachable: () => this.reach.unreachable(),
+      ready: (job) => this.reach.ready(job.task),
+      unreachable: (job, detail) => this.reach.unreachable(job.task, detail),
+      reached: (job) => this.reach.reached(job.task),
     });
     this.extractor = new MemoryExtractor({
       ownerId: args.profile.ownerId,
@@ -2121,12 +2122,18 @@ export class Kernel {
     // runTurn rather than handleMessage: fire() is already inside the work
     // queue, and handleMessage enqueues on the conversation's own lane, so
     // this would wait on a chain that includes the task doing the waiting.
-    const res = await this.runTurn(prompt, this.profile.ownerId, id, {
-      origin: "system",
-      task: job.task,
-      via: "schedule",
-      from: { kind: "schedule", name: job.name, id: String(job.id) },
-    });
+    let res: HandleResult;
+    try {
+      res = await this.runTurn(prompt, this.profile.ownerId, id, {
+        origin: "system",
+        task: job.task,
+        via: "schedule",
+        from: { kind: "schedule", name: job.name, id: String(job.id) },
+      });
+    } catch (err) {
+      // The API loop throws a model it could not reach: left for later only when the turn did nothing first.
+      return thrownTurn(err, this.jobTurnCalls(id, mark, since, undefined));
+    }
     const turn = (end: TurnEnd): JobTurn => {
       const reply = "reply" in end ? end.reply : "";
       // A blob that reports hands each run's answer to the owner, tagged as

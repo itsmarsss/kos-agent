@@ -24,6 +24,8 @@ export interface JobTurn {
   quiet: number;
   /** Why it ended without its reply, when it did. */
   stopped?: string;
+  /** The model was never reached and the turn did nothing: what the engine threw. */
+  unreachable?: string;
 }
 
 export interface SelfPromptResult {
@@ -113,25 +115,18 @@ export async function runCronJob(
    * questioned and re-read with the machinery that already exists for one.
    */
   if (deps.runInConversation) {
-    const run = deps.runInConversation;
-    const started = await unlessUnreachable(() => run(prompt, job));
-    if ("unreachable" in started) return started;
-    const { later, ...turn } = started;
+    const { later, ...turn } = await deps.runInConversation(prompt, job);
     const written = writtenAs(job, deps.briefOf?.(job));
     if (!later) return selfPromptResult(written, turn);
     return { ran: true, type: "self_prompt", finalText: turn.reply, steps: turn.steps, later: later.then((end) => selfPromptResult(written, end)) };
   }
 
   const system = await deps.buildSystem?.(job);
-  const inference = deps.inference;
-  const result = await unlessUnreachable(() =>
-    runAgent(inference, deps.tools, prompt, {
-      task: "reasoning",
-      ...(system ? { system } : {}),
-      ...(deps.maxIterations ? { maxIterations: deps.maxIterations } : {}),
-    }),
-  );
-  if ("unreachable" in result) return result;
+  const result = await runAgent(deps.inference, deps.tools, prompt, {
+    task: "reasoning",
+    ...(system ? { system } : {}),
+    ...(deps.maxIterations ? { maxIterations: deps.maxIterations } : {}),
+  });
   return { ran: true, type: "self_prompt", finalText: result.finalText, steps: NO_STEPS };
 }
 
@@ -141,17 +136,17 @@ function unreachableRun(detail: string): SelfPromptResult & { unreachable: strin
 }
 
 /**
- * The turn, or that the model could not be reached. The API loop throws the
- * provider's connection error; anything else still throws.
+ * A job turn that threw, as a turn that never reached the model when that
+ * is what it was: the error says the model was out of reach and the turn
+ * did nothing, no call, no post, no quiet ending. Anything else, a throw
+ * after work was done above all, is rethrown and judged as the job's
+ * failure: run again, it would repeat what it already did.
  */
-async function unlessUnreachable<T extends object>(start: () => Promise<T>): Promise<T | (SelfPromptResult & { unreachable: string })> {
-  try {
-    return await start();
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    if (modelUnreachable(message)) return unreachableRun(message);
-    throw err;
-  }
+export function thrownTurn(err: unknown, did: Pick<JobTurn, "steps" | "delivered" | "quiet">): JobTurn {
+  const message = err instanceof Error ? err.message : String(err);
+  const nothingDone = did.steps.total === 0 && did.delivered === 0 && did.quiet === 0;
+  if (!nothingDone || !modelUnreachable(message)) throw err;
+  return { reply: "", ...did, unreachable: message };
 }
 
 /** What a job was written to do: its prompt, and the brief of the blob it runs as, when it is one's. */
@@ -178,6 +173,7 @@ export function asksToNotify(job: WrittenJob): boolean {
  */
 export function selfPromptResult(job: WrittenJob, turn: JobTurn): SelfPromptResult {
   // A turn that did nothing because the model was never there is not judged on what it delivered.
+  if (turn.unreachable) return unreachableRun(turn.unreachable);
   if (turn.delivered === 0 && turn.quiet === 0 && unreachableReply(turn.reply, turn.steps.total)) return unreachableRun(turn.reply);
   return {
     ran: true,
