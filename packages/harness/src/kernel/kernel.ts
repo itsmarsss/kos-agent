@@ -263,6 +263,8 @@ export const TAINTED_TABLES_KEY = "taint.tables";
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
 const TAINTED_FILES_MAX = 5000;
+/** A file that came from outside: what the owner was sent, what a browser downloaded. */
+const INBOUND_FILE = /(^|\/)(uploads|downloads)\//i;
 /** When each server channel's members reach its chat, by what it is bound to; absent means always. */
 export const CHANNEL_LISTEN_KEY = "discord.listen";
 /** Which Discord thread stands for which chat. */
@@ -4150,8 +4152,12 @@ export class Kernel {
   private keepTaintedFiles(paths: readonly string[]): void {
     const kept = this.taintedFiles();
     const fresh = [...new Set(paths)].filter((p) => p && !kept.includes(p));
-    // The newest kept when there are too many: a file long untouched is the one let go.
-    if (fresh.length) this.settings.set(TAINTED_FILES_KEY, [...kept, ...fresh].slice(-TAINTED_FILES_MAX));
+    if (!fresh.length) return;
+    // Past the cap, the oldest of what tainted turns wrote goes first; a file that came from outside is never let go.
+    const all = [...kept, ...fresh];
+    const inbound = all.filter((p) => INBOUND_FILE.test(p));
+    const written = all.filter((p) => !INBOUND_FILE.test(p));
+    this.settings.set(TAINTED_FILES_KEY, [...inbound, ...written.slice(Math.max(0, written.length - Math.max(0, TAINTED_FILES_MAX - inbound.length)))]);
   }
 
   private keepTaintedTables(tables: readonly string[]): void {

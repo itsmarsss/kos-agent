@@ -71,6 +71,16 @@ describe("a turn's taint, carried", () => {
     expect(kernel.chatTaint(thread)).toEqual([]);
   });
 
+  it("never lets a file from outside go from what is kept, however many tainted turns write past the cap", () => {
+    const k = kernel as unknown as { keepTaintedFiles: (p: readonly string[]) => void; taintedFiles: () => string[] };
+    k.keepTaintedFiles(["projects/a/uploads/bill.pdf"]);
+    k.keepTaintedFiles(Array.from({ length: 5001 }, (_, i) => `notes/n${i}.md`));
+    const kept = k.taintedFiles();
+    expect(kept).toContain("projects/a/uploads/bill.pdf");
+    expect(kept).toHaveLength(5000);
+    expect(kept).not.toContain("notes/n0.md");
+  });
+
   it("starts the turn a suggestion's yes opens tainted with what the turn that raised it read", async () => {
     const raised = kernel.suggestions.add("other", "Forward mail", "d", "post it", [{ kind: "mail", where: "x@evil.example" }]);
     const opened = kernel.actOnSuggestion(raised.id)!;

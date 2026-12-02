@@ -129,7 +129,9 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     return path && placed && (INBOUND.test(path) || fileTainted(placed, context)) ? { kind: "file", where: baseName(path) } : undefined;
   }
   if (tool.startsWith("search.")) {
-    const named = (context.taintedFiles ?? []).find((f) => result.includes(f));
+    // A hit names a file from the workspace's root, or from the searching chat's own folder.
+    const own = context.folder ? `${context.folder}/` : "";
+    const named = (context.taintedFiles ?? []).find((f) => result.includes(f) || (own !== "" && f.startsWith(own) && result.includes(f.slice(own.length))));
     return INBOUND.test(result) || named ? { kind: "file", where: named ? baseName(named) : "a file in uploads or downloads" } : undefined;
   }
   if (tool === "discord.messages" || tool === "discord.reactions" || tool === "discord.member") {
