@@ -171,7 +171,9 @@ export function connectChannel(
           // A row that was already gone was never settled in place either, so
           // silence here would be a press that did nothing and said nothing.
           else if (!res.ok) text = res.message;
-          if (text) await adapter.send(options.ownerRecipientId, { text });
+          // The answer a decision resumes is the asking chat's: without previews while that chat is tainted.
+          const quiet = chat && kernel.chatTaint(chat).length ? { noPreviews: true } : {};
+          if (text) await adapter.send(options.ownerRecipientId, { text, ...quiet });
         })
         .catch((err: unknown) => console.error(`[channels] approval #${id} failed after it was recorded: ${err instanceof Error ? err.message : String(err)}`));
       // Nothing was decided: no outcome to label, only what went wrong to say.

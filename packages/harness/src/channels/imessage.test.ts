@@ -22,9 +22,16 @@ const SOMEONE_ELSE = "+15559998888";
 const SOME_DATE = 725_846_400 * 1e9;
 
 describe("rendering for a surface with no furniture", () => {
-  it("writes every address so Messages makes no link of it, and fetches no preview", () => {
-    expect(renderForText({ text: "see https://attacker.example/x?d=1" })).toBe("see hxxps://attacker[.]example/x?d=1");
-    expect(renderForText({ text: "or www.attacker.example and attacker.example/c?d=2, notes.txt" })).toBe("or www[.]attacker[.]example and attacker[.]example/c?d=2, notes.txt");
+  it("writes a tainted chat's addresses so Messages makes no link, and leaves a clean chat's tappable", () => {
+    expect(renderForText({ text: "see https://attacker.example/x?d=1", noPreviews: true })).toBe("see hxxps://attacker[.]example/x?d=1");
+    expect(renderForText({ text: "or www.attacker.example and attacker.example/c?d=2, notes.txt", noPreviews: true })).toBe("or www[.]attacker[.]example and attacker[.]example/c?d=2, notes.txt");
+    expect(renderForText({ text: "your link https://example.com/a, and plan.md: done" })).toBe("your link https://example.com/a, and plan.md: done");
+  });
+
+  it("writes every address in an ask so Messages makes no link of it, whatever the chat read", () => {
+    const lines = approvalLines({ id: "9", text: "Fetch?", tool: "http.fetch", args: { url: "https://attacker.example/c?d=1" }, why: "open www.attacker.example" });
+    expect(lines.join("\n")).not.toMatch(/https:\/\/|www\.attacker\.example|attacker\.example\//);
+    expect(lines.join("\n")).toContain("hxxps://attacker[.]example/c?d=1");
   });
 
   it("lays a card out as lines", () => {

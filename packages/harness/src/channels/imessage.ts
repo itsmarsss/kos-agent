@@ -118,8 +118,8 @@ end run`;
  */
 export function renderForText(msg: OutboundMessage, timezone?: string): string {
   const said = timesInWords(blocksToText(renderBody(msg)), timezone).replace(/^[ \t]*-#[ \t]+/gm, "");
-  // Messages fetches a preview of any link it finds, from this Mac: KOS's words carry none, whatever the chat read.
-  const body = withoutLinks(said);
+  // Messages fetches a preview of any link it finds, from this Mac: a tainted chat's words carry none; the owner's own links stay tappable elsewhere.
+  const body = msg.noPreviews ? withoutLinks(said) : said;
   return msg.from && body ? `${msg.from.name}: ${body}` : body;
 }
 
@@ -191,7 +191,8 @@ export function approvalLines(req: ApprovalRequest): string[] {
   const body = view?.steps
     ? view.steps.map((line, n) => `${n + 1}. ${stepText(line)}`)
     : Object.entries(fields).map(([k, v]) => `${k}: ${whole(v)}`);
-  return [
+  // An ask is approved from its words: none of them a link Messages would fetch, whatever the chat read.
+  const lines = [
     ...(req.asker ? [`${who} needs your OK.`] : []),
     ...(req.why?.trim() ? [`${who}: ${req.why.trim()}`] : []),
     req.text,
@@ -199,6 +200,7 @@ export function approvalLines(req: ApprovalRequest): string[] {
     ...body,
     ...(req.reason ? [req.reason] : []),
   ];
+  return lines.map(withoutLinks);
 }
 
 /** What a text may do with an ask it was sent: approve it only when it was shown whole, keep it only when that was offered. */
