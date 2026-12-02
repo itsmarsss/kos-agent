@@ -29,6 +29,8 @@ export interface Provider {
   readonly keyName: string;
   /** True for an endpoint that may want no key at all, such as a local server. */
   readonly optionalKey?: boolean;
+  /** The base URL its requests go to, as the client resolves it: what a reachability check looks at. */
+  endpoint?(): string;
   generate(
     req: GenerateRequest,
     spec: ModelSpec,

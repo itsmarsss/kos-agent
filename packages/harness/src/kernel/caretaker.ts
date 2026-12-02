@@ -155,7 +155,12 @@ export class Caretaker {
     const failing = notice.kind === "failing";
     const transient = failing && isTransient(error);
     const text = transient && notice.streak === 1 ? `${notice.text} That reads as a connection blip; the next run will tell.` : notice.text;
-    this.tell(text, { ...(place ? { place } : {}), ...(failing ? { ping: true } : { silent: true }) });
+    /*
+     * A failure pings once a day per job at most; news of it in between is
+     * said silently, over the same notice where the surface can edit one,
+     * so a job failing every morning is one ping, not one a run.
+     */
+    this.tell(text, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
     if (notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
       void this.startFix({ label, error: error ?? "no error given", what: "scheduled job", ref: key }).catch(() => undefined);
     }
@@ -191,11 +196,11 @@ export class Caretaker {
    * the surface has one, pinging the owner when asked to. Silent, it makes
    * no sound and pings nobody.
    */
-  tell(text: string, opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean } = {}): void {
-    const { from, place, ping, silent } = opts;
+  tell(text: string, opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string } = {}): void {
+    const { from, place, ping, silent, notice } = opts;
     if (this.deps.notify) {
       void this.deps
-        .notify({ text, target: { kind: "owner" }, ...(from ? { from } : {}), ...(place ? { place } : {}), ...(silent ? { silent: true } : place && ping ? { ping: true } : {}) })
+        .notify({ text, target: { kind: "owner" }, ...(from ? { from } : {}), ...(place ? { place } : {}), ...(silent ? { silent: true } : place && ping ? { ping: true } : {}), ...(notice ? { notice } : {}) })
         .catch(() => this.record(text));
       return;
     }

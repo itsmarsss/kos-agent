@@ -149,3 +149,53 @@ describe("HealthMonitor report", () => {
     expect(health.report().ok).toBe(true);
   });
 });
+
+describe("pinging the owner for a job's failure", () => {
+  const DAY_MS = 24 * 60 * 60_000;
+
+  function clocked(): { health: HealthMonitor; advance: (ms: number) => void } {
+    const db = openDatabase(":memory:");
+    let now = 1_000_000;
+    return { health: new HealthMonitor(db, () => now), advance: (ms) => void (now += ms) };
+  }
+
+  it("pings at most once per job a day; what it says in between is silent", () => {
+    const { health, advance } = clocked();
+    expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(true);
+    advance(60 * 60_000);
+    health.observe("cron:2", "kickoff", false, "boom");
+    // The third failure speaks, without a ping.
+    expect(health.observe("cron:2", "kickoff", false, "boom")).toMatchObject({ kind: "failing", streak: 3, ping: false, standing: true });
+    expect(health.observe("cron:2", "kickoff", false, "boom")).toBeNull();
+    // A changed error speaks too, still silent inside the day, and as a message of its own.
+    expect(health.observe("cron:2", "kickoff", false, "bang")).toMatchObject({ ping: false, standing: false });
+  });
+
+  it("does not ping again for a job that recovered and failed the same day", () => {
+    const { health, advance } = clocked();
+    expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(true);
+    expect(health.observe("cron:2", "kickoff", true, null)).toMatchObject({ kind: "recovered", ping: false });
+    advance(2 * 60 * 60_000);
+    // Silent, and not written over the first failure's message, which a recovery came after.
+    expect(health.observe("cron:2", "kickoff", false, "boom")).toMatchObject({ ping: false, standing: false });
+    advance(DAY_MS);
+    health.observe("cron:2", "kickoff", true, null);
+    expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(true);
+  });
+
+  it("counts each job's day on its own", () => {
+    const { health } = clocked();
+    expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(true);
+    expect(health.observe("cron:7", "nudge", false, "boom")?.ping).toBe(true);
+  });
+
+  it("restates a streak from the runs, forgetting it silently at zero", () => {
+    const { health } = clocked();
+    for (let i = 0; i < 4; i++) health.observe("cron:2", "kickoff", false, "boom");
+    health.restate("cron:2", 1);
+    expect(health.failing()).toMatchObject([{ key: "cron:2", streak: 1 }]);
+    health.restate("cron:2", 0);
+    expect(health.failing()).toEqual([]);
+  });
+});
+

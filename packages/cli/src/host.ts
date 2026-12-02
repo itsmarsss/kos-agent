@@ -528,6 +528,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
             ...(payload.from ? { from: payload.from } : {}),
             ...(payload.silent ? { silent: true } : {}),
             ...(payload.noPreviews ? { noPreviews: true } : {}),
+            ...(payload.notice ? { notice: payload.notice } : {}),
           };
           // A scheduled run that named nowhere speaks in its own place on the
           // server (the job's thread, the blob's channel) rather than the DM;

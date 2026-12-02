@@ -708,6 +708,30 @@ describe("who a message may ping", () => {
     expect(embed["thumbnail"]).toBeUndefined();
     expect(embed["title"]).toBe("Hi");
   });
+
+  it("writes a silent update over its standing notice, and posts a pinged one anew", async () => {
+    const posted: Record<string, unknown>[] = [];
+    const edited: { id: string; payload: Record<string, unknown> }[] = [];
+    const adapter = new DiscordAdapter({ token: "t", ownerId: "222" });
+    let next = 0;
+    const thread = {
+      id: "t7",
+      isSendable: () => true,
+      send: async (p: Record<string, unknown>) => { posted.push(p); return { id: `m${++next}` }; },
+      messages: { fetch: async (id: string) => ({ edit: async (p: Record<string, unknown>) => { edited.push({ id, payload: p }); return {}; } }) },
+    };
+    (adapter as unknown as { client: { channels: unknown } }).client = { channels: { fetch: async () => thread } };
+    await adapter.postIn("t7", { text: "<@222> Kickoff failed.", notice: "health:cron:2" });
+    await adapter.postIn("t7", { text: "Kickoff failed 3 times.", notice: "health:cron:2", silent: true });
+    expect(posted).toHaveLength(1);
+    expect(edited).toEqual([{ id: "m1", payload: expect.objectContaining({ content: "Kickoff failed 3 times." }) }]);
+    expect(edited[0]!.payload).not.toHaveProperty("flags");
+    // A pinged one is news again: a new post, which later updates write over.
+    await adapter.postIn("t7", { text: "<@222> Kickoff failed.", notice: "health:cron:2" });
+    await adapter.postIn("t7", { text: "Kickoff failed again.", notice: "health:cron:2", silent: true });
+    expect(posted).toHaveLength(2);
+    expect(edited.map((e) => e.id)).toEqual(["m1", "m2"]);
+  });
 });
 
 describe("a prompt with a picture", () => {

@@ -33,6 +33,9 @@ const MAX_ERROR = 300;
 /** Runs considered when computing the current failure rate. */
 const RECENT_RUNS = 100;
 
+/** A job's failure pings the owner at most once in this long; later news of it in the window is said silently. */
+const PING_EVERY_MS = 24 * 60 * 60_000;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS health_state (
   key TEXT PRIMARY KEY,
@@ -42,6 +45,11 @@ CREATE TABLE IF NOT EXISTS health_state (
   since INTEGER NOT NULL,
   last_at INTEGER NOT NULL,
   notified_at_streak INTEGER
+);
+CREATE TABLE IF NOT EXISTS health_pings (
+  key TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  notice TEXT
 );
 `;
 
@@ -55,6 +63,19 @@ export interface HealthNotice {
    * one or the thirtieth, or they act again on every escalation.
    */
   streak: number;
+  /**
+   * Whether this one pings the owner: a failure does, once a day per job at
+   * most, whatever its streak or error does in between. Kept apart from
+   * the streak, so a job that fails, recovers and fails again the same day
+   * pings once, not each time.
+   */
+  ping: boolean;
+  /**
+   * Whether this is news of the failure last pinged, the same error with no
+   * recovery since: an update the surface may write over that message. A
+   * different error, or a failure after a recovery, is a message of its own.
+   */
+  standing: boolean;
 }
 
 export interface FailingJob {
@@ -127,6 +148,8 @@ export class HealthMonitor {
     if (ok) {
       if (!previous) return null;
       this.db.prepare(`DELETE FROM health_state WHERE key = ?`).run(key);
+      // The failure's message is history now: a later failure is not written over it.
+      this.db.prepare(`UPDATE health_pings SET notice = NULL WHERE key = ?`).run(key);
       // Only worth saying if the breakage was reported. A job that failed once
       // silently and then worked is not news.
       if (previous.notified_at_streak === null) return null;
@@ -134,6 +157,8 @@ export class HealthMonitor {
         kind: "recovered",
         key,
         streak: previous.streak,
+        ping: false,
+        standing: false,
         text: `${label} is working again, after ${previous.streak} failed ${
           previous.streak === 1 ? "run" : "runs"
         } over ${howLong(at - previous.since)}.`,
@@ -181,13 +206,36 @@ export class HealthMonitor {
       kind: "failing",
       key,
       streak,
+      ...this.pings(key, at, message ?? ""),
       text: `${label} failed: ${message ?? "no error given"}.${context}`,
     };
+  }
+
+  /** Whether a failure told now pings, and if it does, that it did and with what; if not, whether it is news of the pinged one. */
+  private pings(key: string, at: number, error: string): { ping: boolean; standing: boolean } {
+    const last = this.db.prepare(`SELECT at, notice FROM health_pings WHERE key = ?`).get(key) as { at: number; notice: string | null } | undefined;
+    if (last && at - last.at < PING_EVERY_MS) return { ping: false, standing: last.notice === error };
+    this.db.prepare(`INSERT INTO health_pings (key, at, notice) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at, notice = excluded.notice`).run(key, at, error);
+    return { ping: true, standing: true };
+  }
+
+  /**
+   * Set a job's streak from what its runs now say: forgotten, without a
+   * word, when none of its latest runs failed. For runs found after the
+   * fact not to be the job's failures; nothing is told either way.
+   */
+  restate(key: string, streak: number): void {
+    if (streak === 0) {
+      this.db.prepare(`DELETE FROM health_state WHERE key = ?`).run(key);
+      return;
+    }
+    this.db.prepare(`UPDATE health_state SET streak = ?, notified_at_streak = MIN(COALESCE(notified_at_streak, ?), ?) WHERE key = ?`).run(streak, streak, streak, key);
   }
 
   /** Forget a job's health, for when the job itself is deleted. */
   forget(key: string): void {
     this.db.prepare(`DELETE FROM health_state WHERE key = ?`).run(key);
+    this.db.prepare(`DELETE FROM health_pings WHERE key = ?`).run(key);
   }
 
   /** Everything currently broken, worst-first. */

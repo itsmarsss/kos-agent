@@ -2060,6 +2060,24 @@ export class DiscordAdapter implements ChannelAdapter {
     });
   }
 
+  /** Standing notices by key, as last posted: a silent update is written over the one there rather than posted again. Kept for this run of the host. */
+  private readonly notices = new Map<string, { channelId: string; messageId: string }>();
+
+  /** A silent update to a standing notice, written over the last one in this channel; false when there is none to edit or the edit fails. */
+  private async editNotice(channelId: string, channel: unknown, msg: OutboundMessage): Promise<boolean> {
+    const kept = msg.notice && msg.silent ? this.notices.get(msg.notice) : undefined;
+    if (!kept || kept.channelId !== channelId) return false;
+    try {
+      const message = await (channel as { messages: { fetch: (id: string) => Promise<{ edit: (p: unknown) => Promise<unknown> }> } }).messages.fetch(kept.messageId);
+      // An edit notifies nobody, and Discord refuses the notification flag on one.
+      await this.deliver(({ flags: _silent, ...payload }) => message.edit(payload), msg);
+      return true;
+    } catch {
+      this.notices.delete(msg.notice!);
+      return false;
+    }
+  }
+
   private async postNow(channelId: string, msg: OutboundMessage, progress?: SendProgress): Promise<void> {
     // Unreachable is the network's, and the send waits (a read posts nothing, so any failure of it is safe to try again); gone is Discord's word, and the place is let go.
     const channel = (await this.client.channels.fetch(channelId).catch((err: unknown) => {
@@ -2070,8 +2088,10 @@ export class DiscordAdapter implements ChannelAdapter {
     })) as { isSendable?: () => boolean } | null;
     if (!channel?.isSendable?.()) throw new Error(`channel ${channelId} is not somewhere this bot can post`);
     if (msg.from && (await this.sendAs(channel as unknown as Parameters<DiscordAdapter["sendAs"]>[0], msg, progress))) return;
+    if (await this.editNotice(channelId, channel, msg)) return;
     try {
-      await this.deliver((payload) => (channel as unknown as { send: (p: unknown) => Promise<unknown> }).send(payload), msg, { progress, shares: this.ownerOnly(channel) });
+      const id = await this.deliver((payload) => (channel as unknown as { send: (p: unknown) => Promise<unknown> }).send(payload), msg, { progress, shares: this.ownerOnly(channel) });
+      if (msg.notice && id) this.notices.set(msg.notice, { channelId, messageId: id });
     } catch (err) {
       if (isUnknownChannel(err)) this.forgetPlace(channelId);
       throw err;

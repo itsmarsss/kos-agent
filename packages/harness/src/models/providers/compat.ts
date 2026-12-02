@@ -103,6 +103,10 @@ export class OpenAICompatibleProvider implements Provider {
 
   constructor(readonly baseURL: string) {}
 
+  endpoint(): string {
+    return this.baseURL;
+  }
+
   async generate(req: GenerateRequest, spec: ModelSpec, apiKey: string): Promise<ModelResponse> {
     const client = new OpenAI({ apiKey: apiKey || "none", baseURL: this.baseURL });
     const params: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {

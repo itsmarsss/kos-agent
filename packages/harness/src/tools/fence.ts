@@ -48,6 +48,7 @@ export const KERNEL_TABLES = new Set([
   "daemons",
   "device_settings",
   "devices",
+  "health_pings",
   "health_state",
   "improvements",
   "instance_config",
