@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { Db } from "../store/db.js";
 import { lengthNorm, onePerKey, rarity, standingWeight } from "./rank.js";
 import type { CandidateFact, FactKind } from "./salience.js";
@@ -78,6 +80,12 @@ CREATE TABLE IF NOT EXISTS memory_revisions (
   at INTEGER NOT NULL,
   detail TEXT
 );
+CREATE TABLE IF NOT EXISTS memory_forgotten (
+  user_id TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, key_hash)
+);
 `;
 
 interface Row {
@@ -101,6 +109,11 @@ interface Row {
 }
 
 export const GLOBAL_SCOPE = "global";
+
+/** A forgotten key as its tombstone keeps it: a hash, so what was forgotten is not kept to say it was. */
+function forgottenHash(userId: string, key: string, scope: ClaimScope): string {
+  return createHash("sha256").update(`${userId}\u0000${scope}\u0000${key}`).digest("hex");
+}
 /** Key words too common to suggest two claims are about one thing. */
 const GENERIC = new Set(["owner", "the", "and", "for", "with", "has", "is", "user", "my", "name", "info", "preference", "pref"]);
 export const projectScope = (slug: string): string => `project:${slug}`;
@@ -337,10 +350,11 @@ export class FactsStore {
       if (current) {
         this.db.prepare(`UPDATE memory_claims SET superseded_at = ? WHERE id = ?`).run(ts, current.id);
       }
+      // A claim dated in the past counts as seen now, so a sweep for stale claims does not put it away the day it arrives.
       const info = this.db.prepare(
-        `INSERT INTO memory_claims (user_id, key, value, kind, scope, source, tags, pinned, trust, confidence, created_at, updated_at, supersedes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(userId, fact.key, fact.value, fact.kind, scope, source, tags, pinned ? 1 : 0, fact.trust ?? "owner", fact.confidence ?? 1, ts, ts, current?.id ?? null);
+        `INSERT INTO memory_claims (user_id, key, value, kind, scope, source, tags, pinned, trust, confidence, created_at, updated_at, supersedes, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(userId, fact.key, fact.value, fact.kind, scope, source, tags, pinned ? 1 : 0, fact.trust ?? "owner", fact.confidence ?? 1, ts, ts, current?.id ?? null, fact.at === undefined ? null : this.now());
       const id = Number(info.lastInsertRowid);
       this.link(id, fact.evidence);
       this.revise(id, current ? "supersede" : "add", source, current ? `was: ${current.value}` : null, ts);
@@ -558,6 +572,27 @@ export class FactsStore {
    * Put a claim away without forgetting it: closed like a superseded one,
    * with nothing after it. History keeps it; recall stops offering it.
    */
+  /**
+   * The last time anything happened under a key in a scope: a claim written,
+   * restated, closed, revised (archived, merged, pinned), or the key
+   * forgotten. Undefined when nothing ever has. A claim read late from
+   * before then is older news than what memory holds.
+   */
+  lastChange(userId: string, key: string, scope: ClaimScope): number | undefined {
+    const row = this.db
+      .prepare(
+        `SELECT max(x) AS at FROM (
+           SELECT max(max(updated_at, coalesce(superseded_at, 0))) AS x FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ?
+           UNION ALL
+           SELECT max(r.at) FROM memory_revisions r JOIN memory_claims c ON c.id = r.claim_id WHERE c.user_id = ? AND c.key = ? AND c.scope = ?
+           UNION ALL
+           SELECT at FROM memory_forgotten WHERE user_id = ? AND key_hash = ?
+         )`,
+      )
+      .get(userId, key, scope, userId, key, scope, userId, forgottenHash(userId, key, scope)) as { at: number | null };
+    return row.at ?? undefined;
+  }
+
   archive(userId: string, key: string, scope: ClaimScope, actor: string | null, reason: string | null = null): Fact | undefined {
     const claim = this.current(userId, key, scope);
     if (!claim) return undefined;
@@ -618,7 +653,8 @@ export class FactsStore {
 
   /**
    * Forget a key for good: every claim ever made under it, in the scope
-   * given or all scopes, with its evidence links. Returns the event ids
+   * given or all scopes, with its evidence links, leaving only a hashed
+   * tombstone of when. Returns the event ids
    * the evidence pointed at, so the caller can redact the log too; a
    * forget the owner asked for must not be findable by meaning afterwards.
    */
@@ -630,7 +666,12 @@ export class FactsStore {
     const ids = rows.map((r) => r.id);
     const marks = ids.map(() => "?").join(",");
     const evidence = (this.db.prepare(`SELECT DISTINCT event_id FROM memory_evidence WHERE claim_id IN (${marks})`).all(...ids) as { event_id: number }[]).map((r) => r.event_id);
+    const scopes = (this.db.prepare(`SELECT DISTINCT scope FROM memory_claims WHERE id IN (${marks})`).all(...ids) as { scope: string }[]).map((r) => r.scope);
+    const tombstone = this.db.prepare(`INSERT OR REPLACE INTO memory_forgotten (user_id, key_hash, at) VALUES (?, ?, ?)`);
+    const at = this.now();
     this.db.transaction(() => {
+      // A tombstone, so nothing read later from before the forget brings the key back.
+      for (const s of scopes) tombstone.run(userId, forgottenHash(userId, key, s), at);
       this.db.prepare(`DELETE FROM memory_evidence WHERE claim_id IN (${marks})`).run(...ids);
       this.db.prepare(`DELETE FROM memory_revisions WHERE claim_id IN (${marks})`).run(...ids);
       this.db.prepare(`DELETE FROM memory_claims WHERE id IN (${marks})`).run(...ids);
