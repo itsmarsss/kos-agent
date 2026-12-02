@@ -128,6 +128,14 @@ could have triggered.
 | Dec 1 | #633 | M, injection | A clean `UPDATE t SET a = b` copied a kept cell within its row unseen: the plan opens t for writing only. | A write's own tables count as read. |
 | Dec 1 | #633 | M | The ask cards showed the fixed post as a cut summary line, so a yes could still be given to words not seen. | Every surface shows the post whole; the stamp stays off the card. |
 | Dec 1 | #633 | L, injection | A promoted skill's clean run could copy a kept value into a post's table unmarked. | Its changes to those tables are checked for a kept cell's text, and such cells are marked. |
+| Dec 1 | #636 | H | The memory backfill logged Maintenance's old first-person fix prompts (stored with no origin before e79b4750) as the owner's words. | Their openings are KOS's (`OLD_FIX_OPENING`, caretaker.ts). |
+| Dec 1 | #636 | H | A backfilled claim could bring back what was archived, merged or forgotten since its turn. | A late claim is refused when anything happened under its key since (claims, revisions, a hashed tombstone a forget now leaves); a turn near a forgotten event is not logged. |
+| Dec 1 | #636 | M, injection | The backfill under-marked taint: files and pictures sent with the message, and guest tables and outside files read by sql, shell and Python, were not sources. | Marked as the live turn marks them, with the guard's tables, files, and every other chat taken as tainted. |
+| Dec 1 | #636 | M | A turn's placed time could order a backfilled claim over one it did not follow. | A claim citing a placed time writes only to a key that never held anything. |
+| Dec 1 | #636 | M | One unreadable backfilled event stopped every run on it. | Passed over and reported after three runs, as the live reader does. |
+| Dec 1 | #636 | M | A secret value in an old transcript would have been embedded and logged by the backfill as it stood. | Words scrubbed by value and by shape first. |
+| Dec 1 | #636 | L | Long third-party text the owner pasted into a message is kept at owner trust (as in live turns). | Noted under Memory trust; not changed. |
+| Dec 1 | #636 | L | Log reads by recency followed row ids, so backfilled turns read as newest; dated claims looked stale at once; a busy extractor threw. | Ordered by time; a dated claim counts as seen when written; a busy extractor is reported. |
 | Dec 2 | #637 | M, injection | Google reads offered to project threads would let an owner turn in a guest-visible channel, carrying the room's talk, read the owner's mail into it. | Google reads at the root only; no Google tools or status where the place is not the owner's alone or room talk rides in. |
 | Dec 2 | #637 | L | A build allowed the Agent tool and asked, rather than refused, an MCP tool it was never handed. | Agent denied with Task; any mcp__ tool denied. |
 | Dec 2 | #637 | L | The per-turn Google status decrypted the client and could throw into a turn. | Presence read from the vault's list; any failure gives no line. |
@@ -251,6 +259,11 @@ card's link or pictures and without previews. `memory.remember` runs, but
 its claim is kept as outside text's: external, unpinned, citing nothing.
 Saved yeses are kept: Always is still offered, and covers again in a clean
 turn.
+
+Text the owner pastes into their own message (an email, a page's words)
+is theirs as far as memory can tell: it is logged at owner trust, live and
+by the backfill alike, and a claim drawn from it is the owner's. Quoting it
+(the quote button, KOS for Chrome) keeps it as the page's.
 
 ### Taint the chat
 

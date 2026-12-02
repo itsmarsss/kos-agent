@@ -39,6 +39,9 @@ export interface PressHandlerDeps {
   ownerRecipientId?: string;
 }
 
+/** The owner's press as its turn opens with it: `[you pressed "Done"]`, words of the harness's, not theirs. */
+export const OWNER_PRESS = /^\[[^\]\n]+ pressed "/;
+
 /** How a press is described to the agent: who, which button, what they typed. */
 export function pressMessage(
   press: ButtonPress,

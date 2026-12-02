@@ -71,6 +71,7 @@ import { HOST_WAIT_MS, SHUTDOWN_MS, awaitNewHost, launchdStep } from "./lifecycl
 import { runHost, waitForPortFree } from "./host.js";
 import { awaitOwnHost } from "./porttaken.js";
 import { runSecrets } from "./secrets.js";
+import { runMemoryBackfill } from "./backfill.js";
 import { serveMemoryMcp } from "./memorymcp.js";
 import { runRemoteCommand } from "./remote.js";
 import {
@@ -822,6 +823,19 @@ async function main(): Promise<void> {
     const reader = flags.agent === true ? "agent" : "extractor";
     const report = await runMemoryEval(inference, undefined, { reader });
     console.log(flags.json === true ? JSON.stringify(report, null, 2) : renderEvalReport(report, reader));
+    return;
+  }
+
+  // kos memory backfill: turns the log never got, logged and read through the host.
+  if (command === "memory" && rest[0] === "backfill") {
+    try {
+      const live = await resolveLiveClient(rootDir);
+      if (!live) throw new Error("no host running; kos start, then try again");
+      process.exitCode = await runMemoryBackfill(live.client, flags, (line) => console.log(line));
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = 1;
+    }
     return;
   }
 
