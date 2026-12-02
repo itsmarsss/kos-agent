@@ -65,16 +65,16 @@ async function turn(user) {
   keep({ type: "user", message: user.message });
   out({ type: "system", subtype: "init", session_id: sid, cwd, tools: [], mcp_servers: [], model: "stub", permissionMode: "default", apiKeySource: "none" });
   const results = [];
-  if (argv.includes("--permission-prompt-tool")) {
-    // A build reads its folder, as its Read tool would.
-    for (const name of readdirSync(cwd)) if (statSync(join(cwd, name)).isFile()) results.push(readFileSync(join(cwd, name), "utf8"));
-  } else if (servers.includes("kos")) {
+  if (servers.includes("kos")) {
     await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "stub", version: "0" } } });
     await mcp({ jsonrpc: "2.0", method: "notifications/initialized" });
     const listed = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tool = listed.result.tools.find((t) => /leaky/.test(t.name));
     const called = await mcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: tool.name, arguments: {} } });
     results.push(JSON.stringify(called.result));
+  } else {
+    // A build reads its folder, as its Read tool would.
+    for (const name of readdirSync(cwd)) if (statSync(join(cwd, name)).isFile()) results.push(readFileSync(join(cwd, name), "utf8"));
   }
   for (const content of results) {
     seen({ toolResult: content });
@@ -184,6 +184,12 @@ describe("the leak suite on Claude Code: no key in what the CLI keeps", { timeou
     const results = handed().flatMap((h) => (h.toolResult ? [h.toolResult] : []));
     // The tool ran through the CLI, and what it answered went back scrubbed.
     expect(results.join("\n")).toContain("[secret openai]");
+    // The CLI as started: no MCP server but KOS's, and none of the account's claude.ai connectors, by flag and by env.
+    const started = handed().find((h) => h.argv)!;
+    expect(started.argv).toContain("--strict-mcp-config");
+    expect(started.argv!.join(" ")).toContain('"disableClaudeAiConnectors":true');
+    expect(started.argv).toContain("--permission-prompt-tool");
+    expect(started.env!["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
     expect(leaks(JSON.stringify(handed()))).toEqual([]);
     expect(transcripts()).toEqual([]);
     expect(inHome()).toEqual([]);
