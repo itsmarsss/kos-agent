@@ -121,6 +121,9 @@ import { ApprovalQueue, keepOnRecord, type PendingAction } from "../ops/approval
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
 import { HealthMonitor } from "../ops/health.js";
+import { ModelReach } from "../ops/reach.js";
+import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
+import { anthropicEndpoint } from "../models/providers/anthropic.js";
 import { RunsLog } from "../ops/runs.js";
 import { WorkQueue } from "../ops/queue.js";
 import { WorkspaceBackup } from "../ops/backup.js";
@@ -584,6 +587,8 @@ export class Kernel {
   private readonly features: BuiltinFeature[];
   /** Scheduled jobs: when they run and what a run is on the record. */
   private readonly cron: CronService;
+  /** Whether scheduled runs can reach their model now; tells the owner once of a long outage. */
+  private readonly reach: ModelReach;
   /** Reads new conversation in the background and proposes claims. Off until the owner turns it on. */
   readonly extractor: MemoryExtractor;
 
@@ -893,6 +898,12 @@ export class Kernel {
       manifest: args.manifest,
       handleMessage: (text, opts) => this.handleMessage(text, opts),
     });
+    this.reach = new ModelReach({
+      // The route scheduled runs take: the subscription engine runs Claude whatever the routing says.
+      endpoint: () => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.("reasoning")),
+      tell: (text, how) => this.caretaker.tell(text, how),
+      timezone: () => this.profile.timezone,
+    });
     this.cron = new CronService({
       crons: args.crons,
       killSwitch: this.killSwitch,
@@ -911,6 +922,8 @@ export class Kernel {
       backup: args.backup,
       run: (job) => this.runScheduledJob(job),
       place: (job) => this.jobPlace(job),
+      ready: () => this.reach.ready(),
+      unreachable: () => this.reach.unreachable(),
     });
     this.extractor = new MemoryExtractor({
       ownerId: args.profile.ownerId,
@@ -5251,6 +5264,17 @@ export class Kernel {
 
 
   startCron(): void {
+    // Runs judged as failing that never reached the model, put right before health is read again.
+    const reclassified = reclassifyUnreachableRuns({
+      db: this.workspace.db,
+      threadOf: (id) => {
+        const job = this.crons.get(id);
+        return job ? this.jobPlace(job) : undefined;
+      },
+      transcript: (id) => this.sessions.get(id),
+      health: this.health,
+    });
+    if (reclassified.length > 0) console.log(`[cron] ${reclassified.length} past runs that never reached the model are recorded as skipped, not failed`);
     this.cron.start();
   }
 
@@ -6013,6 +6037,7 @@ export class Kernel {
     this.closed = true;
     this.oneShot.close();
     this.stopCron();
+    this.reach.stop();
     this.stopHeartbeat();
     // Not awaited: close is synchronous everywhere it is called from, and the
     // children are killed either way once this process goes.
