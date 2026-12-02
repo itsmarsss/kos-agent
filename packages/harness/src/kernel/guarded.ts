@@ -40,6 +40,12 @@ export interface GuardedToolsDeps {
    */
   allow?: string[];
   /**
+   * Tool families this turn may not reach whatever its allow-list or grant
+   * says, by prefix as the allow-list reads them: the owner's Google account
+   * in a place others read.
+   */
+  withhold?: readonly string[];
+  /**
    * Restricted tools granted to this turn by name. Nothing else can reach
    * them, so a tool that operates on other conversations stays out of an
    * ordinary conversation entirely.
@@ -394,7 +400,8 @@ export class GuardedTools implements ToolBox {
 
   /** Does this tool survive the conversation's allow-list? */
   private permitted(name: string): boolean {
-    const { allow, grant, registry } = this.deps;
+    const { allow, grant, registry, withhold } = this.deps;
+    if (withhold?.length && allowsTool(withhold, name)) return false;
     if (registry.isRestricted(name)) return (grant ?? []).includes(name);
     // A grant is a grant whether or not the tool is restricted: the
     // orchestrator's allow-list is "memory" plus what it is handed, and the

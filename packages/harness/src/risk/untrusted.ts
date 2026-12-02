@@ -1,5 +1,6 @@
 import type { TaintSource } from "@kos/shared";
 
+import { GOOGLE_READS } from "../google/risk.js";
 import { codeOf } from "../tools/fence.js";
 import { hostOf } from "./rules.js";
 
@@ -78,8 +79,8 @@ function namesIn(sql: string): string[] {
   return (codeOf(sql).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).map((n) => n.toLowerCase().replace(/^["`\[]|["`\]]$/g, ""));
 }
 
-/** Families whose answer is the owner's own data: memory, their chats, their artifacts, their tasks, what is kept. */
-const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "context.recall", "search."];
+/** Families whose answer is the owner's own data: memory, their chats, their artifacts, their tasks, what is kept, their Google account. */
+const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "context.recall", "search.", ...GOOGLE_READS.map((t) => `mcp.google.${t}`)];
 
 /**
  * Whether a call read the owner's own data: memory, their files, their

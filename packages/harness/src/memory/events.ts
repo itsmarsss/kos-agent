@@ -34,6 +34,11 @@ export interface MemoryEvent {
   shadowed: boolean;
 }
 
+/** An event held for a reader of its own, with whether its time was placed rather than kept. */
+export interface HeldEvent extends MemoryEvent {
+  estimated: boolean;
+}
+
 export interface EventHit extends MemoryEvent {
   /** Fused rank score; larger is better. Comparable only within one search. */
   score: number;
@@ -48,6 +53,8 @@ export interface NewEvent {
   kind?: string;
   text: string;
   trust?: EventTrust;
+  /** When it was said, when that was not now: a turn logged after the fact keeps its own time. */
+  ts?: number;
 }
 
 export interface EventSearch {
@@ -79,6 +86,9 @@ interface Row {
 }
 
 const RRF_K = 60;
+
+/** What a reader of the log reads: what people said, not tool output, and not what was forgotten. */
+const readable = (t = ""): string => `${t}role IN ('owner', 'agent') AND ${t}trust IN ('owner', 'agent', 'external') AND ${t}text <> '[forgotten]'`;
 
 function toBlob(vec: number[]): Buffer {
   return Buffer.from(new Float32Array(vec).buffer);
@@ -131,6 +141,13 @@ export class EventLog {
         INSERT INTO memory_log_fts (memory_log_fts, rowid, text) VALUES ('delete', old.id, old.text);
         INSERT INTO memory_log_fts (rowid, text) VALUES (new.id, new.text);
       END;
+      CREATE TABLE IF NOT EXISTS memory_log_held (
+        event_id INTEGER PRIMARY KEY,
+        reader TEXT NOT NULL,
+        read_at INTEGER,
+        estimated INTEGER NOT NULL DEFAULT 0,
+        tries INTEGER NOT NULL DEFAULT 0
+      );
     `);
     this.vecTable = `memory_logvec_${dimension}`;
     db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${this.vecTable} USING vec0(embedding float[${dimension}])`);
@@ -176,7 +193,7 @@ export class EventLog {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       )
       .run(
-        this.now(),
+        event.ts ?? this.now(),
         event.userId,
         event.conversationId ?? null,
         event.projectSlug ?? null,
@@ -228,26 +245,75 @@ export class EventLog {
    * What people said, the owner's, KOS's, or a caller's; tool output never
    * becomes memory on its own, and a forgotten event has nothing left to
    * read. A caller's words carry external trust, and a reader keeps that.
+   * An event held for a reader of its own is never in this feed, read or not.
    */
   since(userId: string, afterId: number, limit = 500): MemoryEvent[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM memory_log WHERE user_id = ? AND id > ? AND role IN ('owner', 'agent') AND trust IN ('owner', 'agent', 'external') AND text <> '[forgotten]'
+        `SELECT * FROM memory_log WHERE user_id = ? AND id > ? AND ${readable()} AND id NOT IN (SELECT event_id FROM memory_log_held)
          ORDER BY id LIMIT ?`,
       )
       .all(userId, afterId, limit) as Row[];
     return rows.map(toEvent);
   }
 
+  /**
+   * Set events aside for one reader, out of the shared unread feed: turns
+   * logged after the fact are read by the backfill, dated as they were said,
+   * not by whichever reader reaches the feed first. `estimated` marks events
+   * whose time was placed, not kept.
+   */
+  hold(ids: number[], reader: string, options: { estimated?: boolean } = {}): void {
+    const stmt = this.db.prepare(`INSERT OR IGNORE INTO memory_log_held (event_id, reader, estimated) VALUES (?, ?, ?)`);
+    this.db.transaction(() => { for (const id of ids) stmt.run(id, reader, options.estimated ? 1 : 0); })();
+  }
+
+  /** What is held for a reader and not yet read by it, oldest said first. */
+  held(userId: string, reader: string, limit = 500): HeldEvent[] {
+    const rows = this.db
+      .prepare(
+        `SELECT l.*, h.estimated AS estimated FROM memory_log_held h JOIN memory_log l ON l.id = h.event_id
+         WHERE h.reader = ? AND h.read_at IS NULL AND l.user_id = ? AND ${readable("l.")}
+         ORDER BY l.ts, l.id LIMIT ?`,
+      )
+      .all(reader, userId, limit) as (Row & { estimated: number })[];
+    return rows.map((r) => ({ ...toEvent(r), estimated: r.estimated === 1 }));
+  }
+
+  /** Count one more failed read of a held event; how many there have been. */
+  heldTried(id: number): number {
+    this.db.prepare(`UPDATE memory_log_held SET tries = tries + 1 WHERE event_id = ?`).run(id);
+    return (this.db.prepare(`SELECT tries FROM memory_log_held WHERE event_id = ?`).get(id) as { tries: number } | undefined)?.tries ?? 0;
+  }
+
+  /** How many readable events are held for a reader and not yet read by it. */
+  heldUnread(userId: string, reader: string): number {
+    return (
+      this.db
+        .prepare(
+          `SELECT count(*) AS n FROM memory_log_held h JOIN memory_log l ON l.id = h.event_id
+           WHERE h.reader = ? AND h.read_at IS NULL AND l.user_id = ? AND ${readable("l.")}`,
+        )
+        .get(reader, userId) as { n: number }
+    ).n;
+  }
+
+  /** Held events their reader has read: still held out of the shared feed, which never reads them twice. */
+  markRead(ids: number[]): void {
+    const stmt = this.db.prepare(`UPDATE memory_log_held SET read_at = ? WHERE event_id = ?`);
+    const at = this.now();
+    this.db.transaction(() => { for (const id of ids) stmt.run(at, id); })();
+  }
+
   /** The newest events anywhere, newest first. */
   latest(userId: string, limit = 50): MemoryEvent[] {
-    return (this.db.prepare(`SELECT * FROM memory_log WHERE user_id = ? ORDER BY id DESC LIMIT ?`).all(userId, limit) as Row[]).map(toEvent);
+    return (this.db.prepare(`SELECT * FROM memory_log WHERE user_id = ? ORDER BY ts DESC, id DESC LIMIT ?`).all(userId, limit) as Row[]).map(toEvent);
   }
 
   /** The newest events in a conversation, oldest first. */
   recent(conversationId: string, limit = 50): MemoryEvent[] {
     const rows = this.db
-      .prepare(`SELECT * FROM memory_log WHERE conversation_id = ? ORDER BY id DESC LIMIT ?`)
+      .prepare(`SELECT * FROM memory_log WHERE conversation_id = ? ORDER BY ts DESC, id DESC LIMIT ?`)
       .all(conversationId, limit) as Row[];
     return rows.reverse().map(toEvent);
   }

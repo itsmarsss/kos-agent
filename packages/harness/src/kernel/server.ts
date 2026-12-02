@@ -14,6 +14,7 @@ import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
 
+import { backfillWindow, type BackfillWindow } from "../memory/backfill.js";
 import { DREAM_JOB, MEMORY_JOB, OBSERVE_JOB } from "../memory/job.js";
 import { registeredTables } from "../systems/registered.js";
 import { runDisplayQuery } from "../systems/display.js";
@@ -3317,6 +3318,40 @@ export async function handleApiRequest(
       return { status: 502, body: { error: err instanceof Error ? err.message : String(err) } };
     }
     return ok({ ...report, claims: report.claims.map((c) => ({ key: c.key, value: c.value, scope: c.scope, trust: c.trust, replaced: c.supersedes !== null })) });
+  }
+
+  /**
+   * Turns from a window the log never got (memory/backfill.ts): with
+   * dryRun, what would be logged per chat and what reading it would take;
+   * without, log them and read a bounded number of batches. A rerun logs
+   * nothing twice and reads on from where the last stopped.
+   */
+  if (method === "POST" && path === "/api/memory/backfill") {
+    let window: BackfillWindow;
+    try {
+      window = backfillWindow(String(body.from ?? ""), String(body.to ?? ""), typeof body.chat === "string" && body.chat ? body.chat : undefined);
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+    if (body.dryRun === true) {
+      const { chats, estimate, route } = kernel.planMemoryBackfill(window);
+      return ok({
+        route: route ?? null,
+        estimate,
+        chats: chats.map((c) => ({
+          id: c.conversationId,
+          title: c.title,
+          turns: c.turns.length,
+          estimated: c.turns.filter((t) => t.estimated).length,
+          outside: c.turns.filter((t) => t.outside && t.reply).length,
+          skipped: c.skipped,
+        })),
+      });
+    }
+    if (kernel.extractor.busy) return { status: 409, body: { error: "the extractor is already running" } };
+    const maxBatches = Number(body.maxBatches);
+    const report = await kernel.backfillMemory(window, Number.isInteger(maxBatches) && maxBatches > 0 ? { maxBatches } : {});
+    return ok({ ...report, read: { ...report.read, claims: report.read.claims.map((c) => ({ key: c.key, value: c.value, scope: c.scope, trust: c.trust, replaced: c.supersedes !== null })) } });
   }
 
   /** Callers: the owner's grants to other programs. The token is in the create reply and nowhere else. */

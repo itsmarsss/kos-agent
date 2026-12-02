@@ -123,6 +123,7 @@ const REMOTE_HELP = `kos (attached to host):
   once <message>       one message through the host
   status | approvals | approve | deny | halt | resume
   crons | snapshot | clear | memory | pages
+  memory backfill --from <day> --to <day> [--dry-run] [--chat <id>] [--batches <n>]
   cron template <id> [show | preview [file.json] | set <file.json> | clear]
   stop                 stop the background host
   help

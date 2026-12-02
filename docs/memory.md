@@ -82,6 +82,32 @@ Both engines log what you said and what KOS answered, so the Read job and
 recall by meaning see every chat. A guest's words, and work another chat or
 a schedule passed on, are not logged as yours.
 
+## Backfill
+
+`kos memory backfill --from 2026-11-02 --to 2026-11-22` logs owner turns
+from those days that the log never got (the SDK engine logged nothing
+then), read from the chats' transcripts, and has the extractor read them.
+`--dry-run` says per chat what it would log and what reading it would cost,
+and writes nothing; `--chat <id>` takes one chat; `--batches <n>` bounds a
+run's reads (20 by default).
+
+- Only the owner's own words are logged as theirs; a guest's, a passed-on
+  hop's, a schedule's and KOS's own (old fix prompts included) are not.
+- An answer in a chat that had read outside text by then (a page, a file
+  or picture sent with a message, a guest table) is logged as outside
+  text's, so a claim drawn from it is external.
+- Words are scrubbed of secrets, by value and by shape, before they are
+  logged or embedded.
+- A turn whose message kept no time (before 18 November) is placed along
+  when the chat's turns ended, as its spending recorded.
+- Each claim is dated by its turn and never pinned. It is refused when
+  anything happened under its key since (a write, an archive, a merge, a
+  forget), over a pin or your own word, and, for a placed time, over
+  anything the key ever held. A turn near an event you forgot is skipped.
+- A marker per turn makes a rerun log nothing twice. The events are read
+  by the backfill alone, so a run cut short goes on where it stopped; one
+  no answer can be read for is passed over after three runs and reported.
+
 ## Callers
 
 Another program can share the memory within a grant: its own token, the

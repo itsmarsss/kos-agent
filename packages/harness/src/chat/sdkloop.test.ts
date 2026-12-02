@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+
 import type { ToolBox } from "../agent/loop.js";
 
 /**
@@ -107,6 +109,23 @@ describe("a turn on the SDK", () => {
     expect(options["strictMcpConfig"]).toBe(true);
     expect(options["settings"]).toEqual({ disableClaudeAiConnectors: true });
     expect(Object.keys(options["mcpServers"] as object)).toEqual(["kos"]);
+    expect((options["env"] as Record<string, string>)["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
+  });
+
+  it("refuses a claude.ai connector's tool by name, should one reach the model anyway", async () => {
+    for (const screen of [undefined, { model: "claude-sonnet-5-5" }]) {
+      run.queries = [];
+      run.script = steps(1, "files_read");
+      await runSdkChat({ prompt: "go", system: "s", tools: box(["computer.act", "files.read"], () => ({ content: "ok" })), cwd: process.cwd(), ...(screen ? { screen } : {}) });
+      const gate = run.queries[0]!.options["canUseTool"] as CanUseTool;
+      const ask = (name: string, agentID?: string) =>
+        gate(name, {}, { signal: new AbortController().signal, toolUseID: "t1", ...(agentID ? { agentID } : {}) } as Parameters<CanUseTool>[2]);
+      for (const agentID of [undefined, "screen-1"]) {
+        expect(await ask("mcp__claude_ai_Google_Calendar__authenticate", agentID)).toMatchObject({ behavior: "deny", message: expect.stringContaining("not a KOS tool") });
+        expect(await ask("mcp__claude_ai_Gmail__search_gmail_messages", agentID)).toMatchObject({ behavior: "deny" });
+        expect(await ask("Bash", agentID)).toMatchObject({ behavior: "deny" });
+      }
+    }
   });
 
   it("offers none of Claude Code's built-ins: KOS's own tools are named, and the base set is empty", async () => {

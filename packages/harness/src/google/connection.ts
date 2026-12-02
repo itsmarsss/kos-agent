@@ -27,7 +27,8 @@ import {
   type GooglePlaces,
   type RevokeFetch,
 } from "./account.js";
-import { parseClientJson, readClient, storeClient, vaultProblem, type GoogleClient } from "./client.js";
+import { hasClient, parseClientJson, readClient, storeClient, vaultProblem, type GoogleClient } from "./client.js";
+import type { GoogleStanding } from "./reach.js";
 import { googleToolRisk } from "./risk.js";
 
 /**
@@ -259,6 +260,20 @@ export class GoogleConnection {
   account(): GoogleAccount | undefined {
     const email = this.email();
     return email ? readAccount(this.places, email) : undefined;
+  }
+
+  /** How the connection stands, cheaply enough for every turn: the client by its presence, never decrypted. */
+  standing(): Omit<GoogleStanding, "server"> {
+    const client = hasClient(this.options.secrets);
+    const problem = client ? undefined : vaultProblem(this.options.secrets);
+    return {
+      client,
+      ...(problem ? { vault: problem } : {}),
+      account: this.account() !== undefined,
+      settings: this.settings(),
+      signingIn: this.signingIn,
+      ...(this.jail?.problem ? { jailProblem: this.jail.problem } : {}),
+    };
   }
 
   status(): GoogleStatus {

@@ -130,8 +130,14 @@ export function decide(
 
   // A sub-agent starting its own sub-agents is a hole in the accounting: its
   // children's tool calls would not come back through this function.
-  if (tool === "Task") {
+  if (tool === "Task" || tool === "Agent") {
     return { verdict: "deny", reason: "a build may not start further agents" };
+  }
+
+  // A build is handed no MCP server: a tool from one (a claude.ai connector
+  // the account carries) is outside the build's folder and KOS's gate.
+  if (tool.startsWith("mcp__")) {
+    return { verdict: "deny", reason: `${tool} is not a build's tool: a build has no MCP server` };
   }
 
   return { verdict: "ask", reason: `use ${tool}, which KOS does not model` };

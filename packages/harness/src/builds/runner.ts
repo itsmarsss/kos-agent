@@ -250,6 +250,13 @@ export const ONLY_OWN_MCP = {
 } as const;
 
 /**
+ * The same, said to the process: Claude Code skips fetching the account's
+ * connectors when this is off, whatever any settings source says. A second
+ * wall, so a CLI that stops reading the flag settings leaks nothing.
+ */
+export const NO_CLAUDE_AI_MCP = { ENABLE_CLAUDEAI_MCP_SERVERS: "false" } as const;
+
+/**
  * Prepare the folder a build runs in.
  *
  * Through the jail, so a directory argument that tries to point at the
@@ -284,7 +291,7 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
   const scopeDir = prepareScope(options.workspace, options.dir);
   const auth = credentials(scopeDir);
   // The build's shells get no credential of the session's: Claude Code strips them from what it spawns.
-  const env = { ...childEnv({ home: auth.home }), ...auth.env, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
+  const env = { ...childEnv({ home: auth.home }), ...auth.env, ...NO_CLAUDE_AI_MCP, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
 
   const controller = new AbortController();
   // Both a timeout and the owner abort the same controller, so the reason has
