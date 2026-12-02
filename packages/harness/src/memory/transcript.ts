@@ -1,11 +1,13 @@
 import { keptSources, type TaintSource } from "@kos/shared";
 
+import { OLD_FIX_OPENING } from "../kernel/caretaker.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { RESUME_HEAD } from "../kernel/decisions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, SCHEDULE_FIRED } from "../kernel/origin.js";
 import { OWNER_PRESS } from "../kernel/press.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
-import { readFrom } from "../risk/untrusted.js";
+import { hostOf } from "../risk/rules.js";
+import { readFrom, type ReadContext } from "../risk/untrusted.js";
 
 /**
  * A stored chat read back as turns, the way the live path saw each one as
@@ -24,7 +26,7 @@ export interface Turn {
   /** When the opening message was stored; undefined for one kept before messages kept their time. */
   at: number | undefined;
   speaker: Speaker;
-  /** The opener's own words: no room talk, no quote. */
+  /** The opener's own words: no room talk, and not what they quoted, which rides beside them. */
   words: string;
   /** What the turn answered at its end. */
   reply: string;
@@ -39,7 +41,7 @@ function opens(m: ModelMessage): boolean {
 
 function ownWords(content: readonly ContentBlock[]): string {
   return content
-    .filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text" && !b.guestContext && !b.quote)
+    .filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text" && !b.guestContext)
     .map((b) => b.text)
     .join("\n")
     .trim();
@@ -52,25 +54,26 @@ export function speakerOf(m: ModelMessage, words: string): Speaker {
   const from = m.origin?.from;
   if (from?.kind === "guest" || m.origin?.guested) return "guest";
   if (from) return from.kind;
-  if (m.origin?.via === "fix") return "kos";
+  if (m.origin?.via === "fix" || OLD_FIX_OPENING.test(words)) return "kos";
   if (words === SCHEDULE_FIRED || OWNER_PRESS.test(words) || HARNESS_HEADS.some((h) => words.startsWith(h))) return "harness";
   return "owner";
 }
 
-/** What a turn's own message carried that the owner did not write: room talk, a quoted page, a guest's words. */
+/** What a turn's own message carried that the owner did not write, marked as the live turn marks it (`turnTaint`): a guest's words, room talk, a quoted page, a file. */
 function carried(m: ModelMessage, speaker: Speaker): TaintSource[] {
   const out: TaintSource[] = [];
   if (speaker === "guest") out.push({ kind: "guest", ...(m.origin?.from?.name ? { where: m.origin.from.name } : {}) });
   for (const b of m.content) {
+    if (b.type === "file" || b.type === "image") out.push({ kind: "file", ...(b.name ? { where: b.name } : {}) });
     if (b.type !== "text") continue;
     if (b.guestContext) out.push({ kind: "guest", where: "people in the room" });
-    if (b.quote) out.push({ kind: "page", where: b.quote.from });
+    if (b.quote) out.push({ kind: "page", where: hostOf(b.quote.from) ?? b.quote.from });
   }
   return out;
 }
 
 /** What the turn's tool calls read, judged as the live guard judges them (`readFrom`), by name, arguments and answer. */
-function readBy(messages: readonly ModelMessage[]): TaintSource[] {
+function readBy(messages: readonly ModelMessage[], context: ReadContext): TaintSource[] {
   const calls = new Map<string, { name: string; input: Record<string, unknown> }>();
   const out: TaintSource[] = [];
   for (const m of messages) {
@@ -79,7 +82,7 @@ function readBy(messages: readonly ModelMessage[]): TaintSource[] {
       if (b.type !== "tool_result") continue;
       const call = calls.get(b.toolUseId);
       if (!call) continue;
-      const source = readFrom(call.name, call.input, typeof b.content === "string" ? b.content : "");
+      const source = readFrom(call.name, call.input, typeof b.content === "string" ? b.content : "", context);
       if (source) out.push(source);
     }
   }
@@ -96,8 +99,12 @@ function replyOf(messages: readonly ModelMessage[]): string {
   return "";
 }
 
-/** A chat's messages, oldest first, as its turns. Anything before the first opener belongs to no turn. */
-export function turnsOf(messages: readonly ModelMessage[]): Turn[] {
+/**
+ * A chat's messages, oldest first, as its turns. Anything before the first
+ * opener belongs to no turn. `context` is what the guard knows beside a
+ * call (tables guests write, files from outside, tainted chats).
+ */
+export function turnsOf(messages: readonly ModelMessage[], context: ReadContext = {}): Turn[] {
   const turns: Turn[] = [];
   let i = messages.findIndex(opens);
   while (i >= 0 && i < messages.length) {
@@ -112,7 +119,7 @@ export function turnsOf(messages: readonly ModelMessage[]): Turn[] {
       speaker,
       words,
       reply: replyOf(body),
-      read: keptSources([...carried(opener, speaker), ...readBy([opener, ...body])]),
+      read: keptSources([...carried(opener, speaker), ...readBy([opener, ...body], context)]),
     });
     i = end;
   }

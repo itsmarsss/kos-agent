@@ -81,6 +81,13 @@ export const MAINTENANCE = {
 export const FIX_FROM: MessageFrom = { kind: "kos", name: "KOS maintenance" };
 
 /**
+ * How a fix chat's prompt opened before it was asked as KOS's (e79b4750):
+ * in the first person and with no origin, so a transcript of then reads it
+ * as the owner's. Kept so a reader of old chats can tell it is not.
+ */
+export const OLD_FIX_OPENING = /^(?:A [^\n]+ of mine failed and I would like you to fix it\.|The same [^\n]+ failed again and I would like you to look at it again\.)/;
+
+/**
  * What Maintenance's own orchestrator is for: the repair shop, with the
  * reach to match. Other chats are told to hand it what looks wrong rather
  * than look into it themselves, so its brief says to take that in.
