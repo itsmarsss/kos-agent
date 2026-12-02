@@ -118,7 +118,8 @@ end run`;
  */
 export function renderForText(msg: OutboundMessage, timezone?: string): string {
   const said = timesInWords(blocksToText(renderBody(msg)), timezone).replace(/^[ \t]*-#[ \t]+/gm, "");
-  const body = msg.noPreviews ? withoutLinks(said) : said;
+  // Messages fetches a preview of any link it finds, from this Mac: KOS's words carry none, whatever the chat read.
+  const body = withoutLinks(said);
   return msg.from && body ? `${msg.from.name}: ${body}` : body;
 }
 
@@ -127,7 +128,10 @@ export function renderForText(msg: OutboundMessage, timezone?: string): string {
  * preview: a tainted chat's text could carry what it read in one.
  */
 export function withoutLinks(text: string): string {
-  return text.replace(/\b(https?):\/\/([^\s/?#]+)/gi, (_m, scheme: string, host: string) => `${scheme.replace(/t/gi, "x")}://${host.replace(/\./g, "[.]")}`);
+  return text
+    .replace(/\b(https?):\/\/([^\s/?#]+)/gi, (_m, scheme: string, host: string) => `${scheme.replace(/t/gi, "x")}://${host.replace(/\./g, "[.]")}`)
+    .replace(/\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi, (host) => host.replace(/\./g, "[.]"))
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?=[/:])/gi, (host) => host.replace(/\./g, "[.]"));
 }
 
 function renderBody(msg: OutboundMessage): string {

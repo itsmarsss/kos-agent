@@ -821,6 +821,13 @@ export interface CardOptions {
  * not (the title, the footer, a field's name), so `@page:x` never shows raw
  * in either place.
  */
+/** A message's card as Discord draws it: from a tainted chat, no picture Discord would fetch, whoever built the card. */
+function drawnCard(msg: OutboundMessage): MessageCard | undefined {
+  if (!msg.card || !msg.noPreviews) return msg.card;
+  const { imageUrl: _image, thumbnailUrl: _thumb, ...rest } = msg.card;
+  return rest;
+}
+
 export function buildCard(card: MessageCard, { from, named = true, dashboardUrl, timezone, labelOf }: CardOptions = {}): EmbedBuilder {
   const link = (text: string): string => linkMentions(withTimes(text, timezone), dashboardUrl, labelOf);
   const embed = new EmbedBuilder();
@@ -2768,7 +2775,7 @@ export class DiscordAdapter implements ChannelAdapter {
       return {
         ...(content ? { content } : {}),
         ...this.pings(content),
-        ...(msg.card ? { embeds: [buildCard(msg.card, { from: msg.from, named: !msg.text, dashboardUrl: this.dashboardUrl, timezone: this.timezone, labelOf: this.labelOf })] } : {}),
+        ...(msg.card ? { embeds: [buildCard(drawnCard(msg)!, { from: msg.from, named: !msg.text, dashboardUrl: this.dashboardUrl, timezone: this.timezone, labelOf: this.labelOf })] } : {}),
         ...(msg.buttons?.length ? { components: buildButtons(msg.buttons) } : {}),
       };
     };
@@ -3084,7 +3091,8 @@ export class DiscordAdapter implements ChannelAdapter {
     const offers = msg.buttons ?? [];
     const offered = buildButtons(offers);
     const droppedOffers = offers.length - offered.reduce((n, r) => n + r.components.length, 0);
-    const cardOf = (named: boolean): EmbedBuilder => buildCard(msg.card!, { from: msg.from, named, dashboardUrl: this.dashboardUrl, timezone: this.timezone, labelOf: this.labelOf });
+    const shown = drawnCard(msg);
+    const cardOf = (named: boolean): EmbedBuilder => buildCard(shown!, { from: msg.from, named, dashboardUrl: this.dashboardUrl, timezone: this.timezone, labelOf: this.labelOf });
     // KOS's own typed blocks are drawn as what they are, while the message
     // can hold them: Discord refuses a message whose embeds add up past its
     // total, or one with too many. The rest stay as their plain words.
