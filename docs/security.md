@@ -136,6 +136,10 @@ could have triggered.
 | Dec 1 | #636 | M | A secret value in an old transcript would have been embedded and logged by the backfill as it stood. | Words scrubbed by value and by shape first. |
 | Dec 1 | #636 | L | Long third-party text the owner pasted into a message is kept at owner trust (as in live turns). | Noted under Memory trust; not changed. |
 | Dec 1 | #636 | L | Log reads by recency followed row ids, so backfilled turns read as newest; dated claims looked stale at once; a busy extractor threw. | Ordered by time; a dated claim counts as seen when written; a busy extractor is reported. |
+| Dec 2 | #637 | M, injection | Google reads offered to project threads would let an owner turn in a guest-visible channel, carrying the room's talk, read the owner's mail into it. | Google reads at the root only; no Google tools or status where the place is not the owner's alone or room talk rides in. |
+| Dec 2 | #637 | L | A build allowed the Agent tool and asked, rather than refused, an MCP tool it was never handed. | Agent denied with Task; any mcp__ tool denied. |
+| Dec 2 | #637 | L | The per-turn Google status decrypted the client and could throw into a turn. | Presence read from the vault's list; any failure gives no line. |
+| Dec 2 | #637 | L, injection | A Google read did not count as reading the owner's data, so same-site browsing exceptions held after reading mail. | Google reads are private reads. |
 
 ## Prompt injection
 
