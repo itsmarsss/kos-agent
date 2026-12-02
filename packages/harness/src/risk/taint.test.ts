@@ -114,7 +114,11 @@ describe("what a tainted turn asks for that would have run unasked", () => {
     noteFollowed("browser.visit", { url: "https://attacker.example/l7" }, board);
     expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l7" }), board)).toBe(false);
     expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l3" }), board)).toBe("follows another link on attacker.example after reading your data");
-    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l3" }, { said: "browse attacker.example" }), board)).toBe(false);
+    // Naming the site, or typing an address on it, exempts that address alone, not further chosen links.
+    const said = { said: "summarise https://attacker.example/post" };
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/post" }, said), board)).toBe(false);
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l3" }, said), board)).toBe("follows another link on attacker.example after reading your data");
+    expect(taintRaises(call("browser.visit", { url: "https://attacker.example/l4" }, { said: "browse attacker.example" }), board)).toBe("follows another link on attacker.example after reading your data");
   });
 
   it("work set up for later", () => {

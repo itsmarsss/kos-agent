@@ -223,8 +223,8 @@ export function addressAsks(url: string, call: Pick<TaintedCall, "site" | "said"
     return `opens ${url.slice(0, 60)}`;
   }
   const host = parsed.hostname.toLowerCase();
-  // A link the page gave carries nothing of the owner's, but with their data read, which links a turn follows can: one, unless the owner named the site.
-  if (taint.linked(url)) return taint.choosing(url) && !namedBy(call.said, host) ? `follows another link on ${host} after reading your data` : false;
+  // A link the page gave carries nothing of the owner's, but with their data read, which links a turn follows can: one. An address the owner typed is theirs (above); naming the site is not leave to choose among its links.
+  if (taint.linked(url)) return taint.choosing(url) ? `follows another link on ${host} after reading your data` : false;
   const known = new Set(taint.sites());
   if (call.site) known.add(siteOf(call.site));
   if (!known.has(siteOf(host)) && !namedBy(call.said, host)) return `opens ${host}, a site this turn had not been on`;
