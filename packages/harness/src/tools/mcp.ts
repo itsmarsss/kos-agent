@@ -397,6 +397,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
 
   const status: McpStatus = {};
   let context: ModuleContext | undefined;
+  let offVault: (() => void) | undefined;
 
   /** Connect a server and register its tools. A failure is a status line, not a throw. */
   async function bring(name: string, server: McpServerConfig): Promise<void> {
@@ -461,16 +462,27 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * Make the live set match the config: servers no longer wanted are
    * dropped, servers newly wanted are brought up, and a server whose entry
    * changed (command, args, env, floors) is brought up again with the new
-   * one. What is up, wanted and unchanged is left alone, so a toggle
-   * elsewhere does not restart it.
+   * one. A server that did not come up for want of a secret is tried again:
+   * the vault may have opened since. What is up, wanted and unchanged is
+   * left alone, so a toggle elsewhere does not restart it. One reload runs
+   * at a time, so two asked together never bring a server up twice.
    */
-  async function reload(): Promise<McpStatus> {
+  let reloading: Promise<unknown> = Promise.resolve();
+  function reload(): Promise<McpStatus> {
+    const next = reloading.then(reloadNow, reloadNow);
+    reloading = next.catch(() => undefined);
+    return next;
+  }
+
+  async function reloadNow(): Promise<McpStatus> {
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
     for (const name of Object.keys(status)) {
+      const link = connected.get(name);
       if (!wanted.has(name)) await drop(name);
-      else if (connected.get(name) && connected.get(name)!.spec !== JSON.stringify(config.servers[name])) await drop(name);
+      else if (link && link.spec !== JSON.stringify(config.servers[name])) await drop(name);
+      else if (!link && hasSecretRef(config.servers[name])) await drop(name);
     }
     const brought = new Set<string>();
     for (const name of wanted) {
@@ -494,9 +506,14 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     },
     async activate(ctx: ModuleContext) {
       context = ctx;
+      // A vault opened after boot lets a server needing its secrets come up; one locked takes down what can no longer be configured.
+      offVault = options.secrets.onVaultState(() => void reload().catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`)));
       await reload();
     },
     async deactivate() {
+      offVault?.();
+      offVault = undefined;
+      await reloading;
       for (const name of Object.keys(status)) await drop(name);
     },
     reload,

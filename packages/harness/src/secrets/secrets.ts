@@ -6,6 +6,8 @@ import { SHAPE_REACH, scrubShapes } from "./shapes.js";
 import type { SecretCaller } from "./inject.js";
 import type { SecretMeta, Vault } from "./vault.js";
 
+type VaultState = ReturnType<Vault["status"]>["state"];
+
 /**
  * Secrets registry. The model never sees a secret value: the agent references
  * secrets by name, and the harness resolves the real value at call time. Values
@@ -113,6 +115,9 @@ export class SecretsRegistry {
   /** The registrable domains the vault's secrets may be filled on, as last seen. */
   private listed = new Set<string>();
   private readonly siteListeners = new Set<(domains: string[]) => void>();
+  /** The vault's state as last seen, and who is told when it moves. */
+  private vaultState: VaultState | undefined;
+  private readonly stateListeners = new Set<(state: VaultState | undefined) => void>();
   private hits = 0;
   private vault: Vault | undefined;
   private unwatchVault: (() => void) | undefined;
@@ -166,9 +171,28 @@ export class SecretsRegistry {
     this.unwatchVault = vault.onChange(() => {
       this.scrubber = undefined;
       this.noteSites();
+      this.noteState();
     });
     this.scrubber = undefined;
     this.noteSites();
+    this.vaultState = vault.status().state;
+  }
+
+  /**
+   * Told each time the vault opens, locks, or comes or goes, not on every
+   * edit: what was read from it at boot (a server's env) can be read now,
+   * or no longer can.
+   */
+  onVaultState(listener: (state: VaultState | undefined) => void): () => void {
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
+  }
+
+  private noteState(): void {
+    const state = this.vault?.status().state;
+    if (state === this.vaultState) return;
+    this.vaultState = state;
+    for (const listener of this.stateListeners) listener(state);
   }
 
   /** The vault its entries are read from, when one is attached: the secrets tools work on it. */
