@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, watch, type FSWatcher } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+import { googleSignInUrl } from "@kos/shared";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -171,11 +172,12 @@ export interface WarmRun {
   env: Record<string, string>;
 }
 
-export type Warm = (run: WarmRun, timeoutMs: number) => Promise<void>;
+/** Runs it to its end, the time limit, or the signal, which KOS aborts at shutdown. */
+export type Warm = (run: WarmRun, timeoutMs: number, signal: AbortSignal) => Promise<void>;
 
 /** The sign-in address in the server's answer. */
 export function authUrlIn(text: string): string | undefined {
-  return /Authorization URL:\s*(https:\/\/accounts\.google\.com\/\S+)/.exec(text)?.[1];
+  return googleSignInUrl(/Authorization URL:\s*(https:\/\/accounts\.google\.com\/\S+)/.exec(text)?.[1]);
 }
 
 /** What a result asking to sign in says instead: the owner signs in from Settings, never from a link in a chat. */
@@ -211,7 +213,7 @@ export class GoogleConnection {
   /** Which sign-in is current: one cancelled or replaced finds it changed and stops. */
   private attempt = 0;
   private signInUrl: string | undefined;
-  private warming: Promise<void> | undefined;
+  private warming: AbortController | undefined;
   private session: AuthSession | undefined;
   /** Aborts a sign-in server still coming up. */
   private starting: AbortController | undefined;
@@ -290,25 +292,23 @@ export class GoogleConnection {
 
   /**
    * Fetch the pinned server into its uv cache in the background, so the
-   * first sign-in does not wait on the download. It runs as the server does,
-   * jailed with the same home and pins, asked only for its help, with no
-   * client or account in its environment, and is stopped past WARM_MS. Where
-   * the server could not be jailed it is not run.
+   * first sign-in does not wait on the download. uvx installs it with the
+   * same home and pins, in the jail with every KOS port shut (the callback's
+   * too), and runs no code of the package's: only `python -c pass` in its
+   * environment, with no client or account in reach. It is stopped past
+   * WARM_MS or at close, and never run without KOS's jail or the container.
    */
   private warm(): void {
     if (this.warming) return;
-    let run: ReturnType<typeof jailed>;
-    try {
-      preparePlaces(this.places);
-      run = jailed(this.places, this.port, [...serverArgs(), "--help"]);
-    } catch {
-      return;
-    }
-    const env = { ...placeEnv(this.places), BROWSER: "true" };
-    this.warming = (this.options.warm ?? spawnWarm)({ command: run.command, args: run.args, cwd: this.places.home, env }, WARM_MS)
+    preparePlaces(this.places);
+    const run = warmRun(this.places);
+    if (!run) return;
+    const warming = new AbortController();
+    this.warming = warming;
+    void (this.options.warm ?? spawnWarm)(run, WARM_MS, warming.signal)
       .catch(() => undefined)
       .finally(() => {
-        this.warming = undefined;
+        if (this.warming === warming) this.warming = undefined;
       });
   }
 
@@ -425,7 +425,12 @@ export class GoogleConnection {
     this.signingIn = true;
     this.signInUrl = undefined;
     this.starting = new AbortController();
-    await this.changed();
+    try {
+      await this.changed();
+    } catch (err) {
+      await this.endSignIn(`the sign-in did not start: ${err instanceof Error ? err.message : String(err)}`);
+      throw err;
+    }
     void this.openSignIn(attempt, config, email, before, this.starting.signal);
   }
 
@@ -469,9 +474,11 @@ export class GoogleConnection {
       if (!this.current(attempt)) return;
       const others = otherAccounts(this.places, email);
       if (others.length) {
-        void forget(this.places, this.revokeFetch(), others).then(() =>
-          this.current(attempt) ? this.endSignIn(`Google signed in as ${others.join(", ")}, not ${email}; that sign-in was revoked and deleted. Sign in again as ${email}.`) : undefined,
-        );
+        void forget(this.places, this.revokeFetch(), others)
+          .catch(() => undefined)
+          .finally(() =>
+            this.current(attempt) ? this.endSignIn(`Google signed in as ${others.join(", ")}, not ${email}; that sign-in was revoked and deleted. Sign in again as ${email}.`) : undefined,
+          );
         return;
       }
       const saved = this.account()?.savedAt;
@@ -492,8 +499,11 @@ export class GoogleConnection {
     // Said before the sign-in reads as over, so no one sees it ended without why.
     this.failure = failure;
     await this.stopSignIn();
+    // A token for any other account that landed during the sign-in goes now, whether or not the owner's did.
+    this.dropOthers();
     if (existsSync(this.places.credentials)) preparePlaces(this.places);
-    await this.changed();
+    // The sign-in is over whatever the reload says: a reload that fails is the server's to report, not a sign-in left waiting.
+    await this.changed().catch((err: unknown) => console.warn(`[google] reload after sign-in: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   private async stopSignIn(): Promise<void> {
@@ -518,8 +528,10 @@ export class GoogleConnection {
     return done;
   }
 
-  /** Let go of a waiting sign-in, at shutdown. */
+  /** Let go of a waiting sign-in and any warm-up, at shutdown. */
   async close(): Promise<void> {
+    this.warming?.abort();
+    this.warming = undefined;
     this.unwatch();
     await this.stopSignIn();
   }
@@ -537,7 +549,8 @@ export class GoogleConnection {
  */
 export function jailed(
   places: GooglePlaces,
-  port: number,
+  /** The callback port left open to it; undefined shuts every KOS port. */
+  port: number | undefined,
   args: string[],
   platform: NodeJS.Platform = process.platform,
   contained = isContained(),
@@ -577,18 +590,39 @@ function serverArgs(): string[] {
   return ["--exclude-newer", RESOLVED_BEFORE, WORKSPACE_MCP];
 }
 
+/** The same environment installed, and only Python's no-op run in it: nothing of the package's executes. */
+export function installArgs(): string[] {
+  return ["--exclude-newer", RESOLVED_BEFORE, "--from", WORKSPACE_MCP, "python", "-c", "pass"];
+}
+
 /** The server's home, profile and temp: KOS's Google folder, so its uv cache is there too. */
 function placeEnv(places: GooglePlaces): Record<string, string> {
   return { HOME: places.home, USERPROFILE: places.home, TMPDIR: places.tmp };
 }
 
-/** Run the program once with nothing on its input, stopped at the time limit. */
-export function spawnWarm(run: WarmRun, timeoutMs: number): Promise<void> {
+/** The warm-up as it runs: jailed with every KOS port shut, or in the container; none where neither holds it. */
+export function warmRun(places: GooglePlaces, platform: NodeJS.Platform = process.platform, contained = isContained()): WarmRun | undefined {
+  let run: ReturnType<typeof jailed>;
+  try {
+    run = jailed(places, undefined, installArgs(), platform, contained);
+  } catch {
+    return undefined;
+  }
+  if (run.jail === "none") return undefined;
+  return { command: run.command, args: run.args, cwd: places.home, env: { ...placeEnv(places), BROWSER: "true" } };
+}
+
+/** Run the program once with nothing on its input, stopped at the time limit or when the signal aborts. */
+export function spawnWarm(run: WarmRun, timeoutMs: number, signal: AbortSignal): Promise<void> {
   return new Promise((done) => {
-    const child = spawn(run.command, run.args, { cwd: run.cwd, env: childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env), stdio: "ignore" });
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    if (signal.aborted) return done();
+    const child: ChildProcess = spawn(run.command, run.args, { cwd: run.cwd, env: childEnv({ home: run.env["HOME"] ?? run.cwd }, run.env), stdio: "ignore" });
+    const stop = (): void => void child.kill("SIGKILL");
+    const timer = setTimeout(stop, timeoutMs);
+    signal.addEventListener("abort", stop, { once: true });
     const end = (): void => {
       clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
       done();
     };
     child.on("error", end);
