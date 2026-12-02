@@ -1544,7 +1544,7 @@ export async function handleApiRequest(
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
     if (body.template === undefined) return { status: 400, body: { error: "template required; null clears it" } };
     try {
-      return ok(kernel.setPostTemplate(id, body.template));
+      return ok(await kernel.setPostTemplate(id, body.template));
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
@@ -1555,7 +1555,7 @@ export async function handleApiRequest(
     const id = Number(body.id);
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
     try {
-      return ok(kernel.previewPost(id, body.template ?? undefined));
+      return ok(await kernel.previewPost(id, body.template ?? undefined));
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }

@@ -2418,6 +2418,16 @@ describe("owner-written schedules", () => {
     expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
   });
 
+  it("refuses a fixed post whose query runs past its time limit", async () => {
+    const project = kernel.manifest.createProject({ name: "Loop", type: "tracker" });
+    const job = kernel.crons.create({ name: "Loop", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    const forever = { text: "{n}", query: "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT n FROM r WHERE n < 0", to: "owner" };
+    const res = await post("/api/crons/template", { id: job.id, template: forever });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: expect.stringMatching(/ran past/) });
+    expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
+  }, 15_000);
+
   it("refuses a schedule that is not a schedule", async () => {
     const res = await post("/api/crons/create", {
       name: "Bad",

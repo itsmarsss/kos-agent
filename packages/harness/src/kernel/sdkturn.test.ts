@@ -131,7 +131,7 @@ describe("a turn on the SDK engine", () => {
     const project = kernel.manifest.createProject({ name: "Board", type: "tracker" });
     kernel.workspace.db.exec(`CREATE TABLE ${project.slug}_posts (title TEXT)`);
     const job = kernel.crons.create({ name: "board", schedule: "0 9 * * *", type: "self_prompt", prompt: "Post the board with notify.", projectSlug: project.slug, enabled: true });
-    kernel.setPostTemplate(job.id, { text: "{title}", query: `SELECT title FROM ${project.slug}_posts`, to: "discord:channel:42" });
+    await kernel.setPostTemplate(job.id, { text: "{title}", query: `SELECT title FROM ${project.slug}_posts`, to: "discord:channel:42" });
     await kernel.fireCron(job.id);
     expect(prompt).toContain(fixedPostNote("discord:channel:42"));
     // KOS ran the template's query itself: with no row yet, there is nothing to post, and it says so.

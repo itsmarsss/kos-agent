@@ -5,7 +5,7 @@ import { conditionSql } from "../cron/conditions.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { CreateCronInput, ToolCall } from "../cron/types.js";
-import { checkJobPost } from "../kernel/jobposts.js";
+import { checkJobPost, type JobPostDeps } from "../kernel/jobposts.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { fence } from "./fence.js";
@@ -37,6 +37,8 @@ export interface CronToolDeps {
    * otherwise, the way an agent started there is the project's agent.
    */
   projectOf?: (conversationId: string) => string | null;
+  /** How a fixed post's query is judged and run: the kernel's, under its time limit. Absent, it reads on the module's own handle. */
+  postDeps?: () => JobPostDeps;
 }
 
 /** The project the calling chat is in, when it is in one. */
@@ -202,7 +204,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         required: ["name", "schedule"],
       },
     },
-    (input) => {
+    async (input) => {
       const parsed = parseSchedule(input);
       // Scheduled from a project's thread, it is the project's job.
       const own = callerProjectOf(deps);
@@ -220,7 +222,10 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         const verdict = fence(db, sql, reach);
         if (!verdict.ok) throw new Error(`the job's ${sql === parsed.query ? "query" : "condition"} is refused: ${verdict.reason}`);
       }
-      if (parsed.postTemplate) checkJobPost(reach, parsed.postTemplate, { reader: db, db });
+      if (parsed.postTemplate) {
+        const postDeps = deps.postDeps?.() ?? { reader: db, db, firstRow: async (sql: string) => db.prepare(sql).get() as Record<string, unknown> | undefined };
+        await checkJobPost(reach, parsed.postTemplate, postDeps);
+      }
       const job = store.create(parsed);
       return JSON.stringify({ id: job.id, name: job.name, ...(job.projectSlug ? { projectSlug: job.projectSlug } : {}) });
     },

@@ -103,7 +103,9 @@ function kernelTemplates(kernel: Kernel): TemplateHost {
       const job = kernel.crons.get(id);
       return job ? { name: job.name, postTemplate: job.postTemplate ?? null } : undefined;
     },
-    set: async (id, template) => void kernel.setPostTemplate(id, template),
+    set: async (id, template) => {
+      await kernel.setPostTemplate(id, template);
+    },
     preview: async (id, template) => kernel.previewPost(id, template),
   };
 }
