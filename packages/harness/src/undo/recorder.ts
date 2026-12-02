@@ -155,8 +155,7 @@ export class UndoRecorder {
   /** The workspace paths a call could change, placed from its home; a path outside the workspace is the jail's to refuse. */
   private pathsOf(effects: Effects, input: Record<string, unknown>, home: FileHome): string[] {
     const named = (effects.paths ?? []).map((p) => placePath(home, p).path);
-    const roots = effects.writeRoots ? (input["writes"] === "workspace" || home.folder === "" ? [""] : [home.folder, "scratch"]) : [];
-    return [...named, ...roots].filter((p) => !p.startsWith("/"));
+    return [...named, ...(effects.writeRoots ? writeRoots(input, home) : [])].filter((p) => !p.startsWith("/"));
   }
 
   private tablesOf(db: Db, effects: Effects, input: Record<string, unknown>): string[] {
@@ -192,6 +191,31 @@ export class UndoRecorder {
     const message = err instanceof Error ? err.message : String(err);
     return { kind: "outside", target: tool, before: null, after: null, kept: false, why: `${this.said(tool, input)} (KOS could not journal it: ${this.deps.scrub(message)})` };
   }
+}
+
+/** The most paths a command's words are watched for. */
+const NAMED_MAX = 32;
+
+/**
+ * Where a program's run is watched: the whole workspace only when the
+ * owner let it write there by name; a project's or a blob's own folder and
+ * scratch/; at the root, scratch/, the folder it runs in and the paths its
+ * command names, rather than every file in the workspace before each run.
+ */
+export function writeRoots(input: Record<string, unknown>, home: FileHome): string[] {
+  if (input["writes"] === "workspace") return [""];
+  if (home.folder !== "") return [home.folder, "scratch"];
+  const cwd = typeof input["cwd"] === "string" && input["cwd"].trim() ? placePath(home, input["cwd"].trim()).path : "";
+  const command = typeof input["command"] === "string" ? input["command"] : "";
+  const words = command
+    .split(/[\s;|&<>()`'"]+/)
+    .filter((w) => w && !w.startsWith("-") && !/[$=]|:\/\//.test(w))
+    .map((w) => w.replace(/^\.\//, ""))
+    .map((w) => (/[*?[]/.test(w) ? w.slice(0, w.search(/[*?[]/)).replace(/\/[^/]*$/, "") : w))
+    .filter((w) => w !== "" && w !== "." && w !== "~")
+    .slice(0, NAMED_MAX)
+    .map((w) => placePath(home, cwd ? `${cwd}/${w}` : w).path);
+  return [...new Set(["scratch", ...(cwd ? [cwd] : []), ...words])].filter((p) => p !== "");
 }
 
 interface Made {

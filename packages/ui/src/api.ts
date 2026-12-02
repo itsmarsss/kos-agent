@@ -1908,6 +1908,8 @@ export const api = {
     }),
   /** A chat's turns with something to undo. */
   undoTurns: (conversationId: string) => get<{ turns: UndoTurn[] }>(`/api/undo/turns?conversationId=${encodeURIComponent(conversationId)}`),
+  /** What the undo journal holds on disk, and its cap. */
+  undoUsage: () => get<{ bytes: number; cap: number }>("/api/undo/usage"),
   /** A turn's undo sheet: what it changed, where each stands now, and what it did beyond KOS. */
   undoSheet: (turn: string) => post<UndoSheet>("/api/undo/sheet", { turn }),
   /** Put back what the owner chose on the sheet. */

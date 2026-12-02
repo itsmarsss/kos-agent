@@ -46,7 +46,8 @@ separate audit before it merges; each finding lands here.
    in KOS's home (`~/.kos/undo/<workspace>`, `KOS_UNDO_DIR`), never the
    workspace, so no sql statement, file tool or jailed program reads a
    pre-image or rewrites one into something to restore. Pre-images are kept
-   exactly, secrets and all; the sheet clips every value, scrubs the vault's
+   exactly, secrets and all (as copy-on-write clones where the disk can,
+   none below 2 GB free, the oldest turns dropped past 1 GB); the sheet clips every value, scrubs the vault's
    secrets and never shows a column named like one. Undo is the owner's
    alone: a dashboard route behind the write key, never a tool, each undo in
    the audit log; an item changed since the turn is refused unless the

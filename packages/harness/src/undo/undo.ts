@@ -37,6 +37,9 @@ export interface TurnUndoDeps {
   audit?: (entry: { turn: string; conversationId: string; undone: number[]; left: UndoOutcome["left"]; by: string }) => void;
 }
 
+/** The most a workspace's journal keeps on disk; past it the oldest turns are forgotten at the next sweep. */
+export const UNDO_BYTES_MAX = 1024 * 1024 * 1024;
+
 const sameFile = (a: FileState, b: FileState): boolean => a.kind === b.kind && (a.kind !== "file" || (b.kind === "file" && a.sha === b.sha));
 const tableOf = (target: string): string => target.slice(0, target.lastIndexOf("#"));
 const rowidOf = (target: string): number => Number(target.slice(target.lastIndexOf("#") + 1));
@@ -133,9 +136,20 @@ export class TurnUndo {
   }
 
   /** Forget journals older than `days` and every copy nothing names any more. */
-  sweep(days: number, now = Date.now()): { turns: number; blobs: number } {
-    const turns = this.deps.journal.sweep(now - days * 24 * 60 * 60 * 1000);
-    return { turns, blobs: this.deps.blobs.sweep(this.deps.journal.liveBlobs()) };
+  sweep(days: number, now = Date.now(), cap = UNDO_BYTES_MAX): { turns: number; blobs: number } {
+    let turns = this.deps.journal.sweep(now - days * 24 * 60 * 60 * 1000);
+    let blobs = this.deps.blobs.sweep(this.deps.journal.liveBlobs());
+    // Past the cap on disk, the oldest turns go first, whatever their age.
+    while (this.deps.blobs.bytes() > cap && this.deps.journal.dropOldest()) {
+      turns += 1;
+      blobs += this.deps.blobs.sweep(this.deps.journal.liveBlobs());
+    }
+    return { turns, blobs };
+  }
+
+  /** What the journal holds on disk, and the most it may. */
+  usage(): { bytes: number; cap: number } {
+    return { bytes: this.deps.blobs.bytes(), cap: UNDO_BYTES_MAX };
   }
 
   private finish(turn: JournalTurn, undone: number[], left: UndoOutcome["left"], by: string): UndoOutcome {

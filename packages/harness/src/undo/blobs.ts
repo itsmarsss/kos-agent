@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync } from "node:fs";
+import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -16,8 +16,15 @@ export class BlobStore {
   private readonly stages: string;
   private ready = false;
 
-  /** Nothing is made on disk until a file is first staged: a workspace that never changes a file has no folder here. */
-  constructor(dir: string) {
+  /**
+   * Nothing is made on disk until a file is first staged: a workspace that
+   * never changes a file has no folder here. `clone` makes a copy-on-write
+   * clone or throws where the disk cannot (the default: COPYFILE_FICLONE_FORCE).
+   */
+  constructor(
+    private readonly dir: string,
+    private readonly clone: (from: string, to: string) => void = (from, to) => copyFileSync(from, to, constants.COPYFILE_FICLONE_FORCE),
+  ) {
     this.blobs = join(dir, "blobs");
     this.stages = join(dir, "stage");
   }
@@ -39,11 +46,35 @@ export class BlobStore {
     return dir;
   }
 
-  /** A copy of `abs` in a stage, a clone where the disk can make one. */
-  copyInto(stage: string, abs: string, n: number): string {
+  /**
+   * A copy of `abs` in a stage: a clone, which costs almost nothing on a
+   * disk that shares blocks (APFS, btrfs); where none can be made, a real
+   * copy only if `realLeft` bytes allow it, else nothing. Says which.
+   */
+  copyInto(stage: string, abs: string, n: number, size: number, realLeft: number): { path: string; cloned: boolean } | undefined {
     const to = join(stage, String(n));
-    copyFileSync(abs, to, constants.COPYFILE_FICLONE);
-    return to;
+    try {
+      this.clone(abs, to);
+      return { path: to, cloned: true };
+    } catch {
+      rmSync(to, { force: true });
+    }
+    if (size > realLeft) return undefined;
+    copyFileSync(abs, to);
+    return { path: to, cloned: false };
+  }
+
+  /** Bytes this workspace's journal holds on disk: its copies and its database. */
+  bytes(): number {
+    const sizeOf = (path: string): number => {
+      try {
+        return statSync(path).size;
+      } catch {
+        return 0;
+      }
+    };
+    const copies = existsSync(this.blobs) ? readdirSync(this.blobs).reduce((sum, name) => sum + sizeOf(join(this.blobs, name)), 0) : 0;
+    return copies + ["journal.sqlite", "journal.sqlite-wal", "journal.sqlite-shm"].reduce((sum, f) => sum + sizeOf(join(this.dir, f)), 0);
   }
 
   /** Keep a staged copy under its hash, moving it there; the hash. */

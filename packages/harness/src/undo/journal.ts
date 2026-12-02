@@ -223,6 +223,16 @@ export class UndoJournal {
     return this.db.prepare(`DELETE FROM turns WHERE last_at < ?`).run(before).changes;
   }
 
+  /** Forget the turn whose last change is oldest; false when none is left. */
+  dropOldest(): boolean {
+    const oldest = this.db.prepare(`SELECT key FROM turns ORDER BY last_at, key LIMIT 1`).get() as { key: string } | undefined;
+    if (!oldest) return false;
+    this.db.prepare(`DELETE FROM turns WHERE key = ?`).run(oldest.key);
+    // The write-ahead log gives its room back, so what is on disk says what is kept.
+    this.db.pragma("wal_checkpoint(TRUNCATE)");
+    return true;
+  }
+
   /** Every blob a kept item still names, so the rest can go. */
   liveBlobs(): Set<string> {
     const out = new Set<string>();

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,10 @@ import { FactsStore } from "../memory/facts.js";
 import { Workspace } from "../store/workspace.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { Migrator } from "../systems/migrate.js";
+import { BlobStore } from "./blobs.js";
+import { FileWatch } from "./files.js";
 import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "./index.js";
+import { writeRoots } from "./recorder.js";
 
 describe("undo a turn", () => {
   let root: string;
@@ -199,7 +202,7 @@ describe("undo a turn", () => {
     });
 
     it("leaves out what another chat's call wrote while a run was watching", () => {
-      const run = recorder.watch({ key: "t1", conversationId: "chat-1" }, "shell.run", { command: "make" }, { home: { folder: "" } });
+      const run = recorder.watch({ key: "t1", conversationId: "chat-1" }, "shell.run", { command: "make", writes: "workspace" }, { home: { folder: "" } });
       put("mine.txt", "the run's");
       const other = recorder.watch({ key: "t9", conversationId: "chat-2" }, "files.write", { path: "theirs.txt" });
       put("theirs.txt", "another chat's");
@@ -385,6 +388,88 @@ describe("undo a turn", () => {
     });
   });
 
+  describe("what a snapshot costs", () => {
+    /** A watch whose disk clones as told and has this much free. */
+    const watchWith = (clone: (from: string, to: string) => void, free = 100 * 1024 ** 3, bytes = 1 << 20): void => {
+      const blobs = new BlobStore(dir, clone);
+      store = { ...store, blobs, files: new FileWatch(ws, blobs, { files: 1000, bytes }, () => free) };
+      recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t, turnBytes: 1 });
+      undo = new TurnUndo({ journal: store.journal, blobs, files: store.files, db: () => ws.db, migrator: () => migrator, scrub: (t) => t, artifactLink: (id) => id });
+    };
+    const cloned = (from: string, to: string): void => copyFileSync(from, to);
+    const noClone = (): void => {
+      throw new Error("ENOTSUP");
+    };
+
+    it("counts a clone against no cap, so a turn keeps what it changed however big its cap", () => {
+      watchWith(cloned);
+      put("w/a.txt", "a clone is free");
+      call("t1", "shell.run", { command: "make", writes: "workspace" }, () => put("w/a.txt", "x"));
+      expect(states("t1")).toEqual({ "w/a.txt": "ready" });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("w/a.txt")).toBe("a clone is free");
+    });
+
+    it("falls back to a real copy where the disk cannot clone, counted against the call's cap", () => {
+      watchWith(noClone, 100 * 1024 ** 3, 10);
+      put("w/small.txt", "tiny");
+      put("w/large.txt", "more than ten bytes");
+      call("t1", "shell.run", { command: "make", writes: "workspace" }, () => {
+        put("w/small.txt", "1");
+        put("w/large.txt", "2");
+      });
+      // The turn's cap (1 byte) holds no real copy either: both listed, neither kept.
+      expect(states("t1")).toEqual({ "w/large.txt": "kept", "w/small.txt": "kept" });
+      expect(undo.sheet("t1")!.items.find((i) => i.label === "w/large.txt")!.why).toBe("what it was is not kept: past the call's cap on copies, or it could not be copied");
+    });
+
+    it("copies nothing when the disk is low, and says so", () => {
+      watchWith(cloned, 1024 ** 3);
+      put("w/a.txt", "a");
+      call("t1", "shell.run", { command: "make", writes: "workspace" }, () => put("w/a.txt", "b"));
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "kept", why: "what it was is not kept: disk low" });
+    });
+
+    it("never looks at dependencies, caches, history or a database's journal", () => {
+      watchWith(cloned);
+      call("t1", "shell.run", { command: "npm install", writes: "workspace" }, () => {
+        put("app/node_modules/x/index.js", "dep");
+        put("app/.cache/pip/wheel", "cache");
+        put(".git/HEAD", "ref");
+        put("app/data.sqlite-wal", "wal");
+        put("app/package-lock.json", "{}");
+      });
+      expect(Object.keys(states("t1")).sort()).toEqual(["app/", "app/package-lock.json"]);
+    });
+
+    it("at the root, watches scratch, where it runs and what its command names, not the whole workspace", () => {
+      expect(writeRoots({ command: "python make.py > out/report.md && cp notes/*.md backup/" }, { folder: "" })).toEqual(["scratch", "python", "make.py", "out/report.md", "cp", "notes", "backup"]);
+      expect(writeRoots({ command: "make", cwd: "site" }, { folder: "" })).toEqual(["scratch", "site", "site/make"]);
+      expect(writeRoots({ command: "make", writes: "workspace" }, { folder: "" })).toEqual([""]);
+      expect(writeRoots({ command: "make" }, { folder: "projects/p" })).toEqual(["projects/p", "scratch"]);
+      watchWith(cloned);
+      put("elsewhere/x.txt", "x");
+      call("t1", "shell.run", { command: "touch out/a.txt" }, () => {
+        put("out/a.txt", "a");
+        put("elsewhere/x.txt", "changed where it was not told to");
+      });
+      expect(Object.keys(states("t1"))).toEqual(["out/", "out/a.txt"]);
+    });
+
+    it("forgets the oldest turns once the journal passes its cap on disk", () => {
+      put("a.txt", "first copy kept");
+      call("t1", "files.write", { path: "a.txt" }, () => put("a.txt", "one"));
+      put("b.txt", "second copy kept");
+      call("t2", "files.write", { path: "b.txt" }, () => put("b.txt", "two"));
+      const now = Date.now();
+      const { bytes } = undo.usage();
+      expect(bytes).toBeGreaterThan(0);
+      expect(undo.sweep(14, now, bytes - 1).turns).toBeGreaterThan(0);
+      expect(undo.sheet("t1")).toBeUndefined();
+      expect(undo.usage().bytes).toBeLessThan(bytes);
+    });
+  });
+
   describe("never in the way", () => {
     it("lets the call stand when the journal cannot be written", () => {
       vi.spyOn(store.journal, "record").mockImplementation(() => {
@@ -399,7 +484,7 @@ describe("undo a turn", () => {
       store = { ...store, files: new (store.files.constructor as typeof import("./files.js").FileWatch)(ws, store.blobs, { files: 3, bytes: 1 << 20 }) };
       recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t });
       for (const n of [1, 2, 3, 4, 5]) put(`big/${n}.txt`, String(n));
-      call("t1", "shell.run", { command: "make" }, () => {
+      call("t1", "shell.run", { command: "make", writes: "workspace" }, () => {
         unlinkSync(join(root, "big/1.txt"));
         put("big/6.txt", "6");
       });

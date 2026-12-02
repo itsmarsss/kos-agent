@@ -57,7 +57,7 @@ export function effectsOf(tool: string, input: Record<string, unknown>): Effects
   if (tool === "sql") return isSqlWrite(typeof input["sql"] === "string" ? input["sql"] : "") ? { tables: "plan" } : {};
   // A line that provably only reads runs jailed read-only (tools/shell.ts): nothing to look at.
   if (tool === "shell.run") return readOnlyLine(typeof input["command"] === "string" ? input["command"] : "") !== undefined ? {} : { writeRoots: true, stage: true };
-  if (tool === "skills.run") return { writeRoots: true, stage: true, tables: "projects" };
+  if (tool === "skills.run") return { writeRoots: true, stage: true, tables: "projects", ...(typeof input["name"] === "string" ? { paths: [`skills/${input["name"]}`] } : {}) };
   if (tool === "python.run") return { paths: ["scratch/python"], stage: false };
   if (tool === "tasks.add" || tool === "tasks.complete") return { tables: "tasks" };
   if (tool === "tasks.create_list" || tool === "systems.project_create") return { tables: PROJECT_TABLES, schema: true };

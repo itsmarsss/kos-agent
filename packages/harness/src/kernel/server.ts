@@ -3044,6 +3044,9 @@ export async function handleApiRequest(
     if (!id) return { status: 400, body: { error: "conversationId required" } };
     return ok({ turns: kernel.undo.turns(id) });
   }
+  if (method === "GET" && path === "/api/undo/usage") {
+    return ok(kernel.undo.usage());
+  }
   if (method === "POST" && path === "/api/undo/sheet") {
     const sheet = typeof body.turn === "string" ? kernel.undo.sheet(body.turn) : undefined;
     return sheet ? ok(sheet) : { status: 404, body: { error: "that turn has nothing to undo, or its journal was swept" } };

@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync, type Stats } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync, statfsSync, type Stats } from "node:fs";
 import { dirname } from "node:path";
 
 import { isReservedName } from "../kernel/files.js";
@@ -31,10 +31,23 @@ export const CALL_BYTES_MAX = 256 * 1024 * 1024;
 /** The largest file copied before a call that may change it. */
 export const FILE_STAGE_MAX = 32 * 1024 * 1024;
 
-/** Folders never journaled: dependencies, history and KOS's own, rebuilt rather than restored. */
-const SKIPPED = new Set(["node_modules", ".git", ".kos", ".venv", "__pycache__"]);
+/** Free disk below which nothing is copied before a program runs: its changes are listed, not kept. */
+export const FREE_FLOOR = 2 * 1024 * 1024 * 1024;
 
-type Seen = { kind: "dir" } | { kind: "file"; sig: string; size: number; mode: number; staged?: string };
+/**
+ * Folders never journaled: dependencies, history, caches, browser profiles
+ * and KOS's own, rebuilt rather than restored; nothing under them is looked
+ * at, copied or listed.
+ */
+const SKIPPED = new Set([
+  "node_modules", ".git", ".kos", ".venv", "venv", "__pycache__", ".cache", ".npm", ".pnpm-store", ".yarn", ".uv", ".pip", "pip-cache",
+  ".mypy_cache", ".pytest_cache", ".ruff_cache", ".gradle", ".cargo", "target", ".next", ".turbo",
+  "chrome-profile", ".chrome-profile", "browser-profile", "browser-profiles",
+]);
+/** Files never journaled: a database's journal beside it, which its rows' own journal covers, and lock files. */
+const SKIPPED_FILE = /(\.sqlite|\.sqlite3|\.db)-(wal|shm|journal)$|^(SingletonLock|SingletonSocket|SingletonCookie|LOCK)$/;
+
+type Seen = { kind: "dir" } | { kind: "file"; sig: string; size: number; mode: number; staged?: string; cloned?: boolean };
 
 /** One call's look before it ran. */
 export interface Watched {
@@ -54,6 +67,16 @@ export interface Budget {
 
 const sigOf = (st: Stats): string => `${st.ino}:${st.size}:${st.mtimeMs}`;
 
+/** Bytes free on the disk holding `path`; as if plenty when it cannot be told. */
+export function freeBytes(path: string): number {
+  try {
+    const fs = statfsSync(path);
+    return fs.bavail * fs.bsize;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
+
 /**
  * The first part of a path that is not there yet, or the path itself: a
  * write to a/b/c.txt where a/ is missing makes a/ too, which is the turn's.
@@ -72,6 +95,8 @@ export class FileWatch {
     private readonly ws: Workspace,
     private readonly blobs: BlobStore,
     private readonly limits = { files: CALL_FILES_MAX, bytes: CALL_BYTES_MAX },
+    /** Bytes free on the workspace's disk. */
+    private readonly free: () => number = () => freeBytes(ws.root),
   ) {}
 
   /** Look at these workspace paths before a call; with `stage`, copy every file under them. */
@@ -79,19 +104,22 @@ export class FileWatch {
     const roots = [...new Set(paths.map((p) => rootOf(this.ws, p)))];
     const { seen, truncated } = this.walk(roots);
     if (truncated) return { roots, seen, truncated, unstaged: "too many files under it to look at" };
-    const files = [...seen.values()].filter((s) => s.kind === "file");
-    const bytes = files.reduce((sum, s) => sum + (s.kind === "file" ? s.size : 0), 0);
     if (!stage) return { roots, seen, unstaged };
-    if (files.length > this.limits.files || bytes > this.limits.bytes) {
-      return { roots, seen, unstaged: `too many files to copy before the call (${files.length} files, ${Math.round(bytes / 1048576)} MB)` };
-    }
+    // Low on disk, nothing is copied, not even clones that would cost nothing until changed.
+    if (this.free() < FREE_FLOOR) return { roots, seen, unstaged: "disk low" };
     const dir = this.blobs.stage();
     let n = 0;
+    // Clones cost nothing until the file changes; only real copies count against the call's cap.
+    let realLeft = this.limits.bytes;
     for (const [path, s] of seen) {
       // A big file is not copied on the chance the call changes it; if it does, it is listed and stays.
       if (s.kind !== "file" || s.size > FILE_STAGE_MAX) continue;
       try {
-        s.staged = this.blobs.copyInto(dir, this.ws.resolve(path), n++);
+        const copied = this.blobs.copyInto(dir, this.ws.resolve(path), n++, s.size, realLeft);
+        if (!copied) continue;
+        s.staged = copied.path;
+        s.cloned = copied.cloned;
+        if (!copied.cloned) realLeft -= s.size;
       } catch {
         // Gone or unreadable between the look and the copy: not kept, and said so if it changed.
       }
@@ -175,9 +203,10 @@ export class FileWatch {
     if (!was) return { state: { kind: "absent" } };
     if (was.kind === "dir") return { state: { kind: "dir" } };
     const unkept = (why: string): { state: FileState; why: string } => ({ state: { kind: "file", sha: "", size: was.size, mode: was.mode }, why });
-    if (!was.staged) return unkept(`what it was is not kept: ${before.unstaged ?? (was.size > FILE_STAGE_MAX ? "it was too big to copy before the call" : "it could not be copied")}`);
-    if (was.size > budget.left) return unkept("what it was is not kept: past the turn's cap on copies");
-    budget.left -= was.size;
+    if (!was.staged) return unkept(`what it was is not kept: ${before.unstaged ?? (was.size > FILE_STAGE_MAX ? "it was too big to copy before the call" : "past the call's cap on copies, or it could not be copied")}`);
+    // A clone shares its blocks with what it was copied from until that changed: it is not counted.
+    if (!was.cloned && was.size > budget.left) return unkept("what it was is not kept: past the turn's cap on copies");
+    if (!was.cloned) budget.left -= was.size;
     const sha = this.blobs.keep(was.staged);
     return { state: { kind: "file", sha, size: was.size, mode: was.mode } };
   }
@@ -198,6 +227,7 @@ export class FileWatch {
         return;
       }
       if (st.isFile()) {
+        if (SKIPPED_FILE.test(rel.slice(rel.lastIndexOf("/") + 1))) return;
         out.set(rel, { kind: "file", sig: sigOf(st), size: st.size, mode: st.mode & 0o777 });
         return;
       }
