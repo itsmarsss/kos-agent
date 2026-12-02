@@ -2079,7 +2079,7 @@ export class Kernel {
 
   /** What a job's fixed post reads its rows with: the read-only handle, through the job's own fence. */
   private get jobPostDeps(): JobPostDeps {
-    return { reader: this.workspace.reader, db: this.workspace.db, reachOf: (job) => this.jobReach(job) };
+    return { reader: this.workspace.reader, db: this.workspace.db };
   }
 
   /** Scheduled jobs' fixed posts, as notify({template: true}) sends them: the stored template, filled now. */
@@ -2088,7 +2088,7 @@ export class Kernel {
     fill: (id, to) => {
       const job = this.crons.get(id);
       if (!job?.postTemplate) throw new Error("this job has no post template");
-      return fillJobPost(job, job.postTemplate, this.jobPostDeps, to);
+      return fillJobPost(this.jobReach(job), job.postTemplate, this.jobPostDeps, to);
     },
   };
 
@@ -2101,7 +2101,7 @@ export class Kernel {
     if (!job) throw new Error(`no such job: ${id}`);
     if (raw === null) return this.crons.setPostTemplate(id, null)!;
     const template = parsePostTemplate(raw);
-    checkJobPost(job, template, this.jobPostDeps);
+    checkJobPost(this.jobReach(job), template, this.jobPostDeps);
     return this.crons.setPostTemplate(id, template)!;
   }
 
@@ -2111,8 +2111,9 @@ export class Kernel {
     if (!job) throw new Error(`no such job: ${id}`);
     const template = raw === undefined ? job.postTemplate : parsePostTemplate(raw);
     if (!template) throw new Error("this job has no post template");
-    checkJobPost(job, template, this.jobPostDeps);
-    return { text: fillJobPost(job, template, this.jobPostDeps), to: template.to };
+    const reach = this.jobReach(job);
+    checkJobPost(reach, template, this.jobPostDeps);
+    return { text: fillJobPost(reach, template, this.jobPostDeps), to: template.to };
   }
 
   /** The conversation a job's runs speak from, without making it: the blob's thread, or the job's own. */

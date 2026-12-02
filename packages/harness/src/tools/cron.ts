@@ -1,12 +1,15 @@
-import { allowsTool, caller, guestCannot, scopeAllow } from "../kernel/caller.js";
+import { allowsTool, caller, guestCannot, isOwnerTurn, scopeAllow } from "../kernel/caller.js";
 import cron from "node-cron";
 
 import { conditionSql } from "../cron/conditions.js";
+import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { CreateCronInput, ToolCall } from "../cron/types.js";
+import { checkJobPost } from "../kernel/jobposts.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { fence } from "./fence.js";
+import { parseTarget } from "./notify.js";
 import { reachOf } from "./sql.js";
 
 /**
@@ -68,7 +71,28 @@ function parseSchedule(input: Record<string, unknown>): CreateCronInput {
   // Either kind can be a project's: a self_prompt runs in its context, and
   // an actions job that works its tables belongs with it just the same.
   if (typeof input.projectSlug === "string" && input.projectSlug) base.projectSlug = input.projectSlug;
+  if (hasPostTemplate(input)) base.postTemplate = parsePostTemplate(input.postTemplate);
   return base;
+}
+
+/** Whether a schedule call sets a fixed post. */
+function hasPostTemplate(input: Record<string, unknown>): boolean {
+  return input.postTemplate !== undefined && input.postTemplate !== null;
+}
+
+/**
+ * Why setting this fixed post asks, or false: its runs will send it where
+ * others read without asking, so the owner sees where once, when it is set.
+ */
+function postTemplateAsks(input: Record<string, unknown>): string | false {
+  if (!hasPostTemplate(input)) return false;
+  const to = (input.postTemplate as { to?: unknown }).to;
+  try {
+    return parseTarget(to).kind === "owner" ? false : `sets a fixed post to ${String(to)} that its runs send without asking`;
+  } catch {
+    // A destination that does not parse is refused in the tool.
+    return false;
+  }
 }
 
 /**
@@ -162,6 +186,18 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           },
           prompt: { type: "string" },
           projectSlug: { type: "string" },
+          postTemplate: {
+            type: "object",
+            description:
+              "only when the owner asks for it in their own words: a fixed post its runs send with notify({template: true}), filled by KOS from the query's first row, each value escaped, and posted without asking even after the run reads outside text. text has {column} placeholders; query is one SELECT over this project's tables; to is where it posts, as notify takes it",
+            properties: {
+              text: { type: "string" },
+              query: { type: "string" },
+              to: { type: "string" },
+              fieldMax: { type: "number", description: "the most characters one value keeps; 200 when left out" },
+            },
+            required: ["text", "query", "to"],
+          },
         },
         required: ["name", "schedule"],
       },
@@ -184,17 +220,21 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
         const verdict = fence(db, sql, reach);
         if (!verdict.ok) throw new Error(`the job's ${sql === parsed.query ? "query" : "condition"} is refused: ${verdict.reason}`);
       }
+      if (parsed.postTemplate) checkJobPost(reach, parsed.postTemplate, { reader: db, db });
       const job = store.create(parsed);
       return JSON.stringify({ id: job.id, name: job.name, ...(job.projectSlug ? { projectSlug: job.projectSlug } : {}) });
     },
     {
       floor: "safe",
       // kos.* names KOS's own upkeep, made at boot and held apart (no asks once tainted, kept to itself): never one a turn makes.
-      refuse: (input) => guestCannot("A schedule") || (typeof input["name"] === "string" && /^\s*kos\./i.test(input["name"]) ? "names starting with kos. are KOS's own upkeep jobs; choose another name" : false),
+      refuse: (input) => guestCannot("A schedule") || (typeof input["name"] === "string" && /^\s*kos\./i.test(input["name"]) ? "names starting with kos. are KOS's own upkeep jobs; choose another name" : false) ||
+        // Its runs post it unasked, so only the owner's own turn sets one.
+        (hasPostTemplate(input) && !isOwnerTurn() ? "a job's fixed post is the owner's to set, from their own turn or on the schedule in the dashboard" : false),
       // Work set up to run as another project, Maintenance included, is the owner's to allow; never Auto's (beyondauto.ts).
       escalate: (input) => {
         const asked = typeof input.projectSlug === "string" && input.projectSlug ? input.projectSlug : null;
-        return asked !== null && asked !== callerProjectOf(deps) ? `schedules work to run as the ${asked} project, not this chat's own` : false;
+        if (asked !== null && asked !== callerProjectOf(deps)) return `schedules work to run as the ${asked} project, not this chat's own`;
+        return postTemplateAsks(input);
       },
       // The schedule is the point: once its chat has stopped, a yes still makes it, its card warning so.
       detached: "runs",

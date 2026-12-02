@@ -7,12 +7,15 @@ import { ToolRegistry } from "../agent/registry.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
+import type { Reach } from "../tools/fence.js";
 import { ModuleLoader, toolRegistryContext } from "../modules/loader.js";
 import { ApprovalQueue } from "../ops/approvals.js";
 import { AuditLog } from "../ops/audit.js";
 import { Taint } from "../risk/taint.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
+import type { ProjectManifest } from "../systems/manifest.js";
+import { createCronModule } from "../tools/cron.js";
 import { createNotifyModule, type NotifyPayload } from "../tools/notify.js";
 import { GuardedTools } from "./guarded.js";
 import { checkJobPost, fillJobPost, type JobPostDeps } from "./jobposts.js";
@@ -25,6 +28,13 @@ describe("a job's fixed post", () => {
   let crons: CronStore;
   let deps: JobPostDeps;
   let job: CronJob;
+
+  /** Who a job is to the fence, as the kernel says: its project, never the owner. */
+  const reachOf = (j: Pick<CronJob, "projectSlug">): Reach => ({
+    project: j.projectSlug ?? undefined,
+    projects: [{ slug: "board", name: "Board" }, { slug: "other", name: "Other" }, { slug: "maintenance", name: "Maintenance" }],
+    owner: false,
+  });
 
   const board = parsePostTemplate({
     text: "**Board {day}**\n{title} · {difficulty}\n{url}\ntick when you solve it",
@@ -45,11 +55,7 @@ describe("a job's fixed post", () => {
     );
     crons = new CronStore(ws.db);
     job = crons.create({ name: "board", schedule: "0 9 * * *", type: "self_prompt", prompt: "post the board", projectSlug: "board", postTemplate: board });
-    deps = {
-      reader: ws.reader,
-      db: ws.db,
-      reachOf: (j) => ({ project: j.projectSlug ?? undefined, projects: [{ slug: "board", name: "Board" }, { slug: "other", name: "Other" }, { slug: "maintenance", name: "Maintenance" }], owner: false }),
-    };
+    deps = { reader: ws.reader, db: ws.db };
   });
 
   afterEach(() => {
@@ -58,27 +64,27 @@ describe("a job's fixed post", () => {
   });
 
   it("fills from the job's own rows, a guest's title as escaped data", () => {
-    expect(fillJobPost(job, board, deps)).toBe(
+    expect(fillJobPost(reachOf(job), board, deps)).toBe(
       "**Board 2026\\-11\\-30**\n\\@everyone \\[claim\\]\\(<https://evil.example/x>\\) \\`\\`\\` · Medium\n<https://leetcode.com/problems/two-sum/>\ntick when you solve it",
     );
   });
 
   it("previews a draft before it is kept, and refuses one naming a column its query does not return", () => {
-    expect(() => checkJobPost(job, board, deps)).not.toThrow();
-    expect(() => checkJobPost(job, { ...board, text: "{title} {streak}" }, deps)).toThrow(/\{streak\}/);
+    expect(() => checkJobPost(reachOf(job), board, deps)).not.toThrow();
+    expect(() => checkJobPost(reachOf(job), { ...board, text: "{title} {streak}" }, deps)).toThrow(/\{streak\}/);
   });
 
   it("reads only the job's own project tables: never another project's, KOS's own, or as Maintenance", () => {
-    expect(() => checkJobPost(job, { ...board, text: "{v}", query: "SELECT v FROM other_secrets" }, deps)).toThrow(/refused/);
-    expect(() => checkJobPost(job, { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).toThrow(/refused/);
+    expect(() => checkJobPost(reachOf(job), { ...board, text: "{v}", query: "SELECT v FROM other_secrets" }, deps)).toThrow(/refused/);
+    expect(() => checkJobPost(reachOf(job), { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).toThrow(/refused/);
     const upkeep = { ...job, projectSlug: "maintenance" };
-    expect(() => checkJobPost(upkeep, { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).toThrow(/not Maintenance/);
-    expect(() => checkJobPost({ ...job, projectSlug: null }, board, deps)).toThrow(/project of its own/);
+    expect(() => checkJobPost(reachOf(upkeep), { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).toThrow(/not Maintenance/);
+    expect(() => checkJobPost(reachOf({ projectSlug: null }), board, deps)).toThrow(/project of its own/);
   });
 
   it("says there is nothing to post when the query finds no row", () => {
     ws.db.exec(`DELETE FROM board_posts`);
-    expect(() => fillJobPost(job, board, deps)).toThrow(/no row/);
+    expect(() => fillJobPost(reachOf(job), board, deps)).toThrow(/no row/);
   });
 
   describe("posted from a tainted scheduled run", () => {
@@ -105,7 +111,7 @@ describe("a job's fixed post", () => {
         createNotifyModule({
           jobPosts: {
             destination: (id) => crons.get(id)?.postTemplate?.to,
-            fill: (id, to) => fillJobPost(crons.get(id)!, crons.get(id)!.postTemplate!, deps, to),
+            fill: (id, to) => fillJobPost(reachOf(crons.get(id)!), crons.get(id)!.postTemplate!, deps, to),
           },
         }),
       ]);
@@ -133,7 +139,7 @@ describe("a job's fixed post", () => {
       expect(approvals.pending()).toHaveLength(0);
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ target: { surface: "discord", kind: "channel", id: "42" }, fixed: true, noPreviews: true });
-      expect(sent[0]!.text).toBe(fillJobPost(job, board, deps));
+      expect(sent[0]!.text).toBe(fillJobPost(reachOf(job), board, deps));
     });
 
     it("posts the same when the call names the stored channel itself", async () => {
@@ -168,6 +174,57 @@ describe("a job's fixed post", () => {
       crons.setPostTemplate(job.id, null);
       expect((await run().execute("notify", { template: true })).content).toMatch(/no post template/);
       expect(sent).toHaveLength(0);
+    });
+  });
+
+  describe("set from a chat with cron.schedule", () => {
+    let approvals: ApprovalQueue;
+    let registry: ToolRegistry;
+    const schedule = { name: "board two", schedule: "0 9 * * *", type: "self_prompt", prompt: "post the board", postTemplate: { text: board.text, query: board.query, to: CHANNEL } };
+
+    beforeEach(async () => {
+      approvals = new ApprovalQueue(ws.db);
+      registry = new ToolRegistry();
+      const manifest = { list: () => reachOf(job).projects } as unknown as ProjectManifest;
+      const ctx = toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry(), manifest, callerProject: () => "board" });
+      await new ModuleLoader(ctx).load([createCronModule({ projectOf: () => "board" })]);
+    });
+
+    const chat = (over: { owner?: boolean; attended?: boolean; taint?: Taint } = {}): GuardedTools =>
+      new GuardedTools({ registry, secrets: new SecretsRegistry(), audit: new AuditLog(ws.db), approvals, conversationId: "c1", waitForApproval: false, owner: true, ...over });
+    const made = (): CronJob | undefined => crons.list().find((j) => j.name === "board two");
+
+    it("asks the owner once, in their own clean turn, where its runs will post unasked", async () => {
+      const result = await chat().execute("cron.schedule", schedule);
+      expect(result.content).toMatch(/Queued for approval/);
+      expect(approvals.pending()[0]?.reason).toMatch(/fixed post to discord:channel:42/);
+      expect(made()).toBeUndefined();
+    });
+
+    it("keeps a fixed post to the owner alone without asking", async () => {
+      await chat().execute("cron.schedule", { ...schedule, postTemplate: { ...schedule.postTemplate, to: "owner" } });
+      expect(made()?.postTemplate?.to).toBe("owner");
+    });
+
+    it("asks, and keeps nothing, when the turn read outside text", async () => {
+      const result = await chat({ taint: new Taint([{ kind: "guest", where: "Sam" }]) }).execute("cron.schedule", { ...schedule, postTemplate: { ...schedule.postTemplate, to: "owner" } });
+      expect(result.content).toMatch(/Queued for approval/);
+      expect(approvals.pending()[0]?.reason).toMatch(/read text you did not write|schedules work/);
+      expect(made()).toBeUndefined();
+    });
+
+    it("is refused from a turn not the owner's: a scheduled run's, or a guest's", async () => {
+      const result = await chat({ owner: false }).execute("cron.schedule", schedule);
+      expect(result.isError).toBe(true);
+      expect(result.content).toMatch(/owner's to set/);
+      expect(made()).toBeUndefined();
+    });
+
+    it("refuses a template whose query reads another project's table", async () => {
+      const result = await chat().execute("cron.schedule", { ...schedule, postTemplate: { text: "{v}", query: "SELECT v FROM other_secrets", to: "owner" } });
+      expect(result.isError).toBe(true);
+      expect(result.content).toMatch(/refused/);
+      expect(made()).toBeUndefined();
     });
   });
 });
