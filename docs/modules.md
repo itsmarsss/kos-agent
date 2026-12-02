@@ -215,6 +215,14 @@ is on. It is the one way to connect Google; there is no catalog pick.
   refused, and a token for another account is revoked and deleted before the
   server starts and the moment it lands while it runs. No jailed program may bind or reach 4327. The server never
   opens a browser itself (`BROWSER=true`, and the jail denies `open`).
+  The sign-in answers at once; the server can take minutes to come up the
+  first time (uvx fetches some 400 MB), so Google's address arrives later as
+  `signInUrl` on `GET /api/google`, shown on the page with an Open link and
+  by `kos google status`, and the page and `kos google signin` wait for it.
+  Cancel on the page, or `kos google signin --cancel`, ends a waiting sign-in
+  so it can start over. Importing the client fetches the server ahead in the
+  background: jailed as it runs, asked only for `--help`, with no client or
+  account in its environment, stopped after 15 minutes.
 - **Storage.** The server can keep tokens only as files, so they live in
   `~/.kos/google/credentials` (folder 0700, files 0600), outside the
   workspace and denied to every jailed program with the rest of `~/.kos` (or
