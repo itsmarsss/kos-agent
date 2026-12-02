@@ -53,6 +53,8 @@ describe("escapeValue for Discord", () => {
     expect(esc("https://discord.gg/abc")).toBe("https://discord\\.gg/abc");
     expect(esc("https://discord.com/invite/abc")).toBe("https://discord\\.com/invite/abc");
     expect(esc("https://discord.gift/abc")).toBe("https://discord\\.gift/abc");
+    expect(esc("https://DISCORD.com//%69nvite/abc")).toBe("https://DISCORD\\.com//\\%69nvite/abc");
+    expect(esc("50% off")).toBe("50\\% off");
   });
 
   it("encodes markup inside a bracketed address, and shows as words one with a user or an odd host", () => {
@@ -117,7 +119,10 @@ describe("parsePostTemplate", () => {
   it("refuses a placeholder inside a link's address", () => {
     expect(() => parsePostTemplate({ text: "[here]({url})", query: "SELECT 1", to: "channel:1" })).toThrow(/inside a link/);
     expect(() => parsePostTemplate({ text: "<https://x.example/{slug}>", query: "SELECT 1", to: "channel:1" })).toThrow(/inside a link/);
+    expect(() => parsePostTemplate({ text: "see https://x.example/{slug}", query: "SELECT 1", to: "channel:1" })).toThrow(/inside a link/);
+    expect(() => parsePostTemplate({ text: "{host}https://x.example/", query: "SELECT 1", to: "channel:1" })).toThrow(/inside a link/);
     expect(() => parsePostTemplate({ text: "[{title}](https://x.example)", query: "SELECT 1", to: "channel:1" })).not.toThrow();
+    expect(() => parsePostTemplate({ text: "board https://x.example/\n{title}", query: "SELECT 1", to: "channel:1" })).not.toThrow();
   });
 
   it("names its placeholders once each", () => {

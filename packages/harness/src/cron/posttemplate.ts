@@ -38,8 +38,8 @@ export const FIELD_MAX_DEFAULT = 200;
 const FIELD_MAX_LIMIT = 1000;
 
 const PLACEHOLDER = /\{(\w+)\}/g;
-/** A placeholder inside a masked link's target or an angle-bracketed address. */
-const IN_LINK = /\]\([^)\n]*\{\w+\}|<[^<>\n]*\{\w+\}[^<>\n]*>/;
+/** A placeholder inside a masked link's target, an angle-bracketed address, or touching an address with no space between. */
+const IN_LINK = /\]\([^)\n]*\{\w+\}|<[^<>\n]*\{\w+\}[^<>\n]*>|https?:\/\/\S*\{\w+\}|\{\w+\}https?:\/\//;
 const KEYS = new Set(["text", "query", "to", "fieldMax"]);
 
 /** The columns a template's text names, once each, in order. */
@@ -85,11 +85,27 @@ const URL_IN_VALUE = /https?:\/\/[^\s<>"'`\\]+/gi;
 /** Punctuation an address ends a sentence with, not part of it. */
 const URL_TAIL = /[.,;:!?)\]}]+$/;
 /** What Discord reads as markdown, a mention or a link: emphasis, code, spoilers, quotes, headings, lists, masked links, <@id>, @everyone, and the dot of a bare invite. */
-const DISCORD_MARKUP = /[\\*_~`|<>#\-[\]().@]/g;
+const DISCORD_MARKUP = /[\\*_~`|<>#\-[\]().@%]/g;
 /** A host name and nothing else: no address, no user, no port trick. */
 const PLAIN_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
-/** Addresses Discord draws as an invite or a gift card, bracketed or not. */
-const INVITE = /^(?:(?:www\.)?discord\.(?:gg|gift|new)|(?:(?:www|ptb|canary)\.)?discord(?:app)?\.com\/(?:invite|gifts?|events?)\b)/i;
+/** Hosts whose every address Discord draws as an invite or a gift card, bracketed or not. */
+const INVITE_HOSTS = new Set(["discord.gg", "discord.gift", "discord.new"]);
+/** Hosts whose invite, gift and event paths Discord draws as a card. */
+const DISCORD_HOSTS = new Set(["discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"]);
+
+/** Whether Discord draws this parsed address as an invite or a gift, by its host and its path as Discord reads them. */
+function invites(url: URL): boolean {
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (INVITE_HOSTS.has(host)) return true;
+  if (!DISCORD_HOSTS.has(host)) return false;
+  let path = url.pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // A path that does not decode is read as written.
+  }
+  return /^\/+(?:api\/+(?:v\d+\/+)?)?(?:invite|gifts?|events?)\b/i.test(path.replace(/\/{2,}/g, "/"));
+}
 /** Characters Discord would still read inside a bracketed address. */
 const URL_MARKUP = /[[\]()*_~|@]/g;
 
@@ -117,8 +133,7 @@ function discordLink(url: string): string {
   } catch {
     return discordWords(url);
   }
-  const bare = url.replace(/^https?:\/\//i, "");
-  if (parsed.username || parsed.password || !PLAIN_HOST.test(parsed.hostname) || INVITE.test(bare)) return discordWords(url);
+  if (parsed.username || parsed.password || !PLAIN_HOST.test(parsed.hostname) || invites(parsed)) return discordWords(url);
   return `<${url.replace(URL_MARKUP, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)}>`;
 }
 
