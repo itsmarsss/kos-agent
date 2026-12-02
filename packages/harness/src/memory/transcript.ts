@@ -3,7 +3,7 @@ import { keptSources, type TaintSource } from "@kos/shared";
 import { OLD_FIX_OPENING } from "../kernel/caretaker.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { RESUME_HEAD } from "../kernel/decisions.js";
-import { GO_AHEAD, OWNER_IN_ROOM, SCHEDULE_FIRED } from "../kernel/origin.js";
+import { GO_AHEAD, OWNER_IN_ROOM, QUOTE_HEAD, SCHEDULE_FIRED } from "../kernel/origin.js";
 import { OWNER_PRESS } from "../kernel/press.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
 import { hostOf } from "../risk/rules.js";
@@ -39,10 +39,18 @@ function opens(m: ModelMessage): boolean {
   return m.role === "user" && !m.content.some((b) => b.type === "tool_result");
 }
 
+/**
+ * The owner's own words: not room talk, and not what they quoted. A quote
+ * rides in a block of its own; a block that carried the owner's words with
+ * the quote on it (an older shape) keeps the words, the quoted text taken out.
+ */
 function ownWords(content: readonly ContentBlock[]): string {
   return content
-    .filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text" && !b.guestContext)
-    .map((b) => b.text)
+    .flatMap((b) => {
+      if (b.type !== "text" || b.guestContext) return [];
+      if (!b.quote) return [b.text];
+      return b.text.startsWith(QUOTE_HEAD) ? [] : [b.text.replace(b.quote.text, "")];
+    })
     .join("\n")
     .trim();
 }

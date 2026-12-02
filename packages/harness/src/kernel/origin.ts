@@ -29,3 +29,6 @@ export const SCHEDULE_FIRED = "The schedule fired.";
 
 /** How the turn that carries out a suggestion the owner said yes to opens. */
 export const GO_AHEAD = "You suggested this yourself, and the owner has said to go ahead.";
+
+/** How the page's words the owner quoted open, in the block of their own they ride in beside the owner's. */
+export const QUOTE_HEAD = "[The owner quoted this from ";
