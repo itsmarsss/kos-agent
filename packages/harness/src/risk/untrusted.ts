@@ -21,6 +21,22 @@ export interface ReadContext {
   taintedTables?: readonly string[];
   /** Whether a chat's history holds text the owner did not write, for a read of that chat. */
   chatTainted?: (conversationId: string) => boolean;
+  /** Workspace files that came from outside or that a tainted turn wrote, from the workspace's root. */
+  taintedFiles?: readonly string[];
+  /** A path as the call names it, placed from the workspace's root; and the calling turn's folder there. */
+  place?: (path: string) => string;
+  folder?: string;
+}
+
+/** Whether a file, from the workspace's root, came from outside or was written by a tainted turn. */
+export function fileTainted(path: string, context: ReadContext): boolean {
+  return INBOUND.test(path) || (context.taintedFiles ?? []).includes(path);
+}
+
+/** Whether a folder, from the workspace's root, holds a file that came from outside or a tainted turn wrote. */
+function folderHolds(folder: string, context: ReadContext): boolean {
+  const prefix = folder.replace(/\/+$/, "");
+  return (context.taintedFiles ?? []).some((f) => prefix === "" || f === prefix || f.startsWith(`${prefix}/`));
 }
 
 /** Memory tools whose answer may hold a claim or an event from outside text, marked as such. */
@@ -109,9 +125,13 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
   }
   if (tool === "files.read") {
     const path = str(input, "path");
-    return path && INBOUND.test(path) ? { kind: "file", where: baseName(path) } : undefined;
+    const placed = path ? (context.place?.(path) ?? path) : undefined;
+    return path && placed && (INBOUND.test(path) || fileTainted(placed, context)) ? { kind: "file", where: baseName(path) } : undefined;
   }
-  if (tool.startsWith("search.")) return INBOUND.test(result) ? { kind: "file", where: "a file in uploads or downloads" } : undefined;
+  if (tool.startsWith("search.")) {
+    const named = (context.taintedFiles ?? []).find((f) => result.includes(f));
+    return INBOUND.test(result) || named ? { kind: "file", where: named ? baseName(named) : "a file in uploads or downloads" } : undefined;
+  }
   if (tool === "discord.messages" || tool === "discord.reactions" || tool === "discord.member") {
     const channel = str(input, "channel") ?? str(input, "channelId");
     return { kind: "guest", where: channel ? `people on the server in ${channel}` : "people on the server" };
@@ -128,9 +148,13 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     return { kind: "file", where: id ? `artifact ${id}` : "an artifact" };
   }
   // A program that reads what came from outside brings its text in with its output.
+  // A program run where outside files are can read them however it names them (find . | xargs cat).
   if (tool === "shell.run" || tool === "python.run") {
     const said = [str(input, "command"), str(input, "code"), str(input, "cwd")].filter(Boolean).join("\n");
-    return INBOUND.test(said) ? { kind: "file", where: "a file in uploads or downloads" } : undefined;
+    const cwd = str(input, "cwd");
+    const folder = cwd ? (context.place?.(cwd) ?? cwd) : context.folder;
+    if (INBOUND.test(said)) return { kind: "file", where: "a file in uploads or downloads" };
+    return folder !== undefined && folderHolds(folder, context) ? { kind: "file", where: "files in this folder that came from outside" } : undefined;
   }
   if (tool === "chats.read" || tool === "chats.search") {
     const chat = str(input, "id") ?? str(input, "conversationId") ?? str(input, "query");

@@ -903,6 +903,35 @@ describe("GuardedTools", () => {
       expect((await next.execute("http.fetch", { url: "https://api.example/b" })).content).toMatch(/Queued for approval/);
     });
 
+    it("keeps where a file came from: moved out of uploads, or written after outside text, it taints whoever reads it", async () => {
+      read();
+      const kept: string[] = ["projects/a/uploads/bill.txt"];
+      const taintedFiles = { list: () => kept, add: (paths: readonly string[]) => void kept.push(...paths) };
+      const project = { home: { folder: "projects/a" } };
+      for (const name of ["files.mv", "files.write", "files.read", "shell.run"]) registry.register({ name, description: name, inputSchema: { type: "object" } }, () => "ok");
+      const turn = (): GuardedTools => guarded({ conversationId: "c1", taintedFiles, permissionContext: () => project });
+      // The probe: a move launders nothing.
+      await turn().execute("files.mv", { from: "uploads/bill.txt", to: "notes/bill.txt" });
+      expect(kept).toContain("projects/a/notes/bill.txt");
+      const reader = turn();
+      await reader.execute("files.read", { path: "notes/bill.txt" });
+      expect(reader.taint.sources).toEqual([{ kind: "file", where: "bill.txt" }]);
+      // Written by a tainted turn, read by a clean one.
+      const writer = turn();
+      await writer.execute("mcp.mail.read", {});
+      await writer.execute("files.write", { path: "notes/summary.md", content: "x" });
+      const later = turn();
+      await later.execute("files.read", { path: "notes/summary.md" });
+      expect(later.taint.tainted).toBe(true);
+      // The probe: a program run where such files are reads them however it names them.
+      const shell = turn();
+      await shell.execute("shell.run", { command: "find . -type f | xargs cat" });
+      expect(shell.taint.sources).toEqual([{ kind: "file", where: "files in this folder that came from outside" }]);
+      const elsewhere = guarded({ conversationId: "c2", taintedFiles, permissionContext: () => ({ home: { folder: "projects/b" } }) });
+      await elsewhere.execute("shell.run", { command: "find . -type f | xargs cat" });
+      expect(elsewhere.taint.tainted).toBe(false);
+    });
+
     it("starts tainted when handed a turn's taint, so work passed on asks as its sender would", async () => {
       post();
       const permissions = new PermissionStore(ws.db);

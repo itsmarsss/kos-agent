@@ -1,4 +1,4 @@
-import { APPROVED_PREFIX, AUTO_DECIDER, DENIED_PREFIX, LAPSED_PREFIX, summarizeAction, type ChatMode } from "@kos/shared";
+import { APPROVED_PREFIX, AUTO_DECIDER, DENIED_PREFIX, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode } from "@kos/shared";
 
 export { isUndone } from "@kos/shared";
 
@@ -13,7 +13,7 @@ import { learnable } from "../risk/learned.js";
 import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import { isSqlWrite, writtenTables } from "../risk/rules.js";
-import { readFrom, readsPrivate } from "../risk/untrusted.js";
+import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { codeOf } from "../tools/fence.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
@@ -83,6 +83,8 @@ export interface GuardedToolsDeps {
   said?: string;
   /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
   chatTainted?: (conversationId: string) => boolean;
+  /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
+  taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /**
    * The turn's stop. Once it aborts, a call that is running answers at once
    * (what it started is told through `turnStop`, and its own end is still
@@ -298,6 +300,9 @@ export function parseQueuedApproval(result: string): string | null {
  *     the audit, the shelf or a reader sees it.
  * The model is offered scoped tools when tags are active.
  */
+/** File tools that write, copy or move: where a file came from goes with it. */
+const FILE_WRITES = new Set(["files.write", "files.edit", "files.cp", "files.mv"]);
+
 export class GuardedTools implements ToolBox {
   /** Identical calls made this turn, keyed by tool name and arguments. */
   private readonly repeats = new Map<string, number>();
@@ -318,8 +323,20 @@ export class GuardedTools implements ToolBox {
 
   /** Mark the turn with what a call that ran read, if it read outside text. */
   private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution): void {
-    const site = name.startsWith("browser.") ? this.deps.permissionContext?.(name)?.browser?.site : undefined;
-    const context = { ...(site ? { site } : {}), guestTables: this.deps.guestTables?.() ?? [], taintedTables: this.deps.taintedTables?.list() ?? [], ...(this.deps.chatTainted ? { chatTainted: this.deps.chatTainted } : {}) };
+    const given = this.deps.permissionContext?.(name);
+    const site = name.startsWith("browser.") ? given?.browser?.site : undefined;
+    const home = given?.home;
+    const place = (path: string): string => (home ? placePath(home, path).path : path.replace(/^workspace:/i, "").replace(/^(\.?\/)+/, ""));
+    const files = this.deps.taintedFiles?.list() ?? [];
+    const context = {
+      ...(site ? { site } : {}),
+      guestTables: this.deps.guestTables?.() ?? [],
+      taintedTables: this.deps.taintedTables?.list() ?? [],
+      ...(this.deps.chatTainted ? { chatTainted: this.deps.chatTainted } : {}),
+      taintedFiles: files,
+      place,
+      ...(home ? { folder: home.folder } : {}),
+    };
     const source = readFrom(name, input, result.content, context) ?? this.deps.registry.untrusted(name, input, result, context);
     if (source) {
       this.taint.mark(source);
@@ -330,6 +347,12 @@ export class GuardedTools implements ToolBox {
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back.
     const sql = name === "sql" && typeof input["sql"] === "string" ? input["sql"] : "";
     if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) this.deps.taintedTables?.add(writtenTables(codeOf(sql)));
+    // A file keeps where it came from: written by a tainted turn, or moved or copied from one that came from outside.
+    if (!result.isError && FILE_WRITES.has(name)) {
+      const from = typeof input["from"] === "string" ? fileTainted(place(input["from"]), context) : false;
+      const targets = ["to", "path"].flatMap((k) => (typeof input[k] === "string" ? [place(input[k] as string)] : []));
+      if ((this.taint.tainted || from) && targets.length) this.deps.taintedFiles?.add(targets);
+    }
   }
 
   /** Does this tool survive the conversation's allow-list? */

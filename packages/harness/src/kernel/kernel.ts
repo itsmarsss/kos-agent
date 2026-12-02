@@ -259,6 +259,9 @@ export const BUILD_SETTINGS_KEY = "builds";
 export const CHANNEL_AUDIENCE_KEY = "discord.audience";
 /** Where the tables tainted turns wrote are kept (risk/taint.ts). */
 export const TAINTED_TABLES_KEY = "taint.tables";
+/** Where the files that came from outside, or that tainted turns wrote, are kept. */
+export const TAINTED_FILES_KEY = "taint.files";
+const TAINTED_FILES_MAX = 5000;
 /** When each server channel's members reach its chat, by what it is bound to; absent means always. */
 export const CHANNEL_LISTEN_KEY = "discord.listen";
 /** Which Discord thread stands for which chat. */
@@ -4122,6 +4125,19 @@ export class Kernel {
     return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
   }
 
+  /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
+  private taintedFiles(): string[] {
+    const kept = this.settings.get(TAINTED_FILES_KEY);
+    return Array.isArray(kept) ? kept.filter((p): p is string => typeof p === "string") : [];
+  }
+
+  private keepTaintedFiles(paths: readonly string[]): void {
+    const kept = this.taintedFiles();
+    const fresh = [...new Set(paths)].filter((p) => p && !kept.includes(p));
+    // The newest kept when there are too many: a file long untouched is the one let go.
+    if (fresh.length) this.settings.set(TAINTED_FILES_KEY, [...kept, ...fresh].slice(-TAINTED_FILES_MAX));
+  }
+
   private keepTaintedTables(tables: readonly string[]): void {
     const kept = this.taintedTables();
     const fresh = tables.filter((t) => !isKernelTable(t) && !kept.includes(t));
@@ -4497,6 +4513,7 @@ export class Kernel {
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
+      taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);
@@ -4766,6 +4783,7 @@ export class Kernel {
         // simply sent twice) is the file already there, not a copy of it.
         const final = keepFile(this.workspace, dir, name, Buffer.from(file.data, "base64"));
         kept.push({ name: file.name, path: `${dir}/${final}` });
+        this.keepTaintedFiles([`${dir}/${final}`]);
       } catch (err) {
         console.warn(`[kernel] could not keep ${file.name}:`, err instanceof Error ? err.message : String(err));
       }
