@@ -1411,8 +1411,10 @@ export class Kernel {
           ? this.facts.standing(userId, guestScopes, STANDING_LIMIT)
           : this.facts.standing(userId, [GLOBAL_SCOPE, ...(conversation?.projectSlug ? [projectScope(conversation.projectSlug)] : []), ...(own ? [own] : [])], STANDING_LIMIT);
         recall.facts = withStanding(standing, recall.facts);
-        // Memory written from outside text steers this turn as that text would: recalled into it, it taints it.
-        if (recall.facts.some((f) => f.trust === "external") || recall.events.some((e) => e.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
+        // An answer given in a chat that read outside text is that chat's to recall, not every chat's: left out here.
+        recall.events = recall.events.filter((e) => e.trust !== "external" || e.conversationId === sessionId);
+        // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
+        if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
         // A mention is a promise that the thing named is to hand. Resolved
         // here so the agent gets the file's contents or the page's spec
@@ -2130,6 +2132,16 @@ export class Kernel {
 
   private async runJobTurn(prompt: string, job: CronJob): Promise<JobTurn & { later?: Promise<JobTurn> }> {
     const id = this.jobThread(job);
+    /*
+     * Each run of a job starts from no history, so one run's reads neither
+     * steer nor taint the next: a job's prompt says all it needs. A blob's
+     * history is its memory, so a blob keeps it, and its taint with it,
+     * until the owner trusts it again on its page.
+     */
+    if (!job.agent) {
+      this.sessions.clear(id);
+      this.chatTaints.clear(id);
+    }
     const mark = this.audit.lastId();
     const since = Date.now();
     /*

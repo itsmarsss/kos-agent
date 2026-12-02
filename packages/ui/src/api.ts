@@ -355,6 +355,8 @@ export interface AgentInfo extends AgentDraft {
     /** The last thing it said, in one line; null before it has said anything. */
     lastSaid: string | null;
     lastError?: string;
+    /** Its history holds text the owner did not write, as the host's line says it. */
+    tainted?: string;
   };
   /** Its schedule as a job, when it has one. */
   job?: { id: number; schedule: string; enabled: boolean; lastRunAt: number | null; nextRunAt: number | null; lastOutcome?: { status: string; error: string | null } };

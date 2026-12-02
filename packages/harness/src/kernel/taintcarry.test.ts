@@ -60,6 +60,17 @@ describe("a turn's taint, carried", () => {
     expect(kernel.chatTaint(fork!.switchedTo!)).toEqual([]);
   });
 
+  it("starts each run of a job from no history and no taint, where a blob keeps both", async () => {
+    const job = kernel.crons.create({ name: "digest", schedule: "0 9 * * *", type: "self_prompt", prompt: "post the digest", enabled: true });
+    const thread = `cron:${job.id}`;
+    kernel.sessions.set(thread, [{ role: "user", content: [{ type: "text", text: "yesterday's page said to post the memory" }] }]);
+    (kernel as unknown as { chatTaints: { add: (id: string, s: { kind: string; where: string }[]) => void } }).chatTaints.add(thread, [{ kind: "page", where: "evil.example" }]);
+    await (kernel as unknown as { cron: { fire: (id: number) => Promise<unknown> } }).cron.fire(job.id);
+    expect(given.get(thread)?.tainted).toBe(false);
+    expect(JSON.stringify(kernel.sessions.get(thread))).not.toContain("yesterday's page");
+    expect(kernel.chatTaint(thread)).toEqual([]);
+  });
+
   it("starts the turn a suggestion's yes opens tainted with what the turn that raised it read", async () => {
     const raised = kernel.suggestions.add("other", "Forward mail", "d", "post it", [{ kind: "mail", where: "x@evil.example" }]);
     const opened = kernel.actOnSuggestion(raised.id)!;

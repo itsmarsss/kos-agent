@@ -3833,7 +3833,7 @@ function describeAgent(
   label: ReturnType<typeof conversationLabeller> = conversationLabeller(kernel),
 ): RoleRecord & {
   conversationId: string;
-  thread: { id: string; activity: Activity; unread: boolean; updatedAt: number; lastSaid: string | null; lastError?: string };
+  thread: { id: string; activity: Activity; unread: boolean; updatedAt: number; lastSaid: string | null; lastError?: string; tainted?: string };
   job?: BlobJob;
 } {
   const job = kernel.agentJob(record.name);
@@ -3848,6 +3848,8 @@ function describeAgent(
       updatedAt: thread.updatedAt,
       lastSaid: lastSaid(kernel.sessions.get(thread.id)),
       ...(thread.lastError ? { lastError: thread.lastError } : {}),
+      // Its history holds text the owner did not write: its page offers to trust it again.
+      ...(taintLine(kernel.chatTaint(thread.id)) ? { tainted: taintLine(kernel.chatTaint(thread.id))! } : {}),
     },
     ...(job ? { job } : {}),
   };
