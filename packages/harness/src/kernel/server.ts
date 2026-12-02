@@ -1533,6 +1533,34 @@ export async function handleApiRequest(
     }
   }
 
+  /*
+   * A job's fixed post (cron/posttemplate.ts), set or cleared by the owner
+   * here or with kos cron template: its runs send it unasked, so it is never
+   * a chat's to write (crons is a trust table sql cannot touch), and a
+   * template null clears it.
+   */
+  if (method === "POST" && path === "/api/crons/template") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    if (body.template === undefined) return { status: 400, body: { error: "template required; null clears it" } };
+    try {
+      return ok(kernel.setPostTemplate(id, body.template));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
+  // The post as it would go now, from current rows: the stored template, or a draft of one.
+  if (method === "POST" && path === "/api/crons/template/preview") {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    try {
+      return ok(kernel.previewPost(id, body.template ?? undefined));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
   // A schedule's saved yeses stay when what it does is edited; the owner clears them here, and its runs ask again.
   if (method === "POST" && path === "/api/crons/forget-permissions") {
     const id = Number(body.id);

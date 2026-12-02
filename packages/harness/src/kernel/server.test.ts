@@ -2400,6 +2400,24 @@ describe("owner-written schedules", () => {
     expect(kernel.crons.list().some((c) => c.name === "Morning")).toBe(true);
   });
 
+  it("sets, previews and clears a job's fixed post, filled from its own rows", async () => {
+    const project = kernel.manifest.createProject({ name: "Board", type: "tracker" });
+    kernel.workspace.db.exec(`CREATE TABLE ${project.slug}_posts (day TEXT, title TEXT)`);
+    kernel.workspace.db.prepare(`INSERT INTO ${project.slug}_posts VALUES ('2026-12-01', '@everyone Two_Sum')`).run();
+    const job = kernel.crons.create({ name: "Board", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    const template = { text: "**{day}** {title}", query: `SELECT day, title FROM ${project.slug}_posts`, to: "discord:channel:42" };
+    expect((await post("/api/crons/template/preview", { id: job.id, template })).body).toEqual({ text: "**2026\\-12\\-01** \\@everyone Two\\_Sum", to: "discord:channel:42" });
+    expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
+    expect((await post("/api/crons/template", { id: job.id, template })).status).toBe(200);
+    expect(kernel.crons.get(job.id)?.postTemplate).toMatchObject(template);
+    expect((await post("/api/crons/template/preview", { id: job.id })).body).toMatchObject({ to: "discord:channel:42" });
+    const elsewhere = await post("/api/crons/template", { id: job.id, template: { ...template, text: "{name}", query: "SELECT name FROM crons" } });
+    expect(elsewhere.status).toBe(400);
+    expect(kernel.crons.get(job.id)?.postTemplate).toMatchObject(template);
+    expect((await post("/api/crons/template", { id: job.id, template: null })).status).toBe(200);
+    expect(kernel.crons.get(job.id)?.postTemplate).toBeNull();
+  });
+
   it("refuses a schedule that is not a schedule", async () => {
     const res = await post("/api/crons/create", {
       name: "Bad",
