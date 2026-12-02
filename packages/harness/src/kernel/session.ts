@@ -40,7 +40,8 @@ CREATE INDEX IF NOT EXISTS chat_session_earlier_id ON chat_session_earlier (id, 
  * into a summary, or it fell out of what KOS keeps (the oldest exchanges past
  * the retention budget), kept for the owner to read all the same.
  */
-export type EarlierWhy = "cleared" | "compacted" | "trimmed";
+/** Why a stretch was set aside: cleared by the owner, compacted, trimmed, or a job's earlier run, each run starting from none. */
+export type EarlierWhy = "cleared" | "compacted" | "trimmed" | "run";
 
 /** A stretch of a chat set aside: what was said, when it was set aside, and why. */
 export interface EarlierHistory {
@@ -50,7 +51,7 @@ export interface EarlierHistory {
 }
 
 function earlierWhy(why: string): EarlierWhy {
-  return why === "compacted" || why === "trimmed" ? why : "cleared";
+  return why === "compacted" || why === "trimmed" || why === "run" ? why : "cleared";
 }
 
 /** Stretches kept per chat; past this the oldest goes. */

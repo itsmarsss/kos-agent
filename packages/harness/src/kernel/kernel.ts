@@ -2139,7 +2139,8 @@ export class Kernel {
      * until the owner trusts it again on its page.
      */
     if (!job.agent) {
-      this.sessions.clear(id);
+      // Set aside, not lost: the thread still shows last week's run above this one.
+      this.sessions.clear(id, "run");
       this.chatTaints.clear(id);
     }
     const mark = this.audit.lastId();
