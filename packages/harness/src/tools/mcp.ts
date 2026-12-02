@@ -398,6 +398,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   const status: McpStatus = {};
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
+  let stopping = false;
 
   /** Connect a server and register its tools. A failure is a status line, not a throw. */
   async function bring(name: string, server: McpServerConfig): Promise<void> {
@@ -462,19 +463,22 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
    * Make the live set match the config: servers no longer wanted are
    * dropped, servers newly wanted are brought up, and a server whose entry
    * changed (command, args, env, floors) is brought up again with the new
-   * one. A server that did not come up for want of a secret is tried again:
-   * the vault may have opened since. What is up, wanted and unchanged is
-   * left alone, so a toggle elsewhere does not restart it. One reload runs
-   * at a time, so two asked together never bring a server up twice.
+   * one. What is up, wanted and unchanged is left alone, so a toggle
+   * elsewhere does not restart it. On a vault opening or locking
+   * (`vaultMoved`), a server that did not come up for want of a secret is
+   * tried again too. One reload runs at a time, so two asked together never
+   * bring a server up twice, and none runs once the module is stopping.
    */
   let reloading: Promise<unknown> = Promise.resolve();
-  function reload(): Promise<McpStatus> {
-    const next = reloading.then(reloadNow, reloadNow);
+  function reload(vaultMoved = false): Promise<McpStatus> {
+    const run = (): Promise<McpStatus> => reloadNow(vaultMoved);
+    const next = reloading.then(run, run);
     reloading = next.catch(() => undefined);
     return next;
   }
 
-  async function reloadNow(): Promise<McpStatus> {
+  async function reloadNow(vaultMoved: boolean): Promise<McpStatus> {
+    if (stopping) return { ...status };
     if (!context) throw new Error("mcp module is not active");
     const config = (options.config ?? (() => readMcpConfig(options.workspaceRoot)))();
     const wanted = new Set(Object.entries(config.servers).filter(([, s]) => s.enabled !== false).map(([n]) => n));
@@ -482,7 +486,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const link = connected.get(name);
       if (!wanted.has(name)) await drop(name);
       else if (link && link.spec !== JSON.stringify(config.servers[name])) await drop(name);
-      else if (!link && hasSecretRef(config.servers[name])) await drop(name);
+      else if (vaultMoved && !link && hasSecretRef(config.servers[name])) await drop(name);
     }
     const brought = new Set<string>();
     for (const name of wanted) {
@@ -506,17 +510,28 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     },
     async activate(ctx: ModuleContext) {
       context = ctx;
-      // A vault opened after boot lets a server needing its secrets come up; one locked takes down what can no longer be configured.
-      offVault = options.secrets.onVaultState(() => void reload().catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`)));
+      stopping = false;
+      /*
+       * A vault opening lets a server needing its secrets come up, Google's
+       * among them; one locking takes Google down, as its config needs the
+       * vault. A server already started keeps the env it was given.
+       */
+      offVault?.();
+      offVault = options.secrets.onVaultState(() => void reload(true).catch((err: unknown) => report(`reload on vault change: ${err instanceof Error ? err.message : String(err)}`)));
       await reload();
     },
     async deactivate() {
+      // Set first: a reload queued now (a vault change, Google's own) finds it and brings nothing up.
+      stopping = true;
       offVault?.();
       offVault = undefined;
+      const dropAll = async (): Promise<void> => {
+        for (const name of Object.keys(status)) await drop(name);
+      };
+      reloading = reloading.then(dropAll, dropAll);
       await reloading;
-      for (const name of Object.keys(status)) await drop(name);
     },
-    reload,
+    reload: () => reload(),
     status: () => ({ ...status }),
     call: async (server, tool, args) => {
       const link = connected.get(server);

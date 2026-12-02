@@ -180,8 +180,9 @@ export class SecretsRegistry {
 
   /**
    * Told each time the vault opens, locks, or comes or goes, not on every
-   * edit: what was read from it at boot (a server's env) can be read now,
-   * or no longer can.
+   * edit: a secret missing at boot (a server's env, Google's client) can be
+   * read now, or no longer can. A server already started keeps the env it
+   * was given; what reads the vault for each use stops at once.
    */
   onVaultState(listener: (state: VaultState | undefined) => void): () => void {
     this.stateListeners.add(listener);
@@ -192,7 +193,14 @@ export class SecretsRegistry {
     const state = this.vault?.status().state;
     if (state === this.vaultState) return;
     this.vaultState = state;
-    for (const listener of this.stateListeners) listener(state);
+    for (const listener of this.stateListeners) {
+      // One listener failing must not keep the rest, or the vault's own, from hearing it.
+      try {
+        listener(state);
+      } catch (err) {
+        console.error(`[secrets] vault state listener: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   /** The vault its entries are read from, when one is attached: the secrets tools work on it. */
