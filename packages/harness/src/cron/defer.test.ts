@@ -158,6 +158,30 @@ describe("runs left for later when the model is out of reach", () => {
     sched.stop();
   });
 
+  it("gives a held run its one more try only once, when a wake finds it before the retry does", async () => {
+    const id = daily(30 * MINUTE_MS);
+    const skipped: string[] = [];
+    let reachable = false;
+    const sched = scheduler({ ready: async () => (reachable ? null : "couldn't reach the model"), onSkip: (_j, _at, why) => skipped.push(why) }, () => "unreachable");
+    sched.start();
+    sched.catchUp();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fired).toEqual([]);
+    // A wake's catch-up finds the held run first: it runs, still cannot reach the model, and is done.
+    reachable = true;
+    sched.catchUp();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fired).toEqual([id]);
+    expect(skipped).toEqual(["couldn't reach the model, again when tried once more"]);
+    now += MINUTE_MS;
+    await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+    sched.catchUp();
+    await vi.advanceTimersByTimeAsync(10);
+    // Not a third time, by any path.
+    expect(fired).toEqual([id]);
+    sched.stop();
+  });
+
   it("never holds a job of stored actions, which calls no model", async () => {
     const due = new Date(NOW - 30 * MINUTE_MS);
     const backup = store.create({ name: "kos.backup", schedule: `${due.getUTCMinutes()} ${due.getUTCHours()} * * *`, type: "actions", actions: [], enabled: true });

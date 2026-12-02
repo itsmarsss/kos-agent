@@ -38,7 +38,7 @@ export interface SchedulerOptions {
    * model out of reach, the machine in a dark wake. Asked before every
    * scheduled run, never before Run now, which the owner is there to see.
    */
-  ready?: () => Promise<string | null>;
+  ready?: (job: CronJob) => Promise<string | null>;
   /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
   deferredBy?: (result: unknown) => string | null;
   /** A scheduled run left for later without starting, and why: noted, never judged. */
@@ -214,11 +214,15 @@ export class CronScheduler {
     const verdict = this.verdict(id, since);
     if (!verdict || "wait" in verdict) return false;
     const job = this.store.get(id)!;
+    // A run already given up on, as not reaching the model twice, is not run a third time.
+    if ("run" in verdict && verdict.run <= (this.givenUp.get(id) ?? -Infinity)) return false;
+    // A run held for the model, found again by a wake or a boot: this is its one more try, not another.
+    const held = this.deferred.delete(id);
     if ("skip" in verdict) {
-      this.options.onSkip?.(job, verdict.at, verdict.skip);
+      this.options.onSkip?.(job, verdict.at, held ? `${UNREACHABLE_REASON}; ${verdict.skip}` : verdict.skip);
       return false;
     }
-    this.queueRun(id, verdict.run, false);
+    this.queueRun(id, verdict.run, held);
     return true;
   }
 
@@ -263,6 +267,8 @@ export class CronScheduler {
 
   /** Runs left for later because the model was out of reach, by job: one each, the latest. */
   private readonly deferred = new Map<number, Deferred>();
+  /** The latest run of each job given up on after its one more try, by when it was due. */
+  private readonly givenUp = new Map<number, number>();
   private retryTimer: ReturnType<typeof setInterval> | undefined;
   private looking = false;
 
@@ -277,7 +283,7 @@ export class CronScheduler {
   private async fireScheduled(job: CronJob, slot: number, retry = false): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
     // Stored actions call no model: the backup and the like run whatever the model's state.
-    const wait = job.type === "self_prompt" ? ((await this.options.ready?.()) ?? null) : null;
+    const wait = job.type === "self_prompt" ? ((await this.options.ready?.(job)) ?? null) : null;
     if (wait) {
       this.options.onDefer?.(job, slot, wait);
       this.defer(job, slot, false);
@@ -296,6 +302,7 @@ export class CronScheduler {
   private defer(job: CronJob, slot: number, tried: boolean): void {
     if (tried) {
       this.deferred.delete(job.id);
+      this.givenUp.set(job.id, slot);
       this.options.onSkip?.(job, slot, `${UNREACHABLE_REASON}, again when tried once more`);
       return;
     }
@@ -318,19 +325,22 @@ export class CronScheduler {
     if (this.looking || this.deferred.size === 0 || this.options.killSwitch?.halted) return;
     this.looking = true;
     try {
-      if ((await this.options.ready?.()) ?? null) return;
-      const left = [...this.deferred.entries()];
-      this.deferred.clear();
-      this.stopWatching();
-      for (const [id, { slot }] of left) {
+      for (const [id, { slot }] of [...this.deferred.entries()]) {
         const job = this.store.get(id);
-        if (!job || this.queued.has(id)) continue;
+        if (!job) {
+          this.deferred.delete(id);
+          continue;
+        }
+        // Each by its own route: a cheap job's model may be back before the reasoning one is.
+        if (this.queued.has(id) || ((await this.options.ready?.(job)) ?? null)) continue;
+        this.deferred.delete(id);
         const verdict = this.verdict(id, slot - 1);
         if (!verdict) continue;
         if ("run" in verdict) this.queueRun(id, verdict.run, true);
         else if ("skip" in verdict) this.options.onSkip?.(job, verdict.at, `${UNREACHABLE_REASON}; ${verdict.skip}`);
         else this.options.onSkip?.(job, slot, `${UNREACHABLE_REASON}; ${skipReason(this.now() - slot, verdict.wait, this.timezone())}`);
       }
+      if (this.deferred.size === 0) this.stopWatching();
       await this.catching;
     } finally {
       this.looking = false;
