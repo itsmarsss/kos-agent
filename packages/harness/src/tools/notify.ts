@@ -1,3 +1,5 @@
+import { createHash, randomUUID } from "node:crypto";
+
 import { messageKeysIn, quietWords } from "@kos/shared";
 
 import { MESSAGE_LIMITS } from "../channels/types.js";
@@ -8,7 +10,7 @@ import type {
   ModalSpec,
   Sender,
 } from "../channels/types.js";
-import { caller, guestOrigin, isOwnerTurn, scheduledJob, turnTaint } from "../kernel/caller.js";
+import { approvedAs, caller, guestOrigin, isOwnerTurn, scheduledJob, turnTaint } from "../kernel/caller.js";
 import type { KosModule } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 
@@ -67,6 +69,8 @@ export interface NotifyPayload {
   job?: number;
   /** A standing notice this is news of, by key: a silent one edits the last one posted under the key where the surface can. */
   notice?: string;
+  /** A job's fixed post, its values already escaped for the surface: sent as it is, read for no markup of KOS's own, pinging nobody. */
+  fixed?: boolean;
 }
 
 /** What a surface says it did with a message: the id of a post, and where it went when that was not where asked. */
@@ -115,6 +119,11 @@ function quietEnding(input: Record<string, unknown>): string {
 }
 
 /** What a scheduled turn is told about the quiet ending, on either engine. */
+/** What a run of a job with a fixed post is told of it, on either engine: where it goes, and that it is the way to post there. */
+export function fixedPostNote(to: string): string {
+  return `This job has a fixed post the owner set, to ${to}. Post there with notify({template: true}) and nothing else in the call: KOS fills it from the job's own rows and sends it without asking, even after this run reads outside text. Words of your own to that place ask the owner first.`;
+}
+
 export const QUIET_ENDING_NOTE =
   "A scheduled run with nothing for the owner this time ends with notify({quiet: why}) and nothing else, instead of a message or a reply saying so; this holds even when its instructions say to send nothing or end with no output.";
 
@@ -133,6 +142,119 @@ export interface NotifyToolDeps {
   projectOf?: (conversationId: string) => string | undefined;
   /** Whether only the owner reads where this goes, as the server's permissions say now; unknown is no. */
   ownerAlone?: (target: MessageTarget) => boolean;
+  /** Scheduled jobs' fixed posts, by job id: absent where nothing stores them. */
+  jobPosts?: JobPosts;
+}
+
+/** The row a fixed post is filled from. */
+export interface PostRow {
+  table: string;
+  rowid: number;
+}
+
+/** A scheduled job's fixed post (cron/posttemplate.ts), as notify({template: true}) sends it. */
+export interface JobPosts {
+  /** Where the job's post template is stored to go, or undefined when it has none. */
+  destination(job: number): string | undefined;
+  /** The job's template filled from its query's first row, escaped for `to`, and that row; throws saying why it cannot be. */
+  fill(job: number, to: string): Promise<{ text: string; row: PostRow }>;
+  /** Why this row is the owner's to decide (a cell the post reads was written by a run that read outside text), or false. */
+  heldRow(job: number, row: PostRow): string | false;
+  /** The owner said yes to posting this row: its marks the template reads are cleared. */
+  vouch(job: number, row: PostRow): void;
+}
+
+/** What a template call is stamped with when judged, so the owner's yes is to that post of that row in that run: never the model's to set. */
+const STAMPED = ["heldRow", "post", "run"] as const;
+/** Each run's key, by the run's own taint (one object a run's calls share). */
+const runKeys = new WeakMap<object, string>();
+/** The runs that have sent their job's fixed post, by key: one each, the oldest let go past a few hundred. */
+const postedRuns = new Set<string>();
+const POSTED_RUNS_MAX = 500;
+
+function runKey(): string | undefined {
+  const run = turnTaint();
+  if (!run) return undefined;
+  let key = runKeys.get(run);
+  if (!key) runKeys.set(run, (key = randomUUID()));
+  return key;
+}
+
+function notePosted(key: string): void {
+  postedRuns.add(key);
+  if (postedRuns.size > POSTED_RUNS_MAX) postedRuns.delete(postedRuns.values().next().value!);
+}
+
+/** A held template call's stamp: the row, why, and the hash of the exact post the owner is shown. */
+interface HeldStamp extends PostRow {
+  why: string;
+  hash: string;
+}
+
+/** The held row a template call was stamped with, when it was. */
+function stampedRow(input: Record<string, unknown>): HeldStamp | undefined {
+  const held = input.heldRow as Partial<HeldStamp> | undefined;
+  return held && typeof held.table === "string" && typeof held.rowid === "number" && typeof held.why === "string" && typeof held.hash === "string" ? (held as HeldStamp) : undefined;
+}
+
+/** The hash a post's exact words are bound by: what the owner saw is what is sent. */
+function postHash(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/**
+ * A template call as judged: what the model set in the stamped keys
+ * dropped, this run's key set, and, when the row it would post is held,
+ * that row, the exact post (shown whole on the ask) and its hash.
+ */
+async function stampTemplate(input: Record<string, unknown>, deps: NotifyToolDeps): Promise<Record<string, unknown>> {
+  if (!templated(input)) return input;
+  const out = { ...input };
+  for (const key of STAMPED) delete out[key];
+  const run = runKey();
+  if (run) out.run = run;
+  const job = scheduledJob();
+  const stored = job === undefined ? undefined : deps.jobPosts?.destination(job);
+  if (job === undefined || !deps.jobPosts || !stored) return out;
+  let filled: { text: string; row: PostRow };
+  try {
+    filled = await deps.jobPosts.fill(job, addressed(input.to) ? String(input.to) : stored);
+  } catch {
+    // What cannot be filled is refused, with why, when the call runs.
+    return out;
+  }
+  const why = deps.jobPosts.heldRow(job, filled.row);
+  if (why) {
+    out.post = filled.text;
+    out.heldRow = { ...filled.row, why: `${why}; the post, exactly as it would go, is this call's post`, hash: postHash(filled.text) };
+  }
+  return out;
+}
+
+/** Whether a call posts its job's fixed template rather than words of its own. */
+function templated(input: Record<string, unknown>): boolean {
+  return input.template === true;
+}
+
+/**
+ * Why a template post asks, or false.
+ *
+ * The model never writes a template post's words and its values arrive
+ * escaped, so a post of the job's own template to the job's own destination
+ * asks nothing, however tainted the run or public the channel. Sent anywhere
+ * else it is a deviation, and asks like any message the owner did not set up.
+ */
+function templateDeviation(input: Record<string, unknown>, deps: NotifyToolDeps): string | false {
+  if (!addressed(input.to)) return false;
+  const job = scheduledJob();
+  const stored = job === undefined ? undefined : deps.jobPosts?.destination(job);
+  if (!stored) return false;
+  return sameDestination(String(input.to), stored) ? false : "posts this job's template somewhere other than where it is stored to go";
+}
+
+/** Why the job's own template, sent where it is stored to go, is still the owner's to decide each time: the row it was stamped with. */
+function templateHeld(input: Record<string, unknown>): string | false {
+  return (templated(input) && stampedRow(input)?.why) || false;
 }
 
 /**
@@ -369,6 +491,17 @@ export function parseTarget(raw: unknown): MessageTarget {
   return { surface, kind, id };
 }
 
+/** Whether two destinations are the same place: compared as parsed, so two spellings of one place agree. */
+export function sameDestination(a: string, b: string): boolean {
+  try {
+    const x = parseTarget(a.trim());
+    const y = parseTarget(b.trim());
+    return x.kind === y.kind && x.id === y.id && (x.surface ?? "") === (y.surface ?? "");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when this call speaks somewhere the owner did not choose.
  *
@@ -489,6 +622,50 @@ export function describeSend(args: {
   return [where, carried.length ? `Carrying ${carried.join(", ")}.` : "", ...notes]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * The job's fixed post: its stored template, filled by KOS from its stored
+ * query and sent to its stored destination, or to `to` once the owner has
+ * said yes to that. Nothing of the call's own goes into it.
+ */
+async function templatePost(input: Record<string, unknown>, send: (payload: NotifyPayload) => Promise<string | undefined>, deps: NotifyToolDeps): Promise<string> {
+  const job = scheduledJob();
+  if (job === undefined) throw new Error("template sends a scheduled job's fixed post, from that job's own run");
+  const own = [...messageKeysIn(input).filter((key) => key !== "to"), ...(endsQuietly(input) ? ["quiet"] : [])];
+  if (own.length) throw new Error(`template posts the job's stored words alone, so it takes no ${own.join(", ")}: call it with template alone, or send words of your own without it`);
+  const stored = deps.jobPosts?.destination(job);
+  if (!deps.jobPosts || !stored) throw new Error("this job has no post template; the owner sets one on its schedule (dashboard or kos cron template)");
+  // One a run: a run that posts its board twice is not doing what the owner set up, and a repeat could spell out what it read.
+  // The key it was stamped with when judged, so a post the owner approved later counts as its run's.
+  const run = typeof input.run === "string" ? input.run : runKey();
+  // Taken before anything is awaited, so two sends of one run (an approved call, and its waiting turn) cannot both pass.
+  if (run && postedRuns.has(run)) throw new Error("this run has sent its fixed post already; a job's fixed post goes out once a run");
+  if (run) notePosted(run);
+  try {
+    const to = addressed(input.to) ? String(input.to) : stored;
+    const target = parseTarget(to);
+    const filled = await deps.jobPosts.fill(job, to);
+    const text = filled.text;
+    // Judged again on the row filled: it may not be the row judged before, or a run may have written it since.
+    const held = deps.jobPosts.heldRow(job, filled.row);
+    const asked = stampedRow(input);
+    const approved = approvedAs.getStore() !== undefined && asked !== undefined;
+    if (approved && (asked.table !== filled.row.table || asked.rowid !== filled.row.rowid || asked.hash !== postHash(text))) {
+      throw new Error("nothing was sent: the post is not the one you approved any more (its row was rewritten, or another row comes first); the next run asks again");
+    }
+    const vouched = approved;
+    if (held && !vouched) throw new Error(`nothing was sent: ${held}, since this call was judged`);
+    if (vouched) deps.jobPosts.vouch(job, filled.row);
+    const tainted = turnTaint()?.tainted === true;
+    const delivered = await send({ text, target, fixed: true, ...(tainted ? { noPreviews: true } : {}) });
+    const said = describeSend({ target, ...(delivered ? { delivered } : {}), text, buttons: [], stray: [] });
+    return `${said} It was this job's fixed template, filled from its rows.`;
+  } catch (err) {
+    // Nothing went out: the run may still send its post.
+    if (run) postedRuns.delete(run);
+    throw err;
+  }
 }
 
 export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
@@ -612,6 +789,11 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
                 description:
                   "conversation a press is delivered to; defaults to this one",
               },
+              template: {
+                type: "boolean",
+                description:
+                  "only in a scheduled run of a job with a post template: true posts the job's fixed post, filled by KOS from its rows, to its stored destination, with nothing else in the call. It asks nothing, even after reading outside text",
+              },
               quiet: {
                 type: "string",
                 description:
@@ -621,6 +803,11 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
           },
         },
         async (input) => {
+          if (templated(input)) {
+            const send = services.notify;
+            if (!send) throw new Error("no notify channel is wired");
+            return templatePost(input, send, deps);
+          }
           if (endsQuietly(input)) return quietEnding(input);
           const text = typeof input.text === "string" ? input.text : "";
           // After outside text, a picture or a link the surface would fetch is an address that could carry what the turn read.
@@ -691,9 +878,14 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
           // anywhere else is KOS speaking in a place the owner did not choose,
           // which is a decision for the owner rather than for the agent.
           // A quiet ending sends nothing, so it asks nothing; one that names a destination is refused in the tool.
-          escalate: (input) => (!endsQuietly(input) && sendsElsewhere(input) && !toOwnerAlone(input, deps) ? "a message to somewhere other than you" : false),
+          // A job's fixed post to its stored destination is the owner's own words and the job's own rows: it asks only when sent elsewhere.
+          escalate: (input) => (templated(input) ? templateDeviation(input, deps) || templateHeld(input) : !endsQuietly(input) && sendsElsewhere(input) && !toOwnerAlone(input, deps) ? "a message to somewhere other than you" : false),
           // The same line holds a chat's Auto: a message anywhere but to the owner asks.
-          beyondAuto: (input) => (!endsQuietly(input) && sendsElsewhere(input) ? "messages someone besides you" : false),
+          // Its rows written by a run that read outside text: the owner decides each one, nothing saved covers it.
+          held: (input) => templateHeld(input),
+          // Judged on the row it would post, and in this run: see stampTemplate.
+          stamp: (input) => stampTemplate(input, deps),
+          beyondAuto: (input) => (templated(input) ? templateDeviation(input, deps) || templateHeld(input) : !endsQuietly(input) && sendsElsewhere(input) ? "messages someone besides you" : false),
           // The message is the point: once its chat has stopped, a yes still sends it, its card warning so.
           detached: "runs",
         },

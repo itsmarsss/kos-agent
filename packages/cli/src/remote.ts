@@ -2,6 +2,8 @@ import { primarySessionId } from "@kos/harness";
 
 import type { KosClient } from "@kos/client";
 
+import { cronCommand, type TemplateHost } from "./crontemplate.js";
+
 /**
  * Run offline-style CLI commands against a live kos host (no local Kernel).
  */
@@ -71,6 +73,9 @@ export async function runRemoteCommand(
         .join("\n");
     }
 
+    case "cron":
+      return cronCommand(clientTemplates(client), rest);
+
     case "snapshot": {
       const res = await client.snapshot(rest.join(" ") || undefined);
       return res.sha ? `snapshot ${res.sha.slice(0, 10)}` : "nothing to snapshot";
@@ -101,12 +106,25 @@ export async function runRemoteCommand(
   }
 }
 
+/** The host's jobs, for `kos cron template`. */
+function clientTemplates(client: KosClient): TemplateHost {
+  return {
+    job: async (id) => {
+      const job = (await client.crons()).find((j) => j.id === id);
+      return job ? { name: job.name, postTemplate: job.postTemplate ?? null } : undefined;
+    },
+    set: async (id, template) => void (await client.setCronTemplate(id, template)),
+    preview: (id, template) => client.previewCronTemplate(id, template),
+  };
+}
+
 const REMOTE_HELP = `kos (attached to host):
   chat                 REPL through the host (default)
   once <message>       one message through the host
   status | approvals | approve | deny | halt | resume
   crons | snapshot | clear | memory | pages
   memory backfill --from <day> --to <day> [--dry-run] [--chat <id>] [--batches <n>]
+  cron template <id> [show | preview [file.json] | set <file.json> | clear]
   stop                 stop the background host
   help
 

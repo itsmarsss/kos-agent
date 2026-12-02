@@ -1,0 +1,118 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { Workspace } from "../store/workspace.js";
+import { addMarks, BYTES_MAX, changes, clearMarks, migrateMarks, ROWS_MAX, rowWritesOver, snapshot, type RowMark } from "./rowmarks.js";
+
+describe("row marks", () => {
+  let root: string;
+  let ws: Workspace;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-rowmarks-"));
+    ws = Workspace.open(root);
+    ws.db.exec(`CREATE TABLE board_posts (title TEXT, url TEXT)`);
+    ws.db.exec(`INSERT INTO board_posts VALUES ('a', 'u'), ('b', 'v')`);
+  });
+
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("tells a changed cell and a new row apart, by rowid and column, and leaves a removed row out", () => {
+    const before = snapshot(ws.db, ["board_posts"]);
+    ws.db.exec(`UPDATE board_posts SET url = 'w' WHERE rowid = 2; INSERT INTO board_posts VALUES ('c', 'x'); DELETE FROM board_posts WHERE rowid = 1`);
+    expect(changes(before, snapshot(ws.db, ["board_posts"]))).toEqual([
+      { table: "board_posts", rowid: 2, columns: ["url"] },
+      { table: "board_posts", rowid: 3, columns: "*" },
+    ]);
+  });
+
+  it("marks a table past the row cap whole", () => {
+    ws.db.exec(`CREATE TABLE big_rows (v INTEGER)`);
+    ws.db.prepare(`WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < ?) INSERT INTO big_rows SELECT n FROM r`).run(ROWS_MAX + 1);
+    const before = snapshot(ws.db, ["big_rows"]);
+    expect(changes(before, snapshot(ws.db, ["big_rows"]))).toEqual([{ table: "big_rows", rowid: "*", columns: "*" }]);
+  });
+
+  it("joins, clears and carries marks", () => {
+    let marks: RowMark[] = addMarks([], [{ table: "t", rowid: 1, columns: ["a"] }]);
+    marks = addMarks(marks, [{ table: "t", rowid: 1, columns: ["b"] }, { table: "t", rowid: 2, columns: "*" }]);
+    expect(marks).toEqual([{ table: "t", rowid: 1, columns: ["a", "b"] }, { table: "t", rowid: 2, columns: "*" }]);
+    expect(clearMarks(marks, [{ table: "t", rowid: 1, columns: ["a"] }])).toEqual([{ table: "t", rowid: 1, columns: ["b"] }, { table: "t", rowid: 2, columns: "*" }]);
+    expect(migrateMarks(marks, { table: "t", column: "b", columnTo: "c" })[0]).toEqual({ table: "t", rowid: 1, columns: ["a", "c"] });
+    expect(migrateMarks(marks, { table: "t", column: "a" })[0]).toEqual({ table: "t", rowid: 1, columns: ["b"] });
+    expect(migrateMarks(marks, { table: "t", renameTo: "u" }).map((m) => m.table)).toEqual(["u", "u"]);
+    expect(addMarks(marks, [{ table: "t", rowid: "*", columns: "*" }])).toEqual([{ table: "t", rowid: "*", columns: "*" }]);
+  });
+
+  const watcher = (marks: { list: RowMark[] }, extra: Partial<Parameters<typeof rowWritesOver>[1]> = {}) =>
+    rowWritesOver(() => ws.db, { marks: { get: () => marks.list, set: (m) => void (marks.list = m) }, ...extra });
+  const write = (rows: ReturnType<typeof watcher>, sql: string, tainted: boolean): string[] => {
+    const after = rows.watch("sql", { sql }, tainted);
+    ws.db.exec(sql);
+    return after?.() ?? [];
+  };
+
+  it("keeps what a tainted write changed, and names the tables it changed", () => {
+    const marks = { list: [] as RowMark[] };
+    expect(write(watcher(marks), "UPDATE main.board_posts SET title = 'x' WHERE rowid = 1", true)).toEqual(["board_posts"]);
+    expect(marks.list).toEqual([{ table: "board_posts", rowid: 1, columns: ["title"] }]);
+    // A read, or a tool that writes no rows, is not watched.
+    expect(watcher(marks).watch("sql", { sql: "SELECT * FROM board_posts" }, true)).toBeUndefined();
+    expect(watcher(marks).watch("notify", { text: "x" }, true)).toBeUndefined();
+  });
+
+  it("never clears on a clean write; one that reads a marked table marks what it changed", () => {
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    write(watcher(marks), "UPDATE board_posts SET title = 'a' WHERE rowid = 1", false);
+    expect(marks.list).toEqual([{ table: "board_posts", rowid: 1, columns: ["title"] }]);
+    ws.db.exec(`CREATE TABLE copy_rows (title TEXT)`);
+    write(watcher(marks), "INSERT INTO copy_rows SELECT title FROM board_posts", false);
+    expect(marks.list).toContainEqual({ table: "copy_rows", rowid: 1, columns: "*" });
+    // A clean write reading nothing marked is not watched.
+    ws.db.exec(`CREATE TABLE clean_rows (v TEXT)`);
+    expect(watcher(marks).watch("sql", { sql: "INSERT INTO clean_rows VALUES ('x')" }, false)).toBeUndefined();
+  });
+
+  it("marks a clean copy within one row, read through the write cursor alone", () => {
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    write(watcher(marks), "UPDATE board_posts SET url = title WHERE rowid = 1", false);
+    expect(marks.list).toEqual([{ table: "board_posts", rowid: 1, columns: ["title", "url"] }]);
+  });
+
+  it("marks a clean program's writes while anything is kept", () => {
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    expect(watcher(marks).watch("shell.run", { command: "x" }, false)).toBeDefined();
+    expect(watcher({ list: [] }).watch("shell.run", { command: "x" }, false)).toBeUndefined();
+  });
+
+  it("marks only the kept values the owner's promoted code copied into a post's table, not what it fetched", () => {
+    ws.db.exec(`UPDATE board_posts SET title = 'the owner said: meet at 5' WHERE rowid = 1`);
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    const rows = watcher(marks, { ownerCode: () => true, postTables: () => ["board_posts"], markedValues: () => ["the owner said: meet at 5"] });
+    const after = rows.watch("skills.run", { name: "board" }, false);
+    ws.db.exec(`INSERT INTO board_posts VALUES ('copied: the owner said: meet at 5', 'u'), ('Apply Discount Every n Orders', 'https://leetcode.com/problems/apply-discount-every-n-orders/')`);
+    expect(after?.()).toEqual(["board_posts"]);
+    expect(marks.list).toEqual([
+      { table: "board_posts", rowid: 1, columns: ["title"] },
+      { table: "board_posts", rowid: 3, columns: ["title"] },
+    ]);
+  });
+
+  it("compares every project table when a trigger or a foreign key reaches past the written one", () => {
+    ws.db.exec(`CREATE TABLE log_rows (v TEXT); CREATE TRIGGER copy AFTER UPDATE ON board_posts BEGIN INSERT INTO log_rows VALUES (new.title); END`);
+    const marks = { list: [] as RowMark[] };
+    write(watcher(marks), "UPDATE board_posts SET title = 'z' WHERE rowid = 2", true);
+    expect(marks.list).toContainEqual({ table: "log_rows", rowid: 1, columns: "*" });
+  });
+
+  it("marks a table whole past its byte cap", () => {
+    ws.db.exec(`CREATE TABLE wide_rows (v TEXT)`);
+    ws.db.prepare(`INSERT INTO wide_rows VALUES (?)`).run("x".repeat(BYTES_MAX + 10));
+    expect(snapshot(ws.db, ["wide_rows"]).get("wide_rows")).toBe("large");
+  });
+});

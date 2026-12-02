@@ -1,6 +1,7 @@
 import { isReadOnlyQuery } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
+import type { PostTemplate } from "./posttemplate.js";
 import type {
   CreateCronInput,
   CronCondition,
@@ -40,6 +41,7 @@ interface Row {
   task: string | null;
   agent: string | null;
   tool_allow: string | null;
+  post_template: string | null;
   enabled: number;
   created_at: number;
   updated_at: number;
@@ -64,6 +66,7 @@ function toJob(row: Row): CronJob {
     task: row.task === "cheap" ? "cheap" : "reasoning",
     agent: row.agent ?? null,
     toolAllow: row.tool_allow ? (JSON.parse(row.tool_allow) as string[]) : null,
+    postTemplate: row.post_template ? (JSON.parse(row.post_template) as PostTemplate) : null,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -105,6 +108,9 @@ export class CronStore {
     if (!columns.has("tool_allow")) {
       this.db.exec(`ALTER TABLE crons ADD COLUMN tool_allow TEXT`);
     }
+    if (!columns.has("post_template")) {
+      this.db.exec(`ALTER TABLE crons ADD COLUMN post_template TEXT`);
+    }
   }
 
   create(input: CreateCronInput): CronJob {
@@ -117,8 +123,8 @@ export class CronStore {
     const ts = this.now();
     const info = this.db
       .prepare(
-        `INSERT INTO crons (name, schedule, type, query, condition_json, actions_json, prompt, project_slug, task, agent, tool_allow, enabled, created_at, updated_at)
-         VALUES (@name, @schedule, @type, @query, @condition, @actions, @prompt, @projectSlug, @task, @agent, @toolAllow, @enabled, @ts, @ts)`,
+        `INSERT INTO crons (name, schedule, type, query, condition_json, actions_json, prompt, project_slug, task, agent, tool_allow, post_template, enabled, created_at, updated_at)
+         VALUES (@name, @schedule, @type, @query, @condition, @actions, @prompt, @projectSlug, @task, @agent, @toolAllow, @postTemplate, @enabled, @ts, @ts)`,
       )
       .run({
         name: input.name,
@@ -132,6 +138,7 @@ export class CronStore {
         task: input.task ?? null,
         agent: input.agent ?? null,
         toolAllow: input.toolAllow ? JSON.stringify(input.toolAllow) : null,
+        postTemplate: input.postTemplate ? JSON.stringify(input.postTemplate) : null,
         enabled: input.enabled === false ? 0 : 1,
         ts,
       });
@@ -192,6 +199,17 @@ export class CronStore {
         : this.db.prepare(`SELECT * FROM crons ORDER BY id`).all()
     ) as Row[];
     return rows.map(toJob);
+  }
+
+  /** Set or clear a job's post template; the caller has checked it and that the owner is the one setting it. */
+  setPostTemplate(id: number, template: PostTemplate | null): CronJob | undefined {
+    if (template && !isReadOnlyQuery(template.query)) {
+      throw new Error("a post template's query is one read-only SELECT or WITH");
+    }
+    this.db
+      .prepare(`UPDATE crons SET post_template = ?, updated_at = ? WHERE id = ?`)
+      .run(template ? JSON.stringify(template) : null, this.now(), id);
+    return this.get(id);
   }
 
   setEnabled(id: number, enabled: boolean): void {

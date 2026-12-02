@@ -564,6 +564,11 @@ export function summarizeAction(
       const quiet = quietReason(a);
       if (quiet) return `Chose not to post: ${fmtVal(quiet)}`;
       const to = typeof a.to === "string" && a.to.trim() && a.to !== "owner" ? a.to.trim() : "";
+      // A job's fixed post: the post itself, whole, when the ask carries it, since that is exactly what a yes sends.
+      if (a.template === true) {
+        if (typeof a.post === "string" && a.post) return `Fixed post: ${a.post}`;
+        return to ? `Send this job's fixed post to ${named("target", to)}` : "Send this job's fixed post";
+      }
       return to ? `Post to ${named("target", to)}: ${fmtVal(a.text)}` : `Tell you: ${fmtVal(a.text)}`;
     }
     case "skills.test":
@@ -744,15 +749,18 @@ export function detailLines(
   // is given for the clicks, not for the model's account of them.
   const mechanics = stepMechanics(tool, a);
   if (mechanics) lines.push(mechanics);
-  const keys = Object.keys(a).slice(0, MAX_FIELDS);
+  // A fixed post's stamp is KOS's bookkeeping, and the post is the summary already.
+  const stamp = tool === "notify" && a.template === true ? new Set(["run", "heldRow", "post"]) : new Set<string>();
+  const shown = Object.keys(a).filter((k) => !stamp.has(k));
+  const keys = shown.slice(0, MAX_FIELDS);
   for (const k of keys) {
     // The id as written, and its name beside it where one is known.
     const kind = kindOfField(tool, k);
     const name = kind && typeof a[k] === "string" ? names?.(kind, a[k] as string) : undefined;
     lines.push(`${k}: ${fmtVal(a[k])}${name && name !== a[k] ? ` (${name})` : ""}`);
   }
-  if (Object.keys(a).length > MAX_FIELDS) {
-    lines.push(`…+${Object.keys(a).length - MAX_FIELDS} more fields`);
+  if (shown.length > MAX_FIELDS) {
+    lines.push(`…+${shown.length - MAX_FIELDS} more fields`);
   }
   return lines;
 }

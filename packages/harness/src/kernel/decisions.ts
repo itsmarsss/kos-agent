@@ -8,7 +8,9 @@ import { placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { deletesData } from "../risk/learned.js";
 import { readFrom } from "../risk/untrusted.js";
-import { approvedAs, attendance, caller, guested, ownership } from "./caller.js";
+import { Taint } from "../risk/taint.js";
+import type { RowWrites } from "./rowmarks.js";
+import { approvedAs, attendance, caller, guested, ownership, scheduled, tainting } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
 /**
@@ -109,6 +111,8 @@ export interface DecisionResult {
 }
 
 export interface DecisionsDeps {
+  /** What an approved call writes, kept as a guarded call's is (kernel/rowmarks.ts). */
+  rowWrites?: RowWrites;
   ownerId: string;
   approvals: {
     get: (id: number) => PendingAction | undefined;
@@ -324,22 +328,26 @@ export class Decisions {
     const result = await d.queue.enqueue(async () => {
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
-      // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's.
+      // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's;
+      // as its job's run when a schedule asked, with what that run had read.
       const asAsked = <T>(work: () => Promise<T>): Promise<T> =>
-        guested.run(action.guest ?? undefined, () =>
+        scheduled.run(action.job ?? undefined, () => tainting.run(new Taint(action.taint ?? []), () => guested.run(action.guest ?? undefined, () =>
           attendance.run(action.attended, () =>
             ownership.run(action.owner && action.attended, () =>
               d.inConversation(action.conversationId, () => (action.conversationId ? caller.run(action.conversationId, work) : work())),
             ),
           ),
-        );
+        )));
       const ran = "refused" in placed
         ? { content: placed.refused, isError: true }
         : await asAsked(async () => {
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
-            return approvedAs.run({ id, by }, () => d.registry.execute(action.tool, placed.input));
+            const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0);
+            const done = await approvedAs.run({ id, by }, () => d.registry.execute(action.tool, placed.input));
+            if (!done.isError) rows?.();
+            return done;
           });
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };

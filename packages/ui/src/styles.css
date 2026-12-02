@@ -5577,6 +5577,27 @@ a.health {
 .cron-editor .set-group :is(h2, h3) { margin-bottom: -0.35rem; }
 .cron-editor .set-group > .hint { margin: 0; }
 
+/* The rows a fixed post reads that a tainted run wrote, each with what it shows. */
+.cron-post-marks { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.cron-post-marks li { display: flex; flex-direction: column; gap: 0.1rem; }
+/* Each cell whole, on its own line: nothing cut that the owner then clears unseen. */
+.cron-post-marks .hint { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A fixed post as it would go now: its words as sent, markup and escapes shown. */
+.cron-post-preview { display: flex; flex-direction: column; gap: 0.4rem; }
+.cron-post-preview > .hint { margin: 0; }
+.cron-post-preview pre {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* What an existing job is doing, and what can be done to it, above the form
    that changes it. Save and Cancel stay at the foot on their own. */
 .cron-state {

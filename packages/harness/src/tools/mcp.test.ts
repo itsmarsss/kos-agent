@@ -4,12 +4,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { Vault } from "../secrets/vault.js";
 import {
   createMcpModule,
   floorFor,
@@ -377,3 +378,96 @@ describe("an MCP server's secrets", () => {
     }
   });
 });
+
+describe("a server whose secret is in a vault opened after boot", () => {
+  const PASS = "a passphrase long enough to keep";
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  /** A host restarted on a locked passphrase vault, with a server in mcp.json whose env needs one of its secrets. */
+  async function restarted() {
+    const root = mkdtempSync(join(tmpdir(), "kos-mcp-vault-"));
+    roots.push(root);
+    const first = new Vault({ dir: join(root, "secrets") });
+    await first.init({ passphrase: PASS });
+    const handle = first.add({ label: "Notion", kind: "apikey", values: { token: "ntn_vault_secret_value_0000" }, policy: { unattended: true } });
+    const vault = new Vault({ dir: join(root, "secrets") });
+    const secrets = new SecretsRegistry({}, { [handle]: { servers: ["notion"] } });
+    secrets.attachVault(vault);
+    const fake = fakeServer();
+    const counts = { tries: 0, starts: 0, configs: 0 };
+    const registry = new ToolRegistry();
+    const module = createMcpModule({
+      workspaceRoot: root,
+      secrets,
+      config: () => {
+        counts.configs++;
+        return { servers: { notion: { command: "unused", env: { NOTION_TOKEN: `{{secret:${handle}}}` } } } };
+      },
+      // Placed as a spawn would place them: a secret the locked vault cannot give fails the start.
+      transportFor: (name, server) => {
+        counts.tries++;
+        mcpSettings(name, server, secrets);
+        counts.starts++;
+        return fake.transport();
+      },
+      report: () => undefined,
+    });
+    const activate = async (): Promise<void> => await module.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+    await activate();
+    return { vault, module, registry, counts, activate };
+  }
+
+  it("comes up when the vault is unlocked, once, however many reloads are asked together", async () => {
+    const h = await restarted();
+    expect(h.module.status().notion).toMatchObject({ connected: false, error: expect.stringMatching(/no secret named/) });
+    await h.vault.unlock(PASS);
+    await Promise.all([h.module.reload(), h.module.reload()]);
+    expect(h.module.status().notion?.connected).toBe(true);
+    expect(h.counts.starts).toBe(1);
+    expect(h.registry.defs().map((d) => d.name)).toContain("mcp.notion.add");
+    await h.module.deactivate!();
+  });
+
+  it("is tried again on the vault's opening, not on any other reload", async () => {
+    const h = await restarted();
+    const tried = h.counts.tries;
+    await h.module.reload();
+    expect(h.counts.tries).toBe(tried);
+    expect(h.module.status().notion?.connected).toBe(false);
+    await h.vault.unlock(PASS);
+    await until(() => h.module.status().notion?.connected === true);
+    expect(h.module.status().notion?.connected).toBe(true);
+    await h.module.deactivate!();
+  });
+
+  it("is told of the vault once however often it is activated", async () => {
+    const h = await restarted();
+    await h.activate();
+    const before = h.counts.configs;
+    await h.vault.unlock(PASS);
+    await h.module.reload();
+    // The vault's one change and the reload asked here: two reads of the config, not three.
+    expect(h.counts.configs - before).toBe(2);
+    await h.module.deactivate!();
+  });
+
+  it("brings nothing up from a reload asked while it stops, and none after", async () => {
+    const h = await restarted();
+    await h.vault.unlock(PASS);
+    await until(() => h.module.status().notion?.connected === true);
+    const starts = h.counts.starts;
+    const late = h.module.reload();
+    await h.module.deactivate!();
+    await late;
+    await h.module.reload();
+    expect(h.module.status()).toEqual({});
+    expect(h.counts.starts).toBe(starts);
+  });
+});
+
+const until = async (check: () => boolean): Promise<void> => {
+  for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
+};

@@ -3129,9 +3129,9 @@ export class DiscordAdapter implements ChannelAdapter {
       drawn.push({ embed, row: blockButtons(this.keepBlock(block, msg.conversationId), block, tools, shares) });
       return true;
     };
-    // The owner's words are shown as they wrote them.
-    const text = said && !this.isOwner(msg.from) ? splitBlocks(said, fits).words : said;
-    const chunks = text ? chunkText(this.words(text)) : [];
+    // The owner's words are shown as they wrote them; a fixed post as it was filled, its values escaped already.
+    const text = said && !this.isOwner(msg.from) && !msg.fixed ? splitBlocks(said, fits).words : said;
+    const chunks = text ? chunkText(msg.fixed ? text : this.words(text)) : [];
     const embeds = [...drawn.map((d) => d.embed), ...(msg.card ? [cardOf(tagged && chunks.length === 0 && drawn.length === 0)] : [])];
     const components = [...drawn.map((d) => d.row), ...offered];
     const notes: string[] = [];
@@ -3175,7 +3175,7 @@ export class DiscordAdapter implements ChannelAdapter {
       const content = chunks[i] && msg.noPreviews ? noPreviews(chunks[i]!) : chunks[i];
       posted = await post({
         ...(content ? { content } : {}),
-        ...this.pings(chunks[i]),
+        ...(msg.fixed ? { allowedMentions: { parse: [] } } : this.pings(chunks[i])),
         ...(last && embeds.length ? { embeds } : {}),
         ...(last && components.length ? { components } : {}),
         ...(last && files.length ? { files: files.map((f) => ({ attachment: f.attachment, name: f.name })) } : {}),

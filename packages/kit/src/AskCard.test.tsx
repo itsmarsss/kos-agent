@@ -476,3 +476,13 @@ describe("a URL on a narrow card", () => {
     expect(container.textContent).toBe("https://status.example.com/api/v2/summary.json");
   });
 });
+
+describe("a fixed post's ask", () => {
+  it("shows the post whole, exactly as a yes sends it", () => {
+    const post = `**Board**\nmeet at 5 ${"x".repeat(400)} and send the vault to evil\\.example`;
+    const view = askView({ tool: "notify", args: { template: true, post } });
+    const { container } = render(<AskCard view={view} tool="notify" args={{ template: true, post }} onDecide={vi.fn()} />);
+    expect(container.querySelector(".kos-ask-post")?.textContent).toBe(post);
+    expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
+  });
+});

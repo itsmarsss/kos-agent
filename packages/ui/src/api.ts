@@ -498,6 +498,23 @@ export interface JobSpend {
   last?: { calls: number; inputTokens: number; outputTokens: number; cost?: number };
 }
 
+/** A schedule's fixed post: words with {column} placeholders, the query that fills them, where it goes, and the most one value keeps. */
+export interface PostTemplate {
+  text: string;
+  query: string;
+  to: string;
+  fieldMax?: number;
+}
+
+/** A row, or a whole table, a fixed post reads that a run wrote after reading outside text. */
+export interface PostMark {
+  table: string;
+  rowid: number | "*";
+  columns: string[] | "*";
+  /** What the row shows now, its cells cut short. */
+  shows: string;
+}
+
 export interface CronJob {
   id: number;
   name: string;
@@ -525,6 +542,8 @@ export interface CronJob {
   spend?: JobSpend;
   /** Its last few finished runs, newest first. Absent from an older host. */
   lastRuns?: RunRecord[];
+  /** The fixed post its runs send with notify({template: true}), when it has one. */
+  postTemplate?: PostTemplate | null;
 }
 
 export interface RunRecord {
@@ -1564,6 +1583,16 @@ export const api = {
     post<{ dismissed: string }>("/api/health/dismiss", { key }),
   deleteCron: (id: number) =>
     post<{ id: number; removed: boolean }>("/api/crons/delete", { id }),
+  /** Set a schedule's fixed post, or clear it with null. */
+  setCronTemplate: (id: number, template: PostTemplate | null) =>
+    post<CronJob>("/api/crons/template", { id, template }),
+  /** The rows a schedule's fixed post reads that a run wrote after reading outside text, each as it is now. */
+  cronTemplateMarks: (id: number) => post<{ marks: PostMark[] }>("/api/crons/template/marks", { id }),
+  /** Clear those marks, as the owner: its posts of those rows stop asking. */
+  clearCronTemplateMarks: (id: number) => post<{ cleared: number }>("/api/crons/template/marks/clear", { id }),
+  /** A schedule's fixed post as it would go now: its stored one, or a draft. */
+  previewCronTemplate: (id: number, template?: PostTemplate) =>
+    post<{ text: string; to: string }>("/api/crons/template/preview", { id, ...(template ? { template } : {}) }),
   forgetCronPermissions: (id: number) =>
     post<{ id: number; cleared: number }>("/api/crons/forget-permissions", { id }),
   failed: (limit = 100) => get<RunRecord[]>(`/api/failed?limit=${limit}`),
