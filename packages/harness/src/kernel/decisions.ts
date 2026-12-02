@@ -113,6 +113,8 @@ export interface DecisionResult {
 export interface DecisionsDeps {
   /** What an approved call writes, kept as a guarded call's is (kernel/rowmarks.ts). */
   rowWrites?: RowWrites;
+  /** Journals a yes that runs after its turn ended, as a turn of its own in the asking chat (undo/). */
+  undo?: (action: PendingAction, input: Record<string, unknown>) => (() => void) | undefined;
   ownerId: string;
   approvals: {
     get: (id: number) => PendingAction | undefined;
@@ -345,9 +347,14 @@ export class Decisions {
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
             const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0);
-            const done = await approvedAs.run({ id, by }, () => d.registry.execute(action.tool, placed.input));
-            if (!done.isError) rows?.();
-            return done;
+            const journaled = d.undo?.(action, stored);
+            try {
+              const done = await approvedAs.run({ id, by }, () => d.registry.execute(action.tool, placed.input));
+              if (!done.isError) rows?.();
+              return done;
+            } finally {
+              journaled?.();
+            }
           });
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };

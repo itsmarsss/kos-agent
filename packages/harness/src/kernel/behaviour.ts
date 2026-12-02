@@ -90,6 +90,8 @@ export interface Behaviour {
    * 100 settles only what it is certain of.
    */
   memoryDecideAbove: number;
+  /** Days a turn's journal is kept for the owner to undo it; older ones, and the copies they held, are swept. */
+  undoDays: number;
 }
 
 export const BEHAVIOUR_DEFAULTS: Behaviour = {
@@ -122,6 +124,8 @@ export const BEHAVIOUR_DEFAULTS: Behaviour = {
   // High enough that a hunch is raised, low enough that the plain cases,
   // which were most of what the Inbox filled with, are not.
   memoryDecideAbove: 80,
+  // Two weeks: long enough to notice a turn went wrong, short enough that the copies kept stay small.
+  undoDays: 14,
 };
 
 /** What the screen steps are, unset: this many times the steps in a turn. */
@@ -148,6 +152,7 @@ export const BEHAVIOUR_LIMITS: Record<
   extractEveryChars: [1000, 50000],
   // Below an even chance it is not a lean. 100 is the nearest thing to off.
   memoryDecideAbove: [50, 100],
+  undoDays: [1, 90],
 };
 
 function clamp(value: unknown, key: keyof typeof BEHAVIOUR_LIMITS): number {
@@ -195,6 +200,7 @@ export function parseBehaviour(raw: unknown): Behaviour {
       typeof input["smartContext"] === "boolean" ? input["smartContext"] : BEHAVIOUR_DEFAULTS.smartContext,
     extractEveryChars: clamp(input["extractEveryChars"], "extractEveryChars"),
     memoryDecideAbove: clamp(input["memoryDecideAbove"], "memoryDecideAbove"),
+    undoDays: clamp(input["undoDays"], "undoDays"),
   };
 }
 
