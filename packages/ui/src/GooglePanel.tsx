@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Field, Pill, Switch, Tag } from "@kos/kit";
+import { googleSignInUrl } from "@kos/shared";
 
 import { api, type GoogleInfo } from "./api.js";
 import { ConfirmButton, FieldRow } from "./kit.js";
@@ -25,7 +26,7 @@ function scopeWord(scope: string): string {
 
 function serverWords(info: GoogleInfo): { tone: "ok" | "warn" | "muted"; word: string; hint: string } {
   if (!info.settings.on) return { tone: "muted", word: "Off", hint: "KOS does not use the account while this is off. The sign-in is kept." };
-  if (info.signingIn) return { tone: "warn", word: "Signing in", hint: info.signInUrl ? "Waiting for you to finish in the browser." : "Starting the Google server." };
+  if (info.signingIn) return { tone: "warn", word: "Signing in", hint: googleSignInUrl(info.signInUrl) ? "Waiting for you to finish in the browser." : "Starting the Google server." };
   if (info.server?.error) return { tone: "warn", word: "Not running", hint: info.server.error };
   if (info.server?.connected) return { tone: "ok", word: "Connected", hint: `${info.server.tools} tools, ${info.settings.changes ? "reading and changing" : "reading only"}.` };
   return { tone: "muted", word: "Starting", hint: "The Google server is starting." };
@@ -50,11 +51,13 @@ export function GooglePanel(): ReactElement {
     const timer = setInterval(load, POLL_MS);
     return () => clearInterval(timer);
   }, [info?.signingIn, load]);
+  /** Only an https address on accounts.google.com is opened or linked, whatever the host said. */
+  const signInUrl = googleSignInUrl(info?.signInUrl);
   useEffect(() => {
-    if (!info?.signInUrl || !openWhenReady.current) return;
+    if (!signInUrl || !openWhenReady.current) return;
     openWhenReady.current = false;
-    window.open(info.signInUrl, "_blank", "noopener,noreferrer");
-  }, [info?.signInUrl]);
+    window.open(signInUrl, "_blank", "noopener,noreferrer");
+  }, [signInUrl]);
 
   const run = (work: Promise<GoogleInfo>, after?: (next: GoogleInfo) => void): void => {
     setBusy(true);
@@ -65,6 +68,7 @@ export function GooglePanel(): ReactElement {
         after?.(next);
       }, (err: unknown) => {
         // What failed may be stale: another surface may have started or ended a sign-in.
+        openWhenReady.current = false;
         setError(err instanceof Error ? err.message : String(err));
         load();
       })
@@ -171,10 +175,10 @@ export function GooglePanel(): ReactElement {
       )}
       {info.signingIn && (
         <p className="hint">
-          {info.signInUrl ? (
+          {signInUrl ? (
             <>
               Finish signing in in the browser.{" "}
-              <a href={info.signInUrl} target="_blank" rel="noopener noreferrer">
+              <a href={signInUrl} target="_blank" rel="noopener noreferrer">
                 Open the Google sign-in
               </a>
             </>

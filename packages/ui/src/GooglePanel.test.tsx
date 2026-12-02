@@ -56,4 +56,32 @@ describe("the Google sign-in in Settings", () => {
     await waitFor(() => expect(screen.queryByRole("link", { name: "Open the Google sign-in" })).toBeNull());
     expect(cancel).toHaveBeenCalledOnce();
   });
+
+  it("forgets to open after a sign-in that failed to begin", async () => {
+    const google = vi.spyOn(api, "google").mockResolvedValue(SIGNED_OUT);
+    vi.spyOn(api, "googleSignIn").mockRejectedValue(new Error("a Google sign-in is already waiting; cancel it to start over"));
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<GooglePanel />);
+    const button = await screen.findByRole("button", { name: "Sign in with Google" });
+    // Another surface's sign-in, found on the reload after the failure: shown, not opened.
+    google.mockResolvedValue({ ...SIGNED_OUT, signingIn: true, signInUrl: URL });
+    fireEvent.click(button);
+    expect(await screen.findByText(/already waiting/)).toBeTruthy();
+    await screen.findByRole("link", { name: "Open the Google sign-in" });
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("never links or opens an address that is not Google's sign-in page", async () => {
+    const google = vi.spyOn(api, "google").mockResolvedValue(SIGNED_OUT);
+    vi.spyOn(api, "googleSignIn").mockResolvedValue({ ...SIGNED_OUT, signingIn: true });
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<GooglePanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+    google.mockResolvedValue({ ...SIGNED_OUT, signingIn: true, signInUrl: "javascript:alert(1)" });
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    expect(screen.queryByRole("link", { name: "Open the Google sign-in" })).toBeNull();
+    expect(screen.getByText(/Starting the Google server/)).toBeTruthy();
+    expect(open).not.toHaveBeenCalled();
+  });
 });
