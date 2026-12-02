@@ -260,6 +260,10 @@ export class OpenAIProvider implements Provider {
   readonly name = "openai";
   readonly keyName = "openai";
 
+  endpoint(): string {
+    return process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  }
+
   async generate(
     req: GenerateRequest,
     spec: ModelSpec,
