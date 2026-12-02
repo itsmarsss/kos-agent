@@ -15,7 +15,8 @@
 
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { homedir } from "node:os";
+import { join, relative, resolve, sep } from "node:path";
 
 /** How often the worker's children are looked at: a Chrome started and the run interrupted within it is missed. */
 const POLL_MS = 100;
@@ -23,6 +24,10 @@ const POLL_MS = 100;
 const EXIT_MS = 5000;
 
 const [worker, tmp] = [Number(process.argv[2]), process.argv[3]];
+// Folders are deleted under it: never the home folder, never a guess.
+if (!worker || !tmp || resolve(tmp) === resolve(homedir())) process.exit(1);
+/** A folder mkdtemp made for a test: kos-, a name, six random characters. */
+const TEST_FOLDER = /^kos-[a-z0-9-]+-[A-Za-z0-9]{6}$/;
 
 const run = (command, args) => {
   try {
@@ -43,11 +48,11 @@ function processes(pids) {
     });
 }
 
-/** The kos- folder straight under the temp folder that holds a profile: the test's own. */
+/** The test's mkdtemp folder straight under the temp folder that holds a profile. */
 function folderOf(command) {
   const profile = /--user-data-dir=(\S+)/.exec(command)?.[1];
   const top = profile && relative(tmp, profile).split(sep)[0];
-  return top?.startsWith("kos-") ? join(tmp, top) : undefined;
+  return top && TEST_FOLDER.test(top) ? join(tmp, top) : undefined;
 }
 
 const kill = (pid) => {
@@ -106,9 +111,14 @@ function workerNow() {
 
 /** The worker as first seen: its parent is its vitest, and one with another start time is a process given its id later. */
 let first;
+/** The worker's command line: a child still showing it has forked and not yet become what it runs. */
+let forked;
+/** Children that became something other than a Chrome, not looked at again. */
+const others = new Set([process.pid]);
 for (;;) {
   const now = alive(worker) ? workerNow() : undefined;
   first ??= now;
+  forked ??= processes([worker])[0]?.command;
   const gone = !alive(worker) || (now !== undefined && now.started !== first.started);
   const orphaned = !gone && now !== undefined && now.ppid !== first.ppid;
   if (gone || orphaned) {
@@ -117,11 +127,14 @@ for (;;) {
     process.exit(0);
   }
   const children = run("pgrep", ["-P", String(worker)]).split(/\s+/).filter(Boolean).map(Number);
-  // Each looked at again until it is a Chrome: one just forked still has the worker's command line.
-  const unknown = children.filter((pid) => !chromes.has(pid));
-  for (const p of unknown.length ? processes(unknown) : []) {
-    if (p.ppid !== worker || !p.command.includes("--user-data-dir=")) continue;
-    chromes.set(p.pid, p.command);
+  // One that has exited is forgotten, so a Chrome later given its id is looked at.
+  for (const pid of others) if (pid !== process.pid && !children.includes(pid)) others.delete(pid);
+  // A Chrome's command line is read again each time: a launcher script (google-chrome on Linux) execs into Chrome under the same id.
+  const looked = children.filter((pid) => !others.has(pid));
+  for (const p of looked.length ? processes(looked) : []) {
+    if (p.ppid !== worker) continue;
+    if (p.command.includes("--user-data-dir=")) chromes.set(p.pid, p.command);
+    else if (forked !== undefined && p.command !== forked) others.add(p.pid);
   }
   await sleep(POLL_MS);
 }
