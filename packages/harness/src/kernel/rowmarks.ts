@@ -18,18 +18,20 @@ export interface RowMark {
   columns: string[] | "*";
 }
 
-/** What a call could write, read before it runs: the returned hook compares after. Undefined for a call that writes no rows. */
+/** What a call could write, read before it runs: the returned hook compares after and names the tables whose cells changed. Undefined for a call not watched. */
 export interface RowWrites {
-  watch(tool: string, input: Record<string, unknown>, tainted: boolean): (() => void) | undefined;
+  watch(tool: string, input: Record<string, unknown>, tainted: boolean): (() => string[]) | undefined;
 }
 
 /** The most rows a table is compared by; past it, a write marks the table whole. */
 export const ROWS_MAX = 5000;
+/** The most bytes of cells a table is compared by; past it, a write marks the table whole. */
+export const BYTES_MAX = 8 * 1024 * 1024;
 /** The most marks kept; past it, a table's rows collapse into one whole-table mark. */
 const MARKS_MAX = 5000;
 const ROWID = "__kos_rowid";
 
-/** A table's rows by rowid, each cell as comparable text; "large" past the cap or without rowids. */
+/** A table's rows by rowid, each cell as comparable text; "large" past either cap or without rowids. */
 export type TableRows = Map<number, Map<string, string>> | "large";
 export type Snapshot = Map<string, TableRows>;
 
@@ -58,12 +60,19 @@ export function snapshot(db: Db, tables: readonly string[]): Snapshot {
         continue;
       }
       const rows = new Map<number, Map<string, string>>();
-      for (const row of db.prepare(`SELECT rowid AS ${ROWID}, * FROM ${quoted}`).all() as Record<string, unknown>[]) {
+      let bytes = 0;
+      for (const row of db.prepare(`SELECT rowid AS ${ROWID}, * FROM ${quoted}`).iterate() as IterableIterator<Record<string, unknown>>) {
         const cells = new Map<string, string>();
-        for (const [column, value] of Object.entries(row)) if (column !== ROWID) cells.set(column.toLowerCase(), cell(value));
+        for (const [column, value] of Object.entries(row)) {
+          if (column === ROWID) continue;
+          const text = cell(value);
+          bytes += column.length + text.length;
+          cells.set(column.toLowerCase(), text);
+        }
         rows.set(Number(row[ROWID]), cells);
+        if (bytes > BYTES_MAX) break;
       }
-      out.set(table, rows);
+      out.set(table, bytes > BYTES_MAX ? "large" : rows);
     } catch {
       // No such table yet, or no rowids: one made by this write is read after it, whole.
       out.set(table, "large");
@@ -164,39 +173,78 @@ export function migrateMarks(kept: readonly RowMark[], change: { table: string; 
   });
 }
 
-/** Tools besides sql that write project rows, or run code that can. */
-const ROW_WRITERS = new Set(["tasks.add", "tasks.complete", "tasks.create_list", "skills.run", "skills.test", "shell.run", "python.run"]);
+/** Task tools: they write a project's list from the call's own words, reading no other row. */
+const TASK_WRITERS = new Set(["tasks.add", "tasks.complete", "tasks.create_list"]);
+/** Programs: they can read and write any table. */
+const PROGRAMS = new Set(["skills.run", "skills.test", "shell.run", "python.run"]);
+
+/** What a row watcher is told by the kernel. */
+export interface RowWatchDeps {
+  marks: { get(): RowMark[]; set(marks: RowMark[]): void };
+  /** Tables a turn reading them is tainted by, beside the marked ones: a guest project's, or one a tainted program wrote. */
+  taintedTable?: (table: string) => boolean;
+  /** A promoted script skill whose files are as approved: in a clean turn, its fixed code is the owner's, not the model's. */
+  ownerCode?: (tool: string, input: Record<string, unknown>) => boolean;
+}
+
+/** Whether a table has a trigger, or another table a foreign key to it: a write to it can change rows elsewhere. */
+function reachesFurther(db: Db, tables: readonly string[]): boolean {
+  const lower = new Set(tables.map((t) => t.toLowerCase()));
+  const triggers = db.prepare(`SELECT tbl_name FROM sqlite_master WHERE type = 'trigger'`).all() as { tbl_name: string }[];
+  if (triggers.some((t) => lower.has(t.tbl_name.toLowerCase()))) return true;
+  return projectTables(db).some((t) => {
+    try {
+      return (db.prepare(`SELECT "table" AS target FROM pragma_foreign_key_list(?)`).all(t) as { target: string }[]).some((k) => lower.has(k.target.toLowerCase()));
+    } catch {
+      return false;
+    }
+  });
+}
 
 /**
- * What a call could write, read before it runs: a sql write's tables as
- * SQLite plans it, every project table for a task tool or a program. In a
- * tainted turn every change is kept; in a clean one only marked tables are
- * read, and the cells it rewrote are cleared.
+ * What a call could write, read before it runs, and the hook that compares
+ * after and gives back the tables whose cells changed.
+ *
+ * Its changes are kept when the turn read outside text before it, or when
+ * the call can read a kept or tainted table and so could copy one: a sql
+ * write whose plan reads one, or a program while anything is kept (a
+ * promoted skill as approved, in a clean turn, aside). A clean write never
+ * clears a mark; only the owner's yes to a post of the row, or the
+ * schedule's panel, does. A write to a table with a trigger, or one another
+ * table's foreign key points at, is compared over every project table.
  */
-export function rowWritesOver(dbOf: () => Db, marks: { get(): RowMark[]; set(marks: RowMark[]): void }): RowWrites {
+export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
+  const { marks } = deps;
+  const tainting = (table: string): boolean => marks.get().some((m) => m.table === table.toLowerCase()) || deps.taintedTable?.(table) === true;
   return {
     watch: (tool, input, tainted) => {
       const db = dbOf();
       let tables: string[];
+      let copies: boolean;
       if (tool === "sql") {
         const sql = typeof input["sql"] === "string" ? input["sql"] : "";
         if (!sql || !isSqlWrite(sql)) return undefined;
         const params = Array.isArray(input["params"]) ? (input["params"] as unknown[]) : [];
-        tables = planOf(db, sql, params)?.writes ?? projectTables(db);
-      } else if (ROW_WRITERS.has(tool)) {
+        const plan = planOf(db, sql, params);
+        tables = plan?.writes ?? projectTables(db);
+        copies = plan ? plan.reads.some(tainting) : marks.get().length > 0;
+      } else if (TASK_WRITERS.has(tool)) {
         tables = projectTables(db);
+        copies = false;
+      } else if (PROGRAMS.has(tool)) {
+        tables = projectTables(db);
+        copies = marks.get().length > 0 && deps.ownerCode?.(tool, input) !== true;
       } else {
         return undefined;
       }
-      if (!tainted) {
-        const marked = new Set(marks.get().map((m) => m.table));
-        tables = tables.filter((t) => marked.has(t.toLowerCase()));
-      }
+      if (!tainted && !copies) return undefined;
+      if (tables.length && reachesFurther(db, tables)) tables = projectTables(db);
       if (!tables.length) return undefined;
       const before = snapshot(db, tables);
       return () => {
         const changed = changes(before, snapshot(db, tables));
-        if (changed.length) marks.set(tainted ? addMarks(marks.get(), changed) : clearMarks(marks.get(), changed));
+        if (changed.length) marks.set(addMarks(marks.get(), changed));
+        return [...new Set(changed.map((m) => m.table))];
       };
     },
   };

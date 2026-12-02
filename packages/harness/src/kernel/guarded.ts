@@ -12,10 +12,8 @@ import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
 import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
-import { isSqlWrite, writtenTables } from "../risk/rules.js";
 import type { RowWrites } from "./rowmarks.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
-import { codeOf } from "../tools/fence.js";
 import { changed } from "./marks.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
@@ -362,7 +360,7 @@ export class GuardedTools implements ToolBox {
   }
 
   /** Mark the turn with what a call that ran read, if it read outside text. */
-  private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution): void {
+  private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution, changed: readonly string[] = []): void {
     const given = this.deps.permissionContext?.(name);
     const site = name.startsWith("browser.") ? given?.browser?.site : undefined;
     const home = given?.home;
@@ -384,9 +382,8 @@ export class GuardedTools implements ToolBox {
     }
     if (readsPrivate(name, input)) this.taint.markPrivate();
     noteFollowed(name, input, this.taint);
-    // What a tainted turn stores is as untrusted as what it read, for whoever reads it back.
-    const sql = name === "sql" && typeof input["sql"] === "string" ? input["sql"] : "";
-    if (this.taint.tainted && !result.isError && sql && isSqlWrite(sql)) this.deps.taintedTables?.add(writtenTables(codeOf(sql)));
+    // What a tainted turn stores is as untrusted as what it read, for whoever reads it back: the tables whose cells it changed, as SQLite told them.
+    if (this.taint.tainted && changed.length) this.deps.taintedTables?.add(changed);
     // A file keeps where it came from: written by a tainted turn, or moved or copied from one that came from outside.
     if (!result.isError && FILE_WRITES.has(name)) {
       const from = typeof input["from"] === "string" ? fileTainted(place(input["from"]), context) : false;
@@ -545,9 +542,9 @@ export class GuardedTools implements ToolBox {
         // Whether this turn had read outside text before the call, not after what the call itself returns.
         const rows = this.deps.rowWrites?.watch(n, placed.input, this.taint.tainted);
         const done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
-        if (!done.isError) rows?.();
+        const changed = !done.isError && rows ? rows() : [];
         const scrubbed = { ...done, content: secrets.scrub(done.content) };
-        this.noteRead(n, placed.input, scrubbed);
+        this.noteRead(n, placed.input, scrubbed, changed);
         watched?.();
         return scrubbed;
       } finally {
