@@ -15,6 +15,9 @@ import { FileWatch } from "./files.js";
 import { openUndoStore, TurnUndo, UndoRecorder, undoDir, type UndoStore } from "./index.js";
 import { writeRoots } from "./recorder.js";
 
+/** Free disk well above the copy floor, so a test never reads the machine's. */
+const PLENTY = (): number => 100 * 1024 ** 3;
+
 describe("undo a turn", () => {
   let root: string;
   let dir: string;
@@ -29,7 +32,7 @@ describe("undo a turn", () => {
   let turnBytes = 1024 * 1024;
 
   const boot = (): void => {
-    store = openUndoStore(ws, dir);
+    store = openUndoStore(ws, dir, { free: PLENTY });
     recorder = new UndoRecorder({
       journal: store.journal,
       files: store.files,
@@ -499,6 +502,7 @@ describe("undo a turn", () => {
 
     it("never looks at dependencies, caches, history or a database's journal", () => {
       watchWith(cloned);
+      put("app/package.json", "{}");
       call("t1", "shell.run", { command: "npm install", writes: "workspace" }, () => {
         put("app/node_modules/x/index.js", "dep");
         put("app/.cache/pip/wheel", "cache");
@@ -506,7 +510,62 @@ describe("undo a turn", () => {
         put("app/data.sqlite-wal", "wal");
         put("app/package-lock.json", "{}");
       });
-      expect(Object.keys(states("t1")).sort()).toEqual(["app/", "app/package-lock.json"]);
+      expect(Object.keys(states("t1")).sort()).toEqual(["app/package-lock.json"]);
+    });
+
+    it("skips a build or cache folder only where a tool's project made it", () => {
+      watchWith(cloned);
+      put("tool/Cargo.toml", "[package]");
+      call("t1", "shell.run", { command: "make", writes: "workspace" }, () => {
+        put("tool/target/debug/bin", "built");
+        put("photos/build/album.txt", "the owner's own folder named build");
+      });
+      expect(Object.keys(states("t1")).sort()).toEqual(["photos/", "photos/build/", "photos/build/album.txt"]);
+    });
+
+    it("never puts back a database file by itself while its journal sits beside it", () => {
+      watchWith(cloned);
+      put("data/app.sqlite", "pages");
+      put("data/app.sqlite-wal", "log");
+      call("t1", "shell.run", { command: "make", writes: "workspace" }, () => put("data/app.sqlite", "new pages"));
+      expect(undo.sheet("t1")!.items[0]).toMatchObject({ label: "data/app.sqlite", state: "kept", why: "what it was is not kept: a database with its journal beside it is not put back by its file alone" });
+    });
+
+    it("lists what a program wrote past the folders it was watched in, never putting it back", () => {
+      watchWith(cloned);
+      put("notes/secret-plan.md", "the owner's plan");
+      // The auditor's probe: a root chat's run of a script that names no path.
+      call("t1", "shell.run", { command: "python3 tool.py" }, () => put("notes/secret-plan.md", "overwritten"));
+      expect(undo.sheet("t1")!.items).toEqual([expect.objectContaining({ label: "notes/secret-plan.md", state: "kept", why: "changed by a program, not kept" })]);
+      expect(undo.sheet("t1")!.uncertain).toBeUndefined();
+      // And a skill, whose jail writes the whole workspace from any home.
+      put("projects/p/readme.md", "the project's own");
+      call("t2", "skills.run", { name: "export" }, () => put("projects/other/data.csv", "a,b"), { folder: "projects/p" });
+      expect(undo.sheet("t2")!.items.map((i) => [i.label, i.state, i.why])).toEqual([
+        ["projects/other/", "kept", "changed by a program, not kept"],
+        ["projects/other/data.csv", "kept", "changed by a program, not kept"],
+      ]);
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("notes/secret-plan.md")).toBe("overwritten");
+    });
+
+    it("says a program may have written where nothing could look, when the whole look is capped", () => {
+      const blobs = new BlobStore(dir, cloned);
+      store = { ...store, blobs, files: new FileWatch(ws, blobs, { limits: { files: 3, bytes: 1 << 20 }, free: () => 100 * 1024 ** 3 }) };
+      recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t });
+      for (const n of [1, 2, 3, 4]) put(`many/${n}.txt`, String(n));
+      call("t1", "shell.run", { command: "touch out.txt" }, () => put("out.txt", "o"));
+      const sheet = undo.sheet("t1")!;
+      expect(sheet.uncertain).toBe(true);
+      expect(sheet.items.some((i) => i.kind === "outside" && /may have written outside the watched folders/.test(i.label))).toBe(true);
+    });
+
+    it("copies a home's other folders as its own", () => {
+      watchWith(cloned);
+      put("blobs/noter/notes.md", "kept notes");
+      call("t1", "shell.run", { command: "make" }, () => put("blobs/noter/notes.md", "rewritten"), { folder: "projects/p", also: ["blobs/noter"] });
+      undo.apply({ turn: "t1" }, "owner");
+      expect(read("blobs/noter/notes.md")).toBe("kept notes");
     });
 
     it("at the root, watches scratch, where it runs and what its command names, not the whole workspace", () => {
@@ -520,7 +579,7 @@ describe("undo a turn", () => {
         put("out/a.txt", "a");
         put("elsewhere/x.txt", "changed where it was not told to");
       });
-      expect(Object.keys(states("t1"))).toEqual(["out/", "out/a.txt"]);
+      expect(states("t1")).toEqual({ "elsewhere/x.txt": "kept", "out/": "ready", "out/a.txt": "ready" });
     });
 
     it("forgets the oldest turns once the journal passes its cap on disk", () => {
@@ -549,7 +608,7 @@ describe("undo a turn", () => {
     });
 
     it("puts nothing back under a folder too big to look at whole", () => {
-      store = { ...store, files: new (store.files.constructor as typeof import("./files.js").FileWatch)(ws, store.blobs, { limits: { files: 3, bytes: 1 << 20 } }) };
+      store = { ...store, files: new FileWatch(ws, store.blobs, { limits: { files: 3, bytes: 1 << 20 }, free: PLENTY }) };
       recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t });
       for (const n of [1, 2, 3, 4, 5]) put(`big/${n}.txt`, String(n));
       call("t1", "shell.run", { command: "make", writes: "workspace" }, () => {

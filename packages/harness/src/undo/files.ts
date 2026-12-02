@@ -36,19 +36,25 @@ export const FILE_STAGE_MAX = 32 * 1024 * 1024;
 export const FREE_FLOOR = 2 * 1024 * 1024 * 1024;
 
 /**
- * Folders never journaled: dependencies, history, caches, browser profiles
- * and KOS's own, rebuilt rather than restored; nothing under them is looked
- * at, copied or listed.
+ * Folders never journaled: dependencies, history, browser profiles and
+ * KOS's own, rebuilt rather than restored; nothing under them is looked at,
+ * copied or listed.
  */
 const SKIPPED = new Set([
-  "node_modules", ".git", ".kos", ".venv", "venv", "__pycache__", ".cache", ".npm", ".pnpm-store", ".yarn", ".uv", ".pip", "pip-cache",
-  ".mypy_cache", ".pytest_cache", ".ruff_cache", ".gradle", ".cargo", "target", ".next", ".turbo",
+  "node_modules", ".git", ".kos", ".venv", "__pycache__", ".npm", ".pnpm-store", ".yarn",
+  ".mypy_cache", ".pytest_cache", ".ruff_cache", ".gradle", ".next", ".turbo",
   "chrome-profile", ".chrome-profile", "browser-profile", "browser-profiles",
 ]);
-/** Files never journaled: a database's journal beside it, which its rows' own journal covers, and lock files. */
+/** What marks a folder as a tool's project, beside which a cache or build folder is the tool's own output. */
+const TOOL_ROOT = ["package.json", "Cargo.toml", "pyproject.toml", "setup.py", "requirements.txt", "Makefile", "CMakeLists.txt", "build.gradle", "pom.xml", "go.mod"];
+/** Names skipped only where they are a tool's: beside a tool root's marker (a venv by its own pyvenv.cfg); elsewhere they may be the owner's. */
+const TOOL_OUTPUT = new Set(["target", "build", "dist", ".cache", ".uv", ".pip", "pip-cache", ".cargo"]);
+/** Files never journaled: a database's journal beside it, and lock files. */
 const SKIPPED_FILE = /(\.sqlite|\.sqlite3|\.db)-(wal|shm|journal)$|^(SingletonLock|SingletonSocket|SingletonCookie|LOCK)$/;
+/** A database file, whose bytes alone are not the database while its journal sits beside it. */
+const DATABASE_FILE = /\.(sqlite|sqlite3|db)$/;
 
-type Seen = { kind: "dir" } | { kind: "file"; sig: string; size: number; mode: number; staged?: string; cloned?: boolean };
+type Seen = { kind: "dir" } | { kind: "file"; sig: string; size: number; mode: number; staged?: string; cloned?: boolean; unkept?: string };
 
 /** One call's look before it ran. */
 export interface Watched {
@@ -124,6 +130,11 @@ export class FileWatch {
     for (const [path, s] of seen) {
       // A big file is not copied on the chance the call changes it; if it does, it is listed and stays.
       if (s.kind !== "file" || s.size > FILE_STAGE_MAX) continue;
+      // Put back without its journal, a database could be torn: listed, never restored.
+      if (DATABASE_FILE.test(path) && ["-wal", "-journal"].some((end) => existsSync(this.ws.resolve(`${path}${end}`)))) {
+        s.unkept = "a database with its journal beside it is not put back by its file alone";
+        continue;
+      }
       try {
         const copied = this.blobs.copyInto(dir, this.ws.resolve(path), n++, s.size, realLeft);
         if (!copied) continue;
@@ -137,8 +148,8 @@ export class FileWatch {
     return { roots, seen, stage: dir };
   }
 
-  /** What changed since `before`, keeping what each changed file was while the turn's cap lasts. */
-  after(before: Watched, budget: Budget): FileChange[] {
+  /** What changed since `before`, keeping what each changed file was while the turn's cap lasts; `truncated` when either look hit the cap. */
+  after(before: Watched, budget: Budget): { changes: FileChange[]; truncated: boolean } {
     const { seen: now, truncated } = this.walk(before.roots);
     // A capped look cannot tell a file the call made from one past the cap the first time: none is put back.
     const blind = before.truncated === true || truncated;
@@ -157,7 +168,7 @@ export class FileWatch {
     } finally {
       if (before.stage) this.blobs.drop(before.stage);
     }
-    return out;
+    return { changes: out, truncated: blind };
   }
 
   /** A path as it is now: what a later undo compares against what the turn left. */
@@ -224,12 +235,20 @@ export class FileWatch {
     if (!was) return { state: { kind: "absent" } };
     if (was.kind === "dir") return { state: { kind: "dir" } };
     const unkept = (why: string): { state: FileState; why: string } => ({ state: { kind: "file", sha: "", size: was.size, mode: was.mode }, why });
+    if (was.unkept) return unkept(`what it was is not kept: ${was.unkept}`);
     if (!was.staged) return unkept(`what it was is not kept: ${before.unstaged ?? (was.size > FILE_STAGE_MAX ? "it was too big to copy before the call" : "past the call's cap on copies, or it could not be copied")}`);
     // A clone shares its blocks with what it was copied from until that changed: it is not counted.
     if (!was.cloned && was.size > budget.left) return unkept("what it was is not kept: past the turn's cap on copies");
     if (!was.cloned) budget.left -= was.size;
     const sha = this.blobs.keep(was.staged);
     return { state: { kind: "file", sha, size: was.size, mode: was.mode } };
+  }
+
+  /** A cache or build folder a tool made: beside its project's marker, or a venv holding its own pyvenv.cfg. */
+  private toolOutput(parent: string, name: string): boolean {
+    const at = (p: string): string => this.ws.resolve(parent ? `${parent}/${p}` : p);
+    if (name === "venv") return existsSync(at("venv/pyvenv.cfg"));
+    return TOOL_OUTPUT.has(name) && TOOL_ROOT.some((marker) => existsSync(at(marker)));
   }
 
   /** Every file and folder under these roots, by workspace path; links and KOS's own left out; `truncated` past the cap. */
@@ -255,7 +274,7 @@ export class FileWatch {
       if (!st.isDirectory()) return;
       if (rel !== "") out.set(rel, { kind: "dir" });
       for (const name of readdirSync(this.ws.resolve(rel))) {
-        if (SKIPPED.has(name) || (rel === "" && isReservedName(name))) continue;
+        if (SKIPPED.has(name) || (rel === "" && isReservedName(name)) || this.toolOutput(rel, name)) continue;
         visit(rel ? `${rel}/${name}` : name);
       }
     };

@@ -28,7 +28,7 @@ export class BlobStore {
    * clone or throws where the disk cannot (the default: COPYFILE_FICLONE_FORCE).
    */
   constructor(
-    private readonly dir: string,
+    dir: string,
     private readonly clone: (from: string, to: string) => void = (from, to) => copyFileSync(from, to, constants.COPYFILE_FICLONE_FORCE),
   ) {
     this.blobs = join(dir, "blobs");
@@ -78,18 +78,22 @@ export class BlobStore {
     return this.measured.bytes > UNDO_BYTES_MAX;
   }
 
-  /** Bytes this workspace's journal holds on disk: its copies and its database. */
+  /**
+   * Bytes of the copies kept: what the cap is measured by. The journal's
+   * own database is not counted, so a large one never makes the sweep
+   * forget every turn to get under it.
+   */
   bytes(): number {
-    const sizeOf = (path: string): number => {
+    if (!existsSync(this.blobs)) return 0;
+    return readdirSync(this.blobs).reduce((sum, name) => {
       try {
-        return statSync(path).size;
+        return sum + statSync(join(this.blobs, name)).size;
       } catch {
-        return 0;
+        return sum;
       }
-    };
-    const copies = existsSync(this.blobs) ? readdirSync(this.blobs).reduce((sum, name) => sum + sizeOf(join(this.blobs, name)), 0) : 0;
-    return copies + ["journal.sqlite", "journal.sqlite-wal", "journal.sqlite-shm"].reduce((sum, f) => sum + sizeOf(join(this.dir, f)), 0);
+    }, 0);
   }
+
 
   /** Keep a staged copy under its hash, moving it there; the hash. */
   keep(staged: string): string {
