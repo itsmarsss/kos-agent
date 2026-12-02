@@ -56,7 +56,7 @@ import {
   type Tab,
   type Then,
 } from "@kos/browser";
-import { hostOf } from "../risk/rules.js";
+import { hostOf, type WrittenTable } from "../risk/rules.js";
 import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
@@ -102,7 +102,7 @@ import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/c
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
-import { checkJobPost, fillJobPost, type JobPostDeps } from "./jobposts.js";
+import { checkJobPost, fillJobPost, heldJobPost, isModelWrite, type JobPostDeps, type ModelWrite } from "./jobposts.js";
 import type { JobPosts } from "../tools/notify.js";
 import {
   FactsStore,
@@ -266,6 +266,8 @@ export const BUILD_SETTINGS_KEY = "builds";
 export const CHANNEL_AUDIENCE_KEY = "discord.audience";
 /** Where the tables tainted turns wrote are kept (risk/taint.ts). */
 export const TAINTED_TABLES_KEY = "taint.tables";
+/** How long a job's fixed post may take to read its row, as a page's query: past it, the post is not sent. */
+const JOB_POST_QUERY_MS = 2000;
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
 const TAINTED_FILES_MAX = 5000;
@@ -2080,18 +2082,31 @@ export class Kernel {
     };
   }
 
-  /** What a job's fixed post reads its rows with: the read-only handle, through the job's own fence. */
-  private get jobPostDeps(): JobPostDeps {
-    return { reader: this.workspace.reader, db: this.workspace.db };
+  /**
+   * What a job's fixed post reads its rows with: judged on the read-only
+   * handle through the job's own fence, run apart from the server under the
+   * time limit a page's query has, and checked for secrets' values.
+   */
+  get jobPostDeps(): JobPostDeps {
+    return {
+      reader: this.workspace.reader,
+      db: this.workspace.db,
+      firstRow: async (sql) => (await this.pageQueries.run(sql, [], { rowCap: 1, timeoutMs: JOB_POST_QUERY_MS, key: "job-post" })).rows[0],
+      scrub: (text) => this.secrets.scrub(text),
+    };
   }
 
   /** Scheduled jobs' fixed posts, as notify({template: true}) sends them: the stored template, filled now. */
   readonly jobPosts: JobPosts = {
     destination: (id) => this.crons.get(id)?.postTemplate?.to,
-    fill: (id, to) => {
+    fill: async (id, to) => {
       const job = this.crons.get(id);
       if (!job?.postTemplate) throw new Error("this job has no post template");
       return fillJobPost(this.jobReach(job), job.postTemplate, this.jobPostDeps, to);
+    },
+    held: (id) => {
+      const template = this.crons.get(id)?.postTemplate;
+      return template ? heldJobPost(template, this.modelWrites(), this.workspace.reader) : false;
     },
   };
 
@@ -2099,24 +2114,24 @@ export class Kernel {
    * Set or clear a job's post template, as the owner: from the dashboard or
    * the CLI. Checked against the job's own rows before it is kept.
    */
-  setPostTemplate(id: number, raw: unknown): CronJob {
+  async setPostTemplate(id: number, raw: unknown): Promise<CronJob> {
     const job = this.crons.get(id);
     if (!job) throw new Error(`no such job: ${id}`);
     if (raw === null) return this.crons.setPostTemplate(id, null)!;
     const template = parsePostTemplate(raw);
-    checkJobPost(this.jobReach(job), template, this.jobPostDeps);
+    await checkJobPost(this.jobReach(job), template, this.jobPostDeps);
     return this.crons.setPostTemplate(id, template)!;
   }
 
   /** A job's post as it would go now, filled from current rows: its stored template, or a draft of one. */
-  previewPost(id: number, raw?: unknown): { text: string; to: string } {
+  async previewPost(id: number, raw?: unknown): Promise<{ text: string; to: string }> {
     const job = this.crons.get(id);
     if (!job) throw new Error(`no such job: ${id}`);
     const template = raw === undefined ? job.postTemplate : parsePostTemplate(raw);
     if (!template) throw new Error("this job has no post template");
     const reach = this.jobReach(job);
-    checkJobPost(reach, template, this.jobPostDeps);
-    return { text: fillJobPost(reach, template, this.jobPostDeps), to: template.to };
+    await checkJobPost(reach, template, this.jobPostDeps);
+    return { text: await fillJobPost(reach, template, this.jobPostDeps), to: template.to };
   }
 
   /** The conversation a job's runs speak from, without making it: the blob's thread, or the job's own. */
@@ -4202,10 +4217,42 @@ export class Kernel {
     return taint;
   }
 
-  /** Tables a tainted turn wrote, kept so a turn reading them back is tainted too: out of sql's reach, in KOS's settings. */
-  private taintedTables(): string[] {
+  /**
+   * Tables a tainted turn wrote, kept so a turn reading them back is tainted
+   * too: out of sql's reach, in KOS's settings. A table's name alone is any
+   * such write (a skill's, a program's); one kept as written by the model's
+   * own sql also says which columns, for a job's fixed post (`modelWrites`).
+   */
+  private taintedTableMarks(): (string | ModelWrite)[] {
     const kept = this.settings.get(TAINTED_TABLES_KEY);
-    return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
+    return Array.isArray(kept) ? kept.filter((t): t is string | ModelWrite => typeof t === "string" || isModelWrite(t)) : [];
+  }
+
+  private taintedTables(): string[] {
+    return [...new Set(this.taintedTableMarks().map((t) => (typeof t === "string" ? t : t.table)))];
+  }
+
+  /** What the model's own sql wrote in tainted turns, by table and column. */
+  modelWrites(): WrittenTable[] {
+    return this.taintedTableMarks().filter((t): t is ModelWrite => typeof t !== "string").map(({ table, columns }) => ({ table, columns }));
+  }
+
+  /** Keep what the model's sql wrote in a tainted turn: a table's columns joined to what was kept of it, "*" taking all. */
+  private keepModelWrites(writes: readonly WrittenTable[]): void {
+    const marks = this.taintedTableMarks();
+    let changedAny = false;
+    for (const write of writes) {
+      if (isKernelTable(write.table)) continue;
+      const at = marks.findIndex((t) => typeof t !== "string" && t.table === write.table);
+      const had = at < 0 ? undefined : (marks[at] as ModelWrite).columns;
+      const columns = had === "*" || write.columns === "*" ? "*" : [...new Set([...(had ?? []), ...write.columns])];
+      if (had !== undefined && JSON.stringify(had) === JSON.stringify(columns)) continue;
+      const mark: ModelWrite = { table: write.table, by: "model", columns };
+      if (at < 0) marks.push(mark);
+      else marks[at] = mark;
+      changedAny = true;
+    }
+    if (changedAny) this.settings.set(TAINTED_TABLES_KEY, marks);
   }
 
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
@@ -4227,8 +4274,8 @@ export class Kernel {
 
   private keepTaintedTables(tables: readonly string[]): void {
     const kept = this.taintedTables();
-    const fresh = tables.filter((t) => !isKernelTable(t) && !kept.includes(t));
-    if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...kept, ...fresh]);
+    const fresh = [...new Set(tables)].filter((t) => !isKernelTable(t) && !kept.includes(t));
+    if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...this.taintedTableMarks(), ...fresh]);
   }
 
   /** Table prefixes of the projects a guest may write in: every project with a place opened to guests. */
@@ -4602,6 +4649,7 @@ export class Kernel {
       ...(opts.upkeep ? { upkeep: true } : {}),
       guestTables: () => this.guestTablePrefixes(),
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
+      modelWrites: { add: (writes) => this.keepModelWrites(writes) },
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
       taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
       marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },

@@ -448,10 +448,11 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       // A job's fixed post, read from the job as stored when the run sends it.
       jobPosts: {
         destination: (id) => kernelRef?.jobPosts.destination(id),
-        fill: (id, to) => {
+        fill: async (id, to) => {
           if (!kernelRef) throw new Error("KOS is still starting");
           return kernelRef.jobPosts.fill(id, to);
         },
+        held: (id) => kernelRef?.jobPosts.held(id) ?? false,
       },
     }),
     createCronModule({
@@ -462,6 +463,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         return { ok: result.ok, ...(result.error ? { error: result.error } : {}) };
       },
       projectOf: (conversationId) => kernelRef!.conversations.get(conversationId)?.projectSlug ?? null,
+      postDeps: () => kernelRef!.jobPostDeps,
     }),
     createHttpModule({
       // Passed through as given: the host supplies a function that reads

@@ -149,8 +149,13 @@ export interface JobPosts {
   /** Where the job's post template is stored to go, or undefined when it has none. */
   destination(job: number): string | undefined;
   /** The job's template filled from its query's first row, escaped for `to`; throws saying why it cannot be. */
-  fill(job: number, to: string): string;
+  fill(job: number, to: string): Promise<string>;
+  /** Why the job's post is the owner's to decide this time though it is the stored one (rows a tainted run wrote), or false. */
+  held(job: number): string | false;
 }
+
+/** The runs that have sent their job's fixed post, by the run's own taint (one object a run's calls share): one each. */
+const postedRuns = new WeakSet<object>();
 
 /** Whether a call posts its job's fixed template rather than words of its own. */
 function templated(input: Record<string, unknown>): boolean {
@@ -171,6 +176,12 @@ function templateDeviation(input: Record<string, unknown>, deps: NotifyToolDeps)
   const stored = job === undefined ? undefined : deps.jobPosts?.destination(job);
   if (!stored) return false;
   return sameDestination(String(input.to), stored) ? false : "posts this job's template somewhere other than where it is stored to go";
+}
+
+/** Why the job's own template, sent where it is stored to go, is still the owner's to decide each time: see JobPosts.held. */
+function templateHeld(input: Record<string, unknown>, deps: NotifyToolDeps): string | false {
+  const job = scheduledJob();
+  return templated(input) && job !== undefined && deps.jobPosts ? deps.jobPosts.held(job) : false;
 }
 
 /**
@@ -552,11 +563,15 @@ async function templatePost(input: Record<string, unknown>, send: (payload: Noti
   if (own.length) throw new Error(`template posts the job's stored words alone, so it takes no ${own.join(", ")}: call it with template alone, or send words of your own without it`);
   const stored = deps.jobPosts?.destination(job);
   if (!deps.jobPosts || !stored) throw new Error("this job has no post template; the owner sets one on its schedule (dashboard or kos cron template)");
+  // One a run: a run that posts its board twice is not doing what the owner set up, and a repeat could spell out what it read.
+  const run = turnTaint();
+  if (run && postedRuns.has(run)) throw new Error("this run has sent its fixed post already; a job's fixed post goes out once a run");
   const to = addressed(input.to) ? String(input.to) : stored;
   const target = parseTarget(to);
-  const text = deps.jobPosts.fill(job, to);
-  const tainted = turnTaint()?.tainted === true;
+  const text = await deps.jobPosts.fill(job, to);
+  const tainted = run?.tainted === true;
   const delivered = await send({ text, target, fixed: true, ...(tainted ? { noPreviews: true } : {}) });
+  if (run) postedRuns.add(run);
   const said = describeSend({ target, ...(delivered ? { delivered } : {}), text, buttons: [], stray: [] });
   return `${said} It was this job's fixed template, filled from its rows.`;
 }
@@ -772,9 +787,11 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
           // which is a decision for the owner rather than for the agent.
           // A quiet ending sends nothing, so it asks nothing; one that names a destination is refused in the tool.
           // A job's fixed post to its stored destination is the owner's own words and the job's own rows: it asks only when sent elsewhere.
-          escalate: (input) => (templated(input) ? templateDeviation(input, deps) : !endsQuietly(input) && sendsElsewhere(input) && !toOwnerAlone(input, deps) ? "a message to somewhere other than you" : false),
+          escalate: (input) => (templated(input) ? templateDeviation(input, deps) || templateHeld(input, deps) : !endsQuietly(input) && sendsElsewhere(input) && !toOwnerAlone(input, deps) ? "a message to somewhere other than you" : false),
           // The same line holds a chat's Auto: a message anywhere but to the owner asks.
-          beyondAuto: (input) => (templated(input) ? templateDeviation(input, deps) : !endsQuietly(input) && sendsElsewhere(input) ? "messages someone besides you" : false),
+          // Its rows written by a run that read outside text: the owner decides each one, nothing saved covers it.
+          held: (input) => templateHeld(input, deps),
+          beyondAuto: (input) => (templated(input) ? templateDeviation(input, deps) || templateHeld(input, deps) : !endsQuietly(input) && sendsElsewhere(input) ? "messages someone besides you" : false),
           // The message is the point: once its chat has stopped, a yes still sends it, its card warning so.
           detached: "runs",
         },

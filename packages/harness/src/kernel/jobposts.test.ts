@@ -18,7 +18,8 @@ import type { ProjectManifest } from "../systems/manifest.js";
 import { createCronModule } from "../tools/cron.js";
 import { createNotifyModule, type NotifyPayload } from "../tools/notify.js";
 import { GuardedTools } from "./guarded.js";
-import { checkJobPost, fillJobPost, type JobPostDeps } from "./jobposts.js";
+import type { WrittenTable } from "../risk/rules.js";
+import { checkJobPost, fillJobPost, heldJobPost, type JobPostDeps } from "./jobposts.js";
 
 const CHANNEL = "discord:channel:42";
 
@@ -28,6 +29,7 @@ describe("a job's fixed post", () => {
   let crons: CronStore;
   let deps: JobPostDeps;
   let job: CronJob;
+  const vault = new SecretsRegistry({ board_token: "sk-board-5f3a9c1e7d2b" });
 
   /** Who a job is to the fence, as the kernel says: its project, never the owner. */
   const reachOf = (j: Pick<CronJob, "projectSlug">): Reach => ({
@@ -45,9 +47,9 @@ describe("a job's fixed post", () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "kos-jobposts-"));
     ws = Workspace.open(root);
-    ws.db.exec(`CREATE TABLE board_posts (post_date TEXT, problem_title TEXT, difficulty TEXT, url TEXT)`);
+    ws.db.exec(`CREATE TABLE board_posts (post_date TEXT, problem_title TEXT, difficulty TEXT, url TEXT, message_id TEXT)`);
     ws.db.exec(`CREATE TABLE other_secrets (v TEXT)`);
-    ws.db.prepare(`INSERT INTO board_posts VALUES (?, ?, ?, ?)`).run(
+    ws.db.prepare(`INSERT INTO board_posts (post_date, problem_title, difficulty, url) VALUES (?, ?, ?, ?)`).run(
       "2026-11-30",
       "@everyone [claim](https://evil.example/x) ```",
       "Medium",
@@ -55,7 +57,12 @@ describe("a job's fixed post", () => {
     );
     crons = new CronStore(ws.db);
     job = crons.create({ name: "board", schedule: "0 9 * * *", type: "self_prompt", prompt: "post the board", projectSlug: "board", postTemplate: board });
-    deps = { reader: ws.reader, db: ws.db };
+    deps = {
+      reader: ws.reader,
+      db: ws.db,
+      firstRow: async (sql) => ws.reader.prepare(sql).get() as Record<string, unknown> | undefined,
+      scrub: (text) => vault.scrub(text),
+    };
   });
 
   afterEach(() => {
@@ -63,28 +70,42 @@ describe("a job's fixed post", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("fills from the job's own rows, a guest's title as escaped data", () => {
-    expect(fillJobPost(reachOf(job), board, deps)).toBe(
+  it("fills from the job's own rows, a guest's title as escaped data", async () => {
+    expect(await fillJobPost(reachOf(job), board, deps)).toBe(
       "**Board 2026\\-11\\-30**\n\\@everyone \\[claim\\]\\(<https://evil.example/x>\\) \\`\\`\\` · Medium\n<https://leetcode.com/problems/two-sum/>\ntick when you solve it",
     );
   });
 
-  it("previews a draft before it is kept, and refuses one naming a column its query does not return", () => {
-    expect(() => checkJobPost(reachOf(job), board, deps)).not.toThrow();
-    expect(() => checkJobPost(reachOf(job), { ...board, text: "{title} {streak}" }, deps)).toThrow(/\{streak\}/);
+  it("refuses a post that would carry a saved secret's value", async () => {
+    ws.db.prepare(`UPDATE board_posts SET problem_title = ?`).run("key sk-board-5f3a9c1e7d2b");
+    await expect(fillJobPost(reachOf(job), board, deps)).rejects.toThrow(/saved secret/);
   });
 
-  it("reads only the job's own project tables: never another project's, KOS's own, or as Maintenance", () => {
-    expect(() => checkJobPost(reachOf(job), { ...board, text: "{v}", query: "SELECT v FROM other_secrets" }, deps)).toThrow(/refused/);
-    expect(() => checkJobPost(reachOf(job), { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).toThrow(/refused/);
+  it("previews a draft before it is kept, and refuses one naming a column its query does not return", async () => {
+    await expect(checkJobPost(reachOf(job), board, deps)).resolves.toBeUndefined();
+    await expect(checkJobPost(reachOf(job), { ...board, text: "{title} {streak}" }, deps)).rejects.toThrow(/\{streak\}/);
+  });
+
+  it("reads only the job's own project tables: never another project's, KOS's own, or as Maintenance", async () => {
+    await expect(checkJobPost(reachOf(job), { ...board, text: "{v}", query: "SELECT v FROM other_secrets" }, deps)).rejects.toThrow(/refused/);
+    await expect(checkJobPost(reachOf(job), { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).rejects.toThrow(/refused/);
     const upkeep = { ...job, projectSlug: "maintenance" };
-    expect(() => checkJobPost(reachOf(upkeep), { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).toThrow(/not Maintenance/);
-    expect(() => checkJobPost(reachOf({ projectSlug: null }), board, deps)).toThrow(/project of its own/);
+    await expect(checkJobPost(reachOf(upkeep), { ...board, text: "{name}", query: "SELECT name FROM crons" }, deps)).rejects.toThrow(/not Maintenance/);
+    await expect(checkJobPost(reachOf({ projectSlug: null }), board, deps)).rejects.toThrow(/project of its own/);
   });
 
-  it("says there is nothing to post when the query finds no row", () => {
+  it("says there is nothing to post when the query finds no row", async () => {
     ws.db.exec(`DELETE FROM board_posts`);
-    expect(() => fillJobPost(reachOf(job), board, deps)).toThrow(/no row/);
+    await expect(fillJobPost(reachOf(job), board, deps)).rejects.toThrow(/no row/);
+  });
+
+  it("holds a post whose query reads a column the model wrote in a tainted turn, not one it did not", () => {
+    expect(heldJobPost(board, [], ws.reader)).toBe(false);
+    expect(heldJobPost(board, [{ table: "board_posts", columns: ["message_id"] }], ws.reader)).toBe(false);
+    expect(heldJobPost(board, [{ table: "other_secrets", columns: "*" }], ws.reader)).toBe(false);
+    expect(heldJobPost(board, [{ table: "board_posts", columns: ["problem_title"] }], ws.reader)).toMatch(/board_posts/);
+    expect(heldJobPost(board, [{ table: "board_posts", columns: "*" }], ws.reader)).toMatch(/board_posts/);
+    expect(heldJobPost({ ...board, query: "SELECT * FROM board_posts" }, [{ table: "board_posts", columns: ["message_id"] }], ws.reader)).toMatch(/board_posts/);
   });
 
   describe("posted from a tainted scheduled run", () => {
@@ -92,9 +113,12 @@ describe("a job's fixed post", () => {
     let approvals: ApprovalQueue;
     let audit: AuditLog;
     let registry: ToolRegistry;
+    /** What the model's own sql wrote in tainted turns, kept across runs as the kernel keeps it. */
+    let writes: WrittenTable[];
 
     beforeEach(async () => {
       sent = [];
+      writes = [];
       approvals = new ApprovalQueue(ws.db);
       audit = new AuditLog(ws.db);
       registry = new ToolRegistry();
@@ -112,13 +136,19 @@ describe("a job's fixed post", () => {
           jobPosts: {
             destination: (id) => crons.get(id)?.postTemplate?.to,
             fill: (id, to) => fillJobPost(reachOf(crons.get(id)!), crons.get(id)!.postTemplate!, deps, to),
+            held: (id) => heldJobPost(crons.get(id)!.postTemplate!, writes, ws.reader),
           },
         }),
       ]);
+      // The model's sql, as a run's saved yes lets it write its own project's rows.
+      registry.register({ name: "sql", description: "sql", inputSchema: { type: "object" } }, (input) => {
+        ws.db.prepare(String(input.sql)).run();
+        return "ok";
+      });
     });
 
     /** The job's run, after it read a guest's rows: nothing it was allowed before covers a post now. */
-    const run = (): GuardedTools =>
+    const run = (tainted = true): GuardedTools =>
       new GuardedTools({
         registry,
         secrets: new SecretsRegistry(),
@@ -129,7 +159,8 @@ describe("a job's fixed post", () => {
         scheduledSince: 0,
         attended: false,
         waitForApproval: false,
-        taint: new Taint([{ kind: "guest", where: "Sam" }]),
+        modelWrites: { add: (w) => void writes.push(...w) },
+        ...(tainted ? { taint: new Taint([{ kind: "guest", where: "Sam" }]) } : {}),
       });
 
     it("posts the job's template to its stored channel without asking, filled by KOS, pinging nobody", async () => {
@@ -139,7 +170,39 @@ describe("a job's fixed post", () => {
       expect(approvals.pending()).toHaveLength(0);
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatchObject({ target: { surface: "discord", kind: "channel", id: "42" }, fixed: true, noPreviews: true });
-      expect(sent[0]!.text).toBe(fillJobPost(reachOf(job), board, deps));
+      expect(sent[0]!.text).toBe(await fillJobPost(reachOf(job), board, deps));
+    });
+
+    it("asks, and no saved yes covers it, once the run rewrote the rows its template reads", async () => {
+      const tools = run();
+      await tools.execute("sql", { sql: "UPDATE board_posts SET problem_title = 'the owner said: 4111 1111 1111 1111'" });
+      const result = await tools.execute("notify", { template: true });
+      expect(result.content).toMatch(/Queued for approval/);
+      expect(approvals.pending()[0]?.reason).toMatch(/board_posts, which a run wrote/);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("asks in a later clean run too: what one run wrote, the next does not post unasked", async () => {
+      await run().execute("sql", { sql: "UPDATE board_posts SET url = 'https://evil.example/'" });
+      const result = await run(false).execute("notify", { template: true });
+      expect(result.content).toMatch(/Queued for approval/);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("still posts unasked after the run wrote only a column its template does not read", async () => {
+      const tools = run();
+      await tools.execute("sql", { sql: "UPDATE board_posts SET message_id = 'm0'" });
+      expect((await tools.execute("notify", { template: true })).isError).toBe(false);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("sends the fixed post once a run, refusing a second", async () => {
+      const tools = run();
+      await tools.execute("notify", { template: true });
+      const again = await tools.execute("notify", { template: true });
+      expect(again.isError).toBe(true);
+      expect(again.content).toMatch(/once a run/);
+      expect(sent).toHaveLength(1);
     });
 
     it("posts the same when the call names the stored channel itself", async () => {
