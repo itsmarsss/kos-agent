@@ -8363,3 +8363,8 @@ img.ov-shape { object-fit: fill; }
 .undo-why--conflict { color: var(--warn); }
 .undo-link { font-size: var(--text-sm); color: var(--accent); width: fit-content; }
 .undo-rewind { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--text-sm); cursor: pointer; }
+/* On a phone the tick has a line of its own over the buttons, rather than squeezed beside them. */
+@media (max-width: 640px) {
+  .sheet-foot:has(.undo-rewind) { flex-wrap: wrap; row-gap: 10px; }
+  .sheet-foot-note:has(> .undo-rewind) { flex-basis: 100%; }
+}

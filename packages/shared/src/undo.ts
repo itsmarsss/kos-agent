@@ -5,8 +5,8 @@
  * secret in it.
  */
 
-/** What a change was made to. */
-export type UndoKind = "file" | "folder" | "row" | "schema" | "artifact" | "outside";
+/** What a change was made to: KOS's own stores (a schedule, a memory, a project) by name, a project's tables by row. */
+export type UndoKind = "file" | "folder" | "row" | "schedule" | "memory" | "project" | "schema" | "artifact" | "outside";
 
 /**
  * Where an item stands now:

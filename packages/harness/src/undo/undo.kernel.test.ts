@@ -88,7 +88,8 @@ describe.each(["api", "sdk"] as const)("undoing a turn on the %s engine", (engin
     const sheet = kernel.undo.sheet(turn!.turn)!;
     expect(sheet.items.filter((i) => i.state === "outside").map((i) => i.tool)).toEqual(["notify"]);
     expect(sheet.items.filter((i) => i.state !== "outside").every((i) => i.state === "ready")).toBe(true);
-    expect(new Set(sheet.items.map((i) => i.kind))).toEqual(new Set(["file", "row", "outside"]));
+    expect(new Set(sheet.items.map((i) => i.kind))).toEqual(new Set(["file", "memory", "schedule", "outside"]));
+    expect(sheet.items.find((i) => i.kind === "schedule")?.label).toBe("Schedule “nag”");
 
     const out = kernel.undo.apply({ turn: turn!.turn }, kernel.profile.ownerId);
     expect(out.left).toEqual([]);

@@ -3,7 +3,7 @@ import type { UndoItem } from "@kos/shared";
 import type { ArtifactState } from "./artifacts.js";
 import type { FileState } from "./files.js";
 import type { JournalItem } from "./journal.js";
-import { shownCell, type Row } from "./rows.js";
+import { shownCell, type Cell, type Row } from "./rows.js";
 
 /**
  * How a journal item reads on the undo sheet: what it is, what the turn
@@ -49,16 +49,37 @@ function file(path: string, before: FileState, after: FileState): Shown {
   return { kind: folder ? "folder" : "file", label: folder ? `${path}/` : path, change, ...(detail ? { detail } : {}) };
 }
 
+/** KOS's own tables, named as the owner knows them: a schedule, something remembered, a project. */
+const OWN: Record<string, { kind: Shown["kind"]; name: (r: Row) => string; named?: string; columns?: readonly string[] }> = {
+  crons: { kind: "schedule", name: (r) => `Schedule “${text(r["name"])}”`, named: "name", columns: ["name", "schedule", "type", "prompt", "enabled"] },
+  memory_claims: { kind: "memory", name: (r) => `Remembered “${text(r["key"])}”`, named: "key", columns: ["key", "value", "kind", "scope", "pinned"] },
+  memory_evidence: { kind: "memory", name: () => "Where a memory came from" },
+  memory_forgotten: { kind: "memory", name: () => "A forgotten memory's marker" },
+  manifest: { kind: "project", name: (r) => `Project “${text(r["name"])}”`, named: "name" },
+};
+
+/** Lines a row shows at most: its first columns that hold something, or the ones that changed. */
+const ROW_LINES = 4;
+
+const text = (cell: Cell | undefined): string => shownCell(cell, 60);
+const empty = (cell: Cell | undefined): boolean => cell === undefined || cell === null || ("s" in cell && cell.s === "");
+
 function row(target: string, before: Row | null, after: Row | null, scrub: (text: string) => string): Shown {
   const at = target.lastIndexOf("#");
   const table = target.slice(0, at);
   const rowid = target.slice(at + 1);
   if (rowid === "*") return { kind: "row", label: table, change: "rows changed" };
+  const own = OWN[table];
   const value = (column: string, r: Row | null): string => (SECRET_COLUMN.test(column) ? "(hidden)" : scrub(shownCell(r?.[column])));
-  const columns = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
-  const changed = before && after ? columns.filter((c) => JSON.stringify(before[c]) !== JSON.stringify(after[c])) : columns;
-  const detail = changed.slice(0, 6).map((c) => (before && after ? `${c}: ${value(c, before)} → ${value(c, after)}` : `${c}: ${value(c, before ?? after)}`));
-  return { kind: "row", label: `${table} #${rowid}`, change: before === null ? "added" : after === null ? "removed" : "changed", ...(detail.length ? { detail } : {}) };
+  // KOS's own bookkeeping (when a row was made, used, run) says nothing the owner chose.
+  // Nor the column its name is already in, unless the change is to that name.
+  const shown = (c: string): boolean => !own || ((own.columns?.includes(c) ?? !/(_at|_count|^id|^user_id)$/.test(c)) && (c !== own.named || (before !== null && after !== null)));
+  const columns = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(shown);
+  const changed = before && after ? columns.filter((c) => JSON.stringify(before[c]) !== JSON.stringify(after[c])) : columns.filter((c) => !empty((before ?? after)![c]));
+  const detail = changed.slice(0, ROW_LINES).map((c) => (before && after ? `${c}: ${value(c, before)} → ${value(c, after)}` : `${c}: ${value(c, before ?? after)}`));
+  const change = before === null ? "added" : after === null ? "removed" : "changed";
+  const label = own ? scrub(own.name((after ?? before)!)) : `${table} #${rowid}`;
+  return { kind: own?.kind ?? "row", label, change, ...(detail.length ? { detail } : {}) };
 }
 
 function artifact(id: string, before: ArtifactState | null, after: ArtifactState | null, scrub: (text: string) => string, link: (id: string) => string): Shown {

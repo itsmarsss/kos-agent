@@ -22,6 +22,9 @@ const STATE: Record<UndoItem["state"], { word: string; tone: "ok" | "warn" | "mu
   undone: { word: "Put back", tone: "ok" },
 };
 
+/** A reason as a sentence: its first letter up. */
+const sentence = (why: string): string => why.charAt(0).toUpperCase() + why.slice(1);
+
 /** What the owner ticks at first: everything that can go back cleanly, nothing changed since. */
 export function firstChoice(items: readonly UndoItem[]): Set<number> {
   return new Set(items.filter((i) => i.state === "ready").map((i) => i.id));
@@ -57,7 +60,7 @@ function Row({ item, ticked, onTick, busy }: { item: UndoItem; ticked: boolean; 
             {d}
           </div>
         ))}
-        {item.why && item.state !== "outside" && <div className={`undo-why undo-why--${item.state}`}>{item.state === "conflict" ? `${item.why}: tick to put it back anyway` : item.why}</div>}
+        {item.why && item.state !== "outside" && <div className={`undo-why undo-why--${item.state}`}>{sentence(item.why)}{item.state === "conflict" ? ". Tick to put it back anyway." : "."}</div>}
         {item.later && <div className="undo-why undo-why--conflict">Changed again by a later turn in this chat: undo that one first.</div>}
         {item.link && (
           <a className="undo-link" href={item.link}>
@@ -124,7 +127,7 @@ export function UndoSheet({
     if (!sheet) return;
     setBusy(true);
     try {
-      const skip = sheet.items.filter((i) => i.state === "ready" && !chosen.has(i.id)).map((i) => i.id);
+      const skip = sheet.items.filter((i) => (i.state === "ready" || i.state === "conflict") && !chosen.has(i.id)).map((i) => i.id);
       const force = sheet.items.filter((i) => i.state === "conflict" && chosen.has(i.id)).map((i) => i.id);
       const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force }) : { undone: [], left: [] };
       if (rewind && rewindIndex !== undefined) await api.rewind(conversationId, rewindIndex, { cut: true });

@@ -321,6 +321,9 @@ describe("undo a turn", () => {
       facts.upsert("owner", { key: "coffee", value: "black", kind: "preference" });
       call("t1", "memory.remember", {}, () => facts.upsert("owner", { key: "coffee", value: "oat latte", kind: "preference" }));
       call("t1", "memory.remember", {}, () => facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact" }));
+      // Named as the owner knows it, with what it says and not KOS's bookkeeping.
+      const city = undo.sheet("t1")!.items.find((i) => i.label === "Remembered “city”");
+      expect(city).toMatchObject({ kind: "memory", change: "added", detail: ["value: Toronto", "kind: fact", "scope: global", "pinned: 0"] });
       undo.apply({ turn: "t1" }, "owner");
       expect(facts.get("owner", "coffee")?.value).toBe("black");
       expect(facts.get("owner", "city")).toBeUndefined();

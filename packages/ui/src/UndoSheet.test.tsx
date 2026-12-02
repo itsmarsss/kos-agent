@@ -61,6 +61,14 @@ describe("the undo sheet", () => {
     expect(rewind).toHaveBeenCalledWith("chat-1", 3, { cut: true });
   });
 
+  it("leaves a change made since out by the owner's choice, not as one that failed", async () => {
+    vi.spyOn(api, "undoSheet").mockResolvedValue(SHEET);
+    const undo = vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [1], left: [] });
+    render(<UndoSheet turn="41" conversationId="chat-1" onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Undo 1 change" }));
+    await waitFor(() => expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [2], force: [] }));
+  });
+
   it("holds the button until something is chosen", async () => {
     vi.spyOn(api, "undoSheet").mockResolvedValue({ ...SHEET, items: [SHEET.items[1]!, SHEET.items[3]!] });
     render(<UndoSheet turn="41" conversationId="chat-1" onClose={() => undefined} onDone={() => undefined} />);
