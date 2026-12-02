@@ -130,14 +130,17 @@ describe.skipIf(!findChrome(undefined))("no script on a credential site", { time
   }, 60_000);
 
   afterAll(async () => {
-    await live?.shutdown();
-    await host?.waitGone();
-    await host?.stop();
-    for (const s of [site, other]) {
-      s?.closeAllConnections();
-      s?.close();
+    try {
+      await live?.shutdown();
+      await host?.waitGone();
+    } finally {
+      await host?.stop();
+      for (const s of [site, other]) {
+        s?.closeAllConnections();
+        s?.close();
+      }
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
-    rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it("runs no script on the site before a fill, so none can wait for it", async () => {

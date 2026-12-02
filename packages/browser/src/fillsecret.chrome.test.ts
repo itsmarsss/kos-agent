@@ -243,14 +243,17 @@ document.getElementById('pw').addEventListener('input', (e) => { const v = e.tar
   }, 60_000);
 
   afterAll(async () => {
-    await live?.shutdown();
-    await host?.waitGone();
-    await host?.stop();
-    for (const s of [site, pay, cross]) {
-      s?.closeAllConnections();
-      s?.close();
+    try {
+      await live?.shutdown();
+      await host?.waitGone();
+    } finally {
+      await host?.stop();
+      for (const s of [site, pay, cross]) {
+        s?.closeAllConnections();
+        s?.close();
+      }
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
-    rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   const open = async (): Promise<string> => (await visit(tab, [`${base}/`], { then: "look", until: "load" })).text;

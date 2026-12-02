@@ -28,6 +28,11 @@ describe("a message's time in the thread", () => {
     expect(el.classList.contains("is-timed")).toBe(true);
   });
 
+  it("is also in the owner's actions row, which takes it on a narrow window", () => {
+    const el = turn({ kind: "message", role: "you", text: "where is it", at: AT });
+    expect(el.querySelector(".acts > .msg-time")).not.toBeNull();
+  });
+
   it("ends KOS's actions row, and shows when focus reaches the row", () => {
     const el = turn({ kind: "message", role: "kos", text: "Under the help tray.", at: AT });
     const row = el.querySelector(".acts")!;
