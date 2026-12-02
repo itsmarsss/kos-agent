@@ -88,7 +88,7 @@ import { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 export { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 import { CronService, type CronFireResult } from "./cronservice.js";
 import { MemoryExtractor, STUCK_TRIES, type ExtractionReport } from "../memory/extractor.js";
-import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, type BackfillReport, type BackfillWindow, type ChatPlan } from "../memory/backfill.js";
+import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, type BackfillReport, type BackfillWindow, type ChatPlan, type PlanOptions } from "../memory/backfill.js";
 import { MEMORY_JOB } from "../memory/job.js";
 import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
@@ -138,6 +138,7 @@ import { RunsLog } from "../ops/runs.js";
 import { WorkQueue } from "../ops/queue.js";
 import { WorkspaceBackup } from "../ops/backup.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { scrubShapes } from "../secrets/shapes.js";
 import { SkillPromoter, type PromoteInput, type PromoteOutcome } from "../skills/promote.js";
 import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
@@ -5774,8 +5775,21 @@ export class Kernel {
     const route = cheap ? { provider: cheap.provider, model: cheap.spec.model } : undefined;
     const rates = parseRates(this.settings.get(RATES_KEY));
     const rate = route ? (rates[`${route.provider}:${route.model}`] ?? rates[route.model]) : undefined;
-    const chats = planBackfill(this.workspace.db, this.profile.ownerId, window);
+    const chats = planBackfill(this.workspace.db, this.profile.ownerId, window, this.backfillPlanning());
     return { chats, estimate: estimateBackfill(chats, route ? { ...route, ...(rate ? { rate } : {}) } : undefined), route };
+  }
+
+  /**
+   * What a backfill reads transcripts with: the guard's own view of tables
+   * guests write and files from outside, every other chat taken as tainted
+   * (its taint then was never kept), and secrets out of the words, by
+   * value and by shape, before anything is logged or embedded.
+   */
+  private backfillPlanning(): PlanOptions {
+    return {
+      context: { guestTables: this.guestTablePrefixes(), taintedTables: this.taintedTables(), taintedFiles: this.taintedFiles(), chatTainted: () => true },
+      scrub: (text) => scrubShapes(this.secrets.scrub(text)).text,
+    };
   }
 
   /** Log those turns and read them late, on the cheap route, a bounded number of batches a run; a rerun goes on. */
@@ -5784,7 +5798,7 @@ export class Kernel {
     return this.queue.enqueue(async () => {
       const runId = this.runs.start("memory.backfill");
       const report = await runBackfill(
-        { ownerId: this.profile.ownerId, db: this.workspace.db, events: this.events, embedder: this.embedder, extractor: this.extractor },
+        { ownerId: this.profile.ownerId, db: this.workspace.db, events: this.events, embedder: this.embedder, extractor: this.extractor, plan: this.backfillPlanning() },
         window,
         options,
       ).catch((err: unknown) => {

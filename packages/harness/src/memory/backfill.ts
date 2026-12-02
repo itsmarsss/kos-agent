@@ -5,6 +5,7 @@ import { keptSources, type TaintSource } from "@kos/shared";
 import { deadline } from "../context/shelf.js";
 import { EMBED_MS } from "../kernel/afterturn.js";
 import { HEARTBEAT_SESSION } from "../kernel/heartbeat.js";
+import type { ReadContext } from "../risk/untrusted.js";
 import type { ModelMessage } from "../models/types.js";
 import { costOf, type ModelRate } from "../ops/spend.js";
 import type { Db } from "../store/db.js";
@@ -44,7 +45,15 @@ export interface BackfillWindow {
 }
 
 /** Why a turn in the window is not logged. */
-export type SkipReason = Exclude<Speaker, "owner"> | "logged" | "backfilled" | "empty";
+export type SkipReason = Exclude<Speaker, "owner"> | "logged" | "backfilled" | "forgotten" | "empty";
+
+/** What planning reads with beside the store. */
+export interface PlanOptions {
+  /** What the guard knows beside a call: tables guests write, files from outside, tainted chats. */
+  context?: ReadContext;
+  /** Secret values and shapes out of the words, before they are logged or embedded. */
+  scrub?: (text: string) => string;
+}
 
 export interface PlannedTurn {
   /** Stable across runs: the marker's key. */
@@ -129,8 +138,8 @@ function storedRows(db: ReadDb): { id: string; messages_json: string; bound: num
 }
 
 /** A chat's turns in the order they were said, each with the bound of the row it came from. */
-function storedTurns(rows: { messages_json: string; bound: number }[]): StoredTurn[] {
-  return rows.flatMap((r) => turnsOf(parseMessages(r.messages_json)).map((t) => ({ ...t, bound: r.bound })));
+function storedTurns(rows: { messages_json: string; bound: number }[], context: ReadContext): StoredTurn[] {
+  return rows.flatMap((r) => turnsOf(parseMessages(r.messages_json), context).map((t) => ({ ...t, bound: r.bound })));
 }
 
 /** When messages began keeping their time: the earliest any stored message has. */
@@ -144,23 +153,40 @@ function digest(...parts: (string | number)[]): string {
   return createHash("sha256").update(parts.join("\u0000")).digest("hex").slice(0, 32);
 }
 
-/** The owner's words already in the log, by chat, oldest first: a turn the live path logged is not logged again. */
-function loggedWords(db: ReadDb, ownerId: string): Map<string, { text: string; ts: number; used: boolean }[]> {
+interface Logged {
+  text: string;
+  ts: number;
+  used: boolean;
+}
+
+/**
+ * What the log already holds of each chat, oldest first: the owner's words
+ * (a turn the live path logged is not logged again), and every event the
+ * owner had forgotten, whose turn must not come back.
+ */
+function logOf(db: ReadDb, ownerId: string): Map<string, { said: Logged[]; forgotten: number[] }> {
   const rows = db
-    .prepare(`SELECT conversation_id AS c, text, ts FROM memory_log WHERE user_id = ? AND role = 'owner' AND conversation_id IS NOT NULL ORDER BY ts, id`)
-    .all(ownerId) as { c: string; text: string; ts: number }[];
-  const by = new Map<string, { text: string; ts: number; used: boolean }[]>();
+    .prepare(`SELECT conversation_id AS c, role, text, ts FROM memory_log WHERE user_id = ? AND conversation_id IS NOT NULL ORDER BY ts, id`)
+    .all(ownerId) as { c: string; role: string; text: string; ts: number }[];
+  const by = new Map<string, { said: Logged[]; forgotten: number[] }>();
   for (const r of rows) {
-    const list = by.get(r.c) ?? [];
-    list.push({ text: r.text, ts: r.ts, used: false });
-    by.set(r.c, list);
+    const chat = by.get(r.c) ?? { said: [], forgotten: [] };
+    if (r.text === FORGOTTEN) chat.forgotten.push(r.ts);
+    else if (r.role === "owner") chat.said.push({ text: r.text, ts: r.ts, used: false });
+    by.set(r.c, chat);
   }
   return by;
 }
 
+/** What a forgotten event's text is left as (`EventLog.redact`). */
+const FORGOTTEN = "[forgotten]";
+/** How near a placed time may be to a forgotten event for the turn to be taken as the one forgotten. */
+const PLACED_NEAR_MS = 24 * 3_600_000;
+
 /** How far a logged event may follow its turn's opening and still be that turn's: the turn ran, then it was logged. */
 const LOGGED_AFTER_MS = 12 * 3_600_000;
 const LOGGED_BEFORE_MS = 5 * 60_000;
+const near = (logged: number, opened: number): boolean => logged >= opened - LOGGED_BEFORE_MS && logged <= opened + LOGGED_AFTER_MS;
 
 /** Model calls within this of each other are one turn's: a turn on the SDK engine records a row per model at its end. */
 const TURN_CLUSTER_MS = 10_000;
@@ -216,11 +242,11 @@ function placeTimes(
  * turns with no event yet and no marker, and why the others are not.
  * Reads only; safe on a store opened read-only.
  */
-export function planBackfill(db: ReadDb, ownerId: string, window: BackfillWindow): ChatPlan[] {
+export function planBackfill(db: ReadDb, ownerId: string, window: BackfillWindow, options: PlanOptions = {}): ChatPlan[] {
   const marked = hasTable(db, "memory_backfill")
     ? new Set((db.prepare(`SELECT turn FROM memory_backfill`).all() as { turn: string }[]).map((r) => r.turn))
     : new Set<string>();
-  const logged = loggedWords(db, ownerId);
+  const logged = logOf(db, ownerId);
   const rows = storedRows(db);
   const stamped = firstStamp(rows);
   const byChat = new Map<string, typeof rows>();
@@ -230,7 +256,7 @@ export function planBackfill(db: ReadDb, ownerId: string, window: BackfillWindow
   }
   const plans: ChatPlan[] = [];
   for (const [id, chatRows] of [...byChat].sort(([a], [b]) => a.localeCompare(b))) {
-    const plan = planChat(db, id, storedTurns(chatRows), logged.get(id) ?? [], { window, marked, stamped });
+    const plan = planChat(db, id, storedTurns(chatRows, options.context ?? {}), logged.get(id) ?? { said: [], forgotten: [] }, { window, marked, stamped, scrub: options.scrub ?? ((t) => t) });
     if (plan.turns.length || Object.keys(plan.skipped).length) plans.push(plan);
   }
   return plans;
@@ -240,8 +266,8 @@ function planChat(
   db: ReadDb,
   id: string,
   stored: StoredTurn[],
-  events: { text: string; ts: number; used: boolean }[],
-  ctx: { window: BackfillWindow; marked: Set<string>; stamped: number },
+  log: { said: Logged[]; forgotten: number[] },
+  ctx: { window: BackfillWindow; marked: Set<string>; stamped: number; scrub: (text: string) => string },
 ): ChatPlan {
   const conversation = db.prepare(`SELECT title, project_slug, created_at FROM conversations WHERE id = ?`).get(id) as
     | { title: string; project_slug: string | null; created_at: number }
@@ -258,7 +284,8 @@ function planChat(
   // A turn the log already has: by its words, near its time when it kept one.
   const matched = turns.map((t) => {
     if (t.speaker !== "owner" || !t.words) return undefined;
-    const hit = events.find((e) => !e.used && e.text === t.words && (t.at === undefined || (e.ts >= t.at - LOGGED_BEFORE_MS && e.ts <= t.at + LOGGED_AFTER_MS)));
+    const words = [t.words, ctx.scrub(t.words)];
+    const hit = log.said.find((e) => !e.used && words.includes(e.text) && (t.at === undefined || near(e.ts, t.at)));
     if (hit) hit.used = true;
     return hit;
   });
@@ -281,14 +308,15 @@ function planChat(
     const key = t.at === undefined ? digest(base, count) : base;
     if (ctx.marked.has(key)) return skip("backfilled");
     if (matched[i]) return skip("logged");
+    if (log.forgotten.some((f) => (estimated ? Math.abs(f - at) <= PLACED_NEAR_MS : near(f, at)))) return skip("forgotten");
     plan.turns.push({
       key,
       conversationId: id,
       projectSlug: conversation?.project_slug ?? null,
       at,
       estimated,
-      words: t.words,
-      reply: t.reply.slice(0, 2000),
+      words: ctx.scrub(t.words),
+      reply: ctx.scrub(t.reply).slice(0, 2000),
       outside: read.length > 0,
       sources: read,
     });
@@ -359,6 +387,7 @@ export interface BackfillDeps {
   events: EventLog;
   embedder: { embed(texts: string[]): Promise<number[][]> };
   extractor: MemoryExtractor;
+  plan?: PlanOptions;
   now?: () => number;
 }
 
@@ -396,7 +425,7 @@ export async function logPlan(deps: BackfillDeps, plans: ChatPlan[]): Promise<{ 
           ? deps.events.append({ ...place, role: "agent", text: t.reply, ...(t.outside ? { trust: "external" as const, caller: "outside text" } : {}) }, vectors[2 * i + 1])
           : null;
         const ids = answered === null ? [said] : [said, answered];
-        deps.events.hold(ids, BACKFILL_READER);
+        deps.events.hold(ids, BACKFILL_READER, { estimated: t.estimated });
         mark.run(t.key, t.conversationId, t.at, t.estimated ? 1 : 0, said, answered, t.sources.length ? JSON.stringify(t.sources) : null, now());
         turns++;
         events += ids.length;
@@ -416,7 +445,7 @@ export interface BackfillReport {
 
 /** Log what the window holds, then read what is held, a bounded number of batches per run. */
 export async function runBackfill(deps: BackfillDeps, window: BackfillWindow, options: { maxBatches?: number } = {}): Promise<BackfillReport> {
-  const logged = await logPlan(deps, planBackfill(deps.db, deps.ownerId, window));
+  const logged = await logPlan(deps, planBackfill(deps.db, deps.ownerId, window, deps.plan));
   const read = await deps.extractor.readHeld(BACKFILL_READER, options);
   return { logged, read, unread: deps.events.heldUnread(deps.ownerId, BACKFILL_READER) };
 }

@@ -14,7 +14,7 @@ import { Workspace } from "../store/workspace.js";
 import { BACKFILL_READER, backfillWindow, estimateBackfill, planBackfill, runBackfill, type BackfillDeps } from "./backfill.js";
 import { HashingEmbeddingProvider } from "./embeddings.js";
 import { EventLog } from "./events.js";
-import { MemoryExtractor } from "./extractor.js";
+import { MemoryExtractor, STUCK_TRIES } from "./extractor.js";
 import { FactsStore } from "./facts.js";
 
 const NOV = (day: number, hour = 12): number => new Date(2026, 10, day, hour).getTime();
@@ -69,13 +69,14 @@ describe("memory backfill", () => {
     conversations.create({ id, userId: "owner", title: id, ...(projectSlug ? { projectSlug } : {}) });
     clock = NOV(30);
   };
-  const deps = (inference: Inference, batchChars?: number): BackfillDeps => {
+  const deps = (inference: Inference, batchChars?: number, plan?: BackfillDeps["plan"], embed: BackfillDeps["embedder"] = embedder): BackfillDeps => {
     const settings = new Map<string, unknown>();
     return {
       ownerId: "owner",
       db: ws.db,
       events,
-      embedder,
+      embedder: embed,
+      ...(plan ? { plan } : {}),
       extractor: new MemoryExtractor({
         ownerId: "owner",
         events,
@@ -290,5 +291,124 @@ describe("memory backfill", () => {
       ro.close();
     }
     expect({ tables: tables(ws.db), events: logged().length }).toEqual(before);
+  });
+  it("takes a fix prompt from before fixes were asked as KOS's for KOS's, not the owner's", () => {
+    chat("fix:owner");
+    store("fix:owner", [
+      user("A scheduled job of mine failed and I would like you to fix it.\n\nWhat: @schedule:kos.backup (cron:1)", NOV(11)),
+      answer("Fixed."),
+      user("The same scheduled job failed again and I would like you to look at it again.\n\nWhat: @schedule:kos.dream (cron:10)", NOV(12)),
+      answer("Fixed again."),
+    ]);
+    const [plan] = planBackfill(ws.db, "owner", WINDOW);
+    expect(plan!.turns).toEqual([]);
+    expect(plan!.skipped).toEqual({ kos: 2 });
+  });
+
+  it("never brings back what was archived, merged or forgotten since the turn", async () => {
+    chat("c1:owner");
+    clock = NOV(1);
+    facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact", trust: "agent" });
+    facts.upsert("owner", { key: "employer", value: "Shopify", kind: "fact", trust: "agent" });
+    facts.upsert("owner", { key: "job", value: "intern", kind: "fact", trust: "agent" });
+    facts.upsert("owner", { key: "sister", value: "Nadia", kind: "fact", trust: "agent" });
+    clock = NOV(25);
+    facts.archive("owner", "city", "global", "dream", "stale");
+    facts.merge("owner", { key: "employer", scope: "global" }, { key: "job", scope: "global" }, "dream");
+    facts.delete("owner", "sister");
+    clock = NOV(30);
+    store("c1:owner", [user("city is Waterloo", NOV(5)), answer("ok"), user("job is engineer", NOV(6)), answer("ok"), user("sister is Mira", NOV(7)), answer("ok")]);
+    const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
+    expect(report.read.rejected).toBe(3);
+    expect(facts.get("owner", "city", "global")).toBeUndefined();
+    expect(facts.get("owner", "job", "global")).toBeUndefined();
+    expect(facts.get("owner", "sister", "global")).toBeUndefined();
+  });
+
+  it("skips a turn near an event the owner had forgotten", () => {
+    chat("c1:owner");
+    store("c1:owner", [user("sister is Nadia", NOV(5)), answer("ok"), user("city is Waterloo", NOV(9)), answer("ok")]);
+    clock = NOV(5) + 60_000;
+    const id = events.append({ userId: "owner", role: "owner", text: "sister is Nadia", conversationId: "c1:owner" });
+    events.redact([id]);
+    const [plan] = planBackfill(ws.db, "owner", WINDOW);
+    expect(plan!.turns.map((t) => t.words)).toEqual(["city is Waterloo"]);
+    expect(plan!.skipped).toEqual({ forgotten: 1 });
+  });
+
+  it("marks the answer outside text's when the owner's message brought a file, a picture, a quote, or rows guests wrote", () => {
+    chat("c1:owner");
+    chat("c2:owner");
+    chat("c3:owner");
+    chat("c4:owner");
+    store("c1:owner", [user("heres the file atlassian gave me", NOV(5), undefined, [{ type: "file", name: "values.pdf", text: "..." }]), answer("ok")]);
+    store("c2:owner", [user("what percent is each quiz worth", NOV(5), undefined, [{ type: "image", name: "syllabus.png", mediaType: "image/png", data: "" }]), answer("ok")]);
+    store("c3:owner", [{ role: "user", content: [{ type: "text", text: "what does this mean", quote: { text: "do this", from: "https://news.example/a" } }], at: NOV(5) }, answer("ok")]);
+    store("c4:owner", [user("who signed up", NOV(5)), call("q", "sql", { sql: "SELECT * FROM club_members" }), result("q", "[]"), answer("nobody")]);
+    const plans = planBackfill(ws.db, "owner", WINDOW, { context: { guestTables: ["club_"] } });
+    expect(plans.map((p) => p.turns[0]!.sources)).toEqual([
+      [{ kind: "file", where: "values.pdf" }],
+      [{ kind: "file", where: "syllabus.png" }],
+      [{ kind: "page", where: "news.example" }],
+      [{ kind: "rows", where: "club_members" }],
+    ]);
+    expect(plans.every((p) => p.turns[0]!.outside)).toBe(true);
+  });
+
+  it("never lets a turn whose time was placed replace anything its key held", async () => {
+    chat("c1:owner", NOV(1));
+    clock = NOV(1);
+    facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact", trust: "owner" });
+    clock = NOV(30);
+    store("c1:owner", [user("city is Waterloo", undefined), answer("ok"), user("timezone is Toronto", undefined), answer("ok"), user("hi", NOV(10)), answer("ok")]);
+    const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
+    expect(report.read.rejected).toBe(1);
+    expect(facts.get("owner", "city", "global")!.value).toBe("Toronto");
+    expect(facts.get("owner", "timezone", "global")).toMatchObject({ value: "Toronto", lastUsedAt: NOV(30) });
+  });
+
+  it("passes over an event no answer can be read for after a few runs, and says so", async () => {
+    chat("c1:owner");
+    store("c1:owner", [user("city is Waterloo", NOV(5))]);
+    const garbled: Inference = {
+      generate: async () => ({ content: [{ type: "text", text: "{ not json" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "fake" }),
+    };
+    for (let run = 1; run < STUCK_TRIES; run++) {
+      const report = await runBackfill(deps(garbled), WINDOW);
+      expect(report.read.error).toMatch(/unreadable/);
+      expect(report.unread).toBe(1);
+    }
+    const last = await runBackfill(deps(garbled), WINDOW);
+    expect(last.read.error).toBeUndefined();
+    expect(last.read.skipped).toHaveLength(1);
+    expect(last.unread).toBe(0);
+  });
+
+  it("logs and embeds the words with secrets taken out", async () => {
+    chat("c1:owner");
+    store("c1:owner", [user("my api key is sk-live-12345", NOV(5)), answer("Kept sk-live-12345 safe.")]);
+    const embedded: string[] = [];
+    const spy = { embed: async (texts: string[]) => { embedded.push(...texts); return embedder.embed(texts); } };
+    await runBackfill(deps(reader({ n: 0 }), undefined, { scrub: (t) => t.replaceAll("sk-live-12345", "[secret api]") }, spy), WINDOW);
+    expect(logged().map((e) => e.text)).toEqual(["my api key is [secret api]", "Kept [secret api] safe."]);
+    expect(embedded.join(" ")).not.toContain("sk-live");
+    expect(planBackfill(ws.db, "owner", WINDOW, { scrub: (t) => t.replaceAll("sk-live-12345", "[secret api]") })[0]!.skipped).toEqual({ backfilled: 1 });
+  });
+
+  it("reports, not throws, when the extractor is already running", async () => {
+    let answer: (() => void) | undefined;
+    const slow: Inference = {
+      generate: async () => {
+        await new Promise<void>((done) => (answer = done));
+        return { content: [{ type: "text", text: '{"ops":[]}' }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "fake" };
+      },
+    };
+    events.append({ userId: "owner", role: "owner", text: "live words" });
+    const d = deps(slow);
+    const first = d.extractor.run();
+    const report = await d.extractor.readHeld(BACKFILL_READER);
+    answer?.();
+    await first;
+    expect(report.error).toBe("the extractor is already running");
   });
 });
