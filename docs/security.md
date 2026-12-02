@@ -117,6 +117,10 @@ could have triggered.
 | Dec 1 | #633 | M | A fixed post could carry a secret's value from a row. | Each value and the post are scrubbed; any change refuses the post. |
 | Dec 1 | #633 | M, injection | A value could still draw an invite or gift card (bare `discord.gg/x`, or its address), carry markup inside a bracketed address, or use an address that does not parse as written; a template could put a value inside a link's target; blank fillers and a leading "+ " passed. | Dots escaped in words; invite and gift addresses shown as words; markup in a bracketed address percent-encoded; an address that does not parse, has a user or an odd host is words; a placeholder in `](...)` or `<...>` refused at save; fillers stripped; "+" escaped. |
 | Dec 1 | #633 | L | A fixed post's query had no time limit. | Run apart from the server under a page query's limit, on save, preview and every run. |
+| Dec 1 | #633 | H, injection | Column tracking read the statement's words, so `main.`-qualified and quoted tables, INSERT OR IGNORE, a subquery before the column and a row-value SET wrote unseen; task tools and programs were not tracked at all. | Cells are compared before and after by SQLite for every tainted write (sql by its plan's tables, tasks and programs over every project table, approved calls resumed later too), kept by rowid and column. |
+| Dec 1 | #633 | M | Holding a whole table held every post once a guest's turn wrote any row of it. | The query carries its row's rowid; only a kept cell of the posted row holds it; a clean write, the owner's yes or the panel clears it. |
+| Dec 1 | #633 | M | An approved held post failed: the resumed call ran outside its job's run. | An ask is resumed as its job's run, with what it had read; the yes counts as the run's one post and is judged on the row read again. |
+| Dec 1 | #633 | L | A placeholder could touch an address, a percent survived in words, invites were matched on the raw string, and a held check could race the fill; marks did not follow migrations. | Refused at save; `%` escaped; invites judged by parsed host and path; the row is judged again after the fill and the post reserved before anything is awaited; marks follow renames and drops. |
 
 ## Prompt injection
 
@@ -314,31 +318,51 @@ masked link, a ping, a role ping, a code fence or a heading. Its stored
 destination asks nothing; any other destination, or words of the model's
 own to the same place, ask as before.
 
-Three more holds. A run's saved yes covers its sql writes to its own
-project's tables, so a tainted run could put the owner's data in the very
-rows its post reads. The columns the model's own sql writes in a tainted
-turn are kept (in `taint.tables`, marked as the model's, apart from rows a
-skill or a program wrote), and a fixed post whose query reads one, or
-reads `*` of such a table, asks with no saved yes covering it, in that run
-and every later one. Job 20's `UPDATE ... SET message_id` touches no column
-its post reads, so its post stays unasked; a run that rewrote the title
-would ask. A run sends its fixed post once. Each value, and the post, is
-scrubbed for the vault's secrets, and a post that would change is not
-sent. The query runs apart from the server under a page query's time
+Held rows. A run's saved yes covers its sql writes to its own project's
+tables, so a tainted run could put the owner's data in the very row its
+post reads. Every write a tainted turn makes (sql, the task tools, a
+skill, shell or Python run, and an approved one resumed later) is watched
+by SQLite itself: each table it can touch (a sql write's tables as its
+plan names them, every project table for the others) is read before and
+after, and each changed cell is kept by table, rowid and column in
+`taint.rows`; a table past 5000 rows, or without rowids, is kept whole. A
+template's query must be one table read row by row, so KOS runs it with
+the rowid of the row it posts. A post asks, with no saved yes, session or
+Auto covering it, only when that row has a kept cell the query names (or
+its table is kept whole): a guest's turn that added another row holds
+nothing. The ask shows the row's kept cells; the owner's yes sends that
+row once and clears its marks. A later clean write to a cell clears it,
+and the owner can clear what a post reads on the schedule's Fixed post
+panel (audited, never a tool); `/trust` and a template edit clear nothing.
+Marks follow a table or column renamed and go with one dropped.
+
+A run sends its fixed post once, an approved one counting as its run's,
+and the row is judged again after it is read. An ask a job's run left is
+resumed as that run (its job and what it had read). Each value, and the
+post, is scrubbed for the vault's secrets, and a post that would change is
+not sent. The query runs apart from the server under a page query's time
 limit (2 s), on save, preview and every run.
+
+Job 20's post: the skill writes today's row before the run reads anything
+from outside, so it is not kept, and the run's `UPDATE ... SET
+message_id` changes a cell the post does not read; no guest turn writes
+`leetcode_daily_daily_posts`. It posts unasked. It asks if a tainted turn
+changes today's date, title, difficulty or url, or if the skill writes
+today's row on a retry after the run has read outside text.
 
 ### Gaps
 
 - A fixed post's values are still what the rows say: escaped, a guest's
   text cannot link, ping or reshape the post, but its words are shown.
-  Rows a skill, a program or a guest wrote count as data, not the
-  model's: a skill a tainted run could change asks before it runs, but a
-  promoted skill's own output (job 20's board) is trusted as the owner's.
-- What the model's sql wrote in a tainted turn is kept with no end: a
-  fixed post reading it asks every run until the mark is cleared, which
-  only editing `taint.tables` does today. Column names are read from the
-  statement, over-reading on purpose (any `name =` in a SET; anything else
-  is the whole table); a write through a view or a trigger is not seen.
+  A clean run's rows (a skill's, before anything outside was read) are
+  trusted as the owner's.
+- Kept cells last until a clean write, the owner's yes to a post of the
+  row, or the panel clears them. A table past 5000 rows is kept whole, so
+  a tainted program run holds every post that reads a large table. Which
+  columns a query reads is read from its words, over-reading on purpose.
+  A write the harness does not see (a daemon's, a program's in a clean
+  turn) is not kept; a template's held check runs its query once in
+  process, bounded by the one-table rule and the save-time limit.
 - A host on the owner's `http.fetch` list is reached unasked in a tainted
   turn, query and all: data can reach that host's logs.
 - A skill or daemon that writes the database itself (node:sqlite) leaves
