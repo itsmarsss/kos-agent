@@ -1,20 +1,38 @@
 import { mcpToolName } from "../tools/mcp.js";
-import { GOOGLE_SERVER } from "./connection.js";
+import { GOOGLE_SERVER, type GoogleSettings } from "./connection.js";
 import { GOOGLE_READS } from "./risk.js";
-import type { GoogleView } from "./routes.js";
 
 /**
  * Who reaches the owner's Google account, and what they are told about it.
  *
- * The owner's own chats at the root and in a project read it: their calendar
- * and mail are the owner's data, asked about in the owner's chat. The
- * orchestrators' allow-lists name these tools exactly, so a write never
- * comes with them; an ordinary chat has the full toolkit already, and a
- * guest's work never reaches Google at all (googleToolRisk refuses it).
+ * KOS at the root reads it: the owner's calendar and mail, asked about in the
+ * owner's own chat. Its allow-list names these tools exactly, so a write
+ * never comes with them; an ordinary chat has the full toolkit already. No
+ * turn reaches Google where others read the answer (a guest's work, a place
+ * that is not the owner's alone, a turn carrying a room's talk), and a
+ * guest's call is refused besides (googleToolRisk).
  */
 
 /** The read tools as KOS's registry names them: mcp.google.<tool>. */
 export const GOOGLE_READ_TOOLS: readonly string[] = GOOGLE_READS.map((t) => mcpToolName(GOOGLE_SERVER, t));
+
+/** Every Google tool, as an allow-list prefix. */
+export const GOOGLE_FAMILY = `mcp.${GOOGLE_SERVER}`;
+
+/** How the connection stands, from KOS's own state: nothing decrypted, nothing a server said. */
+export interface GoogleStanding {
+  /** The vault holds a client. */
+  client: boolean;
+  /** Why the vault cannot be read now. */
+  vault?: string;
+  /** The owner is signed in. */
+  account: boolean;
+  settings: GoogleSettings;
+  signingIn: boolean;
+  jailProblem?: string;
+  /** The server as the MCP module sees it, null when it is not configured to run. */
+  server: { connected: boolean; error?: string } | null;
+}
 
 const WHERE = "Settings > Connections > Google";
 const VAULT = "Settings > Permissions > Secrets";
@@ -28,12 +46,12 @@ const ONLY_WAY = "KOS reaches Google through its mcp.google tools alone: never p
  * starting, the vault locked) could only guess, and guessed a connector on
  * another product. Said from KOS's own state, never from a server's words.
  */
-export function googleLine(view: GoogleView): string | undefined {
+export function googleLine(view: GoogleStanding): string | undefined {
   if (!view.client && !view.account) return undefined;
   return `Google: ${googleState(view)}. ${ONLY_WAY}`;
 }
 
-function googleState(view: GoogleView): string {
+function googleState(view: GoogleStanding): string {
   if (!view.settings.on) return `switched off by the owner in ${WHERE}`;
   if (!view.client) {
     if (!view.vault) return `its client is missing; the owner adds it under ${WHERE}`;

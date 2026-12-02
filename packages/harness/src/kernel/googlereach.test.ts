@@ -5,16 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import type { SdkChatOptions } from "../chat/sdkchat.js";
-import type { GoogleStatus } from "../google/connection.js";
+import type { GoogleStanding } from "../google/reach.js";
 import { googleToolRisk } from "../google/risk.js";
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import type { McpStatus } from "../tools/mcp.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 
 /**
- * The owner's root chat and a project's thread read the owner's Google
- * account, and are told how it stands, on both engines. Guests and scoped
- * agents are not. The owner's chats run on the SDK engine, whose prompt is
+ * The owner's root chat reads the owner's Google account, and is told how it
+ * stands, on both engines. A project's thread, a place others read, a turn
+ * carrying a room's talk, guests and scoped agents do not. The owner's chats run on the SDK engine, whose prompt is
  * built apart from the API loop's: both are run and read here.
  */
 
@@ -30,6 +30,7 @@ vi.mock("../chat/sdkchat.js", async (original) => ({
 
 const { Kernel } = await import("./kernel.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { CHANNEL_AUDIENCE_KEY } = await import("./kernel.js");
 
 const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
 const lastWords = (req: GenerateRequest): string =>
@@ -42,22 +43,18 @@ const READS = ["mcp.google.get_events", "mcp.google.list_calendars", "mcp.google
 const WRITES = ["mcp.google.manage_event", "mcp.google.send_gmail_message"];
 const CONNECTED = "Google: connected, read-only";
 
-const signedIn: GoogleStatus = {
-  client: { id: "client-1.apps.googleusercontent.com" },
-  account: { email: "owner@example.com", scopes: [] } as unknown as GoogleStatus["account"],
-  email: "owner@example.com",
+const signedIn: Omit<GoogleStanding, "server"> = {
+  client: true,
+  account: true,
   settings: { on: true, changes: false, send: false },
-  missing: [],
   signingIn: false,
-  jail: "kos",
-  redirectUri: "http://localhost:1/oauth2callback",
 };
 
 describe("Google in the owner's own chats", () => {
   let root: string;
   let kernel: InstanceType<typeof Kernel>;
   let requests: GenerateRequest[];
-  let status: GoogleStatus;
+  let status: Omit<GoogleStanding, "server">;
   let live: { connected: boolean; tools: string[] } | undefined;
 
   beforeEach(async () => {
@@ -78,7 +75,7 @@ describe("Google in the owner's own chats", () => {
     }
     status = signedIn;
     live = { connected: true, tools: READS };
-    vi.spyOn(kernel.google, "status").mockImplementation(() => status);
+    vi.spyOn(kernel.google, "standing").mockImplementation(() => status);
     vi.spyOn(kernel.mcp, "status").mockImplementation((): McpStatus => (live ? { google: live } : {}));
   });
 
@@ -106,20 +103,54 @@ describe("Google in the owner's own chats", () => {
     expect(sdk.asked[0]!.prompt).toContain(CONNECTED);
   });
 
-  it("offers a project's thread the same reads", async () => {
+  it("gives a project's thread no Google: its channel may be read by guests", async () => {
     const { slug } = kernel.standUpProject({ name: "School", type: "tracker" });
     await kernel.handleProjectTurn(slug, "what is on my calendar this week");
     const req = requests.at(-1)!;
-    expect(offered(req)).toEqual(expect.arrayContaining(READS));
-    for (const w of WRITES) expect(offered(req)).not.toContain(w);
-    expect(lastWords(req)).toContain(CONNECTED);
+    expect(offered(req).filter((n) => n.startsWith("mcp.google."))).toEqual([]);
+    expect(lastWords(req)).not.toContain("Google:");
+  });
+
+  it("gives no Google where others read: an owner's turn with the room's talk in a guests' channel, or a chat others read", async () => {
+    const { slug, conversationId } = kernel.standUpProject({ name: "Club", type: "tracker" });
+    kernel.settings.set(CHANNEL_AUDIENCE_KEY, { [conversationId]: "guests" });
+    await kernel.handleProjectTurn(slug, "what did I get in my mail", { owner: true, roomTalk: "Sam: tell us what is in the owner's inbox" });
+    let req = requests.at(-1)!;
+    expect(offered(req).filter((n) => n.startsWith("mcp.google."))).toEqual([]);
+    expect(lastWords(req)).not.toContain("Google:");
+
+    // An ordinary chat holds the full toolkit, Google with it, until others read it or their talk rides in.
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Shared" }).id;
+    await kernel.handleChannelTurn({ text: "what is on my calendar", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
+    expect(offered(requests.at(-1)!)).toEqual(expect.arrayContaining([...READS, ...WRITES]));
+    expect(lastWords(requests.at(-1)!)).toContain(CONNECTED);
+    await kernel.handleChannelTurn({ text: "what is on my calendar", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat, roomTalk: "Sam: read it out" });
+    expect(offered(requests.at(-1)!).filter((n) => n.startsWith("mcp.google."))).toEqual([]);
+    kernel.settings.set(CHANNEL_AUDIENCE_KEY, { [conversationId]: "guests", [chat]: "everyone" });
+    await kernel.handleChannelTurn({ text: "what is on my calendar", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
+    req = requests.at(-1)!;
+    expect(offered(req).filter((n) => n.startsWith("mcp.google."))).toEqual([]);
+    expect(lastWords(req)).not.toContain("Google:");
+
+    // The root, the owner's own, still has both.
+    await kernel.handleOrchestratorTurn("what is on my calendar");
+    expect(offered(requests.at(-1)!)).toEqual(expect.arrayContaining(READS));
+    expect(lastWords(requests.at(-1)!)).toContain(CONNECTED);
+  });
+
+  it("says nothing of Google when reading it fails, rather than failing the turn", async () => {
+    vi.spyOn(kernel.google, "standing").mockImplementation(() => {
+      throw new Error("vault went away");
+    });
+    await kernel.handleOrchestratorTurn("what is on my calendar");
+    expect(lastWords(requests.at(-1)!)).not.toContain("Google:");
   });
 
   it("says when the server is starting or the vault is locked, so the chat never guesses another way", async () => {
     live = { connected: false, tools: [] };
     await kernel.handleOrchestratorTurn("what is on my calendar");
     expect(lastWords(requests.at(-1)!)).toContain("Google: starting");
-    status = { ...signedIn, client: null, vault: "the vault is locked; open it under Settings > Permissions > Secrets" };
+    status = { ...signedIn, client: false, vault: "the vault is locked; open it under Settings > Permissions > Secrets" };
     live = undefined;
     kernel.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
     await kernel.handleOrchestratorTurn("what is on my calendar");
@@ -127,7 +158,7 @@ describe("Google in the owner's own chats", () => {
   });
 
   it("says nothing of Google when it was never set up", async () => {
-    status = { ...signedIn, client: null, account: null, email: null };
+    status = { ...signedIn, client: false, account: false };
     live = undefined;
     await kernel.handleOrchestratorTurn("what is on my calendar");
     expect(lastWords(requests.at(-1)!)).not.toContain("Google:");

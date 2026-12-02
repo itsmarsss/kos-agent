@@ -65,6 +65,11 @@ export function storeClient(secrets: SecretsRegistry, client: GoogleClient): str
   return vault.add({ label: CLIENT_LABEL, kind: "apikey", values, use: { harness: GOOGLE_HARNESS } });
 }
 
+/** Whether the open vault holds a client, read from its list without decrypting a value. */
+export function hasClient(secrets: SecretsRegistry): boolean {
+  return openVault(secrets)?.harness(GOOGLE_HARNESS) !== undefined;
+}
+
 /** The client from the vault, while it is open and holds one. */
 export function readClient(secrets: SecretsRegistry): GoogleClient | undefined {
   const vault = openVault(secrets);

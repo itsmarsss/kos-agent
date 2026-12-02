@@ -11,9 +11,8 @@ import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, throw
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
-import type { GoogleConnection, Warm } from "../google/connection.js";
-import { GOOGLE_READ_TOOLS, googleLine } from "../google/reach.js";
-import { googleView } from "../google/routes.js";
+import { GOOGLE_SERVER, type GoogleConnection, type Warm } from "../google/connection.js";
+import { GOOGLE_FAMILY, GOOGLE_READ_TOOLS, googleLine } from "../google/reach.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
@@ -397,12 +396,19 @@ const SURFACE_BRIEF = [
  * the conversation cannot drift it, and it holds for workspaces that predate
  * it. The chats.* tools are restricted and arrive separately as a grant;
  * kos.status is here so KOS at the root can say how KOS itself is doing.
- * Google's read tools are here by name: the root and a project's thread are
- * the owner's own chats, and asked "what is on my calendar" the root had no
+ * Google's read tools are here by name: the root is the owner's own chat,
+ * and asked "what is on my calendar" it had no
  * way to look and told the owner Google was not connected. Its writes are
  * not, so they stay with an ordinary chat, where they ask.
  */
 const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, ...GOOGLE_READ_TOOLS];
+
+/**
+ * A project's own orchestrator's reach: the root's without Google. A
+ * project's channel may be read by guests, and an owner's turn there would
+ * answer what it read into their channel.
+ */
+const PROJECT_ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL];
 
 /**
  * What a project's own orchestrator is granted: the root's chats, blobs and
@@ -1405,9 +1411,14 @@ export class Kernel {
         const allow: string[] | undefined = guest
           ? guestTools(opts.allow ?? conversation?.toolAllow, guest.home !== undefined)
           : (opts.allow ?? conversation?.toolAllow ?? undefined);
+        // The owner's Google account is read only where the owner alone reads
+        // the answer: never a guest's work, a place others read, or a turn
+        // carrying what others in the room said.
+        const ownersAlone = !guest && !opts.roomTalk?.trim() && this.threadOwnerOnly(sessionId);
         const tools = this.guardedTools({
           userId,
           conversationId: sessionId,
+          ...(ownersAlone ? {} : { withhold: [GOOGLE_FAMILY] }),
           turnId,
           signal: stop.signal,
           // A schedule's prompt, a blob's own timer, a guest: the owner did not start this one.
@@ -1498,8 +1509,8 @@ export class Kernel {
         // A job with a fixed post, on either engine, learns how to send it.
         const fixedTo = scheduledId !== undefined ? this.crons.get(scheduledId)?.postTemplate?.to : undefined;
         const fixedNote = fixedTo ? fixedPostNote(fixedTo) : null;
-        // How Google stands, for a turn that may read it: never a guest's, nor one whose scope leaves it out.
-        const google = !guest && allowsTool(allow, GOOGLE_READ_TOOLS[0]!) ? googleLine(googleView(this)) : undefined;
+        // How Google stands, for a turn that may read it: only where the owner alone reads, and not when its scope leaves it out.
+        const google = ownersAlone && allowsTool(allow, GOOGLE_READ_TOOLS[0]!) ? this.googleNow() : undefined;
         const googleNote = google ? `## Connections\n${google}` : null;
         const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, googleNote, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
@@ -3461,7 +3472,7 @@ export class Kernel {
       sessionId: id,
       userId: this.profile.ownerId,
       grant: PROJECT_ORCHESTRATOR_GRANT,
-      allow: [...ORCHESTRATOR_SCOPE],
+      allow: [...PROJECT_ORCHESTRATOR_SCOPE],
       ...(opts.channel ? { channel: opts.channel } : {}),
       ...(opts.attachments ? { attachments: opts.attachments } : {}),
       // A guest's words in a project's channel were arriving as the owner's:
@@ -3532,7 +3543,7 @@ export class Kernel {
         ...(from ? { from } : {}),
         ...(trail.length ? { trail } : {}),
         // A guest's work is no orchestrator's: it runs with the guest tools the target's own scope allows.
-        ...(orchestrates && !as.guest ? { grant: projectChat ? PROJECT_ORCHESTRATOR_GRANT : [...CHAT_TOOLS, ...BLOB_TOOLS, ...DISCORD_TOOLS], allow: [...ORCHESTRATOR_SCOPE] } : {}),
+        ...(orchestrates && !as.guest ? { grant: projectChat ? PROJECT_ORCHESTRATOR_GRANT : [...CHAT_TOOLS, ...BLOB_TOOLS, ...DISCORD_TOOLS], allow: projectChat ? [...PROJECT_ORCHESTRATOR_SCOPE] : [...ORCHESTRATOR_SCOPE] } : {}),
       });
     /*
      * In the target's own lane, behind anything already running there.
@@ -4108,6 +4119,19 @@ export class Kernel {
    * gate fails closed: the project's channel and the blob's must both be the
    * owner's alone, as must its own, wherever the thread now sits.
    */
+  /**
+   * The line a turn is told about Google, or none. Read every turn, so from
+   * cheap state (no value decrypted), and never the reason a turn fails.
+   */
+  private googleNow(): string | undefined {
+    try {
+      const live = this.mcp.status()[GOOGLE_SERVER];
+      return googleLine({ ...this.google.standing(), server: live ? { connected: live.connected, ...(live.error ? { error: live.error } : {}) } : null });
+    } catch {
+      return undefined;
+    }
+  }
+
   threadOwnerOnly(conversationId: string): boolean {
     const audiences = this.channelAudiences();
     const own = this.audienceOf(conversationId);
@@ -4665,6 +4689,8 @@ export class Kernel {
     turnId?: string;
     /** Hard allow-list from the conversation, when it is a scoped agent. */
     allow?: string[];
+    /** Families withheld whatever the allow-list says. */
+    withhold?: readonly string[];
     /** Restricted tools granted for this turn. */
     grant?: string[];
     /** Told the first time a call in this turn suspends on the owner. */
@@ -4736,6 +4762,7 @@ export class Kernel {
           ? (this.conversations.get(opts.conversationId)?.projectSlug ?? undefined)
           : undefined,
       ...(opts.allow !== undefined ? { allow: opts.allow } : {}),
+      ...(opts.withhold?.length ? { withhold: opts.withhold } : {}),
       ...(opts.grant?.length ? { grant: opts.grant } : {}),
       ...(opts.waitForApproval === false ? { waitForApproval: false } : {}),
       ...(opts.attended === false ? { attended: false } : {}),
