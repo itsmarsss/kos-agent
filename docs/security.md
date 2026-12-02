@@ -93,6 +93,11 @@ could have triggered.
 | Nov 26 | #630 | M, injection | Auto's shell was exempt as offline, but its jail is local and loopback proxies reach out. | No Auto exemption for programs in a tainted turn. |
 | Nov 26 | #630 | M | Four guards had no test that failed without them (site session, learned yes, burst, a denial's resume). | Tests for each. |
 | Nov 26 | #630 | L, injection | The card line kept line separators and direction marks. | Stripped, the rest shown as code points. |
+| Dec 1 | #630 | H, injection | A card's picture or thumbnail from a tainted chat's answer path (an answer after a decision, a resumed turn, a job's) was still fetched by Discord; iMessage linked bare `www.` and `host.tld/path` addresses. | Discord draws no card picture for a tainted chat's message, and brackets every address it posts; iMessage writes every address, bare ones included, as no link. |
+| Dec 1 | #630 | H, injection | Memory kept from outside text reached clean turns: recalled claims and a tainted chat's answers, logged as the agent's, steered them untainted. | A recalled external claim taints the turn; a tainted chat's answers are logged as outside text's and recalled only in that chat; memory reads that return outside text taint the reader. |
+| Dec 1 | #630 | M, injection | With the owner's data read, which of the page's own links a turn followed could spell it out. | After a private read, one linked address unless the owner named the site; another asks. |
+| Dec 1 | #630 | M, injection | A file kept no provenance: moved or copied out of uploads, written by a tainted turn, or read by a program with a path that did not say uploads, it read as clean. | Files keep where they came from (`taint.files`): moves and copies carry it, tainted turns' writes get it, reads of them taint, and a shell or Python run in a folder holding one is a source. Trusting a chat again does not clear it. |
+| Dec 1 | #630 | M, injection | A job's runs shared one history, so one run's read steered and tainted every later run. | Each run of a job starts from no history (the last set aside, still shown); a blob keeps its history and taint until trusted again on its page. |
 
 ## Prompt injection
 
@@ -144,8 +149,13 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
 - Google's server: mail by its sender, Drive, Docs and Calendar; any other
   MCP server's result: that server. Errors count as results.
 - A file under an `uploads/` or `downloads/` folder however it is spelled
-  (`workspace:`, any case), read, found by a search, or named by a shell
-  or Python run; a file sent with the owner's message; an artifact.
+  (`workspace:`, any case), or one kept as from outside (`taint.files`: sent
+  with the owner's message, moved or copied from such a file, or written by
+  a tainted turn), read, found by a search, or named by a shell or Python
+  run; any shell or Python run in a folder holding one; an artifact.
+- Memory: a claim kept from outside text recalled into the turn, and a
+  memory read (`memory.recall`, `unread`, `review`, `trace`, pages) that
+  returns one; `memory.thread` of a tainted chat.
 - A prompt skill's instructions until the owner keeps them as they are
   (`skills.commit`, pinned by hash as a script skill is).
 - Discord reads, a guest's own turn, room talk, a reply quoting someone
@@ -188,7 +198,8 @@ address that could carry what the turn read: a site nobody named, a query
 or a fragment, or a path no text it read linked, wherever in the call the
 address is (a script, text typed into a form). An address the owner wrote
 is theirs, and a site is named only by a domain or an address written
-whole. So do a root chat's writes outside `scratch/`, and work set up for
+whole. Once the owner's data is read, one address the page linked may be
+followed; a second asks unless the owner named the site. So do a root chat's writes outside `scratch/`, and work set up for
 later (`cron.schedule`, `blobs.create`, `improve.suggest`). A risky step
 on a page is covered only on a site the owner named this turn, after
 reading only that site and nothing of theirs.
@@ -206,36 +217,51 @@ reach), and every later turn there starts tainted with them: the page's
 text is still in the history, in a summary written from it, or restated by
 the SDK engine. A fork carries them; an aside borrows them with the
 history it reads. The chat header says "Read outside text" while it holds
-any, with "Trust this chat again"; `/trust` does the same from Discord or
-the dashboard, never from a text message; `/clear` and a new chat end it.
-A chat's answers on Discord and iMessage go without link previews while it
-is tainted.
+any, with "Trust this chat again" (a blob's page too); `/trust` does the
+same from Discord or the dashboard, never from a text message; `/clear`
+and a new chat end it. Trusting a chat clears its history's taint, never a
+file's or a table's provenance. A tainted chat's answers are logged to
+memory as outside text's, recalled in that chat alone. On Discord every
+address goes in angle brackets and a tainted chat's cards draw no picture;
+on iMessage every address is written so Messages makes no link.
+
+Each run of a scheduled job starts from no history, its last run set aside
+(still shown above it), so one run's reads neither steer nor taint the
+next. A blob's history is its memory, so it keeps it.
 
 ### Jobs that now ask
 
-From the live jobs' recent runs (Nov 24 to 26). A job's runs share its
-chat, so once a run reads outside text every later run starts tainted.
+From the live jobs' recent runs (Nov 24 to 26), each run now starting from
+no history.
 
-- **LeetCode Daily 9 AM Board**: its post to #leetcode asks every run, and
-  from the second run on so does its first `skills.run`. Narrowest safe
-  exceptions, not enabled: start each run of a job from no history, so one
-  run's reads do not taint the next; and let a job's saved yes cover a post
-  that is a fixed template filled only from the rows (defense 7).
+- **LeetCode Daily 9 AM Board**: its post to #leetcode asks every run (its
+  skill's output and the guest rows taint the run); its skill run, first in
+  the run, does not. Narrowest safe exception, not enabled: let a job's
+  saved yes cover a post that is a fixed template filled only from the
+  rows (defense 6).
 - **Monthly watch: LFX and Apart**: the second site's visit, and any page
   neither linked, asks once a month. Exception, not enabled: count
   addresses written in a job's own prompt as the owner's.
+- **kos.memory and kos.dream**: a run whose unread events or reviewed
+  claims include outside text's is tainted, so its merges, pages, forgets
+  and archives ask, and what it remembers is kept as external. Expect
+  these asks after the owner's chats read pages or mail.
+- **Hourly AI research scan**: unchanged itself, but the rows it writes in
+  a tainted run (`interview_prep_leads`) are kept as tainted, so an owner
+  chat reading them is tainted too.
 - Unchanged: the backfill (its row write is a project table), the school
   digest and nudge, the kickoff (its fetches are to hosts on the owner's
-  list, which stay safe), the research scan (its skill is promoted, so
-  safe) and the blobs (their posts are to the owner alone, their writes
-  inside their folders).
+  list), kos.observe (its notes stay local), and the blobs (their posts are
+  to the owner alone, their writes inside their folders); a blob that
+  reads Discord, such as recap, shows "Read outside text" on its page.
 
 ### Gaps
 
 - A host on the owner's `http.fetch` list is reached unasked in a tainted
   turn, query and all: data can reach that host's logs.
 - A skill or daemon that writes the database itself (node:sqlite) leaves
-  rows a later turn reads untainted; so does a file a tainted turn wrote.
+  rows a later turn reads untainted; a shell run's own writes are not kept
+  as tainted, though any later run in that folder is a source.
 - Shell and Python output is a source only when the command names
   `uploads/` or `downloads/`: one that fetches a page brings its text in
   untainted (it asks to run, in a tainted turn, but not in a clean one).
