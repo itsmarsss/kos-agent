@@ -125,6 +125,9 @@ could have triggered.
 | Dec 1 | #633 | M, injection | A clean write cleared marks, and a clean copy of a marked row (INSERT ... SELECT) made an unmarked one. | Only the owner's yes or the panel clears; a write that can read a kept cell (by its plan, or any program while marks exist) marks what it changes. |
 | Dec 1 | #633 | M | Table taint for sql writes still came from the statement's words. | From the tables whose cells SQLite saw change. |
 | Dec 1 | #633 | L | A same-table subquery could show another row; a column named like an aggregate was refused; triggers and foreign keys wrote unwatched tables; snapshots had no byte cap. | One SELECT only; aggregates matched as calls; such writes watch every project table; 8 MB cap, then whole. |
+| Dec 1 | #633 | M, injection | A clean `UPDATE t SET a = b` copied a kept cell within its row unseen: the plan opens t for writing only. | A write's own tables count as read. |
+| Dec 1 | #633 | M | The ask cards showed the fixed post as a cut summary line, so a yes could still be given to words not seen. | Every surface shows the post whole; the stamp stays off the card. |
+| Dec 1 | #633 | L, injection | A promoted skill's clean run could copy a kept value into a post's table unmarked. | Its changes to those tables are checked for a kept cell's text, and such cells are marked. |
 
 ## Prompt injection
 
@@ -331,10 +334,13 @@ table has a trigger or another table's foreign key points at it) is read
 before and after, and each changed cell is kept by table, rowid and column
 in `taint.rows`; a table past 5000 rows or 8 MB, or without rowids, is
 kept whole. A write is watched when its turn had read outside text, or
-when it can copy a kept cell: a sql write whose plan reads a kept, tainted
-or guest table, or a program while anything is kept (a promoted skill
-whose files are as approved, in a clean turn, aside), and approved calls
-resumed later too. The tables whose cells changed are what `taint.tables`
+when it can copy a kept cell: a sql write whose plan reads or writes a
+kept, tainted or guest table (`UPDATE t SET a = b` copies within a row
+through the write cursor alone), or a program while anything is kept, and
+approved calls resumed later too. A promoted skill whose files are as
+approved, in a clean turn, is the owner's code: its writes are not kept,
+except a changed cell in a table a fixed post reads whose new value holds
+a kept cell's text (eight characters or more) whole, which is. The tables whose cells changed are what `taint.tables`
 keeps, as SQLite reports them. A clean write never clears a mark.
 
 A template's query must be one SELECT of one table read row by row (no
@@ -343,7 +349,10 @@ KOS runs it with the rowid of the row it posts. A post asks, with no saved
 yes, session or Auto covering it, only when that row has a kept cell the
 query names, or its table is kept whole: a guest's turn that added another
 row holds nothing. When it asks, the call carries the exact post as it
-would go (`post`, shown whole on the ask) and a hash of it; on the owner's
+would go and a hash of it; every ask card (the dashboard's, Discord's in a
+code block its own backticks cannot close, or a file when longer than a
+card, KOS for Mac's and iPhone's as the heading) shows the post whole, and
+none of the stamp; on the owner's
 yes KOS fills it again and sends it only if the row and the hash still
 match, then clears that row's marks. A row rewritten while the ask waited
 sends nothing. The schedule's Fixed post panel lists each kept row the
@@ -374,7 +383,9 @@ today's row on a retry after the run has read outside text.
 - Kept cells last until the owner's yes to a post of the row, or the
   panel, clears them. A table past 5000 rows or 8 MB is kept whole, so a
   tainted program run holds every post that reads a large table, and a
-  clean program run while anything is kept marks what it changes. Which
+  clean program run while anything is kept marks what it changes. A
+  promoted skill's copy is found only when it holds a kept value whole,
+  eight characters or more; a whole-table mark has no value to look for. Which
   columns a query reads is read from its words, over-reading on purpose.
   A write the harness does not see (a daemon's) is not kept.
 - A host on the owner's `http.fetch` list is reached unasked in a tainted
