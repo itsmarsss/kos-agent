@@ -17,7 +17,13 @@ const SKIPPED = new Set(["node_modules", ".git", ".kos", ".venv", "__pycache__"]
 /** The most files one look counts: past this a folder is too big to watch, and nothing is claimed for it. */
 const FILES_MAX = 20_000;
 
-/** The files under a folder, from the workspace's root, each with its size and time: compared before and after a run. */
+/**
+ * The files under a folder, from the workspace's root, each with its inode,
+ * size and time: compared before and after a run. The inode tells a file
+ * moved over another of the same size within the same millisecond apart,
+ * which size and time alone do not; a path new or gone counts whatever it
+ * holds (`changed`).
+ */
 export function fileMarks(root: string, folder: string): Map<string, string> {
   const out = new Map<string, string>();
   const walk = (rel: string): void => {
@@ -34,7 +40,7 @@ export function fileMarks(root: string, folder: string): Map<string, string> {
       try {
         const st = statSync(join(root, path));
         if (st.isDirectory()) walk(path);
-        else if (st.isFile()) out.set(path, `${st.size}:${st.mtimeMs}`);
+        else if (st.isFile()) out.set(path, `${st.ino}:${st.size}:${st.mtimeMs}`);
       } catch {
         // Gone between the listing and the look: not this run's to claim.
       }

@@ -949,8 +949,11 @@ describe("GuardedTools", () => {
       mkdirSync(join(root, "projects/a/notes"), { recursive: true });
       writeFileSync(join(root, "projects/a/notes/in.txt"), "outside text");
       ws.db.exec("CREATE TABLE a_leads (id INTEGER PRIMARY KEY, title TEXT)");
+      // Each run moves the file to a new name, as `mv` does: same size, same time, a path that was not there.
+      let runs = 0;
       registry.register({ name: "shell.run", description: "s", inputSchema: { type: "object" } }, () => {
-        renameSync(join(root, "projects/a/notes/in.txt"), join(root, "projects/a/notes/moved.txt"));
+        runs += 1;
+        renameSync(join(root, "projects/a/notes/in.txt"), join(root, `projects/a/notes/moved${runs}.txt`));
         return "moved";
       });
       registry.register({ name: "skills.run", description: "k", inputSchema: { type: "object" } }, () => {
@@ -974,7 +977,8 @@ describe("GuardedTools", () => {
       const tainted = guarded(deps);
       await tainted.execute("mcp.mail.read", {});
       await tainted.execute("shell.run", { command: "mv notes/in.txt notes/moved.txt" });
-      expect(files).toEqual(expect.arrayContaining(["projects/a/notes/moved.txt"]));
+      expect(files).toEqual(expect.arrayContaining(["projects/a/notes/moved2.txt"]));
+      expect(files).not.toContain("projects/a/notes/moved1.txt");
       // A skill's output taints its turn, so the rows it writes are kept as tainted, in any turn.
       await guarded(deps).execute("skills.run", { name: "scan" });
       expect(tables).toEqual(["a_leads"]);
