@@ -158,6 +158,18 @@ describe("runs left for later when the model is out of reach", () => {
     sched.stop();
   });
 
+  it("never holds a job of stored actions, which calls no model", async () => {
+    const due = new Date(NOW - 30 * MINUTE_MS);
+    const backup = store.create({ name: "kos.backup", schedule: `${due.getUTCMinutes()} ${due.getUTCHours()} * * *`, type: "actions", actions: [], enabled: true });
+    store.markRun(backup.id, due.getTime() - 23 * HOUR_MS);
+    const sched = scheduler({ ready: async () => "couldn't reach the model" });
+    sched.start();
+    sched.catchUp();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fired).toEqual([backup.id]);
+    sched.stop();
+  });
+
   it("never gates Run now: the owner is there to see it", async () => {
     const id = daily(30 * MINUTE_MS);
     const sched = scheduler({ ready: async () => "couldn't reach the model" });

@@ -276,7 +276,8 @@ export class CronScheduler {
    */
   private async fireScheduled(job: CronJob, slot: number, retry = false): Promise<FireOutcome> {
     if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
-    const wait = (await this.options.ready?.()) ?? null;
+    // Stored actions call no model: the backup and the like run whatever the model's state.
+    const wait = job.type === "self_prompt" ? ((await this.options.ready?.()) ?? null) : null;
     if (wait) {
       this.options.onDefer?.(job, slot, wait);
       this.defer(job, slot, false);
