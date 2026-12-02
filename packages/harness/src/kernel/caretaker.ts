@@ -160,7 +160,7 @@ export class Caretaker {
      * said silently, over the same notice where the surface can edit one,
      * so a job failing every morning is one ping, not one a run.
      */
-    this.tell(text, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing ? { notice: `health:${key}` } : {}) });
+    this.tell(text, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
     if (notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
       void this.startFix({ label, error: error ?? "no error given", what: "scheduled job", ref: key }).catch(() => undefined);
     }

@@ -73,7 +73,7 @@ describe("looking after failures", () => {
     const sent: NotifyPayload[] = [];
     const c = new Caretaker(deps({
       behaviour: () => ({ autoFix: false, fixSteps: 24 }),
-      health: { observe: (_k, label, ok) => (ok ? { kind: "recovered", key: "cron:7", streak: 3, ping: false, text: `${label} is working again.` } : { kind: "failing", key: "cron:7", streak: 1, ping: true, text: `${label} failed.` }) },
+      health: { observe: (_k, label, ok) => (ok ? { kind: "recovered", key: "cron:7", streak: 3, ping: false, standing: false, text: `${label} is working again.` } : { kind: "failing", key: "cron:7", streak: 1, ping: true, standing: true, text: `${label} failed.` }) },
       notify: async (p) => void sent.push(p),
     }));
     c.report("cron:7", "Nightly", false, "boom", "cron:7");
@@ -89,12 +89,24 @@ describe("looking after failures", () => {
     const sent: NotifyPayload[] = [];
     const c = new Caretaker(deps({
       behaviour: () => ({ autoFix: false, fixSteps: 24 }),
-      health: { observe: () => ({ kind: "failing", key: "cron:7", streak: 3, ping: false, text: "Nightly failed 3 times." }) },
+      health: { observe: () => ({ kind: "failing", key: "cron:7", streak: 3, ping: false, standing: true, text: "Nightly failed 3 times." }) },
       notify: async (p) => void sent.push(p),
     }));
     c.report("cron:7", "Nightly", false, "boom", "cron:7");
     await Promise.resolve();
     expect(sent).toEqual([{ text: "Nightly failed 3 times.", target: { kind: "owner" }, place: "cron:7", silent: true, notice: "health:cron:7" }]);
+  });
+
+  it("posts a different failure inside the day as a silent message of its own, not over the pinged one", async () => {
+    const sent: NotifyPayload[] = [];
+    const c = new Caretaker(deps({
+      behaviour: () => ({ autoFix: false, fixSteps: 24 }),
+      health: { observe: () => ({ kind: "failing", key: "cron:7", streak: 2, ping: false, standing: false, text: "Nightly failed: bang." }) },
+      notify: async (p) => void sent.push(p),
+    }));
+    c.report("cron:7", "Nightly", false, "bang", "cron:7");
+    await Promise.resolve();
+    expect(sent).toEqual([{ text: "Nightly failed: bang.", target: { kind: "owner" }, place: "cron:7", silent: true }]);
   });
 
   it("says nothing of a recovery the monitor does not report", async () => {

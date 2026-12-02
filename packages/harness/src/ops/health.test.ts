@@ -165,9 +165,10 @@ describe("pinging the owner for a job's failure", () => {
     advance(60 * 60_000);
     health.observe("cron:2", "kickoff", false, "boom");
     // The third failure speaks, without a ping.
-    expect(health.observe("cron:2", "kickoff", false, "boom")).toMatchObject({ kind: "failing", streak: 3, ping: false });
-    // A changed error speaks too, still silent inside the day.
-    expect(health.observe("cron:2", "kickoff", false, "bang")?.ping).toBe(false);
+    expect(health.observe("cron:2", "kickoff", false, "boom")).toMatchObject({ kind: "failing", streak: 3, ping: false, standing: true });
+    expect(health.observe("cron:2", "kickoff", false, "boom")).toBeNull();
+    // A changed error speaks too, still silent inside the day, and as a message of its own.
+    expect(health.observe("cron:2", "kickoff", false, "bang")).toMatchObject({ ping: false, standing: false });
   });
 
   it("does not ping again for a job that recovered and failed the same day", () => {
@@ -175,7 +176,8 @@ describe("pinging the owner for a job's failure", () => {
     expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(true);
     expect(health.observe("cron:2", "kickoff", true, null)).toMatchObject({ kind: "recovered", ping: false });
     advance(2 * 60 * 60_000);
-    expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(false);
+    // Silent, and not written over the first failure's message, which a recovery came after.
+    expect(health.observe("cron:2", "kickoff", false, "boom")).toMatchObject({ ping: false, standing: false });
     advance(DAY_MS);
     health.observe("cron:2", "kickoff", true, null);
     expect(health.observe("cron:2", "kickoff", false, "boom")?.ping).toBe(true);

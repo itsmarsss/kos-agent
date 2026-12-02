@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS health_state (
 );
 CREATE TABLE IF NOT EXISTS health_pings (
   key TEXT PRIMARY KEY,
-  at INTEGER NOT NULL
+  at INTEGER NOT NULL,
+  notice TEXT
 );
 `;
 
@@ -69,6 +70,12 @@ export interface HealthNotice {
    * pings once, not each time.
    */
   ping: boolean;
+  /**
+   * Whether this is news of the failure last pinged, the same error with no
+   * recovery since: an update the surface may write over that message. A
+   * different error, or a failure after a recovery, is a message of its own.
+   */
+  standing: boolean;
 }
 
 export interface FailingJob {
@@ -141,6 +148,8 @@ export class HealthMonitor {
     if (ok) {
       if (!previous) return null;
       this.db.prepare(`DELETE FROM health_state WHERE key = ?`).run(key);
+      // The failure's message is history now: a later failure is not written over it.
+      this.db.prepare(`UPDATE health_pings SET notice = NULL WHERE key = ?`).run(key);
       // Only worth saying if the breakage was reported. A job that failed once
       // silently and then worked is not news.
       if (previous.notified_at_streak === null) return null;
@@ -149,6 +158,7 @@ export class HealthMonitor {
         key,
         streak: previous.streak,
         ping: false,
+        standing: false,
         text: `${label} is working again, after ${previous.streak} failed ${
           previous.streak === 1 ? "run" : "runs"
         } over ${howLong(at - previous.since)}.`,
@@ -196,17 +206,17 @@ export class HealthMonitor {
       kind: "failing",
       key,
       streak,
-      ping: this.pings(key, at),
+      ...this.pings(key, at, message ?? ""),
       text: `${label} failed: ${message ?? "no error given"}.${context}`,
     };
   }
 
-  /** Whether a failure told now pings, and if it does, that it did. */
-  private pings(key: string, at: number): boolean {
-    const last = this.db.prepare(`SELECT at FROM health_pings WHERE key = ?`).get(key) as { at: number } | undefined;
-    if (last && at - last.at < PING_EVERY_MS) return false;
-    this.db.prepare(`INSERT INTO health_pings (key, at) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at`).run(key, at);
-    return true;
+  /** Whether a failure told now pings, and if it does, that it did and with what; if not, whether it is news of the pinged one. */
+  private pings(key: string, at: number, error: string): { ping: boolean; standing: boolean } {
+    const last = this.db.prepare(`SELECT at, notice FROM health_pings WHERE key = ?`).get(key) as { at: number; notice: string | null } | undefined;
+    if (last && at - last.at < PING_EVERY_MS) return { ping: false, standing: last.notice === error };
+    this.db.prepare(`INSERT INTO health_pings (key, at, notice) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET at = excluded.at, notice = excluded.notice`).run(key, at, error);
+    return { ping: true, standing: true };
   }
 
   /**
