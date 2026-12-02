@@ -57,6 +57,14 @@ export interface Reply {
   sessionId?: string;
 }
 
+/** A job's fixed post as the host keeps it: text with {column} placeholders, the query that fills it, where it goes, and the most one value keeps. */
+export interface PostTemplateWire {
+  text: string;
+  query: string;
+  to: string;
+  fieldMax?: number;
+}
+
 export class KosClient {
   private readonly baseUrl: string;
   private readonly token?: string;
@@ -202,8 +210,18 @@ export class KosClient {
 
   // What it has
 
-  crons(): Promise<Array<{ id: number; name: string; schedule: string; type: string; enabled: boolean }>> {
+  crons(): Promise<Array<{ id: number; name: string; schedule: string; type: string; enabled: boolean; postTemplate?: PostTemplateWire | null }>> {
     return this.get("/api/crons");
+  }
+
+  /** Set a job's fixed post, or clear it with null: the owner's alone, as the dashboard does. */
+  setCronTemplate(id: number, template: PostTemplateWire | null): Promise<{ id: number; postTemplate: PostTemplateWire | null }> {
+    return this.post("/api/crons/template", { id, template });
+  }
+
+  /** A job's fixed post as it would go now, from current rows: its stored template, or a draft. */
+  previewCronTemplate(id: number, template?: PostTemplateWire): Promise<{ text: string; to: string }> {
+    return this.post("/api/crons/template/preview", { id, ...(template ? { template } : {}) });
   }
 
   pages(): Promise<Array<{ id: string; projectSlug: string; title: string }>> {
