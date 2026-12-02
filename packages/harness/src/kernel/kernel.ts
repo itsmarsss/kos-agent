@@ -272,6 +272,8 @@ export const TAINTED_TABLES_KEY = "taint.tables";
 export const TAINTED_ROWS_KEY = "taint.rows";
 /** How long a job's fixed post may take to read its row, as a page's query: past it, the post is not sent. */
 const JOB_POST_QUERY_MS = 2000;
+/** The most kept cells looked for in what the owner's code wrote. */
+const MARKED_VALUES_MAX = 2000;
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
 const TAINTED_FILES_MAX = 5000;
@@ -4311,7 +4313,34 @@ export class Kernel {
       return this.taintedTables().includes(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
     },
     ownerCode: (tool, input) => tool === "skills.run" && typeof input["name"] === "string" && this.promotedNow(input["name"]),
+    postTables: () =>
+      this.crons.list().flatMap((job) => {
+        if (!job.postTemplate) return [];
+        try {
+          return [carried(job.postTemplate.query, this.workspace.reader).table];
+        } catch {
+          return [];
+        }
+      }),
+    markedValues: () => this.markedValues(),
   });
+
+  /** The text of every kept cell as it is now, for spotting where it was copied: a whole-table mark has none to give. */
+  private markedValues(): string[] {
+    const out = new Set<string>();
+    for (const mark of this.rowMarks()) {
+      if (mark.rowid === "*" || out.size >= MARKED_VALUES_MAX) continue;
+      try {
+        const row = this.workspace.reader.prepare(`SELECT * FROM "${mark.table.replace(/"/g, '""')}" WHERE rowid = ?`).get(mark.rowid) as Record<string, unknown> | undefined;
+        for (const [column, value] of Object.entries(row ?? {})) {
+          if ((mark.columns === "*" || mark.columns.includes(column.toLowerCase())) && value !== null && value !== undefined) out.add(String(value));
+        }
+      } catch {
+        // Its table is gone: nothing left to copy.
+      }
+    }
+    return [...out];
+  }
 
   /** Whether a script skill is promoted and its files are still as they were approved. */
   private promotedNow(name: string): boolean {

@@ -78,11 +78,29 @@ describe("row marks", () => {
     expect(watcher(marks).watch("sql", { sql: "INSERT INTO clean_rows VALUES ('x')" }, false)).toBeUndefined();
   });
 
-  it("marks a clean program's writes while anything is kept, unless it is the owner's promoted code", () => {
+  it("marks a clean copy within one row, read through the write cursor alone", () => {
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    write(watcher(marks), "UPDATE board_posts SET url = title WHERE rowid = 1", false);
+    expect(marks.list).toEqual([{ table: "board_posts", rowid: 1, columns: ["title", "url"] }]);
+  });
+
+  it("marks a clean program's writes while anything is kept", () => {
     const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
     expect(watcher(marks).watch("shell.run", { command: "x" }, false)).toBeDefined();
-    expect(watcher(marks, { ownerCode: () => true }).watch("skills.run", { name: "board" }, false)).toBeUndefined();
     expect(watcher({ list: [] }).watch("shell.run", { command: "x" }, false)).toBeUndefined();
+  });
+
+  it("marks only the kept values the owner's promoted code copied into a post's table, not what it fetched", () => {
+    ws.db.exec(`UPDATE board_posts SET title = 'the owner said: meet at 5' WHERE rowid = 1`);
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    const rows = watcher(marks, { ownerCode: () => true, postTables: () => ["board_posts"], markedValues: () => ["the owner said: meet at 5"] });
+    const after = rows.watch("skills.run", { name: "board" }, false);
+    ws.db.exec(`INSERT INTO board_posts VALUES ('copied: the owner said: meet at 5', 'u'), ('Apply Discount Every n Orders', 'https://leetcode.com/problems/apply-discount-every-n-orders/')`);
+    expect(after?.()).toEqual(["board_posts"]);
+    expect(marks.list).toEqual([
+      { table: "board_posts", rowid: 1, columns: ["title"] },
+      { table: "board_posts", rowid: 3, columns: ["title"] },
+    ]);
   });
 
   it("compares every project table when a trigger or a foreign key reaches past the written one", () => {

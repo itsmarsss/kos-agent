@@ -185,6 +185,41 @@ export interface RowWatchDeps {
   taintedTable?: (table: string) => boolean;
   /** A promoted script skill whose files are as approved: in a clean turn, its fixed code is the owner's, not the model's. */
   ownerCode?: (tool: string, input: Record<string, unknown>) => boolean;
+  /** The tables jobs' fixed posts read: where the owner's code is checked for a kept value it copied. */
+  postTables?: () => string[];
+  /** The text of every kept cell now, for spotting a copy of one. */
+  markedValues?: () => string[];
+}
+
+/** The shortest kept value a copy of is looked for: shorter ones turn up in ordinary text. */
+export const COPY_MIN = 8;
+
+/** The value a snapshot's cell text holds. */
+function valueOf(text: string): string {
+  return text.slice(text.indexOf(":") + 1);
+}
+
+/**
+ * The changed cells whose new value holds a kept value whole: what the
+ * owner's own code copied from a kept row, which its other writes (a
+ * fetched title, a date) do not.
+ */
+export function copiedCells(before: Snapshot, after: Snapshot, values: readonly string[]): RowMark[] {
+  const kept = values.filter((v) => v.length >= COPY_MIN);
+  if (!kept.length) return [];
+  const out: RowMark[] = [];
+  for (const [table, now] of after) {
+    const was = before.get(table);
+    if (now === "large") continue;
+    for (const [rowid, cells] of now) {
+      const old = was === "large" ? undefined : was?.get(rowid);
+      const columns = [...cells]
+        .filter(([column, text]) => old?.get(column) !== text && kept.some((v) => valueOf(text).includes(v)))
+        .map(([column]) => column);
+      if (columns.length) out.push({ table, rowid, columns });
+    }
+  }
+  return out;
 }
 
 /** Whether a table has a trigger, or another table a foreign key to it: a write to it can change rows elsewhere. */
@@ -215,6 +250,23 @@ function reachesFurther(db: Db, tables: readonly string[]): boolean {
  */
 export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   const { marks } = deps;
+  /**
+   * The owner's promoted code in a clean turn while anything is kept: its
+   * writes are its own, but a kept value it copied into a table a fixed
+   * post reads is marked where it landed.
+   */
+  const ownersCopies = (db: Db): (() => string[]) | undefined => {
+    const present = new Set(projectTables(db).map((t) => t.toLowerCase()));
+    const tables = (deps.postTables?.() ?? []).filter((t) => present.has(t.toLowerCase()));
+    const values = deps.markedValues?.() ?? [];
+    if (!tables.length || !values.some((v) => v.length >= COPY_MIN)) return undefined;
+    const before = snapshot(db, tables);
+    return () => {
+      const copied = copiedCells(before, snapshot(db, tables), values);
+      if (copied.length) marks.set(addMarks(marks.get(), copied));
+      return [...new Set(copied.map((m) => m.table))];
+    };
+  };
   const tainting = (table: string): boolean => marks.get().some((m) => m.table === table.toLowerCase()) || deps.taintedTable?.(table) === true;
   return {
     watch: (tool, input, tainted) => {
@@ -227,13 +279,16 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
         const params = Array.isArray(input["params"]) ? (input["params"] as unknown[]) : [];
         const plan = planOf(db, sql, params);
         tables = plan?.writes ?? projectTables(db);
-        copies = plan ? plan.reads.some(tainting) : marks.get().length > 0;
+        // A write's own table counts: UPDATE t SET a = b copies within the row, through the write cursor alone.
+        copies = plan ? [...plan.reads, ...plan.writes].some(tainting) : marks.get().length > 0;
       } else if (TASK_WRITERS.has(tool)) {
         tables = projectTables(db);
         copies = false;
       } else if (PROGRAMS.has(tool)) {
+        const owners = !tainted && marks.get().length > 0 && deps.ownerCode?.(tool, input) === true;
+        if (owners) return ownersCopies(db);
         tables = projectTables(db);
-        copies = marks.get().length > 0 && deps.ownerCode?.(tool, input) !== true;
+        copies = marks.get().length > 0;
       } else {
         return undefined;
       }
