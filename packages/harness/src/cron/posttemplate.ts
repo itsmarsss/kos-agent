@@ -38,6 +38,8 @@ export const FIELD_MAX_DEFAULT = 200;
 const FIELD_MAX_LIMIT = 1000;
 
 const PLACEHOLDER = /\{(\w+)\}/g;
+/** A placeholder inside a masked link's target or an angle-bracketed address. */
+const IN_LINK = /\]\([^)\n]*\{\w+\}|<[^<>\n]*\{\w+\}[^<>\n]*>/;
 const KEYS = new Set(["text", "query", "to", "fieldMax"]);
 
 /** The columns a template's text names, once each, in order. */
@@ -56,6 +58,7 @@ export function parsePostTemplate(raw: unknown): PostTemplate {
   const text = typeof input.text === "string" ? input.text.replace(/\r\n?/g, "\n") : "";
   if (!text.trim()) throw new Error("a post template needs its text");
   if (text.length > TEMPLATE_TEXT_MAX) throw new Error(`a post template's text is at most ${TEMPLATE_TEXT_MAX} characters, leaving room for its values`);
+  if (IN_LINK.test(text)) throw new Error("a post template cannot put a {column} inside a link's address, ](...) or <...>: a value there would choose where the link goes");
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if (!query) throw new Error("a post template needs the query that fills it");
   if (!isReadOnlyQuery(query)) throw new Error("a post template's query is one read-only SELECT or WITH");
@@ -75,14 +78,20 @@ export function dialectOf(to: string): PostDialect {
   return surface === undefined || surface === "discord" ? "discord" : "plain";
 }
 
-/** Control, format and line-separator characters: a value's own line breaks, direction overrides and zero-width tricks. */
-const UNPRINTED = /[\p{Cc}\p{Cf}\u2028\u2029]+/gu;
+/** Control, format and line-separator characters, and the blank fillers that show as nothing: a value's own line breaks, direction overrides and zero-width tricks. */
+const UNPRINTED = /[\p{Cc}\p{Cf}\u2028\u2029\u115F\u1160\u3164\uFFA0\u2800]+/gu;
 /** An address in a value. */
 const URL_IN_VALUE = /https?:\/\/[^\s<>"'`\\]+/gi;
 /** Punctuation an address ends a sentence with, not part of it. */
 const URL_TAIL = /[.,;:!?)\]}]+$/;
-/** What Discord reads as markdown or a mention: emphasis, code, spoilers, quotes, headings, lists, masked links, <@id> and @everyone. */
-const DISCORD_MARKUP = /[\\*_~`|<>#\-[\]()@]/g;
+/** What Discord reads as markdown, a mention or a link: emphasis, code, spoilers, quotes, headings, lists, masked links, <@id>, @everyone, and the dot of a bare invite. */
+const DISCORD_MARKUP = /[\\*_~`|<>#\-[\]().@]/g;
+/** A host name and nothing else: no address, no user, no port trick. */
+const PLAIN_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+/** Addresses Discord draws as an invite or a gift card, bracketed or not. */
+const INVITE = /^(?:(?:www\.)?discord\.(?:gg|gift|new)|(?:(?:www|ptb|canary)\.)?discord(?:app)?\.com\/(?:invite|gifts?|events?)\b)/i;
+/** Characters Discord would still read inside a bracketed address. */
+const URL_MARKUP = /[[\]()*_~|@]/g;
 
 /** A value cut to `max` characters, by code point, its end marked. */
 function capped(value: string, max: number): string {
@@ -90,16 +99,34 @@ function capped(value: string, max: number): string {
   return points.length <= max ? value : `${points.slice(0, Math.max(0, max - 1)).join("")}…`;
 }
 
-/** Words with no markup Discord reads in them; "1." at the start kept from becoming a list. */
+/** Words with no markup Discord reads in them; a leading "+ " kept from becoming a list. */
 function discordWords(words: string): string {
-  return words.replace(DISCORD_MARKUP, "\\$&").replace(/^(\d+)\./, "$1\\.");
+  return words.replace(DISCORD_MARKUP, "\\$&").replace(/^\+/, "\\+");
+}
+
+/**
+ * An address as Discord shows it from a value: in angle brackets, so it
+ * draws no preview, with anything it could still read as markup encoded.
+ * One that does not parse, names a user or a host that is not a plain name,
+ * or is an invite or a gift (whose card shows bracketed or not) is words.
+ */
+function discordLink(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return discordWords(url);
+  }
+  const bare = url.replace(/^https?:\/\//i, "");
+  if (parsed.username || parsed.password || !PLAIN_HOST.test(parsed.hostname) || INVITE.test(bare)) return discordWords(url);
+  return `<${url.replace(URL_MARKUP, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)}>`;
 }
 
 /**
  * One value as the destination shows it: on one line, cut to `max`, and on
- * Discord with every markdown and mention character escaped and each
- * address in angle brackets, so it is shown as a link that draws no preview
- * and never as a masked link, a ping or a code block.
+ * Discord with every markdown, mention and link character escaped and each
+ * plain address in angle brackets, so it is shown as a link that draws no
+ * preview and never as a masked link, an invite, a ping or a code block.
  */
 export function escapeValue(value: unknown, dialect: PostDialect, max: number): string {
   if (value === null || value === undefined) return "";
@@ -110,7 +137,7 @@ export function escapeValue(value: unknown, dialect: PostDialect, max: number): 
   for (const match of line.matchAll(URL_IN_VALUE)) {
     const tail = URL_TAIL.exec(match[0])?.[0] ?? "";
     const url = match[0].slice(0, match[0].length - tail.length);
-    out += discordWords(line.slice(at, match.index)) + (url.length > "https://".length ? `<${url}>` : discordWords(url)) + discordWords(tail);
+    out += discordWords(line.slice(at, match.index)) + discordLink(url) + discordWords(tail);
     at = match.index + match[0].length;
   }
   return out + discordWords(line.slice(at));

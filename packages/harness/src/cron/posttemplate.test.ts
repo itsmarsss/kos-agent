@@ -20,7 +20,8 @@ describe("escapeValue for Discord", () => {
   });
 
   it("brackets a bare address, so Discord draws no preview of it", () => {
-    expect(esc("see https://evil.example/a_b?q=1.")).toBe("see <https://evil.example/a_b?q=1>.");
+    expect(esc("see https://evil.example/a_b?q=1.")).toBe("see <https://evil.example/a%5Fb?q=1>\\.");
+    expect(esc("http://a")).toBe("<http://a>");
   });
 
   it("defuses @everyone, @here, a user ping and a role ping", () => {
@@ -42,8 +43,26 @@ describe("escapeValue for Discord", () => {
     expect(esc("1. first")).toBe("1\\. first");
   });
 
-  it("drops direction overrides and zero-width characters", () => {
+  it("drops direction overrides, zero-width characters and blank fillers", () => {
     expect(esc("a‮b​c\u0000d")).toBe("a b c d");
+    expect(esc("ㅤ⠀ᅟ@everyone")).toBe("\\@everyone");
+  });
+
+  it("shows an invite or a gift as words, bare or as an address, so Discord draws no card", () => {
+    expect(esc("join discord.gg/abc")).toBe("join discord\\.gg/abc");
+    expect(esc("https://discord.gg/abc")).toBe("https://discord\\.gg/abc");
+    expect(esc("https://discord.com/invite/abc")).toBe("https://discord\\.com/invite/abc");
+    expect(esc("https://discord.gift/abc")).toBe("https://discord\\.gift/abc");
+  });
+
+  it("encodes markup inside a bracketed address, and shows as words one with a user or an odd host", () => {
+    expect(esc("https://ok.example/a(b)*c~d|e[f]g")).toBe("<https://ok.example/a%28b%29%2Ac%7Ed%7Ce%5Bf%5Dg>");
+    expect(esc("https://user@evil.example/")).toBe("https://user\\@evil\\.example/");
+    expect(esc("http://[::1]/x")).toBe("http://\\[::1\\]/x");
+  });
+
+  it("keeps a leading plus from becoming a list", () => {
+    expect(esc("+ item")).toBe("\\+ item");
   });
 
   it("cuts a long value to its cap", () => {
@@ -93,6 +112,12 @@ describe("parsePostTemplate", () => {
   it("refuses a destination notify would not take, and keys it does not know", () => {
     expect(() => parsePostTemplate({ text: "x", query: "SELECT 1", to: "12345" })).toThrow(/destination/);
     expect(() => parsePostTemplate({ text: "x", query: "SELECT 1", to: "channel:1", card: {} })).toThrow(/not card/);
+  });
+
+  it("refuses a placeholder inside a link's address", () => {
+    expect(() => parsePostTemplate({ text: "[here]({url})", query: "SELECT 1", to: "channel:1" })).toThrow(/inside a link/);
+    expect(() => parsePostTemplate({ text: "<https://x.example/{slug}>", query: "SELECT 1", to: "channel:1" })).toThrow(/inside a link/);
+    expect(() => parsePostTemplate({ text: "[{title}](https://x.example)", query: "SELECT 1", to: "channel:1" })).not.toThrow();
   });
 
   it("names its placeholders once each", () => {
