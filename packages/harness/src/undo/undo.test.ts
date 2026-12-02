@@ -198,6 +198,17 @@ describe("undo a turn", () => {
       expect(read("x/y.txt")).toBe("y");
     });
 
+    it("leaves out what another chat's call wrote while a run was watching", () => {
+      const run = recorder.watch({ key: "t1", conversationId: "chat-1" }, "shell.run", { command: "make" }, { home: { folder: "" } });
+      put("mine.txt", "the run's");
+      const other = recorder.watch({ key: "t9", conversationId: "chat-2" }, "files.write", { path: "theirs.txt" });
+      put("theirs.txt", "another chat's");
+      other?.();
+      run?.();
+      expect(Object.keys(states("t1"))).toEqual(["mine.txt"]);
+      expect(Object.keys(states("t9"))).toEqual(["theirs.txt"]);
+    });
+
     it("takes away a python run's new outputs", () => {
       put("scratch/python/old/plot.png", "old");
       call("t1", "python.run", { code: "plot()" }, () => put("scratch/python/r1/plot.png", "new"));

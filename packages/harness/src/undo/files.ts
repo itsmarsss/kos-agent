@@ -25,8 +25,8 @@ export interface FileChange {
 /** Bytes a turn may keep of files as they were; past it, a changed file is listed but not put back. */
 export const TURN_BYTES_MAX = 256 * 1024 * 1024;
 /** Files and bytes one call's paths are copied for; past either, the call's changes are listed, not kept. */
-export const CALL_FILES_MAX = 20_000;
-export const CALL_BYTES_MAX = 1024 * 1024 * 1024;
+export const CALL_FILES_MAX = 10_000;
+export const CALL_BYTES_MAX = 256 * 1024 * 1024;
 
 /** Folders never journaled: dependencies, history and KOS's own, rebuilt rather than restored. */
 const SKIPPED = new Set(["node_modules", ".git", ".kos", ".venv", "__pycache__"]);

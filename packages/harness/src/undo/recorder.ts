@@ -46,9 +46,14 @@ interface Before {
 
 /** Turns kept in memory for their caps; a turn older than this many is long over. */
 const BUDGETS_KEPT = 64;
+/** Things journaled lately, remembered this long to tell one call's changes from another's running beside it. */
+const RECENT_MS = 60 * 60_000;
 
 export class UndoRecorder {
   private readonly budgets = new Map<string, Budget>();
+  /** What each call journaled last, by kind and target: which call, and when. */
+  private readonly recent = new Map<string, { call: number; at: number }>();
+  private calls = 0;
 
   constructor(private readonly deps: RecorderDeps) {}
 
@@ -63,15 +68,33 @@ export class UndoRecorder {
     } catch (err) {
       return () => this.deps.journal.record(turn, tool, [this.unwatched(tool, input, err)]);
     }
+    const call = ++this.calls;
+    const started = Date.now();
     return () => {
       let entries: Entry[];
       try {
-        entries = this.after(turn, before);
+        entries = this.ownOnly(this.after(turn, before), call, started);
       } catch (err) {
         entries = [this.unwatched(tool, input, err)];
       }
       this.deps.journal.record(turn, tool, entries);
     };
+  }
+
+  /**
+   * A call's changes less what another call journaled while it ran: a long
+   * program watching a whole folder sees a file another chat wrote meanwhile,
+   * which is that chat's turn's to undo, not this one's.
+   */
+  private ownOnly(entries: readonly Entry[], call: number, started: number): Entry[] {
+    const now = Date.now();
+    for (const [key, at] of this.recent) if (now - at.at > RECENT_MS) this.recent.delete(key);
+    const own = entries.filter((e) => {
+      const other = this.recent.get(`${e.kind}\u0000${e.target}`);
+      return !other || other.call === call || other.at < started;
+    });
+    for (const e of own) this.recent.set(`${e.kind}\u0000${e.target}`, { call, at: now });
+    return own;
   }
 
   private before(effects: Effects, input: Record<string, unknown>, place: CallPlace): Before {
