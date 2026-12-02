@@ -1,5 +1,6 @@
 import cron, { type ScheduledTask } from "node-cron";
 
+import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { lastOccurrence, shortestGap } from "./occurrence.js";
 import type { CronStore } from "./store.js";
 import type { CronJob } from "./types.js";
@@ -32,15 +33,28 @@ export interface SchedulerOptions {
   onSkip?: (job: CronJob, missedAt: number, reason: string) => void;
   /** The profile's timezone, which every schedule is read in: 9am is the owner's 9am, not the host's. */
   timezone?: () => string | undefined;
+  /**
+   * Why a scheduled run should not start now, or null when it may: the
+   * model out of reach, the machine in a dark wake. Asked before every
+   * scheduled run, never before Run now, which the owner is there to see.
+   */
+  ready?: () => Promise<string | null>;
+  /** Why a run that fired was left for later (it never reached the model), or null when it ran. */
+  deferredBy?: (result: unknown) => string | null;
+  /** A scheduled run left for later without starting, and why: noted, never judged. */
+  onDefer?: (job: CronJob, slot: number, reason: string) => void;
+  /** How often a run left for later looks again. */
+  retryEveryMs?: number;
 }
 
 export type FireOutcome =
-  | { fired: true; result: unknown }
-  | { fired: false; reason: "halted" | "rate_limited" | "error"; error?: string };
+  | { fired: true; result: unknown; deferred?: string }
+  | { fired: false; reason: "halted" | "rate_limited" | "deferred" | "error"; error?: string };
 
 const DEFAULT_MAX_SELF_PROMPTS_PER_HOUR = 10;
 const DEFAULT_CATCH_UP_GAP_MS = 5_000;
 const DEFAULT_CATCH_UP_LIMIT_HOURS = 3;
+const DEFAULT_RETRY_EVERY_MS = 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -76,6 +90,15 @@ function skipReason(lateMs: number, nextAt: number | undefined, timezone: string
   return `${missed}; next run at ${when}`;
 }
 
+/** What became of a missed run: run it (as of when it was due), skip it and why, leave it to the next run, or nothing was missed. */
+type Verdict = { run: number } | { skip: string; at: number } | { wait: number } | null;
+
+/** A run left for later: when it was due, and whether it was already tried once. */
+interface Deferred {
+  slot: number;
+  tried: boolean;
+}
+
 /**
  * In-process cron scheduler over the crons table. Registers node-cron tasks for
  * enabled jobs; each tick calls fire(), which enforces the kill switch and the
@@ -102,7 +125,7 @@ export class CronScheduler {
       const task = cron.schedule(
         job.schedule,
         () => {
-          void this.fire(job);
+          void this.fireScheduled(job, this.now());
         },
         timezone ? { timezone } : {},
       );
@@ -110,6 +133,7 @@ export class CronScheduler {
       task.on("execution:missed", (context) => this.missedTick(job.id, context.date.getTime()));
       this.tasks.set(job.id, task);
     }
+    if (this.deferred.size > 0) this.watchDeferred();
   }
 
   /** The profile's timezone, when it is one this runtime knows; the host's otherwise. */
@@ -186,44 +210,147 @@ export class CronScheduler {
    * month's. Zero, the owner's "never", holds for all.
    */
   private catchUpJob(id: number, since?: number): boolean {
+    if (this.queued.has(id)) return false;
+    const verdict = this.verdict(id, since);
+    if (!verdict || "wait" in verdict) return false;
+    const job = this.store.get(id)!;
+    if ("skip" in verdict) {
+      this.options.onSkip?.(job, verdict.at, verdict.skip);
+      return false;
+    }
+    this.queueRun(id, verdict.run, false);
+    return true;
+  }
+
+  /** Whether a job missed a run since `since` (or its last run), and what to do about it, by the catch-up rules above. */
+  private verdict(id: number, since?: number): Verdict {
     const task = this.tasks.get(id);
     const job = this.store.get(id);
-    if (!task || !job?.enabled || this.queued.has(id)) return false;
+    if (!task || !job?.enabled) return null;
     // Never run is not missed: a job created while the host was down should
     // start at its next proper time, not the moment it is noticed.
     const after = job.lastRunAt ?? since;
-    if (!after) return false;
+    if (!after) return null;
     const timezone = this.timezone();
     const now = this.now();
     const missedAt = lastOccurrence(task, job.schedule, timezone, now, after);
-    if (missedAt === null) return false;
+    if (missedAt === null) return null;
     const late = now - missedAt;
     if (late >= MINUTE_MS) {
+      const nextAt = task.getNextRuns(1)[0]?.getTime();
       const nextWithinTheHour = lastOccurrence(task, job.schedule, timezone, now + HOUR_MS - 1, now) !== null;
-      if (nextWithinTheHour) return false;
+      if (nextWithinTheHour) return { wait: nextAt ?? now };
       const limitMs = (this.options.catchUpLimitHours?.() ?? DEFAULT_CATCH_UP_LIMIT_HOURS) * HOUR_MS;
       const lessThanDaily = shortestGap(task.getNextRuns(PERIOD_RUNS).map((d) => d.getTime()), timezone) > DAY_MS;
-      if (limitMs === 0 || (!lessThanDaily && late > limitMs)) {
-        this.options.onSkip?.(job, missedAt, skipReason(late, task.getNextRuns(1)[0]?.getTime(), timezone));
-        return false;
-      }
+      if (limitMs === 0 || (!lessThanDaily && late > limitMs)) return { skip: skipReason(late, nextAt, timezone), at: missedAt };
     }
+    return { run: missedAt };
+  }
+
+  /** Queue one job's missed run, one after another with the rest, a few seconds apart. */
+  private queueRun(id: number, missedAt: number, retry: boolean): void {
     this.queued.add(id);
     const gap = this.options.catchUpGapMs ?? DEFAULT_CATCH_UP_GAP_MS;
     this.catching = this.catching.then(async () => {
       // As it is now, not as it was when queued: turned off, or run by its own tick while this waited.
       const current = this.store.get(id);
       const due = current?.enabled === true && (current.lastRunAt ?? 0) < missedAt;
-      if (due) await this.fire(current);
+      if (due) await this.fireScheduled(current, missedAt, retry);
       this.queued.delete(id);
       if (due) await new Promise((resolve) => setTimeout(resolve, gap));
     });
-    return true;
+  }
+
+  /** Runs left for later because the model was out of reach, by job: one each, the latest. */
+  private readonly deferred = new Map<number, Deferred>();
+  private retryTimer: ReturnType<typeof setInterval> | undefined;
+  private looking = false;
+
+  /**
+   * A scheduled run: started only when the model can be reached, and left
+   * for later when it cannot, or when it fired and never reached it.
+   *
+   * A laptop on battery wakes for seconds at a time with no network, and a
+   * job fired then failed before it did anything; judged as the job's
+   * failure, it pinged the owner every day for jobs with nothing wrong.
+   */
+  private async fireScheduled(job: CronJob, slot: number, retry = false): Promise<FireOutcome> {
+    if (this.options.killSwitch?.halted) return { fired: false, reason: "halted" };
+    const wait = (await this.options.ready?.()) ?? null;
+    if (wait) {
+      this.options.onDefer?.(job, slot, wait);
+      this.defer(job, slot, false);
+      return { fired: false, reason: "deferred", error: wait };
+    }
+    const outcome = await this.fire(job);
+    if (outcome.fired && outcome.deferred) this.defer(job, slot, retry);
+    return outcome;
+  }
+
+  /**
+   * Leave a run for when the model is back. One per job: a later run left
+   * too replaces it rather than piling up. A run that fired and still did
+   * not reach the model has had its one more try: it is skipped.
+   */
+  private defer(job: CronJob, slot: number, tried: boolean): void {
+    if (tried) {
+      this.deferred.delete(job.id);
+      this.options.onSkip?.(job, slot, `${UNREACHABLE_REASON}, again when tried once more`);
+      return;
+    }
+    this.deferred.set(job.id, { slot, tried: false });
+    this.watchDeferred();
+  }
+
+  private watchDeferred(): void {
+    if (this.retryTimer) return;
+    this.retryTimer = setInterval(() => void this.lookAgain(), this.options.retryEveryMs ?? DEFAULT_RETRY_EVERY_MS);
+    this.retryTimer.unref?.();
+  }
+
+  /**
+   * Once the model can be reached, each run left for later runs once, by
+   * the catch-up rules: still within the limit and its next run not within
+   * the hour. Otherwise it is skipped, and Runs says why.
+   */
+  async lookAgain(): Promise<void> {
+    if (this.looking || this.deferred.size === 0 || this.options.killSwitch?.halted) return;
+    this.looking = true;
+    try {
+      if ((await this.options.ready?.()) ?? null) return;
+      const left = [...this.deferred.entries()];
+      this.deferred.clear();
+      this.stopWatching();
+      for (const [id, { slot }] of left) {
+        const job = this.store.get(id);
+        if (!job || this.queued.has(id)) continue;
+        const verdict = this.verdict(id, slot - 1);
+        if (!verdict) continue;
+        if ("run" in verdict) this.queueRun(id, verdict.run, true);
+        else if ("skip" in verdict) this.options.onSkip?.(job, verdict.at, `${UNREACHABLE_REASON}; ${verdict.skip}`);
+        else this.options.onSkip?.(job, slot, `${UNREACHABLE_REASON}; ${skipReason(this.now() - slot, verdict.wait, this.timezone())}`);
+      }
+      await this.catching;
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  /** Runs left for later and not yet run or skipped, by job id. */
+  deferredRuns(): number[] {
+    return [...this.deferred.keys()];
+  }
+
+  private stopWatching(): void {
+    if (this.retryTimer) clearInterval(this.retryTimer);
+    this.retryTimer = undefined;
   }
 
   stop(): void {
     for (const task of this.tasks.values()) void task.destroy();
     this.tasks.clear();
+    // What was left for later is kept across a reload, and looked at again when it starts.
+    this.stopWatching();
   }
 
   reload(): void {
@@ -268,6 +395,9 @@ export class CronScheduler {
     try {
       if (job.type === "self_prompt") this.selfPromptFires.push(this.now());
       const result = await this.run(job);
+      // A run that never reached the model did not run: it is not marked, so it is still missed.
+      const deferred = this.options.deferredBy?.(result) ?? null;
+      if (deferred) return { fired: true, result, deferred };
       // Recorded on the way out, so a missed run is detectable next boot.
       this.store.markRun(job.id, this.now());
       return { fired: true, result };
