@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import { LOG_MAX_BYTES, forget, googlePlaces, preparePlaces, readAccount, readSettingsFile, writeSettingsFile } from "./account.js";
 import { GOOGLE_HARNESS } from "./client.js";
-import { GoogleConnection, RESOLVED_BEFORE, SIGN_IN_AGAIN, WORKSPACE_MCP, jailed, missingScopes, permissionArgs, presentResult, scopesFor, type AuthSession } from "./connection.js";
+import { GoogleConnection, RESOLVED_BEFORE, SIGN_IN_AGAIN, WORKSPACE_MCP, jailed, missingScopes, permissionArgs, presentResult, scopesFor, spawnWarm, installArgs, warmRun, type AuthSession, type WarmRun } from "./connection.js";
 
 const CLIENT = { installed: { client_id: "123-abc.apps.googleusercontent.com", client_secret: "GOCSPX-not-a-real-secret-0000" } };
 const URL_SAID = "**ACTION REQUIRED**\n   Authorization URL: https://accounts.google.com/o/oauth2/auth?client_id=123&state=s\n2. ...";
@@ -23,12 +23,16 @@ beforeEach(async () => {
   await vault.init();
   secrets = new SecretsRegistry();
   secrets.attachVault(vault);
+  warmed = [];
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+/** Each warm-up a connection asked for, rather than a download. */
+let warmed: WarmRun[];
+
 function connection(extra: Partial<ConstructorParameters<typeof GoogleConnection>[0]> = {}): GoogleConnection {
-  return new GoogleConnection({ secrets, places: googlePlaces({ KOS_GOOGLE_DIR: join(root, "google") }), pollMs: 5, waitMs: 2000, ...extra });
+  return new GoogleConnection({ secrets, places: googlePlaces({ KOS_GOOGLE_DIR: join(root, "google") }), pollMs: 5, waitMs: 2000, warm: async (run) => void warmed.push(run), ...extra });
 }
 
 /** The token file the server writes once Google sends the browser back; `owner` also records it as the address the owner chose. */
@@ -50,7 +54,8 @@ describe("the Google client", () => {
     expect(kept.kind).toBe("apikey");
     expect(vault.value(kept.handle, "token")).toBe(CLIENT.installed.client_secret);
     expect(vault.value(kept.handle, "username")).toBe(CLIENT.installed.client_id);
-    expect(existsSync(join(root, "google"))).toBe(false);
+    const files = existsSync(join(root, "google")) ? readdirSync(join(root, "google"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()) : [];
+    expect(files.filter((e) => readFileSync(join(e.parentPath, e.name), "utf8").includes(CLIENT.installed.client_secret))).toEqual([]);
     expect(JSON.stringify(c.status())).not.toContain(CLIENT.installed.client_secret);
     // A second import replaces the first.
     c.importClient({ installed: { ...CLIENT.installed, client_secret: "GOCSPX-second-one-000000" } });
@@ -235,6 +240,65 @@ describe("the Google server", () => {
   });
 });
 
+describe("fetching the server ahead of a sign-in", () => {
+  it("runs once a client is imported: install only, jailed, pinned, with no client or account in it", async () => {
+    const c = connection();
+    const expected = warmRun(c.places);
+    c.importClient(CLIENT);
+    if (!expected) {
+      // No jail on this computer: nothing is run unjailed.
+      expect(warmed).toEqual([]);
+      return;
+    }
+    expect(warmed).toEqual([expected]);
+    const run = warmed[0]!;
+    // uvx installs the pinned release and runs Python's no-op in it: nothing of the package's.
+    expect(run.args.slice(-installArgs().length)).toEqual(["--exclude-newer", RESOLVED_BEFORE, "--from", WORKSPACE_MCP, "python", "-c", "pass"]);
+    expect(run.env).toEqual({ HOME: c.places.home, USERPROFILE: c.places.home, TMPDIR: c.places.tmp, BROWSER: "true" });
+    expect(run.cwd).toBe(c.places.home);
+    expect(JSON.stringify(run)).not.toContain(CLIENT.installed.client_secret);
+    // Done, a later import runs it again (a no-op once cached).
+    await new Promise((r) => setTimeout(r, 0));
+    c.importClient(CLIENT);
+    expect(warmed).toHaveLength(2);
+  });
+
+  it("never runs without a jail, and in the container runs as the server would", () => {
+    const places = googlePlaces({ KOS_GOOGLE_DIR: join(root, "google") });
+    expect(warmRun(places, "freebsd", false)).toBeUndefined();
+    expect(warmRun(places, "linux", true)?.args).toEqual(installArgs());
+  });
+
+  it.runIf(process.platform === "darwin")("shuts every KOS port to it, the sign-in callback's too", () => {
+    const places = googlePlaces({ KOS_GOOGLE_DIR: join(root, "google") });
+    const run = warmRun(places);
+    if (!run) return; // no uvx on this machine: nothing to jail
+    expect(run.command).toBe("/usr/bin/sandbox-exec");
+    expect(run.args[1]).toContain('(deny network-outbound (remote ip "*:4327"))');
+    expect(run.args[1]).toContain('(deny network-outbound (remote ip "*:4317"))');
+  });
+
+  it("runs one at a time, and is stopped at close", async () => {
+    const signals: AbortSignal[] = [];
+    const c = connection({ warm: (_run, _ms, signal) => (signals.push(signal), new Promise(() => undefined)) });
+    c.importClient(CLIENT);
+    c.importClient(CLIENT);
+    expect(signals.length).toBeLessThanOrEqual(1);
+    await c.close();
+    expect(signals.every((s) => s.aborted)).toBe(true);
+  });
+
+  it("is stopped at its time limit, and when told to", async () => {
+    const started = Date.now();
+    await spawnWarm({ command: "/bin/sleep", args: ["30"], cwd: root, env: { HOME: root } }, 50, new AbortController().signal);
+    const stop = new AbortController();
+    const run = spawnWarm({ command: "/bin/sleep", args: ["30"], cwd: root, env: { HOME: root } }, 60_000, stop.signal);
+    setTimeout(() => stop.abort(), 20);
+    await run;
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
+
 describe("signing in", () => {
   it("takes the tool server down, hands back Google's address, and brings it up once the token is written", async () => {
     const opened: string[][] = [];
@@ -252,10 +316,11 @@ describe("signing in", () => {
     c.onChange(() => void seen.push(c.status().signingIn));
     await expect(c.signIn()).rejects.toThrow(/say which Google address/);
     await expect(c.signIn("not an address")).rejects.toThrow(/not an email address/);
-    const { url } = await c.signIn("Me@Example.com");
+    await c.signIn("Me@Example.com");
+    await until(() => c.status().signInUrl !== undefined);
     expect(hinted).toEqual(["me@example.com"]);
     expect(c.status().email).toBe("me@example.com");
-    expect(url).toBe("https://accounts.google.com/o/oauth2/auth?client_id=123&state=s");
+    expect(c.status().signInUrl).toBe("https://accounts.google.com/o/oauth2/auth?client_id=123&state=s");
     // The sign-in server offers start_google_auth; the tool server never does.
     expect(opened[0]).not.toContain("--disabled-tools");
     expect(c.status().signingIn).toBe(true);
@@ -266,6 +331,7 @@ describe("signing in", () => {
     expect(closed).toBe(1);
     expect(seen).toEqual([true, false]);
     expect(c.status().account?.email).toBe("me@example.com");
+    expect(c.status().signInUrl).toBeUndefined();
     expect(c.server()).toBeDefined();
     // Signed in as one address, another needs a disconnect first; the same one signs in again without saying it.
     await expect(c.signIn("other@example.com")).rejects.toThrow(/disconnect first/);
@@ -279,6 +345,7 @@ describe("signing in", () => {
     });
     c.importClient(CLIENT);
     await c.signIn("me@example.com");
+    await until(() => c.status().signInUrl !== undefined);
     signInAs(c, "stranger@example.com", scopesFor(c.settings()), false);
     await until(() => !c.status().signingIn);
     expect(c.status().error).toMatch(/signed in as stranger@example.com, not me@example.com/);
@@ -300,8 +367,105 @@ describe("signing in", () => {
     const c = connection({ authSession: async () => ({ start: async () => "**Authentication Error:** nope", close: async () => undefined }) });
     await expect(c.signIn("me@example.com")).rejects.toThrow(/import the Google OAuth client first/);
     c.importClient(CLIENT);
-    await expect(c.signIn("me@example.com")).rejects.toThrow(/no sign-in address: \*\*Authentication Error/);
+    await c.signIn("me@example.com");
+    await until(() => !c.status().signingIn);
+    expect(c.status().error).toMatch(/no sign-in address: \*\*Authentication Error/);
+  });
+
+  it("answers before a slow server is up, then keeps Google's address for whoever asks", async () => {
+    let up!: () => void;
+    const c = connection({ authSession: () => new Promise<AuthSession>((resolve) => (up = () => resolve({ start: async () => URL_SAID, close: async () => undefined }))) });
+    c.importClient(CLIENT);
+    await c.signIn("me@example.com");
+    // Still starting: signing in, no address yet, and a second sign-in is refused.
+    expect(c.status()).toMatchObject({ signingIn: true });
+    expect(c.status().signInUrl).toBeUndefined();
+    await expect(c.signIn()).rejects.toThrow(/already waiting; cancel it/);
+    up();
+    await until(() => c.status().signInUrl !== undefined);
+    expect(c.status().signInUrl).toMatch(/^https:\/\/accounts\.google\.com\//);
+    await c.close();
+  });
+
+  it("is cancelled while the server starts: the server is given up on and closed, and a new sign-in begins", async () => {
+    const signals: AbortSignal[] = [];
+    const ups: Array<() => void> = [];
+    let closed = 0;
+    const c = connection({
+      authSession: (_config, _email, signal) =>
+        new Promise<AuthSession>((resolve) => {
+          signals.push(signal);
+          ups.push(() => resolve({ start: async () => URL_SAID, close: async () => void closed++ }));
+        }),
+    });
+    c.importClient(CLIENT);
+    expect(await c.cancelSignIn()).toBe(false);
+    await c.signIn("me@example.com");
+    await until(() => signals.length === 1);
+    expect(await c.cancelSignIn()).toBe(true);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(c.status()).toMatchObject({ signingIn: false });
+    expect(c.status().error).toBeUndefined();
+    expect(c.server()).toBeUndefined(); // not signed in: nothing to run
+    // Starting over works, and the first server, coming up late, is closed unused.
+    await c.signIn();
+    await until(() => signals.length === 2);
+    ups[0]!();
+    await until(() => closed === 1);
+    expect(c.status().signInUrl).toBeUndefined();
+    ups[1]!();
+    await until(() => c.status().signInUrl !== undefined);
+    expect(closed).toBe(1);
+    // Cancelled while waiting in the browser: the sign-in server closes and the address goes.
+    expect(await c.cancelSignIn()).toBe(true);
+    expect(closed).toBe(2);
+    expect(c.status().signInUrl).toBeUndefined();
+  });
+
+  it("ends with the reason when taking the tool server down fails, rather than waiting", async () => {
+    const c = connection({ authSession: async () => ({ start: async () => URL_SAID, close: async () => undefined }) });
+    c.importClient(CLIENT);
+    let calls = 0;
+    c.onChange(() => {
+      if (calls++ === 0) throw new Error("reload failed");
+    });
+    await expect(c.signIn("me@example.com")).rejects.toThrow(/reload failed/);
+    expect(c.status()).toMatchObject({ signingIn: false, error: "the sign-in did not start: reload failed" });
+  });
+
+  it("ends a sign-in as another account even when Google cannot be reached to revoke it", async () => {
+    const c = connection({
+      fetch: async () => {
+        throw new Error("offline");
+      },
+      authSession: async () => ({ start: async () => URL_SAID, close: async () => undefined }),
+    });
+    c.importClient(CLIENT);
+    await c.signIn("me@example.com");
+    await until(() => c.status().signInUrl !== undefined);
+    signInAs(c, "stranger@example.com", [], false);
+    await until(() => !c.status().signingIn);
     expect(c.status().signingIn).toBe(false);
+    expect(c.status().error).toMatch(/signed in as stranger@example.com/);
+  });
+
+  it("drops another account's token when a sign-in ends without the owner's", async () => {
+    const c = connection({ fetch: async () => ({ ok: true, status: 200 }), authSession: () => new Promise<AuthSession>(() => undefined) });
+    c.importClient(CLIENT);
+    await c.signIn("me@example.com");
+    // Landed before the browser wait began, so no look caught it.
+    signInAs(c, "stranger@example.com", [], false);
+    expect(await c.cancelSignIn()).toBe(true);
+    await until(() => !existsSync(join(c.places.credentials, "stranger@example.com.json")));
+    expect(existsSync(join(c.places.credentials, "stranger@example.com.json"))).toBe(false);
+  });
+
+  it("says why when the server does not come up", async () => {
+    const c = connection({ authSession: async () => { throw new Error("Request timed out"); } });
+    c.importClient(CLIENT);
+    await c.signIn("me@example.com");
+    await until(() => !c.status().signingIn);
+    expect(c.status().error).toBe("the sign-in did not start: Request timed out");
   });
 });
 

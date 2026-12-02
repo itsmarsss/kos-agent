@@ -215,6 +215,8 @@ export interface GoogleInfo {
   /** Scopes the mode needs that the sign-in did not grant. */
   missing: string[];
   signingIn: boolean;
+  /** Google's address for the waiting sign-in, once the server has given it. */
+  signInUrl?: string;
   /** What holds the Google server: KOS's jail, the container, or nothing. */
   jail: "kos" | "container" | "none" | null;
   jailProblem?: string;
@@ -1494,9 +1496,10 @@ export const api = {
   google: () => get<GoogleInfo>("/api/google"),
   /** The client JSON Google Cloud downloaded, into the vault. */
   importGoogleClient: (json: string) => post<GoogleInfo>("/api/google/client", { json }),
-  /** The address to sign in at; the sign-in finishes when Google sends the browser back. */
-  /** Signing in as this address; any other account Google hands back is refused. */
-  googleSignIn: (email?: string) => post<GoogleInfo & { url: string }>("/api/google/signin", email ? { email } : {}),
+  /** Begin signing in as this address; Google's address arrives later as signInUrl, and any other account Google hands back is refused. */
+  googleSignIn: (email?: string) => post<GoogleInfo>("/api/google/signin", email ? { email } : {}),
+  /** End a waiting sign-in so it can be started over. */
+  cancelGoogleSignIn: () => post<GoogleInfo & { cancelled: boolean }>("/api/google/signin/cancel"),
   setGoogle: (patch: Partial<GoogleInfo["settings"]>) => post<GoogleInfo>("/api/google/settings", patch),
   disconnectGoogle: () => post<GoogleInfo & { revoked: boolean }>("/api/google/disconnect"),
   /** Skills in a repository folder, Anthropic's unless a source is given. */

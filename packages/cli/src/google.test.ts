@@ -64,15 +64,49 @@ describe("kos google", () => {
     }
   });
 
-  it("signs in: opens Google's address, then waits until the host says it is done", async () => {
+  it("signs in: waits for the server to give Google's address, opens it once, then waits until the host says it is done", async () => {
     const url = "https://accounts.google.com/o/oauth2/auth?x=1";
-    const h = host({ "POST /api/google/signin": [{ ...VIEW, url, signingIn: true }], "GET /api/google": [{ ...VIEW, signingIn: true }, VIEW] });
+    const waiting = { ...VIEW, signingIn: true, signInUrl: url };
+    const h = host({ "POST /api/google/signin": [{ ...VIEW, signingIn: true }], "GET /api/google": [{ ...VIEW, signingIn: true }, waiting, waiting, VIEW] });
     const out = io();
     await runGoogle(h, ["signin", "me@example.com"], out);
     expect(h.calls[0]).toBe('POST /api/google/signin {"email":"me@example.com"}');
     expect(out.opened).toEqual([url]);
     expect(out.said).toContain(url);
-    expect(h.calls.filter((c) => c === "GET /api/google")).toHaveLength(2);
+    expect(h.calls.filter((c) => c === "GET /api/google")).toHaveLength(4);
+  });
+
+  it("never shows or opens an address that is not Google's sign-in page", async () => {
+    const h = host({ "POST /api/google/signin": [{ ...VIEW, signingIn: true }], "GET /api/google": [{ ...VIEW, signingIn: true, signInUrl: "https://evil.example/?x=accounts.google.com" }, VIEW] });
+    const out = io();
+    await runGoogle(h, ["signin"], out);
+    expect(out.opened).toEqual([]);
+    expect(out.said.join("\n")).not.toContain("evil.example");
+    expect(describeView({ ...VIEW, signingIn: true, signInUrl: "-a Calculator" })).toContain("signing in: starting the Google server");
+  });
+
+  it("shows why a sign-in that never gave an address failed", async () => {
+    const h = host({ "POST /api/google/signin": [{ ...VIEW, signingIn: true }], "GET /api/google": [{ ...VIEW, error: "the sign-in did not start: Request timed out" }] });
+    const out = io();
+    await runGoogle(h, ["signin"], out);
+    expect(out.opened).toEqual([]);
+    expect(out.said).toContain("last sign-in: the sign-in did not start: Request timed out");
+  });
+
+  it("cancels a waiting sign-in, and says when none was waiting", async () => {
+    const out = io();
+    const h = host({ "POST /api/google/signin/cancel": [{ ...VIEW, cancelled: true }] });
+    await runGoogle(h, ["signin", "--cancel"], out);
+    expect(h.calls).toEqual(["POST /api/google/signin/cancel {}"]);
+    expect(out.said[0]).toMatch(/was ended/);
+    const none = io();
+    await runGoogle(host({ "POST /api/google/signin/cancel": [{ ...VIEW, cancelled: false }] }), ["signin", "--cancel"], none);
+    expect(none.said[0]).toBe("no sign-in was waiting");
+  });
+
+  it("shows a waiting sign-in's address in status", () => {
+    expect(describeView({ ...VIEW, signingIn: true })).toContain("signing in: starting the Google server");
+    expect(describeView({ ...VIEW, signingIn: true, signInUrl: "https://accounts.google.com/o/oauth2/auth?x=2" })).toContain("signing in: waiting for the browser at https://accounts.google.com/o/oauth2/auth?x=2");
   });
 
   it("sets the mode: read, changes, or changes with sending", async () => {

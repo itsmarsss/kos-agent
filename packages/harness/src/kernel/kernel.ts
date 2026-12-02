@@ -10,7 +10,7 @@ import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
-import type { GoogleConnection } from "../google/connection.js";
+import type { GoogleConnection, Warm } from "../google/connection.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
@@ -227,6 +227,8 @@ export interface KernelOptions {
   sessionless?: boolean;
   /** How KOS's Chrome is found and started: another port for a second KOS on the machine; tests point it at none. */
   chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
+  /** How the Google server is fetched ahead of a sign-in; tests record it rather than download it. */
+  googleWarm?: Warm;
 }
 
 export type { CronFireResult } from "./cronservice.js";

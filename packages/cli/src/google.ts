@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { GOOGLE_PREFIX, type GoogleView } from "@kos/harness";
+import { googleSignInUrl } from "@kos/shared";
 
 /**
  * `kos google ...`: the owner's Google account from a terminal, through the
@@ -9,7 +10,7 @@ import { GOOGLE_PREFIX, type GoogleView } from "@kos/harness";
  * far KOS may go, disconnect.
  */
 
-export const GOOGLE_USAGE = "usage: kos google [status] | import <client_secret.json> | signin [you@gmail.com] | mode read|changes|send | on | off | disconnect";
+export const GOOGLE_USAGE = "usage: kos google [status] | import <client_secret.json> | signin [you@gmail.com] | signin --cancel | mode read|changes|send | on | off | disconnect";
 
 /** What the command needs of the host: the KosClient's two calls. */
 export interface GoogleHost {
@@ -21,7 +22,7 @@ export interface GoogleIo {
   say(line: string): void;
   /** Opens the sign-in address in the owner's browser; a test records it. */
   open(url: string): void;
-  /** How long to wait between looks while a sign-in waits, and in all. */
+  /** How long to wait between looks while a sign-in starts and waits, and in all. */
   pollMs?: number;
   waitMs?: number;
 }
@@ -39,12 +40,18 @@ export function describe(view: GoogleView): string[] {
   const mode = !view.settings.changes ? "read only" : view.settings.send ? "changes, and mail drafts, labels and sending" : "changes; mail read only";
   lines.push(`mode: ${view.settings.on ? mode : "off"}`);
   if (view.missing.length) lines.push(`sign in again to grant: ${view.missing.map((s) => s.replace(SCOPE_PREFIX, "")).join(" ")}`);
-  if (view.signingIn) lines.push("signing in: waiting for the browser");
+  if (view.signingIn) {
+    const url = googleSignInUrl(view.signInUrl);
+    lines.push(url ? `signing in: waiting for the browser at ${url}` : "signing in: starting the Google server");
+  }
   if (view.error) lines.push(`last sign-in: ${view.error}`);
   if (view.jail === "none") lines.push(`jail: none (${view.jailProblem ?? "this computer has none"})`);
   if (view.server) lines.push(`server: ${view.server.connected ? `connected, ${view.server.tools} tools` : `not connected${view.server.error ? ` (${view.server.error})` : ""}`}`);
   return lines;
 }
+
+/** The server's start (minutes the first time, while uvx fetches it) and the owner's time in the browser. */
+const SIGN_IN_WAIT_MS = 25 * 60_000;
 
 const MODES: Record<string, { changes: boolean; send: boolean }> = {
   read: { changes: false, send: false },
@@ -66,16 +73,34 @@ export async function runGoogle(host: GoogleHost, rest: string[], io: GoogleIo):
     return;
   }
 
+  if (sub === "signin" && arg === "--cancel") {
+    const done = await host.post<GoogleView & { cancelled: boolean }>(`${GOOGLE_PREFIX}/signin/cancel`);
+    io.say(done.cancelled ? "the waiting sign-in was ended; kos google signin starts a new one" : "no sign-in was waiting");
+    return show(done);
+  }
+
+  /**
+   * The host answers at once; Google's address arrives on status once the
+   * server is up, which the first time waits on its download. Leaving early
+   * leaves the sign-in waiting, its address in kos google status.
+   */
   if (sub === "signin") {
-    const { url } = await host.post<GoogleView & { url: string }>(`${GOOGLE_PREFIX}/signin`, arg ? { email: arg } : {});
-    io.say("sign in in your browser; if it did not open, go to:");
-    io.say(url);
-    io.open(url);
-    const until = Date.now() + (io.waitMs ?? 10 * 60_000);
+    let view = await host.post<GoogleView>(`${GOOGLE_PREFIX}/signin`, arg ? { email: arg } : {});
+    io.say("starting the Google server; the first time it downloads, which can take a few minutes");
+    const until = Date.now() + (io.waitMs ?? SIGN_IN_WAIT_MS);
+    let opened = false;
     for (;;) {
-      await new Promise((resolve) => setTimeout(resolve, io.pollMs ?? 2000));
-      const view = await host.get<GoogleView>(GOOGLE_PREFIX);
+      // Only an https address on accounts.google.com is shown or opened, whatever the host said.
+      const url = googleSignInUrl(view.signInUrl);
+      if (url && !opened) {
+        opened = true;
+        io.say("sign in in your browser; if it did not open, go to:");
+        io.say(url);
+        io.open(url);
+      }
       if (!view.signingIn || Date.now() >= until) return show(view);
+      await new Promise((resolve) => setTimeout(resolve, io.pollMs ?? 2000));
+      view = await host.get<GoogleView>(GOOGLE_PREFIX);
     }
   }
 

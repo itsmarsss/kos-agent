@@ -368,3 +368,4 @@ export { assertName, checkName, NAME_MAX, NameError, nameRefusal, sameName, type
 export { stepLine, TOOL_WORDS, toolWords } from "./toolwords.js";
 export { messageKeysIn, quietReason, quietWords } from "./quiet.js";
 export { errorWords } from "./errorwords.js";
+export { googleSignInUrl } from "./googlesignin.js";

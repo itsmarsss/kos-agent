@@ -56,14 +56,21 @@ export async function googleRoute(kernel: Kernel, method: string, path: string, 
     }
   }
 
+  /** Answers once the sign-in has begun: Google's address comes later, as signInUrl on GET, once the server is up. */
   if (method === "POST" && path === `${GOOGLE_PREFIX}/signin`) {
     try {
-      const { url } = await kernel.google.signIn(typeof body.email === "string" ? body.email : undefined);
-      audit("signin", {}, "waiting for the browser");
-      return ok({ url, ...googleView(kernel) });
+      await kernel.google.signIn(typeof body.email === "string" ? body.email : undefined);
+      audit("signin", {}, "starting");
+      return ok(googleView(kernel));
     } catch (err) {
       return fail(400, err);
     }
+  }
+
+  if (method === "POST" && path === `${GOOGLE_PREFIX}/signin/cancel`) {
+    const cancelled = await kernel.google.cancelSignIn();
+    if (cancelled) audit("signin", {}, "cancelled");
+    return ok({ cancelled, ...googleView(kernel) });
   }
 
   if (method === "POST" && path === `${GOOGLE_PREFIX}/settings`) {
