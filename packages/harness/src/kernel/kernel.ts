@@ -107,7 +107,7 @@ import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCust
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
-import { clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
+import { addMarks, clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
 import { projectTable } from "../systems/identifiers.js";
 import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "../undo/index.js";
 import type { JobPosts } from "../tools/notify.js";
@@ -887,6 +887,14 @@ export class Kernel {
       artifactLink: (id) => `#/artifacts/${encodeURIComponent(id)}`,
       restored: (tables) => {
         if (tables.has("crons")) this.reloadCron();
+      },
+      busy: () => (this.working.size > 0 ? "a chat is working: let it finish or stop it, then undo" : undefined),
+      tainted: {
+        rows: (rows) => {
+          const marks = rows.filter((r) => !isKernelTable(r.table)).map((r) => ({ table: r.table.toLowerCase(), rowid: r.rowid, columns: "*" as const }));
+          if (marks.length) this.setRowMarks(addMarks(this.rowMarks(), marks));
+        },
+        files: (paths) => this.keepTaintedFiles(paths),
       },
       audit: ({ turn, conversationId, undone, left, by }) =>
         this.audit.record({ tool: "undo.turn", args: { turn, undone, left: left.map((l) => l.id) }, result: `put back ${undone.length}, left ${left.length}`, isError: false, userId: by, conversationId, decidedVia: "dashboard" }),

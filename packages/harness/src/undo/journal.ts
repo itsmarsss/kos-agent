@@ -152,6 +152,8 @@ export class UndoJournal {
       const db = new Database(this.file);
       db.pragma("journal_mode = WAL");
       db.pragma("foreign_keys = ON");
+      // What is forgotten is overwritten, not left in free pages: pre-images may hold secrets.
+      db.pragma("secure_delete = ON");
       migrate(db);
       this.opened = db;
     }
@@ -208,19 +210,21 @@ export class UndoJournal {
     ).map((r) => r.key);
   }
 
-  /** These items were put back; the turn is undone once nothing it can put back is left. */
-  markUndone(key: string, ids: readonly number[]): void {
+  /** These items were put back; `whole` when nothing the turn changed is left in place. */
+  markUndone(key: string, ids: readonly number[], whole: boolean): void {
     const at = this.now();
     this.db.transaction(() => {
       const mark = this.db.prepare(`UPDATE items SET undone_at = ? WHERE turn = ? AND id = ?`);
       for (const id of ids) mark.run(at, key, id);
-      this.db.prepare(`UPDATE turns SET undone_at = ? WHERE key = ? AND undone_at IS NULL`).run(at, key);
+      if (whole) this.db.prepare(`UPDATE turns SET undone_at = ? WHERE key = ? AND undone_at IS NULL`).run(at, key);
     })();
   }
 
   /** Forget turns whose last change is older than `before`; how many went. */
   sweep(before: number): number {
-    return this.db.prepare(`DELETE FROM turns WHERE last_at < ?`).run(before).changes;
+    const gone = this.db.prepare(`DELETE FROM turns WHERE last_at < ?`).run(before).changes;
+    this.db.pragma("wal_checkpoint(TRUNCATE)");
+    return gone;
   }
 
   /** Forget the turn whose last change is oldest; false when none is left. */

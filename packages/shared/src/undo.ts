@@ -36,6 +36,8 @@ export interface UndoItem {
   later?: string[];
   /** Where to see more: an artifact's history. */
   link?: string;
+  /** For a conflict: a fingerprint of what is there now, sent back to put it back anyway, so nothing changed since the sheet is overwritten. */
+  seen?: string;
 }
 
 /** One turn's changes, as the sheet lists them. */
@@ -67,6 +69,8 @@ export interface UndoChoice {
   turn: string;
   skip?: number[];
   force?: number[];
+  /** Each forced item's `seen`, by id. */
+  seen?: Record<string, string>;
 }
 
 /** What an undo did. */

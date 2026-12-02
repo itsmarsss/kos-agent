@@ -1,4 +1,5 @@
 import { BYTES_MAX, ROWS_MAX } from "../kernel/rowmarks.js";
+import { ROWID_NAMES } from "../systems/identifiers.js";
 import type { Db } from "../store/db.js";
 
 /**
@@ -57,7 +58,7 @@ export function readTables(db: Db, tables: readonly string[]): Tables {
   for (const table of new Set(tables)) {
     try {
       const { n } = db.prepare(`SELECT count(*) AS n FROM ${quote(table)}`).get() as { n: number };
-      if (n > ROWS_MAX) {
+      if (n > ROWS_MAX || hidesRowid(db, table)) {
         out.set(table, "large");
         continue;
       }
@@ -81,6 +82,11 @@ export function readTables(db: Db, tables: readonly string[]): Tables {
     }
   }
   return out;
+}
+
+/** A table with a column named for the rowid: reading "rowid" gives that column, so it is not compared by row. */
+export function hidesRowid(db: Db, table: string): boolean {
+  return (db.prepare(`SELECT name FROM pragma_table_xinfo(?)`).all(table) as { name: string }[]).some((c) => ROWID_NAMES.has(c.name.toLowerCase()));
 }
 
 function tableExists(db: Db, table: string): boolean {

@@ -128,8 +128,11 @@ export function UndoSheet({
     setBusy(true);
     try {
       const skip = sheet.items.filter((i) => (i.state === "ready" || i.state === "conflict") && !chosen.has(i.id)).map((i) => i.id);
-      const force = sheet.items.filter((i) => i.state === "conflict" && chosen.has(i.id)).map((i) => i.id);
-      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force }) : { undone: [], left: [] };
+      const forced = sheet.items.filter((i) => i.state === "conflict" && chosen.has(i.id));
+      const force = forced.map((i) => i.id);
+      // What the owner saw, so a change made since the sheet opened is not overwritten.
+      const seen = Object.fromEntries(forced.flatMap((i) => (i.seen ? [[String(i.id), i.seen]] : [])));
+      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force, seen }) : { undone: [], left: [] };
       // The chat goes back only when what was chosen did: words cut from under changes still in place would mislead.
       const cut = rewind && rewindIndex !== undefined && out.left.length === 0;
       if (cut) await api.rewind(conversationId, rewindIndex, { cut: true });
@@ -182,7 +185,9 @@ export function UndoSheet({
             <p className="undo-intro">
               {sheet.undoneAt
                 ? "This turn was undone. What is left here stayed as it was."
-                : "Each change is checked against what is there now. One changed since this turn is left as it is unless you tick it."}
+                : sheet.items.some((i) => i.state === "undone")
+                  ? `${sheet.items.filter((i) => i.state === "undone").length} of these changes were put back already, marked Put back; the rest are as the turn left them or changed since.`
+                  : "Each change is checked against what is there now. One changed since this turn is left as it is unless you tick it."}
             </p>
             {changes.length > 0 && (
               <section>

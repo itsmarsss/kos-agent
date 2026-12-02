@@ -3055,9 +3055,10 @@ export async function handleApiRequest(
     if (typeof body.turn !== "string" || !body.turn) return { status: 400, body: { error: "turn required" } };
     const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : []);
     try {
-      return ok(kernel.undo.apply({ turn: body.turn, skip: ids(body.skip), force: ids(body.force) }, kernel.profile.ownerId));
+      const seen = typeof body.seen === "object" && body.seen !== null ? Object.fromEntries(Object.entries(body.seen as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
+      return ok(kernel.undo.apply({ turn: body.turn, skip: ids(body.skip), force: ids(body.force), seen }, kernel.profile.ownerId));
     } catch (err) {
-      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+      return { status: 409, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
 

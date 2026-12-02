@@ -124,7 +124,7 @@ export class UndoRecorder {
     const entries: Entry[] = [];
     for (const m of migrationsSince(db, before.migration)) {
       const reversible = reverseSql(m.slug, m.spec) !== undefined;
-      entries.push({ kind: "schema", target: String(m.id), before: null, after: { id: m.id, slug: m.slug, op: m.op, sql: m.sql }, kept: reversible, ...(reversible ? {} : { why: `${m.op} has no reverse: what it removed is gone` }) });
+      entries.push({ kind: "schema", target: String(m.id), before: null, after: { id: m.id, slug: m.slug, op: m.op, sql: m.sql }, kept: reversible, ...(reversible ? {} : { why: "not undoable: schema" }) });
       // A table the call made and filled: its rows go before it does.
       if (m.op === "create_table") {
         const made = readTables(db, [m.table]).get(m.table);

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import { ProjectManifest } from "../systems/manifest.js";
 import { Migrator } from "../systems/migrate.js";
 import { BlobStore } from "./blobs.js";
 import { FileWatch } from "./files.js";
-import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "./index.js";
+import { openUndoStore, TurnUndo, UndoRecorder, undoDir, type UndoStore } from "./index.js";
 import { writeRoots } from "./recorder.js";
 
 describe("undo a turn", () => {
@@ -140,8 +140,29 @@ describe("undo a turn", () => {
       expect(left.undone).toEqual([]);
       expect(left.left).toEqual([{ id: sheet.items[0]!.id, why: "changed since this turn" }]);
       expect(read("f.txt")).toBe("owner edited it after");
-      undo.apply({ turn: "t1", force: [sheet.items[0]!.id] }, "owner");
+      undo.apply({ turn: "t1", force: [sheet.items[0]!.id], seen: { [sheet.items[0]!.id]: sheet.items[0]!.seen! } }, "owner");
       expect(read("f.txt")).toBe("before");
+    });
+
+    it("calls a turn undone only once nothing it changed is left in place", () => {
+      call("t1", "files.write", { path: "a.txt" }, () => put("a.txt", "a"));
+      call("t1", "files.write", { path: "b.txt" }, () => put("b.txt", "b"));
+      const [a, b] = undo.sheet("t1")!.items;
+      undo.apply({ turn: "t1", skip: [b!.id] }, "owner");
+      expect(undo.sheet("t1")!.undoneAt).toBeUndefined();
+      expect(undo.turns("chat-1")[0]!.undone).toBe(false);
+      expect(undo.sheet("t1")!.items.map((i) => i.state)).toEqual(["undone", "ready"]);
+      undo.apply({ turn: "t1" }, "owner");
+      expect(undo.sheet("t1")!.undoneAt).toBeDefined();
+      expect(a).toBeDefined();
+    });
+
+    it("never writes through a hard link", () => {
+      put("f.txt", "before");
+      call("t1", "files.write", { path: "f.txt" }, () => put("f.txt", "turn"));
+      linkSync(join(root, "f.txt"), join(root, "twin.txt"));
+      expect(undo.apply({ turn: "t1" }, "owner").left[0]!.why).toBe("it is hard-linked to another file: left as it is");
+      expect(read("twin.txt")).toBe("turn");
     });
 
     it("lists a file past the turn's cap without keeping it, and leaves it", () => {
@@ -271,6 +292,43 @@ describe("undo a turn", () => {
       expect(rows().map((r) => (r as { title: string }).title)).toEqual(["Dune", "Owner"]);
     });
 
+    it("marks what went back as untrusted again, so an undo cannot launder a tainted row or file", () => {
+      const tainted = { rows: vi.fn(), files: vi.fn() };
+      undo = new TurnUndo({ journal: store.journal, blobs: store.blobs, files: store.files, db: () => ws.db, migrator: () => migrator, scrub: (t) => t, artifactLink: (id) => id, tainted });
+      put("notes.md", "read from a page");
+      // The turn overwrites a tainted row and file with clean ones; undo brings the tainted ones back, marked.
+      call("t1", "sql", { sql: "UPDATE books_shelf SET title = 'clean' WHERE id = 2" }, () => ws.db.exec("UPDATE books_shelf SET title = 'clean' WHERE id = 2"));
+      call("t1", "files.write", { path: "notes.md" }, () => put("notes.md", "clean"));
+      undo.apply({ turn: "t1" }, "owner");
+      expect(tainted.rows).toHaveBeenCalledWith([{ table: "books_shelf", rowid: 2 }]);
+      expect(tainted.files).toHaveBeenCalledWith(["notes.md"]);
+    });
+
+    it("puts back a conflict anyway only over what the owner saw", () => {
+      call("t1", "sql", { sql: "UPDATE books_shelf SET title = 'X' WHERE id = 1" }, () => ws.db.exec("UPDATE books_shelf SET title = 'X' WHERE id = 1"));
+      ws.db.exec("UPDATE books_shelf SET title = 'Owner' WHERE id = 1");
+      const item = undo.sheet("t1")!.items[0]!;
+      expect(item.state).toBe("conflict");
+      ws.db.exec("UPDATE books_shelf SET title = 'Owner again' WHERE id = 1");
+      expect(undo.apply({ turn: "t1", force: [item.id], seen: { [item.id]: item.seen! } }, "owner").left).toEqual([{ id: item.id, why: "changed again since the sheet was shown" }]);
+      const fresh = undo.sheet("t1")!.items[0]!;
+      expect(undo.apply({ turn: "t1", force: [fresh.id], seen: { [fresh.id]: fresh.seen! } }, "owner").undone).toEqual([fresh.id]);
+    });
+
+    it("refuses while a chat is working", () => {
+      undo = new TurnUndo({ journal: store.journal, blobs: store.blobs, files: store.files, db: () => ws.db, migrator: () => migrator, scrub: (t) => t, artifactLink: (id) => id, busy: () => "a chat is working" });
+      call("t1", "sql", { sql: "DELETE FROM books_shelf" }, () => ws.db.exec("DELETE FROM books_shelf"));
+      expect(() => undo.apply({ turn: "t1" }, "owner")).toThrow("a chat is working");
+    });
+
+    it("compares a table whose column hides the rowid whole, never by row", () => {
+      ws.db.exec(`CREATE TABLE books_odd ("oid" TEXT, title TEXT)`);
+      ws.db.exec(`INSERT INTO books_odd VALUES ('7', 'a')`);
+      call("t1", "sql", { sql: "UPDATE books_odd SET title = 'b'" }, () => ws.db.exec("UPDATE books_odd SET title = 'b'"));
+      expect(undo.sheet("t1")!.items.map((i) => [i.label, i.state])).toEqual([["books_odd", "kept"]]);
+      expect(() => migrator.migrate("books", { op: "add_column", table: "shelf", column: { name: "rowid", type: "INTEGER" } })).toThrow(/not rowid or oid/);
+    });
+
     it("does not read a sql statement that only reads", () => {
       expect(recorder.watch({ key: "t1", conversationId: "chat-1" }, "sql", { sql: "SELECT * FROM books_shelf" })).toBeUndefined();
     });
@@ -299,15 +357,19 @@ describe("undo a turn", () => {
       expect(tables()).toEqual(["gym_sets"]);
     });
 
-    it("reverses an added column and a rename, and never a dropped column", () => {
+    it("takes back an index the turn made, and keeps added columns, renames and drops: a snapshot's to roll back", () => {
       migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }, { name: "note", type: "TEXT" }] });
-      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "kg", type: "REAL" } }));
-      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "rename_column", table: "sets", from: "note", to: "memo" }));
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "create_index", table: "sets", columns: ["note"] }));
       undo.apply({ turn: "t1" }, "owner");
-      const columns = (ws.db.prepare(`SELECT name FROM pragma_table_info('gym_sets')`).all() as { name: string }[]).map((c) => c.name);
-      expect(columns).toEqual(["id", "note"]);
-      call("t2", "systems.migrate", {}, () => migrator.migrate("gym", { op: "drop_column", table: "sets", column: "note" }));
-      expect(undo.sheet("t2")!.items[0]).toMatchObject({ state: "kept", why: "drop_column has no reverse: what it removed is gone" });
+      expect(ws.db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type = 'index' AND name = 'gym_sets_note_idx'`).get()).toEqual({ n: 0 });
+      for (const [turn, spec] of [
+        ["t2", { op: "add_column", table: "sets", column: { name: "kg", type: "REAL" } }],
+        ["t3", { op: "rename_column", table: "sets", from: "note", to: "memo" }],
+        ["t4", { op: "drop_column", table: "sets", column: "memo" }],
+      ] as const) {
+        call(turn, "systems.migrate", {}, () => migrator.migrate("gym", spec));
+        expect(undo.sheet(turn)!.items[0]).toMatchObject({ state: "kept", why: "not undoable: schema" });
+      }
     });
 
     it("keeps a row whose table lost a column since", () => {
@@ -319,8 +381,8 @@ describe("undo a turn", () => {
     });
 
     it("keeps a change a later one was made on top of", () => {
-      migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }] });
-      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "kg", type: "REAL" } }));
+      migrator.migrate("gym", { op: "create_table", table: "sets", columns: [{ name: "id", type: "INTEGER", primaryKey: true }, { name: "kg", type: "REAL" }] });
+      call("t1", "systems.migrate", {}, () => migrator.migrate("gym", { op: "create_index", table: "sets", columns: ["kg"] }));
       migrator.migrate("gym", { op: "add_column", table: "sets", column: { name: "lb", type: "REAL" } });
       expect(undo.sheet("t1")!.items[0]).toMatchObject({ state: "kept", why: "a later schema change of gym came after it" });
     });
@@ -332,6 +394,11 @@ describe("undo a turn", () => {
       const kept = crons.create({ name: "morning", schedule: "0 7 * * *", type: "self_prompt", prompt: "brief" });
       call("t1", "cron.schedule", {}, () => crons.create({ name: "spam", schedule: "* * * * *", type: "self_prompt", prompt: "x" }));
       call("t1", "cron.remove", { id: kept.id }, () => crons.delete(kept.id));
+      const made = undo.sheet("t1")!.items.find((i) => i.label === "Schedule “spam”")!;
+      expect(made.detail).toEqual(["schedule: * * * * *", "type: self_prompt", "prompt: x", "enabled: 1"]);
+      // The scheduler noting a run is no one's edit.
+      crons.markRun(crons.list().find((j) => j.name === "spam")!.id);
+      expect(undo.sheet("t1")!.items.every((i) => i.state === "ready")).toBe(true);
       undo.apply({ turn: "t1" }, "owner");
       expect(crons.list().map((j) => j.name)).toEqual(["morning"]);
       expect(crons.get(kept.id)?.prompt).toBe("brief");
@@ -392,7 +459,7 @@ describe("undo a turn", () => {
     /** A watch whose disk clones as told and has this much free. */
     const watchWith = (clone: (from: string, to: string) => void, free = 100 * 1024 ** 3, bytes = 1 << 20): void => {
       const blobs = new BlobStore(dir, clone);
-      store = { ...store, blobs, files: new FileWatch(ws, blobs, { files: 1000, bytes }, () => free) };
+      store = { ...store, blobs, files: new FileWatch(ws, blobs, { limits: { files: 1000, bytes }, free: () => free }) };
       recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t, turnBytes: 1 });
       undo = new TurnUndo({ journal: store.journal, blobs, files: store.files, db: () => ws.db, migrator: () => migrator, scrub: (t) => t, artifactLink: (id) => id });
     };
@@ -462,6 +529,7 @@ describe("undo a turn", () => {
       put("b.txt", "second copy kept");
       call("t2", "files.write", { path: "b.txt" }, () => put("b.txt", "two"));
       const now = Date.now();
+      undo.sweep(14, now);
       const { bytes } = undo.usage();
       expect(bytes).toBeGreaterThan(0);
       expect(undo.sweep(14, now, bytes - 1).turns).toBeGreaterThan(0);
@@ -481,7 +549,7 @@ describe("undo a turn", () => {
     });
 
     it("puts nothing back under a folder too big to look at whole", () => {
-      store = { ...store, files: new (store.files.constructor as typeof import("./files.js").FileWatch)(ws, store.blobs, { files: 3, bytes: 1 << 20 }) };
+      store = { ...store, files: new (store.files.constructor as typeof import("./files.js").FileWatch)(ws, store.blobs, { limits: { files: 3, bytes: 1 << 20 } }) };
       recorder = new UndoRecorder({ journal: store.journal, files: store.files, db: () => ws.db, taskTables: () => [], scrub: (t) => t });
       for (const n of [1, 2, 3, 4, 5]) put(`big/${n}.txt`, String(n));
       call("t1", "shell.run", { command: "make", writes: "workspace" }, () => {
@@ -506,6 +574,11 @@ describe("undo a turn", () => {
       expect(undo.sheet("t1")).toBeUndefined();
       expect(() => undo.apply({ turn: "t1" }, "owner")).toThrow(/no journal left/);
     });
+  });
+
+  it("refuses a journal folder inside the workspace", () => {
+    expect(() => undoDir(root, { KOS_UNDO_DIR: join(root, "journal") })).toThrow(/inside the workspace/);
+    expect(undoDir(root, { KOS_UNDO_DIR: dir }).startsWith(dir)).toBe(true);
   });
 
   it("keeps the journal and its copies outside the workspace", () => {

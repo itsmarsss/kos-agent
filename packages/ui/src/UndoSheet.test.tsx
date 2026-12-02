@@ -26,7 +26,7 @@ const SHEET: Sheet = {
   last: 2000,
   items: [
     item(1, { label: "notes/plan.md", change: "created" }),
-    item(2, { label: "budget_rows #4", kind: "row", detail: ["amount: 12 → 40"], state: "conflict", why: "changed since this turn", tool: "sql" }),
+    item(2, { label: "budget_rows #4", kind: "row", detail: ["amount: 12 → 40"], state: "conflict", why: "changed since this turn", tool: "sql", seen: "abc123" }),
     item(3, { label: "big.bin", state: "kept", why: "what it was is not kept: past the turn's cap on copies" }),
     item(4, { kind: "outside", label: "Send a message to the owner: done", change: "done", state: "outside", tool: "notify" }),
   ],
@@ -57,7 +57,7 @@ describe("the undo sheet", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Also take the chat back to before this turn" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo 1 change" }));
     await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [1], force: [2] });
+    expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [1], force: [2], seen: { "2": "abc123" } });
     expect(rewind).toHaveBeenCalledWith("chat-1", 3, { cut: true });
   });
 
@@ -66,7 +66,7 @@ describe("the undo sheet", () => {
     const undo = vi.spyOn(api, "undoTurn").mockResolvedValue({ undone: [1], left: [] });
     render(<UndoSheet turn="41" conversationId="chat-1" onClose={() => undefined} onDone={() => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: "Undo 1 change" }));
-    await waitFor(() => expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [2], force: [] }));
+    await waitFor(() => expect(undo).toHaveBeenCalledWith({ turn: "41", skip: [2], force: [], seen: {} }));
   });
 
   it("does not take the chat back when something could not be put back", async () => {

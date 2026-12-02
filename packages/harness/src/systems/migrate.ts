@@ -322,27 +322,19 @@ export function buildMigrationSql(slug: string, spec: ChangeSpec): string {
 }
 
 /**
- * The DDL that takes a change back, or undefined when it has none: a
- * dropped column's values are gone, so it is not reversed (KOS.md: a
- * snapshot restore is the rollback for that).
+ * The DDL that takes a change back, only where that loses nothing: a table
+ * made (dropped only when every row in it is the undone turn's) and an
+ * index. Everything else is a snapshot restore's to roll back (KOS.md).
  */
 export function reverseSql(slug: string, spec: ChangeSpec): string | undefined {
   switch (spec.op) {
     case "create_table":
       return `DROP TABLE ${projectTable(slug, spec.table)}`;
-    case "add_column":
-      // SQLite cannot drop a key or a unique column.
-      return spec.column.primaryKey || spec.column.unique ? undefined : `ALTER TABLE ${projectTable(slug, spec.table)} DROP COLUMN ${spec.column.name}`;
-    case "rename_column":
-      return `ALTER TABLE ${projectTable(slug, spec.table)} RENAME COLUMN ${spec.to} TO ${spec.from}`;
-    case "rename_table":
-      return `ALTER TABLE ${projectTable(slug, spec.to)} RENAME TO ${projectTable(slug, spec.from)}`;
     case "create_index": {
-      const create = buildMigrationSql(slug, spec);
-      const name = /INDEX (\S+) ON/.exec(create)?.[1];
+      const name = /INDEX (\S+) ON/.exec(buildMigrationSql(slug, spec))?.[1];
       return name ? `DROP INDEX ${name}` : undefined;
     }
-    case "drop_column":
+    default:
       return undefined;
   }
 }
@@ -493,7 +485,7 @@ export class Migrator {
   revertRefusal(id: number, goingFirst: ReadonlySet<number> = new Set()): string | undefined {
     const record = this.record(id);
     if (!record) return "that schema change is no longer recorded";
-    if (reverseSql(record.projectSlug, record.spec) === undefined) return `${record.op} has no reverse: what it removed is gone`;
+    if (reverseSql(record.projectSlug, record.spec) === undefined) return "not undoable: schema";
     const rest = (this.db.prepare(`SELECT id, version FROM schema_migrations WHERE project_slug = ?`).all(record.projectSlug) as { id: number; version: number }[]).filter((m) => !goingFirst.has(m.id));
     const newest = Math.max(...rest.map((m) => m.version));
     if (newest !== record.version) return `a later schema change of ${record.projectSlug} came after it`;
@@ -508,10 +500,10 @@ export class Migrator {
   /**
    * Take a change back, the newest of its project: its reverse runs and its
    * record goes, so the history reads as if it had not been made. Only an
-   * undo of the owner's asks for this, never a tool. Returns what tells the
-   * listeners, for the caller to call once its own transaction has held.
+   * undo of the owner's asks for this, never a tool. Only a made table or
+   * an index has a reverse, so no listener keeps anything by its name.
    */
-  revert(id: number): () => void {
+  revert(id: number): void {
     const refused = this.revertRefusal(id);
     if (refused) throw new Error(refused);
     const record = this.record(id)!;
@@ -521,10 +513,6 @@ export class Migrator {
       this.db.prepare(`DELETE FROM schema_migrations WHERE id = ?`).run(id);
       this.manifest.touchProject(record.projectSlug);
     })();
-    const back = record.spec.op === "rename_table" ? { op: "rename_table" as const, from: record.spec.to, to: record.spec.from } : record.spec.op === "rename_column" ? { ...record.spec, from: record.spec.to, to: record.spec.from } : undefined;
-    return () => {
-      if (back) for (const listener of this.appliedListeners) listener(record.projectSlug, back);
-    };
   }
 
   history(slug: string): MigrationRecord[] {

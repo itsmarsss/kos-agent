@@ -1,5 +1,6 @@
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmdirSync, rmSync, statfsSync, type Stats } from "node:fs";
-import { dirname } from "node:path";
+import { randomBytes } from "node:crypto";
+import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, statfsSync, type Stats } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { isReservedName } from "../kernel/files.js";
 import type { Workspace } from "../store/workspace.js";
@@ -91,13 +92,21 @@ function rootOf(ws: Workspace, rel: string): string {
 }
 
 export class FileWatch {
+  private readonly limits: { files: number; bytes: number };
+  private readonly free: () => number;
+
   constructor(
     private readonly ws: Workspace,
     private readonly blobs: BlobStore,
-    private readonly limits = { files: CALL_FILES_MAX, bytes: CALL_BYTES_MAX },
-    /** Bytes free on the workspace's disk. */
-    private readonly free: () => number = () => freeBytes(ws.root),
-  ) {}
+    options: {
+      limits?: { files: number; bytes: number };
+      /** Bytes free on the workspace's disk. */
+      free?: () => number;
+    } = {},
+  ) {
+    this.limits = options.limits ?? { files: CALL_FILES_MAX, bytes: CALL_BYTES_MAX };
+    this.free = options.free ?? (() => freeBytes(ws.root));
+  }
 
   /** Look at these workspace paths before a call; with `stage`, copy every file under them. */
   before(paths: readonly string[], stage: boolean, unstaged = "only its new outputs are listed"): Watched {
@@ -107,6 +116,7 @@ export class FileWatch {
     if (!stage) return { roots, seen, unstaged };
     // Low on disk, nothing is copied, not even clones that would cost nothing until changed.
     if (this.free() < FREE_FLOOR) return { roots, seen, unstaged: "disk low" };
+    if (this.blobs.full()) return { roots, seen, unstaged: "the undo journal is full" };
     const dir = this.blobs.stage();
     let n = 0;
     // Clones cost nothing until the file changes; only real copies count against the call's cap.
@@ -179,10 +189,21 @@ export class FileWatch {
       return;
     }
     if (!this.blobs.has(to.sha)) throw new Error("the copy kept of it is gone");
-    if (existsSync(abs) && lstatSync(abs).isDirectory()) rmdirSync(abs);
+    const there = existsSync(abs) ? lstatSync(abs) : undefined;
+    // Written through a hard link, the file's other name elsewhere would change too.
+    if (there?.isFile() && there.nlink > 1) throw new Error("it is hard-linked to another file: left as it is");
+    if (there?.isDirectory()) rmdirSync(abs);
     mkdirSync(dirname(abs), { recursive: true });
-    copyFileSync(this.blobs.path(to.sha), abs);
-    chmodSync(abs, to.mode);
+    // Written beside it and moved into place, so nothing reads it half written and a link put there since is replaced, not followed.
+    const temp = join(dirname(abs), `.kos-undo-${randomBytes(6).toString("hex")}`);
+    try {
+      copyFileSync(this.blobs.path(to.sha), temp, constants.COPYFILE_EXCL);
+      chmodSync(temp, to.mode);
+      if (!lstatSync(temp).isFile()) throw new Error("the copy did not land as a file");
+      renameSync(temp, abs);
+    } finally {
+      rmSync(temp, { force: true });
+    }
   }
 
   /** What a path was, as far as a capped look can say: never a claim that it was not there. */

@@ -2,6 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+/** The most a workspace's journal keeps on disk: past it nothing more is copied, and the sweep forgets the oldest turns. */
+export const UNDO_BYTES_MAX = 1024 * 1024 * 1024;
+
+/** How long a measure of the journal's size is trusted before it is taken again. */
+const SIZE_FRESH_MS = 60_000;
+
 /**
  * Content-addressed copies of files as they were before a turn changed them.
  *
@@ -62,6 +68,14 @@ export class BlobStore {
     if (size > realLeft) return undefined;
     copyFileSync(abs, to);
     return { path: to, cloned: false };
+  }
+
+  private measured?: { bytes: number; at: number };
+
+  /** Whether the journal is past its cap, measured at most once a minute. */
+  full(now = Date.now()): boolean {
+    if (!this.measured || now - this.measured.at > SIZE_FRESH_MS) this.measured = { bytes: this.bytes(), at: now };
+    return this.measured.bytes > UNDO_BYTES_MAX;
   }
 
   /** Bytes this workspace's journal holds on disk: its copies and its database. */
