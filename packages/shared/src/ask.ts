@@ -57,6 +57,8 @@ export interface AskView {
    * sends the owner to the dashboard.
    */
   tooLong?: boolean;
+  /** A job's fixed post, exactly as a yes sends it: drawn whole in a block under the title. */
+  post?: string;
 }
 
 export interface AskInput {
@@ -307,6 +309,8 @@ export function askView(input: AskInput): AskView {
   // A shell command's folder is its place line, so its title is the command alone.
   const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
   const title = acting ? (tool === "computer.act" ? "Use your Mac" : "Act on the page") : summarizeAction(tool, titled, names, where, platform);
+  // A fixed post asked about carries the post: what the owner reads is what is sent.
+  const post = tool === "notify" && a.template === true && typeof a.post === "string" && a.post ? a.post : undefined;
   const always = !(input.asksAlways ?? usesSecret(tool, a));
   const after = taintLine(input.taint);
   const secret = input.secret ?? undefined;
@@ -315,6 +319,7 @@ export function askView(input: AskInput): AskView {
   const site = secret?.remember.includes("site") ? (secret.app ? `in ${secret.app.name}${host ? ` on ${host}` : ""}` : host ? `on ${host}` : undefined) : undefined;
   return {
     title,
+    ...(post ? { post } : {}),
     ...(intent ? { said: showInvisible(intent) } : {}),
     ...(place ? { place: place.words } : {}),
     ...(steps ? { steps } : {}),

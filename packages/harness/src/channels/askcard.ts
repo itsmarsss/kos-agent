@@ -150,6 +150,14 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     return { content: text(n, more(n)), files: [{ attachment: Buffer.from(`${steps.map(plainStep).join("\n")}\n`, "utf8"), name: STEPS_FILE }, callFile] };
   }
 
+  // A job's fixed post: the post itself, whole, in a block its own backticks cannot close; past the card, the call goes in a file.
+  if (view.post) {
+    const fence = "`".repeat(Math.max(3, ...[...view.post.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+    const whole = join([...lead, fence, view.post, fence, small]);
+    if (whole.length <= CARD_MAX) return { content: whole };
+    return { content: join([...lead, `-# The post is longer than a card holds; it is whole in ${ARGS_FILE}`, small]), files: [callFile] };
+  }
+
   // The command itself, or failing that the arguments, in a code block: a
   // `--include=*.ts` that turned italic was a command you could not read
   // back, and an approval you cannot read is not one you can give.

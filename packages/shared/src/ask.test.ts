@@ -216,3 +216,13 @@ describe("a remembered yes", () => {
     expect(alwaysTip({ tool: "cron.run", scope: null })).toBe("Approves this, and from now on cron.run stops asking, whatever it is given. Undo it in Settings, Permissions.");
   });
 });
+
+describe("a fixed post's ask view", () => {
+  it("carries the post whole, apart from its title", () => {
+    const post = `Two Sum ${"y".repeat(500)} tail`;
+    const view = askView({ tool: "notify", args: { template: true, post, heldRow: { table: "t", rowid: 1, why: "w", hash: "h" } } });
+    expect(view.post).toBe(post);
+    expect(view.title).toBe(`Fixed post: ${post}`);
+    expect(askView({ tool: "notify", args: { text: "hi" } }).post).toBeUndefined();
+  });
+});
