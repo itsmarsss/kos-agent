@@ -238,12 +238,20 @@ describe("CronService", () => {
     const j = job("kickoff", { type: "self_prompt", prompt: "Post it with notify." });
     const told: string[] = [];
     runResult = async () => ({ ran: true, type: "self_prompt", finalText: "", steps: { total: 0, failed: 0, firstError: null }, unreachable: "ENOTFOUND" });
-    const res = await service({ unreachable: (d) => told.push(d) }).fire(j.id);
+    const res = await service({ unreachable: (_j, d) => told.push(d) }).fire(j.id);
     expect(res).toMatchObject({ ok: false, error: "couldn't reach the model: ENOTFOUND" });
     expect(log).toContain("finish:7:skipped:couldn't reach the model: ENOTFOUND");
     expect(log.some((l) => l.startsWith("report:"))).toBe(false);
     expect(told).toEqual(["ENOTFOUND"]);
     // Not marked as run: it is still missed, for the retry and the next boot.
     expect(crons.get(j.id)!.lastRunAt).toBeNull();
+  });
+
+  it("tells reach of a run that got through, which ends its route's outage", async () => {
+    const j = job("kickoff", { type: "self_prompt", prompt: "Post it with notify." });
+    const reached: string[] = [];
+    runResult = async () => ({ ran: true, type: "self_prompt", finalText: "Posted.", steps: { total: 1, failed: 0, firstError: null } });
+    await service({ reached: (r) => reached.push(r.name) }).fire(j.id);
+    expect(reached).toEqual(["kickoff"]);
   });
 });

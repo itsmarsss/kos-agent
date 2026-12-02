@@ -57,9 +57,11 @@ export interface CronServiceDeps {
    */
   place?: (job: CronJob) => string;
   /** Why a scheduled run should wait now (the model out of reach, a dark wake), or null when it may start. */
-  ready?: () => Promise<string | null>;
+  ready?: (job: CronJob) => Promise<string | null>;
   /** Told that a run fired and never reached the model, so the outage is watched from then. */
-  unreachable?: (detail: string) => void;
+  unreachable?: (job: CronJob, detail: string) => void;
+  /** Told that a run reached the model, which ends any outage its route had. */
+  reached?: (job: CronJob) => void;
 }
 
 export const BACKUP_JOB = "kos.backup";
@@ -221,9 +223,10 @@ export class CronService {
     // The model was out of reach: the machine's state, not the job's. It is tried again, and health hears nothing.
     const unreachable = cronDeferred(result);
     if (unreachable) {
-      this.deps.unreachable?.(unreachable);
+      this.deps.unreachable?.(job, unreachable);
       return;
     }
+    if (result.ran && result.type === "self_prompt") this.deps.reached?.(job);
     const problem = outcome.status === "error" ? outcome.error : null;
     this.deps.report(`cron:${job.id}`, job.name, problem === null, problem);
   }

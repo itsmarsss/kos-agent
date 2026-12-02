@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { connect } from "node:net";
 
+import type { Task } from "../models/router.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 
 /**
@@ -25,13 +26,16 @@ export const DARK_WAKE_REASON = "the Mac is in a dark wake, not fully awake";
 const PROBE_TIMEOUT_MS = 4_000;
 const DEFAULT_OUTAGE_AFTER_MS = 30 * 60_000;
 const DEFAULT_POLL_MS = 60_000;
+/** Runs in a row that fired and still did not reach the model, or how long they have, before the owner is told. */
+const RUNS_BEFORE_TOLD = 3;
+const RUNS_OUTAGE_AFTER_MS = 6 * 60 * 60_000;
 
 /** Why an endpoint cannot be reached, or null when it takes a connection. */
 export type Probe = (url: URL, timeoutMs: number) => Promise<string | null>;
 
 export interface ReachDeps {
-  /** The base URL of the model route scheduled runs take; nothing to check without one. */
-  endpoint: () => string | undefined;
+  /** The base URL of the model route a task takes; nothing to check without one. */
+  endpoint: (task: Task) => string | undefined;
   /** Tell the owner: pinged for the outage, silent for its end. */
   tell: (text: string, how: { ping?: true; silent?: true }) => void;
   probe?: Probe;
@@ -46,38 +50,65 @@ export interface ReachDeps {
   pollMs?: number;
 }
 
-/** An outage as watched: when it began, how much of it the machine was fully awake for, and whether it was told. */
+/**
+ * One route's outage as watched: when it began, how much of it the machine
+ * was fully awake for, the runs that fired and still did not reach the
+ * model, and whether the owner was told.
+ *
+ * Runs that fail while the probe says yes (a 529 that will not lift, a
+ * proxy or TLS failure, a captive portal) are the outage the probe cannot
+ * see: only a run that reaches the model ends one of those.
+ */
 interface Outage {
   since: number;
   awakeMs: number;
   lastSeen: number;
   told: boolean;
+  runs: number;
+  runsSince?: number;
+  lastError?: string;
 }
 
 export class ModelReach {
-  private outage: Outage | undefined;
+  private readonly outages = new Map<string, Outage>();
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: ReachDeps) {}
 
-  /** Why a scheduled run should wait now, or null when it may start. */
-  async ready(): Promise<string | null> {
+  /** Why a scheduled run on a task's route should wait now, or null when it may start. */
+  async ready(task: Task = "reasoning"): Promise<string | null> {
     if (await (this.deps.darkWake ?? darkWake)()) {
       // Asleep is not out of reach: the outage clock does not run.
-      if (this.outage) this.outage.lastSeen = this.now();
+      for (const outage of this.outages.values()) outage.lastSeen = this.now();
       return DARK_WAKE_REASON;
     }
-    const url = this.endpoint();
+    const url = this.endpoint(task);
     if (!url) return null;
     const why = await (this.deps.probe ?? probeEndpoint)(url, PROBE_TIMEOUT_MS);
-    if (why === null) this.reached();
-    else this.missed();
+    if (why === null) this.probed(url.href);
+    else this.missed(url.href);
     return why === null ? null : UNREACHABLE_REASON;
   }
 
-  /** A run fired while the check said yes and still never reached the model. */
-  unreachable(): void {
-    this.missed();
+  /** A run on a task's route fired and still never reached the model: counted until one does. */
+  unreachable(task: Task, error: string): void {
+    const url = this.endpoint(task);
+    if (!url) return;
+    const outage = this.missed(url.href);
+    const now = this.now();
+    outage.runs += 1;
+    outage.runsSince ??= now;
+    outage.lastError = error;
+    if (!outage.told && (outage.runs >= RUNS_BEFORE_TOLD || now - outage.runsSince >= RUNS_OUTAGE_AFTER_MS)) {
+      outage.told = true;
+      this.deps.tell(`Runs can't reach the model: ${error.replace(/\s+/g, " ").slice(0, 300)}`, { ping: true });
+    }
+  }
+
+  /** A run on a task's route reached the model: whatever outage that route had is over. */
+  reached(task: Task): void {
+    const url = this.endpoint(task);
+    if (url) this.clear(url.href);
   }
 
   /** Stop watching, for a host shutting down. */
@@ -91,36 +122,60 @@ export class ModelReach {
    * apart or so: a gap longer than that is the machine asleep, which is no
    * outage of the model's.
    */
-  private missed(): void {
+  private missed(route: string): Outage {
     const now = this.now();
     const poll = this.deps.pollMs ?? DEFAULT_POLL_MS;
-    if (!this.outage) this.outage = { since: now, awakeMs: 0, lastSeen: now, told: false };
-    else {
-      this.outage.awakeMs += Math.min(now - this.outage.lastSeen, 2 * poll);
-      this.outage.lastSeen = now;
+    let outage = this.outages.get(route);
+    if (!outage) {
+      outage = { since: now, awakeMs: 0, lastSeen: now, told: false, runs: 0 };
+      this.outages.set(route, outage);
+    } else {
+      outage.awakeMs += Math.min(now - outage.lastSeen, 2 * poll);
+      outage.lastSeen = now;
     }
-    if (!this.outage.told && this.outage.awakeMs >= (this.deps.outageAfterMs ?? DEFAULT_OUTAGE_AFTER_MS)) {
-      this.outage.told = true;
-      this.deps.tell(`KOS can't reach the model since ${this.when(this.outage.since)}. Scheduled runs wait until it can, and run then if still worth it.`, { ping: true });
+    if (!outage.told && outage.awakeMs >= (this.deps.outageAfterMs ?? DEFAULT_OUTAGE_AFTER_MS)) {
+      outage.told = true;
+      this.deps.tell(`KOS can't reach the model since ${this.when(outage.since)}. Scheduled runs wait until it can, and run then if still worth it.`, { ping: true });
     }
     this.watch();
+    return outage;
   }
 
-  private reached(): void {
-    if (this.outage?.told) this.deps.tell("KOS reaches the model again.", { silent: true });
-    this.outage = undefined;
-    this.stop();
+  /** The route takes a connection. That ends an outage the probe saw; one that runs saw is kept until a run gets through. */
+  private probed(route: string): void {
+    if (this.outages.get(route)?.runs) return;
+    this.clear(route);
+  }
+
+  private clear(route: string): void {
+    if (this.outages.get(route)?.told) this.deps.tell("KOS reaches the model again.", { silent: true });
+    this.outages.delete(route);
+    if (![...this.outages.values()].some((o) => o.runs === 0)) this.stop();
   }
 
   /** While out of reach, looked at again on its own: the notice does not wait for a job to fire. */
   private watch(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.ready().catch(() => undefined), this.deps.pollMs ?? DEFAULT_POLL_MS);
+    this.timer = setInterval(() => void this.lookAgain(), this.deps.pollMs ?? DEFAULT_POLL_MS);
     this.timer.unref?.();
   }
 
-  private endpoint(): URL | undefined {
-    const raw = this.deps.endpoint();
+  /** Each route the probe saw out of reach, looked at again. */
+  private async lookAgain(): Promise<void> {
+    if (await (this.deps.darkWake ?? darkWake)().catch(() => false)) {
+      for (const outage of this.outages.values()) outage.lastSeen = this.now();
+      return;
+    }
+    for (const [route, outage] of [...this.outages.entries()]) {
+      if (outage.runs > 0) continue;
+      const why = await (this.deps.probe ?? probeEndpoint)(new URL(route), PROBE_TIMEOUT_MS).catch((err: unknown) => String(err));
+      if (why === null) this.probed(route);
+      else this.missed(route);
+    }
+  }
+
+  private endpoint(task: Task): URL | undefined {
+    const raw = this.deps.endpoint(task);
     if (!raw) return undefined;
     try {
       return new URL(raw);
@@ -140,7 +195,9 @@ export class ModelReach {
 }
 
 /** Resolve the endpoint's host and open a connection to it, bounded; why not, or null. */
-export const probeEndpoint: Probe = async (url, timeoutMs) => {
+export const probeEndpoint: Probe = async (target, timeoutMs) => {
+  // Through the proxy the clients would take, when one is set: the proxy is what must answer.
+  const url = proxyFor(target, process.env) ?? target;
   const port = Number(url.port) || (url.protocol === "http:" ? 80 : 443);
   const deadline = async <T,>(work: Promise<T>, what: string): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -175,6 +232,24 @@ export const probeEndpoint: Probe = async (url, timeoutMs) => {
     return err instanceof Error ? err.message : String(err);
   }
 };
+
+/**
+ * The proxy a request to `url` goes through, as the Anthropic and OpenAI
+ * clients and the subscription engine read it: HTTPS_PROXY (or HTTP_PROXY
+ * for plain http), unless NO_PROXY names the host or a domain it is in.
+ */
+export function proxyFor(url: URL, env: Record<string, string | undefined>): URL | undefined {
+  const raw = url.protocol === "http:" ? (env.HTTP_PROXY ?? env.http_proxy) : (env.HTTPS_PROXY ?? env.https_proxy);
+  if (!raw?.trim()) return undefined;
+  const host = url.hostname.toLowerCase();
+  const bypass = (env.NO_PROXY ?? env.no_proxy ?? "").split(",").map((h) => h.trim().toLowerCase().replace(/^\*?\./, "")).filter(Boolean);
+  if (bypass.some((h) => h === "*" || host === h || host.endsWith(`.${h}`))) return undefined;
+  try {
+    return new URL(raw.includes("://") ? raw : `http://${raw}`);
+  } catch {
+    return undefined;
+  }
+}
 
 /** IOKit's system capability for graphics: set in a full wake, clear in a dark (maintenance) wake. */
 const GRAPHICS_CAPABILITY = 0x2;

@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, type ReachDeps } from "./reach.js";
+import { DARK_WAKE_REASON, isDarkWake, ModelReach, probeEndpoint, proxyFor, type ReachDeps } from "./reach.js";
 
 const MINUTE_MS = 60_000;
 
@@ -15,7 +15,7 @@ function reach(over: Partial<ReachDeps> & { up?: () => boolean; dark?: () => boo
     probed,
     clock,
     reach: new ModelReach({
-      endpoint: () => "https://models.example.test/v1",
+      endpoint: (task) => (task === "cheap" ? "http://127.0.0.1:11434/v1" : "https://models.example.test/v1"),
       tell: (text, how) => told.push({ text, how }),
       probe: async (url) => {
         probed.push(url.host);
@@ -90,6 +90,48 @@ describe("ModelReach", () => {
     expect(told).toEqual([]);
   });
 
+  it("checks the route the job's own task takes", async () => {
+    const { reach: r, probed } = reach({ up: () => true });
+    await r.ready("cheap");
+    expect(probed).toEqual(["127.0.0.1:11434"]);
+  });
+
+  it("tells once when runs keep failing though the route takes connections, and only a run that gets through ends it", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    r.unreachable("reasoning", "529 Overloaded");
+    r.unreachable("reasoning", "529 Overloaded");
+    expect(told).toEqual([]);
+    // The probe answering is not the model answering: the outage stands.
+    expect(await r.ready()).toBeNull();
+    r.unreachable("reasoning", "529 Overloaded");
+    r.unreachable("reasoning", "529 Overloaded");
+    expect(told).toEqual([{ text: "Runs can't reach the model: 529 Overloaded", how: { ping: true } }]);
+    await r.ready();
+    expect(told).toHaveLength(1);
+    r.reached("reasoning");
+    expect(told.slice(1)).toEqual([{ text: "KOS reaches the model again.", how: { silent: true } }]);
+    r.stop();
+  });
+
+  it("tells after six hours of failing runs, however few", async () => {
+    const { reach: r, told, clock } = reach({ up: () => true });
+    r.unreachable("reasoning", "proxy refused CONNECT");
+    clock.now += 6 * 60 * MINUTE_MS;
+    r.unreachable("reasoning", "proxy refused CONNECT");
+    expect(told.map((t) => t.text)).toEqual(["Runs can't reach the model: proxy refused CONNECT"]);
+    r.stop();
+  });
+
+  it("keeps each route's outage apart", async () => {
+    const { reach: r, told } = reach({ up: () => true });
+    for (let i = 0; i < 2; i++) r.unreachable("reasoning", "529 Overloaded");
+    r.unreachable("cheap", "connect ECONNREFUSED 127.0.0.1:11434");
+    r.reached("cheap");
+    r.unreachable("reasoning", "529 Overloaded");
+    expect(told.map((t) => t.text)).toEqual(["Runs can't reach the model: 529 Overloaded"]);
+    r.stop();
+  });
+
   it("checks nothing when no route is configured", async () => {
     const { reach: r, probed } = reach({ endpoint: () => undefined });
     expect(await r.ready()).toBeNull();
@@ -109,6 +151,17 @@ describe("probeEndpoint", () => {
     server.close();
     await new Promise((r) => setTimeout(r, 20));
     expect(await probeEndpoint(new URL(`http://127.0.0.1:${port}/v1`), 2_000)).toMatch(/ECONNREFUSED/);
+  });
+});
+
+describe("proxyFor", () => {
+  const api = new URL("https://api.anthropic.com");
+  it("probes through the proxy the clients take, unless NO_PROXY names the host", () => {
+    expect(proxyFor(api, {})).toBeUndefined();
+    expect(proxyFor(api, { HTTPS_PROXY: "http://proxy.corp:3128" })?.host).toBe("proxy.corp:3128");
+    expect(proxyFor(api, { https_proxy: "proxy.corp:8080" })?.host).toBe("proxy.corp:8080");
+    expect(proxyFor(api, { HTTPS_PROXY: "http://proxy.corp:3128", NO_PROXY: "localhost,.anthropic.com" })).toBeUndefined();
+    expect(proxyFor(new URL("http://127.0.0.1:11434"), { HTTPS_PROXY: "http://proxy.corp:3128" })).toBeUndefined();
   });
 });
 
