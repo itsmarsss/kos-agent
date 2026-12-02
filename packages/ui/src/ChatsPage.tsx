@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks } from "@kos/shared";
+import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, Menu, ModeChip, NotFound, rise } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
@@ -67,6 +67,8 @@ import {
 import { Thinking } from "./Thinking.js";
 import { MessageEditor } from "./MessageActions.js";
 import { MessageTurn, type TurnAction } from "./MessageTurn.js";
+import { UndoSheet } from "./UndoSheet.js";
+import { undoAnchors } from "./undoAnchors.js";
 import { UnsentNote } from "./UnsentNote.js";
 import { toast, Toast } from "./Toast.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
@@ -474,6 +476,9 @@ export function ChatsPage({
   const closeMenu = useCallback(() => setMenuFor(null), []);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [rewinding, setRewinding] = useState(false);
+  /** The open chat's turns with something to undo, and the one whose sheet is open. */
+  const [undoTurns, setUndoTurns] = useState<UndoTurn[]>([]);
+  const [undoing, setUndoing] = useState<{ turn: string; rewind?: number } | null>(null);
   const [archived, setArchived] = useState<Conversation[]>([]);
 
   // Fetched only when asked for: an archived chat is something you go looking
@@ -620,6 +625,25 @@ export function ChatsPage({
    */
   const liveHasSteps = live?.steps.some((s) => s.kind === "tool") === true;
   const visible = [...seeded, ...(liveHasSteps ? events.slice(0, runningTail(events)) : events)];
+  /**
+   * Where each turn's Undo shows: KOS's last reply to the owner's message it
+   * answered, with that message's place for taking the chat back to before
+   * it, numbered as rewind counts them (below the last divider only).
+   */
+  const undoAt = new Map<number, { turn: string; rewind?: number }>();
+  {
+    const anchors = undoAnchors(visible, undoTurns);
+    let lastLine = -1;
+    visible.forEach((e, i) => {
+      if (e.kind === "divider") lastLine = i;
+    });
+    let owner = lastLine >= 0 ? -1 : cut.ownerAbove - 1;
+    visible.forEach((e, i) => {
+      if (e.kind === "message" && e.role === "you" && i > lastLine) owner++;
+      const at = anchors.get(i);
+      if (at) undoAt.set(i, { turn: at.turn, ...(owner >= 0 && i > lastLine ? { rewind: owner } : {}) });
+    });
+  }
   /** The owner's words a running turn is for, said somewhere else and not yet in the transcript. */
   const liveSaid = live?.said && !visible.some((e) => e.kind === "message" && e.role !== "kos" && e.text === live.said) ? live.said : undefined;
   /** Those words are KOS's own (a repair it asked of itself): drawn as its note, never as the owner's. */
@@ -1449,6 +1473,26 @@ export function ChatsPage({
     else rewind(turn, what === "fork" ? { forkTitle: "" } : {});
   });
 
+  /** Opens a turn's undo sheet, with where the chat can go back to before it. */
+  const openUndo = useStable((turn: string) => {
+    const at = [...undoAt.values()].find((u) => u.turn === turn);
+    setUndoing({ turn, ...(at?.rewind !== undefined ? { rewind: at.rewind } : {}) });
+  });
+  /** The chat's undoable turns, read again whenever it is settled: opened, a turn ended, an undo done. */
+  const settled = activeId !== null && sendingIn !== activeId && !rewinding;
+  const refreshUndo = useStable(() => {
+    if (!activeId) return;
+    const id = activeId;
+    void api
+      .undoTurns(id)
+      .then((r) => activeIdRef.current === id && setUndoTurns(r.turns))
+      .catch(() => setUndoTurns([]));
+  });
+  useEffect(() => setUndoTurns([]), [activeId]);
+  useEffect(() => {
+    if (settled) refreshUndo();
+  }, [activeId, settled, events.length, refreshUndo]);
+
   /** Reads the chat back another window's worth; how many more events it shows. */
   const showEarlier = async (): Promise<number> => {
     if (!activeId) return 0;
@@ -1498,7 +1542,8 @@ export function ChatsPage({
       );
     }
 
-    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={i === foundAt} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} />;
+    const undoable = undoAt.get(i);
+    const said = <MessageTurn key={i} event={e} turn={turn} actions={blockActions} linkFor={linkFor} busy={rewinding} onTurn={onTurn} found={i === foundAt} {...(lastAt !== undefined ? { lateAfter: lastAt } : {})} {...(undoable ? { undoTurn: undoable.turn, onUndo: openUndo } : {})} />;
     if (e.kind !== "message" || e.unsent === undefined) return said;
     return (
       <Fragment key={i}>
@@ -2468,6 +2513,19 @@ export function ChatsPage({
                   onClose={() => setEditing(false)}
                 />
               </Modal>
+
+              {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
+              <UndoSheet
+                turn={undoing?.turn ?? null}
+                conversationId={active.id}
+                {...(undoing?.rewind !== undefined ? { rewindIndex: undoing.rewind } : {})}
+                onClose={() => setUndoing(null)}
+                onDone={() => {
+                  refreshUndo();
+                  const id = active.id;
+                  void readChat(id).then((got) => activeIdRef.current === id && showChat(got));
+                }}
+              />
 
               {/* Handing a chat on: KOS drafts the brief, the owner sends it
                   to a chat or project, which runs with it. The door the agent

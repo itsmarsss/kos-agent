@@ -1,0 +1,208 @@
+import { useEffect, useState, type ReactElement } from "react";
+
+import type { UndoItem, UndoSheet as Sheet } from "@kos/shared";
+import { EmptyState, GroupHead, Pill, SheetFoot, Tag } from "@kos/kit";
+
+import { api } from "./api.js";
+import { Modal } from "./Modal.js";
+import { toast } from "./Toast.js";
+
+/**
+ * Undo a turn: every change it made to the owner's things, each checked
+ * against what is there now, and what it did beyond KOS, which is listed
+ * and never attempted. A change made since by someone else is left unless
+ * the owner ticks it. Also offers to take the chat back to before the turn.
+ */
+
+const STATE: Record<UndoItem["state"], { word: string; tone: "ok" | "warn" | "muted" | "danger" }> = {
+  ready: { word: "Can undo", tone: "ok" },
+  conflict: { word: "Changed since", tone: "warn" },
+  kept: { word: "Stays", tone: "muted" },
+  outside: { word: "Can't undo", tone: "muted" },
+  undone: { word: "Put back", tone: "ok" },
+};
+
+/** What the owner ticks at first: everything that can go back cleanly, nothing changed since. */
+export function firstChoice(items: readonly UndoItem[]): Set<number> {
+  return new Set(items.filter((i) => i.state === "ready").map((i) => i.id));
+}
+
+function Row({ item, ticked, onTick, busy }: { item: UndoItem; ticked: boolean; onTick: (on: boolean) => void; busy: boolean }): ReactElement {
+  const tickable = item.state === "ready" || item.state === "conflict";
+  const state = STATE[item.state];
+  const mono = item.kind === "file" || item.kind === "folder" || item.kind === "row";
+  const label = <span className={mono ? "undo-label undo-label--mono" : "undo-label"}>{item.label}</span>;
+  return (
+    <li className={`undo-row undo-row--${item.state}`}>
+      {tickable ? (
+        <input
+          type="checkbox"
+          className="kos-check"
+          checked={ticked}
+          disabled={busy}
+          aria-label={`${item.state === "conflict" ? "Put back anyway" : "Put back"}: ${item.label}`}
+          onChange={(e) => onTick(e.target.checked)}
+        />
+      ) : (
+        <span className="undo-tick-space" aria-hidden="true" />
+      )}
+      <div className="undo-what">
+        <div className="undo-line">
+          {label}
+          {item.kind !== "outside" && <Tag>{item.change}</Tag>}
+          <Pill tone={state.tone}>{state.word}</Pill>
+        </div>
+        {item.detail?.map((d) => (
+          <div key={d} className="undo-detail">
+            {d}
+          </div>
+        ))}
+        {item.why && item.state !== "outside" && <div className={`undo-why undo-why--${item.state}`}>{item.state === "conflict" ? `${item.why}: tick to put it back anyway` : item.why}</div>}
+        {item.later && <div className="undo-why undo-why--conflict">Changed again by a later turn in this chat: undo that one first.</div>}
+        {item.link && (
+          <a className="undo-link" href={item.link}>
+            See its versions
+          </a>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function UndoSheet({
+  turn,
+  conversationId,
+  rewindIndex,
+  onClose,
+  onDone,
+}: {
+  /** The turn whose sheet is open, or null when it is shut. */
+  turn: string | null;
+  conversationId: string;
+  /** The owner's message the turn answered, by position, when the chat can go back to before it. */
+  rewindIndex?: number;
+  onClose: () => void;
+  /** Told after an undo, so the chat and its turns are read again. */
+  onDone: () => void;
+}): ReactElement {
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const [rewind, setRewind] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setSheet(null);
+    setFailed(null);
+    setRewind(false);
+    if (!turn) return;
+    let live = true;
+    api
+      .undoSheet(turn)
+      .then((s) => {
+        if (!live) return;
+        setSheet(s);
+        setChosen(firstChoice(s.items));
+      })
+      .catch((err: unknown) => live && setFailed(err instanceof Error ? err.message : String(err)));
+    return () => {
+      live = false;
+    };
+  }, [turn]);
+
+  const changes = sheet?.items.filter((i) => i.kind !== "outside") ?? [];
+  const outside = sheet?.items.filter((i) => i.kind === "outside") ?? [];
+  const tick = (id: number, on: boolean): void =>
+    setChosen((was) => {
+      const next = new Set(was);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const apply = async (): Promise<void> => {
+    if (!sheet) return;
+    setBusy(true);
+    try {
+      const skip = sheet.items.filter((i) => i.state === "ready" && !chosen.has(i.id)).map((i) => i.id);
+      const force = sheet.items.filter((i) => i.state === "conflict" && chosen.has(i.id)).map((i) => i.id);
+      const out = chosen.size ? await api.undoTurn({ turn: sheet.turn, skip, force }) : { undone: [], left: [] };
+      if (rewind && rewindIndex !== undefined) await api.rewind(conversationId, rewindIndex, { cut: true });
+      const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
+      if (out.left.length) toast({ kind: "warn", text: `${back}; ${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
+      else toast({ kind: "ok", text: rewind ? `${back} and took the chat back to before the turn` : back });
+      onDone();
+      onClose();
+    } catch (err) {
+      toast({ kind: "err", text: `Could not undo the turn: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const count = chosen.size;
+  const held = !sheet ? undefined : count === 0 && !rewind ? "Tick a change to put back first." : undefined;
+  return (
+    <Modal
+      open={turn !== null}
+      title="Undo this turn"
+      onClose={onClose}
+      footer={
+        sheet && (
+          <SheetFoot
+            onCancel={onClose}
+            {...(held ? { held } : {})}
+            note={
+              rewindIndex !== undefined ? (
+                <label className="undo-rewind">
+                  <input type="checkbox" className="kos-check" checked={rewind} disabled={busy} onChange={(e) => setRewind(e.target.checked)} />
+                  Also take the chat back to before this turn
+                </label>
+              ) : undefined
+            }
+            primary={
+              <button type="button" className="btn btn--primary" disabled={busy || held !== undefined} onClick={() => void apply()}>
+                {count ? `Undo ${count} change${count === 1 ? "" : "s"}` : "Take the chat back"}
+              </button>
+            }
+          />
+        )
+      }
+    >
+      <div className="undo-sheet">
+        {failed && <EmptyState variant="inline">{failed}</EmptyState>}
+        {!sheet && !failed && <EmptyState variant="inline">Reading what this turn changed…</EmptyState>}
+        {sheet && (
+          <>
+            <p className="undo-intro">
+              {sheet.undoneAt
+                ? "This turn was undone. What is left here stayed as it was."
+                : "Each change is checked against what is there now. One changed since this turn is left as it is unless you tick it."}
+            </p>
+            {changes.length > 0 && (
+              <section>
+                <GroupHead as="h3" title="Changes" count={changes.length} />
+                <ul className="undo-list">
+                  {changes.map((i) => (
+                    <Row key={i.id} item={i} ticked={chosen.has(i.id)} busy={busy} onTick={(on) => tick(i.id, on)} />
+                  ))}
+                </ul>
+              </section>
+            )}
+            {outside.length > 0 && (
+              <section>
+                <GroupHead as="h3" title="Can't undo" count={outside.length} />
+                <p className="undo-intro">Done beyond KOS. Listed so you know; KOS never tries to take these back.</p>
+                <ul className="undo-list">
+                  {outside.map((i) => (
+                    <Row key={i.id} item={i} ticked={false} busy={busy} onTick={() => undefined} />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

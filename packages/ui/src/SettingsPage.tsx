@@ -64,6 +64,7 @@ const BEHAVIOUR_FALLBACK: Behaviour = {
   smartContext: true,
   extractEveryChars: 6000,
   memoryDecideAbove: 80,
+  undoDays: 14,
 };
 
 /**
@@ -1231,6 +1232,13 @@ export function SettingsPage({
                   onChange={(approvalExpiryHours) =>
                     setHow({ ...how, approvalExpiryHours })
                   }
+                />
+                <Limit
+                  label="Days a turn can be undone"
+                  hint={`What a turn changed is kept this long so you can undo it from the chat; after that its copies are cleared. Usually ${defaults.undoDays}.`}
+                  value={how.undoDays}
+                  range={limits.undoDays}
+                  onChange={(undoDays) => setHow({ ...how, undoDays })}
                 />
                 <Limit
                   label="Minutes a build may run"

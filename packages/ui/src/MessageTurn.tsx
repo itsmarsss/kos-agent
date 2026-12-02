@@ -109,6 +109,8 @@ export const MessageTurn = memo(function MessageTurn({
   onTurn,
   found = false,
   lateAfter,
+  undoTurn,
+  onUndo,
 }: {
   event: Extract<ChatEvent, { kind: "message" }>;
   /** Which of the owner's turns it is, by position, or -1 for one that is not theirs to change. */
@@ -123,6 +125,10 @@ export const MessageTurn = memo(function MessageTurn({
   found?: boolean;
   /** When the message above it was said, to tell one sent earlier and answered late. */
   lateAfter?: number;
+  /** The turn this reply ends, when it changed something the owner can undo. */
+  undoTurn?: string;
+  /** Opens a turn's undo sheet; one identity for the thread, as onTurn. */
+  onUndo?: (turn: string) => void;
 }): ReactElement {
   const words = turnWords(e.role, e.at, e.text);
   const bubble = e.text && (
@@ -166,6 +172,7 @@ export const MessageTurn = memo(function MessageTurn({
           {...(turn >= 0
             ? { onEdit: () => onTurn("edit", turn), onRetry: () => onTurn("retry", turn), onFork: () => onTurn("fork", turn) }
             : {})}
+          {...(e.role === "kos" && undoTurn && onUndo ? { onUndo: () => onUndo(undoTurn) } : {})}
         />
       )}
     </Timed>

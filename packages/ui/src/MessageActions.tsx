@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react";
 
-import { CheckIcon, CopyIcon, EditIcon, ForkIcon, IconButton, MessageTime, RetryIcon } from "@kos/kit";
+import { CheckIcon, CopyIcon, EditIcon, ForkIcon, IconButton, MessageTime, RetryIcon, UndoIcon } from "@kos/kit";
 
 import { toast } from "./Toast.js";
 
@@ -20,6 +20,8 @@ export interface MessageActionProps {
   onEdit?: (next: string) => void;
   onRetry?: () => void;
   onFork?: () => void;
+  /** On KOS's last reply of a turn that changed something: opens the turn's undo sheet. */
+  onUndo?: () => void;
   busy?: boolean;
   /** When KOS's message was said: its time ends the row, as the owner's sits beside their bubble. */
   at?: number;
@@ -31,6 +33,7 @@ export function MessageActions({
   onEdit,
   onRetry,
   onFork,
+  onUndo,
   busy,
   at,
 }: MessageActionProps): ReactElement {
@@ -66,6 +69,11 @@ export function MessageActions({
       {onFork && (
         <IconButton label={`Fork from ${of}`} title="Fork" disabled={busy} onClick={onFork}>
           <ForkIcon />
+        </IconButton>
+      )}
+      {onUndo && (
+        <IconButton label={`Undo the turn that ended with ${of}`} title="Undo this turn" disabled={busy} onClick={onUndo}>
+          <UndoIcon />
         </IconButton>
       )}
       {at ? <MessageTime at={at} /> : null}

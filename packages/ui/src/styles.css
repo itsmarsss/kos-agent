@@ -8343,3 +8343,23 @@ img.ov-shape { object-fit: fill; }
 .keys-row dt { display: flex; gap: 0.25rem; white-space: nowrap; }
 .keys-row dd { margin: 0; color: var(--muted); }
 .keys-row kbd { padding: 0.05rem 0.35rem; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--panel-2); color: var(--text); font-family: inherit; font-size: var(--text-sm); }
+
+/* Undo a turn (UndoSheet.tsx): each change a row, its tick first, its words wrapping, never the page. */
+.undo-sheet { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.undo-sheet section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.undo-intro { margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+.undo-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); }
+.undo-row { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; min-width: 0; }
+.undo-row + .undo-row { border-top: 1px solid var(--line); }
+.undo-row .kos-check, .undo-tick-space { margin-top: 2px; width: 1rem; height: 1rem; flex-shrink: 0; }
+.undo-row--undone .undo-label, .undo-row--kept .undo-label { color: var(--muted); }
+.undo-what { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.undo-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.undo-label { font-size: var(--text-base); color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+.undo-label--mono { font-family: var(--mono); font-size: var(--text-sm); }
+.undo-line .pill { margin-left: auto; }
+.undo-detail { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.undo-why { font-size: var(--text-sm); color: var(--muted); }
+.undo-why--conflict { color: var(--warn); }
+.undo-link { font-size: var(--text-sm); color: var(--accent); width: fit-content; }
+.undo-rewind { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--text-sm); cursor: pointer; }
