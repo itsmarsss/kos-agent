@@ -105,7 +105,11 @@ opens after boot (KOS for Mac at login, the passphrase) is used at once:
 the router picks its default routes from the keys there are at each call,
 the embedder likewise (vectors are tagged with the embedder that made them,
 so two never mix), and Discord and SMS, held at boot for want of a key,
-start when the vault opens with theirs. A provider key from the vault goes
+start when the vault opens with theirs. MCP servers are reloaded each time
+the vault opens or locks: one whose env needs a vault secret it could not
+have at boot comes up when the vault opens, and so does the Google account.
+When the vault locks, Google goes, since its client is in the vault; other
+servers already running keep the env they were started with. A provider key from the vault goes
 where the env's would (`api.openai.com`, `api.anthropic.com`) unless its
 entry names hosts; `KOS_SECRET_<NAME>_HOSTS` and `_MCP` still bind by name.
 
