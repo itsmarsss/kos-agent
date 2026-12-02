@@ -113,6 +113,10 @@ could have triggered.
 | Dec 1 | #630 | L | A file from outside could fall out of `taint.files` past its cap. | Only tainted-written paths are let go. |
 | Dec 1 | #630 | L | iMessage defanged every link, the owner's own included. | Only in tainted chats, and in approvals. |
 | Dec 1 | #630 | M, injection | A job's runs shared one history, so one run's read steered and tainted every later run. | Each run of a job starts from no history (the last set aside, still shown); a blob keeps its history and taint until trusted again on its page. |
+| Dec 1 | #633 | H, injection | A tainted run could rewrite the rows its fixed post reads (its saved yes covers its own project's sql) with the owner's data, then post them unasked, in that run or the next, as often as it liked. | Columns the model's own sql writes in a tainted turn are kept (`taint.tables`, as written by the model); a fixed post whose query reads one asks and nothing saved covers it. One fixed post a run. |
+| Dec 1 | #633 | M | A fixed post could carry a secret's value from a row. | Each value and the post are scrubbed; any change refuses the post. |
+| Dec 1 | #633 | M, injection | A value could still draw an invite or gift card (bare `discord.gg/x`, or its address), carry markup inside a bracketed address, or use an address that does not parse as written; a template could put a value inside a link's target; blank fillers and a leading "+ " passed. | Dots escaped in words; invite and gift addresses shown as words; markup in a bracketed address percent-encoded; an address that does not parse, has a user or an odd host is words; a placeholder in `](...)` or `<...>` refused at save; fillers stripped; "+" escaped. |
+| Dec 1 | #633 | L | A fixed post's query had no time limit. | Run apart from the server under a page query's limit, on save, preview and every run. |
 
 ## Prompt injection
 
@@ -294,23 +298,47 @@ tables, KOS's own, or a Maintenance job's reach.
 At run time `notify({template: true})` takes no words: KOS reads the job's
 template as stored, runs its query, and fills the text from the first row.
 On Discord each value is put on one line, cut to its cap (200 characters
-unless set), stripped of control and direction characters, every markdown
-and mention character backslash-escaped (backslash, asterisk,
-underscore, tilde, backtick, bar, angle brackets, hash, hyphen, square
-brackets, parentheses, at sign, and a leading "1."), and every address
-in angle brackets; the post, cut shorter by its values until it fits 2000
-characters, is sent as filled,
+unless set), stripped of control and direction characters and blank
+fillers, every markdown, mention and link character backslash-escaped
+(backslash, asterisk, underscore, tilde, backtick, bar, angle brackets,
+hash, hyphen, square brackets, parentheses, at sign, dot, and a leading
+"+"), and every address that parses with a plain host and no user put in
+angle brackets with any markup in it percent-encoded. An invite or gift
+address is shown as words, so Discord draws no card for it, bare or not.
+The template's own text cannot put a value inside a link's target. The
+post, cut shorter by its values until it fits 2000 characters, is sent as
+filled,
 with none of KOS's own rewriting (no `@name` made a ping, no `#name` made a
 channel) and `allowedMentions` empty. So a guest's title cannot become a
 masked link, a ping, a role ping, a code fence or a heading. Its stored
 destination asks nothing; any other destination, or words of the model's
 own to the same place, ask as before.
 
+Three more holds. A run's saved yes covers its sql writes to its own
+project's tables, so a tainted run could put the owner's data in the very
+rows its post reads. The columns the model's own sql writes in a tainted
+turn are kept (in `taint.tables`, marked as the model's, apart from rows a
+skill or a program wrote), and a fixed post whose query reads one, or
+reads `*` of such a table, asks with no saved yes covering it, in that run
+and every later one. Job 20's `UPDATE ... SET message_id` touches no column
+its post reads, so its post stays unasked; a run that rewrote the title
+would ask. A run sends its fixed post once. Each value, and the post, is
+scrubbed for the vault's secrets, and a post that would change is not
+sent. The query runs apart from the server under a page query's time
+limit (2 s), on save, preview and every run.
+
 ### Gaps
 
 - A fixed post's values are still what the rows say: escaped, a guest's
-  text cannot link, ping or reshape the post, but its words are shown,
-  and a tainted run may change its own project's rows before posting.
+  text cannot link, ping or reshape the post, but its words are shown.
+  Rows a skill, a program or a guest wrote count as data, not the
+  model's: a skill a tainted run could change asks before it runs, but a
+  promoted skill's own output (job 20's board) is trusted as the owner's.
+- What the model's sql wrote in a tainted turn is kept with no end: a
+  fixed post reading it asks every run until the mark is cleared, which
+  only editing `taint.tables` does today. Column names are read from the
+  statement, over-reading on purpose (any `name =` in a SET; anything else
+  is the whole table); a write through a view or a trigger is not seen.
 - A host on the owner's `http.fetch` list is reached unasked in a tainted
   turn, query and all: data can reach that host's logs.
 - A skill or daemon that writes the database itself (node:sqlite) leaves
