@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { GOOGLE_PREFIX, type GoogleView } from "@kos/harness";
+import { googleSignInUrl } from "@kos/shared";
 
 /**
  * `kos google ...`: the owner's Google account from a terminal, through the
@@ -39,7 +40,10 @@ export function describe(view: GoogleView): string[] {
   const mode = !view.settings.changes ? "read only" : view.settings.send ? "changes, and mail drafts, labels and sending" : "changes; mail read only";
   lines.push(`mode: ${view.settings.on ? mode : "off"}`);
   if (view.missing.length) lines.push(`sign in again to grant: ${view.missing.map((s) => s.replace(SCOPE_PREFIX, "")).join(" ")}`);
-  if (view.signingIn) lines.push(view.signInUrl ? `signing in: waiting for the browser at ${view.signInUrl}` : "signing in: starting the Google server");
+  if (view.signingIn) {
+    const url = googleSignInUrl(view.signInUrl);
+    lines.push(url ? `signing in: waiting for the browser at ${url}` : "signing in: starting the Google server");
+  }
   if (view.error) lines.push(`last sign-in: ${view.error}`);
   if (view.jail === "none") lines.push(`jail: none (${view.jailProblem ?? "this computer has none"})`);
   if (view.server) lines.push(`server: ${view.server.connected ? `connected, ${view.server.tools} tools` : `not connected${view.server.error ? ` (${view.server.error})` : ""}`}`);
@@ -86,11 +90,13 @@ export async function runGoogle(host: GoogleHost, rest: string[], io: GoogleIo):
     const until = Date.now() + (io.waitMs ?? SIGN_IN_WAIT_MS);
     let opened = false;
     for (;;) {
-      if (view.signInUrl && !opened) {
+      // Only an https address on accounts.google.com is shown or opened, whatever the host said.
+      const url = googleSignInUrl(view.signInUrl);
+      if (url && !opened) {
         opened = true;
         io.say("sign in in your browser; if it did not open, go to:");
-        io.say(view.signInUrl);
-        io.open(view.signInUrl);
+        io.say(url);
+        io.open(url);
       }
       if (!view.signingIn || Date.now() >= until) return show(view);
       await new Promise((resolve) => setTimeout(resolve, io.pollMs ?? 2000));

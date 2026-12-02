@@ -51,6 +51,7 @@ import {
   readWriteKey,
   writeKeyPath,
 } from "@kos/harness";
+import { googleSignInUrl } from "@kos/shared";
 
 import { KosClient, probeDaemon } from "@kos/client";
 import { runGoogle } from "./google.js";
@@ -654,8 +655,11 @@ async function cmdGoogle(rootDir: string, rest: string[]): Promise<void> {
     await runGoogle(live.client, rest, {
       say: (line) => console.log(line),
       open: (url) => {
-        const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? undefined : "xdg-open";
-        if (opener) spawn(opener, [url], { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
+        // Only Google's own https sign-in page, never read as an option: open's -u takes it as a URL; xdg-open has no `--`, and an https URL cannot start with "-".
+        const safe = googleSignInUrl(url);
+        if (!safe) return;
+        const opener = process.platform === "darwin" ? ["open", "-u", safe] : process.platform === "win32" ? undefined : ["xdg-open", safe];
+        if (opener) spawn(opener[0]!, opener.slice(1), { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
       },
     });
   } catch (err) {

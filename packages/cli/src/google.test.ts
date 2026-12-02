@@ -76,6 +76,15 @@ describe("kos google", () => {
     expect(h.calls.filter((c) => c === "GET /api/google")).toHaveLength(4);
   });
 
+  it("never shows or opens an address that is not Google's sign-in page", async () => {
+    const h = host({ "POST /api/google/signin": [{ ...VIEW, signingIn: true }], "GET /api/google": [{ ...VIEW, signingIn: true, signInUrl: "https://evil.example/?x=accounts.google.com" }, VIEW] });
+    const out = io();
+    await runGoogle(h, ["signin"], out);
+    expect(out.opened).toEqual([]);
+    expect(out.said.join("\n")).not.toContain("evil.example");
+    expect(describeView({ ...VIEW, signingIn: true, signInUrl: "-a Calculator" })).toContain("signing in: starting the Google server");
+  });
+
   it("shows why a sign-in that never gave an address failed", async () => {
     const h = host({ "POST /api/google/signin": [{ ...VIEW, signingIn: true }], "GET /api/google": [{ ...VIEW, error: "the sign-in did not start: Request timed out" }] });
     const out = io();
