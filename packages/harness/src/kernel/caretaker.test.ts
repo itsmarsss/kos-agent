@@ -73,16 +73,28 @@ describe("looking after failures", () => {
     const sent: NotifyPayload[] = [];
     const c = new Caretaker(deps({
       behaviour: () => ({ autoFix: false, fixSteps: 24 }),
-      health: { observe: (_k, label, ok) => (ok ? { kind: "recovered", key: "cron:7", streak: 3, text: `${label} is working again.` } : { kind: "failing", key: "cron:7", streak: 1, text: `${label} failed.` }) },
+      health: { observe: (_k, label, ok) => (ok ? { kind: "recovered", key: "cron:7", streak: 3, ping: false, text: `${label} is working again.` } : { kind: "failing", key: "cron:7", streak: 1, ping: true, text: `${label} failed.` }) },
       notify: async (p) => void sent.push(p),
     }));
     c.report("cron:7", "Nightly", false, "boom", "cron:7");
     c.report("cron:7", "Nightly", true, null, "cron:7");
     await Promise.resolve();
     expect(sent).toEqual([
-      { text: "Nightly failed.", target: { kind: "owner" }, place: "cron:7", ping: true },
+      { text: "Nightly failed.", target: { kind: "owner" }, place: "cron:7", ping: true, notice: "health:cron:7" },
       { text: "Nightly is working again.", target: { kind: "owner" }, place: "cron:7", silent: true },
     ]);
+  });
+
+  it("tells a failure the monitor says not to ping as a silent update of the same notice", async () => {
+    const sent: NotifyPayload[] = [];
+    const c = new Caretaker(deps({
+      behaviour: () => ({ autoFix: false, fixSteps: 24 }),
+      health: { observe: () => ({ kind: "failing", key: "cron:7", streak: 3, ping: false, text: "Nightly failed 3 times." }) },
+      notify: async (p) => void sent.push(p),
+    }));
+    c.report("cron:7", "Nightly", false, "boom", "cron:7");
+    await Promise.resolve();
+    expect(sent).toEqual([{ text: "Nightly failed 3 times.", target: { kind: "owner" }, place: "cron:7", silent: true, notice: "health:cron:7" }]);
   });
 
   it("says nothing of a recovery the monitor does not report", async () => {

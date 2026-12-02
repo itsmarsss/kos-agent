@@ -282,6 +282,12 @@ export interface OutboundMessage {
   silent?: boolean;
   /** The chat it was said in, for a surface whose buttons act back on it. */
   conversationId?: string;
+  /**
+   * A standing notice it is news of, by key. Posted with a notification, it
+   * becomes the notice; silent, it is written over the last one, where the
+   * surface can edit what it posted and that is still there.
+   */
+  notice?: string;
 }
 
 /**
