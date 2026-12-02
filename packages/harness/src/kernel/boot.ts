@@ -445,6 +445,14 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         target.id !== undefined &&
         options.discord?.ownerAlone?.(target.id) === true &&
         (scheduledJob() === undefined || kernelRef?.behaviour().jobsPostUnasked !== false),
+      // A job's fixed post, read from the job as stored when the run sends it.
+      jobPosts: {
+        destination: (id) => kernelRef?.jobPosts.destination(id),
+        fill: (id, to) => {
+          if (!kernelRef) throw new Error("KOS is still starting");
+          return kernelRef.jobPosts.fill(id, to);
+        },
+      },
     }),
     createCronModule({
       // The same path the schedule uses, so a job tried by hand is a job

@@ -8,6 +8,7 @@ import { DaemonStore } from "../daemons/store.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
+import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
 import type { GoogleConnection } from "../google/connection.js";
@@ -101,6 +102,8 @@ import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/c
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
+import { checkJobPost, fillJobPost, type JobPostDeps } from "./jobposts.js";
+import type { JobPosts } from "../tools/notify.js";
 import {
   FactsStore,
   MemoryRetriever,
@@ -2072,6 +2075,44 @@ export class Kernel {
       projects: this.manifest.list().map((p) => ({ slug: p.slug, name: p.name })),
       owner: false,
     };
+  }
+
+  /** What a job's fixed post reads its rows with: the read-only handle, through the job's own fence. */
+  private get jobPostDeps(): JobPostDeps {
+    return { reader: this.workspace.reader, db: this.workspace.db, reachOf: (job) => this.jobReach(job) };
+  }
+
+  /** Scheduled jobs' fixed posts, as notify({template: true}) sends them: the stored template, filled now. */
+  readonly jobPosts: JobPosts = {
+    destination: (id) => this.crons.get(id)?.postTemplate?.to,
+    fill: (id, to) => {
+      const job = this.crons.get(id);
+      if (!job?.postTemplate) throw new Error("this job has no post template");
+      return fillJobPost(job, job.postTemplate, this.jobPostDeps, to);
+    },
+  };
+
+  /**
+   * Set or clear a job's post template, as the owner: from the dashboard or
+   * the CLI. Checked against the job's own rows before it is kept.
+   */
+  setPostTemplate(id: number, raw: unknown): CronJob {
+    const job = this.crons.get(id);
+    if (!job) throw new Error(`no such job: ${id}`);
+    if (raw === null) return this.crons.setPostTemplate(id, null)!;
+    const template = parsePostTemplate(raw);
+    checkJobPost(job, template, this.jobPostDeps);
+    return this.crons.setPostTemplate(id, template)!;
+  }
+
+  /** A job's post as it would go now, filled from current rows: its stored template, or a draft of one. */
+  previewPost(id: number, raw?: unknown): { text: string; to: string } {
+    const job = this.crons.get(id);
+    if (!job) throw new Error(`no such job: ${id}`);
+    const template = raw === undefined ? job.postTemplate : parsePostTemplate(raw);
+    if (!template) throw new Error("this job has no post template");
+    checkJobPost(job, template, this.jobPostDeps);
+    return { text: fillJobPost(job, template, this.jobPostDeps), to: template.to };
   }
 
   /** The conversation a job's runs speak from, without making it: the blob's thread, or the job's own. */

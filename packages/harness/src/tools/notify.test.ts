@@ -15,6 +15,7 @@ import {
   notifyModule,
   describeSend,
   parseTarget,
+  sameDestination,
   sendsElsewhere,
   type NotifyPayload,
 } from "./notify.js";
@@ -442,5 +443,14 @@ describe("notifyModule", () => {
       expect((await withAudience(() => false)).classify("notify", { text: "x", to: "discord:channel:own" }).tier).toBe("risky");
       expect((await withAudience(undefined)).classify("notify", { text: "x", to: "discord:channel:own" }).tier).toBe("risky");
     });
+  });
+});
+
+describe("sameDestination", () => {
+  it("compares destinations as parsed", () => {
+    expect(sameDestination("discord:channel:42", " discord:channel:42 ")).toBe(true);
+    expect(sameDestination("discord:channel:42", "discord:channel:43")).toBe(false);
+    expect(sameDestination("discord:channel:42", "channel:42")).toBe(false);
+    expect(sameDestination("discord:channel:42", "12345")).toBe(false);
   });
 });

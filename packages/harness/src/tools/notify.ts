@@ -67,6 +67,8 @@ export interface NotifyPayload {
   job?: number;
   /** A standing notice this is news of, by key: a silent one edits the last one posted under the key where the surface can. */
   notice?: string;
+  /** A job's fixed post, its values already escaped for the surface: sent as it is, read for no markup of KOS's own, pinging nobody. */
+  fixed?: boolean;
 }
 
 /** What a surface says it did with a message: the id of a post, and where it went when that was not where asked. */
@@ -133,6 +135,37 @@ export interface NotifyToolDeps {
   projectOf?: (conversationId: string) => string | undefined;
   /** Whether only the owner reads where this goes, as the server's permissions say now; unknown is no. */
   ownerAlone?: (target: MessageTarget) => boolean;
+  /** Scheduled jobs' fixed posts, by job id: absent where nothing stores them. */
+  jobPosts?: JobPosts;
+}
+
+/** A scheduled job's fixed post (cron/posttemplate.ts), as notify({template: true}) sends it. */
+export interface JobPosts {
+  /** Where the job's post template is stored to go, or undefined when it has none. */
+  destination(job: number): string | undefined;
+  /** The job's template filled from its query's first row, escaped for `to`; throws saying why it cannot be. */
+  fill(job: number, to: string): string;
+}
+
+/** Whether a call posts its job's fixed template rather than words of its own. */
+function templated(input: Record<string, unknown>): boolean {
+  return input.template === true;
+}
+
+/**
+ * Why a template post asks, or false.
+ *
+ * The model never writes a template post's words and its values arrive
+ * escaped, so a post of the job's own template to the job's own destination
+ * asks nothing, however tainted the run or public the channel. Sent anywhere
+ * else it is a deviation, and asks like any message the owner did not set up.
+ */
+function templateDeviation(input: Record<string, unknown>, deps: NotifyToolDeps): string | false {
+  if (!addressed(input.to)) return false;
+  const job = scheduledJob();
+  const stored = job === undefined ? undefined : deps.jobPosts?.destination(job);
+  if (!stored) return false;
+  return sameDestination(String(input.to), stored) ? false : "posts this job's template somewhere other than where it is stored to go";
 }
 
 /**
@@ -369,6 +402,17 @@ export function parseTarget(raw: unknown): MessageTarget {
   return { surface, kind, id };
 }
 
+/** Whether two destinations are the same place: compared as parsed, so two spellings of one place agree. */
+export function sameDestination(a: string, b: string): boolean {
+  try {
+    const x = parseTarget(a.trim());
+    const y = parseTarget(b.trim());
+    return x.kind === y.kind && x.id === y.id && (x.surface ?? "") === (y.surface ?? "");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when this call speaks somewhere the owner did not choose.
  *
@@ -489,6 +533,27 @@ export function describeSend(args: {
   return [where, carried.length ? `Carrying ${carried.join(", ")}.` : "", ...notes]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * The job's fixed post: its stored template, filled by KOS from its stored
+ * query and sent to its stored destination, or to `to` once the owner has
+ * said yes to that. Nothing of the call's own goes into it.
+ */
+async function templatePost(input: Record<string, unknown>, send: (payload: NotifyPayload) => Promise<string | undefined>, deps: NotifyToolDeps): Promise<string> {
+  const job = scheduledJob();
+  if (job === undefined) throw new Error("template sends a scheduled job's fixed post, from that job's own run");
+  const own = [...messageKeysIn(input).filter((key) => key !== "to"), ...(endsQuietly(input) ? ["quiet"] : [])];
+  if (own.length) throw new Error(`template posts the job's stored words alone, so it takes no ${own.join(", ")}: call it with template alone, or send words of your own without it`);
+  const stored = deps.jobPosts?.destination(job);
+  if (!deps.jobPosts || !stored) throw new Error("this job has no post template; the owner sets one on its schedule (dashboard or kos cron template)");
+  const to = addressed(input.to) ? String(input.to) : stored;
+  const target = parseTarget(to);
+  const text = deps.jobPosts.fill(job, to);
+  const tainted = turnTaint()?.tainted === true;
+  const delivered = await send({ text, target, fixed: true, ...(tainted ? { noPreviews: true } : {}) });
+  const said = describeSend({ target, ...(delivered ? { delivered } : {}), text, buttons: [], stray: [] });
+  return `${said} It was this job's fixed template, filled from its rows.`;
 }
 
 export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
@@ -612,6 +677,11 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
                 description:
                   "conversation a press is delivered to; defaults to this one",
               },
+              template: {
+                type: "boolean",
+                description:
+                  "only in a scheduled run of a job with a post template: true posts the job's fixed post, filled by KOS from its rows, to its stored destination, with nothing else in the call. It asks nothing, even after reading outside text",
+              },
               quiet: {
                 type: "string",
                 description:
@@ -621,6 +691,11 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
           },
         },
         async (input) => {
+          if (templated(input)) {
+            const send = services.notify;
+            if (!send) throw new Error("no notify channel is wired");
+            return templatePost(input, send, deps);
+          }
           if (endsQuietly(input)) return quietEnding(input);
           const text = typeof input.text === "string" ? input.text : "";
           // After outside text, a picture or a link the surface would fetch is an address that could carry what the turn read.
@@ -691,9 +766,10 @@ export function createNotifyModule(deps: NotifyToolDeps = {}): KosModule {
           // anywhere else is KOS speaking in a place the owner did not choose,
           // which is a decision for the owner rather than for the agent.
           // A quiet ending sends nothing, so it asks nothing; one that names a destination is refused in the tool.
-          escalate: (input) => (!endsQuietly(input) && sendsElsewhere(input) && !toOwnerAlone(input, deps) ? "a message to somewhere other than you" : false),
+          // A job's fixed post to its stored destination is the owner's own words and the job's own rows: it asks only when sent elsewhere.
+          escalate: (input) => (templated(input) ? templateDeviation(input, deps) : !endsQuietly(input) && sendsElsewhere(input) && !toOwnerAlone(input, deps) ? "a message to somewhere other than you" : false),
           // The same line holds a chat's Auto: a message anywhere but to the owner asks.
-          beyondAuto: (input) => (!endsQuietly(input) && sendsElsewhere(input) ? "messages someone besides you" : false),
+          beyondAuto: (input) => (templated(input) ? templateDeviation(input, deps) : !endsQuietly(input) && sendsElsewhere(input) ? "messages someone besides you" : false),
           // The message is the point: once its chat has stopped, a yes still sends it, its card warning so.
           detached: "runs",
         },

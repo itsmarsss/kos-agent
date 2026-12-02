@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { escapeValue, fillPostTemplate, parsePostTemplate, placeholders, POST_TOTAL_MAX, sameDestination } from "./posttemplate.js";
+import { escapeValue, fillPostTemplate, parsePostTemplate, placeholders, POST_TOTAL_MAX } from "./posttemplate.js";
 
 const board = parsePostTemplate({
   text: "**Daily {day}**\n{title} · {difficulty}\n{url}",
@@ -97,11 +97,5 @@ describe("parsePostTemplate", () => {
 
   it("names its placeholders once each", () => {
     expect(placeholders("{a} {b} {a}")).toEqual(["a", "b"]);
-  });
-
-  it("compares destinations as parsed", () => {
-    expect(sameDestination("discord:channel:42", " discord:channel:42 ")).toBe(true);
-    expect(sameDestination("discord:channel:42", "discord:channel:43")).toBe(false);
-    expect(sameDestination("discord:channel:42", "channel:42")).toBe(false);
   });
 });

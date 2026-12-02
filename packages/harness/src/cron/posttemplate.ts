@@ -69,17 +69,6 @@ export function parsePostTemplate(raw: unknown): PostTemplate {
   return { text, query, to, fieldMax };
 }
 
-/** Whether two destinations are the same place: compared as parsed, so "discord:channel:1" and "discord:channel:1" with spacing agree. */
-export function sameDestination(a: string, b: string): boolean {
-  try {
-    const x = parseTarget(a.trim());
-    const y = parseTarget(b.trim());
-    return x.kind === y.kind && x.id === y.id && (x.surface ?? "") === (y.surface ?? "");
-  } catch {
-    return false;
-  }
-}
-
 /** How a destination reads text: Discord unless it names a surface that has no markdown. */
 export function dialectOf(to: string): PostDialect {
   const surface = parseTarget(to).surface;

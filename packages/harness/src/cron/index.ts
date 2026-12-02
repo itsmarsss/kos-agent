@@ -12,7 +12,6 @@ export {
   fillPostTemplate,
   parsePostTemplate,
   placeholders,
-  sameDestination,
   type PostDialect,
   type PostTemplate,
 } from "./posttemplate.js";
