@@ -189,7 +189,8 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
     },
     {
       floor: "safe",
-      refuse: () => guestCannot("A schedule"),
+      // kos.* names KOS's own upkeep, made at boot and held apart (no asks once tainted, kept to itself): never one a turn makes.
+      refuse: (input) => guestCannot("A schedule") || (typeof input["name"] === "string" && /^\s*kos\./i.test(input["name"]) ? "names starting with kos. are KOS's own upkeep jobs; choose another name" : false),
       // Work set up to run as another project, Maintenance included, is the owner's to allow; never Auto's (beyondauto.ts).
       escalate: (input) => {
         const asked = typeof input.projectSlug === "string" && input.projectSlug ? input.projectSlug : null;
