@@ -154,6 +154,13 @@ describe("what a call read that the owner did not write", () => {
     expect(readsPrivate("http.fetch", {})).toBe(false);
   });
 
+  it("the owner's Google account, read: mail and calendar are theirs, so the same-site browsing exceptions drop after one", () => {
+    for (const tool of ["mcp.google.search_gmail_messages", "mcp.google.get_gmail_message_content", "mcp.google.get_events", "mcp.google.get_drive_file_content"]) expect(readsPrivate(tool, {})).toBe(true);
+    // A write is not a read, and another server's tool is not the owner's account.
+    expect(readsPrivate("mcp.google.manage_event", {})).toBe(false);
+    expect(readsPrivate("mcp.notes.search", {})).toBe(false);
+  });
+
   it("files that came from outside, rows guests wrote, other chats, logs and programs", () => {
     expect(readFrom("files.read", { path: "projects/a/uploads/bill.pdf" }, "")).toEqual({ kind: "file", where: "bill.pdf" });
     expect(readFrom("files.read", { path: "notes/plan.md" }, "")).toBeUndefined();

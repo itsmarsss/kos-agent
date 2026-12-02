@@ -19,7 +19,7 @@ import { toolUse } from "../kernel/caller.js";
 import { STOPPED_RESULT } from "../kernel/guarded.js";
 import { beforeReply } from "../kernel/voice.js";
 import { replyFrom, type SaidCall, type TurnEnd } from "../agent/reply.js";
-import { ONLY_OWN_MCP, credentials } from "../builds/runner.js";
+import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import { toZodShape } from "./schema.js";
 
 /**
@@ -214,13 +214,28 @@ export function carryOn(prompt: string, calls: SdkToolCall[]): string {
   return `${prompt}\n\n[You are partway through this turn. These steps are already done, newest last; the screen as it is now is attached. Carry on from here: do not repeat them or start over, and keep any session that is open.]\n${steps.join("\n")}`;
 }
 
-/** Lets a screen tool through for the screen agent, and only for it. */
-function screenGate(screenTools: string[]): CanUseTool {
+/**
+ * What is asked of a tool the allow list did not approve: a screen tool is let
+ * through for the screen agent alone, and everything else is refused.
+ *
+ * Refused by name as well as by absence. KOS's tools are all approved by the
+ * allow list, so a call that reaches here is not one of them; one from another
+ * MCP server (a claude.ai connector the account carries) would bypass the
+ * guard, the risk tiers and the taint, and is never let through, whatever
+ * isolation the CLI was asked for.
+ */
+export function toolGate(screenTools: readonly string[] = []): CanUseTool {
   return async (name, input, { agentID }) => {
     if (screenTools.includes(name) && agentID) return { behavior: "allow", updatedInput: input };
     if (screenTools.includes(name)) return { behavior: "deny", message: `Screen tools run in the screen agent: hand this to it with the Task tool, subagent_type "${SCREEN_AGENT}".` };
+    if (foreignMcp(name)) return { behavior: "deny", message: `${name} is not a KOS tool. KOS reaches outside services through its own tools only.` };
     return { behavior: "deny", message: `${name} is not one of this chat's tools.` };
   };
+}
+
+/** A tool from an MCP server other than KOS's own. */
+export function foreignMcp(name: string): boolean {
+  return name.startsWith("mcp__") && !name.startsWith(`mcp__${SERVER}__`);
 }
 
 /** The subagent the turn hands screen work to, and the tool it is handed over with. */
@@ -624,6 +639,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
         // not widen what a chat turn can do.
         settingSources: [],
         // Nor the owner's claude.ai connectors: KOS's tools are the only ones.
+        // Set as an option and in the env below, and refused by name in the gate.
         ...ONLY_OWN_MCP,
         /*
          * No transcript on disk. KOS keeps the chat itself, and never resumes
@@ -644,8 +660,9 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
         // The allow list is the session's, so the screen agent's own tools
         // cannot be on it without the turn having them too. They are let
         // through here instead, for the screen agent alone; the turn is told
-        // to hand on. Anything else off the list is refused, as before.
-        ...(split.agent ? { canUseTool: screenGate(split.agent.tools) } : {}),
+        // to hand on. Anything else off the list is refused, another MCP
+        // server's tools by name.
+        canUseTool: toolGate(split.agent?.tools),
         mcpServers: { [SERVER]: server },
         maxTurns: Math.min(budget, ceiling - used),
         includePartialMessages: true,
@@ -667,7 +684,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
           : {}),
         // Every tool is loaded up front: with tool search on, each turn spent a
         // model call finding KOS's own tools before it could use one.
-        env: { ...env, HOME: home, ENABLE_TOOL_SEARCH: "false" },
+        env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false" },
         // The hand-on goes in front of the closing reply rule, which stays the last thing said.
         systemPrompt: { type: "preset", preset: "claude_code", append: split.agent ? beforeReply(options.system, SCREEN_HANDOFF) : options.system },
       },

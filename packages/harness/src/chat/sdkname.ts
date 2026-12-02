@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 
-import { ONLY_OWN_MCP, credentials } from "../builds/runner.js";
+import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import type { Effort } from "../models/provider.js";
 import type { Route } from "../models/router.js";
 import type { TaskModelSetting } from "../models/settings.js";
@@ -97,7 +97,7 @@ export function oneShotOptions(ask: Pick<SdkAsk, "system" | "model">, cwd: strin
     settingSources: [],
     maxTurns: 1,
     persistSession: false,
-    env: { ...env, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
+    env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
   };
 }
 

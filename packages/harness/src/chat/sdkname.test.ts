@@ -62,7 +62,7 @@ describe("one short answer from the Agent SDK engine", () => {
       maxTurns: 1,
       persistSession: false,
       additionalDirectories: [],
-      env: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
+      env: { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
     });
     expect(await options.canUseTool!("Bash", { command: "ls" }, { signal: new AbortController().signal, toolUseID: "t1" } as never)).toMatchObject({ behavior: "deny" });
     // Its own folder, empty, under the temp folder; the same one for the next ask, and gone on close.
