@@ -8,6 +8,7 @@ import {
   migrationEscalation,
   pathOutsideScratchEscalation,
   sqlWriteEscalation,
+  writtenColumns,
 } from "./rules.js";
 
 describe("isSqlDestructive", () => {
@@ -169,5 +170,19 @@ describe("migrationEscalation", () => {
     expect(migrationEscalation({})).toBe(true);
     expect(migrationEscalation({ project: "budget", spec: "create_table" })).toBe(true);
     expect(migrationEscalation({ project: "budget", spec: { op: "wat" } })).toBe(true);
+  });
+});
+
+describe("writtenColumns", () => {
+  it("names the columns a plain UPDATE sets", () => {
+    expect(writtenColumns("UPDATE board_posts SET message_id = ? WHERE post_date = date('now')")).toEqual([{ table: "board_posts", columns: ["message_id"] }]);
+    expect(writtenColumns(`UPDATE "board_posts" SET title = ?, "url" = ?`)).toEqual([{ table: "board_posts", columns: ["title", "url"] }]);
+  });
+
+  it("is the whole table for rows added or removed, a row-value SET or UPDATE OR", () => {
+    expect(writtenColumns("INSERT INTO board_posts (title) VALUES (?)")).toEqual([{ table: "board_posts", columns: "*" }]);
+    expect(writtenColumns("DELETE FROM board_posts")).toEqual([{ table: "board_posts", columns: "*" }]);
+    expect(writtenColumns("UPDATE board_posts SET (title, url) = (?, ?)")).toEqual([{ table: "board_posts", columns: "*" }]);
+    expect(writtenColumns("UPDATE OR REPLACE board_posts SET post_date = ?")).toEqual([{ table: "board_posts", columns: "*" }]);
   });
 });
