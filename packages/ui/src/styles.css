@@ -3043,34 +3043,25 @@ li:hover .chats-more,
 .turn--kos, .turn--system { align-items: flex-start; }
 .turn .bubble { max-width: 88%; }
 
+/* The actions are a row under the message, the owner's under their bubble's
+   right edge, KOS's under its last line, the icons lined up with the words'
+   edge. Its room is kept while hidden, so showing it moves nothing, and it
+   never lies over words: floated over the message's corner it covered the
+   bubble's first line and the message above. The row's room is trimmed to
+   the icons, the circles reaching into the spacing round it. Under a
+   pointer it shows on hover, focus inside it or a tap; a finger always
+   sees it (touch.css). */
 .acts {
   display: flex;
+  align-items: center;
   gap: 0.15rem;
+  margin-block: -0.2rem -0.1rem;
   opacity: 0;
   transition: opacity var(--hover);
 }
+.turn--you > .acts { margin-right: -0.375rem; }
+.turn--kos > .acts { margin-left: -0.375rem; }
 .turn:hover .acts, .acts:focus-within, .turn.is-timed .acts { opacity: 1; }
-/* Under a pointer the actions float over the message's top corner, as a
-   small bar, and take no room: kept as a row under every message they put 30
-   px between messages where the thread's spacing is 10 (docs/design.md,
-   Chat). A finger keeps them as a row, always shown (touch.css). */
-@media (hover: hover) {
-  .turn { position: relative; }
-  .acts {
-    position: absolute;
-    top: -0.85rem;
-    right: 0;
-    z-index: 1;
-    padding: 0.1rem;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    box-shadow: var(--float);
-    pointer-events: none;
-  }
-  .turn:hover .acts, .acts:focus-within, .turn.is-timed .acts { pointer-events: auto; }
-  .acts .msg-time { margin-inline: 0.4rem 0.5rem; }
-}
 /* KOS's time ends its actions row. */
 .acts .msg-time { align-self: center; margin-left: 0.4rem; }
 
