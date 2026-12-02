@@ -98,6 +98,12 @@ could have triggered.
 | Dec 1 | #630 | M, injection | With the owner's data read, which of the page's own links a turn followed could spell it out. | After a private read, one linked address unless the owner named the site; another asks. |
 | Dec 1 | #630 | M, injection | A file kept no provenance: moved or copied out of uploads, written by a tainted turn, or read by a program with a path that did not say uploads, it read as clean. | Files keep where they came from (`taint.files`): moves and copies carry it, tainted turns' writes get it, reads of them taint, and a shell or Python run in a folder holding one is a source. Trusting a chat again does not clear it. |
 | Dec 1 | #630 | M | Memory upkeep would have asked the owner whenever its input held outside text, which is noise from unattended work. | A tainted upkeep run is held to external claims and refused elsewhere, never asked; a tainted turn cannot replace the owner's claim by key. |
+| Dec 1 | #630 | M, injection | Naming a site let a turn with the owner's data read follow any of its links, one choice per link. | Naming exempts only an address the owner typed. |
+| Dec 1 | #630 | M, injection | iMessage approval texts kept tappable links. | Every approval's addresses are written as no link. |
+| Dec 1 | #630 | M, injection | Files a shell or Python run changed, and rows a skill wrote, kept no provenance. | Looked at before and after; changes kept in `taint.files` and `taint.tables`. |
+| Dec 1 | #630 | L | A turn could make a job named kos.*, which is held as KOS's own upkeep. | Refused. |
+| Dec 1 | #630 | L | A file from outside could fall out of `taint.files` past its cap. | Only tainted-written paths are let go. |
+| Dec 1 | #630 | L | iMessage defanged every link, the owner's own included. | Only in tainted chats, and in approvals. |
 | Dec 1 | #630 | M, injection | A job's runs shared one history, so one run's read steered and tainted every later run. | Each run of a job starts from no history (the last set aside, still shown); a blob keeps its history and taint until trusted again on its page. |
 
 ## Prompt injection
@@ -200,7 +206,9 @@ or a fragment, or a path no text it read linked, wherever in the call the
 address is (a script, text typed into a form). An address the owner wrote
 is theirs, and a site is named only by a domain or an address written
 whole. Once the owner's data is read, one address the page linked may be
-followed; a second asks unless the owner named the site. So do a root chat's writes outside `scratch/`, and work set up for
+followed; a second asks, whatever site the owner named, since naming a
+site is not leave to choose among its links (an address they typed is
+theirs). So do a root chat's writes outside `scratch/`, and work set up for
 later (`cron.schedule`, `blobs.create`, `improve.suggest`). A risky step
 on a page is covered only on a site the owner named this turn, after
 reading only that site and nothing of theirs.
@@ -230,7 +238,8 @@ and a new chat end it. Trusting a chat clears its history's taint, never a
 file's or a table's provenance. A tainted chat's answers are logged to
 memory as outside text's, recalled in that chat alone. On Discord every
 address goes in angle brackets and a tainted chat's cards draw no picture;
-on iMessage every address is written so Messages makes no link.
+on iMessage a tainted chat's addresses, and every approval's, are written
+so Messages makes no link; a clean chat's links stay tappable.
 
 Each run of a scheduled job starts from no history, its last run set aside
 (still shown above it), so one run's reads neither steer nor taint the
@@ -268,8 +277,14 @@ no history.
 - A host on the owner's `http.fetch` list is reached unasked in a tainted
   turn, query and all: data can reach that host's logs.
 - A skill or daemon that writes the database itself (node:sqlite) leaves
-  rows a later turn reads untainted; a shell run's own writes are not kept
-  as tainted, though any later run in that folder is a source.
+  rows a later turn reads untainted, except a skill's, whose new or
+  removed rows are kept as tainted; an update in place moves no row, so it
+  goes unseen. A shell or Python run in a tainted turn, or one naming a
+  file from outside, has the files it changed in its folder kept as
+  tainted (looked at before and after, up to 20,000 files, skipping
+  dependencies and history).
+- `memory.thread` of a job's thread reads only its latest run: an earlier
+  run's history, set aside, is not read and so not judged.
 - Shell and Python output is a source only when the command names
   `uploads/` or `downloads/`: one that fetches a page brings its text in
   untainted (it asks to run, in a tainted turn, but not in a clean one).
