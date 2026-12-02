@@ -197,11 +197,31 @@ export function trustOf(cited: MemoryEvent[]): "owner" | "agent" | "external" {
   return cited.length > 0 && cited.every((e) => e.role === "owner") ? "owner" : "agent";
 }
 
+/** An event's line before its text, about: `[#1234] (owner, project slug, 2026-11-05): `. */
+const DESCRIBE_HEAD = 48;
+const DESCRIBE_MAX = 1500;
+
+/** Characters of a read's prompt for events of these lengths, before related claims: what a dry run counts. */
+export function promptChars(lengths: number[]): number {
+  return SYSTEM.length + lengths.reduce((n, len) => n + DESCRIBE_HEAD + Math.min(len, DESCRIBE_MAX), 0);
+}
+
+/**
+ * Whether a claim read late, from events said at `at`, may replace what is
+ * remembered now: not a pin (the owner chose it), not the owner's own word
+ * with anyone else's, and not a claim changed since then, which is newer.
+ */
+export function lateMayReplace(before: Fact, trust: Fact["trust"], at: number): boolean {
+  if (before.pinned) return false;
+  if (before.trust === "owner" && trust !== "owner") return false;
+  return before.updatedAt <= at;
+}
+
 function describe(e: MemoryEvent): string {
   const when = new Date(e.ts).toISOString().slice(0, 10);
   const where = e.projectSlug ? `, project ${e.projectSlug}` : "";
   const via = e.trust === "external" ? `, via ${e.caller}` : "";
-  return `[#${e.id}] (${e.role}${where}${via}, ${when}): ${e.text.slice(0, 1500)}`;
+  return `[#${e.id}] (${e.role}${where}${via}, ${when}): ${e.text.slice(0, DESCRIBE_MAX)}`;
 }
 
 export class MemoryExtractor {
@@ -305,8 +325,50 @@ export class MemoryExtractor {
     await this.read(batch.slice(half), report);
   }
 
+  /**
+   * Read what is held for a reader of its own (`EventLog.hold`), a batch at
+   * a time, marking each batch read once it is. Read late: a claim is dated
+   * by the newest event it cites, and never replaces a claim the owner
+   * pinned, one that is the owner's own word when this is not, or one
+   * changed since those events were said. An error (the model, or a batch
+   * no reply can be read for down to one event) ends the run, said in the
+   * report, with what it had read kept and the rest still held.
+   */
+  async readHeld(reader: string, options: { maxBatches?: number } = {}): Promise<ExtractionReport & { error?: string }> {
+    if (this.running) throw new Error("the extractor is already running");
+    this.running = true;
+    const report: ExtractionReport & { error?: string } = { batches: 0, events: 0, proposed: 0, added: 0, superseded: 0, rejected: 0, skipped: [], claims: [] };
+    try {
+      const batchChars = this.deps.batchChars ?? BATCH_CHARS;
+      const maxBatches = options.maxBatches ?? 20;
+      while (report.batches < maxBatches) {
+        const batch = takeBatch(this.deps.events.held(this.deps.ownerId, reader, 200), batchChars);
+        if (batch.length === 0) break;
+        await this.readLate(batch, report);
+      }
+    } catch (err) {
+      report.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.running = false;
+    }
+    return report;
+  }
+
+  private async readLate(batch: MemoryEvent[], report: ExtractionReport): Promise<void> {
+    if (await this.extract(batch, report, true)) {
+      report.batches++;
+      report.events += batch.length;
+      this.deps.events.markRead(batch.map((e) => e.id));
+      return;
+    }
+    if (batch.length === 1) throw new Error(`the memory reader's answer on #${batch[0]!.id} was cut off or unreadable; it is read again next time`);
+    const half = Math.ceil(batch.length / 2);
+    await this.readLate(batch.slice(0, half), report);
+    await this.readLate(batch.slice(half), report);
+  }
+
   /** Propose and apply what a batch holds; false, with nothing applied, when the reply was cut off or could not be read. */
-  private async extract(batch: MemoryEvent[], report: ExtractionReport): Promise<boolean> {
+  private async extract(batch: MemoryEvent[], report: ExtractionReport, late = false): Promise<boolean> {
     const related = this.related(batch);
     const shown = related.length
       ? ["Claims already remembered that may relate:", ...related.map((f) => `- ${f.key} (${f.scope}, ${f.kind}): ${f.value}`), ""]
@@ -338,9 +400,14 @@ export class MemoryExtractor {
       const key = relatedKeys.has(`${scope}:${p.key}`) ? p.key : (sameThing(p.key, related.filter((f) => f.scope === scope)) ?? p.key);
       const before = relatedKeys.get(`${scope}:${key}`) ?? this.deps.facts.get(this.deps.ownerId, key, scope);
       if (before && before.value === p.value) continue;
+      const at = late ? Math.max(...cited.map((e) => e.ts)) : undefined;
+      if (at !== undefined && before && !lateMayReplace(before, trust, at)) {
+        report.rejected++;
+        continue;
+      }
       const written = this.deps.facts.upsert(
         this.deps.ownerId,
-        { key, value: p.value, kind: p.kind, scope, trust, confidence: p.confidence, evidence: cited.map((e) => e.id) },
+        { key, value: p.value, kind: p.kind, scope, trust, confidence: p.confidence, evidence: cited.map((e) => e.id), ...(at !== undefined ? { at } : {}) },
         "extractor",
       );
       if (written.supersedes) report.superseded++;
