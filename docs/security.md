@@ -56,7 +56,10 @@ separate audit before it merges; each finding lands here.
    owner ticks it, and then only over the state the sheet showed. What goes
    back is marked untrusted again (row marks, tainted files), so an undo
    cannot launder a tainted row or file. Nothing goes back while a chat is
-   working. A long call is credited with every row and schema change made
+   working. A program whose jail may write the whole workspace (a root
+   chat's, Maintenance's, a skill's) is also looked at whole, without
+   copies, so what it changed past its copied folders is listed as not
+   kept, never silently left out. A long call is credited with every row and schema change made
    in its tables while it ran, by anyone: rows are compared before and
    after, not traced to their writer. Things done beyond KOS (a message sent, a site acted on,
    an MCP or Google write) are listed and never attempted.
@@ -177,6 +180,10 @@ could have triggered.
 | Dec 2 | #639 | L | An undo could race a working chat, or overwrite a change made after the sheet was shown. | Refused while any chat works; checked under BEGIN IMMEDIATE; a forced item carries the fingerprint the sheet showed. |
 | Dec 2 | #639 | L | A file was restored by writing in place, through a hard link or onto a half-written file. | Written beside it and renamed; a hard-linked file is refused. |
 | Dec 2 | #639 | L | A schedule brought back by undo did not say where it posts or what it may use; its runs counted as edits. | The sheet says its post destination, tools, actions, query and project; run times are not compared. |
+| Dec 2 | #639 | M | A root chat's, Maintenance's or a skill's run could write past the folders watched for it, so undo said everything went back and could cut the chat. | Their whole write scope is looked at without copies: changes past the copied folders are listed as not kept; a capped look says the run may have written unseen; the chat is cut only when every change went back and nothing is unseen. A home's other folders are copied too. |
+| Dec 2 | #639 | L | A workspace database restored without its -wal or -journal could be torn. | A database file with its journal beside it is listed, never restored. |
+| Dec 2 | #639 | L | build, target, venv and caches were skipped everywhere, hiding the owner's own folders of those names. | Skipped only beside a tool's project file (a venv by its pyvenv.cfg). |
+| Dec 2 | #639 | L | The cap counted the journal's database, so a large one could make the sweep forget every turn. | The cap counts kept copies only. |
 
 ## Prompt injection
 
