@@ -208,6 +208,8 @@ export interface ClaimInput extends CandidateFact {
   confidence?: number;
   /** Ids of the log events this claim was drawn from. */
   evidence?: number[];
+  /** When it was said, when that was not now: a claim read from a turn after the fact is dated by the turn. */
+  at?: number;
 }
 
 export interface ClaimQuery {
@@ -300,9 +302,9 @@ export class FactsStore {
     })();
   }
 
-  private revise(claimId: number, action: string, actor: string | null, detail: string | null = null): void {
+  private revise(claimId: number, action: string, actor: string | null, detail: string | null = null, at = this.now()): void {
     this.db.prepare(`INSERT INTO memory_revisions (claim_id, action, actor, at, detail) VALUES (?, ?, ?, ?, ?)`)
-      .run(claimId, action, actor, this.now(), detail);
+      .run(claimId, action, actor, at, detail);
   }
 
   private link(claimId: number, evidence: number[] | undefined): void {
@@ -318,7 +320,7 @@ export class FactsStore {
    * unless given. Nothing is overwritten.
    */
   upsert(userId: string, fact: ClaimInput, source: string | null = null): Fact {
-    const ts = this.now();
+    const ts = fact.at ?? this.now();
     const scope = fact.scope ?? GLOBAL_SCOPE;
     const current = this.current(userId, fact.key, scope);
     const tags = fact.tags ? JSON.stringify(fact.tags) : (current?.tags.length ? JSON.stringify(current.tags) : null);
@@ -328,7 +330,7 @@ export class FactsStore {
         this.db.prepare(
           `UPDATE memory_claims SET kind = ?, source = COALESCE(?, source), tags = ?, pinned = ?, updated_at = ?,
              trust = ?, confidence = ? WHERE id = ?`,
-        ).run(fact.kind, source, tags, pinned ? 1 : 0, ts, fact.trust ?? current.trust, fact.confidence ?? current.confidence, current.id);
+        ).run(fact.kind, source, tags, pinned ? 1 : 0, Math.max(ts, current.updatedAt), fact.trust ?? current.trust, fact.confidence ?? current.confidence, current.id);
         this.link(current.id, fact.evidence);
         return this.byId(current.id)!;
       }
@@ -341,7 +343,7 @@ export class FactsStore {
       ).run(userId, fact.key, fact.value, fact.kind, scope, source, tags, pinned ? 1 : 0, fact.trust ?? "owner", fact.confidence ?? 1, ts, ts, current?.id ?? null);
       const id = Number(info.lastInsertRowid);
       this.link(id, fact.evidence);
-      this.revise(id, current ? "supersede" : "add", source, current ? `was: ${current.value}` : null);
+      this.revise(id, current ? "supersede" : "add", source, current ? `was: ${current.value}` : null, ts);
       return this.byId(id)!;
     })();
   }
