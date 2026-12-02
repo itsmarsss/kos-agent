@@ -117,6 +117,11 @@ function quietEnding(input: Record<string, unknown>): string {
 }
 
 /** What a scheduled turn is told about the quiet ending, on either engine. */
+/** What a run of a job with a fixed post is told of it, on either engine: where it goes, and that it is the way to post there. */
+export function fixedPostNote(to: string): string {
+  return `This job has a fixed post the owner set, to ${to}. Post there with notify({template: true}) and nothing else in the call: KOS fills it from the job's own rows and sends it without asking, even after this run reads outside text. Words of your own to that place ask the owner first.`;
+}
+
 export const QUIET_ENDING_NOTE =
   "A scheduled run with nothing for the owner this time ends with notify({quiet: why}) and nothing else, instead of a message or a reply saying so; this holds even when its instructions say to send nothing or end with no output.";
 

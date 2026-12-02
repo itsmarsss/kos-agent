@@ -17,7 +17,7 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel, SDK_FAILED } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
-const { QUIET_ENDING_NOTE } = await import("../tools/notify.js");
+const { fixedPostNote, QUIET_ENDING_NOTE } = await import("../tools/notify.js");
 
 const call = (n: number, extra: Partial<SdkToolCall> = {}): SdkToolCall => ({ id: `sdk-t-${n}`, name: "files.read", input: { path: `${n}.md` }, result: `read ${n}`, isError: false, ...extra });
 const answer = (calls: SdkToolCall[], text: string): SdkChatResult => ({ text, calls, usage: { inputTokens: 0, outputTokens: 0 }, models: [], costUSD: 0, stopped: false });
@@ -117,6 +117,25 @@ describe("a turn on the SDK engine", () => {
     // An owner's own turn is not told.
     await turn("hello");
     expect(prompt).not.toContain(QUIET_ENDING_NOTE);
+  });
+
+  it("tells a run of a job with a fixed post how to send it, and KOS fills it from the job's rows", async () => {
+    let prompt = "";
+    let posted = "";
+    sdk.run = async (o) => {
+      prompt = o.prompt;
+      const ran = await o.tools.execute("notify", { template: true });
+      posted = ran.content;
+      return answer([{ id: "sdk-t-1", name: "notify", input: { template: true }, result: ran.content, isError: ran.isError }], "Posted.");
+    };
+    const project = kernel.manifest.createProject({ name: "Board", type: "tracker" });
+    kernel.workspace.db.exec(`CREATE TABLE ${project.slug}_posts (title TEXT)`);
+    const job = kernel.crons.create({ name: "board", schedule: "0 9 * * *", type: "self_prompt", prompt: "Post the board with notify.", projectSlug: project.slug, enabled: true });
+    kernel.setPostTemplate(job.id, { text: "{title}", query: `SELECT title FROM ${project.slug}_posts`, to: "discord:channel:42" });
+    await kernel.fireCron(job.id);
+    expect(prompt).toContain(fixedPostNote("discord:channel:42"));
+    // KOS ran the template's query itself: with no row yet, there is nothing to post, and it says so.
+    expect(posted).toMatch(/no row/);
   });
 
   it("logs both sides of an owner's turn for memory, as the other engine does", async () => {
