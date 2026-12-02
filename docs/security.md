@@ -31,7 +31,15 @@ separate audit before it merges; each finding lands here.
    outside, and its asks say what it read (`risk/taint.ts`,
    `risk/untrusted.ts`). The chat keeps the taint until the owner trusts it
    again (`kernel/chattaint.ts`). See below.
-8. **Audits.** A separate reviewer attacks every PR before merge.
+8. **Fixed posts.** A scheduled job can carry a post template the owner
+   set (dashboard, `kos cron template`, or `cron.schedule` from their own
+   clean turn): words with `{column}` placeholders, a read-only query over
+   the job's own project tables, and a destination. `notify({template:
+   true})` has KOS run the query, escape every value for the destination
+   and post it, so it asks nothing even in a tainted run to a channel guests
+   read; any other words or destination ask (`cron/posttemplate.ts`,
+   `kernel/jobposts.ts`). See below.
+9. **Audits.** A separate reviewer attacks every PR before merge.
 
 ## Findings log
 
@@ -252,9 +260,8 @@ no history.
 
 - **LeetCode Daily 9 AM Board**: its post to #leetcode asks every run (its
   skill's output and the guest rows taint the run); its skill run, first in
-  the run, does not. Narrowest safe exception, not enabled: let a job's
-  saved yes cover a post that is a fixed template filled only from the
-  rows (defense 6).
+  the run, does not. Built, not yet applied to it: a fixed post (defense 8)
+  lets that post go unasked; its words and query are the owner's to set.
 - **Monthly watch: LFX and Apart**: the second site's visit, and any page
   neither linked, asks once a month. Exception, not enabled: count
   addresses written in a job's own prompt as the owner's.
@@ -272,8 +279,38 @@ no history.
   to the owner alone, their writes inside their folders); a blob that
   reads Discord, such as recap, shows "Read outside text" on its page.
 
+### Fixed posts
+
+A job's post template lives on its row in `crons`, a trust table no sql
+statement writes. The dashboard and `kos cron template` set it as the
+owner, after running its query once through the job's fence and checking
+every placeholder is a column it returns; `cron.schedule` takes one only
+from the owner's own turn (refused from a schedule's or a guest's), asks
+when it posts anywhere but the owner, and asks in a tainted turn, as any
+schedule then does. The query is one SELECT on the read-only handle,
+through the sql fence for the job's own project: never another project's
+tables, KOS's own, or a Maintenance job's reach.
+
+At run time `notify({template: true})` takes no words: KOS reads the job's
+template as stored, runs its query, and fills the text from the first row.
+On Discord each value is put on one line, cut to its cap (200 characters
+unless set), stripped of control and direction characters, every markdown
+and mention character backslash-escaped (backslash, asterisk,
+underscore, tilde, backtick, bar, angle brackets, hash, hyphen, square
+brackets, parentheses, at sign, and a leading "1."), and every address
+in angle brackets; the post, cut shorter by its values until it fits 2000
+characters, is sent as filled,
+with none of KOS's own rewriting (no `@name` made a ping, no `#name` made a
+channel) and `allowedMentions` empty. So a guest's title cannot become a
+masked link, a ping, a role ping, a code fence or a heading. Its stored
+destination asks nothing; any other destination, or words of the model's
+own to the same place, ask as before.
+
 ### Gaps
 
+- A fixed post's values are still what the rows say: escaped, a guest's
+  text cannot link, ping or reshape the post, but its words are shown,
+  and a tainted run may change its own project's rows before posting.
 - A host on the owner's `http.fetch` list is reached unasked in a tainted
   turn, query and all: data can reach that host's logs.
 - A skill or daemon that writes the database itself (node:sqlite) leaves
@@ -319,4 +356,4 @@ no history.
    untrusted read raises a notice to the owner.
 
 Built: taint the turn and the chat, say why on the card, the injection
-suite. Recommended next: 1 and 2.
+suite, fixed-text jobs (6, defense 8). Recommended next: 1 and 2.
