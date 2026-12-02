@@ -220,9 +220,12 @@ is on. It is the one way to connect Google; there is no catalog pick.
   `signInUrl` on `GET /api/google`, shown on the page with an Open link and
   by `kos google status`, and the page and `kos google signin` wait for it.
   Cancel on the page, or `kos google signin --cancel`, ends a waiting sign-in
-  so it can start over. Importing the client fetches the server ahead in the
-  background: jailed as it runs, asked only for `--help`, with no client or
-  account in its environment, stopped after 15 minutes.
+  so it can start over. Only an https address on `accounts.google.com` is
+  ever linked or opened. Importing the client fetches the server ahead in the
+  background: uvx installs the pinned release and runs only `python -c pass`
+  in it, in the jail with every KOS port shut (4327 too), with no client or
+  account in its environment, stopped after 15 minutes or at shutdown, and
+  never where there is no jail.
 - **Storage.** The server can keep tokens only as files, so they live in
   `~/.kos/google/credentials` (folder 0700, files 0600), outside the
   workspace and denied to every jailed program with the rest of `~/.kos` (or
