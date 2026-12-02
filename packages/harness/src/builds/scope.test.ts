@@ -130,8 +130,13 @@ describe("what a build may do without asking", () => {
     });
 
     it("refuses to let a build start its own agents", () => {
-      const d = decide("Task", { prompt: "do a thing" }, opts());
-      expect(d.verdict).toBe("deny");
+      expect(decide("Task", { prompt: "do a thing" }, opts()).verdict).toBe("deny");
+      expect(decide("Agent", { prompt: "do a thing" }, opts()).verdict).toBe("deny");
+    });
+
+    it("refuses any MCP server's tool: a build is handed none", () => {
+      expect(decide("mcp__claude_ai_Gmail__search_gmail_messages", {}, opts()).verdict).toBe("deny");
+      expect(decide("mcp__claude_ai_Google_Calendar__authenticate", {}, opts()).verdict).toBe("deny");
     });
 
     /*
