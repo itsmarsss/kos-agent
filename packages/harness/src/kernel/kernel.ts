@@ -57,6 +57,7 @@ import {
 } from "@kos/browser";
 import { hostOf } from "../risk/rules.js";
 import { ChatTaints } from "./chattaint.js";
+import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
@@ -4532,6 +4533,7 @@ export class Kernel {
       taintedTables: { list: () => this.taintedTables(), add: (tables) => this.keepTaintedTables(tables) },
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
       taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
+      marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
         opts.onQueued?.(action);

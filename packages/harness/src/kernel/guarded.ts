@@ -15,6 +15,7 @@ import type { RiskAssessment } from "../risk/tiers.js";
 import { isSqlWrite, writtenTables } from "../risk/rules.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { codeOf } from "../tools/fence.js";
+import { changed } from "./marks.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { allowsTool, approvedAs, attendance, caller, guested, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
@@ -85,6 +86,8 @@ export interface GuardedToolsDeps {
   chatTainted?: (conversationId: string) => boolean;
   /** A run of KOS's own upkeep (a kos.* job): see `upkeepRun`. */
   upkeep?: boolean;
+  /** Looks at a folder's files and at the workspace's tables, before and after a program runs (marks.ts). */
+  marks?: { files(folder: string): Map<string, string>; tables(): Map<string, string> };
   /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /**
@@ -323,6 +326,33 @@ export class GuardedTools implements ToolBox {
     this.taint = deps.taint ?? new Taint();
   }
 
+  /**
+   * Look before a program runs at what it could change unseen, and return
+   * what keeps the changes after: the files of its folder, for a shell or
+   * Python run in a tainted turn or one naming a file from outside; the
+   * tables, for a skill, whose output taints the turn it runs in.
+   */
+  private watchWrites(name: string, input: Record<string, unknown>): (() => void) | undefined {
+    const marks = this.deps.marks;
+    if (!marks) return undefined;
+    if (name === "skills.run") {
+      const before = marks.tables();
+      return () => this.deps.taintedTables?.add(changed(before, marks.tables()));
+    }
+    if (name !== "shell.run" && name !== "python.run") return undefined;
+    const home = this.deps.permissionContext?.(name)?.home;
+    const files = this.deps.taintedFiles?.list() ?? [];
+    const said = ["command", "code"].map((k) => (typeof input[k] === "string" ? (input[k] as string) : "")).join("\n");
+    // A path named as the workspace names it, or as the run's own folder does.
+    const own = home?.folder ? `${home.folder}/` : "";
+    const names = files.some((f) => said.includes(f) || (own !== "" && f.startsWith(own) && said.includes(f.slice(own.length))));
+    if (!this.taint.tainted && !names && !fileTainted(said, {})) return undefined;
+    const cwd = typeof input["cwd"] === "string" ? input["cwd"] : undefined;
+    const folder = cwd && home ? placePath(home, cwd).path : (home?.folder ?? "");
+    const before = marks.files(folder);
+    return () => this.deps.taintedFiles?.add(changed(before, marks.files(folder)));
+  }
+
   /** Mark the turn with what a call that ran read, if it read outside text. */
   private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution): void {
     const given = this.deps.permissionContext?.(name);
@@ -503,9 +533,11 @@ export class GuardedTools implements ToolBox {
       const ended = this.deps.running?.(n);
       try {
         const execute = (): Promise<ToolExecution> => (site ? onSite.run(site, () => registry.execute(n, placed.input)) : registry.execute(n, placed.input));
+        const watched = this.watchWrites(n, placed.input);
         const done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
         const scrubbed = { ...done, content: secrets.scrub(done.content) };
         this.noteRead(n, placed.input, scrubbed);
+        watched?.();
         return scrubbed;
       } finally {
         ended?.();

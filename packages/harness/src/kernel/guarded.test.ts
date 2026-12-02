@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { opensElsewhere } from "@kos/browser";
@@ -9,6 +9,7 @@ import { AuditLog } from "../ops/audit.js";
 import { ApprovalQueue } from "../ops/approvals.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { Taint } from "../risk/taint.js";
+import { fileMarks, tableMarks } from "./marks.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
@@ -941,6 +942,42 @@ describe("GuardedTools", () => {
       const chat = guarded({ conversationId: "c1", waitForApproval: false });
       await chat.execute("mcp.mail.read", {});
       expect((await chat.execute("memory.merge", { keep: "a", drop: "b" })).content).toMatch(/Queued for approval/);
+    });
+
+    it("keeps what a program changed unseen: a shell's move in a tainted turn, a skill's rows", async () => {
+      read();
+      mkdirSync(join(root, "projects/a/notes"), { recursive: true });
+      writeFileSync(join(root, "projects/a/notes/in.txt"), "outside text");
+      ws.db.exec("CREATE TABLE a_leads (id INTEGER PRIMARY KEY, title TEXT)");
+      registry.register({ name: "shell.run", description: "s", inputSchema: { type: "object" } }, () => {
+        renameSync(join(root, "projects/a/notes/in.txt"), join(root, "projects/a/notes/moved.txt"));
+        return "moved";
+      });
+      registry.register({ name: "skills.run", description: "k", inputSchema: { type: "object" } }, () => {
+        ws.db.prepare("INSERT INTO a_leads (title) VALUES (?)").run("from the web");
+        return "scanned";
+      });
+      const files: string[] = [];
+      const tables: string[] = [];
+      const deps = {
+        conversationId: "c1",
+        permissionContext: () => ({ home: { folder: "projects/a" } }),
+        taintedFiles: { list: () => files, add: (p: readonly string[]) => void files.push(...p) },
+        taintedTables: { list: () => tables, add: (t: readonly string[]) => void tables.push(...t) },
+        marks: { files: (folder: string) => fileMarks(root, folder), tables: () => tableMarks(ws.db) },
+      };
+      // Untainted and naming nothing from outside: not watched.
+      const clean = guarded(deps);
+      await clean.execute("shell.run", { command: "true" });
+      expect(files).toEqual([]);
+      writeFileSync(join(root, "projects/a/notes/in.txt"), "outside text");
+      const tainted = guarded(deps);
+      await tainted.execute("mcp.mail.read", {});
+      await tainted.execute("shell.run", { command: "mv notes/in.txt notes/moved.txt" });
+      expect(files).toEqual(expect.arrayContaining(["projects/a/notes/moved.txt"]));
+      // A skill's output taints its turn, so the rows it writes are kept as tainted, in any turn.
+      await guarded(deps).execute("skills.run", { name: "scan" });
+      expect(tables).toEqual(["a_leads"]);
     });
 
     it("starts tainted when handed a turn's taint, so work passed on asks as its sender would", async () => {
