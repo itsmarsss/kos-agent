@@ -5580,6 +5580,8 @@ a.health {
 /* The rows a fixed post reads that a tainted run wrote, each with what it shows. */
 .cron-post-marks { list-style: none; margin: 0 0 0.5rem; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .cron-post-marks li { display: flex; flex-direction: column; gap: 0.1rem; }
+/* Each cell whole, on its own line: nothing cut that the owner then clears unseen. */
+.cron-post-marks .hint { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A fixed post as it would go now: its words as sent, markup and escapes shown. */
 .cron-post-preview { display: flex; flex-direction: column; gap: 0.4rem; }

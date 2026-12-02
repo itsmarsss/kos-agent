@@ -452,7 +452,6 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           if (!kernelRef) throw new Error("KOS is still starting");
           return kernelRef.jobPosts.fill(id, to);
         },
-        held: (id) => kernelRef?.jobPosts.held(id) ?? false,
         heldRow: (id, row) => kernelRef?.jobPosts.heldRow(id, row) ?? "KOS is still starting",
         vouch: (id, row) => kernelRef?.jobPosts.vouch(id, row),
       },

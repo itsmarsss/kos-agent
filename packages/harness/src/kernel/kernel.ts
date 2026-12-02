@@ -102,7 +102,7 @@ import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/c
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
-import { carried, checkJobPost, columnsRead, fillJobPost, heldJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { carried, checkJobPost, columnsRead, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
 import { clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
 import { projectTable } from "../systems/identifiers.js";
 import type { JobPosts } from "../tools/notify.js";
@@ -156,7 +156,7 @@ import { PageQueries } from "../systems/pagequeries.js";
 import { ownerOfRecord, PageStore, type PageRecord } from "../systems/pages.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
-import { offeredSkills, readSkills } from "../skills/manifest.js";
+import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
 import { CHAT_TOOLS } from "../tools/chats.js";
 import { STATUS_TOOL } from "../tools/status.js";
@@ -272,8 +272,6 @@ export const TAINTED_TABLES_KEY = "taint.tables";
 export const TAINTED_ROWS_KEY = "taint.rows";
 /** How long a job's fixed post may take to read its row, as a page's query: past it, the post is not sent. */
 const JOB_POST_QUERY_MS = 2000;
-/** The most marks the Fixed post panel lists. */
-const POST_MARKS_SHOWN = 50;
 /** Where the files that came from outside, or that tainted turns wrote, are kept. */
 export const TAINTED_FILES_KEY = "taint.files";
 const TAINTED_FILES_MAX = 5000;
@@ -2120,10 +2118,6 @@ export class Kernel {
       if (!job?.postTemplate) throw new Error("this job has no post template");
       return fillJobPost(this.jobReach(job), job.postTemplate, this.jobPostDeps, to);
     },
-    held: (id) => {
-      const template = this.crons.get(id)?.postTemplate;
-      return template ? heldJobPost(template, this.rowMarks(), this.workspace.reader, (text) => this.secrets.scrub(text)) : false;
-    },
     heldRow: (id, row) => {
       const template = this.crons.get(id)?.postTemplate;
       if (!template) return false;
@@ -2165,12 +2159,12 @@ export class Kernel {
     const quoted = `"${table.replace(/"/g, '""')}"`;
     return this.rowMarks()
       .filter((m) => m.table === table && (m.columns === "*" || read === "*" || m.columns.some((c) => read.includes(c))))
-      .slice(0, POST_MARKS_SHOWN)
       .map((m) => {
         if (m.rowid === "*") return { ...m, shows: "the whole table" };
         const row = this.workspace.reader.prepare(`SELECT * FROM ${quoted} WHERE rowid = ?`).get(m.rowid) as Record<string, unknown> | undefined;
         const cells = m.columns === "*" ? Object.keys(row ?? {}) : m.columns;
-        const shows = row ? cells.filter((c) => c in row).map((c) => `${c}: ${this.secrets.scrub(String(row[c] ?? "")).replace(/\s+/g, " ").slice(0, 60)}`).join(", ") : "gone";
+        // Every cell whole, as the post would carry it: nothing cut that the owner then clears unseen.
+        const shows = row ? cells.filter((c) => c in row).map((c) => `${c}: ${this.secrets.scrub(String(row[c] ?? ""))}`).join("\n") : "gone";
         return { ...m, shows };
       });
   }
@@ -4310,7 +4304,21 @@ export class Kernel {
   }
 
   /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
-  readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) });
+  readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, {
+    marks: { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) },
+    taintedTable: (table) => {
+      const lower = table.toLowerCase();
+      return this.taintedTables().includes(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
+    },
+    ownerCode: (tool, input) => tool === "skills.run" && typeof input["name"] === "string" && this.promotedNow(input["name"]),
+  });
+
+  /** Whether a script skill is promoted and its files are still as they were approved. */
+  private promotedNow(name: string): boolean {
+    const skill = readSkills(this.workspace).skills.find((s) => s.manifest.name === name);
+    const hash = skill ? skillHashNow(this.workspace, skill) : undefined;
+    return hash !== undefined && parseSkillSettings(this.settings.get(SKILLS_KEY)).promoted[name] === hash;
+  }
 
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
   private taintedFiles(): string[] {

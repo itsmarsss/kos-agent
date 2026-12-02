@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { messageKeysIn, quietWords } from "@kos/shared";
 
@@ -158,16 +158,14 @@ export interface JobPosts {
   destination(job: number): string | undefined;
   /** The job's template filled from its query's first row, escaped for `to`, and that row; throws saying why it cannot be. */
   fill(job: number, to: string): Promise<{ text: string; row: PostRow }>;
-  /** Why the job's post is the owner's to decide this time (the row it would post was written by a tainted run), and that row; or false. */
-  held(job: number): { why: string; row: PostRow } | false;
-  /** Why this row, about to be posted, is held, or false: judged again after the fill, which may have read another row. */
+  /** Why this row is the owner's to decide (a cell the post reads was written by a run that read outside text), or false. */
   heldRow(job: number, row: PostRow): string | false;
   /** The owner said yes to posting this row: its marks the template reads are cleared. */
   vouch(job: number, row: PostRow): void;
 }
 
-/** What a template call is stamped with when judged, so the owner's yes is to that row and that run: never the model's to set. */
-const STAMPED = ["heldRow", "run"] as const;
+/** What a template call is stamped with when judged, so the owner's yes is to that post of that row in that run: never the model's to set. */
+const STAMPED = ["heldRow", "post", "run"] as const;
 /** Each run's key, by the run's own taint (one object a run's calls share). */
 const runKeys = new WeakMap<object, string>();
 /** The runs that have sent their job's fixed post, by key: one each, the oldest let go past a few hundred. */
@@ -187,22 +185,49 @@ function notePosted(key: string): void {
   if (postedRuns.size > POSTED_RUNS_MAX) postedRuns.delete(postedRuns.values().next().value!);
 }
 
-/** The held row a template call was stamped with, when it was. */
-function stampedRow(input: Record<string, unknown>): (PostRow & { why: string }) | undefined {
-  const held = input.heldRow as Partial<PostRow & { why: string }> | undefined;
-  return held && typeof held.table === "string" && typeof held.rowid === "number" && typeof held.why === "string" ? (held as PostRow & { why: string }) : undefined;
+/** A held template call's stamp: the row, why, and the hash of the exact post the owner is shown. */
+interface HeldStamp extends PostRow {
+  why: string;
+  hash: string;
 }
 
-/** A template call as judged: what the model set in the stamped keys dropped, this run's key and the row it would hold on set. */
-function stampTemplate(input: Record<string, unknown>, deps: NotifyToolDeps): Record<string, unknown> {
+/** The held row a template call was stamped with, when it was. */
+function stampedRow(input: Record<string, unknown>): HeldStamp | undefined {
+  const held = input.heldRow as Partial<HeldStamp> | undefined;
+  return held && typeof held.table === "string" && typeof held.rowid === "number" && typeof held.why === "string" && typeof held.hash === "string" ? (held as HeldStamp) : undefined;
+}
+
+/** The hash a post's exact words are bound by: what the owner saw is what is sent. */
+function postHash(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/**
+ * A template call as judged: what the model set in the stamped keys
+ * dropped, this run's key set, and, when the row it would post is held,
+ * that row, the exact post (shown whole on the ask) and its hash.
+ */
+async function stampTemplate(input: Record<string, unknown>, deps: NotifyToolDeps): Promise<Record<string, unknown>> {
   if (!templated(input)) return input;
   const out = { ...input };
   for (const key of STAMPED) delete out[key];
   const run = runKey();
   if (run) out.run = run;
   const job = scheduledJob();
-  const held = job !== undefined && deps.jobPosts ? deps.jobPosts.held(job) : false;
-  if (held) out.heldRow = { ...held.row, why: held.why };
+  const stored = job === undefined ? undefined : deps.jobPosts?.destination(job);
+  if (job === undefined || !deps.jobPosts || !stored) return out;
+  let filled: { text: string; row: PostRow };
+  try {
+    filled = await deps.jobPosts.fill(job, addressed(input.to) ? String(input.to) : stored);
+  } catch {
+    // What cannot be filled is refused, with why, when the call runs.
+    return out;
+  }
+  const why = deps.jobPosts.heldRow(job, filled.row);
+  if (why) {
+    out.post = filled.text;
+    out.heldRow = { ...filled.row, why: `${why}; the post, exactly as it would go, is this call's post`, hash: postHash(filled.text) };
+  }
   return out;
 }
 
@@ -625,7 +650,11 @@ async function templatePost(input: Record<string, unknown>, send: (payload: Noti
     // Judged again on the row filled: it may not be the row judged before, or a run may have written it since.
     const held = deps.jobPosts.heldRow(job, filled.row);
     const asked = stampedRow(input);
-    const vouched = approvedAs.getStore() !== undefined && asked?.table === filled.row.table && asked.rowid === filled.row.rowid;
+    const approved = approvedAs.getStore() !== undefined && asked !== undefined;
+    if (approved && (asked.table !== filled.row.table || asked.rowid !== filled.row.rowid || asked.hash !== postHash(text))) {
+      throw new Error("nothing was sent: the post is not the one you approved any more (its row was rewritten, or another row comes first); the next run asks again");
+    }
+    const vouched = approved;
     if (held && !vouched) throw new Error(`nothing was sent: ${held}, since this call was judged`);
     if (vouched) deps.jobPosts.vouch(job, filled.row);
     const tainted = turnTaint()?.tainted === true;

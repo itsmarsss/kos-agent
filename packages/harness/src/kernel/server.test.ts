@@ -2431,7 +2431,7 @@ describe("owner-written schedules", () => {
     kernel.workspace.db.exec(write);
     watched?.();
     await post("/api/crons/template", { id: job.id, template: { ...template, text: "Today: {title}" } });
-    expect((await post("/api/crons/template/marks", { id: job.id })).body).toEqual({ marks: [{ table, rowid: 1, columns: ["title", "note"], shows: "title: injected, note: m" }] });
+    expect((await post("/api/crons/template/marks", { id: job.id })).body).toEqual({ marks: [{ table, rowid: 1, columns: ["title", "note"], shows: "title: injected\nnote: m" }] });
     expect((await post("/api/crons/template/marks/clear", { id: job.id })).body).toEqual({ cleared: 1 });
     // Only what the post reads is cleared: the note stays marked.
     expect(kernel.rowMarks()).toEqual([{ table, rowid: 1, columns: ["note"] }]);
