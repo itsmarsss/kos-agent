@@ -6366,8 +6366,8 @@ export class Kernel {
   async rewind(
     sessionId: string,
     userTurnIndex: number,
-    /** owner: the owner's own hand asked for it, from a door of theirs. */
-    opts: { text?: string; forkTitle?: string; owner?: boolean } = {},
+    /** owner: the owner's own hand asked for it, from a door of theirs. cut: drop from there and ask nothing again (an undone turn's words). */
+    opts: { text?: string; forkTitle?: string; owner?: boolean; cut?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const source = this.conversations.get(sessionId);
     if (!source) throw new Error(`no such conversation: ${sessionId}`);
@@ -6382,6 +6382,13 @@ export class Kernel {
     });
     const at = anchors[userTurnIndex];
     if (at === undefined) throw new Error(`no message #${userTurnIndex} to rewind to`);
+
+    if (opts.cut) {
+      if (this.working.has(sessionId)) throw new Error("this chat is working: stop it or wait, then rewind");
+      this.sessions.set(sessionId, history.slice(0, at));
+      this.conversations.touch(sessionId);
+      return { reply: "", halted: false, sessionId, conversationId: sessionId };
+    }
 
     const original = history[at];
     // A guest's message is asked again as theirs and nobody else's: their reach, their name, not the owner's.

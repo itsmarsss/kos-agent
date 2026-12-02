@@ -3022,6 +3022,7 @@ export async function handleApiRequest(
           owner: true,
           ...(typeof body.text === "string" ? { text: body.text } : {}),
           ...(typeof body.forkTitle === "string" ? { forkTitle: body.forkTitle } : {}),
+          ...(body.cut === true ? { cut: true } : {}),
         }),
       );
     } catch (err) {
@@ -3029,6 +3030,31 @@ export async function handleApiRequest(
         status: 400,
         body: { error: err instanceof Error ? err.message : String(err) },
       };
+    }
+  }
+
+  /*
+   * Undo a turn (undo/): the turns of a chat with something to undo, a
+   * turn's sheet, and putting back what the owner chose. Owner-only: the
+   * sheet and the undo are changes asked with this boot's write key or the
+   * token, never a tool a chat can call.
+   */
+  if (method === "GET" && path === "/api/undo/turns") {
+    const id = queryParams(req.url).get("conversationId") ?? "";
+    if (!id) return { status: 400, body: { error: "conversationId required" } };
+    return ok({ turns: kernel.undo.turns(id) });
+  }
+  if (method === "POST" && path === "/api/undo/sheet") {
+    const sheet = typeof body.turn === "string" ? kernel.undo.sheet(body.turn) : undefined;
+    return sheet ? ok(sheet) : { status: 404, body: { error: "that turn has nothing to undo, or its journal was swept" } };
+  }
+  if (method === "POST" && path === "/api/undo/apply") {
+    if (typeof body.turn !== "string" || !body.turn) return { status: 400, body: { error: "turn required" } };
+    const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : []);
+    try {
+      return ok(kernel.undo.apply({ turn: body.turn, skip: ids(body.skip), force: ids(body.force) }, kernel.profile.ownerId));
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
 
