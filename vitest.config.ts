@@ -4,9 +4,11 @@ import { defineConfig } from "vitest/config";
  * Root test config. `.claude/` is excluded because agent worktrees live there:
  * they hold full copies of the tree at other commits, and collecting their
  * specs produces failures that look like this checkout's but are not.
+ * vitest.setup.ts stops what a Chrome test left running as its worker goes.
  */
 export default defineConfig({
   test: {
+    setupFiles: ["./vitest.setup.ts"],
     exclude: [
       "**/node_modules/**",
       "**/dist/**",

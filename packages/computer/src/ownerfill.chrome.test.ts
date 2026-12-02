@@ -227,13 +227,16 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
       }
       await exited;
     }
-    await computer?.close();
-    kernel?.close();
-    for (const s of [site, other, kos]) {
-      s?.closeAllConnections();
-      s?.close();
+    try {
+      await computer?.close();
+      kernel?.close();
+    } finally {
+      for (const s of [site, other, kos]) {
+        s?.closeAllConnections();
+        s?.close();
+      }
+      for (const dir of [profile, root]) if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
-    for (const dir of [profile, root]) if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it("fills through KOS for Chrome, says where, records the device, and shows the model no value", async () => {

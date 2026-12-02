@@ -48,13 +48,16 @@ describe.skipIf(!findChrome(undefined))("the owner's exports with a Chrome on th
 
   afterEach(async () => {
     // The check's Chrome stopped and its profile deleted before the folder holding it goes.
-    await kernel.closeBrowser();
-    kernel.close();
-    if (tmp === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = tmp;
-    if (builtBefore === undefined) delete process.env.KOS_UI_DIST;
-    else process.env.KOS_UI_DIST = builtBefore;
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      await kernel.closeBrowser();
+      kernel.close();
+    } finally {
+      if (tmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = tmp;
+      if (builtBefore === undefined) delete process.env.KOS_UI_DIST;
+      else process.env.KOS_UI_DIST = builtBefore;
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 
   it("draws a page that reads, and freezes what it read into its HTML", async () => {

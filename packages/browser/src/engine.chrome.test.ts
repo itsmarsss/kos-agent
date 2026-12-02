@@ -98,12 +98,15 @@ describe.skipIf(!chrome)("the hands on a real Chrome", () => {
   }, 30_000);
 
   afterAll(async () => {
-    await live?.shutdown();
-    await host?.waitGone();
-    await host?.stop();
-    server?.closeAllConnections();
-    server?.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      await live?.shutdown();
+      await host?.waitGone();
+    } finally {
+      await host?.stop();
+      server?.closeAllConnections();
+      server?.close();
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 
   it("visits a page and sees its controls, with a picture", async () => {

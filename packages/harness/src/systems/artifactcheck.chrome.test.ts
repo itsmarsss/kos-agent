@@ -22,10 +22,10 @@ import { PageQueries } from "./pagequeries.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const KIT = resolve(here, "../../../kit/src");
 
-/** A page-lib folder as the dashboard's build makes it, with only what a page needs. */
-function pageLib(): string {
-  const dir = mkdtempSync(join(tmpdir(), "kos-pagelib-"));
-  mkdirSync(join(dir, "fonts"));
+/** A page-lib folder as the dashboard's build makes it, with only what a page needs, in the test's own folder. */
+function pageLib(into: string): string {
+  const dir = join(into, "lib");
+  mkdirSync(join(dir, "fonts"), { recursive: true });
   writeFileSync(join(dir, "frame.css"), `${readFileSync(join(KIT, "kit.css"), "utf8")}\n${readFileSync(join(KIT, "page.css"), "utf8")}`);
   const dark = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [`--${k}`, v]));
   const light = { ...dark, "--bg": "#f4f5f8", "--panel": "#ffffff", "--panel-2": "#eceef3", "--line": "#dde1e8", "--text": "#161a22", "--muted": "#58607a", "--accent": "#3558d6", "--on-accent": "#ffffff" };
@@ -121,6 +121,8 @@ const PLANTED: Record<string, { html: string; expect: Finding["kind"] }> = {
 };
 
 const chrome = findChrome(undefined);
+/** A test's folder deleted once its Chrome has gone, retried while the last writes settle. */
+const RM = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
 
 describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
   let lib: string;
@@ -129,8 +131,8 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
   const pages: Record<string, HtmlPage> = {};
 
   beforeAll(() => {
-    lib = pageLib();
     captures = mkdtempSync(join(tmpdir(), "kos-captures-"));
+    lib = pageLib(captures);
     pages.good = { id: "good", title: "Garden log", html: GOOD };
     pages.poster = { id: "poster", title: "Harvest supper", html: POSTER };
     for (const [id, p] of Object.entries(PLANTED)) pages[id] = { id, title: id, html: p.html };
@@ -147,9 +149,11 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
   });
 
   afterAll(async () => {
-    await checker?.dispose();
-    rmSync(lib, { recursive: true, force: true });
-    rmSync(captures, { recursive: true, force: true });
+    try {
+      await checker?.dispose();
+    } finally {
+      rmSync(captures, RM);
+    }
   });
 
   it("finds nothing wrong with a page written to the guide (whose #id link scrolls, not leaves), and keeps its four captures", async () => {
@@ -217,8 +221,11 @@ describe.skipIf(!chrome || !existsSync(join(BUILT, "kos-sheet.js")))("each runti
     checker = new ArtifactChecker({ load: (id) => (KINDS[id] ? { page: KINDS[id]!, title: KINDS[id]!.title } : undefined), call: async () => ({ rows: [] }), captures: (id) => join(captures, id), pageLib: () => BUILT, tmp: captures });
   });
   afterAll(async () => {
-    await checker?.dispose();
-    rmSync(captures, { recursive: true, force: true });
+    try {
+      await checker?.dispose();
+    } finally {
+      rmSync(captures, RM);
+    }
   });
 
   it.each(Object.keys(KINDS))("the %s runtime's own chrome passes, in both themes and widths", async (id) => {
@@ -246,7 +253,7 @@ describe.skipIf(!chrome)("artifacts.check over real page queries", () => {
     db.exec("CREATE TABLE books (n INTEGER); INSERT INTO books VALUES (1), (2), (3);");
     db.close();
     queries = new PageQueries(join(dir, "kos.sqlite"));
-    lib = pageLib();
+    lib = pageLib(dir);
     checker = new ArtifactChecker({
       load: (id) => (pages[id] ? { page: pages[id]!, title: pages[id]!.title } : undefined),
       call: (id, _verb, args) => queries.run(String(args.sql), (args.params as number[] | undefined) ?? [], { key: id }),
@@ -257,10 +264,12 @@ describe.skipIf(!chrome)("artifacts.check over real page queries", () => {
   });
 
   afterAll(async () => {
-    await checker?.dispose();
-    queries?.close();
-    rmSync(lib, { recursive: true, force: true });
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      await checker?.dispose();
+      queries?.close();
+    } finally {
+      rmSync(dir, RM);
+    }
   });
 
   it("answers ten queries asked at once, in every render, with nothing to report", async () => {

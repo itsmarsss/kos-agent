@@ -180,14 +180,17 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
   }, 30_000);
 
   afterAll(async () => {
-    await live?.shutdown();
-    await host?.waitGone();
-    await host?.stop();
-    for (const s of [server, other]) {
-      s?.closeAllConnections();
-      s?.close();
+    try {
+      await live?.shutdown();
+      await host?.waitGone();
+    } finally {
+      await host?.stop();
+      for (const s of [server, other]) {
+        s?.closeAllConnections();
+        s?.close();
+      }
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   const timed = async <T>(work: () => Promise<T>): Promise<{ value: T; ms: number }> => {
