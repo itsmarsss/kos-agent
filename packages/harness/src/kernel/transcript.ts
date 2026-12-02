@@ -298,6 +298,7 @@ const EARLIER_LINES: Record<EarlierHistory["why"], string> = {
   compacted: "Compacted here: what is above was folded into the summary below",
   cleared: "Cleared here: what is above is kept for you, not for KOS",
   trimmed: "Past chat memory: what is above is kept for you, not for KOS",
+  run: "An earlier run: each run of a job starts fresh, so what is above is kept for you, not for KOS",
 };
 
 export function historyEvents(earlier: EarlierHistory[], current: ModelMessage[], where?: ActionHome): ChatEvent[] {
