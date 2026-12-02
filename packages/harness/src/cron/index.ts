@@ -6,6 +6,16 @@ export type {
   ToolCall,
 } from "./types.js";
 export { template, templateArgs } from "./templating.js";
+export {
+  dialectOf,
+  escapeValue,
+  fillPostTemplate,
+  parsePostTemplate,
+  placeholders,
+  sameDestination,
+  type PostDialect,
+  type PostTemplate,
+} from "./posttemplate.js";
 export { conditionSql, evaluateCondition, queryScope, readerOf, type ScopeReader } from "./conditions.js";
 export { CronStore } from "./store.js";
 export {

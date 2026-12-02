@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { openDatabase } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
 import { CronStore } from "./store.js";
 
@@ -70,6 +71,41 @@ describe("CronStore", () => {
     expect(store.get(job.id)?.enabled).toBe(false);
     expect(store.delete(job.id)).toBe(true);
     expect(store.get(job.id)).toBeUndefined();
+  });
+});
+
+describe("CronStore post templates", () => {
+  const template = { text: "{title}", query: "SELECT title FROM t", to: "discord:channel:1", fieldMax: 200 };
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-cron-template-"));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("adds the column to a crons table made before templates", () => {
+    const db = openDatabase(join(root, "old.sqlite"));
+    db.exec(`CREATE TABLE crons (id INTEGER PRIMARY KEY, name TEXT NOT NULL, schedule TEXT NOT NULL, type TEXT NOT NULL, query TEXT, condition_json TEXT, actions_json TEXT, prompt TEXT, project_slug TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+    db.exec(`INSERT INTO crons (name, schedule, type, prompt, created_at, updated_at) VALUES ('old', '0 9 * * *', 'self_prompt', 'p', 1, 1)`);
+    const store = new CronStore(db);
+    expect(store.get(1)?.postTemplate).toBeNull();
+    expect(store.setPostTemplate(1, template)?.postTemplate).toEqual(template);
+    db.close();
+  });
+
+  it("is set and cleared on its own, and an edit of the job keeps it", () => {
+    const db = openDatabase(join(root, "kos.sqlite"));
+    const store = new CronStore(db);
+    const job = store.create({ name: "board", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", postTemplate: template });
+    expect(job.postTemplate).toEqual(template);
+    store.update(job.id, { name: "board", schedule: "0 10 * * *", type: "self_prompt", prompt: "post it later" });
+    expect(store.get(job.id)?.postTemplate).toEqual(template);
+    expect(store.setPostTemplate(job.id, null)?.postTemplate).toBeNull();
+    expect(() => store.setPostTemplate(job.id, { ...template, query: "DELETE FROM t" })).toThrow(/read-only/);
+    db.close();
   });
 });
 

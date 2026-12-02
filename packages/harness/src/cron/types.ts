@@ -4,6 +4,8 @@
  * calls and JSON, so there is nothing new to learn.
  */
 
+import type { PostTemplate } from "./posttemplate.js";
+
 export type CronType = "actions" | "self_prompt";
 
 export interface ToolCall {
@@ -45,6 +47,8 @@ export interface CronJob {
    * unrestricted, as a job the owner made is.
    */
   toolAllow: string[] | null;
+  /** The fixed post its runs make with notify({template: true}), when it has one: see cron/posttemplate.ts. */
+  postTemplate?: PostTemplate | null;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -65,5 +69,7 @@ export interface CreateCronInput {
   agent?: string;
   /** Set when the job is made, never by an edit: see CronJob.toolAllow. */
   toolAllow?: string[];
+  /** Set only by the owner: never carried by an edit, which leaves the job's own as it is. */
+  postTemplate?: PostTemplate;
   enabled?: boolean;
 }
