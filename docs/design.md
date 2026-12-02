@@ -408,7 +408,9 @@ the window draws it natively, and shows LaTeX as written.
   1.45; table cells 14; code blocks and table heads 13; chips, notes and
   the chat's name 12. KOS for Mac keeps them in `ChatType`.
 - **Spacing:** 10 between messages, 16 at the column's sides, 8 between
-  blocks of a reply; a list indents 19.
+  blocks of a reply; a list indents 19. A message's actions take a row
+  under it, kept while hidden, the row's room trimmed to the icons: never
+  over the words, and nothing moves when they show.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest

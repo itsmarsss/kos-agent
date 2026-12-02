@@ -21,7 +21,7 @@ export interface MessageActionProps {
   onRetry?: () => void;
   onFork?: () => void;
   busy?: boolean;
-  /** When KOS's message was said: its time ends the row, as the owner's sits beside their bubble. */
+  /** When the message was said: KOS's ends the row; the owner's shows here only where their bubble leaves no room beside it (styles.css). */
   at?: number;
 }
 

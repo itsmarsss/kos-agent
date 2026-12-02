@@ -97,8 +97,9 @@ function OwnerWords({ text, at, found, children }: { text: string; at?: number; 
 /**
  * One message in the thread: the owner's bubble, KOS's words or a note,
  * where it came from, what came with it, and what can be done with it. Its
- * time shows on hover, focus or a tap: the owner's left of their bubble, a
- * note's after it, KOS's at the end of its actions row.
+ * time shows on hover, focus or a tap: the owner's left of their bubble (on a
+ * narrow window, at the start of its actions row), a note's after it, KOS's
+ * at the end of its actions row.
  */
 export const MessageTurn = memo(function MessageTurn({
   event: e,
@@ -162,7 +163,7 @@ export const MessageTurn = memo(function MessageTurn({
           text={e.text}
           of={words.of}
           busy={busy}
-          {...(e.role === "kos" && e.at ? { at: e.at } : {})}
+          {...(e.at ? { at: e.at } : {})}
           {...(turn >= 0
             ? { onEdit: () => onTurn("edit", turn), onRetry: () => onTurn("retry", turn), onFork: () => onTurn("fork", turn) }
             : {})}
