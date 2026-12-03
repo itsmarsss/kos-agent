@@ -1,4 +1,4 @@
-import { addDays, type CivilDate, daysBetween, daysInMonth, formatDate, weekdayOf } from "./zone.js";
+import { addDays, type CivilDate, daysBetween, daysInMonth, formatDate, parseDate, weekdayOf } from "./zone.js";
 
 /**
  * Repeating events: a subset of RFC 5545 RRULE, expanded on the wall clock.
@@ -82,8 +82,9 @@ export function parseRule(text: string): Rule {
         break;
       case "UNTIL": {
         const m = /^(\d{4})(\d{2})(\d{2})(T\d{6}Z?)?$/.exec(value);
-        if (!m) throw new Error("UNTIL must be a date, YYYYMMDD");
-        rule.until = { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+        const until = m ? parseDate(`${m[1]}-${m[2]}-${m[3]}`) : undefined;
+        if (!until) throw new Error("UNTIL must be a real date, YYYYMMDD, between 1900 and 2200");
+        rule.until = until;
         break;
       }
       case "BYDAY":
@@ -207,7 +208,8 @@ function periodDates(rule: Rule, start: CivilDate, k: number): CivilDate[] {
     }
     case "YEARLY": {
       const year = start.year + k * rule.interval;
-      const months = rule.byMonth ? [...new Set(rule.byMonth)].sort((a, b) => a - b) : [start.month];
+      // BYMONTHDAY with no BYMONTH names that day of every month (RFC 5545 3.3.10).
+      const months = rule.byMonth ? [...new Set(rule.byMonth)].sort((a, b) => a - b) : rule.byMonthDay ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [start.month];
       const days = rule.byMonthDay ?? [start.day];
       const found: CivilDate[] = [];
       for (const month of months) for (const n of days) {
@@ -219,25 +221,53 @@ function periodDates(rule: Rule, start: CivilDate, k: number): CivilDate[] {
   }
 }
 
+/** The rule's period that holds a date, counted from its start's: 0 at the start. */
+function periodOf(rule: Rule, start: CivilDate, date: CivilDate): number {
+  switch (rule.freq) {
+    case "DAILY":
+      return Math.floor(daysBetween(start, date) / rule.interval);
+    case "WEEKLY":
+      return Math.floor(daysBetween(addDays(start, -weekdayOf(start)), addDays(date, -weekdayOf(date))) / 7 / rule.interval);
+    case "MONTHLY":
+      return Math.floor((date.year * 12 + date.month - (start.year * 12 + start.month)) / rule.interval);
+    case "YEARLY":
+      return Math.floor((date.year - start.year) / rule.interval);
+  }
+}
+
+export interface ExpandOptions {
+  /** Dates before this are not wanted: a rule without COUNT starts its walk near it rather than at the series' start. */
+  from?: CivilDate;
+  /** The most dates given back. */
+  limit?: number;
+}
+
 /**
  * The dates a rule repeats on, from its start, in order, up to and
  * including `through` (or the rule's own end, whichever comes first).
  * `skip` names dates ("YYYY-MM-DD") left out; they still count toward COUNT.
+ *
+ * Without COUNT nothing before `from` needs counting, so the walk begins a
+ * period before it: a read decades after a daily series began costs what a
+ * read of its first week does. With COUNT the walk is bounded by the count.
  */
-export function expandDates(rule: Rule, start: CivilDate, through: CivilDate, skip: ReadonlySet<string> = new Set()): CivilDate[] {
+export function expandDates(rule: Rule, start: CivilDate, through: CivilDate, skip: ReadonlySet<string> = new Set(), options: ExpandOptions = {}): CivilDate[] {
   const out: CivilDate[] = [];
+  const { from } = options;
+  const limit = options.limit ?? Number.POSITIVE_INFINITY;
   let counted = 0;
   const take = (d: CivilDate): boolean => {
     if (rule.until && compare(d, rule.until) > 0) return false;
     if (compare(d, through) > 0) return false;
     counted += 1;
-    if (!skip.has(formatDate(d))) out.push(d);
-    return rule.count === undefined || counted < rule.count;
+    if (!skip.has(formatDate(d)) && !(from && compare(d, from) < 0)) out.push(d);
+    return (rule.count === undefined || counted < rule.count) && out.length < limit;
   };
   // The start is always the first occurrence, whether or not the rule names it.
   if (!take(start)) return out;
+  const first = from && rule.count === undefined ? Math.max(0, periodOf(rule, start, from) - 1) : 0;
   let steps = 0;
-  for (let k = 0; steps < MAX_STEPS; k++) {
+  for (let k = first; steps < MAX_STEPS; k++) {
     // A period that begins past the end ends the walk, whether or not it names a date.
     const begins = periodStart(rule, start, k);
     if ((rule.until && compare(begins, rule.until) > 0) || compare(begins, through) > 0) return out;

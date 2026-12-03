@@ -65,7 +65,7 @@ export async function calendarRoute(deps: CalendarRouteDeps, method: string, pat
     if (method === "POST" && sub === "/refresh") {
       const range = typeof body.from === "string" || typeof body.to === "string" ? rangeOf({ from: body.from as string | undefined, to: body.to as string | undefined, days: body.days }, calendar.timezone(), now) : calendar.google.window();
       try {
-        await calendar.google.refresh(range);
+        await calendar.google.refresh(range, { force: true });
       } catch (err) {
         return fail(502, err);
       }

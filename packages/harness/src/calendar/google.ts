@@ -26,8 +26,9 @@ const PAGE_SIZE = 250;
 const PAGES_MAX = 10;
 /** The longest a fetch may take before the cache is shown instead. */
 export const FETCH_TIMEOUT_MS = 20_000;
-/** How soon a failed refresh is tried again. */
+/** How soon a failed refresh is tried again, doubling with each failure up to the most. */
 const RETRY_MS = 60_000;
+const BACKOFF_MAX_MS = 30 * 60_000;
 /** The longest range fetched at once. */
 const FETCH_DAYS_MAX = 400;
 
@@ -70,8 +71,14 @@ export interface ParsedEvent {
 
 export interface ParsedPage {
   events: ParsedEvent[];
-  /** The count the server said it returned; differs from events.length when lines did not parse or were forged by a title. */
+  /** The count the server said it returned. */
   said?: number;
+  /**
+   * The page cannot be trusted: it has more event lines than the server
+   * said it returned (a title with line breaks forged some), or an id twice.
+   * Nothing of it is kept.
+   */
+  suspect: boolean;
   next?: { token: string; timeMin: string };
 }
 
@@ -108,21 +115,29 @@ function boundary(raw: string, timeZone: string): { at: number; date?: string } 
   return at === undefined ? undefined : { at };
 }
 
-/** Read get_events' text. Lines that do not parse are skipped; an id seen twice keeps its first line. */
+/**
+ * Read get_events' text. Lines that do not parse are skipped. A title with
+ * line breaks could put whole lines of its own in the answer, one naming a
+ * real event's id with another time or link, so the page is suspect when it
+ * has more event lines than the server said it returned, and every copy of
+ * an id seen twice is dropped.
+ */
 export function parseEventsText(text: string, timeZone: string): ParsedPage {
-  const events: ParsedEvent[] = [];
-  const seen = new Set<string>();
+  const parsed: ParsedEvent[] = [];
+  const count = new Map<string, number>();
+  let lines = 0;
   for (const line of text.split("\n")) {
+    if (line.startsWith('- "')) lines += 1;
     const m = LINE.exec(line.trimEnd());
     if (!m) continue;
     const [, summary, rawStart, rawEnd, cancelled, meeting, eventId, link] = m;
-    if (!EVENT_ID.test(eventId!) || seen.has(eventId!)) continue;
+    count.set(eventId!, (count.get(eventId!) ?? 0) + 1);
+    if (!EVENT_ID.test(eventId!)) continue;
     const start = boundary(rawStart!, timeZone);
     const end = boundary(rawEnd!, timeZone);
     if (!start || !end) continue;
     const allDay = start.date !== undefined && end.date !== undefined;
-    seen.add(eventId!);
-    events.push({
+    parsed.push({
       eventId: eventId!,
       title: (summary ?? "").replace(UNPRINTED, " ").replace(/\s+/g, " ").trim().slice(0, 300) || "(no title)",
       startMs: start.at,
@@ -134,12 +149,14 @@ export function parseEventsText(text: string, timeZone: string): ParsedPage {
       ...(GOOGLE_LINK.test(link!) ? { link: link! } : {}),
     });
   }
-  const said = /^Successfully retrieved (\d+) events?/m.exec(text)?.[1];
-  // The server's own pagination lines come last; a title cannot put one after them.
-  const tail = text.slice(text.lastIndexOf("\n- \"") + 1);
-  const token = /^Next page token: (\S+)$/m.exec(tail.slice(tail.indexOf("\n") + 1))?.[1];
-  const timeMin = /^Pagination time_min: (\S+)$/m.exec(tail.slice(tail.indexOf("\n") + 1))?.[1];
-  return { events, ...(said ? { said: Number(said) } : {}), ...(token && timeMin ? { next: { token, timeMin } } : {}) };
+  const twice = [...count.values()].some((n) => n > 1);
+  const events = parsed.filter((e) => count.get(e.eventId) === 1);
+  const saidText = /^Successfully retrieved (\d+) events?/m.exec(text)?.[1];
+  const said = saidText === undefined ? undefined : Number(saidText);
+  const suspect = twice || lines !== (said ?? 0);
+  const token = /^Next page token: (\S+)$/m.exec(text)?.[1];
+  const timeMin = /^Pagination time_min: (\S+)$/m.exec(text)?.[1];
+  return { events, ...(said !== undefined ? { said } : {}), suspect, ...(token && timeMin ? { next: { token, timeMin } } : {}) };
 }
 
 /** Whether the server answered with events or with none, rather than a sign-in prompt or an error in words. */
@@ -184,7 +201,9 @@ export class GoogleCalendar implements CalendarSource {
   readonly id = "google" as const;
   private readonly now: () => number;
   private lastError: { at: number; message: string } | undefined;
-  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly inFlight = new Map<string, { work: Promise<void>; started: number }>();
+  private failures = 0;
+  private retryAt = 0;
   private timer: NodeJS.Timeout | undefined;
   /** The running refresh loop; a stopped or restarted one schedules nothing more. */
   private loop: object | undefined;
@@ -231,8 +250,13 @@ export class GoogleCalendar implements CalendarSource {
     return this.refresh(this.window());
   }
 
-  /** Fetch a range from Google into the cache. Throws when it could not; the cache is kept as it was. */
-  async refresh(range: Range): Promise<void> {
+  /**
+   * Fetch a range from Google into the cache. Throws when it could not; the
+   * cache is kept as it was. After a failure the next try waits, a minute
+   * doubling to half an hour, unless forced (the owner's refresh); a read
+   * still out to a server that has not answered is never joined by another.
+   */
+  async refresh(range: Range, options: { force?: boolean } = {}): Promise<void> {
     const email = this.deps.email();
     if (!email) throw new Error("Google is not signed in");
     if (!this.deps.connected()) {
@@ -240,15 +264,20 @@ export class GoogleCalendar implements CalendarSource {
       this.lastError = { at: this.now(), message: error.message };
       throw error;
     }
+    if (!options.force && this.lastError && this.now() < this.retryAt) throw new Error(this.lastError.message);
     const clipped = { from: range.from, to: Math.min(range.to, range.from + FETCH_DAYS_MAX * DAY_MS) };
     const calendars = this.deps.settings().calendars;
     try {
       await Promise.all(calendars.map((id) => this.refreshOne(email, id, clipped)));
       this.lastError = undefined;
+      this.failures = 0;
+      this.retryAt = 0;
     } catch (err) {
       // The server's own words go to the log; what the owner and the model are told is KOS's.
       const raw = err instanceof Error ? err.message : String(err);
       const message = err instanceof CalendarFetchError ? raw : "Google Calendar answered with an error";
+      this.failures += 1;
+      this.retryAt = this.now() + Math.min(BACKOFF_MAX_MS, RETRY_MS * 2 ** (this.failures - 1));
       this.lastError = { at: this.now(), message };
       this.deps.report?.(`google calendar: ${raw}`);
       throw new Error(message);
@@ -257,15 +286,26 @@ export class GoogleCalendar implements CalendarSource {
 
   private refreshOne(email: string, calendarId: string, range: Range): Promise<void> {
     const key = `${calendarId}|${range.from}|${range.to}`;
+    const now = this.now();
+    if ([...this.inFlight.values()].some((r) => now - r.started > FETCH_TIMEOUT_MS)) {
+      return Promise.reject(new CalendarFetchError("Google Calendar has not answered an earlier read yet"));
+    }
     const running = this.inFlight.get(key);
-    if (running) return running;
-    const work = withTimeout(this.fetch(email, calendarId, range), FETCH_TIMEOUT_MS, "reading Google Calendar").then((events) => this.store(calendarId, range, events));
-    const held = work.finally(() => this.inFlight.delete(key));
-    this.inFlight.set(key, held);
-    return held;
+    if (running) return withTimeout(running.work, FETCH_TIMEOUT_MS, "reading Google Calendar");
+    const work = this.fetch(email, calendarId, range).then(({ events, to }) => this.store(calendarId, { from: range.from, to }, events));
+    // Held until the server answers, not until the wait gives up: a hung server gets no second call stacked on it.
+    this.inFlight.set(key, { work, started: now });
+    void work.catch(() => undefined).finally(() => this.inFlight.delete(key));
+    return withTimeout(work, FETCH_TIMEOUT_MS, "reading Google Calendar");
   }
 
-  private async fetch(email: string, calendarId: string, range: Range): Promise<ParsedEvent[]> {
+  /**
+   * Every event of a range, page by page. A next page is followed only when
+   * the page was full: a title cannot ask for one. Past PAGES_MAX pages the
+   * fetch covers only up to the last event read, so nothing beyond it is
+   * marked fetched or deleted.
+   */
+  private async fetch(email: string, calendarId: string, range: Range): Promise<{ events: ParsedEvent[]; to: number }> {
     const zone = this.deps.timezone();
     const all: ParsedEvent[] = [];
     let page: { token: string; timeMin: string } | undefined;
@@ -282,18 +322,22 @@ export class GoogleCalendar implements CalendarSource {
       });
       if (!readable(text)) throw new CalendarFetchError("Google answered something other than a list of events (signed out, or an error)");
       const parsed = parseEventsText(text, zone);
-      if (parsed.said !== undefined && parsed.said !== parsed.events.length) {
-        this.deps.report?.(`google calendar: ${parsed.said} events said, ${parsed.events.length} read (a title with a line break, or a line that did not parse)`);
+      if (parsed.suspect) {
+        this.deps.report?.(`google calendar: ${parsed.said ?? 0} events said, more event lines than that or an id twice; the page is not kept`);
+        throw new CalendarFetchError("Google's answer for this range did not read cleanly (an event's title has line breaks); the cache is kept as it was");
       }
       all.push(...parsed.events);
-      if (!parsed.next) return all;
+      const full = parsed.said === PAGE_SIZE || (parsed.said === undefined && /^No events on this page/m.test(text));
+      if (!parsed.next || !full) return { events: all, to: range.to };
       page = parsed.next;
     }
-    return all;
+    const last = Math.max(range.from, ...all.map((e) => e.startMs));
+    return { events: all.filter((e) => e.startMs < last), to: last };
   }
 
   /** Replace what the cache holds of a calendar in a range with what was fetched, and note the range as fetched. */
   private store(calendarId: string, range: Range, events: ParsedEvent[]): void {
+    if (range.to <= range.from) return;
     const at = this.now();
     const { db } = this.deps;
     db.transaction(() => {

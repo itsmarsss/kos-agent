@@ -108,6 +108,8 @@ export const REMINDERS_MAX = 5;
 export const REMINDER_LEAD_MAX = 40_320;
 /** An event's default length when it gives no end. */
 const DEFAULT_MINUTES = 60;
+/** The most occurrences of one series a read gives back. */
+export const OCCURRENCES_MAX = 1000;
 /** The longest one occurrence may last. */
 const SPAN_DAYS_MAX = 366;
 
@@ -384,21 +386,32 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
   }
 
   /** The items of one row that meet the range, at most `limit`. */
-  private expand(row: Row, range: Range, limit = Number.POSITIVE_INFINITY): CalendarItem[] {
+  private expand(row: Row, range: Range, limit = OCCURRENCES_MAX): CalendarItem[] {
     const start = this.startDate(row);
     if (!row.rrule) {
       const item = this.itemAt(row, start, false);
       return meets(item, range) ? [item] : [];
     }
     const zone = row.all_day === 1 ? this.deps.timezone() : row.tz;
-    const through = range.to >= Number.MAX_SAFE_INTEGER ? addDays(start, 366 * 50) : addDays(dateAt(range.to, zone), 1);
+    const unbounded = range.to >= Number.MAX_SAFE_INTEGER;
+    const through = unbounded ? addDays(start, 366 * 50) : addDays(dateAt(range.to, zone), 1);
+    // An occurrence that began before the range may still run into it: the walk starts its length before the range does.
+    const from = range.from <= Number.MIN_SAFE_INTEGER ? undefined : addDays(dateAt(range.from, zone), -(this.spanDays(row) + 1));
     const out: CalendarItem[] = [];
-    for (const date of expandDates(parseRule(row.rrule), start, through, new Set(JSON.parse(row.exdates) as string[]))) {
+    const dates = expandDates(parseRule(row.rrule), start, through, new Set(JSON.parse(row.exdates) as string[]), { ...(from ? { from } : {}), limit: limit + this.spanDays(row) + 2 });
+    for (const date of dates) {
       const item = this.itemAt(row, date, true);
       if (meets(item, range)) out.push(item);
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /** Whole days one occurrence can last, at most. */
+  private spanDays(row: Row): number {
+    if (!row.end_local) return 0;
+    if (row.all_day === 1) return daysBetween(dateIn(row.start_local, "start"), dateIn(row.end_local, "end"));
+    return Math.ceil(wallMinutes(parseWall(row.start_local)!, parseWall(row.end_local)!) / 1440);
   }
 
   /** One occurrence of a row on a date (its own start date for a single event). */

@@ -100,4 +100,17 @@ describe("KOS's own calendar", () => {
     expect(local.update(item.eventId!, { notes: "from an email" }, { scope: "all" }, { by: "chat-1", trust: "external" }).trust).toBe("external");
     expect(local.update(item.eventId!, { title: "Mine again" }, { scope: "all" }, OWNER).trust).toBe("external");
   });
+
+  it("reads a week far from a series' start quickly, and gives at most a thousand occurrences of one series", () => {
+    local.create({ title: "Daily", start: "2026-12-01T09:00", recurrence: "FREQ=DAILY" }, OWNER);
+    const t = Date.now();
+    expect(local.read(range("2199-12-01T00:00:00Z", "2199-12-08T00:00:00Z")).items).toHaveLength(7);
+    expect(Date.now() - t).toBeLessThan(300);
+    expect(local.read(range("2026-12-01T00:00:00Z", "2030-01-01T00:00:00Z")).items).toHaveLength(1000);
+  });
+
+  it("finds a long occurrence that began before the range", () => {
+    local.create({ title: "Retreat", date: "2026-12-01", endDate: "2026-12-04", recurrence: "FREQ=MONTHLY" }, OWNER);
+    expect(local.read(range("2027-03-03T05:00:00Z", "2027-03-04T05:00:00Z")).items.map((i) => i.date)).toEqual(["2027-03-01"]);
+  });
 });
