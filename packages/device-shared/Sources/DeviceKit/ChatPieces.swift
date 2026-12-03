@@ -157,8 +157,9 @@ public struct Working: View {
   }
 
   private var dots: some View {
-    TimelineView(.animation) { context in
-      let now = context.date.timeIntervalSinceReferenceDate
+    // A fade read as well at 30 frames a second, and none while the line cannot be seen.
+    LiveTimeline(.pulse) { date in
+      let now = date.timeIntervalSinceReferenceDate
       HStack(spacing: 3) {
         ForEach(0..<3, id: \.self) { i in
           Dot(Theme.accent, size: 4).opacity(Self.pulse(at: now - Double(i) * 0.15))
@@ -168,8 +169,8 @@ public struct Working: View {
   }
 
   private var elapsed: some View {
-    TimelineView(.periodic(from: since, by: 1)) { context in
-      Text(elapsedWords(context.date.timeIntervalSince(since)))
+    LiveTimeline(.periodic(from: since, by: 1)) { date in
+      Text(elapsedWords(date.timeIntervalSince(since)))
         .font(.kos(.detail).monospacedDigit())
         .foregroundStyle(Theme.faint)
     }

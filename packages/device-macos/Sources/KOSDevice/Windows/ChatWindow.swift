@@ -30,7 +30,7 @@ final class ChatWindow: NSPanel {
     becomesKeyOnlyIfNeeded = false
     isReleasedWhenClosed = false
     backgroundColor = NSColor(Theme.bg)
-    contentView = NSHostingView(rootView: ChatView(model: model))
+    contentView = NSHostingView(rootView: ChatView(model: model).kosWindowVisibility())
     minSize = ChatView.smallest
     setFrameAutosaveName(Self.place)
     if !setFrameUsingName(Self.place), let screen = NSScreen.main {

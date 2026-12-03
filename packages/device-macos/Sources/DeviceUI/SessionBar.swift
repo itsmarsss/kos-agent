@@ -28,7 +28,6 @@ public final class SessionBarModel: ObservableObject {
 
 public struct SessionBar: View {
   @ObservedObject private var model: SessionBarModel
-  @State private var beat = false
 
   public static let height: CGFloat = 48
 
@@ -47,9 +46,11 @@ public struct SessionBar: View {
     HStack(spacing: 12) {
       ZStack(alignment: .bottomTrailing) {
         KOSFace(size: 26, mood: model.paused ? .idle : model.waiting ? .needsYou : .working, look: model.face)
-        Dot(tone, size: 8)
-          .overlay(Circle().strokeBorder(Theme.panel, lineWidth: 1.5))
-          .opacity(model.paused || model.waiting ? 1 : (beat ? 0.35 : 1))
+        Pulsing(period: 0.9, running: !(model.paused || model.waiting)) { beat in
+          Dot(tone, size: 8)
+            .overlay(Circle().strokeBorder(Theme.panel, lineWidth: 1.5))
+            .opacity(1 - 0.65 * beat)
+        }
       }
       VStack(alignment: .leading, spacing: 1) {
         Text(headline)
@@ -89,9 +90,6 @@ public struct SessionBar: View {
     // A dark lift under the glow, so the bar stands off a light page as well as a dark one.
     .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
     .padding(14)
-    .onAppear {
-      withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { beat = true }
-    }
   }
 
   private func left(at now: Date) -> String {

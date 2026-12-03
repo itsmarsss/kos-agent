@@ -80,7 +80,7 @@ final class ConsentPrompt: NSObject {
     model.deny = { [weak self] in self?.finish(.denied) }
     self.model = model
 
-    let host = NSHostingView(rootView: ConsentView(model: model))
+    let host = NSHostingView(rootView: ConsentView(model: model).kosWindowVisibility())
     let panel = NSPanel(
       contentRect: CGRect(origin: .zero, size: host.fittingSize),
       styleMask: [.titled, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)

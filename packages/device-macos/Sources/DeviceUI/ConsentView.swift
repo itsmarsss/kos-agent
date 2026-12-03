@@ -75,7 +75,6 @@ public final class ConsentModel: ObservableObject {
 
 public struct ConsentView: View {
   @ObservedObject private var model: ConsentModel
-  @State private var glow = false
 
   public init(model: ConsentModel) {
     self.model = model
@@ -84,16 +83,15 @@ public struct ConsentView: View {
   public var body: some View {
     VStack(spacing: 16) {
       ZStack {
-        Circle()
-          .fill(Theme.accent.opacity(glow ? 0.22 : 0.08))
-          .frame(width: 84, height: 84)
-          .blur(radius: 10)
+        Pulsing(period: 1.6) { glow in
+          Circle()
+            .fill(Theme.accent.opacity(0.08 + 0.14 * glow))
+            .frame(width: 84, height: 84)
+            .blur(radius: 10)
+        }
         KOSFace(size: 54, mood: .needsYou, look: model.face)
       }
       .padding(.top, 6)
-      .onAppear {
-        withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { glow = true }
-      }
 
       VStack(spacing: 5) {
         Text("KOS wants to use this Mac").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)

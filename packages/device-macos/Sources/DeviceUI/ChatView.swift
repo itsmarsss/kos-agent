@@ -500,8 +500,8 @@ private struct ConsentCard: View {
     Card(tone: Theme.warn, padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
       SectionLabel("KOS asks to use this Mac")
       Text(consent.task).font(.kos(.dense)).fixedSize(horizontal: false, vertical: true)
-      TimelineView(.periodic(from: .now, by: 1)) { context in
-        Text("Asking on your screen… Allow there · \(secondsLeft(until: consent.until, now: context.date))")
+      LiveTimeline(.periodic(from: .now, by: 1)) { now in
+        Text("Asking on your screen… Allow there · \(secondsLeft(until: consent.until, now: now))")
           .font(.kos(.detail).monospacedDigit())
           .foregroundStyle(Theme.muted)
       }
@@ -530,10 +530,10 @@ struct AskCard: View {
         SectionLabel(ask.asker.map { "\($0) asks" } ?? "KOS asks")
         Spacer(minLength: 6)
         if let expires = ask.expires {
-          TimelineView(.periodic(from: .now, by: 1)) { context in
-            Text("lapses in \(secondsLeft(until: expires, now: context.date))")
+          LiveTimeline(.periodic(from: .now, by: 1)) { now in
+            Text("lapses in \(secondsLeft(until: expires, now: now))")
               .font(.kos(.detail).monospacedDigit())
-              .foregroundStyle(expires.timeIntervalSince(context.date) <= 15 ? Theme.warn : Theme.faint)
+              .foregroundStyle(expires.timeIntervalSince(now) <= 15 ? Theme.warn : Theme.faint)
           }
         }
       }

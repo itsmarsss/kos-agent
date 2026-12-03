@@ -118,11 +118,11 @@ private struct Lapse: View {
   @State private var from = Date()
 
   var body: some View {
-    TimelineView(.periodic(from: .now, by: 1)) { context in
+    LiveTimeline(.periodic(from: .now, by: 1)) { now in
       let total = max(1, until.timeIntervalSince(from))
-      let left = max(0, until.timeIntervalSince(context.date))
+      let left = max(0, until.timeIntervalSince(now))
       VStack(alignment: .leading, spacing: 6) {
-        Text("Lapses in \(secondsLeft(until: until, now: context.date))")
+        Text("Lapses in \(secondsLeft(until: until, now: now))")
           .font(.kos(.detail).monospacedDigit())
           .foregroundStyle(left <= 15 ? Theme.warn : Theme.faint)
         GeometryReader { box in

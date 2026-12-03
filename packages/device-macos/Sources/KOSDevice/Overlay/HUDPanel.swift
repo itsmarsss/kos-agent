@@ -25,7 +25,7 @@ final class HUDPanel: NSPanel {
     bar.resume = resume
     bar.stop = stop
     bar.extend = extend
-    let host = FirstClickHost(rootView: SessionBar(model: bar))
+    let host = FirstClickHost(rootView: SessionBar(model: bar).kosWindowVisibility())
     super.init(contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     isFloatingPanel = true
     becomesKeyOnlyIfNeeded = true

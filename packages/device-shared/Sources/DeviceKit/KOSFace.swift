@@ -4,12 +4,14 @@ import SwiftUI
 import AppKit
 #endif
 
-/// KOS's face, alive: the dashboard's blob, drawn every frame from BlobMotion,
-/// as its KOS sent its face.
+/// KOS's face, alive: the dashboard's blob, drawn from BlobMotion, as its KOS
+/// sent its face.
 ///
 /// On a Mac it looks at the pointer wherever it is on the screen and squashes
 /// when the pointer is over it; anywhere, it wobbles, pleased, when it is
-/// pressed. With Reduce Motion on it holds still.
+/// pressed. With Reduce Motion on it holds still. It is drawn every frame only
+/// while something moves (`FaceSchedule`), and not at all while it cannot be
+/// seen (`LiveTimeline`).
 public struct KOSFace: View {
   private let size: CGFloat
   private let mood: BlobMood
@@ -24,8 +26,8 @@ public struct KOSFace: View {
   }
 
   public var body: some View {
-    TimelineView(.animation(paused: still)) { context in
-      let frame = driver.frame(at: context.date.timeIntervalSinceReferenceDate, mood: mood, look: look, still: still)
+    LiveTimeline(FaceSchedule(pace: driver.pace), paused: still) { date in
+      let frame = driver.frame(at: date.timeIntervalSinceReferenceDate, mood: mood, look: look, still: still)
       Canvas { canvas, area in Self.draw(frame, look: look, mood: mood, in: &canvas, size: area.width) }
     }
     // Greyer when it is down or asleep, as the dashboard's face is.
@@ -110,9 +112,51 @@ public struct KOSFace: View {
   }
 }
 
+/// How busy the face is just now, as its last frame found it: the schedule reads it for the gap to the next.
+final class FacePace {
+  var busy = true
+}
+
+/// When the face is drawn: every frame of a 60 Hz display while something moves (a blink, a wobble, eyes on their way,
+/// a hop, a poke, the pointer over it, or a mood at work), and 15 times a second while it only breathes, which reads
+/// the same. Each gap is asked of the pace after the frame before it, so the face slows and quickens by itself.
+struct FaceSchedule: TimelineSchedule {
+  static let busy: TimeInterval = 1.0 / 60
+  static let resting: TimeInterval = 1.0 / 15
+
+  let pace: FacePace
+
+  func entries(from start: Date, mode: TimelineScheduleMode) -> Entries {
+    Entries(start: start, pace: pace, low: mode == .lowFrequency)
+  }
+
+  struct Entries: Sequence, IteratorProtocol {
+    let start: Date
+    let pace: FacePace
+    let low: Bool
+    private var last: Date?
+
+    init(start: Date, pace: FacePace, low: Bool) {
+      self.start = start
+      self.pace = pace
+      self.low = low
+    }
+
+    /// The gap is chosen when the next date is asked for, once the frame before it has said how busy it is; after a
+    /// stall it goes on from now, not through every date it missed.
+    mutating func next() -> Date? {
+      let gap = pace.busy && !low ? FaceSchedule.busy : FaceSchedule.resting
+      let at = last.map { Swift.max($0.addingTimeInterval(gap), Date()) } ?? start
+      last = at
+      return at
+    }
+  }
+}
+
 /// The motion between frames, and the pointer as the face sees it.
 @MainActor
 final class BlobDriver: ObservableObject {
+  let pace = FacePace()
   private var motion = BlobMotion(now: Date.timeIntervalSinceReferenceDate)
   private var last: TimeInterval?
   private var pointerAt: TimeInterval = -.infinity
@@ -136,6 +180,7 @@ final class BlobDriver: ObservableObject {
     let dt = last.map { now - $0 } ?? 0.016
     last = now
     var frame = motion.step(now: now, dt: still ? 0.016 : dt, pointer: still ? nil : pointer(now: now))
+    pace.busy = !still && motion.lively(now: now)
     // Held still, the mark sits where it reads plainest, not wherever its drift froze.
     if still {
       frame.mark = .zero

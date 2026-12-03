@@ -31,6 +31,7 @@ public struct PhoneRoot: View {
     .foregroundStyle(Theme.text)
     .tint(Theme.accent)
     .preferredColorScheme(phone.mode.colorScheme)
+    .kosWindowVisibility()
     .onChange(of: phase) { _, now in
       switch now {
       case .active: phone.foreground()

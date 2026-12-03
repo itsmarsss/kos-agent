@@ -211,7 +211,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
   }
 
   private func makeWindow() -> NSWindow {
-    let host = NSHostingView(rootView: HomeView(model: model))
+    let host = NSHostingView(rootView: HomeView(model: model).kosWindowVisibility())
     // The window keeps one height and the page scrolls in it; the host must not size it to the page.
     host.sizingOptions = []
     let window = NSWindow(
