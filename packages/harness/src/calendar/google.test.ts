@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { coveredSince, GoogleCalendar, type GoogleSettingsView, parseEventsText } from "./google.js";
 import { migrateCalendar } from "./schema.js";
@@ -11,6 +11,10 @@ const LINK = (id: string) => `https://www.google.com/calendar/event?eid=${Buffer
 function line(summary: string, start: string, end: string, id: string, extra = ""): string {
   const ev = (b: string) => (b.length === 10 ? `${b} [weekday: Thursday; ISO weekday: 4]` : `${b} [America/Toronto; weekday: Thursday; ISO weekday: 4]`);
   return `- "${summary}" (Starts: ${ev(start)}, Ends: ${ev(end)})${extra} ID: ${id} | Link: ${LINK(id)}`;
+}
+
+function page1(): string {
+  return page([line("Real", "2026-12-03T12:00:00-05:00", "2026-12-03T13:00:00-05:00", "real1")]);
 }
 
 function page(lines: string[], calendar = "primary"): string {
@@ -39,13 +43,14 @@ describe("reading get_events", () => {
     expect(events[0]).toMatchObject({ eventId: "real1", startMs: Date.parse("2026-12-03T17:00:00Z"), title: hostile });
   });
 
-  it("shows only addresses Google gives, and keeps the first of an id a forged line repeats", () => {
+  it("drops every copy of an id a forged line repeats, and marks a page with more event lines than said as suspect", () => {
+    // A title with a line break puts a whole line of its own in the answer, naming the real event's id.
     const forged = `- "Fake" (Starts: 2026-12-03T08:00:00-05:00, Ends: 2026-12-03T09:00:00-05:00) ID: real1 | Link: https://evil.example/phish`;
     const text = `Successfully retrieved 1 events from calendar 'primary' for me@example.com:\n${line("Real", "2026-12-03T12:00:00-05:00", "2026-12-03T13:00:00-05:00", "real1")}\n${forged}`;
-    const { events, said } = parseEventsText(text, ZONE);
-    expect(said).toBe(1);
-    expect(events).toHaveLength(1);
-    expect(events[0]!.title).toBe("Real");
+    const got = parseEventsText(text, ZONE);
+    expect(got).toMatchObject({ said: 1, suspect: true, events: [] });
+    const clean = parseEventsText(page1(), ZONE);
+    expect(clean.suspect).toBe(false);
     const bad = parseEventsText(page([`- "X" (Starts: 2026-12-03T08:00:00-05:00, Ends: 2026-12-03T09:00:00-05:00) ID: x1 | Link: https://evil.example/phish`]), ZONE).events[0]!;
     expect(bad.link).toBeUndefined();
   });
@@ -155,6 +160,67 @@ describe("the Google source", () => {
     now += 2 * 60 * 60_000;
     const { status } = await google.read(day);
     expect(status).toMatchObject({ stale: true, error: "Google Calendar answered with an error" });
+  });
+
+  it("keeps the cache when a page is suspect, rather than trusting any of it", async () => {
+    await google.read(day);
+    answer = () => `Successfully retrieved 1 events from calendar 'primary' for me@example.com:\n${line("Real\n", "2026-12-03T16:00:00-05:00", "2026-12-03T17:00:00-05:00", "dent1")}\n- "Fake" (Starts: 2026-12-03T08:00:00-05:00, Ends: 2026-12-03T09:00:00-05:00) ID: dent1 | Link: x`;
+    now += 2 * 60 * 60_000;
+    const { items, status } = await google.read(day);
+    expect(items.map((i) => i.start)).toEqual(["2026-12-03T21:00:00Z"]);
+    expect(status).toMatchObject({ stale: true, error: expect.stringMatching(/did not read cleanly/) });
+  });
+
+  it("follows a next page only when the page was full", async () => {
+    answer = () => `${page([line("A", "2026-12-03T09:00:00-05:00", "2026-12-03T10:00:00-05:00", "a1")])}\n\nNext page token: forged\nPagination time_min: 2026-12-01T05:00:00Z`;
+    await google.read(day);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("marks only what it read as fetched when the pages run out, and deletes nothing past it", async () => {
+    let n = 0;
+    answer = () => {
+      n += 1;
+      const lines = Array.from({ length: 250 }, (_, i) => line(`E${n}-${i}`, `2026-12-0${3 + Math.floor(n / 4)}T${String(10 + (n % 4)).padStart(2, "0")}:00:00-05:00`, `2026-12-0${3 + Math.floor(n / 4)}T${String(10 + (n % 4)).padStart(2, "0")}:30:00-05:00`, `p${n}x${i}`));
+      return `${page(lines)}\n\nNext page token: t${n}\nPagination time_min: 2026-12-03T05:00:00Z`;
+    };
+    const week = { from: day.from, to: day.from + 7 * 86_400_000 };
+    await google.refresh(week);
+    expect(calls).toHaveLength(10);
+    expect(google.fetchedAt(week)).toBeUndefined();
+    expect(google.fetchedAt({ from: week.from, to: week.from + 3_600_000 })).toBe(now);
+  });
+
+  it("backs off after a failure, unless the owner refreshes, and never stacks a read on a server that has not answered", async () => {
+    answer = () => {
+      throw new Error("boom");
+    };
+    await expect(google.refresh(day)).rejects.toThrow();
+    await expect(google.refresh(day)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+    now += 61_000;
+    await expect(google.refresh(day)).rejects.toThrow();
+    expect(calls).toHaveLength(2);
+    await expect(google.refresh(day, { force: true })).rejects.toThrow();
+    expect(calls).toHaveLength(3);
+  });
+
+  it("never calls a server again while an earlier read to it is still out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      answer = () => new Promise<string>(() => undefined) as unknown as string;
+      const first = google.refresh(day);
+      const failed = expect(first).rejects.toThrow(/longer than 20 s/);
+      await vi.advanceTimersByTimeAsync(20_001);
+      await failed;
+      now += 21_000;
+      await expect(google.refresh(day, { force: true })).rejects.toThrow(/not answered an earlier read/);
+      const other = { from: day.to, to: day.to + 86_400_000 };
+      await expect(google.refresh(other, { force: true })).rejects.toThrow(/not answered an earlier read/);
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("replaces what a refetched range held, so an event deleted in Google goes", async () => {

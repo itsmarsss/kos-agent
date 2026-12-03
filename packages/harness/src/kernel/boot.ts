@@ -46,7 +46,7 @@ import { PageStore } from "../systems/pages.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
 import { GOOGLE_SERVER, GoogleConnection } from "../google/connection.js";
-import { createCalendar } from "../calendar/index.js";
+import { createCalendar, ReminderNotSent } from "../calendar/index.js";
 import { retireBrowserEngine } from "../ops/browsersettings.js";
 import { adoptFixes } from "./caretaker.js";
 import { createModulesModule } from "../tools/modules.js";
@@ -436,12 +436,28 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
-      runs: (from, to, limit) => runs.between("cron", from, to, limit),
+      runs: (from, to, limit, without) => runs.between("cron", from, to, limit, without),
       taskLists: () => manifest.list().filter((p) => p.module === "tasks").map((p) => ({ slug: p.slug, name: p.name })),
       tableTrust: (table) => (kernelRef?.tableFromOutside(table) ?? true ? "external" : "owner"),
-      // A fixed post to the owner alone: no model wrote it, so nothing of KOS's own rewriting and nobody pinged.
-      send: async (text, external) => {
-        await services.notify?.({ text, target: { kind: "owner" }, fixed: true, ...(external ? { noPreviews: true } : {}) });
+      /*
+       * A fixed post to the owner's own DM: no model wrote it, so nothing of
+       * KOS's own rewriting and nobody pinged. Never through services.notify,
+       * which answers into whatever press or turn is calling; a reminder
+       * fires on a timer beside them. With no channel at all it is left on the
+       * dashboard without outside text; with one that is down it is tried
+       * again.
+       */
+      send: async (post) => {
+        if (!options.notify) {
+          kernelRef?.caretaker.record(post.dashboard);
+          return;
+        }
+        try {
+          await options.notify({ text: post.text, target: { kind: "owner" }, fixed: true, ...(post.external ? { noPreviews: true } : {}) });
+        } catch (err) {
+          if (err instanceof SurfaceDownError) throw new ReminderNotSent(err.message);
+          throw err;
+        }
       },
       halted: () => killSwitch.halted,
       report: (message) => console.warn(`[calendar] ${message}`),

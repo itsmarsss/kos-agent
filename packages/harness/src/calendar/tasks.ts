@@ -1,6 +1,6 @@
 import type { Db } from "../store/db.js";
 import { projectTable } from "../systems/identifiers.js";
-import type { CalendarItem, CalendarSource, Range, SourceResult, Trust } from "./types.js";
+import type { CalendarItem, CalendarSource, Range, ReadOptions, SourceResult, Trust } from "./types.js";
 import { addDays, formatDate, instantOf, isoInstant, parseDate, parseWall, startOfDate } from "./zone.js";
 
 /**
@@ -35,10 +35,11 @@ export class TasksCalendar implements CalendarSource {
 
   constructor(private readonly deps: TasksDeps) {}
 
-  read(range: Range): SourceResult {
+  read(range: Range, options: ReadOptions = {}): SourceResult {
     const zone = this.deps.timezone();
     const items: CalendarItem[] = [];
     for (const list of this.deps.lists()) {
+      if (options.reach && !options.reach.list(list.slug)) continue;
       const table = projectTable(list.slug, "items");
       if (!hasDue(this.deps.db, table)) continue;
       const trust = this.deps.trust(table);

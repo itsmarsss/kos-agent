@@ -1,5 +1,5 @@
 import type { Calendar } from "./feed.js";
-import type { CalendarItem, SourceStatus } from "./types.js";
+import type { CalendarItem, Reach, SourceStatus } from "./types.js";
 import { addDays, dateAt, startOfDate, wallAt } from "./zone.js";
 
 /**
@@ -74,7 +74,7 @@ function googleLine(status: SourceStatus | undefined, now: number, zone: string)
 }
 
 /** The note, or undefined when there is nothing to say. Never throws into a turn. */
-export async function scheduleNote(calendar: Calendar, options: { now: number; google: boolean }): Promise<string | undefined> {
+export async function scheduleNote(calendar: Calendar, options: { now: number; google: boolean; reach?: Reach }): Promise<string | undefined> {
   try {
     if (!calendar.active || !calendar.settings().note) return undefined;
     const zone = calendar.timezone();
@@ -83,7 +83,7 @@ export async function scheduleNote(calendar: Calendar, options: { now: number; g
     const from = startOfDate(today, zone);
     const tomorrow = startOfDate(addDays(today, 1), zone);
     const to = startOfDate(addDays(today, 1 + AHEAD_DAYS), zone);
-    const feed = await calendar.read({ range: { from, to }, sources: ["local", "google", "task"], cachedOnly: true, google: options.google });
+    const feed = await calendar.read({ range: { from, to }, sources: ["local", "google", "task"], cachedOnly: true, google: options.google, ...(options.reach ? { reach: options.reach } : {}) });
     const shown = feed.items.filter((i) => !i.cancelled && !i.done);
     const over = (i: CalendarItem): boolean => (i.end ? Date.parse(i.end) <= now : !i.allDay && Date.parse(i.start) < now);
     const todays = shown.filter((i) => Date.parse(i.start) < tomorrow && !over(i));

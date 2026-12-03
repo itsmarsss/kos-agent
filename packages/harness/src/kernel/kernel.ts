@@ -13,7 +13,7 @@ import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
 import { GOOGLE_SERVER, type GoogleConnection, type Warm } from "../google/connection.js";
 import { GOOGLE_FAMILY, GOOGLE_READ_TOOLS, googleLine } from "../google/reach.js";
-import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, scheduleNote } from "../calendar/index.js";
+import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
 import { GOOGLE_GATE_TOOL } from "../calendar/module.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
@@ -1569,7 +1569,9 @@ export class Kernel {
         const google = ownersAlone && allowsTool(allow, GOOGLE_READ_TOOLS[0]!) ? this.googleNow() : undefined;
         const googleNote = google ? `## Connections\n${google}` : null;
         // The owner's day, from the cache, where the calendar may be read: its Google events only where Google may be.
-        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), google: allowsTool(allow, GOOGLE_GATE_TOOL) }) : undefined;
+        // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
+        const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
+        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), google: allowsTool(allow, GOOGLE_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
         const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, googleNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply

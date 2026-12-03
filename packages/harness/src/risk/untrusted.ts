@@ -141,6 +141,10 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
   }
   if (tool === "sql") {
     const sql = str(input, "sql");
+    // The calendar's own tables hold invites' words (Google's cache) and events a tainted turn wrote: Maintenance reads them as outside text.
+    const names = sql ? namesIn(sql) : [];
+    if (names.some((n) => n.startsWith("calendar_google_"))) return { kind: "doc", where: "your Google Calendar" };
+    if (names.includes("calendar_events")) return { kind: "stored", where: "the calendar" };
     const table = sql ? guestTablesIn(sql, context.guestTables ?? []) : undefined;
     if (table) return { kind: "rows", where: table };
     const stored = sql ? namesIn(sql).find((n) => (context.taintedTables ?? []).includes(n)) : undefined;

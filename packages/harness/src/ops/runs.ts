@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS runs_log (
   finished_at INTEGER,
   duration_ms INTEGER
 );
+CREATE INDEX IF NOT EXISTS runs_log_kind_started ON runs_log (kind, started_at);
 `;
 
 interface Row {
@@ -126,11 +127,13 @@ export class RunsLog {
     return rows.map(toRecord);
   }
 
-  /** The runs of one kind started in [from, to), oldest first, at most `limit`: a calendar's window. */
-  between(kind: string, from: number, to: number, limit = 2000): RunRecord[] {
+  /** The runs of one kind started in [from, to), newest first, at most `limit`, leaving out the refs named: a calendar's window. */
+  between(kind: string, from: number, to: number, limit = 2000, without: readonly string[] = []): RunRecord[] {
     const rows = this.db
-      .prepare(`SELECT * FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? ORDER BY started_at LIMIT ?`)
-      .all(kind, from, to, limit) as Row[];
+      .prepare(
+        `SELECT * FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? AND (ref IS NULL OR ref NOT IN (SELECT value FROM json_each(?))) ORDER BY started_at DESC LIMIT ?`,
+      )
+      .all(kind, from, to, JSON.stringify(without), limit) as Row[];
     return rows.map(toRecord);
   }
 
