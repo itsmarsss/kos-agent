@@ -1,0 +1,302 @@
+import Foundation
+import Testing
+
+@testable import DeviceCore
+
+/// The calendar's contract (docs/calendar.md) as the apps read it, and the
+/// rules they draw and change it by.
+@Suite("Calendar")
+struct CalendarTests {
+  private func at(_ iso: String) -> Date { CalendarInstant.parse(iso)! }
+  private let toronto = CalendarClock(zone: TimeZone(identifier: "America/Toronto")!, firstWeekday: 2, locale: Locale(identifier: "en_US"))
+
+  private func decode<Value: Decodable>(_ type: Value.Type, _ json: String) throws -> Value {
+    try JSONDecoder().decode(type, from: Data(json.utf8))
+  }
+
+  /// The feed's example in docs/calendar.md, as written there.
+  static let documented = #"""
+    {
+      "from": "2026-12-03T05:00:00Z",
+      "to": "2026-12-10T05:00:00Z",
+      "timezone": "America/Toronto",
+      "items": [
+        { "id": "local:evt_0123456789ab@2026-12-07", "source": "local", "kind": "event", "title": "Standup",
+          "start": "2026-12-07T14:00:00Z", "end": "2026-12-07T14:15:00Z", "allDay": false, "trust": "owner",
+          "editable": true, "eventId": "evt_0123456789ab", "occurrence": "2026-12-07", "reminders": [10],
+          "recurrence": "FREQ=WEEKLY;BYDAY=MO" },
+        { "id": "google:primary/7kq1n0", "source": "google", "kind": "event", "title": "Lunch with Sam",
+          "start": "2026-12-08T17:00:00Z", "end": "2026-12-08T18:00:00Z", "allDay": false, "trust": "external",
+          "editable": false, "calendarId": "primary", "link": "https://www.google.com/calendar/event?eid=..." },
+        { "id": "cron:3@2026-12-09T13:00:00Z", "source": "cron", "kind": "run", "title": "Daily digest",
+          "start": "2026-12-09T13:00:00Z", "end": null, "allDay": false, "trust": "owner", "editable": false,
+          "jobId": 3, "state": "scheduled" }
+      ],
+      "sources": {
+        "local": { "ok": true },
+        "google": { "ok": true, "stale": false, "fetchedAt": "2026-12-03T14:58:12Z" },
+        "cron": { "ok": true },
+        "task": { "ok": true }
+      }
+    }
+    """#
+
+  // MARK: Reading the contract
+
+  @Test func readsTheDocumentedFeed() throws {
+    let feed = try decode(CalendarFeed.self, Self.documented)
+    #expect(feed.zone.identifier == "America/Toronto")
+    #expect(feed.from == at("2026-12-03T05:00:00Z"))
+    #expect(feed.items.map(\.source) == [.local, .google, .cron])
+    let standup = feed.items[0]
+    #expect(standup.editable && standup.trust == .owner && standup.repeats)
+    #expect(standup.eventId == "evt_0123456789ab" && standup.occurrence == "2026-12-07" && standup.reminders == [10])
+    #expect(standup.end == at("2026-12-07T14:15:00Z") && standup.isSpan)
+    let lunch = feed.items[1]
+    #expect(lunch.trust == .external && !lunch.editable)
+    #expect(lunch.link?.absoluteString == "https://www.google.com/calendar/event?eid=...")
+    let digest = feed.items[2]
+    #expect(digest.end == nil && !digest.isSpan && digest.jobId == 3 && digest.state == "scheduled")
+    #expect(feed.sources[.google] == CalendarSourceStatus(ok: true, stale: false, fetchedAt: at("2026-12-03T14:58:12Z")))
+    #expect(feed.sources.count == 4)
+  }
+
+  @Test func leavesOutAnItemOrSourceItCannotReadAndKeepsTheRest() throws {
+    let feed = try decode(
+      CalendarFeed.self,
+      #"""
+      {"from":"2026-12-03T05:00:00Z","to":"2026-12-04T05:00:00Z","timezone":"America/Toronto",
+       "items":[{"id":"x:1","source":"outlook","kind":"event","title":"Unknown source","start":"2026-12-03T14:00:00Z","end":null,"allDay":false,"trust":"owner","editable":false},
+                {"id":"task:home/4","source":"task","kind":"task","title":"Pay rent","start":"not a time","end":null,"allDay":false,"trust":"owner","editable":false},
+                {"id":"task:home/5","source":"task","kind":"task","title":"Water plants","start":"2026-12-03T22:00:00Z","end":null,"allDay":false,"trust":"owner","editable":false,"list":"home","taskId":5,"done":false}],
+       "sources":{"task":{"ok":true},"weather":{"ok":true},"google":{"ok":false,"error":"Google is not connected"}}}
+      """#)
+    #expect(feed.items.map(\.id) == ["task:home/5"])
+    #expect(feed.items[0].list == "home" && feed.items[0].taskId == 5 && feed.items[0].done == false)
+    #expect(Set(feed.sources.keys) == [.task, .google])
+  }
+
+  @Test func readsAnAllDayItemAndAKOSEventWhole() throws {
+    let item = try decode(
+      CalendarItem.self,
+      #"{"id":"local:evt_00000000000a","source":"local","kind":"deadline","title":"Taxes","start":"2026-12-10T05:00:00Z","end":"2026-12-11T05:00:00Z","allDay":true,"date":"2026-12-10","endDate":"2026-12-11","trust":"owner","editable":true,"eventId":"evt_00000000000a","reminders":[]}"#)
+    #expect(item.allDay && item.date == "2026-12-10" && item.endDate == "2026-12-11" && !item.repeats)
+    let event = try decode(
+      CalendarEvent.self,
+      #"""
+      {"id":"evt_0123456789ab","kind":"event","title":"Standup","notes":null,"location":"Room 4","allDay":false,
+       "start":"2026-12-07T09:00","end":"2026-12-07T09:15","tz":"America/Toronto","recurrence":"FREQ=WEEKLY;BYDAY=MO",
+       "exdates":["2026-12-14"],"reminders":[10],"trust":"owner","madeBy":"owner","seriesOf":null,
+       "createdAt":"2026-12-01T12:00:00Z","updatedAt":"2026-12-01T12:00:00Z"}
+      """#)
+    #expect(event.start == "2026-12-07T09:00" && event.tz == "America/Toronto" && event.exdates == ["2026-12-14"])
+    let removed = try decode(CalendarRemoved.self, #"{"removed":"evt_0123456789ab","scope":"this","occurrence":"2026-12-14"}"#)
+    #expect(removed.scope == .this && removed.occurrence == "2026-12-14")
+  }
+
+  @Test func keepsOnlyGooglesOwnAddressForAnEvent() {
+    #expect(CalendarItem.validLink("https://www.google.com/calendar/event?eid=abc123") != nil)
+    for bad in [
+      "http://www.google.com/calendar/event?eid=abc", "https://google.com/calendar/event?eid=abc", "https://www.google.com.evil.example/calendar/event?eid=abc",
+      "https://www.google.com/calendar/event", "https://www.google.com/calendar/event?eid=", "https://www.google.com/url?q=https://evil.example",
+      "https://user@www.google.com/calendar/event?eid=abc", "https://www.google.com:8443/calendar/event?eid=abc", "javascript:alert(1)",
+      "https://www.google.com/calendar/event?eid=abc#x",
+    ] {
+      #expect(CalendarItem.validLink(bad) == nil, "\(bad)")
+    }
+  }
+
+  @Test func saysWhereGoogleStands() {
+    let now = at("2026-12-03T15:00:00Z")
+    #expect(GoogleStanding(nil) == nil)
+    #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google is not connected")) == .signedOut)
+    #expect(GoogleStanding(CalendarSourceStatus(ok: true, withheld: true)) == .withheld)
+    let stale = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T12:00:00Z")))
+    #expect(stale == .stale(since: at("2026-12-03T12:00:00Z")))
+    #expect(stale?.words(now: now) == "Google Calendar may be out of date: last read 3 h ago")
+    #expect(stale?.refreshable == true && GoogleStanding.signedOut.refreshable == false)
+    #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google did not answer")) == .failed("Google did not answer"))
+  }
+
+  // MARK: Days on the owner's clock
+
+  @Test func putsEachItemOnTheOwnersDayNotUTCs() {
+    let late = CalendarItem(id: "a", source: .local, kind: .reminder, title: "Late", start: at("2026-12-08T04:30:00Z"))
+    // 23:30 on the 7th in Toronto, though the 8th in UTC.
+    #expect(toronto.key(late.start) == "2026-12-07")
+    #expect(toronto.isOn(late, day: at("2026-12-07T12:00:00Z")))
+    #expect(!toronto.isOn(late, day: at("2026-12-08T12:00:00Z")))
+    let utc = CalendarClock(zone: TimeZone(identifier: "UTC")!)
+    #expect(utc.isOn(late, day: at("2026-12-08T12:00:00Z")))
+  }
+
+  @Test func readsAllDayItemsByTheirDatesWithTheEndLeftOut() {
+    let trip = CalendarItem(
+      id: "t", source: .google, kind: .event, title: "Trip", start: at("2026-12-10T05:00:00Z"), end: at("2026-12-13T05:00:00Z"), allDay: true,
+      date: "2026-12-10", endDate: "2026-12-13")
+    let days = toronto.days([trip], from: toronto.date("2026-12-09")!, count: 5).map { $0.items.count }
+    #expect(days == [0, 1, 1, 1, 0])
+  }
+
+  @Test func putsASpanOnEveryDayItTouchesButNotTheDayAfterItEndsAtMidnight() {
+    let night = CalendarItem(id: "n", source: .local, kind: .event, title: "Night shift", start: at("2026-12-07T03:00:00Z"), end: at("2026-12-07T13:00:00Z"))
+    // 22:00 on the 6th to 08:00 on the 7th.
+    #expect(toronto.isOn(night, day: toronto.date("2026-12-06")!) && toronto.isOn(night, day: toronto.date("2026-12-07")!))
+    let toMidnight = CalendarItem(id: "m", source: .local, kind: .event, title: "Party", start: at("2026-12-07T01:00:00Z"), end: at("2026-12-07T05:00:00Z"))
+    #expect(toronto.isOn(toMidnight, day: toronto.date("2026-12-06")!) && !toronto.isOn(toMidnight, day: toronto.date("2026-12-07")!))
+    let atMidnight = CalendarItem(id: "d", source: .task, kind: .task, title: "Due", start: at("2026-12-07T05:00:00Z"))
+    #expect(!toronto.isOn(atMidnight, day: toronto.date("2026-12-06")!) && toronto.isOn(atMidnight, day: toronto.date("2026-12-07")!))
+  }
+
+  @Test func keepsTheClockFaceOnTheDaysTheClocksChange() {
+    // Toronto springs forward on 8 March 2026: 9:00 is still 540 minutes in, the day 23 hours long.
+    let nine = at("2026-03-08T13:00:00Z")
+    #expect(toronto.minutes(nine) == 540)
+    #expect(toronto.day(1, after: toronto.date("2026-03-08")!) == toronto.date("2026-03-09"))
+    #expect(toronto.wall(nine) == "2026-03-08T09:00")
+  }
+
+  @Test func cutsWeeksAndMonthsFromTheWeeksFirstDay() {
+    let thursday = toronto.date("2026-12-03")!
+    #expect(toronto.key(toronto.startOfWeek(thursday)) == "2026-11-30")
+    let sundays = CalendarClock(zone: toronto.zone, firstWeekday: 1)
+    #expect(sundays.key(sundays.startOfWeek(thursday)) == "2026-11-29")
+    let grid = toronto.monthGrid(thursday)
+    #expect(grid.count == 42 && toronto.key(grid[0]) == "2026-11-30" && toronto.key(grid[41]) == "2027-01-10")
+    #expect(toronto.date("2026-02-30") == nil && toronto.date("26-1-1") == nil)
+  }
+
+  // MARK: Overlaps
+
+  private func span(_ id: String, _ from: String, _ to: String?) -> CalendarItem {
+    CalendarItem(id: id, source: .local, kind: to == nil ? .reminder : .event, title: id, start: at(from), end: to.map(at))
+  }
+
+  @Test func laysOverlappingItemsSideBySide() {
+    let day = toronto.date("2026-12-07")!
+    let placed = CalendarLayout.place(
+      [span("a", "2026-12-07T14:00:00Z", "2026-12-07T15:00:00Z"), span("b", "2026-12-07T14:30:00Z", "2026-12-07T15:30:00Z"),
+       span("c", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z"), span("d", "2026-12-07T18:00:00Z", "2026-12-07T19:00:00Z")],
+      day: day, clock: toronto)
+    let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.id, $0) })
+    // a and b overlap, b and c overlap, a ends as c starts: one run of three in two lanes, c back in a's.
+    #expect(by["a"]?.column == 0 && by["b"]?.column == 1 && by["c"]?.column == 0)
+    #expect(by["a"]?.columns == 2 && by["c"]?.columns == 2)
+    #expect(by["d"] == CalendarPlacement(id: "d", from: 780, to: 840, column: 0, columns: 1))
+    #expect(by["a"]?.from == 540 && by["a"]?.to == 600)
+  }
+
+  @Test func givesAMomentRoomAndClipsSpansToTheDay() {
+    let day = toronto.date("2026-12-07")!
+    let placed = CalendarLayout.place(
+      [span("ping", "2026-12-07T14:00:00Z", nil), span("night", "2026-12-07T03:00:00Z", "2026-12-07T07:00:00Z"),
+       span("late", "2026-12-08T03:00:00Z", "2026-12-08T07:00:00Z"),
+       CalendarItem(id: "all", source: .local, kind: .event, title: "all", start: day, end: toronto.day(1, after: day), allDay: true, date: "2026-12-07", endDate: "2026-12-08")],
+      day: day, clock: toronto)
+    let by = Dictionary(uniqueKeysWithValues: placed.map { ($0.id, $0) })
+    #expect(by["ping"]?.from == 540 && by["ping"]?.to == 540 + CalendarLayout.shortest)
+    #expect(by["night"]?.from == 0 && by["night"]?.to == 120)
+    #expect(by["late"]?.from == 1320 && by["late"]?.to == 1440)
+    #expect(by["all"] == nil)
+  }
+
+  // MARK: Changing KOS's own
+
+  private func standup() throws -> CalendarItem {
+    try decode(CalendarFeed.self, Self.documented).items[0]
+  }
+
+  @Test func asksWhichOccurrencesOnlyForARepeatingKOSEvent() throws {
+    let item = try standup()
+    #expect(item.scopeChoices == [.this, .all])
+    let this = try #require(CalendarTarget(item, scope: .this))
+    #expect(this.path == "/api/calendar/events/evt_0123456789ab")
+    #expect(this.fields() == .object(["scope": .string("this"), "occurrence": .string("2026-12-07")]))
+    let all = try #require(CalendarTarget(item, scope: .all))
+    #expect(all.deletePath == "/api/calendar/events/evt_0123456789ab/delete")
+    #expect(all.fields() == .object(["scope": .string("all")]))
+    // Not asked, a repeating one is this occurrence, as KOS reads an occurrence's id.
+    #expect(CalendarTarget(item, scope: nil)?.scope == .this)
+
+    let single = CalendarItem(id: "local:evt_00000000000b", source: .local, kind: .event, title: "Once", start: at("2026-12-07T14:00:00Z"), editable: true, eventId: "evt_00000000000b")
+    #expect(single.scopeChoices.isEmpty)
+    #expect(CalendarTarget(single, scope: .all)?.fields() == .object([:]))
+  }
+
+  @Test func changesNothingItDoesNotKeep() throws {
+    let lunch = try decode(CalendarFeed.self, Self.documented).items[1]
+    #expect(lunch.scopeChoices.isEmpty && CalendarTarget(lunch, scope: .all) == nil)
+    let forged = CalendarItem(id: "local:x", source: .local, kind: .event, title: "x", start: Date(), editable: true, eventId: "evt_../../../x")
+    #expect(CalendarTarget(forged, scope: nil) == nil)
+  }
+
+  @Test func makesAnEventWithItsTimesAsInstants() {
+    let start = at("2026-12-07T14:00:00Z")
+    var draft = CalendarDraft.new(on: start, now: at("2026-12-01T12:00:00Z"), clock: toronto)
+    draft.title = "  Dentist\n"
+    draft.moveStart(to: start)
+    draft.reminders = [30]
+    draft.repeats = .monthly
+    #expect(draft.problem == nil)
+    #expect(
+      draft.makeBody(clock: toronto)
+        == .object([
+          "title": .string("Dentist"), "kind": .string("event"), "start": .string("2026-12-07T14:00:00Z"), "end": .string("2026-12-07T15:00:00Z"),
+          "recurrence": .string("FREQ=MONTHLY"), "reminders": .array([.number(30)]),
+        ]))
+  }
+
+  @Test func makesAllDayOnesByTheirDaysWithADeadlineOneDayLong() {
+    let first = toronto.date("2026-12-10")!
+    var trip = CalendarDraft.new(on: first, allDay: true, clock: toronto)
+    trip.title = "Trip"
+    trip.lastDay = toronto.date("2026-12-12")!
+    #expect(trip.makeBody(clock: toronto) == .object(["title": .string("Trip"), "kind": .string("event"), "date": .string("2026-12-10"), "endDate": .string("2026-12-13")]))
+    trip.kind = .deadline
+    #expect(trip.makeBody(clock: toronto) == .object(["title": .string("Trip"), "kind": .string("deadline"), "date": .string("2026-12-10")]))
+    trip.kind = .reminder
+    #expect(trip.problem != nil)
+  }
+
+  @Test func sendsOnlyWhatChangedAndClearsWithNull() throws {
+    let item = try standup()
+    let before = CalendarDraft(item, clock: toronto)
+    #expect(before.changeBody(from: before, clock: toronto).isEmpty)
+    #expect(before.repeats == .custom("FREQ=WEEKLY;BYDAY=MO") && before.reminders == [10])
+
+    var after = before
+    after.title = "Standup (short)"
+    after.location = "Room 2"
+    after.repeats = .never
+    #expect(after.changeBody(from: before, clock: toronto) == ["title": .string("Standup (short)"), "location": .string("Room 2"), "recurrence": .null])
+
+    var later = before
+    later.moveStart(to: at("2026-12-07T15:00:00Z"))
+    #expect(later.changeBody(from: before, clock: toronto) == ["start": .string("2026-12-07T15:00:00Z"), "end": .string("2026-12-07T15:15:00Z")])
+
+    var moment = before
+    moment.kind = .deadline
+    #expect(moment.changeBody(from: before, clock: toronto) == ["kind": .string("deadline"), "start": .string("2026-12-07T14:00:00Z"), "end": .null])
+  }
+
+  @Test func refusesADraftKOSWouldRefuseInTheOwnersWords() {
+    var draft = CalendarDraft.new(on: Date(), clock: toronto)
+    #expect(draft.problem == "Give it a title first.")
+    draft.title = "Call"
+    draft.end = draft.start
+    #expect(draft.problem == "It has to end after it starts.")
+    draft.end = draft.start.addingTimeInterval(60)
+    draft.notes = String(repeating: "n", count: 2001)
+    #expect(draft.problem != nil)
+  }
+
+  // MARK: Outside words
+
+  @Test func putsATitleOnOneLineAndChangesNothingElse() {
+    #expect(CalendarText.line("Lunch\nwith\tSam\r") == "Lunch with Sam ")
+    // A right-to-left override would draw "exe.txt" as "txt.exe".
+    #expect(CalendarText.line("invoice\u{202E}txt.exe") == "invoice txt.exe")
+    #expect(CalendarText.line("**Free** [pizza](https://evil.example) <b>now</b>") == "**Free** [pizza](https://evil.example) <b>now</b>")
+    #expect(CalendarText.lines("one\ntwo\u{2028}three") == "one\ntwo three")
+  }
+}
