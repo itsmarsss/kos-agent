@@ -7,6 +7,11 @@ and past; and tasks with a due date. It is the `calendar` module
 off in Settings, Modules. This page is the contract the dashboard, KOS for
 Mac and KOS for iPhone build their calendar from.
 
+Whether the calendar is on is `calendar` (a boolean) on `GET /api/status`,
+which the dashboard already polls; while it is off every calendar route
+answers `409`. KOS for iPhone, which does not read `/api/status`, learns it
+from that `409`.
+
 ## Sources
 
 | Source | `source` | What | Writable here |
