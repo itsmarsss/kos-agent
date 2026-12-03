@@ -466,7 +466,10 @@ today's row on a retry after the run has read outside text.
   returned, so it is not kept, but that leaves the range stale (its last
   good cache shown) for as long as the invite stands: an invite can hold
   a stretch of the owner's calendar out of date. Structured output from
-  the server, or a quarantined reader, would close it.
+  the server, or a quarantined reader, would close it. The footer check
+  anchors on the end of the last event's line, its `Link:` line: an event
+  Google sent without an htmlLink ("Link: No Link") would leave no such
+  line to anchor the footer's tail on. Google always sends one today.
 - `sql` in Maintenance reads KOS's own tables untainted apart from the
   calendar's and the tables kept as tainted: chat transcripts, the audit
   log, pending asks and memory can hold outside text a repair then reads as
