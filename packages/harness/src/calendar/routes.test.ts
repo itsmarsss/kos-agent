@@ -74,7 +74,9 @@ describe("the calendar routes", () => {
     expect((await call("POST", "/api/calendar/settings", { google: { refreshMinutes: 2 } })).status).toBe(400);
     expect((await call("POST", "/api/calendar/settings", { defaultReminders: [5], note: false })).body).toMatchObject({ defaultReminders: [5], note: false });
     expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ defaultReminders: [5], note: false, google: { calendars: ["primary"] } });
+    expect(((await call("GET", "/api/status")).body as { calendar: boolean }).calendar).toBe(true);
     await kernel.setBuiltinEnabled("calendar", false);
+    expect(((await call("GET", "/api/status")).body as { calendar: boolean }).calendar).toBe(false);
     expect((await call("GET", "/api/calendar")).status).toBe(409);
     expect(kernel.registry.has("calendar.range")).toBe(false);
   });

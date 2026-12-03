@@ -812,6 +812,8 @@ export async function handleApiRequest(
       // owner may have missed.
       unhealthy: kernel.health.failing().length,
       restart: kernel.restartStatus(),
+      // Whether the calendar module is on (docs/calendar.md): a field read, so the dashboard need not list the modules.
+      calendar: kernel.calendar?.active === true,
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
