@@ -142,9 +142,11 @@ struct FaceSchedule: TimelineSchedule {
       self.low = low
     }
 
-    /// The gap is chosen when the next date is asked for, once the frame before it has said how busy it is.
+    /// The gap is chosen when the next date is asked for, once the frame before it has said how busy it is; after a
+    /// stall it goes on from now, not through every date it missed.
     mutating func next() -> Date? {
-      let at = last.map { $0.addingTimeInterval(pace.busy && !low ? FaceSchedule.busy : FaceSchedule.resting) } ?? start
+      let gap = pace.busy && !low ? FaceSchedule.busy : FaceSchedule.resting
+      let at = last.map { Swift.max($0.addingTimeInterval(gap), Date()) } ?? start
       last = at
       return at
     }

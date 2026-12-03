@@ -124,7 +124,8 @@ public struct BlobMotion {
   /// One frame. `pointer` is where the pointer is from the face's centre, in points, when it moved lately.
   /// A long gap, as between frames drawn a few times a second, is stepped in slices of a 50th or less, so a spring rings
   /// the same however often it is drawn; a gap past a quarter second, as after a pause, is not made up.
-  public mutating func step(now: TimeInterval, dt rawDt: Double, pointer: CGVector?) -> BlobFrame {
+  public mutating func step(now: TimeInterval, dt givenDt: Double, pointer: CGVector?) -> BlobFrame {
+    let rawDt = givenDt.isFinite ? givenDt : 1.0 / 60
     let slices = rawDt > 0.25 ? 1 : max(1, Int((rawDt / 0.02).rounded(.up)))
     let slice = rawDt / Double(slices)
     for k in 1..<slices {
