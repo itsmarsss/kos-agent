@@ -6,11 +6,10 @@ import { Modal } from "../Modal.js";
 import { dayWords } from "./time.js";
 
 /** What is being done to a repeating event, so the dialog says it in its words. */
-export type ScopeAct = "change" | "move" | "delete";
+export type ScopeAct = "change" | "delete";
 
 const TITLES: Record<ScopeAct, string> = {
   change: "Change a repeating event",
-  move: "Move a repeating event",
   delete: "Delete a repeating event",
 };
 
@@ -46,7 +45,7 @@ export function ScopeDialog({ item, act, onChoose, onCancel }: { item: CalendarI
       }
     >
       <p className="cal-scope-text">
-        “<span className="cal-scope-title">{item?.title}</span>” repeats. {danger ? "Delete" : act === "move" ? "Move" : "Change"} only the one on {day}, or every one in the series?
+        “<span className="cal-scope-title">{item?.title}</span>” repeats. {danger ? "Delete" : "Change"} only the one on {day}, or every one in the series?
       </p>
     </Modal>
   );

@@ -9,12 +9,15 @@ import { toast } from "../Toast.js";
 import { AgendaList } from "./AgendaList.js";
 import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
-import { isoOf, seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
+import { seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
 import { isRepeating, SOURCES, targetOf } from "./items.js";
 import { shownRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
+import { MoveDialog, type PendingMove } from "./MoveDialog.js";
+import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
+import { dueOf, movedItem } from "./drag.js";
 import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
 import { isDay, todayIn, wallOf, type Day } from "./time.js";
@@ -85,6 +88,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [saving, setSaving] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ item: CalendarItem; act: ScopeAct; go: (scope: CalendarScope) => void } | null>(null);
+  /** A drag let go, drawn where it would go until the owner says Move or Cancel. */
+  const [pending, setPending] = useState<PendingMove | null>(null);
+  /** A new event swept out or pressed on, its title asked beside its block. */
+  const [quick, setQuick] = useState<QuickDraft | null>(null);
+  const [quickError, setQuickError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const shown = useRef(range);
   shown.current = range;
@@ -168,7 +176,10 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   }, [apply]);
   const reload = (): void => setReads((n) => n + 1);
 
-  const items = useMemo(() => shownRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), { everyRun }), [feed, hidden, everyRun]);
+  const items = useMemo(() => {
+    const shown = shownRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), { everyRun });
+    return pending ? shown.map((i) => (i.id === pending.item.id ? movedItem(i, pending.was, pending.now, zone) : i)) : shown;
+  }, [feed, hidden, everyRun, pending, zone]);
 
   const go = (view: CalView, day: Day | null): void => {
     setView(view);
@@ -264,24 +275,55 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     });
   };
 
+  /** A drag let go: drawn where it would go, and asked about first (MoveDialog). */
   const change = (item: CalendarItem, mode: Change, delta: number): void => {
-    const kind = item.kind === "deadline" || item.kind === "reminder" ? item.kind : "event";
     const was = timesOf(item, zone);
-    const next = shifted(was, mode, delta);
-    withScope(item, "move", async (scope) => {
-      // Drawn where it was let go while KOS is asked; the next read puts every occurrence right.
-      const ms = delta * 60_000;
-      setFeed((f) => f && { ...f, items: f.items.map((i) => (i.id !== item.id ? i : { ...i, start: mode === "move" ? isoOf(Date.parse(i.start) + ms) : i.start, end: i.end && isoOf(Date.parse(i.end) + ms) })) });
+    setPending({ item, mode, was, now: shifted(was, mode, delta) });
+  };
+  /** The owner said Move: sent to KOS (a task's due, or a KOS event for the occurrences asked), drawn there meanwhile. */
+  const confirmMove = (scope?: CalendarScope): void => {
+    const p = pending;
+    if (!p) return;
+    setPending(null);
+    const { item, mode, was, now } = p;
+    // Drawn where it was let go while KOS is asked; the next read puts every occurrence right.
+    setFeed((f) => f && { ...f, items: f.items.map((i) => (i.id === item.id ? movedItem(i, was, now, zone) : i)) });
+    void (async () => {
       try {
-        const fields = await timesFor(item, scope, was, next, kind);
-        const target = targetOf(item, scope);
-        await api.calendarUpdate(target.id, fields, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
+        if (item.source === "task") await api.calendarTaskDue(item.id, dueOf(now));
+        else {
+          const kind = item.kind === "deadline" || item.kind === "reminder" ? item.kind : "event";
+          const fields = await timesFor(item, scope, was, now, kind);
+          const target = targetOf(item, scope);
+          await api.calendarUpdate(target.id, fields, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
+        }
         toast({ kind: "ok", text: `${mode === "move" ? "Moved" : "Changed"} “${item.title}”` });
       } catch (err) {
         toast({ kind: "err", text: err instanceof Error ? err.message : String(err) });
       }
       reload();
-    });
+    })();
+  };
+
+  /** A quick create's title saved: a KOS event at the times swept, with the default reminder. */
+  const quickSave = (title: string): void => {
+    const q = quick;
+    if (!q) return;
+    setSaving(true);
+    setQuickError(null);
+    void api
+      .calendarCreate({ title, ...timesFields(q.times, "event", zone) })
+      .then(() => {
+        setQuick(null);
+        toast({ kind: "ok", text: `Added “${title}”` });
+        reload();
+      })
+      .catch((err: unknown) => setQuickError(errorWords(err instanceof Error ? err.message : String(err))))
+      .finally(() => setSaving(false));
+  };
+  const openQuick = (draft: QuickDraft): void => {
+    setQuickError(null);
+    setQuick(draft);
   };
 
   const refreshGoogle = (): void => {
@@ -402,7 +444,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             zone={zone}
             now={now}
             onOpen={openItem}
-            onCreate={(day, minutes) => create({ allDay: false, startDay: day, startMin: minutes, endDay: day, endMin: minutes + 60 })}
+            onCreate={(day, from, to, at) => openQuick({ times: { allDay: false, startDay: day, startMin: from, endDay: day, endMin: to }, at })}
+            ghost={quick && !quick.times.allDay ? { day: quick.times.startDay, from: quick.times.startMin, to: quick.times.endMin } : null}
             onDay={(day) => go("day", day)}
             onChange={change}
           />
@@ -416,7 +459,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             today={today}
             onOpen={openItem}
             onDay={(day) => go("day", day)}
-            onCreate={(day) => create({ allDay: false, startDay: day, startMin: 9 * 60, endDay: day, endMin: 10 * 60 })}
+            onCreate={(first, last, at) => openQuick({ times: { allDay: true, startDay: first, startMin: 9 * 60, endDay: last, endMin: 10 * 60 }, at })}
+            onMove={(item, delta) => change(item, "move", delta)}
+            ghost={quick?.times.allDay ? { first: quick.times.startDay, last: quick.times.endDay } : null}
           />
         )}
         {view === "agenda" && <AgendaList days={range.days} items={items} zone={zone} today={today} loading={loading && !feed} onOpen={openItem} />}
@@ -430,6 +475,23 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           setViewing(null);
           onOpenRun(runId);
         }}
+      />
+      <MoveDialog pending={pending} zone={zone} onMove={confirmMove} onCancel={() => setPending(null)} />
+      <QuickCreate
+        draft={quick}
+        zone={zone}
+        busy={saving}
+        error={quickError}
+        onSave={quickSave}
+        onMore={(title) => {
+          const q = quick;
+          setQuick(null);
+          if (q) {
+            setSheetError(null);
+            setEditing({ at: q.times, ...(title ? { title } : {}) });
+          }
+        }}
+        onCancel={() => setQuick(null)}
       />
       <ScopeDialog item={ask?.item ?? null} act={ask?.act ?? "change"} onChoose={(scope) => ask?.go(scope)} onCancel={() => setAsk(null)} />
     </section>

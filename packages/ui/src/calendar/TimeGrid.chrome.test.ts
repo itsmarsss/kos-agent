@@ -10,8 +10,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * overlapping events drawn side by side with no block over another, a drag
  * that moves an event an hour later and a day on, a drag of its foot that
  * makes it longer, and at a phone's width a week that fits the window with
- * no sideways scroll. jsdom lays nothing out and has no pointer capture, so
- * this is where those are proved. Skipped without Chrome.
+ * no sideways scroll, every part inside the window; a sweep down empty time
+ * and a press on it each ask for a new event's block. jsdom lays nothing
+ * out and has no pointer capture, so this is where those are proved.
+ * Skipped without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -34,9 +36,10 @@ const items = [
 ];
 window.changes = [];
 window.opened = [];
+window.made = [];
 createRoot(document.getElementById("root")).render(h(TimeGrid, {
   days, items, zone: "America/Toronto", now: Date.parse(at("2026-12-03T06:00")),
-  onOpen: (i) => window.opened.push(i.id), onCreate: () => {}, onDay: () => {},
+  onOpen: (i) => window.opened.push(i.id), onCreate: (day, from, to) => window.made.push([day, from, to]), onDay: () => {},
   onChange: (i, mode, delta) => window.changes.push([i.id, mode, delta]),
 }));
 `;
@@ -158,9 +161,26 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     expect(await value("window.opened")).toEqual(["one"]);
   });
 
-  it("fits a phone's width with no sideways scroll", async () => {
+  it("sweeps empty time into a new event's block in quarter hours, and makes an hour from a press", async () => {
+    await value("window.made = []; window.changes = []");
+    const col = await value<{ x: number; y: number }>(`(() => { const c = document.querySelectorAll(".cal-col")[5]; document.querySelector(".cal-grid-scroll").scrollTop = 9 * 48; const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 10 * 48 + 2 }; })()`);
+    await drag(col, 0, 72);
+    await mouse("mousePressed", col.x, col.y + 4 * 48 + 20);
+    await mouse("mouseReleased", col.x, col.y + 4 * 48 + 20);
+    await pause(50);
+    expect(await value("window.made")).toEqual([
+      ["2026-12-05", 600, 690],
+      ["2026-12-05", 840, 900],
+    ]);
+    // Nothing moved: a sweep is not a drag of what is near it.
+    expect(await value("window.changes")).toEqual([]);
+  });
+
+  it("fits a phone's width with every part inside the window, not only no sideways scroll", async () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await pause(100);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
+    const out = await value<string[]>(`[...document.querySelectorAll(".cal-grid *")].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className)`);
+    expect(out).toEqual([]);
   });
 });

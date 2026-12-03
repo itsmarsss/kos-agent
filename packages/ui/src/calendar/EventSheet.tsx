@@ -22,7 +22,8 @@ const FORM_ID = "cal-event-form";
 const TITLE_MAX = 200;
 
 /** What the sheet was opened on: a new event at a time, or one of KOS's own. */
-export type EventSheetOpen = { item: CalendarItem } | { at: Times };
+/** An item to change, or a new event at a time (with the title a quick create already took). */
+export type EventSheetOpen = { item: CalendarItem } | { at: Times; title?: string };
 
 type Ends = "never" | "until" | "count";
 
@@ -48,7 +49,7 @@ function fieldTimes(t: Times): Times {
 
 export function draftOf(open: EventSheetOpen, zone: string, defaults: readonly number[]): Draft {
   if ("at" in open) {
-    return { title: "", kind: "event", times: fieldTimes(open.at), repeat: "none", custom: "", ends: "never", until: addDays(open.at.startDay, 30), count: "10", reminders: open.at.allDay ? [] : [...defaults], location: "", notes: "" };
+    return { title: open.title ?? "", kind: "event", times: fieldTimes(open.at), repeat: "none", custom: "", ends: "never", until: addDays(open.at.startDay, 30), count: "10", reminders: open.at.allDay ? [] : [...defaults], location: "", notes: "" };
   }
   const { item } = open;
   const times = fieldTimes(timesOf(item, zone));

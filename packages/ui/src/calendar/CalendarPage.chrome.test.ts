@@ -1,0 +1,234 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * The calendar page whole, in a real Chrome with the dashboard's own
+ * stylesheets and a stand-in KOS behind `fetch`: a drag ends in a dialog
+ * that Escape takes back and Enter or Move sends (a repeating event's scope
+ * asked in it, a task's due moved through its own route, Google's not
+ * dragged at all); a sweep over empty time and a plain press each draw a
+ * new event's block and ask its title beside it; and at a phone's width
+ * every part of the page sits inside the window, not only no sideways
+ * scroll, since a clipped bar scrolls nothing. Skipped without Chrome.
+ */
+
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
+const BOUND_MS = 15_000;
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const ENTRY = `
+import { createElement as h } from "react";
+import { createRoot } from "react-dom/client";
+import { domMax, LazyMotion } from "motion/react";
+import { CalendarPage } from "./CalendarPage.js";
+const at = (wall) => new Date(Date.parse(wall + ":00-05:00")).toISOString().replace(".000Z", "Z");
+const base = { allDay: false, trust: "owner", editable: false };
+const items = [
+  { ...base, editable: true, id: "local:evt_000000000001", source: "local", kind: "event", title: "Dentist", start: at("2026-12-03T15:00"), end: at("2026-12-03T16:00"), eventId: "evt_000000000001", reminders: [10] },
+  { ...base, editable: true, id: "local:evt_000000000002@2026-12-02", source: "local", kind: "event", title: "Standup", start: at("2026-12-02T09:30"), end: at("2026-12-02T09:45"), eventId: "evt_000000000002", occurrence: "2026-12-02", recurrence: "FREQ=DAILY", reminders: [] },
+  { ...base, id: "task:errands/1", source: "task", kind: "task", title: "Stamps", start: at("2026-12-04T13:00"), end: null, list: "errands", taskId: 1, done: false },
+  { ...base, trust: "external", id: "google:primary/g1", source: "google", kind: "event", title: "Lunch", start: at("2026-12-01T12:00"), end: at("2026-12-01T13:00"), calendarId: "primary" },
+  { ...base, id: "cron:day/5@2026-12-03", source: "cron", kind: "run", title: "Hourly scan", start: at("2026-12-03T00:00"), end: at("2026-12-04T00:00"), allDay: true, date: "2026-12-03", endDate: "2026-12-04", jobId: 5, state: "scheduled", tally: { total: 24, states: { ok: 9, scheduled: 15 } } },
+];
+const series = { id: "evt_000000000002", kind: "event", title: "Standup", notes: null, location: null, allDay: false, start: "2026-11-30T09:30", end: "2026-11-30T09:45", tz: "America/Toronto", recurrence: "FREQ=DAILY", exdates: [], reminders: [], trust: "owner", madeBy: "owner", seriesOf: null, createdAt: at("2026-11-30T08:00"), updatedAt: at("2026-11-30T08:00") };
+window.sent = [];
+const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+window.fetch = async (path, init = {}) => {
+  const url = String(path);
+  if ((init.method ?? "GET") !== "GET") {
+    window.sent.push([url, JSON.parse(init.body ?? "{}")]);
+    return json({ item: items[0], event: series });
+  }
+  if (url.startsWith("/api/calendar/settings")) return json({ google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, defaultReminders: [10], note: true });
+  if (url.startsWith("/api/calendar/events/")) return json({ event: series });
+  if (url.startsWith("/api/calendar/items/")) return json({ detail: {} });
+  if (url.startsWith("/api/calendar")) return json({ from: at("2026-11-30T00:00"), to: at("2026-12-07T00:00"), timezone: "America/Toronto", items, sources: { local: { ok: true }, google: { ok: true, stale: false, fetchedAt: at("2026-12-03T07:50") }, cron: { ok: true }, task: { ok: true } } });
+  return json({});
+};
+Date.now = () => Date.parse(at("2026-12-03T08:00"));
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(CalendarPage, { onOpenRun: () => {} })));
+`;
+
+describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
+  let host: Server;
+  let chrome: ChildProcess;
+  let profile = "";
+  let ws: WebSocket;
+  let base = "";
+  let n = 0;
+  let session = "";
+  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
+  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const id = ++n;
+      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
+      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
+      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+    });
+  const value = async <T>(expression: string): Promise<T> => {
+    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
+    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
+    return out.result.value;
+  };
+  const until = async (expression: string, what: string): Promise<void> => {
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
+  };
+  /** The centre of a block by its title, in the window's pixels, scrolled into view first. */
+  const block = (title: string, sel = ".cal-block"): Promise<{ x: number; y: number; top: number }> =>
+    value(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(sel)})].find((n) => n.getAttribute("aria-label").startsWith(${JSON.stringify(title)})); b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8, top: r.top }; })()`);
+  const mouse = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const drag = async (from: { x: number; y: number }, dx: number, dy: number): Promise<void> => {
+    await mouse("mousePressed", from.x, from.y);
+    for (let i = 1; i <= 6; i += 1) await mouse("mouseMoved", from.x + (dx * i) / 6, from.y + (dy * i) / 6);
+    await mouse("mouseReleased", from.x + dx, from.y + dy);
+    await pause(80);
+  };
+  const key = async (k: string): Promise<void> => {
+    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : k === "Escape" ? 27 : 0 });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : k === "Escape" ? 27 : 0 });
+    await pause(80);
+  };
+  const dialog = (): Promise<string | null> => value(`document.querySelector('[role="dialog"].modal')?.textContent ?? null`);
+  const sent = (): Promise<[string, Record<string, unknown>][]> => value("window.sent");
+  const open = async (view: string, width: number, height: number): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await raw("Page.navigate", { url: `${base}/#/calendar?view=${view}&date=2026-12-03` });
+    await until(`document.querySelectorAll(".cal-view:not(.is-loading)").length === 1 && !!document.querySelector(".cal-legend")`, "the page");
+    await pause(300);
+  };
+
+  beforeAll(async () => {
+    const { build } = await import("esbuild");
+    const here = import.meta.dirname;
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "tsx" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' }, loader: { ".css": "empty" } })).outputFiles[0]!.text;
+    const css = ["../../../kit/src/kit.css", "../../../kit/src/scrollbars.css", "../styles.css", "../touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
+    host = createServer((req, res) => {
+      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page" id="root" style="padding: 16px"></div></main><script type="module" src="/app.js"></script></body></html>`);
+    });
+    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
+    profile = mkdtempSync(join(tmpdir(), "kos-calendar-page-chrome-"));
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    let port = 0;
+    for (let i = 0; i < 300 && !port; i++) {
+      port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
+      if (!port) await pause(100);
+    }
+    let version: { webSocketDebuggerUrl: string } | undefined;
+    for (let i = 0; i < 300 && !version; i++) {
+      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
+      if (!version) await pause(100);
+    }
+    ws = new WebSocket(version!.webSocketDebuggerUrl);
+    await new Promise((r) => (ws.onopen = r));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { id?: number };
+      if (m.id) wait.get(m.id)?.(m as never);
+    };
+    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+  }, 60_000);
+
+  afterAll(async () => {
+    ws?.close();
+    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
+    host?.close();
+    if (profile) {
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {
+        // The OS clears tmp.
+      }
+    }
+  });
+
+  it("asks before a drag moves anything: Escape puts it back, Enter sends it", async () => {
+    await open("week", 1280, 900);
+    const was = await block("Dentist");
+    await drag(was, 0, 48);
+    expect(await dialog()).toMatch(/Dentist.*Thu, Dec 3, 3:00.*to 4:00.*Thu, Dec 3, 4:00.*to 5:00/);
+    await key("Escape");
+    await until(`!document.querySelector('[role="dialog"].modal')`, "the dialog closing");
+    expect((await block("Dentist")).top).toBeCloseTo(was.top, 0);
+    expect(await sent()).toEqual([]);
+    await drag(await block("Dentist"), 0, 48);
+    await key("Enter");
+    await until("window.sent.length === 1", "the move");
+    expect(await sent()).toEqual([["/api/calendar/events/evt_000000000001", { start: "2026-12-03T21:00:00Z", end: "2026-12-03T22:00:00Z" }]]);
+  });
+
+  it("asks a repeating event's scope in the same dialog, and moves a task's due through its own route", async () => {
+    await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
+    await value("window.sent = []");
+    const standup = await block("Standup");
+    await drag(standup, 0, 24);
+    expect(await dialog()).toMatch(/This one.*All of them/);
+    await value(`[...document.querySelectorAll('[role="dialog"].modal button')].find((b) => b.textContent === "All of them").click()`);
+    await until("window.sent.length === 1", "the series move");
+    expect((await sent())[0]).toEqual(["/api/calendar/events/evt_000000000002", { start: "2026-11-30T10:00", end: "2026-11-30T10:15", scope: "all" }]);
+    await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
+    await value("window.sent = []");
+    await drag(await block("Stamps"), 0, 48);
+    expect(await dialog()).toMatch(/Move a task's due date.*Stamps/);
+    await value(`[...document.querySelectorAll('[role="dialog"].modal button')].find((b) => b.textContent === "Move").click()`);
+    await until("window.sent.length === 1", "the task move");
+    expect(await sent()).toEqual([["/api/calendar/tasks/task%3Aerrands%2F1/due", { due: "2026-12-04T14:00" }]]);
+    // Google's are read only here: no dialog, nothing sent.
+    await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
+    await value("window.sent = []");
+    await drag(await block("Lunch"), 0, 48);
+    expect(await dialog()).toBeNull();
+    expect(await sent()).toEqual([]);
+  });
+
+  it("sweeps out a new event, or makes an hour from a press, and asks its title beside the block", async () => {
+    await value("window.sent = []");
+    const col = await value<{ x: number; y: number }>(`(() => { const c = document.querySelectorAll(".cal-col")[4]; c.scrollIntoView(); document.querySelector(".cal-grid-scroll").scrollTop = 9 * 48; const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 10 * 48 + 2 }; })()`);
+    await drag(col, 0, 72);
+    await until(`!!document.querySelector(".cal-quick")`, "the quick create");
+    expect(await value("document.querySelector('.cal-ghost').textContent")).toMatch(/10:00.*to 11:30/);
+    expect(await value("document.activeElement.className")).toContain("cal-quick-title");
+    await raw("Input.insertText", { text: "Planning" });
+    await key("Enter");
+    await until("window.sent.length === 1", "the new event");
+    expect(await sent()).toEqual([["/api/calendar/events", { title: "Planning", start: "2026-12-04T15:00:00Z", end: "2026-12-04T16:30:00Z" }]]);
+    await until(`!document.querySelector(".cal-quick")`, "the quick create closing");
+    // A press: an hour from its half hour; Escape drops it and its block.
+    await mouse("mousePressed", col.x, col.y + 4 * 48 + 10);
+    await mouse("mouseReleased", col.x, col.y + 4 * 48 + 10);
+    await until(`!!document.querySelector(".cal-quick")`, "the press's quick create");
+    expect(await value("document.querySelector('.cal-ghost').textContent")).toMatch(/2:00.*to 3:00/);
+    await key("Escape");
+    await until(`!document.querySelector(".cal-quick") && !document.querySelector(".cal-ghost")`, "the quick create dropped");
+    expect((await sent()).length).toBe(1);
+  });
+
+  it("moves a task to another day on the month by a drag, asked first", async () => {
+    await open("month", 1280, 900);
+    await value("window.sent = []");
+    const chip = await block("Stamps", ".cal-chip");
+    const next = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector('.cal-month-cell[data-day="2026-12-05"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 6 }; })()`);
+    await drag(chip, next.x - chip.x, next.y - chip.y);
+    expect(await dialog()).toMatch(/Stamps.*Fri, Dec 4.*Sat, Dec 5/);
+    await key("Enter");
+    await until("window.sent.length === 1", "the month move");
+    expect(await sent()).toEqual([["/api/calendar/tasks/task%3Aerrands%2F1/due", { due: "2026-12-05T13:00" }]]);
+  });
+
+  it("keeps every part of the page inside a phone's window, not only no sideways scroll", async () => {
+    for (const [view, width] of [["agenda", 390], ["week", 390], ["month", 390], ["agenda", 320], ["week", 320]] as const) {
+      await open(view, width, 844);
+      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
+      expect(out, `${view} at ${width}`).toEqual([]);
+      expect(await value<number>("document.documentElement.scrollWidth"), `${view} at ${width}`).toBeLessThanOrEqual(width);
+      // The view's chips are whole, none cut by the bar.
+      const cut = await value<string[]>(`[...document.querySelectorAll(".cal-toolbar-tools .chips button, .cal-legend .chips button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)`);
+      expect(cut, `${view} at ${width}`).toEqual([]);
+    }
+  });
+});
