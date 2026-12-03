@@ -293,56 +293,71 @@ export function ruleFrom(d: RepeatDraft, start: Day): string | null {
 
 // A whole series moved by a drag.
 
-const shiftDay = (code: Weekday, days: number): Weekday => WEEKDAYS[(((WEEKDAYS.indexOf(code) + days) % 7) + 7) % 7]!;
-
 /**
  * A series' rule after its days move by `days` (a drag of "all of them"):
  * the weekdays, the month's days and the year's date it names move with it,
- * the last day it may start on too. Null when the rule cannot say the move
- * (a month's nth weekday moved by other than whole weeks, the last day of a
- * month, months named alone): then only the one occurrence moves.
+ * the last day it may start on too. Null when the rule cannot say the move,
+ * so only the one occurrence moves:
+ * - a month's nth weekday moved by other than whole weeks, or its last;
+ * - weekdays of a rule every N weeks pushed across Monday into another week;
+ * - a month's day moved onto the 29th to 31st, which short months lack;
+ * - a year's date moved onto, off or across the 29th of February;
+ * - a month's last day, months named alone, nth and plain weekdays mixed.
  */
 export function shiftRule(rule: string, days: number): string | null {
   if (days === 0) return rule;
   const p = parts(rule);
   const freq = p?.get("FREQ");
   if (!p || !freq) return null;
-  const out: string[] = [];
-  for (const [key, value] of p) {
-    let next = value;
-    if (key === "UNTIL") {
-      const day = untilDay(value);
-      if (!day) return null;
-      next = addDays(day, days).replaceAll("-", "");
-    } else if (key === "BYDAY") {
-      const codes = value.split(",").map((c) => /^(-?\d)?(MO|TU|WE|TH|FR|SA|SU)$/.exec(c));
-      if (codes.some((m) => !m)) return null;
-      if (codes.some((m) => m![1])) {
-        // The nth weekday of a month moves only by whole weeks, and stays inside the month's first four or its last.
-        if (days % 7 !== 0) return null;
-        const moved = codes.map((m) => (m![1] ? Number(m![1]) : 0) + days / 7);
-        if (codes.some((m) => Number(m![1]) === -1) || moved.some((n) => n < 1 || n > 4)) return null;
-        next = codes.map((m, i) => `${moved[i]}${m![2]}`).join(",");
-      } else {
-        const moved = codes.map((m) => shiftDay(m![2] as Weekday, days));
-        next = WEEKDAYS.filter((d) => moved.includes(d)).join(",");
-      }
-    } else if (key === "BYMONTHDAY") {
-      if (freq === "YEARLY" && p.has("BYMONTH")) {
-        // A year's date moves as a date: across a month's end into the next month.
-        if (value.includes(",") || p.get("BYMONTH")!.includes(",")) return null;
-        const from = `2001-${p.get("BYMONTH")!.padStart(2, "0")}-${value.padStart(2, "0")}`;
-        if (!isDay(from)) return null;
-        const date = addDays(from, days);
-        next = String(Number(date.slice(8, 10)));
-        p.set("BYMONTH", String(Number(date.slice(5, 7))));
-      } else {
-        const moved = value.split(",").map((d) => Number(d) + days);
-        if (value.split(",").some((d) => Number(d) < 0) || moved.some((d) => d < 1 || d > 31)) return null;
-        next = moved.join(",");
-      }
-    } else if (key === "BYMONTH" && !p.has("BYMONTHDAY")) return null;
-    out.push(`${key}=${key === "BYMONTH" ? p.get("BYMONTH") : next}`);
+  const next = new Map(p);
+  const interval = Number(p.get("INTERVAL") ?? "1");
+  const until = p.get("UNTIL");
+  if (until !== undefined) {
+    const day = untilDay(until);
+    if (!day) return null;
+    next.set("UNTIL", addDays(day, days).replaceAll("-", ""));
   }
-  return out.join(";");
+  const byDay = p.get("BYDAY");
+  if (byDay !== undefined) {
+    const codes = byDay.split(",").map((c) => /^(-?\d)?(MO|TU|WE|TH|FR|SA|SU)$/.exec(c));
+    if (codes.some((m) => !m)) return null;
+    const nths = codes.filter((m) => m![1] !== undefined).length;
+    if (nths > 0 && nths < codes.length) return null;
+    if (nths) {
+      if (days % 7 !== 0 || codes.some((m) => m![1] === "-1")) return null;
+      const moved = codes.map((m) => Number(m![1]) + days / 7);
+      if (moved.some((n) => n < 1 || n > 4)) return null;
+      next.set("BYDAY", codes.map((m, i) => `${moved[i]}${m![2]}`).join(","));
+    } else {
+      const index = codes.map((m) => WEEKDAYS.indexOf(m![2] as Weekday) + days);
+      // Every N weeks counts weeks from Monday: a day pushed into the next (or last) week would run a week off.
+      if (interval > 1 && index.some((i) => i < 0 || i > 6)) return null;
+      const moved = index.map((i) => WEEKDAYS[((i % 7) + 7) % 7]!);
+      next.set("BYDAY", WEEKDAYS.filter((d) => moved.includes(d)).join(","));
+    }
+  }
+  const byMonthDay = p.get("BYMONTHDAY");
+  const byMonth = p.get("BYMONTH");
+  if (byMonth !== undefined && byMonthDay === undefined) return null;
+  if (byMonthDay !== undefined && freq === "YEARLY" && byMonth !== undefined) {
+    // A year's date moves as a date, on a year's own calendar; the 29th of February is in some years only.
+    if (byMonthDay.includes(",") || byMonth.includes(",")) return null;
+    const from = `2001-${byMonth.padStart(2, "0")}-${byMonthDay.padStart(2, "0")}`;
+    if (!isDay(from)) return null;
+    const date = addDays(from, days);
+    // Walked a day at a time, it must never step between the 28th of February and the 1st of March.
+    for (let d = from, n = 0; n < Math.abs(days); n += 1) {
+      const step = addDays(d, Math.sign(days));
+      if ((d.slice(5) === "02-28" && step.slice(5) === "03-01") || (d.slice(5) === "03-01" && step.slice(5) === "02-28")) return null;
+      d = step;
+    }
+    next.set("BYMONTHDAY", String(Number(date.slice(8, 10))));
+    next.set("BYMONTH", String(Number(date.slice(5, 7))));
+  } else if (byMonthDay !== undefined) {
+    const values = byMonthDay.split(",").map(Number);
+    const moved = values.map((d) => d + days);
+    if (values.some((d) => !Number.isInteger(d) || d < 1) || moved.some((d, i) => d < 1 || d > 31 || (values[i]! <= 28 && d > 28))) return null;
+    next.set("BYMONTHDAY", moved.join(","));
+  }
+  return [...p.keys()].map((k) => `${k}=${next.get(k)}`).join(";");
 }

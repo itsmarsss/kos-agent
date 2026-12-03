@@ -403,6 +403,56 @@
       "rule": "FREQ=MONTHLY;BYDAY=1TH",
       "days": 0,
       "after": "FREQ=MONTHLY;BYDAY=1TH"
+    },
+    {
+      "rule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=FR,SU",
+      "days": 1,
+      "after": null
+    },
+    {
+      "rule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE",
+      "days": 1,
+      "after": "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH"
+    },
+    {
+      "rule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO",
+      "days": -1,
+      "after": null
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=27",
+      "days": 2,
+      "after": null
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=29",
+      "days": 1,
+      "after": "FREQ=MONTHLY;BYMONTHDAY=30"
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTHDAY=1;BYMONTH=3",
+      "days": -1,
+      "after": null
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTHDAY=27;BYMONTH=2",
+      "days": 3,
+      "after": null
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTHDAY=20;BYMONTH=2",
+      "days": 3,
+      "after": "FREQ=YEARLY;BYMONTHDAY=23;BYMONTH=2"
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=31",
+      "days": 1,
+      "after": "FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=1"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=1MO,TU",
+      "days": 7,
+      "after": null
     }
   ]
 }

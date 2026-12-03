@@ -278,65 +278,74 @@ public struct CalendarRepeatRule: Equatable, Sendable {
   }
 
   /// A series' rule after its days move by `days` (a drag of "all of them"): the weekdays, the month's days and the
-  /// year's date it names move with it, the last day it may start on too. Nil when the rule cannot say the move (a
-  /// month's nth weekday moved by other than whole weeks, the last day of a month, months named alone).
+  /// year's date it names move with it, the last day it may start on too. Nil when the rule cannot say the move, so only
+  /// the one occurrence moves: a month's nth weekday by other than whole weeks, or its last; weekdays of a rule every N
+  /// weeks pushed across Monday into another week; a month's day moved onto the 29th to 31st, which short months lack; a
+  /// year's date moved onto, off or across the 29th of February; a month's last day, months named alone, nth and plain
+  /// weekdays mixed. The same rule as the dashboard's `shiftRule`.
   public static func shift(_ rule: String, days: Int) -> String? {
     if days == 0 { return rule }
-    let pairs = rule.split(separator: ";").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }
-    guard pairs.allSatisfy({ $0.count == 2 }) else { return nil }
-    var p = Dictionary(uniqueKeysWithValues: pairs.map { ($0[0], $0[1]) })
-    guard let freq = p["FREQ"] else { return nil }
-    var out: [String] = []
-    for pair in pairs {
-      let key = pair[0], value = pair[1]
-      var next = value
-      switch key {
-      case "UNTIL":
-        guard let day = untilDay(value) else { return nil }
-        next = CivilDay.add(days, to: day).replacingOccurrences(of: "-", with: "")
-      case "BYDAY":
-        let codes = value.split(separator: ",").map(String.init)
-        let parsed = codes.map { code -> (Int?, String)? in
-          guard let day = weekdays.first(where: { code.hasSuffix($0) }) else { return nil }
-          let n = String(code.dropLast(2))
-          if n.isEmpty { return (nil, day) }
-          guard let i = Int(n) else { return nil }
-          return (i, day)
-        }
-        guard parsed.allSatisfy({ $0 != nil }) else { return nil }
-        let all = parsed.map { $0! }
-        if all.contains(where: { $0.0 != nil }) {
-          guard days % 7 == 0, !all.contains(where: { $0.0 == -1 }) else { return nil }
-          let moved = all.map { ($0.0 ?? 0) + days / 7 }
-          guard moved.allSatisfy({ (1...4).contains($0) }) else { return nil }
-          next = zip(moved, all).map { "\($0)\($1.1)" }.joined(separator: ",")
-        } else {
-          let moved = all.map { weekdays[(((weekdays.firstIndex(of: $0.1)! + days) % 7) + 7) % 7] }
-          next = weekdays.filter(moved.contains).joined(separator: ",")
-        }
-      case "BYMONTHDAY":
-        if freq == "YEARLY", let month = p["BYMONTH"] {
-          guard !value.contains(","), !month.contains(","), let m = Int(month), let d = Int(value) else { return nil }
-          let from = String(format: "2001-%02d-%02d", m, d)
-          guard CalendarTarget.isDay(from), CivilDay.add(0, to: from) == from else { return nil }
-          let date = CivilDay.add(days, to: from)
-          next = String(Int(date.suffix(2)) ?? d)
-          p["BYMONTH"] = String(Int(date.dropFirst(5).prefix(2)) ?? m)
-        } else {
-          let values = value.split(separator: ",").compactMap { Int($0) }
-          guard values.count == value.split(separator: ",").count, values.allSatisfy({ $0 > 0 }) else { return nil }
-          let moved = values.map { $0 + days }
-          guard moved.allSatisfy({ (1...31).contains($0) }) else { return nil }
-          next = moved.map(String.init).joined(separator: ",")
-        }
-      case "BYMONTH":
-        guard p["BYMONTHDAY"] != nil else { return nil }
-        next = p["BYMONTH"] ?? value
-      default: break
-      }
-      out.append("\(key)=\(next)")
+    var keys: [String] = []
+    var p: [String: String] = [:]
+    for part in rule.split(separator: ";") {
+      let kv = part.split(separator: "=", maxSplits: 1).map(String.init)
+      guard kv.count == 2, p[kv[0]] == nil else { return nil }
+      keys.append(kv[0])
+      p[kv[0]] = kv[1]
     }
-    return out.joined(separator: ";")
+    guard let freq = p["FREQ"] else { return nil }
+    var next = p
+    let interval = Int(p["INTERVAL"] ?? "1") ?? 1
+    if let until = p["UNTIL"] {
+      guard let day = untilDay(until) else { return nil }
+      next["UNTIL"] = CivilDay.add(days, to: day).replacingOccurrences(of: "-", with: "")
+    }
+    if let byDay = p["BYDAY"] {
+      var codes: [(nth: Int?, day: String)] = []
+      for code in byDay.split(separator: ",").map(String.init) {
+        guard let day = weekdays.first(where: { code.hasSuffix($0) }) else { return nil }
+        let n = String(code.dropLast(2))
+        if n.isEmpty { codes.append((nil, day)) } else if let i = Int(n) { codes.append((i, day)) } else { return nil }
+      }
+      let nths = codes.filter { $0.nth != nil }.count
+      if nths > 0 && nths < codes.count { return nil }
+      if nths > 0 {
+        guard days % 7 == 0, !codes.contains(where: { $0.nth == -1 }) else { return nil }
+        let moved = codes.map { $0.nth! + days / 7 }
+        guard moved.allSatisfy({ (1...4).contains($0) }) else { return nil }
+        next["BYDAY"] = zip(moved, codes).map { "\($0)\($1.day)" }.joined(separator: ",")
+      } else {
+        let index = codes.map { weekdays.firstIndex(of: $0.day)! + days }
+        // Every N weeks counts weeks from Monday: a day pushed into the next (or last) week would run a week off.
+        if interval > 1 && index.contains(where: { !(0...6).contains($0) }) { return nil }
+        let moved = index.map { weekdays[(($0 % 7) + 7) % 7] }
+        next["BYDAY"] = weekdays.filter(moved.contains).joined(separator: ",")
+      }
+    }
+    let byMonthDay = p["BYMONTHDAY"], byMonth = p["BYMONTH"]
+    if byMonth != nil && byMonthDay == nil { return nil }
+    if let byMonthDay, let byMonth, freq == "YEARLY" {
+      // A year's date moves as a date, on a year's own calendar; the 29th of February is in some years only.
+      guard !byMonthDay.contains(","), !byMonth.contains(","), let m = Int(byMonth), let d = Int(byMonthDay) else { return nil }
+      let from = String(format: "2001-%02d-%02d", m, d)
+      guard CalendarTarget.isDay(from), CivilDay.add(0, to: from) == from else { return nil }
+      var day = from
+      for _ in 0..<abs(days) {
+        let step = CivilDay.add(days > 0 ? 1 : -1, to: day)
+        let a = day.suffix(5), b = step.suffix(5)
+        if (a == "02-28" && b == "03-01") || (a == "03-01" && b == "02-28") { return nil }
+        day = step
+      }
+      next["BYMONTHDAY"] = String(Int(day.suffix(2)) ?? d)
+      next["BYMONTH"] = String(Int(day.dropFirst(5).prefix(2)) ?? m)
+    } else if let byMonthDay {
+      let values = byMonthDay.split(separator: ",").compactMap { Int($0) }
+      guard values.count == byMonthDay.split(separator: ",").count, values.allSatisfy({ $0 > 0 }) else { return nil }
+      let moved = values.map { $0 + days }
+      guard zip(values, moved).allSatisfy({ (1...31).contains($1) && !($0 <= 28 && $1 > 28) }) else { return nil }
+      next["BYMONTHDAY"] = moved.map(String.init).joined(separator: ",")
+    }
+    return keys.map { "\($0)=\(next[$0]!)" }.joined(separator: ";")
   }
 
   /// Custom's starting point: the rule as it is, or every week on the start's weekday.
