@@ -44,7 +44,11 @@ struct OverviewScreen: View {
           tiles(home).padding(.top, 14).pageRow(separator: false)
           waiting
           GroupHead(title: "Today").pageRow(separator: false)
-          CalendarStrip(model: calendar, open: { go(.calendar) }, openItem: { _ in go(.calendar) }).pageRow()
+          CalendarStrip(model: calendar, open: { go(.calendar) }) { item in
+            calendar.opened = item
+            go(.calendar)
+          }
+          .pageRow()
           running
           failing(home.health.failing)
           lately(home)

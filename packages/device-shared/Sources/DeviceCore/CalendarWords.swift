@@ -10,6 +10,13 @@ public enum CalendarWords {
     return date.formatted(style)
   }
 
+  /// An hour alone, as a grid's side names it: "9 AM", "09".
+  public static func hour(_ date: Date, _ clock: CalendarClock) -> String {
+    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).hour()
+    style.timeZone = clock.zone
+    return date.formatted(style)
+  }
+
   /// "Today", "Tomorrow", "Yesterday", or the weekday and date: "Wednesday, December 9".
   public static func day(_ day: Date, _ clock: CalendarClock, now: Date) -> String {
     if clock.sameDay(day, now) { return "Today" }

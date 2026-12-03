@@ -11,7 +11,6 @@ import SwiftUI
 struct CalendarScreen: View {
   @ObservedObject var calendar: CalendarModel
   let toasts: Toasts
-  @State private var opened: CalendarItem?
   @State private var editing: Editing?
   @Environment(\.dismiss) private var dismiss
 
@@ -58,7 +57,7 @@ struct CalendarScreen: View {
             } else if calendar.span == .month {
               month
             } else {
-              CalendarAgenda(days: calendar.days, clock: clock, now: calendar.now(), empty: "Nothing in these two weeks.") { opened = $0 }
+              CalendarAgenda(days: calendar.days, clock: clock, now: calendar.now(), empty: "Nothing in these two weeks.") { calendar.opened = $0 }
               Button("Later") { calendar.step(1) }
                 .buttonStyle(KOSButtonStyle(.ghost))
                 .frame(minHeight: 44)
@@ -75,12 +74,12 @@ struct CalendarScreen: View {
     .onChange(of: calendar.said) { _, said in
       if let said { toasts.say(Toast(said.words, tone: said.failed ? .warn : .done)) }
     }
-    .sheet(item: $opened) { item in
+    .sheet(item: $calendar.opened) { item in
       CalendarSheet {
         CalendarItemCard(model: calendar, item: item, large: true, edit: {
-          opened = nil
+          calendar.opened = nil
           editing = .change(item)
-        }, close: { opened = nil })
+        }, close: { calendar.opened = nil })
       }
     }
     .sheet(item: $editing) { editing in
@@ -121,7 +120,7 @@ struct CalendarScreen: View {
     CalendarDayHead(day: calendar.anchor, clock: clock, now: calendar.now())
     if let picked, !picked.items.isEmpty {
       ForEach(picked.items) { item in
-        Button { opened = item } label: { CalendarRow(item, clock: clock) }.buttonStyle(.plain)
+        Button { calendar.opened = item } label: { CalendarRow(item, clock: clock) }.buttonStyle(.plain)
       }
     } else {
       Text("Nothing on this day.").font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.vertical, 6)

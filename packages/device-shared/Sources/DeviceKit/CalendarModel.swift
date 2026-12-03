@@ -33,8 +33,12 @@ public final class CalendarModel: ObservableObject {
   @Published public private(set) var error: String?
   /// Today and the week after, from KOS's cache, for the home's strip.
   @Published public private(set) var soon: CalendarFeed?
+  /// The strip's last read failed: it says so rather than waiting on.
+  @Published public private(set) var soonFailed = false
   /// A change, a removal or a refresh on its way: their buttons wait.
   @Published public private(set) var busy = false
+  /// The item open over the calendar, from the calendar itself or from a home's strip.
+  @Published public var opened: CalendarItem?
   /// What just happened or why it did not, said for a moment by the shell.
   @Published public var said: Said?
 
@@ -115,8 +119,10 @@ public final class CalendarModel: ObservableObject {
       let got = try await fetch(from: clock.startOfDay(now()), days: 8, cached: true)
       _ = adopt(got.zone)
       soon = got
+      soonFailed = false
     } catch {
-      // The strip says nothing rather than an error: the calendar itself says why.
+      // The strip says only that it could not: the calendar itself says why.
+      soonFailed = true
     }
   }
 
@@ -203,10 +209,12 @@ public final class CalendarModel: ObservableObject {
     reads += 1
     feed = nil
     soon = nil
+    soonFailed = false
     error = nil
     loading = false
     busy = false
     said = nil
+    opened = nil
   }
 
   // MARK: Inside

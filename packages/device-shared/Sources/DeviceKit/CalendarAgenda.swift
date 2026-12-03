@@ -156,7 +156,7 @@ public struct CalendarStrip: View {
     let soon = CalendarModel.soon(model.soon, now: now)
     VStack(alignment: .leading, spacing: 2) {
       if soon.today.isEmpty {
-        Text(model.soon == nil ? "Reading the calendar…" : "Nothing else today.").font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.vertical, 3)
+        Text(model.soon != nil ? "Nothing else today." : model.soonFailed ? "Couldn't read the calendar." : "Reading the calendar…").font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.vertical, 3)
       }
       ForEach(soon.today) { item in row(item, clock) }
       if !soon.next.isEmpty {

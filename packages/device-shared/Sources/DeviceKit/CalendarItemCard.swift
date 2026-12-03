@@ -93,7 +93,7 @@ public struct CalendarItemCard: View {
         Label("Open in Google Calendar", systemImage: "arrow.up.right.square")
       }
       .buttonStyle(KOSButtonStyle(.secondary, large: large))
-    } else if item.source != .google {
+    } else {
       Text(verbatim: CalendarModel.notKOS(item)).font(.kos(.small)).foregroundStyle(Theme.faint)
     }
   }

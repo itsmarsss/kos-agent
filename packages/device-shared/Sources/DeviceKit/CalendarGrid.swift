@@ -45,7 +45,8 @@ public struct CalendarTimeGrid: View {
 
   public var body: some View {
     VStack(spacing: 0) {
-      heads
+      // A single day is named by whatever shows it; a week names each of its days.
+      if days.count > 1 { heads }
       if allDay.contains(where: { !$0.isEmpty }) { allDayRow }
       Hairline()
       ScrollViewReader { scroller in
@@ -73,11 +74,12 @@ public struct CalendarTimeGrid: View {
       ForEach(days) { day in
         let today = clock.sameDay(day.day, now)
         let date = clock.calendar.component(.day, from: day.day)
-        HStack(spacing: 6) {
-          Text(weekday(day.day)).font(.kos(.detail, .medium)).foregroundStyle(today ? Theme.accent : Theme.muted)
+        // The name over the number, so a narrow week reads as a wide one does.
+        VStack(spacing: 2) {
+          Text(weekday(day.day)).font(.kos(.tiny, .semibold)).foregroundStyle(today ? Theme.accent : Theme.faint).lineLimit(1)
           Text("\(date)").font(.kos(.dense, .semibold).monospacedDigit())
             .foregroundStyle(today ? Theme.onAccent : Theme.text)
-            .frame(minWidth: 24, minHeight: 24)
+            .frame(minWidth: 26, minHeight: 26)
             .background(today ? Theme.accent : .clear, in: Circle())
         }
         .frame(maxWidth: .infinity)
@@ -89,7 +91,7 @@ public struct CalendarTimeGrid: View {
   }
 
   private func weekday(_ day: Date) -> String {
-    days.count == 1 ? CalendarWords.date(day, clock, weekday: true) : clock.calendar.shortWeekdaySymbols[clock.calendar.component(.weekday, from: day) - 1]
+    clock.calendar.shortWeekdaySymbols[clock.calendar.component(.weekday, from: day) - 1]
   }
 
   private var allDayRow: some View {
@@ -115,17 +117,20 @@ public struct CalendarTimeGrid: View {
     .padding(.vertical, 2)
   }
 
-  /// The hours down the side, each named at its line; each an anchor the grid scrolls to.
+  /// The hours down the side, each named at its line. The grid scrolls to the foot of the hour before the one it
+  /// opens at, so that hour's name is not cut by the edge.
   private var hours: some View {
     VStack(spacing: 0) {
       ForEach(0..<24, id: \.self) { h in
         Text(h == 0 ? "" : label(h))
           .font(.kos(.tiny).monospacedDigit())
           .foregroundStyle(Theme.faint)
+          .lineLimit(1)
           .frame(width: Self.gutter - 8, height: hour, alignment: .topTrailing)
           .padding(.trailing, 8)
           .offset(y: -7)
-          .id("hour-\(h)")
+          .overlay(alignment: .bottom) { Color.clear.frame(height: 14).id("hour-\(h + 1)") }
+          .overlay(alignment: .top) { if h == 0 { Color.clear.frame(height: 1).id("hour-0") } }
       }
     }
   }
@@ -133,7 +138,7 @@ public struct CalendarTimeGrid: View {
   /// An hour as the locale says it, on a day the clocks keep still.
   private func label(_ h: Int) -> String {
     let plain = clock.calendar.date(from: DateComponents(year: 2001, month: 1, day: 15, hour: h)) ?? now
-    return CalendarWords.time(plain, clock)
+    return CalendarWords.hour(plain, clock)
   }
 }
 
