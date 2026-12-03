@@ -73,10 +73,11 @@ export function timesFields(t: Times, kind: EventKind, zone: string): LocalEvent
  * `was` to `now`: its first date moved by as many days as the occurrence
  * was, the clock times as `now` has them, on the series' own clock. A series
  * kept on another zone than the owner's is moved onto the owner's, since the
- * times were picked on the owner's clock.
+ * times were picked on the owner's clock, and its first day is read on the
+ * owner's clock before it is moved.
  */
 export function seriesFields(was: Times, now: Times, event: LocalEvent, kind: EventKind, zone: string): LocalEventFields {
-  const first = addDays(event.start.slice(0, 10), daysBetween(was.startDay, now.startDay));
+  const first = addDays(firstDayOf(event, zone), daysBetween(was.startDay, now.startDay));
   if (now.allDay) {
     const span = daysBetween(now.startDay, now.endDay);
     return { date: first, endDate: addDays(first, kind === "event" ? span + 1 : 1) };
@@ -86,6 +87,18 @@ export function seriesFields(was: Times, now: Times, event: LocalEvent, kind: Ev
     end: kind === "event" ? wallText(first, now.startMin + lengthOf(now)) : null,
     ...(event.tz !== zone ? { tz: zone } : {}),
   };
+}
+
+/**
+ * A series' first day on the owner's clock, where the occurrence's move is
+ * counted: a timed series kept on another zone is read there first (01:00 in
+ * Paris is the day before in Toronto); an all-day one is its date anywhere.
+ */
+export function firstDayOf(event: LocalEvent, zone: string): Day {
+  const day = event.start.slice(0, 10);
+  const time = event.allDay ? null : minutesOf(event.start.slice(11, 16));
+  if (time === null || event.tz === zone) return day;
+  return wallOf(instantOf(day, time, event.tz), zone).day;
 }
 
 /** "09:30" for an input of type time. */
