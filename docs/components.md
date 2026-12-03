@@ -156,7 +156,7 @@ tool rows to one chip.
 
 KOS for Mac and KOS for iPhone draw the calendar ([calendar.md](calendar.md))
 from the same pieces in `DeviceKit`, over `CalendarModel`, which reads and
-changes it through the dashboard's routes (`Dashboard`, DeviceCore). The
+changes it through the dashboard's routes (`Dashboard`, DeviceCore; KOS for Mac asks the calendar's alone, `CalendarModel.isCalendarPath`). Switched off, the calendar says so (`CalendarModel.off`). The
 contract's shapes, the owner's days and the overlap layout are DeviceCore's
 (`Calendar.swift`, `CalendarDays.swift`, `CalendarDraft.swift`,
 `CalendarWords.swift`). Every title, place and note is drawn with
@@ -168,12 +168,12 @@ markdown or a link.
 | Source look | A source's colour and mark: KOS's accent, Google's green, runs' violet, tasks' amber; a failed run in danger, a done or cancelled one greyed and struck | `CalendarLook.swift` (`CalendarSource.tint`, `CalendarItem.tint`, `SourceBar`) | | |
 | Row | An item as a row: time, the source's bar, the title over what and where; `compact` for a strip | `CalendarRow` (`CalendarAgenda.swift`) | the agenda | the agenda, a picked day |
 | Agenda | The days ahead as a list, each day's name over its items, today always | `CalendarAgenda`, `CalendarDayHead` | Agenda | the default |
-| Day and week | The hours with each timed item placed side by side where they overlap (`CalendarLayout`), an all-day row, the now line on `LiveTimeline`; a double press makes an event there | `CalendarTimeGrid`, `CalendarBlock`, `AllDayChip` (`CalendarGrid.swift`) | Day, Week (the default) | |
+| Day and week | The hours with each timed item placed side by side where they overlap (`CalendarLayout`), an all-day row, the now line on `LiveTimeline`; a block too narrow for words is its colour and bar alone; a double press makes an event there | `CalendarTimeGrid`, `CalendarBlock`, `AllDayChip` (`CalendarGrid.swift`) | Day, Week (the default) | |
 | Month | Six weeks of days: titles where there is room, else dots of their colours | `CalendarMonthGrid` (`CalendarMonth.swift`) | `titles: 3` | `titles: 0`, the picked day's items under it |
 | Item | One item opened: what, when, where from, place, notes, repeats, reminders; Edit and Remove (this one or all) for KOS's own, Open in Google Calendar at Google's own address only | `CalendarItemCard` | the panel at the right | a sheet (`CalendarSheet`) |
 | Editor | Making or changing a KOS event, deadline or reminder: kind, all day, times on the owner's clock, repeats, reminder, place, notes, and this one or all for one that repeats | `CalendarEditor` | the panel | a sheet |
 | Google's standing | Fresh, stale with when, signed out, left out, failed; Read again where it may help | `CalendarStatusLine` (`GoogleStanding`, DeviceCore) | under the bar | over the list |
-| Today | Today's items not yet over and the next few, small, with Open calendar | `CalendarStrip` | the home's Today | the overview's Today |
+| Today | Today's items not yet over and the next few, small, with Open calendar; gone while the calendar is switched off (409) | `CalendarToday`, `CalendarStrip` | the home's Today | the overview's Today |
 | The page | The bar (before, Today, after, the spans, New), the span, the panel; its own window | | `CalendarView` (DeviceUI), `CalendarWindow`; the home's head, the menu's Calendar | `CalendarScreen` (More, Calendar) |
 
 ## KOS for iPhone's own
