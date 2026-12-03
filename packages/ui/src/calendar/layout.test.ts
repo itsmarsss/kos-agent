@@ -58,6 +58,12 @@ describe("timed pieces by day", () => {
     expect(itemsByDay([blink], ["2026-11-30", "2026-12-01"], ZONE).get("2026-11-30")).toEqual([]);
   });
 
+  it("puts a run on the day it started, however late it finished", () => {
+    const run = { ...timed("Backup", "2026-12-03T23:50", "2026-12-04T00:20"), kind: "run" };
+    const days = itemsByDay([run], ["2026-12-03", "2026-12-04"], ZONE);
+    expect([days.get("2026-12-03")!.length, days.get("2026-12-04")!.length]).toEqual([1, 0]);
+  });
+
   it("draws what it is told is a moment at its start alone, whatever its end", () => {
     const run = timed("Briefing", "2026-12-03T07:30", "2026-12-03T08:20");
     expect(timedPieces([run], ["2026-12-03"], ZONE, () => true).get("2026-12-03")!.map((p) => [p.top, p.bottom])).toEqual([[450, 450]]);

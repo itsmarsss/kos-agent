@@ -9,6 +9,8 @@ import { addDays, DAY_MINUTES, daysBetween, wallOf, type Day } from "./time.js";
 
 /** What layout reads of an item. */
 export interface Dated {
+  /** A schedule's run is on the day it started, however long it took. */
+  kind?: string;
   start: string;
   end: string | null;
   allDay: boolean;
@@ -147,7 +149,7 @@ export function allDayLane<T extends Dated>(items: readonly T[], days: readonly 
 export function daysOf<T extends Dated>(item: T, zone: string): { first: Day; last: Day } {
   if (item.allDay && item.date) return { first: item.date, last: addDays(item.endDate ?? addDays(item.date, 1), -1) };
   const startMs = Date.parse(item.start);
-  const endMs = item.end ? Date.parse(item.end) : startMs;
+  const endMs = item.end && item.kind !== "run" ? Date.parse(item.end) : startMs;
   const first = wallOf(startMs, zone).day;
   const e = wallOf(endMs, zone);
   const last = endsAtMidnight(first, e) ? addDays(e.day, -1) : e.day;

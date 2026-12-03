@@ -31,11 +31,16 @@ export interface ItemMore {
 
 /** Read once a minute at most per item, so a pointer passing over a busy week does not ask again each time. */
 const KEEP_MS = 60_000;
+/** The most items whose detail is kept at once; the oldest goes first. */
+const KEEP_MOST = 200;
 const kept = new Map<string, { at: number; more: Promise<ItemMore> }>();
 
 function readMore(item: CalendarItem): Promise<ItemMore> {
   const hit = kept.get(item.id);
   if (hit && Date.now() - hit.at < KEEP_MS) return hit.more;
+  kept.delete(item.id);
+  // A Map keeps its order of setting: the first keys are the oldest.
+  for (const [id, entry] of kept) if (kept.size >= KEEP_MOST || Date.now() - entry.at >= KEEP_MS) kept.delete(id);
   const more: Promise<ItemMore> =
     item.source === "local"
       ? api.calendarEvent(item.eventId ?? item.id).then((r) => ({ event: r.event }))

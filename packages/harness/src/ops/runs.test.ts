@@ -48,6 +48,29 @@ describe("RunsLog", () => {
     ]);
   });
 
+  it("counts a calendar's runs by ref, outcome and quarter hour without reading them, and lists them by outcome or by window", () => {
+    const run = (ref: string, at: number, status: "ok" | "error"): number => {
+      clock = at;
+      const id = runs.start("cron", ref);
+      runs.finish(id, status, status === "error" ? "boom" : null);
+      return id;
+    };
+    const Q = 15 * 60_000;
+    run("5", 10 * Q + 1, "ok");
+    run("5", 10 * Q + 2, "ok");
+    const bad = run("5", 11 * Q, "error");
+    run("6", 10 * Q, "ok");
+    run("1", 10 * Q, "ok");
+    expect(runs.tally("cron", 0, 20 * Q, ["1"]).sort((a, b) => a.at - b.at || String(a.ref).localeCompare(String(b.ref)))).toEqual([
+      { ref: "5", status: "ok", at: 10 * Q, n: 2 },
+      { ref: "6", status: "ok", at: 10 * Q, n: 1 },
+      { ref: "5", status: "error", at: 11 * Q, n: 1 },
+    ]);
+    expect(runs.withStatus("cron", 0, 20 * Q, ["error"], 10).map((r) => r.id)).toEqual([bad]);
+    expect(runs.inWindows("cron", [{ ref: "6", from: 0, to: 20 * Q }, { ref: "5", from: 11 * Q, to: 12 * Q }], 10).map((r) => r.ref)).toEqual(["5", "6"]);
+    expect(runs.inWindows("cron", [], 10)).toEqual([]);
+  });
+
   it("knows one thing's finished runs, newest first, and how many there were", () => {
     const first = runs.start("cron", "7");
     runs.finish(first, "ok");

@@ -133,7 +133,7 @@ export interface SourceStatus {
   withheld?: boolean;
   /** Cron: jobs whose upcoming runs were counted only to the per-job cap (10,000); the last day counted says `more`. */
   truncated?: number[];
-  /** Cron: past runs in the range were more than read (50,000, the newest kept); the oldest day read says `more`. */
+  /** Cron: more past runs were to be listed one by one than a read lists (2,000 noteworthy, 2,000 of days not busy); every run is still counted. */
   pastTruncated?: boolean;
 }
 

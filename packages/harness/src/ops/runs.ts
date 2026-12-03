@@ -32,7 +32,27 @@ CREATE TABLE IF NOT EXISTS runs_log (
   duration_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS runs_log_kind_started ON runs_log (kind, started_at);
+CREATE INDEX IF NOT EXISTS runs_log_kind_ref ON runs_log (kind, ref, id);
 `;
+
+/** A tally's bucket: fifteen minutes, so every zone's days (offsets of whole quarter hours) are whole buckets. */
+export const TALLY_BUCKET_MS = 15 * 60_000;
+
+/** How many runs of one ref ended one way in one bucket. */
+export interface RunTallyRow {
+  ref: string | null;
+  status: RunStatus;
+  /** The bucket's start, epoch ms. */
+  at: number;
+  n: number;
+}
+
+/** Runs of one ref started in one window. */
+export interface RunWindow {
+  ref: string;
+  from: number;
+  to: number;
+}
 
 interface Row {
   id: number;
@@ -127,13 +147,37 @@ export class RunsLog {
     return rows.map(toRecord);
   }
 
-  /** The runs of one kind started in [from, to), newest first, at most `limit`, leaving out the refs named: a calendar's window. */
-  between(kind: string, from: number, to: number, limit = 2000, without: readonly string[] = []): RunRecord[] {
+  /**
+   * Runs of one kind started in [from, to), counted by ref, outcome and
+   * quarter hour, leaving out the refs named: a calendar counts a busy day
+   * without reading its rows.
+   */
+  tally(kind: string, from: number, to: number, without: readonly string[] = []): RunTallyRow[] {
+    return this.db
+      .prepare(
+        `SELECT ref, status, (started_at / ${TALLY_BUCKET_MS}) * ${TALLY_BUCKET_MS} AS at, COUNT(*) AS n FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? AND (ref IS NULL OR ref NOT IN (SELECT value FROM json_each(?))) GROUP BY ref, status, at`,
+      )
+      .all(kind, from, to, JSON.stringify(without)) as RunTallyRow[];
+  }
+
+  /** Runs of one kind in [from, to) whose outcome is one of `statuses`, newest first, at most `limit`, leaving out the refs named. */
+  withStatus(kind: string, from: number, to: number, statuses: readonly string[], limit: number, without: readonly string[] = []): RunRecord[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? AND (ref IS NULL OR ref NOT IN (SELECT value FROM json_each(?))) ORDER BY started_at DESC LIMIT ?`,
+        `SELECT * FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? AND status IN (SELECT value FROM json_each(?)) AND (ref IS NULL OR ref NOT IN (SELECT value FROM json_each(?))) ORDER BY started_at DESC LIMIT ?`,
       )
-      .all(kind, from, to, JSON.stringify(without), limit) as Row[];
+      .all(kind, from, to, JSON.stringify(statuses), JSON.stringify(without), limit) as Row[];
+    return rows.map(toRecord);
+  }
+
+  /** Runs of one kind in any of the windows (a ref over some hours), newest first, at most `limit`. */
+  inWindows(kind: string, windows: readonly RunWindow[], limit: number): RunRecord[] {
+    if (!windows.length) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT r.* FROM runs_log r JOIN json_each(?) w ON r.ref = json_extract(w.value, '$.ref') AND r.started_at >= json_extract(w.value, '$.from') AND r.started_at < json_extract(w.value, '$.to') WHERE r.kind = ? ORDER BY r.started_at DESC LIMIT ?`,
+      )
+      .all(JSON.stringify(windows), kind, limit) as Row[];
     return rows.map(toRecord);
   }
 

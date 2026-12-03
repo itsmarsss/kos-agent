@@ -72,6 +72,17 @@ describe("the feed", () => {
     expect(feed.items[4]).toMatchObject({ tally: { total: 24, states: { scheduled: 24 } } });
   });
 
+  it("counts a busy day whole whatever hour a read starts at, so Home and the page fold it the same", async () => {
+    const f = calendarFixture();
+    f.jobs.push({ id: 5, name: "Hourly scan", schedule: "7 * * * *", type: "self_prompt", query: null, condition: null, actions: null, prompt: "x", projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
+    for (let h = 0; h < 10; h += 1) f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-03T05:07:00Z") + h * 3_600_000, finishedAt: null, durationMs: null });
+    f.upcoming.set(5, Array.from({ length: 200 }, (_, i) => Date.parse("2026-12-03T15:07:00Z") + i * 3_600_000));
+    const page = await f.calendar.read({ range: { from: Date.parse("2026-12-03T05:00:00Z"), to: Date.parse("2026-12-04T05:00:00Z") }, sources: ["cron"], google: true });
+    const home = await f.calendar.read({ range: { from: f.clock.now, to: f.clock.now + 3_600_000 }, sources: ["cron"], google: true });
+    expect(home.items.map((i) => [i.id, i.tally?.total])).toEqual(page.items.map((i) => [i.id, i.tally?.total]));
+    expect(page.items).toEqual([expect.objectContaining({ id: "cron:day/5@2026-12-03", tally: { total: 24, states: { ok: 10, scheduled: 14 } } })]);
+  });
+
   it("counts a schedule's runs past the cap no further, and says so on the last day counted", async () => {
     const f = calendarFixture();
     f.jobs.push({ id: 9, name: "Every minute", schedule: "* * * * *", type: "actions", query: null, condition: null, actions: [], prompt: null, projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
