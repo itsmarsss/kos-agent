@@ -67,24 +67,11 @@ public struct CalendarItemCard: View {
         fact("bell", Text(verbatim: reminders.isEmpty ? "No reminder" : reminders.sorted().map(CalendarWords.reminder).joined(separator: ", ")))
       }
       if let error = item.error, !error.isEmpty { fact("exclamationmark.triangle", Text.outside(error), tint: Theme.danger) }
-      if let runs = item.runs { foldedRuns(runs) }
-      if item.meeting != nil, item.source == .google { fact("video", Text("Has a video link. Open it from Google Calendar.")) }
-    }
-  }
-
-  /// A folded day's runs, each at its time with how it went.
-  private func foldedRuns(_ runs: [CalendarItem]) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      ForEach(runs) { run in
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(verbatim: CalendarWords.time(run.start, clock)).font(.kos(.dense).monospacedDigit()).foregroundStyle(Theme.muted)
-            .frame(width: CalendarRow.timeWidth(compact: false), alignment: .trailing)
-          Image(systemName: run.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(run.tint)
-          Text(verbatim: CalendarWords.outcome(run)).font(.kos(.dense)).foregroundStyle(run.failed ? Theme.danger : Theme.text)
-          if let error = run.error, !error.isEmpty { Text.outside(error).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(1) }
-        }
-        .accessibilityElement(children: .combine)
+      if let tally = item.tally {
+        fact("clock.arrow.circlepath", Text(verbatim: CalendarRuns.words(tally)))
+        if let next = item.nextRun { fact("forward.end", Text(verbatim: "Next at \(CalendarWords.time(next, clock))")) }
       }
+      if item.meeting != nil, item.source == .google { fact("video", Text("Has a video link. Open it from Google Calendar.")) }
     }
   }
 
@@ -148,8 +135,8 @@ public struct CalendarItemCard: View {
   }
 }
 
-/// Over the calendar: past runs cut, if they were, and Google's standing, with Read again where that may help:
-/// stale with when, signed out, left out.
+/// Over the calendar: Google's standing, with Read again where that may help: stale with when and why, signed out,
+/// left out. A schedule counted only so far says so on its own day ("520+ runs"), not here.
 public struct CalendarStatusLine: View {
   @ObservedObject private var model: CalendarModel
 
@@ -157,18 +144,7 @@ public struct CalendarStatusLine: View {
     self.model = model
   }
 
-  /// What the web says when the runs were cut (docs/calendar.md, `pastTruncated`).
-  public static let pastCut = "More than 2,000 runs ran in these days: the newest 2,000 are shown."
-
   public var body: some View {
-    if model.feed?.sources[.cron]?.pastTruncated == true {
-      HStack(spacing: 8) {
-        Dot(Theme.warn)
-        Text(Self.pastCut).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 0)
-      }
-      .padding(.bottom, model.google == nil ? 0 : 4)
-    }
     if let google = model.google {
       HStack(spacing: 8) {
         Dot(google.warns ? Theme.warn : Theme.ok)

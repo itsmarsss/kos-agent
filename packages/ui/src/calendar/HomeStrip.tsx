@@ -3,6 +3,7 @@ import { GroupHead } from "@kos/kit";
 
 import { api, HttpError, type CalendarFeed } from "../api.js";
 import { SourceDot } from "./bits.js";
+import { ItemHover } from "./facts.js";
 import { noteCalendarOn, useCalendarOn } from "./enabled.js";
 import { dayStrip, itemLabel, whenWords } from "./items.js";
 import { daysOf } from "./layout.js";
@@ -69,11 +70,13 @@ export function HomeStrip(): ReactElement | null {
         <ul className="cal-strip-list">
           {strip.today.map((item) => (
             <li key={item.id}>
-              <a className="cal-strip-item" href={placeHref("day", today)} aria-label={itemLabel(item, zone)}>
-                <SourceDot source={item.source} />
-                <span className="cal-strip-when">{whenWords(item, zone)}</span>
-                <span className="cal-item-title">{item.title}</span>
-              </a>
+              <ItemHover item={item} zone={zone}>
+                <a className="cal-strip-item" href={placeHref("day", today)} aria-label={itemLabel(item, zone)}>
+                  <SourceDot source={item.source} />
+                  <span className="cal-strip-when">{whenWords(item, zone)}</span>
+                  <span className="cal-item-title">{item.title}</span>
+                </a>
+              </ItemHover>
             </li>
           ))}
           {strip.more > 0 && (
@@ -86,12 +89,14 @@ export function HomeStrip(): ReactElement | null {
         </ul>
       )}
       {next && (
-        <a className="cal-strip-next" href={placeHref("day", daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
-          <span className="cal-strip-label">Next</span>
-          <SourceDot source={next.source} />
-          <span className="cal-strip-when">{whenWords(next, zone, true)}</span>
-          <span className="cal-item-title">{next.title}</span>
-        </a>
+        <ItemHover item={next} zone={zone}>
+          <a className="cal-strip-next" href={placeHref("day", daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
+            <span className="cal-strip-label">Next</span>
+            <SourceDot source={next.source} />
+            <span className="cal-strip-when">{whenWords(next, zone, true)}</span>
+            <span className="cal-item-title">{next.title}</span>
+          </a>
+        </ItemHover>
       )}
     </section>
   );

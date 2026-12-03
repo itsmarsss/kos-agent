@@ -88,6 +88,22 @@ export async function calendarRoute(deps: CalendarRouteDeps, method: string, pat
       return ok({ item, event: calendar.local.get(item.eventId!) }, 201);
     }
 
+    const detail = /^\/items\/([^/]+)$/.exec(sub);
+    if (method === "GET" && detail) {
+      const id = decodeURIComponent(detail[1]!);
+      const found = calendar.detail(id);
+      if (found) return ok({ detail: found });
+      return id.startsWith("cron:") || id.startsWith("task:") ? fail(404, `nothing more is known of ${id}`) : ok({ detail: {} });
+    }
+
+    const due = /^\/tasks\/([^/]+)\/due$/.exec(sub);
+    if (method === "POST" && due) {
+      const id = decodeURIComponent(due[1]!);
+      const item = calendar.setTaskDue(id, body.due);
+      audit("calendar.task_due", { id, due: body.due }, item.id);
+      return ok({ item });
+    }
+
     const m = /^\/events\/([^/]+)(\/delete)?$/.exec(sub);
     if (m) {
       const id = decodeURIComponent(m[1]!);

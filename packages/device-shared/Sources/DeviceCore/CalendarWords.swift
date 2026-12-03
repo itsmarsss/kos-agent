@@ -73,7 +73,7 @@ public enum CalendarWords {
       }
     case .google: return item.cancelled ? "Google Calendar, cancelled" : "Google Calendar"
     case .cron:
-      if let runs = item.runs { return "Schedule, \(CalendarRuns.words(runs))" }
+      if let tally = item.tally { return "Schedule, \(CalendarRuns.words(tally))" }
       return item.state == nil || item.state == "scheduled" ? "Schedule run" : "Schedule run, \(outcome(item).lowercased())"
     case .task: return item.done == true ? "Task, done" : "Task"
     }

@@ -285,9 +285,37 @@ export interface CalendarItem {
   runId?: number;
   state?: CalendarRunState;
   error?: string;
+  /** Cron, one schedule's busy day as one all-day item: its runs counted, and the first still to come. */
+  tally?: CalendarRunTally;
+  nextRun?: string;
   list?: string;
   taskId?: number;
   done?: boolean;
+}
+
+/** A schedule's runs on one day, counted by outcome; `more` when there were more than KOS counted. */
+export interface CalendarRunTally {
+  total: number;
+  states: Partial<Record<CalendarRunState, number>>;
+  more?: true;
+}
+
+/** What an item's sheet and hover card add to it (`GET /api/calendar/items/<id>`). */
+export interface CalendarItemDetail {
+  schedule?: {
+    id: number;
+    name: string;
+    schedule: string;
+    enabled: boolean;
+    type: "actions" | "self_prompt";
+    project: string | null;
+    blob: string | null;
+    about: string;
+    nextRun: string | null;
+    recent: { runId: number; state: CalendarRunState; start: string; durationMs: number | null }[];
+  };
+  run?: { runId: number; state: CalendarRunState; start: string; end: string | null; durationMs: number | null; error?: string };
+  task?: { list: string; listName: string; due: string; done: boolean; createdAt: string | null };
 }
 
 /** How one source answered a range. */
@@ -298,7 +326,7 @@ export interface CalendarSourceStatus {
   error?: string;
   withheld?: boolean;
   truncated?: number[];
-  /** Cron: the range held more than 2,000 past runs; the newest 2,000 are shown. */
+  /** Cron: the range held more than 50,000 past runs; the oldest day read says `more`. */
   pastTruncated?: boolean;
 }
 
@@ -1689,6 +1717,8 @@ export const api = {
     post<{ item: CalendarItem; event: LocalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`, { ...fields, ...target }),
   calendarRemove: (id: string, target: { scope?: CalendarScope; occurrence?: string } = {}) =>
     post<{ removed: string; scope: CalendarScope; occurrence?: string }>(`/api/calendar/events/${encodeURIComponent(id)}/delete`, target),
+  calendarDetail: (id: string) => get<{ detail: CalendarItemDetail }>(`/api/calendar/items/${encodeURIComponent(id)}`),
+  calendarTaskDue: (id: string, due: string) => post<{ item: CalendarItem }>(`/api/calendar/tasks/${encodeURIComponent(id)}/due`, { due }),
   calendarSettings: () => get<CalendarSettings>("/api/calendar/settings"),
   saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google">> & { google?: Partial<CalendarSettings["google"]> }) =>
     post<CalendarSettings>("/api/calendar/settings", change),

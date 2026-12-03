@@ -5,7 +5,8 @@ import type { CalendarItem } from "../api.js";
 import { itemClass } from "./bits.js";
 import { itemLabel, whenWords } from "./items.js";
 import { allDayLane, timedPieces, type Piece } from "./layout.js";
-import { isFold } from "./runs.js";
+import { ItemHover } from "./facts.js";
+import { foldCount, isFold } from "./runs.js";
 import { DAY_MINUTES, dayWords, hourWords, wallOf, type Day } from "./time.js";
 
 /**
@@ -132,17 +133,18 @@ export function TimeGrid({
         <span className="cal-gutter cal-allday-label">All day</span>
         <div className="cal-allday-bars" style={{ gridTemplateRows: `repeat(${Math.max(1, lanes)}, auto)` }}>
           {bars.map((bar) => (
-            <button
-              key={`${bar.item.id}`}
-              type="button"
-              className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}`}
-              style={{ gridColumn: `${bar.col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
-              aria-label={itemLabel(bar.item, zone)}
-              onClick={() => onOpen(bar.item)}
-            >
-              <span className="cal-item-title">{bar.item.title}</span>
-              {isFold(bar.item) && <span className="cal-count">{bar.item.runs.length}</span>}
-            </button>
+            <ItemHover key={bar.item.id} item={bar.item} zone={zone}>
+              <button
+                type="button"
+                className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}`}
+                style={{ gridColumn: `${bar.col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
+                aria-label={itemLabel(bar.item, zone)}
+                onClick={() => onOpen(bar.item)}
+              >
+                <span className="cal-item-title">{bar.item.title}</span>
+                {isFold(bar.item) && <span className="cal-count">{foldCount(bar.item)}</span>}
+              </button>
+            </ItemHover>
           ))}
         </div>
       </div>
@@ -184,30 +186,31 @@ export function TimeGrid({
                   };
                   const short = height < 36;
                   return (
-                    <button
-                      key={`${piece.item.id}@${index}`}
-                      type="button"
-                      className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null || isRun(piece.item) ? " is-moment" : ""}${isRun(piece.item) ? " is-run" : ""}${piece.item.editable ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
-                      style={style}
-                      aria-label={itemLabel(piece.item, zone)}
-                      onPointerDown={(e) => start(e, piece, "move")}
-                      onPointerMove={move}
-                      onPointerUp={end}
-                      onPointerCancel={end}
-                      onClick={() => {
-                        if (dragged.current) {
-                          dragged.current = false;
-                          return;
-                        }
-                        onOpen(piece.item);
-                      }}
-                    >
-                      <span className="cal-item-title">{piece.item.title}</span>
-                      {!short && <span className="cal-item-when">{whenWords(piece.item, zone)}</span>}
-                      {piece.item.editable && piece.item.end !== null && !piece.goesOn && (
-                        <span className="cal-block-grow" aria-hidden="true" onPointerDown={(e) => start(e, piece, "resize")} />
-                      )}
-                    </button>
+                    <ItemHover key={`${piece.item.id}@${index}`} item={piece.item} zone={zone}>
+                      <button
+                        type="button"
+                        className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null || isRun(piece.item) ? " is-moment" : ""}${isRun(piece.item) ? " is-run" : ""}${piece.item.editable ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
+                        style={style}
+                        aria-label={itemLabel(piece.item, zone)}
+                        onPointerDown={(e) => start(e, piece, "move")}
+                        onPointerMove={move}
+                        onPointerUp={end}
+                        onPointerCancel={end}
+                        onClick={() => {
+                          if (dragged.current) {
+                            dragged.current = false;
+                            return;
+                          }
+                          onOpen(piece.item);
+                        }}
+                      >
+                        <span className="cal-item-title">{piece.item.title}</span>
+                        {!short && <span className="cal-item-when">{whenWords(piece.item, zone)}</span>}
+                        {piece.item.editable && piece.item.end !== null && !piece.goesOn && (
+                          <span className="cal-block-grow" aria-hidden="true" onPointerDown={(e) => start(e, piece, "resize")} />
+                        )}
+                      </button>
+                    </ItemHover>
                   );
                 })}
                 {day === today.day && <span className="cal-now" style={{ top: today.minutes * PX_PER_MINUTE }} aria-hidden="true" />}

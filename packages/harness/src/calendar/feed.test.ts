@@ -53,13 +53,44 @@ describe("the feed", () => {
     await expect(f.calendar.read({ range: { from: 0, to: 500 * 86_400_000 }, google: true })).rejects.toThrow(/400 days/);
   });
 
-  it("leaves schedules' upcoming runs past the cap listed as cut short", async () => {
+  it("sends a schedule's busy day as one counted item, its failures still on their own, and a quiet day run by run", async () => {
+    const f = calendarFixture();
+    f.jobs.push({ id: 5, name: "Hourly scan", schedule: "7 * * * *", type: "self_prompt", query: null, condition: null, actions: null, prompt: "x", projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
+    // From 00:07 to 09:07 in Toronto on Dec 3 it ran ten times, the fifth failed; from 10:07 it fires each hour.
+    for (let h = 0; h < 10; h += 1) {
+      const at = Date.parse("2026-12-03T05:07:00Z") + h * 3_600_000;
+      f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: h === 4 ? "error" : "ok", error: h === 4 ? "boom\nsecond line" : null, startedAt: at, finishedAt: at + 20_000, durationMs: 20_000 });
+    }
+    f.upcoming.set(5, Array.from({ length: 400 }, (_, i) => Date.parse("2026-12-03T15:07:00Z") + i * 3_600_000));
+    // Two runs on Dec 2 are not busy: listed as they are.
+    f.runs.push({ id: 90, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-02T14:07:00Z"), finishedAt: null, durationMs: null });
+    f.runs.push({ id: 91, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-02T15:07:00Z"), finishedAt: null, durationMs: null });
+    const feed = await f.calendar.read({ range: { from: Date.parse("2026-12-02T05:00:00Z"), to: Date.parse("2026-12-05T05:00:00Z") }, sources: ["cron"], google: true });
+    expect(feed.items.map((i) => i.id)).toEqual(["cron:run/90", "cron:run/91", "cron:day/5@2026-12-03", "cron:run/104", "cron:day/5@2026-12-04"]);
+    expect(feed.items[2]).toMatchObject({ allDay: true, date: "2026-12-03", endDate: "2026-12-04", start: "2026-12-03T05:00:00Z", jobId: 5, state: "error", nextRun: "2026-12-03T15:07:00Z", tally: { total: 24, states: { ok: 9, error: 1, scheduled: 14 } } });
+    expect(feed.items[3]).toMatchObject({ state: "error", error: "boom" });
+    expect(feed.items[4]).toMatchObject({ tally: { total: 24, states: { scheduled: 24 } } });
+  });
+
+  it("counts a schedule's runs past the cap no further, and says so on the last day counted", async () => {
     const f = calendarFixture();
     f.jobs.push({ id: 9, name: "Every minute", schedule: "* * * * *", type: "actions", query: null, condition: null, actions: [], prompt: null, projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
-    f.upcoming.set(9, Array.from({ length: 100 }, (_, i) => f.clock.now + (i + 1) * 60_000));
+    f.upcoming.set(9, Array.from({ length: 20_000 }, (_, i) => f.clock.now + (i + 1) * 60_000));
     const feed = await f.calendar.read({ range: week, sources: ["cron"], google: true });
-    expect(feed.items).toHaveLength(100);
-    expect(feed.sources.cron).toEqual({ ok: true, truncated: [9] });
+    // From 10:01 on Dec 3 in Toronto: 839 runs that day, then 1,440 a day.
+    expect(feed.items.map((i) => [i.date, i.tally?.total, i.tally?.more])).toEqual([
+      ["2026-12-03", 839, undefined],
+      ["2026-12-04", 1440, undefined],
+      ["2026-12-05", 1440, undefined],
+      ["2026-12-06", 1440, undefined],
+      ["2026-12-07", 1440, undefined],
+      ["2026-12-08", 1440, undefined],
+      ["2026-12-09", 1440, undefined],
+    ]);
+    expect(feed.sources.cron).toEqual({ ok: true });
+    const longer = await f.calendar.read({ range: { from: week.from, to: week.to + 7 * 86_400_000 }, sources: ["cron"], google: true });
+    expect(longer.items.at(-1)).toMatchObject({ date: "2026-12-10", tally: { total: 10_000 - 839 - 6 * 1440, more: true } });
+    expect(longer.sources.cron).toEqual({ ok: true, truncated: [9] });
   });
 
   it("sends a change to the source the item came from, and says how to change the others", () => {

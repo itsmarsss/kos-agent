@@ -73,15 +73,17 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
   public let list: String?
   public let taskId: Int?
   public let done: Bool?
-  /// A day's runs of one schedule folded into this one all-day item (`CalendarRuns`); never sent by KOS.
-  public let runs: [CalendarItem]?
+  /// One schedule's busy day as one all-day item: its runs counted by outcome, and the first still to come.
+  public let tally: CalendarRunTally?
+  public let nextRun: Date?
 
   public init(
     id: String, source: CalendarSource, kind: CalendarKind, title: String, start: Date, end: Date? = nil, allDay: Bool = false,
     date: String? = nil, endDate: String? = nil, trust: CalendarTrust = .owner, editable: Bool = false, location: String? = nil,
     notes: String? = nil, reminders: [Int]? = nil, recurrence: String? = nil, eventId: String? = nil, occurrence: String? = nil,
     calendarId: String? = nil, link: String? = nil, meeting: String? = nil, cancelled: Bool = false, jobId: Int? = nil, runId: Int? = nil,
-    state: String? = nil, error: String? = nil, list: String? = nil, taskId: Int? = nil, done: Bool? = nil, runs: [CalendarItem]? = nil
+    state: String? = nil, error: String? = nil, list: String? = nil, taskId: Int? = nil, done: Bool? = nil, tally: CalendarRunTally? = nil,
+    nextRun: Date? = nil
   ) {
     self.id = id
     self.source = source
@@ -111,12 +113,13 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
     self.list = list
     self.taskId = taskId
     self.done = done
-    self.runs = runs
+    self.tally = tally
+    self.nextRun = nextRun
   }
 
   private enum Keys: String, CodingKey {
     case id, source, kind, title, start, end, allDay, date, endDate, trust, editable, location, notes, reminders, recurrence, eventId,
-      occurrence, calendarId, link, meeting, cancelled, jobId, runId, state, error, list, taskId, done
+      occurrence, calendarId, link, meeting, cancelled, jobId, runId, state, error, list, taskId, done, tally, nextRun
   }
 
   public init(from decoder: Decoder) throws {
@@ -159,7 +162,9 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
       error: try c.decodeIfPresent(String.self, forKey: .error),
       list: try c.decodeIfPresent(String.self, forKey: .list),
       taskId: try c.decodeIfPresent(Int.self, forKey: .taskId),
-      done: try c.decodeIfPresent(Bool.self, forKey: .done))
+      done: try c.decodeIfPresent(Bool.self, forKey: .done),
+      tally: try c.decodeIfPresent(CalendarRunTally.self, forKey: .tally),
+      nextRun: try instant(.nextRun))
   }
 
   /// Google Calendar's own address for an event, and nothing else: https, www.google.com, /calendar/event, an `eid`,
@@ -187,6 +192,28 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
 
   /// A run that failed, said in its tone.
   public var failed: Bool { source == .cron && ["error", "partial", "interrupted"].contains(state ?? "") }
+}
+
+/// A schedule's runs on one day, counted by outcome (`tally`); `more` when there were more than KOS counted.
+public struct CalendarRunTally: Decodable, Equatable, Sendable {
+  public let total: Int
+  public let states: [String: Int]
+  public let more: Bool
+
+  public init(total: Int, states: [String: Int], more: Bool = false) {
+    self.total = total
+    self.states = states
+    self.more = more
+  }
+
+  private enum Keys: String, CodingKey { case total, states, more }
+
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: Keys.self)
+    self.init(
+      total: try c.decode(Int.self, forKey: .total), states: try c.decodeIfPresent([String: Int].self, forKey: .states) ?? [:],
+      more: try c.decodeIfPresent(Bool.self, forKey: .more) ?? false)
+  }
 }
 
 /// How one source answered.

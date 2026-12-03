@@ -86,10 +86,10 @@ public final class CalendarModel: ObservableObject {
     }
   }
 
-  /// The items the feed has, by day, over the span: runs folded and quiet ones left out (`CalendarRuns`).
+  /// The items the feed has, by day, over the span, quiet runs left out (`CalendarRuns`).
   public var days: [CalendarDay] {
     let range = range
-    return clock.days(CalendarRuns.fold(feed?.items ?? [], clock: clock), from: range.from, count: range.days)
+    return clock.days(CalendarRuns.shown(feed?.items ?? []), from: range.from, count: range.days)
   }
 
   public var google: GoogleStanding? { GoogleStanding(feed?.sources[.google]) }

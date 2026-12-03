@@ -1,6 +1,6 @@
 import type { Db } from "../store/db.js";
 import { projectTable } from "../systems/identifiers.js";
-import type { CalendarItem, CalendarSource, Range, ReadOptions, SourceResult, Trust } from "./types.js";
+import type { CalendarItem, CalendarSource, ItemDetail, Range, ReadOptions, SourceResult, Trust } from "./types.js";
 import { addDays, formatDate, instantOf, isoInstant, parseDate, parseWall, startOfDate } from "./zone.js";
 
 /**
@@ -30,10 +30,41 @@ function hasDue(db: Db, table: string): boolean {
   return (db.prepare(`SELECT name FROM pragma_table_info(?)`).all(table) as { name: string }[]).some((c) => c.name === "due");
 }
 
+/** A due date or time as tasks.set_due takes it: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" on the owner's clock. */
+function checkDue(due: unknown): string {
+  if (typeof due === "string" && (parseDate(due) || parseWall(due))) return due;
+  throw new Error("due is a date \"YYYY-MM-DD\" or a date and time \"YYYY-MM-DDTHH:MM\" on the owner's clock");
+}
+
 export class TasksCalendar implements CalendarSource {
   readonly id = "task" as const;
 
   constructor(private readonly deps: TasksDeps) {}
+
+  /** The tasks list a slug names and its table, or why it is not one. */
+  private table(list: string): { name: string; table: string } {
+    const found = this.deps.lists().find((l) => l.slug === list);
+    if (!found) throw new Error(`no tasks list ${list}`);
+    return { name: found.name, table: projectTable(list, "items") };
+  }
+
+  /** A task's list, due, done and when it was added. */
+  detail(list: string, taskId: number): ItemDetail | undefined {
+    const { name, table } = this.table(list);
+    if (!hasDue(this.deps.db, table)) return undefined;
+    const row = this.deps.db.prepare(`SELECT done, due, created_at FROM ${table} WHERE id = ?`).get(taskId) as { done: number; due: string | null; created_at: number | null } | undefined;
+    if (!row?.due) return undefined;
+    return { task: { list, listName: name, due: row.due, done: row.done === 1, createdAt: typeof row.created_at === "number" ? isoInstant(row.created_at) : null } };
+  }
+
+  /** Moves a task's due date or time, as tasks.set_due does: the owner dragging it on the calendar. */
+  setDue(list: string, taskId: number, due: unknown): CalendarItem {
+    const { table } = this.table(list);
+    const info = this.deps.db.prepare(`UPDATE ${table} SET due = ? WHERE id = ?`).run(checkDue(due), taskId);
+    if (info.changes === 0) throw new Error(`no task ${taskId} in ${list}`);
+    const row = this.deps.db.prepare(`SELECT id, title, done, due FROM ${table} WHERE id = ?`).get(taskId) as TaskRow;
+    return taskItem(row, list, this.deps.trust(table), this.deps.timezone())!;
+  }
 
   read(range: Range, options: ReadOptions = {}): SourceResult {
     const zone = this.deps.timezone();

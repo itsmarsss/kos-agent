@@ -64,6 +64,14 @@ describe("the calendar routes", () => {
     expect((await call("GET", "/api/calendar?sources=mail")).status).toBe(400);
   });
 
+  it("answers an item's detail, and refuses to move what is not a task", async () => {
+    expect((await call("GET", `/api/calendar/items/${encodeURIComponent("cron:run/999")}`)).status).toBe(404);
+    expect((await call("GET", `/api/calendar/items/${encodeURIComponent("google:primary/abc")}`)).body).toEqual({ detail: {} });
+    const refused = await call("POST", `/api/calendar/tasks/${encodeURIComponent("local:evt_000000000001")}/due`, { due: "2026-12-05" });
+    expect(refused.status).toBe(400);
+    expect((refused.body as { error: string }).error).toMatch(/not a task/);
+  });
+
   it("says Google is not connected, and refuses a refresh it cannot make", async () => {
     const feed = (await call("GET", "/api/calendar")).body as Feed;
     expect(feed.sources.google).toEqual({ ok: false, error: "Google is not connected" });

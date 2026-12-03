@@ -247,6 +247,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
   transform: translateX(-50%) rotate(45deg);
 }
 .kos-tip--below::after { bottom: auto; top: -5px; border-width: 1px 0 0 1px; }
+/* A card of facts (a calendar item's): wider, its words to the left, at the body's size. */
+.kos-tip--card { max-width: min(22rem, calc(100vw - 16px)); padding: 0.6rem 0.75rem; text-align: left; font-size: var(--text-base); font-weight: 400; }
 .kos-tip--below { animation-name: kos-tip-in-below; }
 @keyframes kos-tip-in { from { opacity: 0; transform: translateY(3px); } }
 @keyframes kos-tip-in-below { from { opacity: 0; transform: translateY(-3px); } }

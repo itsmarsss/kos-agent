@@ -223,3 +223,44 @@ describe("the time's hover card", () => {
     expect(first!.hasAttribute("aria-describedby")).toBe(false);
   });
 });
+
+describe("a control's hover card", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("opens after the pointer rests, keeps the control's tab stop and press, and never opens on a touch", () => {
+    vi.useFakeTimers();
+    const pressed = vi.fn();
+    render(
+      <Tooltip card control delay={400} tip={<span>Facts</span>}>
+        <button type="button" onClick={pressed} onPointerDown={() => undefined}>
+          Standup
+        </button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole("button", { name: "Standup" });
+    expect(button.tabIndex).toBe(0);
+    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    expect(card()).toBeNull();
+    act(() => void vi.advanceTimersByTime(400));
+    expect(card()?.className).toContain("kos-tip--card");
+    // A press is the control's: the card goes, the press still lands.
+    fireEvent.pointerDown(button, { pointerType: "mouse" });
+    fireEvent.click(button);
+    expect(card()).toBeNull();
+    expect(pressed).toHaveBeenCalledTimes(1);
+    // Leaving before the delay opens nothing.
+    fireEvent.pointerEnter(button, { pointerType: "mouse" });
+    fireEvent.pointerLeave(button, { pointerType: "mouse" });
+    act(() => void vi.advanceTimersByTime(800));
+    expect(card()).toBeNull();
+    fireEvent.pointerEnter(button, { pointerType: "touch" });
+    act(() => void vi.advanceTimersByTime(800));
+    expect(card()).toBeNull();
+    fireEvent.pointerDown(button, { pointerType: "touch" });
+    fireEvent.click(button);
+    expect(card()).toBeNull();
+  });
+});

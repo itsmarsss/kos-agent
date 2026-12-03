@@ -12,7 +12,7 @@ import { noteCalendarOn } from "./enabled.js";
 import { isoOf, seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
 import { isRepeating, SOURCES, targetOf } from "./items.js";
-import { foldRuns } from "./runs.js";
+import { shownRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
 import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
@@ -168,7 +168,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   }, [apply]);
   const reload = (): void => setReads((n) => n + 1);
 
-  const items = useMemo(() => foldRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), zone, { everyRun }), [feed, hidden, zone, everyRun]);
+  const items = useMemo(() => shownRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), { everyRun }), [feed, hidden, everyRun]);
 
   const go = (view: CalView, day: Day | null): void => {
     setView(view);
@@ -481,18 +481,18 @@ export function GoogleLine({ status, refreshing, onRefresh }: { status: Calendar
   );
 }
 
-/** A source other than Google that could not answer, said in KOS's words, so a missing run is not read as none. */
+/**
+ * A source other than Google that could not answer, said in KOS's words, so
+ * a missing run is not read as none. A schedule counted only so far says so
+ * on its own day ("1440+ runs"), not here.
+ */
 function SourceTrouble({ feed }: { feed: CalendarFeed | null }): ReactElement | null {
   if (!feed) return null;
   const down = SOURCES.filter((s) => s.id !== "google" && feed.sources[s.id] && !feed.sources[s.id]!.ok);
-  const cut = feed.sources.cron?.truncated?.length ?? 0;
-  const pastCut = feed.sources.cron?.pastTruncated === true;
-  if (down.length === 0 && cut === 0 && !pastCut) return null;
+  if (down.length === 0) return null;
   return (
     <p className="cal-trouble" role="status">
       {down.map((s) => `${s.label} could not be read: ${feed.sources[s.id]!.error ?? "no reason given"}.`).join(" ")}
-      {cut > 0 && ` ${cut === 1 ? "A schedule runs so often that only its" : `${cut} schedules run so often that only their`} first 100 runs here are shown.`}
-      {pastCut && " More than 2,000 runs ran in these days: the newest 2,000 are shown."}
     </p>
   );
 }

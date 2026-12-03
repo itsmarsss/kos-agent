@@ -207,34 +207,26 @@ struct CalendarTests {
     CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: at(start), end: end.map(at), jobId: job, state: state)
   }
 
-  @Test func foldsAFrequentScheduleIntoOneItemADayAndLeavesQuietRunsOut() {
-    // Hourly from 05:07 UTC (00:07 in Toronto): the first ten ran, the fifth failed, the rest are to come.
-    let hourly = (0..<24).map { h in
-      run("h\(h)", job: 1, at("2026-12-03T05:07:00Z").addingTimeInterval(Double(h) * 3600), state: h < 10 ? (h == 4 ? "error" : "ok") : "scheduled")
-    }
-    let daily = [
-      run("ok", job: 2, "2026-12-03T14:00:00Z", "2026-12-03T14:00:40Z", state: "ok"),
-      run("bad", job: 3, "2026-12-03T15:00:00Z", state: "partial"),
-      run("next", job: 2, "2026-12-04T14:00:00Z", state: "scheduled"),
-    ]
-    let event = CalendarItem(id: "e", source: .local, kind: .event, title: "Lunch", start: at("2026-12-03T17:00:00Z"), end: at("2026-12-03T18:00:00Z"))
-    let drawn = CalendarRuns.fold(daily + [event] + hourly, clock: toronto)
-    let folds = drawn.filter { $0.runs != nil }
-    #expect(folds.map(\.id) == ["cron:day/1@2026-12-03"])
-    let today = folds[0]
-    #expect(today.allDay && today.date == "2026-12-03" && today.endDate == "2026-12-04" && today.state == "error" && today.failed)
-    #expect(today.runs?.count == 24 && today.runs?.first?.id == "h0")
-    #expect(CalendarRuns.words(today.runs ?? []) == "24 runs: 1 failed, 9 done, 14 to come")
-    #expect(CalendarRuns.words(Array((today.runs ?? []).suffix(14))) == "14 runs, all to come")
-    // The fold is first on its day; the quiet daily run is left out; the partial one, the one to come and the event stay.
-    #expect(drawn.map(\.id) == ["cron:day/1@2026-12-03", "bad", "e", "next"])
-    #expect(CalendarWords.source(today) == "Schedule, 24 runs: 1 failed, 9 done, 14 to come")
-    // Three a day is not frequent: each is its own.
-    #expect(CalendarRuns.fold(Array(hourly.prefix(3)) + [run("x", job: 1, "2026-12-04T05:07:00Z", state: "error")], clock: toronto).allSatisfy { $0.runs == nil })
-  }
-
-  private func run(_ id: String, job: Int, _ start: Date, state: String) -> CalendarItem {
-    CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: start, jobId: job, state: state)
+  @Test func readsABusyDayAsCountedAndLeavesQuietRunsOut() throws {
+    let feed = try decode(
+      CalendarFeed.self,
+      #"""
+      {"from":"2026-12-03T05:00:00Z","to":"2026-12-04T05:00:00Z","timezone":"America/Toronto","sources":{"cron":{"ok":true,"truncated":[5]}},"items":[
+        {"id":"cron:day/5@2026-12-03","source":"cron","kind":"run","title":"Hourly scan","start":"2026-12-03T05:00:00Z","end":"2026-12-04T05:00:00Z","allDay":true,"date":"2026-12-03","endDate":"2026-12-04","trust":"owner","editable":false,"jobId":5,"state":"error","tally":{"total":24,"states":{"ok":9,"error":1,"scheduled":14}},"nextRun":"2026-12-03T15:07:00Z"},
+        {"id":"cron:run/104","source":"cron","kind":"run","title":"Hourly scan","start":"2026-12-03T09:07:00Z","end":null,"allDay":false,"trust":"owner","editable":false,"jobId":5,"state":"error","error":"boom"}
+      ]}
+      """#)
+    let busy = feed.items[0]
+    #expect(busy.tally == CalendarRunTally(total: 24, states: ["ok": 9, "error": 1, "scheduled": 14]))
+    #expect(busy.nextRun == at("2026-12-03T15:07:00Z") && busy.failed)
+    #expect(CalendarRuns.words(busy.tally!) == "24 runs: 1 failed, 9 done, 14 to come")
+    #expect(CalendarWords.source(busy) == "Schedule, 24 runs: 1 failed, 9 done, 14 to come")
+    let cut = CalendarRunTally(total: 520, states: ["scheduled": 520], more: true)
+    #expect(CalendarRuns.words(cut) == "520+ runs, all to come" && CalendarRuns.count(cut) == "520+")
+    // A quiet run is left out; a failed one, one to come and a busy day stay.
+    let quiet = run("ok", job: 2, "2026-12-03T14:00:00Z", "2026-12-03T14:00:40Z", state: "ok")
+    let next = run("next", job: 2, "2026-12-04T14:00:00Z", state: "scheduled")
+    #expect(CalendarRuns.shown(feed.items + [quiet, next]).map(\.id) == ["cron:day/5@2026-12-03", "cron:run/104", "next"])
   }
 
   @Test func drawsARunAsAMarkAndSaysAShortSpanAsOneTime() {
