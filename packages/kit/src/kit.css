@@ -16,7 +16,9 @@
 /* A control pressed, smaller by the one amount; a row that spans its list (an option, a menu's row) does not shrink. */
 :where(:is(button, [role="button"], summary):not(:disabled, [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="row"], [role="treeitem"], [data-row]):active) { transform: scale(var(--press-scale)); }
 /* The one ring: 2 px of the accent, 1 px out. */
-:where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+:where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"], :is(h1, h2, h3)[tabindex="-1"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A page's heading takes the focus by script when the page opens (landing.ts), so a screen reader starts there; it is no control, and draws no ring. */
+:is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   :where(:is(button, [role="button"], summary):active) { transform: none; }
 }
