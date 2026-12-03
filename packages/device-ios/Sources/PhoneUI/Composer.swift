@@ -217,7 +217,7 @@ private struct Listening: View {
   @Environment(\.accessibilityReduceMotion) private var still
 
   var body: some View {
-    LiveTimeline(.animation, paused: still || !on) { date in
+    LiveTimeline(.pulse, paused: still || !on) { date in
       let t = date.timeIntervalSinceReferenceDate
       HStack(spacing: 3) {
         ForEach(0..<3, id: \.self) { i in
