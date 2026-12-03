@@ -1,0 +1,284 @@
+import DeviceCore
+import Foundation
+
+/// The calendar as KOS for Mac and KOS for iPhone hold it: the span shown
+/// (an agenda, a day, a week or a month) around one day, what KOS last
+/// answered for it, and the owner's changes to KOS's own events, all through
+/// the dashboard's routes over the line (docs/calendar.md). What was read
+/// stays up while it is read again; a read overtaken by a newer one is dropped.
+@MainActor
+public final class CalendarModel: ObservableObject {
+  public enum Span: String, CaseIterable, Identifiable, Sendable {
+    case agenda, day, week, month
+    public var id: String { rawValue }
+
+    public var title: String {
+      switch self {
+      case .agenda: "Agenda"
+      case .day: "Day"
+      case .week: "Week"
+      case .month: "Month"
+      }
+    }
+  }
+
+  @Published public var span: Span {
+    didSet { if span != oldValue { reload() } }
+  }
+  /// The day the span is drawn around: shown first in the agenda and the day, inside the week and the month.
+  @Published public private(set) var anchor: Date
+  @Published public private(set) var feed: CalendarFeed?
+  @Published public private(set) var loading = false
+  /// Why the last read failed, in the owner's words; nil once one succeeds.
+  @Published public private(set) var error: String?
+  /// Today and the week after, from KOS's cache, for the home's strip.
+  @Published public private(set) var soon: CalendarFeed?
+  /// A change, a removal or a refresh on its way: their buttons wait.
+  @Published public private(set) var busy = false
+  /// What just happened or why it did not, said for a moment by the shell.
+  @Published public var said: Said?
+
+  public struct Said: Equatable, Sendable {
+    public let words: String
+    public let failed: Bool
+  }
+
+  /// How many days the agenda reads at once.
+  public static let agendaDays = 14
+
+  private let dashboard: Dashboard
+  public let now: () -> Date
+  private var reads = 0
+  /// The zone the last read was asked in, until KOS names the owner's.
+  private var zone: TimeZone
+
+  /// `zone` is the clock the first read is cut on, this device's, until KOS names the owner's.
+  public init(dashboard: Dashboard, span: Span, zone: TimeZone = .current, now: @escaping () -> Date = Date.init) {
+    self.dashboard = dashboard
+    self.now = now
+    self.span = span
+    self.zone = zone
+    anchor = CalendarClock(zone: zone).startOfDay(now())
+  }
+
+  /// The owner's clock, once KOS has named their zone; this device's until then.
+  public var clock: CalendarClock { CalendarClock(zone: zone) }
+
+  /// The days the span covers, from its first.
+  public var range: (from: Date, days: Int) {
+    let clock = clock
+    switch span {
+    case .agenda: return (clock.startOfDay(anchor), Self.agendaDays)
+    case .day: return (clock.startOfDay(anchor), 1)
+    case .week: return (clock.startOfWeek(anchor), 7)
+    case .month: return (clock.monthGrid(anchor)[0], 42)
+    }
+  }
+
+  /// The items the feed has, by day, over the span.
+  public var days: [CalendarDay] {
+    let range = range
+    return clock.days(feed?.items ?? [], from: range.from, count: range.days)
+  }
+
+  public var google: GoogleStanding? { GoogleStanding(feed?.sources[.google]) }
+
+  // MARK: Reading
+
+  /// The span read again.
+  public func load() async {
+    reads += 1
+    let read = reads
+    loading = true
+    defer { if read == reads { loading = false } }
+    do {
+      let got = try await fetch(from: range.from, days: range.days, cached: false)
+      guard read == reads else { return }
+      if adopt(got.zone) {
+        // The days were cut on another clock: asked again on the owner's.
+        await load()
+        return
+      }
+      feed = got
+      error = nil
+    } catch {
+      guard read == reads else { return }
+      self.error = Self.words(error)
+    }
+  }
+
+  /// Today and the week after, as KOS has them cached: the home's strip never waits on Google.
+  public func loadSoon() async {
+    do {
+      let got = try await fetch(from: clock.startOfDay(now()), days: 8, cached: true)
+      _ = adopt(got.zone)
+      soon = got
+    } catch {
+      // The strip says nothing rather than an error: the calendar itself says why.
+    }
+  }
+
+  /// Read once, when nothing has been yet.
+  public func ensure() async {
+    if feed == nil && !loading { await load() }
+  }
+
+  /// The span before or after: a day, a week, a month, or the agenda's two weeks.
+  public func step(_ by: Int) {
+    let clock = clock
+    switch span {
+    case .agenda: anchor = clock.day(by * Self.agendaDays, after: anchor)
+    case .day: anchor = clock.day(by, after: anchor)
+    case .week: anchor = clock.day(by * 7, after: anchor)
+    case .month: anchor = clock.startOfMonth(clock.calendar.date(byAdding: .month, value: by, to: clock.startOfMonth(anchor)) ?? anchor)
+    }
+    reload()
+  }
+
+  public func goToday() {
+    anchor = clock.startOfDay(now())
+    reload()
+  }
+
+  /// A day picked in the month or the week: the span moves to it, a month staying put while it is inside.
+  public func pick(_ day: Date, as next: Span? = nil) {
+    let wasInside = range
+    anchor = clock.startOfDay(day)
+    if let next, next != span {
+      span = next
+    } else if anchor < wasInside.from || anchor >= clock.day(wasInside.days, after: wasInside.from) {
+      reload()
+    }
+  }
+
+  /// Google read now, over the span, then the span again.
+  public func refreshGoogle() async {
+    await act {
+      let range = range
+      let body: JSONValue = .object(["from": .string(clock.key(range.from)), "to": .string(clock.key(clock.day(range.days, after: range.from)))])
+      _ = try await dashboard.post("/api/calendar/refresh", body: body)
+      return "Google Calendar read again"
+    }
+  }
+
+  // MARK: Changing KOS's own
+
+  /// Makes the draft a new KOS event; true once KOS has it.
+  @discardableResult
+  public func make(_ draft: CalendarDraft) async -> Bool {
+    if let problem = draft.problem { return refuse(problem) }
+    return await act {
+      _ = try await dashboard.post("/api/calendar/events", body: draft.makeBody(clock: clock))
+      return "Added \(draft.cleanTitle)"
+    }
+  }
+
+  /// Changes a KOS item to the draft, for the occurrences `scope` names; true once KOS has it (or nothing changed).
+  @discardableResult
+  public func change(_ item: CalendarItem, to draft: CalendarDraft, scope: CalendarScope?) async -> Bool {
+    if let problem = draft.problem { return refuse(problem) }
+    guard let target = CalendarTarget(item, scope: scope) else { return refuse(Self.notKOS(item)) }
+    let fields = draft.changeBody(from: CalendarDraft(item, clock: clock), clock: clock)
+    if fields.isEmpty { return true }
+    return await act {
+      _ = try await dashboard.post(target.path, body: target.fields(fields))
+      return "Saved \(draft.cleanTitle)"
+    }
+  }
+
+  /// Removes a KOS item, one occurrence or the series; true once KOS has.
+  @discardableResult
+  public func remove(_ item: CalendarItem, scope: CalendarScope?) async -> Bool {
+    guard let target = CalendarTarget(item, scope: scope) else { return refuse(Self.notKOS(item)) }
+    return await act {
+      _ = try await dashboard.post(target.deletePath, body: target.fields())
+      return target.scope == .all ? "Removed every \(CalendarText.line(item.title))" : "Removed \(CalendarText.line(item.title))"
+    }
+  }
+
+  /// Another KOS, or none: nothing the last one said stays.
+  public func reset() {
+    reads += 1
+    feed = nil
+    soon = nil
+    error = nil
+    loading = false
+    busy = false
+    said = nil
+  }
+
+  // MARK: Inside
+
+  private func reload() {
+    Task { await load() }
+  }
+
+  private func fetch(from: Date, days: Int, cached: Bool) async throws -> CalendarFeed {
+    var query = ["from": clock.key(from), "to": clock.key(clock.day(days, after: from))]
+    if cached { query["cached"] = "1" }
+    return try await dashboard.get(CalendarFeed.self, "/api/calendar", query: query)
+  }
+
+  /// Takes the owner's zone from KOS; true when it differs from the one the days were cut on.
+  private func adopt(_ owner: TimeZone) -> Bool {
+    guard owner.identifier != zone.identifier else { return false }
+    let wasToday = CalendarClock(zone: zone).sameDay(anchor, now())
+    zone = owner
+    anchor = wasToday ? clock.startOfDay(now()) : clock.startOfDay(anchor)
+    return true
+  }
+
+  @discardableResult
+  private func act(_ work: () async throws -> String) async -> Bool {
+    guard !busy else { return false }
+    busy = true
+    defer { busy = false }
+    do {
+      said = Said(words: try await work(), failed: false)
+      await load()
+      await loadSoon()
+      return true
+    } catch {
+      said = Said(words: Self.words(error), failed: true)
+      return false
+    }
+  }
+
+  private func refuse(_ words: String) -> Bool {
+    said = Said(words: words, failed: true)
+    return false
+  }
+
+  private static func words(_ error: Error) -> String {
+    (error as? Dashboard.Refusal)?.message ?? error.localizedDescription
+  }
+
+  /// Why an item cannot be changed here: where it is changed instead.
+  static func notKOS(_ item: CalendarItem) -> String {
+    switch item.source {
+    case .google: "Google's events are changed in Google Calendar."
+    case .cron: "A schedule's runs are changed on its schedule."
+    case .task: "A task's due date is changed in its list."
+    case .local: "KOS couldn't find that event."
+    }
+  }
+}
+
+extension CalendarModel {
+  /// The home's strip: today's items not yet over, then the next few after today. Past runs, done tasks and
+  /// cancelled events are left out.
+  public static func soon(_ feed: CalendarFeed?, now: Date, today most: Int = 4, next: Int = 3) -> (today: [CalendarItem], next: [CalendarItem]) {
+    guard let feed else { return ([], []) }
+    let clock = CalendarClock(zone: feed.zone)
+    let tomorrow = clock.day(1, after: now)
+    let live = feed.items.filter { item in
+      if item.cancelled || item.done == true { return false }
+      if item.source == .cron && item.state != "scheduled" && item.state != "running" { return false }
+      if item.allDay { return clock.isOn(item, day: now) || item.start >= tomorrow }
+      return (item.end ?? item.start) >= now
+    }
+    let today = live.filter { $0.start < tomorrow }
+    let later = live.filter { $0.start >= tomorrow }
+    return (Array(today.prefix(most)), Array(later.prefix(next)))
+  }
+}
