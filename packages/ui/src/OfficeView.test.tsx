@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OfficeView } from "@kos/shared";
@@ -19,6 +19,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute("style");
+  delete document.documentElement.dataset.theme;
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -83,10 +85,19 @@ describe("the Office viewers", () => {
   it("give a document's frame the kit's scrollbars with the shell's tokens", () => {
     document.documentElement.style.setProperty("--line-strong", "#3a4150");
     const doc = docDocument("<p>x</p>", "#0c0e12", frameScrollbars());
-    document.documentElement.style.removeProperty("--line-strong");
     expect(doc).toContain(scrollbarsCss);
     expect(doc).toContain(":root{--line-strong:#3a4150}");
     expect(doc.indexOf("@layer kos-scrollbars")).toBeLessThan(doc.indexOf("<main"));
+  });
+
+  it("draw a document's frame again when the theme changes, with the new theme's tokens", async () => {
+    document.documentElement.style.setProperty("--line-strong", "#3a4150");
+    show({ kind: "doc", format: "docx", notes: [], html: "<p>Hello</p>" });
+    const frame = await screen.findByTitle("Document");
+    expect(frame.getAttribute("srcdoc")).toContain("--line-strong:#3a4150");
+    document.documentElement.style.setProperty("--line-strong", "#bfc6d3");
+    act(() => void (document.documentElement.dataset.theme = "light"));
+    await waitFor(() => expect(screen.getByTitle("Document").getAttribute("srcdoc")).toContain("--line-strong:#bfc6d3"));
   });
 
   it("say why a file could not be drawn", async () => {

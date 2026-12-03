@@ -4,6 +4,7 @@ import type { DocView, OfficeView, PictureView, SheetView, SlideShape, SlidesVie
 import { Skeleton } from "@kos/kit";
 
 import { api } from "./api.js";
+import { useDashboardTheme } from "./theme.js";
 import { frameScrollbars } from "./widgets/framecss.js";
 
 /**
@@ -91,8 +92,9 @@ export function docDocument(html: string, ground = "", bars = ""): string {
 }
 
 function DocFrame({ view }: { view: DocView }): ReactElement {
-  // The page lies on the dashboard's own ground, read once: the frame cannot see the theme's tokens.
-  const doc = useMemo(() => docDocument(view.html, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(), frameScrollbars()), [view.html]);
+  // The page lies on the dashboard's own ground, read again when the theme changes: the frame cannot see the theme's tokens.
+  const theme = useDashboardTheme();
+  const doc = useMemo(() => docDocument(view.html, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(), frameScrollbars()), [view.html, theme]);
   // No allow-* at all: no script, no forms, no popups, no same origin.
   return <iframe className="office-doc" sandbox="" srcDoc={doc} title="Document" />;
 }

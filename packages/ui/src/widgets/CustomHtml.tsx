@@ -1,6 +1,7 @@
 import { PAGE_CSP, RTC_GUARD, type CustomHtmlWidget } from "@kos/shared";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
+import { useDashboardTheme } from "../theme.js";
 import { frameScrollbars } from "./framecss.js";
 import type { WidgetProps } from "./types.js";
 
@@ -100,6 +101,9 @@ export function CustomHtml({ widget }: WidgetProps): ReactElement {
     return () => window.removeEventListener("message", onMessage);
   }, [declared]);
 
+  // Drawn again when the dashboard's theme changes: the frame holds the shell's tokens as they were read.
+  const theme = useDashboardTheme();
+  const doc = useMemo(() => frameDocument(w.html), [w.html, theme]);
   const height = declared ?? measured ?? DEFAULT_HEIGHT;
   return (
     <div className="kos-widget kos-custom-html">
@@ -112,7 +116,7 @@ export function CustomHtml({ widget }: WidgetProps): ReactElement {
         ref={frameRef}
         loading="lazy"
         style={{ height }}
-        srcDoc={frameDocument(w.html)}
+        srcDoc={doc}
       />
     </div>
   );

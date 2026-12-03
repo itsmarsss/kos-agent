@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { isThemeMode, resolveThemeMode, type DrawnTheme, type ThemeMode } from "@kos/shared";
 
@@ -192,6 +192,18 @@ export function useTheme(): Theme {
     listeners.add(change);
     return () => listeners.delete(change);
   }, readTheme);
+}
+
+/** The palette the dashboard draws now, followed as the owner changes it: what a thumbnail or a frame's document is drawn in. */
+export function useDashboardTheme(): "light" | "dark" {
+  const read = (): "light" | "dark" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  const [theme, setTheme] = useState(read);
+  useEffect(() => {
+    const watch = new MutationObserver(() => setTheme(read()));
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => watch.disconnect();
+  }, []);
+  return theme;
 }
 
 /**

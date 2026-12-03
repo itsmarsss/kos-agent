@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { PageSpec } from "@kos/shared";
 import scrollbarsCss from "@kos/kit/scrollbars.css?raw";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CUSTOM_HTML_CSP } from "./CustomHtml.js";
@@ -87,7 +87,11 @@ describe("PageRenderer", () => {
 });
 
 describe("chart widget", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    document.documentElement.removeAttribute("style");
+    delete document.documentElement.dataset.theme;
+  });
 
   const rows = [
     { week: "w1", spent: 120, saved: 40 },
@@ -188,10 +192,18 @@ describe("chart widget", () => {
       <PageRenderer spec={{ id: "p", title: "P", widgets: [{ type: "custom_html", html: "<style>::-webkit-scrollbar{width:12px}</style><p>mine</p>" }] }} data={{}} />,
     );
     const doc = container.querySelector("iframe")!.getAttribute("srcdoc")!;
-    document.documentElement.style.removeProperty("--line-strong");
     expect(doc).toContain(scrollbarsCss);
     expect(doc).toContain(":root{--line-strong:#3a4150}");
     expect(doc.indexOf("@layer kos-scrollbars")).toBeLessThan(doc.indexOf("<style>::-webkit-scrollbar{width:12px}"));
+  });
+
+  it("draws custom_html again when the theme changes, with the new theme's tokens", async () => {
+    document.documentElement.style.setProperty("--line-strong", "#3a4150");
+    const { container } = render(<PageRenderer spec={{ id: "p", title: "P", widgets: [{ type: "custom_html", html: "<p>mine</p>" }] }} data={{}} />);
+    expect(container.querySelector("iframe")!.getAttribute("srcdoc")).toContain("--line-strong:#3a4150");
+    document.documentElement.style.setProperty("--line-strong", "#bfc6d3");
+    act(() => void (document.documentElement.dataset.theme = "light"));
+    await waitFor(() => expect(container.querySelector("iframe")!.getAttribute("srcdoc")).toContain("--line-strong:#bfc6d3"));
   });
 
   it("repairs a closing tag the model escaped as if it were in a JS string", () => {
