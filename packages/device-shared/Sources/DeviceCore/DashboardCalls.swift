@@ -1,10 +1,10 @@
-import DeviceCore
 import Foundation
 import OSLog
 
 /// The dashboard's own routes, asked over the line (docs/computer.md, The
-/// dashboard's pages): every page the phone has reads through here, and the
-/// few things the owner does from one go through here too. A request goes by
+/// dashboard's pages): every page KOS for iPhone has reads through here, and
+/// KOS for Mac's calendar too; the few things the owner does from one go
+/// through here as well. A request goes by
 /// a call number of the phone's own and its answer comes back by it; one KOS
 /// does not answer in time is given up on, and one asked off the line fails
 /// at once. KOS takes a few at a time from a phone, so the rest wait here
@@ -20,7 +20,7 @@ public final class Dashboard {
   /// What the phone says to KOS, and whether it could: the app sends it on the line.
   public var tell: (ChatEvent) -> Bool = { _ in false }
 
-  private static let log = Logger(subsystem: "com.itsmarsss.kos-phone", category: "dashboard")
+  private let log: Logger
   private var calls = 0
   private var waiting: [Int: CheckedContinuation<DashboardReply, Never>] = [:]
   /// Requests waiting for one of KOS's few turns, in the order asked.
@@ -35,7 +35,12 @@ public final class Dashboard {
   public static let atOnce = 4
 
   /// A file of a few megabytes can take a while over the Wi-Fi, so a call waits longer than a read in an artifact.
-  public init(within: Duration = .seconds(25), sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+  /// `subsystem` is the app's own, so what a route refused is in that app's log.
+  public init(
+    within: Duration = .seconds(25), subsystem: String = "com.itsmarsss.kos-phone",
+    sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+  ) {
+    log = Logger(subsystem: subsystem, category: "dashboard")
     self.within = within
     self.sleep = sleep
   }
@@ -109,7 +114,7 @@ public final class Dashboard {
     guard (200..<300).contains(status) else {
       // The route's own words are KOS's account, not always the owner's: kept in the log, said plainly.
       let words = reply.body.flatMap(Self.words) ?? "no words"
-      Self.log.notice("\(request.path, privacy: .public) answered \(status): \(words, privacy: .public)")
+      log.notice("\(request.path, privacy: .public) answered \(status): \(words, privacy: .public)")
       throw Refusal(status == 404 ? "That isn't there any more." : "KOS couldn't do that: \(words)")
     }
     return reply
@@ -119,7 +124,7 @@ public final class Dashboard {
     do {
       return try JSONDecoder().decode(type, from: body.json)
     } catch {
-      Self.log.error("\(String(describing: type), privacy: .public) did not read: \(error.localizedDescription, privacy: .public)")
+      log.error("\(String(describing: type), privacy: .public) did not read: \(error.localizedDescription, privacy: .public)")
       throw Refusal("KOS sent this page in a shape this app does not read. Update the app or KOS.")
     }
   }
