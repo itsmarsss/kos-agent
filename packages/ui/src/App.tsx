@@ -641,6 +641,7 @@ export function App(): React.ReactElement {
   // same code path as the button that used to be the only way to reach it.
   const paletteContext: PaletteContext = {
     go,
+    ...(calendarOn === false ? { hidden: CALENDAR_HIDDEN } : {}),
     openChat: (id) => {
       const target =
         id === "orchestrator"

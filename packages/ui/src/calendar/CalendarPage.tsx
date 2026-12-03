@@ -14,7 +14,7 @@ import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./Even
 import { isRepeating, SOURCES, targetOf } from "./items.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
-import { NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
+import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
 import { isDay, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
@@ -325,10 +325,10 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
             Today
           </button>
-          <IconButton label={`Previous ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(-1)}>
+          <IconButton label={`Previous ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1) === at}>
             <ChevronLeft title="" />
           </IconButton>
-          <IconButton label={`Next ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(1)}>
+          <IconButton label={`Next ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1) === at}>
             <ChevronRight title="" />
           </IconButton>
           <h2 className="cal-bar-title" aria-live="polite">
@@ -341,7 +341,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             className="kos-input kos-input--time cal-input-date cal-jump"
             aria-label="Go to a date"
             value={at}
-            onChange={(e) => isDay(e.target.value) && go(view, e.target.value)}
+            min={FIRST_DAY}
+            max={LAST_DAY}
+            onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
           />
           <Chips label="View" small options={VIEWS.map((v) => [v, VIEW_WORDS[v]] as const)} selected={view} onChoose={(v) => setView(v)} />
         </div>
@@ -461,11 +463,13 @@ function SourceTrouble({ feed }: { feed: CalendarFeed | null }): ReactElement | 
   if (!feed) return null;
   const down = SOURCES.filter((s) => s.id !== "google" && feed.sources[s.id] && !feed.sources[s.id]!.ok);
   const cut = feed.sources.cron?.truncated?.length ?? 0;
-  if (down.length === 0 && cut === 0) return null;
+  const pastCut = feed.sources.cron?.pastTruncated === true;
+  if (down.length === 0 && cut === 0 && !pastCut) return null;
   return (
     <p className="cal-trouble" role="status">
       {down.map((s) => `${s.label} could not be read: ${feed.sources[s.id]!.error ?? "no reason given"}.`).join(" ")}
       {cut > 0 && ` ${cut === 1 ? "A schedule runs" : `${cut} schedules run`} so often that only its first 100 runs here are shown.`}
+      {pastCut && " More than 2,000 runs ran in these days: the newest 2,000 are shown."}
     </p>
   );
 }

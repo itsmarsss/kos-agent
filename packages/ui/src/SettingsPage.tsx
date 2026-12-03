@@ -9,6 +9,7 @@ import {
   type ModelRate,
   type SettingsPayload, type ModuleInfo, type SkillInfo, type McpServerInfo, type PermissionRule, type BrowserSettings, type RestartState, type Status } from "./api.js";
 import type { FaceLook } from "./api.js";
+import { CalendarSettingsFields, useCalendarSettings } from "./calendar/CalendarSettings.js";
 import { noteBuiltins } from "./calendar/enabled.js";
 import { FaceEditor } from "./FaceEditor.js";
 import { ModelSettings } from "./ModelSettings.js";
@@ -314,6 +315,7 @@ export function SettingsPage({
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActiveState] = useState<SectionId>(isSettingsSection(section) ? section : "you");
+  const calendar = useCalendarSettings(active === "calendar");
   const theme = useTheme();
   const [themeNote, setThemeNote] = useState<string | null>(null);
   /** KOS's face, from the workspace; saved as it is changed. */
@@ -687,6 +689,7 @@ export function SettingsPage({
         retention.autoTrim !== (data.retention.autoTrim === false ? "off" : "on")),
     network: Object.keys(ports).length > 0,
     browser: browserDirty,
+    calendar: calendar.dirty,
   };
   useLeaveGuard(Object.values(unsaved).some(Boolean));
 
@@ -1523,6 +1526,15 @@ export function SettingsPage({
         {active === "connections" && (
           <Section title="Connections" blurb="Your Google account, for your calendar, mail, Drive and Docs. Reading only, until you allow changes here; sending mail is a switch of its own.">
             <GooglePanel />
+          </Section>
+        )}
+        {active === "calendar" && (
+          <Section
+            title="Calendar"
+            blurb="KOS's own events, your Google Calendar read only, schedules' runs and tasks due, on one calendar. Here: which Google calendars KOS reads and how often, and the reminders it sends you."
+            {...(calendar.off ? {} : saveBar("calendar", calendar.dirty && calendar.valid, () => run("calendar", calendar.save(), "Saved")))}
+          >
+            <CalendarSettingsFields state={calendar} />
           </Section>
         )}
         {active === "mcp" && (

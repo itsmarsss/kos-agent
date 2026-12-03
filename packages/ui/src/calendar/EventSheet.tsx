@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Chips, Field, SheetFoot, Switch, Tag } from "@kos/kit";
+import { Chips, Field, SheetFoot, Switch } from "@kos/kit";
 
 import type { CalendarItem, LocalEventFields } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { ConfirmButton } from "../kit.js";
 import { Select } from "../Select.js";
 import { clockText, minutesOf, sameTimes, timesOf, type EventKind, type Times } from "./edit.js";
-import { isRepeating, joinRule, presetOf, presetOptions, presetRule, REMINDER_CHOICES, type RepeatPreset, splitRule } from "./items.js";
-import { addDays, daysBetween, isDay, reminderWords, type Day } from "./time.js";
+import { isRepeating, joinRule, presetOf, presetOptions, presetRule, type RepeatPreset, splitRule } from "./items.js";
+import { ReminderList } from "./ReminderList.js";
+import { addDays, daysBetween, isDay, type Day } from "./time.js";
 
 /**
  * A KOS event, deadline or reminder, made or changed: its title, kind and
@@ -264,21 +265,7 @@ export function EventSheet({
             )}
           </Field>
           <Field label="Reminders" group hint={draft.reminders.length === 0 ? "None: KOS will not message you about it." : "KOS messages you, and only you, at each."}>
-            <span className="cal-form-reminders">
-              {draft.reminders.map((m) => (
-                <Tag key={m} remove={{ label: `Remove the reminder ${reminderWords(m).toLowerCase()}`, onRemove: () => set({ reminders: draft.reminders.filter((r) => r !== m) }) }}>
-                  {reminderWords(m)}
-                </Tag>
-              ))}
-              {draft.reminders.length < 5 && (
-                <Select
-                  label="Add a reminder"
-                  value=""
-                  options={[{ value: "", label: "Add a reminder" }, ...REMINDER_CHOICES.filter((m) => !draft.reminders.includes(m)).map((m) => ({ value: String(m), label: reminderWords(m) }))]}
-                  onChange={(v) => v && set({ reminders: [...draft.reminders, Number(v)].sort((a, b) => a - b) })}
-                />
-              )}
-            </span>
+            <ReminderList value={draft.reminders} onChange={(reminders) => set({ reminders })} />
           </Field>
           <Field label="Where">
             <input className="kos-input" value={draft.location} maxLength={200} placeholder="A place, an address" onChange={(e) => set({ location: e.target.value })} />

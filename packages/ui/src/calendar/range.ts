@@ -11,6 +11,17 @@ export const AGENDA_DAYS = 30;
 /** Narrower than this, the calendar opens as the list: seven columns of hours do not fit a phone. */
 export const NARROW_PX = 640;
 
+/**
+ * The days the calendar can be on: KOS takes dates and instants in the years
+ * 1900 to 2200, so a view's days are kept inside them, the latest a month
+ * before the end so the month's last week and the list's 30 days still fit.
+ */
+export const FIRST_DAY: Day = "1900-01-01";
+export const LAST_DAY: Day = "2200-11-30";
+
+/** A day kept to the ones the calendar can be on. */
+export const clampDay = (day: Day): Day => (day < FIRST_DAY ? FIRST_DAY : day > LAST_DAY ? LAST_DAY : day);
+
 export interface ViewRange {
   /** The first day shown and the day after the last, the feed's `from` and `to`. */
   from: Day;
@@ -49,16 +60,8 @@ export function rangeOf(view: CalView, anchor: Day): ViewRange {
 
 /** The anchor one step back (-1) or on (1): a day, a week, a month, or the list's length. */
 export function stepAnchor(view: CalView, anchor: Day, dir: -1 | 1): Day {
-  switch (view) {
-    case "day":
-      return addDays(anchor, dir);
-    case "week":
-      return addDays(anchor, 7 * dir);
-    case "month":
-      return addMonths(anchor, dir);
-    case "agenda":
-      return addDays(anchor, AGENDA_DAYS * dir);
-  }
+  const step = { day: () => addDays(anchor, dir), week: () => addDays(anchor, 7 * dir), month: () => addMonths(anchor, dir), agenda: () => addDays(anchor, AGENDA_DAYS * dir) };
+  return clampDay(step[view]());
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -95,7 +98,7 @@ export function readPlace(hash: string): { view?: CalView; date?: Day } {
   const date = q.get("date");
   return {
     ...(view && (VIEWS as readonly string[]).includes(view) ? { view: view as CalView } : {}),
-    ...(date && isDay(date) ? { date } : {}),
+    ...(date && isDay(date) ? { date: clampDay(date) } : {}),
   };
 }
 

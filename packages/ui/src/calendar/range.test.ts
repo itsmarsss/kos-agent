@@ -29,6 +29,16 @@ describe("the range a view shows", () => {
   });
 });
 
+describe("the days KOS takes", () => {
+  it("keeps every step and every address inside 1900 to 2200", () => {
+    expect(stepAnchor("month", "1900-01-15", -1)).toBe("1900-01-01");
+    expect(stepAnchor("agenda", "2200-11-20", 1)).toBe("2200-11-30");
+    expect(rangeOf("agenda", stepAnchor("agenda", "2200-11-20", 1)).to <= "2201-01-01").toBe(true);
+    expect(rangeOf("month", "1900-01-01").from).toBe("1900-01-01");
+    expect(readPlace("#/calendar?date=2500-01-01")).toEqual({ date: "2200-11-30" });
+  });
+});
+
 describe("the address", () => {
   it("takes a view and a day it knows, and nothing else", () => {
     expect(readPlace(placeHref("month", "2026-12-03"))).toEqual({ view: "month", date: "2026-12-03" });

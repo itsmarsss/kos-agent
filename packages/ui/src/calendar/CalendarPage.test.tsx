@@ -169,3 +169,11 @@ describe("Home's strip", () => {
     expect(container.textContent).toBe("");
   });
 });
+
+describe("schedules' runs cut short", () => {
+  it("says when only the newest past runs are shown", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue({ ...feed([]), sources: { ...feed([]).sources, cron: { ok: true, pastTruncated: true } } });
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    expect(await screen.findByText(/the newest 2,000 are shown/)).toBeTruthy();
+  });
+});

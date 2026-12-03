@@ -296,6 +296,8 @@ export interface CalendarSourceStatus {
   error?: string;
   withheld?: boolean;
   truncated?: number[];
+  /** Cron: the range held more than 2,000 past runs; the newest 2,000 are shown. */
+  pastTruncated?: boolean;
 }
 
 export interface CalendarFeed {
