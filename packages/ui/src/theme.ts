@@ -201,6 +201,8 @@ export function useDashboardTheme(): "light" | "dark" {
   useEffect(() => {
     const watch = new MutationObserver(() => setTheme(read()));
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    // A change between the first render and this effect is read here, since the observer did not see it.
+    setTheme(read());
     return () => watch.disconnect();
   }, []);
   return theme;
