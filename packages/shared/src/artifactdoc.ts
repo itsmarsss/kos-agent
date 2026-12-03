@@ -386,15 +386,21 @@ const attr = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quo
  * policy that lets that frame hold about: documents only. Its one script tells
  * the dashboard when the page's frame loads a second time, which is the page
  * having tried to leave.
+ *
+ * The wrapper takes the page's colour scheme (`mode`, then each theme the
+ * shell tells it): Chrome lays an opaque backdrop, white, behind a frame
+ * whose document's scheme differs from the document holding it, and the
+ * page's own ground does not reach under its scrollbar, so a dark page's lane
+ * would show that white.
  */
-export function wrapperDocument(page: string): string {
+export function wrapperDocument(page: string, mode: "light" | "dark" = "light"): string {
   return [
     "<!doctype html><html><head>",
     `<meta http-equiv="Content-Security-Policy" content="${WRAPPER_CSP}">`,
-    "<style>html,body{margin:0;height:100%;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>",
+    `<style>html{color-scheme:${mode === "dark" ? "dark" : "light"}}html,body{margin:0;height:100%;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>`,
     "</head><body>",
     `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attr(page)}"></iframe>`,
-    '<script>(function(){var f=document.querySelector("iframe"),n=0;f.addEventListener("load",function(){if(++n>1)top.postMessage({__kos:"left"},"*")})})()</script>',
+    '<script>(function(){var f=document.querySelector("iframe"),n=0;f.addEventListener("load",function(){if(++n>1)top.postMessage({__kos:"left"},"*")});addEventListener("message",function(e){var m=e.data;if(e.source===top&&m&&m.__kos==="theme"&&(m.mode==="light"||m.mode==="dark"))document.documentElement.style.colorScheme=m.mode})})()</script>',
     "</body></html>",
   ].join("");
 }

@@ -1,13 +1,12 @@
 import { Skeleton } from "@kos/kit";
 import { COLOURS, RADII, TYPE, artifactAssets, fontById, fontFaceCss, fontStackVars, type HtmlPage } from "@kos/shared";
-import kitCss from "@kos/kit/kit.css?raw";
-import pageCss from "@kos/kit/page.css?raw";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref, type RefObject } from "react";
 
 import { SaveConflict, api, type PageSummary } from "../api.js";
 import { fitsContent, pageDocument, tokenRule, wrapperDocument } from "@kos/shared";
 import { hrefFor } from "../routes.js";
 import { mentionRefusal, openRefusal, pickerPlace } from "./docbridge.js";
+import { FRAME_CSS } from "./framecss.js";
 import { MentionPicker } from "./MentionPicker.js";
 import { Modal } from "../Modal.js";
 import { heightBucket, heightGate, ownerIn, rememberHeight, rememberedHeight, revealAllowed, revealInDashboard, saveAllowed, type EditTold, type HeightGate, type Reveal } from "./frameheight.js";
@@ -29,8 +28,6 @@ import { heightBucket, heightGate, ownerIn, rememberHeight, rememberedHeight, re
  * only its grid scrolls.
  */
 
-const CSS = `${kitCss}\n${pageCss}`;
-
 /** Every token the page's stylesheets read, and the ones a page is told it may use. */
 const TOKEN_NAMES = [
   ...new Set([
@@ -38,7 +35,7 @@ const TOKEN_NAMES = [
     ...Object.keys(RADII).map((r) => `--r-${r}`),
     ...Object.keys(TYPE).map((t) => `--text-${t}`),
     "--mono",
-    ...[...CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!),
+    ...[...FRAME_CSS.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!),
   ]),
 ];
 
@@ -416,7 +413,9 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     const { scripts, fonts } = artifactAssets(page);
     void Promise.all([Promise.all(scripts.map(library)), fontCss(fonts)])
       .then(([libraries, faces]) => {
-        if (!stale) setDoc(wrapperDocument(pageDocument({ html: page.html, css: `${CSS}\n${faces}`, libraries, kind: page.kind ?? "page", locked, ...currentTokens() })));
+        if (stale) return;
+        const theme = currentTokens();
+        setDoc(wrapperDocument(pageDocument({ html: page.html, css: `${FRAME_CSS}\n${faces}`, libraries, kind: page.kind ?? "page", locked, ...theme }), theme.mode));
       })
       .catch((err: unknown) => !stale && setError(err instanceof Error ? err.message : String(err)));
     return () => {
@@ -673,11 +672,13 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     return () => document.removeEventListener("fullscreenchange", changed);
   }, [pageWindow]);
 
-  // The dashboard's theme, followed: the page is told, and its tokens change with it.
+  // The dashboard's theme, followed: the page is told, and its tokens change with it; the wrapper sets its frame's scheme to match.
   useEffect(() => {
     const tell = (): void => {
       const { tokens, mode } = currentTokens();
-      pageWindow()?.postMessage({ __kos: "theme", mode, rule: tokenRule(tokens, mode) }, "*");
+      const message = { __kos: "theme", mode, rule: tokenRule(tokens, mode) };
+      frame.current?.contentWindow?.postMessage(message, "*");
+      pageWindow()?.postMessage(message, "*");
     };
     const watch = new MutationObserver(tell);
     watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });

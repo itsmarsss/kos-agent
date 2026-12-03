@@ -276,7 +276,8 @@ export function exportDocument({ page, title, mode, assets, answers }: ExportDoc
  * or what it read anywhere, as on the dashboard.
  */
 export function savedFile(inner: string, title: string, mode: Theme, ground: string): string {
-  const css = `html,body{margin:0;height:100%;background:${ground.replace(/[;{}<]/g, "")}}iframe{display:block;border:0;width:100%;height:100%}`;
+  // The page's scheme: a frame whose page's scheme differs from this document's gets an opaque white backdrop, which shows in its scrollbar's lane.
+  const css = `html{color-scheme:${mode === "dark" ? "dark" : "light"}}html,body{margin:0;height:100%;background:${ground.replace(/[;{}<]/g, "")}}iframe{display:block;border:0;width:100%;height:100%}`;
   return [
     "<!doctype html>",
     `<html data-theme="${mode}"><head>`,

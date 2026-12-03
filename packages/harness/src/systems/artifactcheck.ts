@@ -98,6 +98,7 @@ export function artifactFrame(page: HtmlPage, mode: Theme, assets: FrameAssets, 
   const faces = fontFaceCss(fonts.flatMap((id) => fontById(id) ?? []), assets.font);
   return wrapperDocument(
     pageDocument({ html: page.html, tokens: assets.tokens[mode], mode, css: `${assets.css}\n${fontStackVars()}\n${faces}`, libraries, kind: page.kind ?? "page", locked, ...(surface ? { surface: { name: surface, title: page.title } } : {}) }),
+    mode,
   );
 }
 
