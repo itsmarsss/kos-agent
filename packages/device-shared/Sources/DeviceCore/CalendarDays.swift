@@ -130,7 +130,7 @@ public enum CalendarLayout {
     let start = clock.startOfDay(day), next = clock.day(1, after: day)
     let spans: [(id: String, from: Double, to: Double)] = items.filter { !$0.allDay && clock.isOn($0, day: day) }.map { item in
       let from = item.start <= start ? 0 : clock.minutes(item.start)
-      let end = item.isSpan ? item.end! : item.start
+      let end = item.drawnAsSpan ? item.end! : item.start
       let to = end >= next ? 1440 : clock.minutes(end)
       let top = min(from, 1440 - shortest)
       return (item.id, top, max(to, top + shortest))

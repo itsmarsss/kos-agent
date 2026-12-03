@@ -86,10 +86,10 @@ public final class CalendarModel: ObservableObject {
     }
   }
 
-  /// The items the feed has, by day, over the span.
+  /// The items the feed has, by day, over the span: runs folded and quiet ones left out (`CalendarRuns`).
   public var days: [CalendarDay] {
     let range = range
-    return clock.days(feed?.items ?? [], from: range.from, count: range.days)
+    return clock.days(CalendarRuns.fold(feed?.items ?? [], clock: clock), from: range.from, count: range.days)
   }
 
   public var google: GoogleStanding? { GoogleStanding(feed?.sources[.google]) }
@@ -326,15 +326,15 @@ public final class CalendarModel: ObservableObject {
 }
 
 extension CalendarModel {
-  /// The home's strip: today's items not yet over, then the next few after today. Past runs, done tasks and
-  /// cancelled events are left out.
+  /// The home's strip: today's items not yet over, then the next few after today. Schedules' runs (a job every few
+  /// minutes would be all of it), done tasks and cancelled events are left out, as on the dashboard's Home.
   public static func soon(_ feed: CalendarFeed?, now: Date, today most: Int = 4, next: Int = 3) -> (today: [CalendarItem], next: [CalendarItem]) {
     guard let feed else { return ([], []) }
     let clock = CalendarClock(zone: feed.zone)
     let tomorrow = clock.day(1, after: now)
     let live = feed.items.filter { item in
       if item.cancelled || item.done == true { return false }
-      if item.source == .cron && item.state != "scheduled" && item.state != "running" { return false }
+      if item.source == .cron { return false }
       if item.allDay { return clock.isOn(item, day: now) || item.start >= tomorrow }
       return (item.end ?? item.start) >= now
     }

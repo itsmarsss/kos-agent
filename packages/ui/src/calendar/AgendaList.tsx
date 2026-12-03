@@ -5,6 +5,7 @@ import type { CalendarItem } from "../api.js";
 import { itemClass, SourceDot } from "./bits.js";
 import { itemLabel, kindWords, runState, whenWords } from "./items.js";
 import { itemsByDay } from "./layout.js";
+import { foldWords, isFold } from "./runs.js";
 import { dayWords, type Day } from "./time.js";
 
 /**
@@ -59,7 +60,9 @@ export function AgendaList({
 /** The line under a row's title: a run's outcome, a task's list, an event's place. All of it plain text. */
 function RowDetail({ item }: { item: CalendarItem }): ReactElement {
   const state = runState(item);
-  const words = item.source === "task" ? [kindWords(item), item.list ?? ""] : item.source === "cron" ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""] : [item.cancelled ? "Cancelled" : "", item.location ?? ""];
+  const words = isFold(item)
+    ? [foldWords(item)]
+    : item.source === "task" ? [kindWords(item), item.list ?? ""] : item.source === "cron" ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""] : [item.cancelled ? "Cancelled" : "", item.location ?? ""];
   const line = words.filter(Boolean).join(" · ");
   if (!state && !line) return <></>;
   return (

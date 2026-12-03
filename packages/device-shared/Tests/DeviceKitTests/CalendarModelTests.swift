@@ -155,12 +155,14 @@ struct CalendarModelTests {
           {"id":"d","source":"google","kind":"event","title":"All day","start":"2026-12-03T05:00:00Z","end":"2026-12-04T05:00:00Z","allDay":true,"date":"2026-12-03","endDate":"2026-12-04","trust":"external","editable":false},
           {"id":"e","source":"task","kind":"task","title":"Done","start":"2026-12-03T22:00:00Z","end":null,"allDay":false,"trust":"owner","editable":false,"done":true},
           {"id":"f","source":"cron","kind":"run","title":"Digest","start":"2026-12-04T13:00:00Z","end":null,"allDay":false,"trust":"owner","editable":false,"state":"scheduled"},
-          {"id":"g","source":"google","kind":"event","title":"Gone","start":"2026-12-05T13:00:00Z","end":"2026-12-05T14:00:00Z","allDay":false,"trust":"external","editable":false,"cancelled":true}
+          {"id":"g","source":"google","kind":"event","title":"Gone","start":"2026-12-05T13:00:00Z","end":"2026-12-05T14:00:00Z","allDay":false,"trust":"external","editable":false,"cancelled":true},
+          {"id":"h","source":"local","kind":"deadline","title":"Taxes","start":"2026-12-06T17:00:00Z","end":null,"allDay":false,"trust":"owner","editable":true}
         ]}
         """#.utf8))
     let soon = CalendarModel.soon(feed, now: at("2026-12-03T16:00:00Z"))
     #expect(soon.today.map(\.id) == ["c", "d"])
-    #expect(soon.next.map(\.id) == ["f"])
+    // Runs, even one still to come, are left out, as on the dashboard's Home: an hourly job would be all of it.
+    #expect(soon.next.map(\.id) == ["h"])
   }
 
   // MARK: KOS for Mac's line

@@ -73,13 +73,15 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
   public let list: String?
   public let taskId: Int?
   public let done: Bool?
+  /// A day's runs of one schedule folded into this one all-day item (`CalendarRuns`); never sent by KOS.
+  public let runs: [CalendarItem]?
 
   public init(
     id: String, source: CalendarSource, kind: CalendarKind, title: String, start: Date, end: Date? = nil, allDay: Bool = false,
     date: String? = nil, endDate: String? = nil, trust: CalendarTrust = .owner, editable: Bool = false, location: String? = nil,
     notes: String? = nil, reminders: [Int]? = nil, recurrence: String? = nil, eventId: String? = nil, occurrence: String? = nil,
     calendarId: String? = nil, link: String? = nil, meeting: String? = nil, cancelled: Bool = false, jobId: Int? = nil, runId: Int? = nil,
-    state: String? = nil, error: String? = nil, list: String? = nil, taskId: Int? = nil, done: Bool? = nil
+    state: String? = nil, error: String? = nil, list: String? = nil, taskId: Int? = nil, done: Bool? = nil, runs: [CalendarItem]? = nil
   ) {
     self.id = id
     self.source = source
@@ -109,6 +111,7 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
     self.list = list
     self.taskId = taskId
     self.done = done
+    self.runs = runs
   }
 
   private enum Keys: String, CodingKey {
@@ -172,6 +175,9 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
 
   /// A span (it has an end after its start); otherwise a moment, drawn as a mark at its time.
   public var isSpan: Bool { end.map { $0 > start } ?? false }
+
+  /// Drawn on a day's hours as long as it lasts. A run is a mark at the time it ran, whatever it took.
+  public var drawnAsSpan: Bool { isSpan && source != .cron }
 
   /// One occurrence of a repeating KOS event: a change or removal asks which ones it is for.
   public var repeats: Bool { source == .local && recurrence != nil && occurrence != nil }

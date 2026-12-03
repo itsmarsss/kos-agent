@@ -4,6 +4,7 @@ import type { CalendarItem } from "../api.js";
 import { itemClass, SourceDot } from "./bits.js";
 import { itemLabel } from "./items.js";
 import { itemsByDay } from "./layout.js";
+import { isFold } from "./runs.js";
 import { clockOf, dayWords, wallOf, type Day } from "./time.js";
 
 /** How many items a day's cell lists before "+3 more". */
@@ -67,6 +68,7 @@ export function MonthGrid({
                       <SourceDot source={item.source} />
                       {!item.allDay && wallOf(Date.parse(item.start), zone).day === day && <span className="cal-chip-when">{clockOf(Date.parse(item.start), zone)}</span>}
                       <span className="cal-item-title">{item.title}</span>
+                      {isFold(item) && <span className="cal-count">{item.runs.length}</span>}
                     </button>
                   </li>
                 ))}

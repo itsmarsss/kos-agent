@@ -110,8 +110,11 @@ struct CalendarTests {
     #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google is not connected")) == .signedOut)
     #expect(GoogleStanding(CalendarSourceStatus(ok: true, withheld: true)) == .withheld)
     let stale = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T12:00:00Z")))
-    #expect(stale == .stale(since: at("2026-12-03T12:00:00Z")))
+    #expect(stale == .stale(since: at("2026-12-03T12:00:00Z"), why: nil))
     #expect(stale?.words(now: now) == "Google Calendar may be out of date: last read 3 h ago")
+    // The reason KOS gives is said, not only that it is old: a locked vault stops Google's server.
+    let down = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T14:59:30Z"), error: "Google's server is not running"))
+    #expect(down?.words(now: now) == "Google Calendar may be out of date: Google's server is not running; last read just now")
     #expect(stale?.refreshable == true && GoogleStanding.signedOut.refreshable == false)
     #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google did not answer")) == .failed("Google did not answer"))
   }
@@ -196,6 +199,51 @@ struct CalendarTests {
     #expect(by["night"]?.from == 0 && by["night"]?.to == 120)
     #expect(by["late"]?.from == 1320 && by["late"]?.to == 1440)
     #expect(by["all"] == nil)
+  }
+
+  // MARK: Runs
+
+  private func run(_ id: String, job: Int, _ start: String, _ end: String? = nil, state: String) -> CalendarItem {
+    CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: at(start), end: end.map(at), jobId: job, state: state)
+  }
+
+  @Test func foldsAFrequentScheduleIntoOneItemADayAndLeavesQuietRunsOut() {
+    // Hourly from 05:07 UTC (00:07 in Toronto): the first ten ran, the fifth failed, the rest are to come.
+    let hourly = (0..<24).map { h in
+      run("h\(h)", job: 1, at("2026-12-03T05:07:00Z").addingTimeInterval(Double(h) * 3600), state: h < 10 ? (h == 4 ? "error" : "ok") : "scheduled")
+    }
+    let daily = [
+      run("ok", job: 2, "2026-12-03T14:00:00Z", "2026-12-03T14:00:40Z", state: "ok"),
+      run("bad", job: 3, "2026-12-03T15:00:00Z", state: "partial"),
+      run("next", job: 2, "2026-12-04T14:00:00Z", state: "scheduled"),
+    ]
+    let event = CalendarItem(id: "e", source: .local, kind: .event, title: "Lunch", start: at("2026-12-03T17:00:00Z"), end: at("2026-12-03T18:00:00Z"))
+    let drawn = CalendarRuns.fold(daily + [event] + hourly, clock: toronto)
+    let folds = drawn.filter { $0.runs != nil }
+    #expect(folds.map(\.id) == ["cron:day/1@2026-12-03"])
+    let today = folds[0]
+    #expect(today.allDay && today.date == "2026-12-03" && today.endDate == "2026-12-04" && today.state == "error" && today.failed)
+    #expect(today.runs?.count == 24 && today.runs?.first?.id == "h0")
+    #expect(CalendarRuns.words(today.runs ?? []) == "24 runs: 1 failed, 9 done, 14 to come")
+    #expect(CalendarRuns.words(Array((today.runs ?? []).suffix(14))) == "14 runs, all to come")
+    // The fold is first on its day; the quiet daily run is left out; the partial one, the one to come and the event stay.
+    #expect(drawn.map(\.id) == ["cron:day/1@2026-12-03", "bad", "e", "next"])
+    #expect(CalendarWords.source(today) == "Schedule, 24 runs: 1 failed, 9 done, 14 to come")
+    // Three a day is not frequent: each is its own.
+    #expect(CalendarRuns.fold(Array(hourly.prefix(3)) + [run("x", job: 1, "2026-12-04T05:07:00Z", state: "error")], clock: toronto).allSatisfy { $0.runs == nil })
+  }
+
+  private func run(_ id: String, job: Int, _ start: Date, state: String) -> CalendarItem {
+    CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: start, jobId: job, state: state)
+  }
+
+  @Test func drawsARunAsAMarkAndSaysAShortSpanAsOneTime() {
+    let day = toronto.date("2026-12-03")!
+    let long = run("long", job: 2, "2026-12-03T13:00:00Z", "2026-12-03T13:40:00Z", state: "partial")
+    #expect(CalendarLayout.place([long], day: day, clock: toronto).first?.to == 480 + CalendarLayout.shortest)
+    let blink = run("blink", job: 2, "2026-12-03T05:00:00Z", "2026-12-03T05:00:40Z", state: "error")
+    #expect(!CalendarWords.when(blink, toronto).contains(" to "))
+    #expect(CalendarWords.when(long, toronto).contains(" to "))
   }
 
   // MARK: Changing KOS's own

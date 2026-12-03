@@ -5,6 +5,7 @@ import type { CalendarItem } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
 import { googleLink, itemHref, kindWords, repeatWords, runState, SOURCES, whenWords } from "./items.js";
+import { foldWords, isFold, type RunFold } from "./runs.js";
 
 /**
  * Something on the calendar KOS does not keep, to read: a Google event, a
@@ -21,6 +22,7 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const facts: [string, string][] = item
     ? [
         ["When", whenWords(item, zone, true)],
+        ...(isFold(item) ? ([["Runs", foldWords(item)]] as [string, string][]) : []),
         ...(item.source === "google" && item.calendarId ? ([["Calendar", item.calendarId === "primary" ? "Your own" : item.calendarId]] as [string, string][]) : []),
         ...(item.location ? ([["Where", item.location]] as [string, string][]) : []),
         ...(item.recurrence ? ([["Repeats", repeatWords(item.recurrence)]] as [string, string][]) : []),
@@ -63,6 +65,7 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
     >
       {item && (
         <div className="cal-sheet">
+          {isFold(item) && <FoldRuns fold={item} zone={zone} onOpenRun={onOpenRun} />}
           {state && (
             <p className="cal-sheet-state">
               <StatusPill state={state} />
@@ -89,5 +92,34 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** A folded day's runs, each at its time with how it went; a past one opens its record. */
+function FoldRuns({ fold, zone, onOpenRun }: { fold: RunFold; zone: string; onOpenRun: (runId: number) => void }): ReactElement {
+  return (
+    <ul className="cal-fold-runs" aria-label={`${fold.title}, its runs`}>
+      {fold.runs.map((run) => {
+        const state = runState(run);
+        const body = (
+          <>
+            <span className="cal-fold-when">{whenWords(run, zone)}</span>
+            {state ? <StatusPill state={state} /> : <span className="cal-fold-line">Scheduled</span>}
+            {run.error && <span className="cal-fold-line cal-sheet-error">{run.error}</span>}
+          </>
+        );
+        return (
+          <li key={run.id}>
+            {run.runId !== undefined ? (
+              <button type="button" className="cal-fold-run" onClick={() => onOpenRun(run.runId!)} aria-label={`Open the run at ${whenWords(run, zone)}`}>
+                {body}
+              </button>
+            ) : (
+              <span className="cal-fold-run">{body}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

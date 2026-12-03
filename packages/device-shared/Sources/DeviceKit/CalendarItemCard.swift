@@ -67,7 +67,24 @@ public struct CalendarItemCard: View {
         fact("bell", Text(verbatim: reminders.isEmpty ? "No reminder" : reminders.sorted().map(CalendarWords.reminder).joined(separator: ", ")))
       }
       if let error = item.error, !error.isEmpty { fact("exclamationmark.triangle", Text.outside(error), tint: Theme.danger) }
+      if let runs = item.runs { foldedRuns(runs) }
       if item.meeting != nil, item.source == .google { fact("video", Text("Has a video link. Open it from Google Calendar.")) }
+    }
+  }
+
+  /// A folded day's runs, each at its time with how it went.
+  private func foldedRuns(_ runs: [CalendarItem]) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      ForEach(runs) { run in
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(verbatim: CalendarWords.time(run.start, clock)).font(.kos(.dense).monospacedDigit()).foregroundStyle(Theme.muted)
+            .frame(width: CalendarRow.timeWidth(compact: false), alignment: .trailing)
+          Image(systemName: run.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(run.tint)
+          Text(verbatim: CalendarWords.outcome(run)).font(.kos(.dense)).foregroundStyle(run.failed ? Theme.danger : Theme.text)
+          if let error = run.error, !error.isEmpty { Text.outside(error).font(.kos(.small)).foregroundStyle(Theme.muted).lineLimit(1) }
+        }
+        .accessibilityElement(children: .combine)
+      }
     }
   }
 

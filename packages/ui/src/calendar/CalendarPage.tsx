@@ -12,6 +12,7 @@ import { noteCalendarOn } from "./enabled.js";
 import { isoOf, seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
 import { isRepeating, SOURCES, targetOf } from "./items.js";
+import { foldRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
 import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
@@ -32,6 +33,7 @@ const VIEW_WORDS: Record<CalView, string> = { day: "Day", week: "Week", month: "
 /** How often the shown range is read again from KOS's cache while the page is looked at. */
 const POLL_MS = 60_000;
 const HIDDEN_KEY = "kos.calendar.hidden";
+const EVERY_RUN_KEY = "kos.calendar.everyRun";
 const FALLBACK_REMINDERS = [10];
 
 /** The owner's zone as last read, so a page opened again starts on their day before the first answer. */
@@ -44,6 +46,14 @@ function readHidden(): Set<CalendarSource> {
     return new Set(Array.isArray(raw) ? raw.filter((s): s is CalendarSource => SOURCES.some((x) => x.id === s)) : []);
   } catch {
     return new Set();
+  }
+}
+
+function readEveryRun(): boolean {
+  try {
+    return localStorage.getItem(EVERY_RUN_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -67,6 +77,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [error, setError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   const [hidden, setHidden] = useState<Set<CalendarSource>>(readHidden);
+  /** Past runs that went well too; off, they are left out (calendar/runs.ts). */
+  const [everyRun, setEveryRun] = useState(readEveryRun);
   const [defaults, setDefaults] = useState<number[]>(FALLBACK_REMINDERS);
   const [editing, setEditing] = useState<EventSheetOpen | null>(null);
   const [viewing, setViewing] = useState<CalendarItem | null>(null);
@@ -100,10 +112,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   useEffect(() => {
     try {
       localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
+      localStorage.setItem(EVERY_RUN_KEY, everyRun ? "1" : "0");
     } catch {
       // Remembered for this visit only.
     }
-  }, [hidden]);
+  }, [hidden, everyRun]);
   useEffect(() => {
     void api
       .calendarSettings()
@@ -155,7 +168,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   }, [apply]);
   const reload = (): void => setReads((n) => n + 1);
 
-  const items = useMemo(() => (feed?.items ?? []).filter((i) => !hidden.has(i.source)), [feed, hidden]);
+  const items = useMemo(() => foldRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), zone, { everyRun }), [feed, hidden, zone, everyRun]);
 
   const go = (view: CalView, day: Day | null): void => {
     setView(view);
@@ -320,8 +333,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           </button>
         }
       />
-      <div className="cal-bar">
-        <div className="cal-bar-nav">
+      <div className="cal-toolbar">
+        <div className="cal-toolbar-nav">
           <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
             Today
           </button>
@@ -331,11 +344,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           <IconButton label={`Next ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1) === at}>
             <ChevronRight title="" />
           </IconButton>
-          <h2 className="cal-bar-title" aria-live="polite">
+          <h2 className="cal-toolbar-title" aria-live="polite">
             {titleOf(view, at)}
           </h2>
         </div>
-        <div className="cal-bar-tools">
+        <div className="cal-toolbar-tools">
           <input
             type="date"
             className="kos-input kos-input--time cal-input-date cal-jump"
@@ -349,7 +362,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         </div>
       </div>
       <div className="cal-legend">
-        <div className="chips chips--sm" role="group" aria-label="Sources shown">
+        <div className="chips chips--sm" role="group" aria-label="What is shown">
           {SOURCES.map((s) => (
             <button
               key={s.id}
@@ -369,6 +382,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
               {s.label}
             </button>
           ))}
+          <button type="button" className="cal-legend-runs" aria-pressed={everyRun} disabled={hidden.has("cron")} title="Past runs that went well; failed ones are always shown" onClick={() => setEveryRun((v) => !v)}>
+            Done runs
+          </button>
         </div>
         <GoogleLine status={feed?.sources.google} refreshing={refreshing} onRefresh={refreshGoogle} />
       </div>
@@ -443,9 +459,16 @@ export function GoogleLine({ status, refreshing, onRefresh }: { status: Calendar
   }
   const read = status.fetchedAt ? Date.parse(status.fetchedAt) : null;
   return (
-    <p className={`cal-google${status.stale ? " cal-google--stale" : ""}`}>
+    <p className={`cal-google${status.stale ? " cal-google--stale" : ""}`} title={status.stale && status.error ? status.error : undefined}>
       {status.stale ? (
-        <>May be out of date{read ? <>, read <When at={read} /></> : null}</>
+        <span className="cal-google-words">
+          Google may be out of date{status.error ? `: ${status.error}` : ""}
+          {read ? (
+            <>
+              . Read <When at={read} />
+            </>
+          ) : null}
+        </span>
       ) : read ? (
         <>Google read <When at={read} /></>
       ) : (
@@ -468,7 +491,7 @@ function SourceTrouble({ feed }: { feed: CalendarFeed | null }): ReactElement | 
   return (
     <p className="cal-trouble" role="status">
       {down.map((s) => `${s.label} could not be read: ${feed.sources[s.id]!.error ?? "no reason given"}.`).join(" ")}
-      {cut > 0 && ` ${cut === 1 ? "A schedule runs" : `${cut} schedules run`} so often that only its first 100 runs here are shown.`}
+      {cut > 0 && ` ${cut === 1 ? "A schedule runs so often that only its" : `${cut} schedules run so often that only their`} first 100 runs here are shown.`}
       {pastCut && " More than 2,000 runs ran in these days: the newest 2,000 are shown."}
     </p>
   );

@@ -5,6 +5,7 @@ import type { CalendarItem } from "../api.js";
 import { itemClass } from "./bits.js";
 import { itemLabel, whenWords } from "./items.js";
 import { allDayLane, timedPieces, type Piece } from "./layout.js";
+import { isFold } from "./runs.js";
 import { DAY_MINUTES, dayWords, hourWords, wallOf, type Day } from "./time.js";
 
 /**
@@ -22,6 +23,9 @@ const SNAP = 15;
 const SLOP_PX = 4;
 
 export type Change = "move" | "resize";
+
+/** A schedule's run is drawn as a mark at the time it ran, not a block as long as it took. */
+const isRun = (item: CalendarItem): boolean => item.source === "cron";
 
 interface Drag {
   piece: Piece<CalendarItem>;
@@ -57,7 +61,7 @@ export function TimeGrid({
   /** A drag let go: the item moved, or its end moved, by `delta` minutes. */
   onChange: (item: CalendarItem, mode: Change, delta: number) => void;
 }): ReactElement {
-  const pieces = useMemo(() => timedPieces(items, days, zone), [items, days, zone]);
+  const pieces = useMemo(() => timedPieces(items, days, zone, isRun), [items, days, zone]);
   const bars = useMemo(() => allDayLane(items, days), [items, days]);
   const lanes = bars.reduce((n, b) => Math.max(n, b.row + 1), 0);
   const today = wallOf(now, zone);
@@ -137,6 +141,7 @@ export function TimeGrid({
               onClick={() => onOpen(bar.item)}
             >
               <span className="cal-item-title">{bar.item.title}</span>
+              {isFold(bar.item) && <span className="cal-count">{bar.item.runs.length}</span>}
             </button>
           ))}
         </div>
@@ -182,7 +187,7 @@ export function TimeGrid({
                     <button
                       key={`${piece.item.id}@${index}`}
                       type="button"
-                      className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null ? " is-moment" : ""}${piece.item.editable ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
+                      className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null || isRun(piece.item) ? " is-moment" : ""}${isRun(piece.item) ? " is-run" : ""}${piece.item.editable ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
                       style={style}
                       aria-label={itemLabel(piece.item, zone)}
                       onPointerDown={(e) => start(e, piece, "move")}

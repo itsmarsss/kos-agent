@@ -2,6 +2,7 @@ import { stateOfRun, type State } from "@kos/shared";
 
 import type { CalendarItem, CalendarScope, CalendarSource } from "../api.js";
 import { daysOf } from "./layout.js";
+import { foldWords, isFold } from "./runs.js";
 import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf, weekdayOf, type Day } from "./time.js";
 
 /** The sources, in the order the legend shows them, each by the name the owner knows it by. */
@@ -18,14 +19,18 @@ export function whenWords(item: CalendarItem, zone: string, withDay = false): st
   if (item.allDay) return first === last ? (withDay ? `${dayWords(first)}, all day` : "All day") : `${dayWords(first)} to ${dayWords(last)}`;
   const start = Date.parse(item.start);
   const lead = withDay ? `${dayWords(first)}, ` : "";
-  if (!item.end || Date.parse(item.end) <= start) return `${lead}${clockOf(start, zone)}`;
-  const end = Date.parse(item.end);
+  const from = clockOf(start, zone);
+  const end = item.end ? Date.parse(item.end) : start;
   const endDay = wallOf(end, zone).day;
-  return endDay === first || first === last ? `${lead}${clockOf(start, zone)} to ${clockOf(end, zone)}` : `${lead}${clockOf(start, zone)} to ${dayWords(endDay)}, ${clockOf(end, zone)}`;
+  const sameDay = endDay === first || first === last;
+  // A moment, or a span shorter than the clock reads (a run of 40 seconds), is one time: never "1:07 AM to 1:07 AM".
+  if (end <= start || (sameDay && clockOf(end, zone) === from)) return `${lead}${from}`;
+  return sameDay ? `${lead}${from} to ${clockOf(end, zone)}` : `${lead}${from} to ${dayWords(endDay)}, ${clockOf(end, zone)}`;
 }
 
 /** What a screen reader hears for an item on a grid: its title, when, and where it is from. */
 export function itemLabel(item: CalendarItem, zone: string): string {
+  if (isFold(item)) return `${item.title}, ${dayWords(item.date ?? wallOf(Date.parse(item.start), zone).day)}, ${foldWords(item)}`;
   const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
   const state = item.cancelled ? ", cancelled" : item.done ? ", done" : item.source === "cron" && item.state === "error" ? ", failed" : "";
   return `${item.title}, ${whenWords(item, zone, true)}, ${source} ${kindWords(item).toLowerCase()}${state}`;
@@ -41,7 +46,7 @@ export function kindWords(item: CalendarItem): string {
     case "reminder":
       return "Reminder";
     case "run":
-      return item.state === "scheduled" ? "Scheduled run" : "Run";
+      return isFold(item) ? "Runs" : item.state === "scheduled" ? "Scheduled run" : "Run";
     case "task":
       return "Task";
   }
@@ -49,6 +54,7 @@ export function kindWords(item: CalendarItem): string {
 
 /** A past run's outcome as the kit's state pill draws it; none for one still to come. */
 export function runState(item: CalendarItem): State | undefined {
+  if (isFold(item)) return undefined;
   return item.source === "cron" && item.state && item.state !== "scheduled" ? stateOfRun(item.state) : undefined;
 }
 

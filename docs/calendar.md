@@ -214,7 +214,7 @@ A range may be at most 400 days. Answer `200`:
 | Field | Meaning |
 | --- | --- |
 | `ok` | it answered; false: `error` says why (`"Google is not connected"`: signed out or switched off) |
-| `stale` | Google: the items are the cache and it is older than twice the refresh interval, or the last refresh failed. Show them, marked as possibly out of date |
+| `stale` | Google: the items are the cache and it is older than twice the refresh interval, or a refresh failed after it was read (`error` says why, the window's own refresh on its timer included). Show them, marked as possibly out of date, with the reason |
 | `fetchedAt` | Google: when the range was last fetched whole (the oldest part), or null when some of it never was |
 | `error` | why, in KOS's words (never the server's) |
 | `withheld` | Google left out on purpose (a chat that may not read it); never set on these routes |
@@ -359,6 +359,28 @@ Google's events in the note and in `calendar.range` follow Google's own
 gate: KOS at the root and the owner's own chats read them; a project's own
 orchestrator, whose scope has no Google, gets the calendar without them
 (the note says so); a chat scoped away from the calendar gets neither.
+
+## Drawing runs
+
+A schedule that runs every hour would be most of what the calendar holds,
+so every surface draws runs by one rule (`ui/src/calendar/runs.ts` on the
+dashboard, `CalendarRuns` in DeviceCore for KOS for Mac and KOS for
+iPhone):
+
+- A schedule with more than 3 runs on one of the owner's days is folded
+  into one all-day item for that day, with the schedule's title and how
+  its runs went ("24 runs: 1 failed, 9 done, 14 to come"). Opened, it
+  lists each run at its time with its outcome; a past one opens its
+  record.
+- A past run that went well (`ok`, `skipped`) is quiet and left out. On
+  the dashboard, Done runs beside the sources shows them again. A run that
+  failed, partly failed or was cut off, one running and one still to come
+  are always shown.
+- On a day's hours a run is a mark at the time it ran, a line tall,
+  whatever it took.
+- Home leaves runs out, as the note KOS is told each turn does.
+
+The feed is unchanged: this is how a client draws it.
 
 ## Security for clients
 

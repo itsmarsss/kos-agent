@@ -253,7 +253,7 @@ struct CalendarBlock: View {
   @ViewBuilder
   private var words: some View {
     HStack(alignment: .firstTextBaseline, spacing: 3) {
-      if !item.isSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
+      if !item.drawnAsSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
       Text.outside(item.title)
         .font(.kos(.small, .semibold))
         .foregroundStyle(item.gone ? Theme.muted : Theme.text)
