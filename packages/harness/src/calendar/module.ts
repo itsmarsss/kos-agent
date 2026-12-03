@@ -8,7 +8,10 @@ import type { Calendar, Feed } from "./feed.js";
 import type { LocalInput, LocalPatch } from "./local.js";
 import { parseLocalId } from "./local.js";
 import type { Reminders } from "./reminders.js";
-import { type Authorship, type CalendarItem, SOURCE_IDS, type SourceId } from "./types.js";
+import { reachesAll } from "../kernel/caretaker.js";
+import { maintains, type Reach as FenceReach, reachable } from "../tools/fence.js";
+import { reachOf } from "../tools/sql.js";
+import { type Authorship, type CalendarItem, type Reach, SOURCE_IDS, type SourceId } from "./types.js";
 import { addDays, dateAt, formatDate, parseDate, parseInstant, startOfDate, wallAt } from "./zone.js";
 
 /**
@@ -35,6 +38,21 @@ export const GOOGLE_GATE_TOOL = "mcp.google.get_events";
 /** Whether the calling turn may see the owner's Google account: the same gate as Google's own read tools. */
 export function mayReadGoogle(): boolean {
   return !scopeWithholds(GOOGLE_GATE_TOOL) && allowsTool(scopeAllow(), GOOGLE_GATE_TOOL);
+}
+
+/**
+ * The tasks lists and schedules a chat reaches, as the tasks tools fence
+ * them: the root, its schedules and Maintenance everything; a project's
+ * chats and orchestrator their project's (and lists their turn made); a
+ * blob its own schedule and no list. Undefined is everything.
+ */
+export function reachFilter(reach: FenceReach): Reach | undefined {
+  if (maintains(reach) || (reachesAll(reach.project, reach.guest) && !reach.blob)) return undefined;
+  const lists = new Set(reachable(reach));
+  return {
+    list: (slug) => lists.has(slug),
+    job: (job) => job !== undefined && ((job.projectSlug !== null && lists.has(job.projectSlug)) || (reach.blob !== undefined && job.agent === reach.blob.name)),
+  };
 }
 
 /** Who is writing: the owner's chat or KOS's, and whether outside text could have put the words there. */
@@ -109,12 +127,14 @@ export function renderFeed(feed: Feed): string {
   const zone = feed.timezone;
   const lines = [`Calendar from ${words(Date.parse(feed.from), zone, true)} to ${words(Date.parse(feed.to), zone, true)} (${zone}), ${feed.items.length} item${feed.items.length === 1 ? "" : "s"}:`];
   const outside: string[] = [];
+  const errors: string[] = [];
   for (const item of feed.items) {
     const own = item.trust === "owner";
     const title = own ? `: ${item.title}${item.location ? ` (at ${item.location})` : ""}` : ": (outside text, below)";
     lines.push(`- ${span(item, zone)} · ${item.id} · ${facts(item)}${title}`);
     if (own && item.notes) lines.push(`  notes: ${item.notes.replace(/\n/g, " / ")}`);
-    if (own && item.error) lines.push(`  error: ${item.error}`);
+    // A run's error may quote what the run read: KOS's line, but fenced as kos.status's words are not.
+    if (item.error) errors.push(`${item.id}: ${item.error}`);
     if (!own) {
       const extra = [item.location ? `location: ${item.location}` : "", item.notes ? `notes: ${item.notes}` : "", item.meeting ? `meeting: ${item.meeting}` : "", item.link ? `link: ${item.link}` : ""].filter(Boolean);
       outside.push(`${item.id}: ${item.title}${extra.length ? `\n  ${extra.join("\n  ")}` : ""}`);
@@ -128,6 +148,7 @@ export function renderFeed(feed: Feed): string {
     else if (status.stale) lines.push(`${id}: shown from the cache${status.fetchedAt ? ` fetched ${status.fetchedAt}` : ""}, which may be out of date${status.error ? ` (${status.error})` : ""}.`);
     if (status.truncated?.length) lines.push(`${id}: schedules ${status.truncated.map((j) => `@schedule:${j}`).join(", ")} run more often than shown.`);
   }
+  if (errors.length) lines.push(fenced("run errors", errors.join("\n")));
   if (outside.length) {
     // Labelled by the most outside of what it holds: a Google invite's author is anyone at all.
     lines.push(fenced(feed.items.some((i) => i.source === "google") ? GOOGLE_FENCE : KEPT_FENCE, outside.join("\n")));
@@ -194,10 +215,16 @@ export function createCalendarModule(deps: CalendarModuleDeps): KosModule {
   };
 
   const rangeRisk: ToolRisk = { floor: "safe", untrusted: (_input, result) => calendarTaint(result.content) };
+  /** A repeating reminder set after reading outside text would post its words to the owner again and again: asked. */
+  const repeatsReminders = (input: Record<string, unknown>): string | false =>
+    turnTaint()?.tainted && typeof input.recurrence === "string" && input.recurrence.trim() !== "" && !(Array.isArray(input.reminders) && input.reminders.length === 0)
+      ? "sets a repeating reminder, after reading text you did not write"
+      : false;
+  const addRisk: ToolRisk = { floor: "safe", escalate: repeatsReminders };
   const updateRisk: ToolRisk = {
     floor: "safe",
     // Injected words must not move the owner's own appointments unasked.
-    escalate: (input) => (turnTaint()?.tainted && ownEvent(input) ? "changes an event you made, after reading text you did not write" : false),
+    escalate: (input) => (turnTaint()?.tainted && ownEvent(input) ? "changes an event you made, after reading text you did not write" : repeatsReminders(input)),
   };
   const removeRisk: ToolRisk = { floor: "risky", why: "removes it from your calendar", neverLearned: () => "removes an event" };
 
@@ -223,7 +250,8 @@ export function createCalendarModule(deps: CalendarModuleDeps): KosModule {
         refuseGuest();
         const range = rangeOf({ from: str(input, "from"), to: str(input, "to"), days: input.days }, calendar.timezone(), Date.now());
         const sources = sourcesOf(input.sources);
-        const feed = await calendar.read({ range, ...(sources ? { sources } : {}), google: mayReadGoogle() });
+        const reach = reachFilter(reachOf(ctx));
+        const feed = await calendar.read({ range, ...(sources ? { sources } : {}), google: mayReadGoogle(), ...(reach ? { reach } : {}) });
         return renderFeed(feed);
       },
       rangeRisk,
@@ -247,7 +275,7 @@ export function createCalendarModule(deps: CalendarModuleDeps): KosModule {
         const item = calendar.create(eventFields(input) as LocalInput, author());
         return JSON.stringify({ added: item });
       },
-      { floor: "safe" },
+      addRisk,
       { tags: ["calendar"] },
     );
 

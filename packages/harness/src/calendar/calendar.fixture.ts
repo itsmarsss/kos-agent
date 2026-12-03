@@ -52,7 +52,7 @@ export function calendarFixture(now = Date.parse("2026-12-03T15:00:00Z")): Calen
     runs: new RunsCalendar({
       jobs: () => fixture.jobs,
       upcoming: (id, count) => (fixture.upcoming.get(id) ?? []).slice(0, count),
-      runs: (from, to) => fixture.runs.filter((r) => r.startedAt >= from && r.startedAt < to),
+      runs: (from, to, limit, without) => fixture.runs.filter((r) => r.startedAt >= from && r.startedAt < to && !without.includes(r.ref ?? "")).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit),
       now: () => clock.now,
     }),
     tasks: new TasksCalendar({ db, lists: () => fixture.lists, trust: (t): Trust => (fixture.outside.has(t) ? "external" : "owner"), timezone: zone }),

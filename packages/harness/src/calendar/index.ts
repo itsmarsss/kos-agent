@@ -13,7 +13,7 @@ import { TasksCalendar } from "./tasks.js";
 import type { Trust } from "./types.js";
 
 export { Calendar, CALENDAR_SETTINGS_KEY } from "./feed.js";
-export { CALENDAR_FAMILY, CALENDAR_READ_TOOL } from "./module.js";
+export { CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter } from "./module.js";
 export { scheduleNote } from "./note.js";
 export { ReminderNotSent, type ReminderPost } from "./reminders.js";
 export { calendarRoute } from "./routes.js";
@@ -31,7 +31,7 @@ export interface CalendarHost {
   };
   jobs: () => CronJob[];
   upcoming: (jobId: number, count: number) => number[];
-  runs: (from: number, to: number, limit: number) => RunRecord[];
+  runs: (from: number, to: number, limit: number, without: readonly string[]) => RunRecord[];
   taskLists: () => { slug: string; name: string }[];
   tableTrust: (table: string) => Trust;
   /** Post to the owner alone, never through the calling turn's place (reminders.ts). */

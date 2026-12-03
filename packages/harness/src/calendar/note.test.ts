@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calendarFixture, googleLine, googlePage } from "./fixture.js";
+import { calendarFixture, googleLine, googlePage } from "./calendar.fixture.js";
 import { scheduleNote } from "./note.js";
 
 const OWNER = { by: "owner", trust: "owner" as const };

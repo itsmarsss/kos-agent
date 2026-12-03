@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { calendarFixture, googleLine, googlePage } from "./fixture.js";
+import { calendarFixture, googleLine, googlePage } from "./calendar.fixture.js";
 import { dueReminders, GRACE_MS, reminderLine, reminderPost, ReminderNotSent, Reminders, type ReminderPost } from "./reminders.js";
 import type { CalendarItem } from "./types.js";
 

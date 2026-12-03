@@ -436,7 +436,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
-      runs: (from, to, limit) => runs.between("cron", from, to, limit),
+      runs: (from, to, limit, without) => runs.between("cron", from, to, limit, without),
       taskLists: () => manifest.list().filter((p) => p.module === "tasks").map((p) => ({ slug: p.slug, name: p.name })),
       tableTrust: (table) => (kernelRef?.tableFromOutside(table) ?? true ? "external" : "owner"),
       /*
