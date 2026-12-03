@@ -21,6 +21,8 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute("style");
+  delete document.documentElement.dataset.theme;
   sessionStorage.clear();
   forgetHeights();
   forgetAssets();
@@ -100,8 +102,6 @@ describe("the page's frame", () => {
     expect(page.indexOf("@layer kos-scrollbars")).toBeLessThan(page.indexOf("<p>hi</p>"));
     expect(el.getAttribute("srcdoc")).toContain("<style>html{color-scheme:dark}");
     expect(page).toMatch(/<style id="kos-tokens">[^<]*--line-strong:#3a4150[^<]*--faint:#5b6377|<style id="kos-tokens">[^<]*--faint:#5b6377[^<]*--line-strong:#3a4150/);
-    document.documentElement.style.removeProperty("--line-strong");
-    document.documentElement.style.removeProperty("--faint");
   });
 
   it("tells the wrapper and the page when the dashboard's theme changes", async () => {
@@ -111,7 +111,6 @@ describe("the page's frame", () => {
     document.documentElement.dataset.theme = "light";
     await waitFor(() => expect(wrapper).toHaveBeenCalledWith(expect.objectContaining({ __kos: "theme" }), "*"));
     expect(page).toHaveBeenCalledWith(expect.objectContaining({ __kos: "theme" }), "*");
-    delete document.documentElement.dataset.theme;
   });
 
   it("relays its own frame's calls to the server and ignores anyone else's", async () => {
