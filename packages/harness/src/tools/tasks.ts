@@ -77,7 +77,6 @@ function ensureInstanceSchema(
  */
 const DUE_COLUMN = { name: "due", type: "TEXT" };
 
-
 /** Whether this chat may read and change the list: its own project's, made this turn, Maintenance's or the root's. */
 function inReach(ctx: ModuleContext, slug: string): boolean {
   const reach = reachOf(ctx);
