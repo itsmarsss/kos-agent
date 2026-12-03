@@ -9,6 +9,7 @@ import {
   type ModelRate,
   type SettingsPayload, type ModuleInfo, type SkillInfo, type McpServerInfo, type PermissionRule, type BrowserSettings, type RestartState, type Status } from "./api.js";
 import type { FaceLook } from "./api.js";
+import { noteBuiltins } from "./calendar/enabled.js";
 import { FaceEditor } from "./FaceEditor.js";
 import { ModelSettings } from "./ModelSettings.js";
 import { PageHead } from "./PageHead.js";
@@ -511,7 +512,11 @@ export function SettingsPage({
   const loadModules = useCallback(() => {
     void api
       .modules()
-      .then(setModules)
+      .then((r) => {
+        setModules(r);
+        // The calendar's nav entry and Home's strip follow its switch here at once.
+        noteBuiltins(r.builtins);
+      })
       .catch(() => setModules({ modules: [], invalid: [] }));
   }, []);
   useEffect(() => {

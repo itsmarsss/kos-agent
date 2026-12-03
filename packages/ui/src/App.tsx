@@ -53,6 +53,8 @@ import { SecretsPage } from "./SecretsPage.js";
 import { InboxPage } from "./InboxPage.js";
 import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
 import { Sidebar } from "./Sidebar.js";
+import { CalendarPage } from "./calendar/CalendarPage.js";
+import { useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
@@ -70,6 +72,9 @@ import { jobTitle, lastRunWords } from "./schedulewords.js";
 /** The poll's feeds a page waits on before it may say it is empty. */
 type Feed = "projects" | "crons" | "activity" | "memory" | "runs" | "conversations";
 
+/** The nav entries a switched-off calendar takes away. */
+const CALENDAR_HIDDEN: ReadonlySet<Route["name"]> = new Set(["calendar"]);
+
 /** "3 tables", "1 chat": a count with its noun. */
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -78,6 +83,8 @@ export function App(): React.ReactElement {
     parseRoute(window.location.hash),
   );
   const [status, setStatus] = useState<Status | null>(null);
+  /** Whether the calendar module is on: its nav entry and Home's strip go while it is off. */
+  const calendarOn = useCalendarOn();
   // Whether KOS is answering this tab, and whether the page is from an earlier boot.
   const reach = useReach();
   /** Where the owner's theme choices here stood when the status shown was asked for. */
@@ -824,6 +831,7 @@ export function App(): React.ReactElement {
       <Sidebar
         route={route}
         status={status}
+        {...(calendarOn === false ? { hidden: CALENDAR_HIDDEN } : {})}
         down={reach.down}
         inboxCount={inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length}
         busy={busy}
@@ -1351,13 +1359,21 @@ export function App(): React.ReactElement {
              sentence, but a schedule runs while nobody is watching, so it is
              worth being able to read exactly what will happen. Sat among the
              filters it read as one of them. */
-          <button
-            type="button"
-            className="btn btn--primary"
-            onClick={() => setEditingCron({})}
-          >
-            New schedule
-          </button>
+          <>
+            {/* Each schedule's runs to come and past, by the day, beside everything else dated. */}
+            {calendarOn && (
+              <a className="btn" href="#/calendar?view=week">
+                On the calendar
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn--primary"
+              onClick={() => setEditingCron({})}
+            >
+              New schedule
+            </button>
+          </>
         }
         filters={
           <Chips options={([["all", "All"], ["on", "On"], ["off", "Off"]] as const)} selected={cronFilter} onChoose={setCronFilter} />
@@ -1463,6 +1479,19 @@ export function App(): React.ReactElement {
             ),
           },
         ]}
+      />,
+    );
+  }
+
+  if (route.name === "calendar") {
+    return shell(
+      <CalendarPage
+        onOpenRun={(id) =>
+          void api
+            .run(id)
+            .then((r) => r && openInspect({ kind: "run", data: r }))
+            .catch((err: unknown) => flash("err", err instanceof Error ? err.message : String(err)))
+        }
       />,
     );
   }
