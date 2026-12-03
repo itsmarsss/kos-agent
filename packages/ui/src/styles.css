@@ -8611,7 +8611,12 @@ img.ov-shape { object-fit: fill; }
 .cal-form-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .cal-form-label { font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .cal-form-when, .cal-form-reminders { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.cal-form-rule { font-family: var(--mono); overflow-wrap: anywhere; }
+/* Repeats: a preset or Custom, its end, and the rule in a sentence under them. */
+.cal-repeat { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.cal-repeat-custom { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); }
+.cal-repeat-days button { min-width: 2.6rem; justify-content: center; }
+.cal-repeat-summary { margin: 0; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.cal-repeat-series { color: var(--faint); }
 
 /* Home's band: the rest of today, and what is next. */
 .cal-strip.panel { height: auto; margin-bottom: 0.75rem; display: flex; flex-direction: column; gap: 0.55rem; }

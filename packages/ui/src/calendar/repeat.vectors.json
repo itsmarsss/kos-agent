@@ -1,0 +1,25 @@
+{
+  "about": "Repeat rules as the dashboard (ui/src/calendar/repeat.ts) and DeviceCore (CalendarRepeat.swift) read them: the rule, the event's first day, the sentence both say, the editor's state when it can show the rule (null when it cannot), and the preset it is.",
+  "rules": [
+    { "rule": "FREQ=DAILY", "start": "2026-12-03", "summary": "Every day", "editor": { "freq": "DAILY", "interval": 1, "days": [], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "daily" },
+    { "rule": "FREQ=WEEKLY;BYDAY=TH", "start": "2026-12-03", "summary": "Every week on Thu", "editor": { "freq": "WEEKLY", "interval": 1, "days": ["TH"], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "weekly" },
+    { "rule": "FREQ=WEEKLY", "start": "2026-12-03", "summary": "Every week on Thu", "editor": { "freq": "WEEKLY", "interval": 1, "days": [], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "weekly" },
+    { "rule": "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301;BYDAY=MO,WE", "start": "2026-12-07", "summary": "Every 2 weeks on Mon, Wed until Mar 1, 2027", "editor": { "freq": "WEEKLY", "interval": 2, "days": ["MO", "WE"], "monthly": null, "yearly": null, "ends": { "kind": "until", "date": "2027-03-01" } }, "preset": "custom" },
+    { "rule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "start": "2026-12-03", "summary": "Every weekday", "editor": { "freq": "WEEKLY", "interval": 1, "days": ["MO", "TU", "WE", "TH", "FR"], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "weekdays" },
+    { "rule": "FREQ=MONTHLY;BYDAY=1TH", "start": "2026-12-03", "summary": "Every month on the first Thursday", "editor": { "freq": "MONTHLY", "interval": 1, "days": [], "monthly": { "by": "nth", "nth": 1, "weekday": "TH" }, "yearly": null, "ends": { "kind": "never" } }, "preset": "monthly-nth" },
+    { "rule": "FREQ=MONTHLY;COUNT=10;BYDAY=-1FR", "start": "2026-12-25", "summary": "Every month on the last Friday, 10 times", "editor": { "freq": "MONTHLY", "interval": 1, "days": [], "monthly": { "by": "nth", "nth": -1, "weekday": "FR" }, "yearly": null, "ends": { "kind": "count", "count": 10 } }, "preset": "monthly-last" },
+    { "rule": "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15", "start": "2026-12-15", "summary": "Every 3 months on day 15", "editor": { "freq": "MONTHLY", "interval": 3, "days": [], "monthly": { "by": "day", "day": 15 }, "yearly": null, "ends": { "kind": "never" } }, "preset": "custom" },
+    { "rule": "FREQ=MONTHLY;BYMONTHDAY=-1", "start": "2026-12-31", "summary": "Every month on the last day", "editor": { "freq": "MONTHLY", "interval": 1, "days": [], "monthly": { "by": "day", "day": -1 }, "yearly": null, "ends": { "kind": "never" } }, "preset": "custom" },
+    { "rule": "FREQ=YEARLY;BYMONTHDAY=3;BYMONTH=12", "start": "2026-12-03", "summary": "Every year on December 3", "editor": { "freq": "YEARLY", "interval": 1, "days": [], "monthly": null, "yearly": { "month": 12, "day": 3 }, "ends": { "kind": "never" } }, "preset": "yearly" },
+    { "rule": "FREQ=YEARLY;COUNT=1", "start": "2026-12-03", "summary": "Every year on December 3, once", "editor": { "freq": "YEARLY", "interval": 1, "days": [], "monthly": null, "yearly": null, "ends": { "kind": "count", "count": 1 } }, "preset": "yearly" },
+    { "rule": "FREQ=MONTHLY;BYDAY=2TU,4TU", "start": "2026-12-08", "summary": "Every month on the second Tuesday and the fourth Tuesday", "editor": null, "preset": "custom" },
+    { "rule": "FREQ=YEARLY;BYMONTH=3,6", "start": "2026-03-01", "summary": "Every year in March, June", "editor": null, "preset": "custom" },
+    { "rule": "FREQ=DAILY;BYDAY=SA,SU", "start": "2026-12-05", "summary": "Every day on Sat, Sun", "editor": null, "preset": "custom" },
+    { "rule": "FREQ=WEEKLY;BYDAY=WE,MO", "start": "2026-12-07", "summary": "Every week on Wed, Mon", "editor": null, "preset": "custom" }
+  ],
+  "presets": [
+    { "start": "2026-12-03", "labels": ["Does not repeat", "Daily", "Weekly on Thursday", "Monthly on the first Thursday", "Monthly on day 3", "Annually on December 3", "Every weekday (Monday to Friday)"] },
+    { "start": "2026-12-31", "labels": ["Does not repeat", "Daily", "Weekly on Thursday", "Monthly on the last Thursday", "Monthly on day 31", "Annually on December 31", "Every weekday (Monday to Friday)"] },
+    { "start": "2026-11-26", "labels": ["Does not repeat", "Daily", "Weekly on Thursday", "Monthly on the fourth Thursday", "Monthly on the last Thursday", "Monthly on day 26", "Annually on November 26", "Every weekday (Monday to Friday)"] }
+  ]
+}

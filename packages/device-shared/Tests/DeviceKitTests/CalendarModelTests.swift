@@ -145,7 +145,7 @@ struct CalendarModelTests {
   @Test func changesTheRuleForEveryOccurrenceWhateverWasAsked() async throws {
     let (model, line, item) = try await standupModel()
     var draft = CalendarDraft(item, clock: model.clock)
-    draft.repeats = .daily
+    draft.rule = "FREQ=DAILY"
     #expect(CalendarModel.scope(item, draft: draft, before: CalendarDraft(item, clock: model.clock), asked: .this) == .all)
     line.asked = []
     #expect(await model.change(item, to: draft, scope: .this))

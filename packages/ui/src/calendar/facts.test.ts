@@ -25,7 +25,7 @@ describe("what an item's sheet and card say", () => {
   it("tells a KOS event's repeat, reminders and who made it, and a task's list and status", () => {
     const standup: CalendarItem = { ...base, editable: true, id: "local:evt_000000000002@2026-12-04", source: "local", kind: "event", title: "Standup", start: "2026-12-04T14:30:00Z", end: "2026-12-04T14:45:00Z", eventId: "evt_000000000002", reminders: [10, 0], recurrence: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", location: "Room 4" };
     const event = { madeBy: "chat_abc", updatedAt: "2026-12-02T20:00:00Z" } as LocalEvent;
-    expect(facts(standup, { event })).toMatchObject({ Kind: "Event", Repeats: "Repeats every weekday", Reminds: "10 minutes before, At the start", Where: "Room 4", "Made by": "KOS, in a chat" });
+    expect(facts(standup, { event })).toMatchObject({ Kind: "Event", Repeats: "Every weekday", Reminds: "10 minutes before, At the start", Where: "Room 4", "Made by": "KOS, in a chat" });
     expect(fixedWords(standup)).toBeUndefined();
     const task: CalendarItem = { ...base, id: "task:errands/1", source: "task", kind: "task", title: "Stamps", start: "2026-12-04T05:00:00Z", end: "2026-12-05T05:00:00Z", allDay: true, date: "2026-12-04", endDate: "2026-12-05", list: "errands", taskId: 1, done: false };
     expect(facts(task, { detail: { task: { list: "errands", listName: "Errands", due: "2026-12-04", done: false, createdAt: "2026-12-03T14:00:00Z" } } })).toMatchObject({ List: "Errands", Status: "Open", Added: expect.stringMatching(/^Today, 9:00/) });

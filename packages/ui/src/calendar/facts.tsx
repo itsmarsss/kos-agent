@@ -4,7 +4,8 @@ import { formatDuration, stateOfRun, STATE_WORDS } from "@kos/shared";
 
 import { api, type CalendarItem, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { kindWords, repeatWords, SOURCES, whenWords } from "./items.js";
+import { kindWords, SOURCES, whenWords } from "./items.js";
+import { repeatSummary } from "./repeat.js";
 import { foldWords, isFold } from "./runs.js";
 import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
 
@@ -83,7 +84,7 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
   switch (item.source) {
     case "local":
       add("Kind", kindWords(item));
-      add("Repeats", item.recurrence ? repeatWords(item.recurrence) : undefined);
+      add("Repeats", item.recurrence ? repeatSummary(item.recurrence, item.occurrence ?? wallOf(Date.parse(item.start), zone).day) : undefined);
       add("Reminds", item.reminders?.length ? item.reminders.map(reminderWords).join(", ") : item.reminders ? "No reminder" : undefined);
       add("Where", item.location);
       if (event) {

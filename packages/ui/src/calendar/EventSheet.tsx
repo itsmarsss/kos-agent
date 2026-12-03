@@ -4,10 +4,11 @@ import { Chips, Field, SheetFoot, Switch } from "@kos/kit";
 import type { CalendarItem, LocalEventFields } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { ConfirmButton } from "../kit.js";
-import { Select } from "../Select.js";
 import { clockText, minutesOf, sameTimes, timesOf, type EventKind, type Times } from "./edit.js";
-import { isRepeating, joinRule, presetOf, presetOptions, presetRule, type RepeatPreset, splitRule } from "./items.js";
+import { isRepeating } from "./items.js";
 import { ReminderList } from "./ReminderList.js";
+import { customFrom, endProblem, parseRepeat, presetsFor, withoutEnd } from "./repeat.js";
+import { RepeatFields, ruleFrom, type RepeatDraft } from "./RepeatFields.js";
 import { addDays, daysBetween, isDay, type Day } from "./time.js";
 
 /**
@@ -25,18 +26,10 @@ const TITLE_MAX = 200;
 /** An item to change, or a new event at a time (with the title a quick create already took). */
 export type EventSheetOpen = { item: CalendarItem } | { at: Times; title?: string };
 
-type Ends = "never" | "until" | "count";
-
-export interface Draft {
+export interface Draft extends RepeatDraft {
   title: string;
   kind: EventKind;
   times: Times;
-  repeat: RepeatPreset;
-  /** The rule as it was, kept when it is one no preset makes. */
-  custom: string;
-  ends: Ends;
-  until: Day;
-  count: string;
   reminders: number[];
   location: string;
   notes: string;
@@ -49,33 +42,44 @@ function fieldTimes(t: Times): Times {
 
 export function draftOf(open: EventSheetOpen, zone: string, defaults: readonly number[]): Draft {
   if ("at" in open) {
-    return { title: open.title ?? "", kind: "event", times: fieldTimes(open.at), repeat: "none", custom: "", ends: "never", until: addDays(open.at.startDay, 30), count: "10", reminders: open.at.allDay ? [] : [...defaults], location: "", notes: "" };
+    return { title: open.title ?? "", kind: "event", times: fieldTimes(open.at), ...repeatDraftOf(null, open.at.startDay), reminders: open.at.allDay ? [] : [...defaults], location: "", notes: "" };
   }
   const { item } = open;
   const times = fieldTimes(timesOf(item, zone));
-  const rule = splitRule(item.recurrence);
   return {
     title: item.title,
     kind: item.kind === "deadline" || item.kind === "reminder" ? item.kind : "event",
     times,
-    repeat: presetOf(rule?.base, times.startDay),
-    custom: rule?.base ?? "",
-    ends: rule?.until ? "until" : rule?.count ? "count" : "never",
-    until: rule?.until ?? addDays(times.startDay, 30),
-    count: String(rule?.count ?? 10),
+    ...repeatDraftOf(item.recurrence ?? null, times.startDay),
     reminders: [...(item.reminders ?? [])],
     location: item.location ?? "",
     notes: item.notes ?? "",
   };
 }
 
-/** The rule a draft repeats by, or null for none. */
-export function ruleOf(d: Draft): string | null {
-  if (d.repeat === "none") return null;
-  const base = d.repeat === "custom" ? d.custom : presetRule(d.repeat, d.times.startDay);
-  const count = Number(d.count);
-  return joinRule({ base, ...(d.ends === "until" ? { until: d.until } : {}), ...(d.ends === "count" && Number.isInteger(count) && count > 0 ? { count } : {}) });
+/**
+ * How an event's rule opens in the form: its preset when it is one exactly,
+ * else Custom with the rule as it is (so saved untouched it is the same
+ * text), or kept whole when the form cannot show it.
+ */
+export function repeatDraftOf(rule: string | null, start: Day): RepeatDraft {
+  const plain: RepeatDraft = { repeat: "none", custom: customFrom(null, start), ends: "never", until: addDays(start, 30), count: "10", kept: null };
+  if (!rule) return plain;
+  const r = parseRepeat(rule);
+  if (!r) return { ...plain, repeat: "custom", kept: rule };
+  const preset = presetsFor(start).find((p) => p.rule === withoutEnd(rule));
+  return {
+    ...plain,
+    repeat: preset?.key ?? "custom",
+    custom: { ...r, ends: { kind: "never" } },
+    ends: r.ends.kind,
+    ...(r.ends.kind === "until" ? { until: r.ends.date } : {}),
+    ...(r.ends.kind === "count" ? { count: String(r.ends.count) } : {}),
+  };
 }
+
+/** The rule a draft repeats by, or null for none. */
+export const ruleOf = (d: Draft): string | null => ruleFrom(d, d.times.startDay);
 
 /** What is wrong with a draft as typed, before anything is sent; null when it can go. */
 export function draftProblem(d: Draft): string | null {
@@ -87,8 +91,12 @@ export function draftProblem(d: Draft): string | null {
     const after = t.allDay ? daysBetween(t.startDay, t.endDay) >= 0 : daysBetween(t.startDay, t.endDay) * 1440 + t.endMin - t.startMin > 0;
     if (!after) return "The end must be after the start.";
   }
-  if (d.repeat !== "none" && d.ends === "count" && !(Number.isInteger(Number(d.count)) && Number(d.count) >= 1 && Number(d.count) <= 1000)) return "Repeat 1 to 1,000 times.";
-  if (d.repeat !== "none" && d.ends === "until" && (!isDay(d.until) || daysBetween(t.startDay, d.until) < 0)) return "The last day must be on or after the first.";
+  if (d.repeat !== "none" && !d.kept) {
+    if (d.ends === "until" && !isDay(d.until)) return "Pick the last day it repeats on.";
+    const ends = d.ends === "count" ? ({ kind: "count", count: Number(d.count) } as const) : d.ends === "until" ? ({ kind: "until", date: d.until } as const) : ({ kind: "never" } as const);
+    const wrong = endProblem(ends, t.startDay);
+    if (wrong) return wrong;
+  }
   return null;
 }
 
@@ -241,29 +249,7 @@ export function EventSheet({
             </Field>
           )}
           <Field label="Repeats" group>
-            <Select
-              label="Repeats"
-              value={draft.repeat}
-              options={[...presetOptions(draft.times.startDay), ...(draft.repeat === "custom" ? [{ value: "custom", label: "As set by KOS" }] : [])]}
-              onChange={(repeat) => set({ repeat: repeat as RepeatPreset })}
-            />
-            {draft.repeat === "custom" && <p className="hint cal-form-rule">{draft.custom}</p>}
-            {draft.repeat !== "none" && (
-              <span className="cal-form-when">
-                <Select
-                  label="Ends"
-                  value={draft.ends}
-                  options={[
-                    { value: "never", label: "Never ends" },
-                    { value: "until", label: "Until a day" },
-                    { value: "count", label: "After a number of times" },
-                  ]}
-                  onChange={(ends) => set({ ends: ends as Ends })}
-                />
-                {draft.ends === "until" && <input type="date" className="kos-input kos-input--time cal-input-date" aria-label="Last day it repeats on" value={draft.until} onChange={(e) => isDay(e.target.value) && set({ until: e.target.value })} />}
-                {draft.ends === "count" && <input type="number" className="kos-input kos-input--n" aria-label="How many times" min={1} max={1000} value={draft.count} onChange={(e) => set({ count: e.target.value })} />}
-              </span>
-            )}
+            <RepeatFields value={draft} start={draft.times.startDay} series={repeating} rule={ruleOf(draft)} onChange={(next) => set(next)} />
           </Field>
           <Field label="Reminders" group hint={draft.reminders.length === 0 ? "None: KOS will not message you about it." : "KOS messages you, and only you, at each."}>
             <ReminderList value={draft.reminders} onChange={(reminders) => set({ reminders })} />

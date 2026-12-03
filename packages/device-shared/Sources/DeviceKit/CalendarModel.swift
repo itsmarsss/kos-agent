@@ -234,7 +234,7 @@ public final class CalendarModel: ObservableObject {
 
   /// The occurrences a change is for: all of them when the rule changed on one that repeats, else as asked.
   public static func scope(_ item: CalendarItem, draft: CalendarDraft, before: CalendarDraft, asked: CalendarScope?) -> CalendarScope? {
-    item.repeats && draft.repeats != before.repeats ? .all : asked
+    item.repeats && draft.rule != before.rule ? .all : asked
   }
 
   // MARK: Dragging

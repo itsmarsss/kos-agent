@@ -1,53 +1,5 @@
 import Foundation
 
-/// How often an event repeats, as the editor offers it: the four plain rules,
-/// or a rule made elsewhere (by KOS, on the dashboard) kept as it is.
-public enum CalendarRepeat: Hashable, Sendable {
-  case never, daily, weekly, monthly, yearly
-  case custom(String)
-
-  public init(rule: String?) {
-    switch rule {
-    case nil, "": self = .never
-    case "FREQ=DAILY": self = .daily
-    case "FREQ=WEEKLY": self = .weekly
-    case "FREQ=MONTHLY": self = .monthly
-    case "FREQ=YEARLY": self = .yearly
-    case let rule?: self = .custom(rule)
-    }
-  }
-
-  /// The rule KOS is sent: each plain one repeats on the start's own weekday, date or day of the year.
-  public var rule: String? {
-    switch self {
-    case .never: nil
-    case .daily: "FREQ=DAILY"
-    case .weekly: "FREQ=WEEKLY"
-    case .monthly: "FREQ=MONTHLY"
-    case .yearly: "FREQ=YEARLY"
-    case .custom(let rule): rule
-    }
-  }
-
-  public var words: String {
-    switch self {
-    case .never: "Does not repeat"
-    case .daily: "Every day"
-    case .weekly: "Every week"
-    case .monthly: "Every month"
-    case .yearly: "Every year"
-    case .custom: "Repeats on its own rule"
-    }
-  }
-
-  /// What the editor offers, with a custom rule the event already has kept among them.
-  public static func choices(keeping current: CalendarRepeat) -> [CalendarRepeat] {
-    let plain: [CalendarRepeat] = [.never, .daily, .weekly, .monthly, .yearly]
-    if case .custom = current { return plain + [current] }
-    return plain
-  }
-}
-
 /// A KOS event, deadline or reminder as the editor holds it, and the body
 /// each route takes from it (docs/calendar.md, Fields when making or
 /// changing one). Times go as UTC instants, which KOS reads on the event's
@@ -62,7 +14,8 @@ public struct CalendarDraft: Equatable, Sendable {
   public var end: Date
   /// An all-day event's last day, inclusive as the owner reads it.
   public var lastDay: Date
-  public var repeats: CalendarRepeat
+  /// How it repeats, as KOS keeps the rule (`CalendarRepeatRule`); nil for not at all.
+  public var rule: String?
   /// Minutes before the start; nil leaves KOS's default for the kind (a new one only).
   public var reminders: [Int]?
   public var location: String
@@ -84,11 +37,11 @@ public struct CalendarDraft: Equatable, Sendable {
     let start = clock.calendar.date(byAdding: .hour, value: hour, to: base) ?? base
     return CalendarDraft(
       title: "", kind: .event, allDay: allDay, start: allDay ? base : start, end: start.addingTimeInterval(3600), lastDay: base,
-      repeats: .never, reminders: nil, location: "", notes: "")
+      rule: nil, reminders: nil, location: "", notes: "")
   }
 
   public init(
-    title: String, kind: CalendarKind, allDay: Bool, start: Date, end: Date, lastDay: Date, repeats: CalendarRepeat, reminders: [Int]?,
+    title: String, kind: CalendarKind, allDay: Bool, start: Date, end: Date, lastDay: Date, rule: String?, reminders: [Int]?,
     location: String, notes: String
   ) {
     self.title = title
@@ -97,7 +50,7 @@ public struct CalendarDraft: Equatable, Sendable {
     self.start = start
     self.end = end
     self.lastDay = lastDay
-    self.repeats = repeats
+    self.rule = rule
     self.reminders = reminders
     self.location = location
     self.notes = notes
@@ -110,7 +63,7 @@ public struct CalendarDraft: Equatable, Sendable {
     self.init(
       title: item.title, kind: CalendarDraft.kinds.contains(item.kind) ? item.kind : .event, allDay: item.allDay, start: start,
       end: item.isSpan && !item.allDay ? item.end! : start.addingTimeInterval(3600), lastDay: clock.day(-1, after: max(after, clock.day(1, after: start))),
-      repeats: CalendarRepeat(rule: item.recurrence), reminders: item.reminders ?? [], location: item.location ?? "", notes: item.notes ?? "")
+      rule: item.recurrence, reminders: item.reminders ?? [], location: item.location ?? "", notes: item.notes ?? "")
   }
 
   /// A timed event's end, moved with its start so the length is kept.
@@ -140,7 +93,7 @@ public struct CalendarDraft: Equatable, Sendable {
   public func makeBody(clock: CalendarClock) -> JSONValue {
     var body: [String: JSONValue] = ["title": .string(cleanTitle), "kind": .string(kind.rawValue)]
     body.merge(when(clock: clock)) { _, new in new }
-    if let rule = repeats.rule { body["recurrence"] = .string(rule) }
+    if let rule { body["recurrence"] = .string(rule) }
     if let reminders { body["reminders"] = .array(reminders.map { .number(Double($0)) }) }
     if !location.isEmpty { body["location"] = .string(location) }
     if !notes.isEmpty { body["notes"] = .string(notes) }
@@ -161,7 +114,7 @@ public struct CalendarDraft: Equatable, Sendable {
     var body: [String: JSONValue] = [:]
     if cleanTitle != before.cleanTitle { body["title"] = .string(cleanTitle) }
     if kind != before.kind { body["kind"] = .string(kind.rawValue) }
-    if repeats != before.repeats { body["recurrence"] = repeats.rule.map(JSONValue.string) ?? .null }
+    if rule != before.rule { body["recurrence"] = rule.map(JSONValue.string) ?? .null }
     if let reminders, reminders != before.reminders { body["reminders"] = .array(reminders.map { .number(Double($0)) }) }
     if location != before.location { body["location"] = location.isEmpty ? .null : .string(location) }
     if notes != before.notes { body["notes"] = notes.isEmpty ? .null : .string(notes) }

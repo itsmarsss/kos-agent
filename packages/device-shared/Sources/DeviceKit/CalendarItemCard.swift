@@ -62,7 +62,7 @@ public struct CalendarItemCard: View {
     VStack(alignment: .leading, spacing: 8) {
       if let location = item.location, !location.isEmpty { fact("mappin.and.ellipse", Text.outside(location)) }
       if let notes = item.notes, !notes.isEmpty { fact("text.alignleft", Text.outsideLines(notes)) }
-      if let rule = item.recurrence { fact("repeat", Text(verbatim: CalendarRepeat(rule: rule).words)) }
+      if let rule = item.recurrence { fact("repeat", Text(verbatim: CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start)))) }
       if let reminders = item.reminders, item.source == .local {
         fact("bell", Text(verbatim: reminders.isEmpty ? "No reminder" : reminders.sorted().map(CalendarWords.reminder).joined(separator: ", ")))
       }

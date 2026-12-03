@@ -3,7 +3,7 @@ import { stateOfRun, type State } from "@kos/shared";
 import type { CalendarItem, CalendarScope, CalendarSource } from "../api.js";
 import { daysOf } from "./layout.js";
 import { foldWords, isFold } from "./runs.js";
-import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf, weekdayOf, type Day } from "./time.js";
+import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf } from "./time.js";
 
 /** The sources, in the order the legend shows them, each by the name the owner knows it by. */
 export const SOURCES: readonly { id: CalendarSource; label: string; hint: string }[] = [
@@ -90,103 +90,6 @@ export function targetOf(item: CalendarItem, scope?: CalendarScope): { id: strin
   const id = item.eventId ?? item.id;
   if (!isRepeating(item) || !scope) return { id };
   return scope === "this" ? { id, scope, occurrence: item.occurrence! } : { id, scope };
-}
-
-// Repeats: the few rules a person picks from, and any other kept as it is.
-
-export type RepeatPreset = "none" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly" | "custom";
-
-const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
-const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-/** A rule's repeat apart from its end (`UNTIL`, `COUNT`). */
-export interface RepeatRule {
-  base: string;
-  until?: Day;
-  count?: number;
-}
-
-export function splitRule(rule: string | null | undefined): RepeatRule | null {
-  if (!rule) return null;
-  const parts = rule.split(";").filter(Boolean);
-  const out: RepeatRule = { base: "" };
-  const kept: string[] = [];
-  for (const part of parts) {
-    const [key, value = ""] = part.split("=");
-    if (key === "UNTIL" && /^\d{8}/.test(value)) out.until = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
-    else if (key === "COUNT" && /^\d+$/.test(value)) out.count = Number(value);
-    else kept.push(part);
-  }
-  out.base = kept.join(";");
-  return out;
-}
-
-export function joinRule(rule: RepeatRule): string {
-  return [rule.base, ...(rule.until ? [`UNTIL=${rule.until.replaceAll("-", "")}`] : []), ...(rule.count ? [`COUNT=${rule.count}`] : [])].join(";");
-}
-
-/** The base rule a preset means for an event starting on `day`. */
-export function presetRule(preset: Exclude<RepeatPreset, "none" | "custom">, day: Day): string {
-  switch (preset) {
-    case "daily":
-      return "FREQ=DAILY";
-    case "weekdays":
-      return "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
-    case "weekly":
-      return `FREQ=WEEKLY;BYDAY=${BYDAY[weekdayOf(day)]}`;
-    case "monthly":
-      return `FREQ=MONTHLY;BYMONTHDAY=${Number(day.slice(8, 10))}`;
-    case "yearly":
-      return "FREQ=YEARLY";
-  }
-}
-
-/** Which preset a base rule is, for an event starting on `day`; one no preset makes is custom. */
-export function presetOf(base: string | undefined, day: Day): RepeatPreset {
-  if (!base) return "none";
-  const plain = (["daily", "weekdays", "weekly", "monthly", "yearly"] as const).find((p) => presetRule(p, day) === base);
-  if (plain) return plain;
-  // A weekly or yearly rule with no day named repeats on the start's own.
-  if (base === "FREQ=WEEKLY") return "weekly";
-  if (base === "FREQ=MONTHLY") return "monthly";
-  return "custom";
-}
-
-/** The presets offered for a start day, each in words that say which day. */
-export function presetOptions(day: Day): { value: RepeatPreset; label: string }[] {
-  const weekday = WEEKDAY_NAMES[weekdayOf(day)]!;
-  return [
-    { value: "none", label: "Does not repeat" },
-    { value: "daily", label: "Every day" },
-    { value: "weekdays", label: "Every weekday, Monday to Friday" },
-    { value: "weekly", label: `Every week on ${weekday}` },
-    { value: "monthly", label: `Every month on the ${ordinal(Number(day.slice(8, 10)))}` },
-    { value: "yearly", label: "Every year" },
-  ];
-}
-
-function ordinal(n: number): string {
-  const tail = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
-  return `${n}${tail}`;
-}
-
-/** A rule in a few words, for a sheet and the list: "Repeats every week on Monday". */
-export function repeatWords(rule: string | undefined): string {
-  const split = splitRule(rule);
-  if (!split) return "";
-  const fields = new Map(split.base.split(";").map((p) => p.split("=") as [string, string]));
-  const freq = fields.get("FREQ");
-  const every = Number(fields.get("INTERVAL") ?? 1);
-  const unit = freq === "DAILY" ? "day" : freq === "WEEKLY" ? "week" : freq === "MONTHLY" ? "month" : freq === "YEARLY" ? "year" : null;
-  if (!unit) return "Repeats";
-  const days = fields.get("BYDAY");
-  const named = days && /^(MO|TU|WE|TH|FR|SA|SU)(,(MO|TU|WE|TH|FR|SA|SU))*$/.test(days) ? days.split(",").map((d) => WEEKDAY_NAMES[BYDAY.indexOf(d as (typeof BYDAY)[number])]) : null;
-  let words = every > 1 ? `Repeats every ${every} ${unit}s` : `Repeats every ${unit}`;
-  if (days === "MO,TU,WE,TH,FR") words = "Repeats every weekday";
-  else if (named) words += ` on ${named.join(", ")}`;
-  if (split.until) words += `, until ${split.until}`;
-  if (split.count) words += `, ${split.count} times`;
-  return words;
 }
 
 // Reminders.

@@ -229,6 +229,67 @@ struct CalendarTests {
     #expect(CalendarRuns.shown(feed.items + [quiet, next]).map(\.id) == ["cron:day/5@2026-12-03", "cron:run/104", "next"])
   }
 
+  // MARK: Repeating, as the dashboard reads it
+
+  /// The vectors the dashboard's tests read too (ui/src/calendar/repeat.vectors.json).
+  private struct Vectors: Decodable {
+    struct Rule: Decodable {
+      let rule: String
+      let start: String
+      let summary: String
+      let editor: Editor?
+      let preset: String
+    }
+    struct Editor: Decodable {
+      struct Monthly: Decodable { let by: String; let day: Int?; let nth: Int?; let weekday: String? }
+      struct Yearly: Decodable { let month: Int; let day: Int }
+      struct Ends: Decodable { let kind: String; let date: String?; let count: Int? }
+      let freq: String
+      let interval: Int
+      let days: [String]
+      let monthly: Monthly?
+      let yearly: Yearly?
+      let ends: Ends
+
+      var rule: CalendarRepeatRule {
+        let ends: CalendarRepeatRule.Ends = self.ends.kind == "until" ? .until(self.ends.date!) : self.ends.kind == "count" ? .count(self.ends.count!) : .never
+        let monthly: CalendarRepeatRule.Monthly? = monthly.map { $0.by == "day" ? .day($0.day!) : .nth($0.nth!, $0.weekday!) }
+        return CalendarRepeatRule(freq: .init(rawValue: freq)!, interval: interval, days: days, monthly: monthly, yearly: yearly.map { ($0.month, $0.day) }, ends: ends)
+      }
+    }
+    struct Presets: Decodable { let start: String; let labels: [String] }
+    let rules: [Rule]
+    let presets: [Presets]
+  }
+
+  private func vectors() throws -> Vectors {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../ui/src/calendar/repeat.vectors.json").standardized
+    return try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
+  }
+
+  @Test func saysReadsAndWritesEveryRuleAsTheDashboardDoes() throws {
+    let v = try vectors()
+    #expect(v.rules.count >= 15)
+    for r in v.rules {
+      #expect(CalendarRepeatRule.summary(r.rule, start: r.start) == r.summary, "\(r.rule)")
+      #expect(CalendarRepeatRule(rule: r.rule) == r.editor?.rule, "\(r.rule)")
+      if let editor = r.editor { #expect(editor.rule.text == r.rule) }
+      #expect(CalendarRepeatRule.presetKey(r.rule, start: r.start) == r.preset, "\(r.rule)")
+      // Opened and saved untouched, the rule is the same text.
+      #expect(CalendarRepeatDraft(rule: r.rule, start: r.start).rule(start: r.start) == r.rule, "\(r.rule)")
+    }
+    for p in v.presets {
+      #expect(CalendarRepeatRule.presets(for: p.start).map(\.label) == p.labels)
+      for preset in CalendarRepeatRule.presets(for: p.start) { if let rule = preset.rule { #expect(CalendarRepeatRule(rule: rule) != nil) } }
+    }
+    var draft = CalendarRepeatDraft(rule: "FREQ=WEEKLY;BYDAY=MO,WE", start: "2026-12-07")
+    draft.ends = .count(5)
+    #expect(draft.rule(start: "2026-12-07") == "FREQ=WEEKLY;COUNT=5;BYDAY=MO,WE")
+    draft.ends = .count(0)
+    #expect(draft.problem(start: "2026-12-07") == "Repeat 1 to 1,000 times.")
+    #expect(CalendarRepeatRule.withEnd("FREQ=MONTHLY;BYDAY=2TU,4TU", .count(3)) == "FREQ=MONTHLY;BYDAY=2TU,4TU")
+  }
+
   @Test func sweepsQuarterHoursAndSaysAMoveFromAndTo() {
     #expect(CalendarDrag.sweep(pressed: 607, now: 682) == (600, 675))
     #expect(CalendarDrag.sweep(pressed: 600, now: 540) == (540, 615))
@@ -298,7 +359,7 @@ struct CalendarTests {
     draft.title = "  Dentist\n"
     draft.moveStart(to: start)
     draft.reminders = [30]
-    draft.repeats = .monthly
+    draft.rule = "FREQ=MONTHLY"
     #expect(draft.problem == nil)
     #expect(
       draft.makeBody(clock: toronto)
@@ -324,12 +385,12 @@ struct CalendarTests {
     let item = try standup()
     let before = CalendarDraft(item, clock: toronto)
     #expect(before.changeBody(from: before, clock: toronto).isEmpty)
-    #expect(before.repeats == .custom("FREQ=WEEKLY;BYDAY=MO") && before.reminders == [10])
+    #expect(before.rule == "FREQ=WEEKLY;BYDAY=MO" && before.reminders == [10])
 
     var after = before
     after.title = "Standup (short)"
     after.location = "Room 2"
-    after.repeats = .never
+    after.rule = nil
     #expect(after.changeBody(from: before, clock: toronto) == ["title": .string("Standup (short)"), "location": .string("Room 2"), "recurrence": .null])
 
     var later = before

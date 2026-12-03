@@ -84,7 +84,7 @@ public enum CalendarWords {
   public static func card(_ item: CalendarItem, _ clock: CalendarClock) -> String {
     var lines = [CalendarText.line(item.title), "\(date(item.start, clock, weekday: true, short: true)), \(when(item, clock))", source(item)]
     if let location = item.location, !location.isEmpty { lines.append(CalendarText.line(location)) }
-    if let rule = item.recurrence { lines.append(CalendarRepeat(rule: rule).words) }
+    if let rule = item.recurrence { lines.append(CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start))) }
     if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }
     if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
     switch item.source {

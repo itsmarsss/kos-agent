@@ -14,6 +14,8 @@ public struct CalendarEditor: View {
   @State private var draft: CalendarDraft
   @State private var scope: CalendarScope = .this
   @State private var reminder: ReminderChoice
+  /// How it repeats, as the repeat fields hold it; written into the draft's rule as it changes.
+  @State private var repeating: CalendarRepeatDraft
   /// Why KOS would not take it, in its words, until the next try.
   @State private var refused: String?
 
@@ -39,6 +41,7 @@ public struct CalendarEditor: View {
     self.done = done
     _draft = State(initialValue: draft)
     _reminder = State(initialValue: ReminderChoice(draft.reminders))
+    _repeating = State(initialValue: CalendarRepeatDraft(rule: draft.rule, start: model.clock.key(draft.start)))
   }
 
   private var clock: CalendarClock { model.clock }
@@ -59,7 +62,9 @@ public struct CalendarEditor: View {
         }
       }
       times
-      choices("Repeats", CalendarRepeat.choices(keeping: draft.repeats).map { ($0, $0.words) }, selected: draft.repeats) { draft.repeats = $0 }
+      CalendarRepeatFields(value: $repeating, start: clock.key(draft.start), clock: clock, series: item?.repeats == true)
+        .onChange(of: repeating) { _, now in draft.rule = now.rule(start: clock.key(draft.start)) }
+        .onChange(of: clock.key(draft.start)) { _, day in draft.rule = repeating.rule(start: day) }
       if !(draft.kind == .deadline && draft.allDay) || draft.reminders?.isEmpty == false {
         choices("Remind me", ReminderChoice.offered(keeping: reminder, new: item == nil).map { ($0, $0.words) }, selected: reminder) { choice in
           reminder = choice
@@ -109,7 +114,7 @@ public struct CalendarEditor: View {
   }
 
   private var foot: some View {
-    let problem = draft.problem
+    let problem = draft.problem ?? repeating.problem(start: clock.key(draft.start))
     return VStack(alignment: .leading, spacing: 8) {
       if let problem {
         Text(problem).font(.kos(.small)).foregroundStyle(Theme.muted)

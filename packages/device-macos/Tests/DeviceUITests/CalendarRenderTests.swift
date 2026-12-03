@@ -100,7 +100,16 @@ struct CalendarRenderTests {
     }
     // The editor as the panel holds it, for a new one and for one that repeats.
     let standup = try #require(model.feed?.items.first { $0.title == "Standup" })
-    for (name, editor) in [("new", CalendarEditor(model: model, day: Date()) {}), ("repeating", CalendarEditor(model: model, item: standup) {})] {
+    let custom = CalendarItem(
+      id: standup.id, source: .local, kind: .event, title: "Standup", start: standup.start, end: standup.end, trust: .owner, editable: true, reminders: [10],
+      recurrence: "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301;BYDAY=MO,WE", eventId: standup.eventId, occurrence: standup.occurrence)
+    let kept = CalendarItem(
+      id: standup.id, source: .local, kind: .event, title: "Standup", start: standup.start, end: standup.end, trust: .owner, editable: true, reminders: [10],
+      recurrence: "FREQ=MONTHLY;BYDAY=2TU,4TU", eventId: standup.eventId, occurrence: standup.occurrence)
+    for (name, editor) in [
+      ("new", CalendarEditor(model: model, day: Date()) {}), ("repeating", CalendarEditor(model: model, item: standup) {}),
+      ("custom", CalendarEditor(model: model, item: custom) {}), ("kept", CalendarEditor(model: model, item: kept) {}),
+    ] {
       try render("calendar-editor-\(name)", editor.padding(18).frame(width: CalendarView.panel, height: 860, alignment: .top).background(Theme.panel), size: CGSize(width: CalendarView.panel, height: 860))
     }
   }
