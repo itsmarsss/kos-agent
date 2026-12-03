@@ -38,7 +38,9 @@ public final class CalendarModel: ObservableObject {
   /// What just happened or why it did not, said for a moment by the shell.
   @Published public var said: Said?
 
-  public struct Said: Equatable, Sendable {
+  /// Each one its own, so the same words said twice are shown twice.
+  public struct Said: Equatable, Identifiable, Sendable {
+    public let id = UUID()
     public let words: String
     public let failed: Bool
   }
@@ -140,13 +142,13 @@ public final class CalendarModel: ObservableObject {
     reload()
   }
 
-  /// A day picked in the month or the week: the span moves to it, a month staying put while it is inside.
+  /// A day picked in the month or the week: the span moves to it, and is read again when that moves what it covers.
   public func pick(_ day: Date, as next: Span? = nil) {
-    let wasInside = range
+    let was = range
     anchor = clock.startOfDay(day)
     if let next, next != span {
       span = next
-    } else if anchor < wasInside.from || anchor >= clock.day(wasInside.days, after: wasInside.from) {
+    } else if range != was {
       reload()
     }
   }

@@ -161,9 +161,12 @@ public struct CalendarStrip: View {
       ForEach(soon.today) { item in row(item, clock) }
       if !soon.next.isEmpty {
         Text("NEXT").font(.kos(.tiny, .semibold)).tracking(0.88).foregroundStyle(Theme.faint).padding(.top, 8).padding(.bottom, 2)
-        ForEach(soon.next) { item in
+        ForEach(Array(soon.next.enumerated()), id: \.element.id) { n, item in
           VStack(alignment: .leading, spacing: 0) {
-            Text(CalendarWords.day(item.start, clock, now: now)).font(.kos(.tiny)).foregroundStyle(Theme.faint).padding(.leading, 68)
+            // The day once, over its first item.
+            if n == 0 || !clock.sameDay(soon.next[n - 1].start, item.start) {
+              Text(CalendarWords.day(item.start, clock, now: now)).font(.kos(.tiny)).foregroundStyle(Theme.faint).padding(.leading, 68)
+            }
             row(item, clock)
           }
         }

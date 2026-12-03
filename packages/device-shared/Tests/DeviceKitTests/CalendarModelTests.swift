@@ -78,7 +78,7 @@ struct CalendarModelTests {
     let change = try #require(line.asked.first { $0.method == "POST" })
     #expect(change.path == "/api/calendar/events/evt_0123456789ab")
     #expect(change.body == .object(["title": .string("Standup, short"), "scope": .string("this"), "occurrence": .string("2026-12-07")]))
-    #expect(model.said == .init(words: "Saved Standup, short", failed: false))
+    #expect(model.said?.words == "Saved Standup, short" && model.said?.failed == false)
 
     line.asked = []
     #expect(await model.remove(item, scope: .all))

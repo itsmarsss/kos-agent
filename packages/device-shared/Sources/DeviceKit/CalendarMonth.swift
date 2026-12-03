@@ -112,10 +112,10 @@ private struct MonthDay: View {
     .accessibilityAddTraits(picked ? .isSelected : [])
   }
 
-  /// One dot a source, in the order they come.
+  /// One dot a colour, in the order they come: a source's, or a failed run's.
   private var sources: [Color] {
-    var seen: [CalendarSource] = []
-    for item in day.items where !seen.contains(item.source) { seen.append(item.source) }
-    return seen.map(\.tint)
+    var seen: [Color] = []
+    for item in day.items where !seen.contains(item.tint) { seen.append(item.tint) }
+    return seen
   }
 }
