@@ -8678,6 +8678,8 @@ img.ov-shape { object-fit: fill; }
   .cal-dayhead-name { font-size: var(--text-xs); letter-spacing: 0.02em; }
   .cal-dayhead-num { width: 1.6rem; height: 1.6rem; font-size: var(--text-md); }
   .cal-view--week .cal-block .cal-item-when { display: none; }
+  /* A week's busy day on a phone: its title alone, the count in its card. */
+  .cal-view--week .cal-bar .cal-count { display: none; }
   .cal-view--week .cal-block { padding-inline: 3px; }
   .cal-month-grid { grid-auto-rows: minmax(3.6rem, auto); }
   .cal-month-head span { padding-inline: 0.25rem; text-align: center; }

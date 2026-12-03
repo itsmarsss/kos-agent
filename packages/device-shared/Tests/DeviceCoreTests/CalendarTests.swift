@@ -229,6 +229,22 @@ struct CalendarTests {
     #expect(CalendarRuns.shown(feed.items + [quiet, next]).map(\.id) == ["cron:day/5@2026-12-03", "cron:run/104", "next"])
   }
 
+  @Test func sweepsQuarterHoursAndSaysAMoveFromAndTo() {
+    #expect(CalendarDrag.sweep(pressed: 607, now: 682) == (600, 675))
+    #expect(CalendarDrag.sweep(pressed: 600, now: 540) == (540, 615))
+    #expect(CalendarDrag.sweep(pressed: 1430, now: 2000) == (1425, 1440))
+    #expect(CalendarDrag.snapped(37) == 30)
+    let task = CalendarItem(id: "task:errands/1", source: .task, kind: .task, title: "Stamps", start: at("2026-12-04T05:00:00Z"), end: at("2026-12-05T05:00:00Z"), allDay: true, date: "2026-12-04", endDate: "2026-12-05", list: "errands", taskId: 1, done: false)
+    let run = CalendarItem(id: "cron:1@x", source: .cron, kind: .run, title: "Digest", start: at("2026-12-04T14:00:00Z"), state: "scheduled")
+    #expect(CalendarDrag.canDrag(task) && !CalendarDrag.canDrag(run))
+    let move = CalendarMove(item: task, minutes: 2 * 1440)
+    #expect(move.due(clock: toronto) == "2026-12-06")
+    #expect(move.moved(clock: toronto).date == "2026-12-06" && move.moved(clock: toronto).endDate == "2026-12-07")
+    let words = move.words(clock: toronto)
+    #expect(words.from.hasPrefix("Fri, Dec 4") && words.to.hasPrefix("Sun, Dec 6"))
+    #expect(CalendarWords.card(run, toronto).hasSuffix("Change the schedule to move this."))
+  }
+
   @Test func drawsARunAsAMarkAndSaysAShortSpanAsOneTime() {
     let day = toronto.date("2026-12-03")!
     let long = run("long", job: 2, "2026-12-03T13:00:00Z", "2026-12-03T13:40:00Z", state: "partial")

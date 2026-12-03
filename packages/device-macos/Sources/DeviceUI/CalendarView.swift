@@ -5,7 +5,8 @@ import SwiftUI
 /// KOS for Mac's calendar window: the week by default, or a day, the month
 /// or the agenda, with the way back and forth and New at the top, where
 /// Google stands under them, and the item or the editor in a panel at the
-/// right. A double press on an empty time makes an event there; a day in
+/// right. A double press on an empty time, or a sweep down it, makes an
+/// event there; a KOS event or a task dragged asks to move first; a day in
 /// the month opens that day.
 public struct CalendarView: View {
   @ObservedObject private var model: CalendarModel
@@ -16,7 +17,7 @@ public struct CalendarView: View {
   /// What the editor is open for.
   enum Editing: Equatable {
     case new(Date)
-    case at(Date)
+    case at(Date, until: Date?)
     case change(CalendarItem)
   }
 
@@ -56,6 +57,9 @@ public struct CalendarView: View {
     .overlay(alignment: .bottom) { note }
     .background(Theme.bg)
     .animation(Theme.spring, value: editing != nil || model.opened != nil)
+    .sheet(item: Binding(get: { model.pendingMove }, set: { if $0 == nil { model.cancelMove() } })) { move in
+      CalendarMoveSheet(model: model, move: move)
+    }
     .task { await model.ensure() }
     .onChange(of: model.said) { _, now in said = now }
     .task(id: said?.id) {
@@ -145,10 +149,18 @@ public struct CalendarView: View {
     let now = model.now()
     switch model.span {
     case .day, .week:
-      CalendarTimeGrid(days: model.days, clock: clock, now: now, selected: model.opened?.id, open: open) { time in
-        model.opened = nil
-        editing = .at(time)
-      }
+      CalendarTimeGrid(
+        days: model.days, clock: clock, now: now, selected: model.opened?.id, open: open,
+        make: { time in
+          model.opened = nil
+          editing = .at(time, until: nil)
+        },
+        sweep: { from, to in
+          model.opened = nil
+          editing = .at(from, until: to)
+        },
+        move: { model.ask($0) }
+      )
       .id(model.range.from)
     case .month:
       CalendarMonthGrid(month: model.anchor, days: model.days, clock: clock, now: now, picked: nil, titles: 3) { model.pick($0, as: .day) }
@@ -208,7 +220,7 @@ public struct CalendarView: View {
     }
     switch editing {
     case .new(let day): CalendarEditor(model: model, day: day, done: done).id("new")
-    case .at(let time): CalendarEditor(model: model, at: time, done: done).id(time)
+    case .at(let time, let until): CalendarEditor(model: model, at: time, until: until, done: done).id(time)
     case .change(let item): CalendarEditor(model: model, item: item, done: done).id(item.id)
     }
   }

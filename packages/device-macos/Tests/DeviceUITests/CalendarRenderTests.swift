@@ -92,6 +92,12 @@ struct CalendarRenderTests {
     model.opened = model.feed?.items.first { $0.title.hasPrefix("**Free**") }
     try render("calendar-item-google", CalendarView(model: model), size: CalendarView.size)
     try render("calendar-smallest", CalendarView(model: model), size: CalendarView.smallest)
+    // A drag's confirmation, for a single event and for one that repeats (its scope asked in it).
+    let dentist = try #require(model.feed?.items.first { $0.title == "Dentist" })
+    let standupItem = try #require(model.feed?.items.first { $0.title == "Standup" })
+    for (name, item) in [("single", dentist), ("repeating", standupItem)] {
+      try render("calendar-move-\(name)", CalendarMoveSheet(model: model, move: CalendarMove(item: item, minutes: 1440 + 30)), size: CGSize(width: 380, height: 260))
+    }
     // The editor as the panel holds it, for a new one and for one that repeats.
     let standup = try #require(model.feed?.items.first { $0.title == "Standup" })
     for (name, editor) in [("new", CalendarEditor(model: model, day: Date()) {}), ("repeating", CalendarEditor(model: model, item: standup) {})] {

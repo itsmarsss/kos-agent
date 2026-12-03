@@ -79,6 +79,22 @@ public enum CalendarWords {
     }
   }
 
+  /// An item's card, line by line, as a pointer resting on it shows it (the dashboard's hover card, in words): its title,
+  /// when, what it is and where from, its place and repeat, a run's error, and where it is changed when not here.
+  public static func card(_ item: CalendarItem, _ clock: CalendarClock) -> String {
+    var lines = [CalendarText.line(item.title), "\(date(item.start, clock, weekday: true, short: true)), \(when(item, clock))", source(item)]
+    if let location = item.location, !location.isEmpty { lines.append(CalendarText.line(location)) }
+    if let rule = item.recurrence { lines.append(CalendarRepeat(rule: rule).words) }
+    if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }
+    if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
+    switch item.source {
+    case .cron: lines.append("Change the schedule to move this.")
+    case .google: lines.append("Read only here: change it in Google Calendar.")
+    default: break
+    }
+    return lines.joined(separator: "\n")
+  }
+
   /// How a run went, or that it is still to come: "Done", "Failed", "To come".
   public static func outcome(_ item: CalendarItem) -> String {
     switch item.state {

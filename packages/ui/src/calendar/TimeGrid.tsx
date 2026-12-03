@@ -215,28 +215,28 @@ export function TimeGrid({
             const shift = barDrag?.item.id === bar.item.id ? barDrag.days : 0;
             const col = Math.max(0, Math.min(days.length - bar.span, bar.col + shift));
             return (
-            <ItemHover key={bar.item.id} item={bar.item} zone={zone}>
-              <button
-                type="button"
-                className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}${canDrag(bar.item) ? " is-editable" : ""}${shift ? " is-dragging" : ""}`}
-                style={{ gridColumn: `${col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
-                aria-label={itemLabel(bar.item, zone)}
-                onPointerDown={(e) => barStart(e, bar.item)}
-                onPointerMove={barMove}
-                onPointerUp={barEnd}
-                onPointerCancel={barEnd}
-                onClick={() => {
-                  if (dragged.current) {
-                    dragged.current = false;
-                    return;
-                  }
-                  onOpen(bar.item);
-                }}
-              >
-                <span className="cal-item-title">{bar.item.title}</span>
-                {isFold(bar.item) && <span className="cal-count">{foldCount(bar.item)}</span>}
-              </button>
-            </ItemHover>
+              <ItemHover key={bar.item.id} item={bar.item} zone={zone}>
+                <button
+                  type="button"
+                  className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}${canDrag(bar.item) ? " is-editable" : ""}${shift ? " is-dragging" : ""}`}
+                  style={{ gridColumn: `${col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
+                  aria-label={itemLabel(bar.item, zone)}
+                  onPointerDown={(e) => barStart(e, bar.item)}
+                  onPointerMove={barMove}
+                  onPointerUp={barEnd}
+                  onPointerCancel={barEnd}
+                  onClick={() => {
+                    if (dragged.current) {
+                      dragged.current = false;
+                      return;
+                    }
+                    onOpen(bar.item);
+                  }}
+                >
+                  <span className="cal-item-title">{bar.item.title}</span>
+                  {isFold(bar.item) && <span className="cal-count">{foldCount(bar.item)}</span>}
+                </button>
+              </ItemHover>
             );
           })}
         </div>

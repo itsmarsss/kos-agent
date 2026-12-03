@@ -66,6 +66,33 @@ struct CalendarModelTests {
     #expect(model.error == "KOS couldn't do that: from must be a date")
   }
 
+  @Test func asksBeforeADragMovesAnythingAndSendsATasksDueThroughItsRoute() async throws {
+    let items = #"""
+      [{"id":"local:evt_0123456789ab@2026-12-07","source":"local","kind":"event","title":"Standup","start":"2026-12-07T14:00:00Z","end":"2026-12-07T14:15:00Z","allDay":false,"trust":"owner","editable":true,"eventId":"evt_0123456789ab","occurrence":"2026-12-07","reminders":[10],"recurrence":"FREQ=WEEKLY;BYDAY=MO"},
+       {"id":"task:errands/1","source":"task","kind":"task","title":"Stamps","start":"2026-12-08T18:00:00Z","end":null,"allDay":false,"trust":"owner","editable":false,"list":"errands","taskId":1,"done":false},
+       {"id":"google:primary/g1","source":"google","kind":"event","title":"Lunch","start":"2026-12-08T17:00:00Z","end":"2026-12-08T18:00:00Z","allDay":false,"trust":"external","editable":false}]
+      """#
+    let line = Line { DashboardReply(call: $0.call, status: 200, body: self.feed(items: items)) }
+    let model = CalendarModel(dashboard: dashboard(line), span: .agenda, now: { self.at("2026-12-03T16:00:00Z") })
+    await model.load()
+    let feed = try #require(model.feed)
+    // Google's is not dragged at all.
+    model.ask(CalendarMove(item: feed.items[2], minutes: 60))
+    #expect(model.pendingMove == nil)
+    // Held and drawn where it would go; Cancel puts it back and sends nothing.
+    model.ask(CalendarMove(item: feed.items[1], minutes: 1440 + 30))
+    #expect(model.days.flatMap(\.items).first { $0.id == "task:errands/1" }?.start == at("2026-12-09T18:30:00Z"))
+    model.cancelMove()
+    #expect(model.days.flatMap(\.items).first { $0.id == "task:errands/1" }?.start == at("2026-12-08T18:00:00Z"))
+    #expect(!line.asked.contains { $0.method == "POST" })
+    model.ask(CalendarMove(item: feed.items[1], minutes: 1440 + 30))
+    #expect(await model.confirmMove())
+    let due = try #require(line.asked.first { $0.method == "POST" })
+    #expect(due.path == "/api/calendar/tasks/task%3Aerrands%2F1/due")
+    #expect(due.body == .object(["due": .string("2026-12-09T13:30")]))
+    #expect(model.pendingMove == nil)
+  }
+
   @Test func changesOneOccurrenceByTheEventsIdWithItsScope() async throws {
     let standup = #"[{"id":"local:evt_0123456789ab@2026-12-07","source":"local","kind":"event","title":"Standup","start":"2026-12-07T14:00:00Z","end":"2026-12-07T14:15:00Z","allDay":false,"trust":"owner","editable":true,"eventId":"evt_0123456789ab","occurrence":"2026-12-07","reminders":[10],"recurrence":"FREQ=WEEKLY;BYDAY=MO"}]"#
     let line = Line { DashboardReply(call: $0.call, status: 200, body: self.feed(items: standup)) }

@@ -24,10 +24,11 @@ public struct CalendarEditor: View {
     self.init(model: model, item: item, draft: draft, large: large, done: done)
   }
 
-  /// A new one at a time picked on the grid, an hour long.
-  public init(model: CalendarModel, at time: Date, large: Bool = false, done: @escaping () -> Void) {
+  /// A new one at a time picked on the grid, an hour long, or to `until` when it was swept out.
+  public init(model: CalendarModel, at time: Date, until: Date? = nil, large: Bool = false, done: @escaping () -> Void) {
     var draft = CalendarDraft.new(on: time, now: model.now(), clock: model.clock)
     draft.moveStart(to: time)
+    if let until, until > time { draft.end = until }
     self.init(model: model, item: nil, draft: draft, large: large, done: done)
   }
 

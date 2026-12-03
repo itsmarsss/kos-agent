@@ -43,6 +43,8 @@ public final class CalendarModel: ObservableObject {
   @Published public var opened: CalendarItem?
   /// What just happened or why it did not, said for a moment by the shell.
   @Published public var said: Said?
+  /// A drag let go, drawn where it would go until the owner says Move or Cancel.
+  @Published public private(set) var pendingMove: CalendarMove?
 
   /// Each one its own, so the same words said twice are shown twice.
   public struct Said: Equatable, Identifiable, Sendable {
@@ -89,7 +91,10 @@ public final class CalendarModel: ObservableObject {
   /// The items the feed has, by day, over the span, quiet runs left out (`CalendarRuns`).
   public var days: [CalendarDay] {
     let range = range
-    return clock.days(CalendarRuns.shown(feed?.items ?? []), from: range.from, count: range.days)
+    let clock = clock
+    var items = CalendarRuns.shown(feed?.items ?? [])
+    if let pendingMove { items = items.map { $0.id == pendingMove.item.id ? pendingMove.moved(clock: clock) : $0 } }
+    return clock.days(items, from: range.from, count: range.days)
   }
 
   public var google: GoogleStanding? { GoogleStanding(feed?.sources[.google]) }
@@ -232,6 +237,48 @@ public final class CalendarModel: ObservableObject {
     item.repeats && draft.repeats != before.repeats ? .all : asked
   }
 
+  // MARK: Dragging
+
+  /// A drag let go: held, drawn where it would go, until `confirmMove` or `cancelMove`. Only what may be dragged.
+  public func ask(_ move: CalendarMove) {
+    guard CalendarDrag.canDrag(move.item), move.minutes != 0 else { return }
+    pendingMove = move
+  }
+
+  /// Cancel: the block goes back.
+  public func cancelMove() {
+    pendingMove = nil
+  }
+
+  /// Move: a task's due, or a KOS event for the occurrences `scope` names; true once KOS has it.
+  @discardableResult
+  public func confirmMove(scope: CalendarScope? = nil) async -> Bool {
+    guard let move = pendingMove else { return false }
+    defer { pendingMove = nil }
+    let item = move.item
+    if item.source == .task {
+      return await act {
+        _ = try await dashboard.post("/api/calendar/tasks/\(Self.pathPart(item.id))/due", body: .object(["due": .string(move.due(clock: clock))]))
+        return "Moved \(CalendarText.line(item.title))"
+      }
+    }
+    var draft = CalendarDraft(item, clock: clock)
+    let days = move.minutes / 1440
+    if draft.allDay {
+      draft.start = clock.day(days, after: draft.start)
+      draft.lastDay = clock.day(days, after: draft.lastDay)
+    } else {
+      draft.start = draft.start.addingTimeInterval(TimeInterval(move.minutes * 60))
+      draft.end = draft.end.addingTimeInterval(TimeInterval(move.minutes * 60))
+    }
+    return await change(item, to: draft, scope: scope)
+  }
+
+  /// An id as one part of a route's path.
+  static func pathPart(_ id: String) -> String {
+    id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? id
+  }
+
   /// Removes a KOS item, one occurrence or the series; true once KOS has.
   @discardableResult
   public func remove(_ item: CalendarItem, scope: CalendarScope?) async -> Bool {
@@ -254,6 +301,7 @@ public final class CalendarModel: ObservableObject {
     busy = false
     said = nil
     opened = nil
+    pendingMove = nil
   }
 
   // MARK: Inside
