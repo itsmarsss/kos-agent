@@ -1,3 +1,4 @@
+import DeviceCore
 import Foundation
 
 /// One page's worth of the dashboard, read: what it last said, whether it is

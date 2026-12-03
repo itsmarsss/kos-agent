@@ -142,6 +142,13 @@ public struct HomeView: View {
       if let update = model.update, let words = UpdateWords(update) {
         updateCard(update, words).transition(.opacity.combined(with: .move(edge: .top)))
       }
+      if let calendar = model.calendar, !model.kos.isEmpty {
+        CalendarToday(model: calendar) {
+          KOSSection("Today") {
+            Card { CalendarStrip(model: calendar, open: { model.actions.openCalendar(nil) }, openItem: model.actions.openCalendar) }
+          }
+        }
+      }
       kosSection
       KOSSection("Permissions") { permissionsCard }
       KOSSection("On this Mac") { rulesCard }
@@ -170,6 +177,8 @@ public struct HomeView: View {
         HStack(spacing: 2) {
           // Chat only once there is a KOS to talk to.
           if !model.kos.isEmpty {
+            IconButton(symbol: "calendar", label: "Calendar") { model.actions.openCalendar(nil) }
+              .transition(.opacity)
             IconButton(symbol: "bubble.left", label: "Chat with KOS", action: model.actions.openChat)
               .transition(.opacity)
           }

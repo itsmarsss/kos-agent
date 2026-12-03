@@ -8,7 +8,7 @@ import SwiftUI
 /// always was; Inbox is next, since deciding what waits is what a phone is
 /// reached for most, and it carries the count; Artifacts, to read what KOS
 /// made; Projects; and More, which holds the overview (the glance, grown),
-/// runs, blobs, files, memory and the phone's own settings. Each tab keeps
+/// the calendar, runs, blobs, files, memory and the phone's own settings. Each tab keeps
 /// its place while another is shown; pressing the shown tab again goes back
 /// to its top.
 public enum PhoneTab: String, CaseIterable, Identifiable, Sendable {
@@ -46,7 +46,7 @@ enum Place: Hashable {
   case folder(path: String)
   case file(path: String, name: String)
   case claim(key: String)
-  case overview, runs, blobs, files, memory, settings
+  case overview, runs, calendar, blobs, files, memory, settings
 }
 
 /// Opens a page in the tab's stack.
@@ -170,8 +170,9 @@ struct PhoneHome: View {
     case .folder(let path): FolderScreen(path: path, page: board.files.folder(path))
     case .file(let path, let name): FileScreen(name: name, page: board.files.file(path))
     case .claim(let key): ClaimScreen(key: key, memory: board.memory)
-    case .overview: OverviewScreen(overview: board.overview, glance: phone.glance)
+    case .overview: OverviewScreen(overview: board.overview, glance: phone.glance, calendar: board.calendar)
     case .runs: RunsScreen(runs: board.runs)
+    case .calendar: CalendarScreen(calendar: board.calendar, toasts: board.toasts)
     case .blobs: BlobsScreen(blobs: board.blobs)
     case .files: FolderScreen(path: ".", page: board.files.folder("."))
     case .memory: MemoryScreen(memory: board.memory)

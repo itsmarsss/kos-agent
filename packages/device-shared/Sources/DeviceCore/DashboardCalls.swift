@@ -1,10 +1,10 @@
-import DeviceCore
 import Foundation
 import OSLog
 
 /// The dashboard's own routes, asked over the line (docs/computer.md, The
-/// dashboard's pages): every page the phone has reads through here, and the
-/// few things the owner does from one go through here too. A request goes by
+/// dashboard's pages): every page KOS for iPhone has reads through here, and
+/// KOS for Mac's calendar too; the few things the owner does from one go
+/// through here as well. A request goes by
 /// a call number of the phone's own and its answer comes back by it; one KOS
 /// does not answer in time is given up on, and one asked off the line fails
 /// at once. KOS takes a few at a time from a phone, so the rest wait here
@@ -14,13 +14,24 @@ public final class Dashboard {
   /// Why a page could not be read or a thing done, in the owner's words.
   public struct Refusal: Error, Equatable, Sendable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// The route's own status when it answered with an error (409: the calendar is switched off); none otherwise.
+    public let status: Int?
+    public init(_ message: String, status: Int? = nil) {
+      self.message = message
+      self.status = status
+    }
   }
 
-  /// What the phone says to KOS, and whether it could: the app sends it on the line.
+  /// What the app says to KOS, and whether it could: the app sends it on the line.
   public var tell: (ChatEvent) -> Bool = { _ in false }
+  /// The paths this app asks, refused here before anything goes on the line; every path when none is set.
+  /// KOS for Mac asks the calendar's alone, as KOS answers it alone from a Mac.
+  public var asks: ((String) -> Bool)?
+  /// Whether KOS's own refusal of an ask (its relay's words, written for a phone) is said as it is, or in words
+  /// that fit any app: KOS for Mac says the latter.
+  public var relayWords = true
 
-  private static let log = Logger(subsystem: "com.itsmarsss.kos-phone", category: "dashboard")
+  private let log: Logger
   private var calls = 0
   private var waiting: [Int: CheckedContinuation<DashboardReply, Never>] = [:]
   /// Requests waiting for one of KOS's few turns, in the order asked.
@@ -35,7 +46,12 @@ public final class Dashboard {
   public static let atOnce = 4
 
   /// A file of a few megabytes can take a while over the Wi-Fi, so a call waits longer than a read in an artifact.
-  public init(within: Duration = .seconds(25), sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+  /// `subsystem` is the app's own, so what a route refused is in that app's log.
+  public init(
+    within: Duration = .seconds(25), subsystem: String = "com.itsmarsss.kos-phone",
+    sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+  ) {
+    log = Logger(subsystem: subsystem, category: "dashboard")
     self.within = within
     self.sleep = sleep
   }
@@ -73,7 +89,7 @@ public final class Dashboard {
     waiting = [:]
     queued = []
     taken = behind.count
-    for (call, wait) in left { wait.resume(returning: DashboardReply(call: call, error: "The line to KOS closed.")) }
+    for (call, wait) in left { wait.resume(returning: DashboardReply(call: call, error: Self.closed)) }
     // Those waiting a turn go on, and are told the line is down as they are asked.
     for turn in behind { turn.resume() }
   }
@@ -97,20 +113,26 @@ public final class Dashboard {
     }
     let reply = await withCheckedContinuation { wait in
       waiting[request.call] = wait
-      guard tell(.dashboard(request)) else { return received(DashboardReply(call: request.call, error: "Not connected to KOS.")) }
+      if let asks, !asks(request.path) { return received(DashboardReply(call: request.call, error: Self.notAsked)) }
+      guard tell(.dashboard(request)) else { return received(DashboardReply(call: request.call, error: Self.offLine)) }
       let sleep = sleep, within = within
       Task { [weak self] in
         await sleep(within)
-        self?.received(DashboardReply(call: request.call, error: "KOS didn't answer in time. Try again."))
+        self?.received(DashboardReply(call: request.call, error: Self.late))
       }
     }
-    if let error = reply.error { throw Refusal(error) }
+    if let error = reply.error {
+      // The app's own words stand; KOS's refusal is said as it is only where its words fit.
+      if relayWords || Self.own.contains(error) { throw Refusal(error) }
+      log.notice("\(request.path, privacy: .public) refused: \(error, privacy: .public)")
+      throw Refusal(Self.refused)
+    }
     let status = reply.status ?? 0
     guard (200..<300).contains(status) else {
       // The route's own words are KOS's account, not always the owner's: kept in the log, said plainly.
       let words = reply.body.flatMap(Self.words) ?? "no words"
-      Self.log.notice("\(request.path, privacy: .public) answered \(status): \(words, privacy: .public)")
-      throw Refusal(status == 404 ? "That isn't there any more." : "KOS couldn't do that: \(words)")
+      log.notice("\(request.path, privacy: .public) answered \(status): \(words, privacy: .public)")
+      throw Refusal(status == 404 ? "That isn't there any more." : "KOS couldn't do that: \(words)", status: status)
     }
     return reply
   }
@@ -119,10 +141,18 @@ public final class Dashboard {
     do {
       return try JSONDecoder().decode(type, from: body.json)
     } catch {
-      Self.log.error("\(String(describing: type), privacy: .public) did not read: \(error.localizedDescription, privacy: .public)")
+      log.error("\(String(describing: type), privacy: .public) did not read: \(error.localizedDescription, privacy: .public)")
       throw Refusal("KOS sent this page in a shape this app does not read. Update the app or KOS.")
     }
   }
+
+  static let notAsked = "This app doesn't ask KOS for that."
+  static let offLine = "Not connected to KOS."
+  static let late = "KOS didn't answer in time. Try again."
+  static let closed = "The line to KOS closed."
+  /// What KOS for Mac says for a refusal by KOS's relay, whatever its words were.
+  public static let refused = "KOS didn't take that request. Try again in a moment."
+  private static let own: Set<String> = [notAsked, offLine, late, closed]
 
   /// A route's error body, `{ "error": "..." }`, as its words.
   private static func words(_ body: JSONValue) -> String? {

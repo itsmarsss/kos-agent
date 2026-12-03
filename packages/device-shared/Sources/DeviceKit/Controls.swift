@@ -895,20 +895,22 @@ public func secondsLeft(until: Date, now: Date) -> String {
 }
 
 /// A text field on the page's own well, with its label above it when it has one. `secure` masks what is typed, as a
-/// password's field does (a one-time code's box).
+/// password's field does (a one-time code's box); `lines` lets it grow down over that many lines (an event's notes).
 public struct KOSField: View {
   private let label: String?
   private let placeholder: String
   @Binding private var text: String
   private let mono: Bool
   private let secure: Bool
+  private let lines: ClosedRange<Int>?
 
-  public init(_ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false) {
+  public init(_ label: String?, placeholder: String, text: Binding<String>, mono: Bool = false, secure: Bool = false, lines: ClosedRange<Int>? = nil) {
     self.label = label
     self.placeholder = placeholder
     _text = text
     self.mono = mono
     self.secure = secure
+    self.lines = lines
   }
 
   public var body: some View {
@@ -916,12 +918,18 @@ public struct KOSField: View {
       if let label { Text(label).font(.kos(.small, .medium)).foregroundStyle(Theme.muted) }
       // The placeholder drawn under the field: a prompt takes the field's own colour, and an empty field read as filled.
       Group {
-        if secure { SecureField("", text: $text) } else { TextField("", text: $text) }
+        if secure {
+          SecureField("", text: $text)
+        } else if let lines {
+          TextField("", text: $text, axis: .vertical).lineLimit(lines)
+        } else {
+          TextField("", text: $text)
+        }
       }
         .textFieldStyle(.plain)
         .font(.kos(.dense, design: mono ? .monospaced : .default))
         .foregroundStyle(Theme.text)
-        .overlay(alignment: .leading) {
+        .overlay(alignment: lines == nil ? .leading : .topLeading) {
           if text.isEmpty {
             Text(placeholder).font(.kos(.dense, design: mono ? .monospaced : .default)).foregroundStyle(Theme.faint).allowsHitTesting(false)
           }
