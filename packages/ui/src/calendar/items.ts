@@ -46,7 +46,7 @@ export function kindWords(item: CalendarItem): string {
     case "reminder":
       return "Reminder";
     case "run":
-      return isFold(item) ? "Runs" : item.state === "scheduled" ? "Scheduled run" : "Run";
+      return isFold(item) ? "A day of runs" : item.state === "scheduled" ? "Scheduled run" : "Run";
     case "task":
       return "Task";
   }

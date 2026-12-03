@@ -4,8 +4,8 @@ import { SheetFoot, StatusPill } from "@kos/kit";
 import type { CalendarItem } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
-import { fixedWords, itemFacts, RecentRuns, useItemMore } from "./facts.js";
-import { googleLink, itemHref, kindWords, runState, SOURCES } from "./items.js";
+import { fixedWords, itemFacts, kindLine, RecentRuns, useItemMore } from "./facts.js";
+import { googleLink, itemHref, runState } from "./items.js";
 
 /**
  * Something on the calendar KOS does not keep, to read: a Google event, a
@@ -18,11 +18,13 @@ import { googleLink, itemHref, kindWords, runState, SOURCES } from "./items.js";
  */
 export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarItem | null; zone: string; onClose: () => void; onOpenRun: (runId: number) => void }): ReactElement {
   const more = useItemMore(item);
-  const source = SOURCES.find((s) => s.id === item?.source)?.label ?? "";
   const link = item ? googleLink(item) : undefined;
   const href = item ? itemHref(item) : undefined;
   const state = item ? runState(item) : undefined;
-  const facts = item ? itemFacts(item, zone, more, Date.now()) : [];
+  // What a schedule does is a paragraph of its own, under the facts.
+  const all = item ? itemFacts(item, zone, more, Date.now()) : [];
+  const facts = all.filter((f) => f.label !== "Does");
+  const does = all.find((f) => f.label === "Does")?.value;
   const runId = item?.runId ?? more.detail?.run?.runId;
   const error = more.detail?.run?.error ?? item?.error;
   const recent = more.detail?.schedule?.recent ?? [];
@@ -31,7 +33,7 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
     <Drawer
       open={item !== null}
       title={item?.title ?? ""}
-      subtitle={item ? `${kindWords(item)} · ${source}${item.cancelled ? " · cancelled" : ""}${item.done ? " · done" : ""}` : undefined}
+      subtitle={item ? `${kindLine(item)}${item.cancelled ? " · cancelled" : ""}${item.done ? " · done" : ""}` : undefined}
       onClose={onClose}
       footer={
         <SheetFoot
@@ -84,6 +86,12 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
               </div>
             )}
           </dl>
+          {does && (
+            <div className="cal-sheet-does">
+              <span className="label">What it does</span>
+              <p className="cal-notes">{does}</p>
+            </div>
+          )}
           {/* A run's error, its first lines as KOS keeps them, masked: plain text in a block of its own. */}
           {error && <pre className="cal-sheet-error-block">{error}</pre>}
           {item.notes && <p className="cal-notes">{item.notes}</p>}

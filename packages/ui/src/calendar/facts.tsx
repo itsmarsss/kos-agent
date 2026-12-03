@@ -126,6 +126,12 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
   return facts;
 }
 
+/** What an item is and where from, in a line: "Event · Google", "Scheduled run", "Task · Tasks"; a run says its source already. */
+export function kindLine(item: CalendarItem): string {
+  const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
+  return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${source}`;
+}
+
 /** Why an item cannot be dragged, for its card: where it is changed instead. */
 export function fixedWords(item: CalendarItem): string | undefined {
   if (item.source === "google") return "Read only here: change it in Google Calendar.";
@@ -150,14 +156,13 @@ export function RecentRuns({ recent, zone }: { recent: NonNullable<CalendarItemD
 export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): ReactElement {
   const more = useItemMore(item);
   const facts = itemFacts(item, zone, more, Date.now()).slice(0, 6);
-  const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
   const fixed = fixedWords(item);
   const error = more.detail?.run?.error ?? item.error;
   return (
     <span className="cal-card">
       <span className="cal-card-title">{item.title}</span>
       <span className="cal-card-kind">
-        {kindWords(item)} · {source}
+        {kindLine(item)}
         {item.trust === "external" ? " · someone else's words" : ""}
       </span>
       <span className="cal-card-facts">

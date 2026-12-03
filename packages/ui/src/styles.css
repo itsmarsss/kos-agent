@@ -8622,6 +8622,7 @@ img.ov-shape { object-fit: fill; }
 .cal-strip-next:hover .cal-item-title { color: var(--accent); }
 .cal-strip-next .cal-item-title { font-weight: 500; }
 /* An item's facts, in its sheet and its hover card: a run's error in a block of its own, a schedule's last runs as marks. */
+.cal-sheet-does { display: flex; flex-direction: column; gap: 0.3rem; }
 .cal-sheet-error-block { margin: 0; padding: 0.55rem 0.7rem; border-radius: var(--r-sm); background: color-mix(in srgb, var(--danger) 8%, var(--panel-2)); color: var(--text); font-family: var(--mono); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .insp-facts dd.is-danger, .cal-card-value.is-danger { color: var(--danger); }
 .insp-facts dd.is-muted, .cal-card-value.is-muted { color: var(--muted); }
