@@ -196,17 +196,22 @@ public struct CalendarSourceStatus: Decodable, Equatable, Sendable {
   public let withheld: Bool
   /// Cron: jobs whose upcoming runs were cut.
   public let truncated: [Int]
+  /// Cron: more past runs than KOS sends fell in the range; the newest are shown.
+  public let pastTruncated: Bool
 
-  public init(ok: Bool, stale: Bool = false, fetchedAt: Date? = nil, error: String? = nil, withheld: Bool = false, truncated: [Int] = []) {
+  public init(
+    ok: Bool, stale: Bool = false, fetchedAt: Date? = nil, error: String? = nil, withheld: Bool = false, truncated: [Int] = [], pastTruncated: Bool = false
+  ) {
     self.ok = ok
     self.stale = stale
     self.fetchedAt = fetchedAt
     self.error = error
     self.withheld = withheld
     self.truncated = truncated
+    self.pastTruncated = pastTruncated
   }
 
-  private enum Keys: String, CodingKey { case ok, stale, fetchedAt, error, withheld, truncated }
+  private enum Keys: String, CodingKey { case ok, stale, fetchedAt, error, withheld, truncated, pastTruncated }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: Keys.self)
@@ -216,7 +221,8 @@ public struct CalendarSourceStatus: Decodable, Equatable, Sendable {
       fetchedAt: try c.decodeIfPresent(String.self, forKey: .fetchedAt).flatMap(CalendarInstant.parse),
       error: try c.decodeIfPresent(String.self, forKey: .error),
       withheld: try c.decodeIfPresent(Bool.self, forKey: .withheld) ?? false,
-      truncated: try c.decodeIfPresent([Int].self, forKey: .truncated) ?? [])
+      truncated: try c.decodeIfPresent([Int].self, forKey: .truncated) ?? [],
+      pastTruncated: try c.decodeIfPresent(Bool.self, forKey: .pastTruncated) ?? false)
   }
 }
 
@@ -263,7 +269,13 @@ public struct CalendarFeed: Decodable, Equatable, Sendable {
   public var zone: TimeZone { TimeZone(identifier: timezone) ?? .current }
 }
 
-/// A KOS event whole (`GET /api/calendar/events/<id>`, `LocalEvent`).
+/// What `GET /api/calendar/events/<id>` answers.
+public struct CalendarEventAnswer: Decodable, Equatable, Sendable {
+  public let event: CalendarEvent
+}
+
+/// A KOS event whole (`GET /api/calendar/events/<id>`, `LocalEvent`): read before a change to a whole series, whose
+/// first start is the event's own, not the occurrence opened.
 public struct CalendarEvent: Decodable, Equatable, Sendable {
   public let id: String
   public let kind: CalendarKind
@@ -302,22 +314,4 @@ public struct CalendarEvent: Decodable, Equatable, Sendable {
     madeBy = try c.decodeIfPresent(String.self, forKey: .madeBy) ?? ""
     seriesOf = try c.decodeIfPresent(String.self, forKey: .seriesOf)
   }
-}
-
-/// What making or changing an event answers: the item (the first occurrence, or the one moved out) and the event.
-public struct CalendarSaved: Decodable, Equatable, Sendable {
-  public let item: CalendarItem
-  public let event: CalendarEvent
-}
-
-/// What a removal answers.
-public struct CalendarRemoved: Decodable, Equatable, Sendable {
-  public let removed: String
-  public let scope: CalendarScope
-  public let occurrence: String?
-}
-
-/// What a refresh answers: Google's status after it.
-public struct CalendarRefreshed: Decodable, Equatable, Sendable {
-  public let google: CalendarSourceStatus
 }
