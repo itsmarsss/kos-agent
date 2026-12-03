@@ -4,23 +4,26 @@ import PhoneCore
 import SwiftUI
 
 /// The overview: the glance, grown to the dashboard's first page. What waits
-/// on the owner (decided here, or all of it in the Inbox), what runs now,
+/// on the owner (decided here, or all of it in the Inbox), what is on the
+/// calendar today and next (the whole of it a press away), what runs now,
 /// what is failing, how the last runs went, what runs next, the projects
 /// touched last and what the week cost. Pulled, it asks KOS again.
 struct OverviewScreen: View {
   @ObservedObject var overview: OverviewModel
   @ObservedObject private var home: Page<Routes.Home>
   @ObservedObject var glance: GlanceModel
+  let calendar: CalendarModel
   var now: Date = Date()
   @State private var deciding: GlanceModel.Waiting?
   @Environment(\.go) private var go
   @Environment(\.showTab) private var showTab
   @Environment(\.dismiss) private var dismiss
 
-  init(overview: OverviewModel, glance: GlanceModel, now: Date = Date()) {
+  init(overview: OverviewModel, glance: GlanceModel, calendar: CalendarModel, now: Date = Date()) {
     self.overview = overview
     home = overview.home
     self.glance = glance
+    self.calendar = calendar
     self.now = now
   }
 
@@ -40,6 +43,8 @@ struct OverviewScreen: View {
           }
           tiles(home).padding(.top, 14).pageRow(separator: false)
           waiting
+          GroupHead(title: "Today").pageRow(separator: false)
+          CalendarStrip(model: calendar, open: { go(.calendar) }, openItem: { _ in go(.calendar) }).pageRow()
           running
           failing(home.health.failing)
           lately(home)
@@ -67,7 +72,9 @@ struct OverviewScreen: View {
 
   private func refresh() async {
     glance.ask()
+    async let soon: Void = calendar.loadSoon()
     await home.refresh()
+    await soon
   }
 
   /// Four figures at the top, two by two, each one height.

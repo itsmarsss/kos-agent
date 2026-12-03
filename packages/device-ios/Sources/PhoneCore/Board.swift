@@ -1,8 +1,10 @@
 import DeviceCore
+import DeviceKit
 import Foundation
 
 /// The dashboard's pages on the phone, each over the one line to KOS: the
-/// Inbox, projects, artifacts, blobs, files, memory, runs and the overview.
+/// Inbox, projects, artifacts, blobs, files, memory, runs, the calendar and
+/// the overview.
 /// What each read is kept while the app runs, so a tab shown again shows it
 /// at once; pulling a page reads it again.
 @MainActor
@@ -16,6 +18,7 @@ public final class Board {
   public let files: FilesModel
   public let memory: MemoryModel
   public let runs: RunsModel
+  public let calendar: CalendarModel
   public let overview: OverviewModel
 
   /// `sleep` is the clock its waits keep: on KOS's answers, and on each toast.
@@ -32,6 +35,8 @@ public final class Board {
     files = FilesModel(dashboard: dashboard)
     memory = MemoryModel(dashboard: dashboard)
     runs = RunsModel(dashboard: dashboard, haptics: haptics, say: say)
+    // The agenda first: a phone reads what is next, in a list.
+    calendar = CalendarModel(dashboard: dashboard, span: .agenda)
     overview = OverviewModel(dashboard: dashboard)
   }
 
@@ -46,6 +51,7 @@ public final class Board {
     files.reset()
     memory.reset()
     runs.reset()
+    calendar.reset()
     overview.reset()
   }
 }
