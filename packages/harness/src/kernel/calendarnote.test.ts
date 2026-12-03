@@ -37,9 +37,12 @@ describe("the schedule in the owner's turns", () => {
   let root: string;
   let kernel: InstanceType<typeof Kernel>;
   let requests: GenerateRequest[];
+  const googleDir = process.env.KOS_GOOGLE_DIR;
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-calendarnote-"));
+    // Never the owner's own Google folder: this host is signed out.
+    process.env.KOS_GOOGLE_DIR = join(root, "google");
     requests = [];
     sdk.asked.length = 0;
     const inference: Inference = {
@@ -57,6 +60,8 @@ describe("the schedule in the owner's turns", () => {
 
   afterEach(() => {
     kernel.close();
+    if (googleDir === undefined) delete process.env.KOS_GOOGLE_DIR;
+    else process.env.KOS_GOOGLE_DIR = googleDir;
     rmSync(root, { recursive: true, force: true });
   });
 
