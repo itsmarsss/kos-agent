@@ -436,11 +436,14 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
-      runs: (from, to, limit, without) => runs.between("cron", from, to, limit, without),
+      tally: (from, to, without) => runs.tally("cron", from, to, without),
+      withStatus: (from, to, statuses, limit, without) => runs.withStatus("cron", from, to, statuses, limit, without),
+      inWindows: (windows, limit) => runs.inWindows("cron", windows, limit),
       run: (id) => runs.get(id),
       recentRuns: (jobId, limit) => runs.finishedFor("cron", String(jobId), limit),
       taskLists: () => manifest.list().filter((p) => p.module === "tasks").map((p) => ({ slug: p.slug, name: p.name })),
       tableTrust: (table) => (kernelRef?.tableFromOutside(table) ?? true ? "external" : "owner"),
+      touchList: (slug) => manifest.touchProject(slug),
       /*
        * A fixed post to the owner's own DM: no model wrote it, so nothing of
        * KOS's own rewriting and nobody pinged. Never through services.notify,

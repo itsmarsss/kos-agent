@@ -35,7 +35,16 @@ describe("an item's detail", () => {
     expect(f.calendar.detail("task:errands/1")).toEqual({ task: { list: "errands", listName: "Errands", due: "2026-12-04", done: false, createdAt: "2026-12-03T15:00:00Z" } });
     expect(f.calendar.setTaskDue("task:errands/1", "2026-12-05T09:30")).toMatchObject({ id: "task:errands/1", allDay: false, start: "2026-12-05T14:30:00Z" });
     expect(f.calendar.setTaskDue("task:errands/1", "2026-12-06")).toMatchObject({ allDay: true, date: "2026-12-06" });
+    expect(f.touched).toEqual(["errands", "errands"]);
     expect(() => f.calendar.setTaskDue("task:errands/1", "Friday")).toThrow(/YYYY-MM-DD/);
+    f.db.prepare(`UPDATE ${table} SET done = 1 WHERE id = 1`).run();
+    expect(() => f.calendar.setTaskDue("task:errands/1", "2026-12-07")).toThrow(/done task is not moved/);
+    // A list from before due dates has no column: nothing of it is a task to move, and no SQLite error.
+    f.lists.push({ slug: "old", name: "Old" });
+    f.db.exec(`CREATE TABLE ${projectTable("old", "items")} (id INTEGER PRIMARY KEY, title TEXT, done INTEGER)`);
+    expect(() => f.calendar.setTaskDue("task:old/1", "2026-12-06")).toThrow(/no task 1 in old/);
+    expect(f.calendar.detail("task:old/1")).toBeUndefined();
+    expect(() => f.calendar.detail("task:nope/1")).toThrow(/no tasks list/);
     expect(() => f.calendar.setTaskDue("task:errands/9", "2026-12-06")).toThrow(/no task 9/);
     expect(() => f.calendar.setTaskDue("task:nope/1", "2026-12-06")).toThrow(/no tasks list/);
     expect(() => f.calendar.setTaskDue("local:evt_000000000001", "2026-12-06")).toThrow(/not a task/);

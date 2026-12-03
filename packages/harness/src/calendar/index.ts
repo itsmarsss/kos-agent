@@ -1,5 +1,5 @@
 import type { CronJob } from "../cron/types.js";
-import type { RunRecord } from "../ops/runs.js";
+import type { RunRecord, RunTallyRow, RunWindow } from "../ops/runs.js";
 import type { Db } from "../store/db.js";
 import type { SettingsStore } from "../store/settings.js";
 import { Calendar } from "./feed.js";
@@ -31,11 +31,15 @@ export interface CalendarHost {
   };
   jobs: () => CronJob[];
   upcoming: (jobId: number, count: number) => number[];
-  runs: (from: number, to: number, limit: number, without: readonly string[]) => RunRecord[];
+  tally: (from: number, to: number, without: readonly string[]) => RunTallyRow[];
+  withStatus: (from: number, to: number, statuses: readonly string[], limit: number, without: readonly string[]) => RunRecord[];
+  inWindows: (windows: readonly RunWindow[], limit: number) => RunRecord[];
   run: (runId: number) => RunRecord | undefined;
   recentRuns: (jobId: number, limit: number) => RunRecord[];
   taskLists: () => { slug: string; name: string }[];
   tableTrust: (table: string) => Trust;
+  /** A tasks list changed outside its tools (a task dragged on the calendar). */
+  touchList: (slug: string) => void;
   /** Post to the owner alone, never through the calling turn's place (reminders.ts). */
   send: (post: ReminderPost) => Promise<void>;
   halted: () => boolean;
@@ -51,8 +55,8 @@ export function createCalendar(host: CalendarHost): { calendar: Calendar; module
   const calendar: Calendar = new Calendar({
     local: new LocalCalendar(host.db, { timezone: zone, defaultReminders: () => settings().defaultReminders }),
     google: new GoogleCalendar({ db: host.db, ...host.google, settings: () => settings().google, timezone: zone, report: host.report }),
-    runs: new RunsCalendar({ jobs: host.jobs, upcoming: host.upcoming, runs: host.runs, run: host.run, recent: host.recentRuns, timezone: zone }),
-    tasks: new TasksCalendar({ db: host.db, lists: host.taskLists, trust: host.tableTrust, timezone: zone }),
+    runs: new RunsCalendar({ jobs: host.jobs, upcoming: host.upcoming, tally: host.tally, withStatus: host.withStatus, inWindows: host.inWindows, run: host.run, recent: host.recentRuns, timezone: zone }),
+    tasks: new TasksCalendar({ db: host.db, lists: host.taskLists, trust: host.tableTrust, timezone: zone, touch: host.touchList }),
     settings: host.settings,
     timezone: host.timezone,
   });
