@@ -143,6 +143,21 @@ describe("the Google source", () => {
     expect(status).toMatchObject({ ok: true, stale: true, fetchedAt: "2026-12-03T15:00:00Z", error: "Google's server is not running" });
   });
 
+  it("marks a fresh cache stale once a refresh after it failed, and fresh again once one succeeds", async () => {
+    await google.read(day);
+    up = false;
+    now += 5 * 60_000;
+    // The window's own refresh, on its timer, finds the server gone (the vault locked).
+    await expect(google.refreshWindow()).rejects.toThrow();
+    for (const cachedOnly of [true, false]) {
+      const { status } = await google.read(day, { cachedOnly });
+      expect(status).toMatchObject({ ok: true, stale: true, fetchedAt: "2026-12-03T15:00:00Z", error: "Google's server is not running" });
+    }
+    up = true;
+    await google.refresh(day, { force: true });
+    expect((await google.read(day, { cachedOnly: true })).status).toEqual({ ok: true, stale: false, fetchedAt: "2026-12-03T15:05:00Z" });
+  });
+
   it("says a range never fetched is stale with nothing to show, and never waits when asked for the cache alone", async () => {
     up = false;
     expect((await google.read(day)).status).toMatchObject({ ok: true, stale: true, fetchedAt: null });
