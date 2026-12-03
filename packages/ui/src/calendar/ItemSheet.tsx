@@ -23,7 +23,8 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const state = item ? runState(item) : undefined;
   // What a schedule does is a paragraph of its own, under the facts.
   const all = item ? itemFacts(item, zone, more, Date.now()) : [];
-  const facts = all.filter((f) => f.label !== "Does");
+  // A past run's outcome is its badge over the facts; the hover card, which has no badge, keeps the line.
+  const facts = all.filter((f) => f.label !== "Does" && !(state && f.label === "Outcome"));
   const does = all.find((f) => f.label === "Does")?.value;
   const runId = item?.runId ?? more.detail?.run?.runId;
   const error = more.detail?.run?.error ?? item?.error;
