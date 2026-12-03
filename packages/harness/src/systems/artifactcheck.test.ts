@@ -79,6 +79,11 @@ describe("the artifact's frame", () => {
 });
 
 describe("the check's host page", () => {
+  it("takes the theme's scheme, as the wrapper does, so no opaque ground backs the wrapper's frame", () => {
+    expect(hostDocument("<p>x</p>", "#0c0e12", "dark")).toContain("<style>html{color-scheme:dark}");
+    expect(hostDocument("<p>x</p>")).toContain("<style>html{color-scheme:light}");
+  });
+
   /** Run the host page's script with a frame tree and a relay to watch. */
   function host(): { send: (data: unknown, source: unknown) => void; relayed: string[]; wrapper: object; page: object } {
     const script = /<script>([\s\S]*?)<\/script>/.exec(hostDocument("<p>x</p>"))![1]!;

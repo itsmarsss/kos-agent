@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { GUARD_SCRIPT, RTC_GUARD, pageDocument, splitHtml } from "./artifactdoc.js";
+import { GUARD_SCRIPT, RTC_GUARD, pageDocument, splitHtml, wrapperDocument } from "./artifactdoc.js";
 
 describe("a page's own head and body", () => {
   it("splits a whole document and passes a fragment through", () => {
@@ -39,5 +39,28 @@ describe("the bridge's own helpers", () => {
     const doc = pageDocument({ html: "<p>x</p>", tokens: {}, mode: "dark", css: "", libraries: [] });
     expect(doc).toMatch(/var colourOf=function/);
     expect(doc).toContain("colourOf(bs.backgroundColor)");
+  });
+});
+
+describe("the wrapper's colour scheme", () => {
+  it("is the page's, so no white backdrop shows in the page's scrollbar lane, and follows the shell's theme", () => {
+    expect(wrapperDocument("<p>x</p>", "dark")).toContain("<style>html{color-scheme:dark}");
+    expect(wrapperDocument("<p>x</p>")).toContain("<style>html{color-scheme:light}");
+    const script = /<script>([\s\S]*?)<\/script>/.exec(wrapperDocument("<p>x</p>", "dark"))![1]!;
+    let listener: ((e: { source: unknown; data: unknown }) => void) | undefined;
+    const top = {};
+    const root = { style: { colorScheme: "dark" } };
+    const frame = { addEventListener: () => undefined };
+    new Function("document", "addEventListener", "top", script)(
+      { querySelector: () => frame, documentElement: root },
+      (_: string, f: typeof listener) => (listener = f),
+      top,
+    );
+    listener!({ source: {}, data: { __kos: "theme", mode: "light" } });
+    expect(root.style.colorScheme).toBe("dark");
+    listener!({ source: top, data: { __kos: "theme", mode: "red;}" } });
+    expect(root.style.colorScheme).toBe("dark");
+    listener!({ source: top, data: { __kos: "theme", mode: "light" } });
+    expect(root.style.colorScheme).toBe("light");
   });
 });

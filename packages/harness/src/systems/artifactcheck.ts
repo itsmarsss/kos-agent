@@ -98,6 +98,7 @@ export function artifactFrame(page: HtmlPage, mode: Theme, assets: FrameAssets, 
   const faces = fontFaceCss(fonts.flatMap((id) => fontById(id) ?? []), assets.font);
   return wrapperDocument(
     pageDocument({ html: page.html, tokens: assets.tokens[mode], mode, css: `${assets.css}\n${fontStackVars()}\n${faces}`, libraries, kind: page.kind ?? "page", locked, ...(surface ? { surface: { name: surface, title: page.title } } : {}) }),
+    mode,
   );
 }
 
@@ -106,13 +107,14 @@ const GUTTER = { wide: 24, narrow: 16 } as const;
 
 /**
  * The top document the check loads: the wrapper in a frame as the dashboard
- * holds it (in a column with its gutter, on KOS's ground), and the
+ * holds it (in a column with its gutter, on KOS's ground, in its scheme), and the
  * dashboard's side of the bridge, which hands each call to KOS through a CDP
  * binding and passes the answer back down.
  */
-export function hostDocument(frame: string, ground = "transparent"): string {
+export function hostDocument(frame: string, ground = "transparent", mode: Theme = "light"): string {
   const attr = frame.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-  const css = `html,body{margin:0;height:100%}body{box-sizing:border-box;padding:12px ${GUTTER.wide}px 0;background:${ground.replace(/[;{}<]/g, "")}}@media (max-width:560px){body{padding:12px ${GUTTER.narrow}px 0}}iframe{display:block;border:0;width:100%;height:100%}`;
+  // The wrapper's scheme (artifactdoc.ts): a frame whose scheme differs from this document's is backed with an opaque ground.
+  const css = `html{color-scheme:${mode === "dark" ? "dark" : "light"}}html,body{margin:0;height:100%}body{box-sizing:border-box;padding:12px ${GUTTER.wide}px 0;background:${ground.replace(/[;{}<]/g, "")}}@media (max-width:560px){body{padding:12px ${GUTTER.narrow}px 0}}iframe{display:block;border:0;width:100%;height:100%}`;
   return [
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body>`,
     `<iframe sandbox="allow-scripts" srcdoc="${attr}"></iframe>`,
@@ -436,7 +438,7 @@ export class ArtifactChecker {
     const renders: Render[] = [];
     for (const width of ["desktop", "phone"] as const) {
       for (const theme of ["light", "dark"] as const) {
-        renders.push(await this.render(cdp, id, hostDocument(artifactFrame(got.page, theme, assets), assets.tokens[theme]["--bg"]), width, theme));
+        renders.push(await this.render(cdp, id, hostDocument(artifactFrame(got.page, theme, assets), assets.tokens[theme]["--bg"], theme), width, theme));
       }
     }
     const dir = this.options.captures(id);

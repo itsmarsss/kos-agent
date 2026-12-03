@@ -276,7 +276,8 @@ export function exportDocument({ page, title, mode, assets, answers }: ExportDoc
  * or what it read anywhere, as on the dashboard.
  */
 export function savedFile(inner: string, title: string, mode: Theme, ground: string): string {
-  const css = `html,body{margin:0;height:100%;background:${ground.replace(/[;{}<]/g, "")}}iframe{display:block;border:0;width:100%;height:100%}`;
+  // The page's scheme: a frame whose page's scheme differs from this document's gets an opaque white backdrop, which shows in its scrollbar's lane.
+  const css = `html{color-scheme:${mode === "dark" ? "dark" : "light"}}html,body{margin:0;height:100%;background:${ground.replace(/[;{}<]/g, "")}}iframe{display:block;border:0;width:100%;height:100%}`;
   return [
     "<!doctype html>",
     `<html data-theme="${mode}"><head>`,
@@ -506,7 +507,7 @@ export class ArtifactExporter {
       const view = kind === "deck" ? VIEW.deck : VIEW.other;
       await cdp.send("Emulation.setDeviceMetricsOverride", { ...view, deviceScaleFactor: 1, mobile: false }, tab.sessionId);
       await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, tab.sessionId);
-      await tab.navigate(hostDocument(artifactFrame({ ...page, html: withoutExits(page.html) }, theme, assets), assets.tokens[theme]["--bg"]));
+      await tab.navigate(hostDocument(artifactFrame({ ...page, html: withoutExits(page.html) }, theme, assets), assets.tokens[theme]["--bg"], theme));
       /*
        * Drawn once the frame has loaded, its bridge holds no call KOS has not
        * heard (so a read the frame made has reached KOS), KOS has none unanswered,

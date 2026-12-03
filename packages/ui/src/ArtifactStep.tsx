@@ -4,10 +4,11 @@ import { createContext, useContext, useEffect, useState, type ReactElement } fro
 
 import type { ChatEvent, PageSummary, Project } from "./api.js";
 import { useInTrash, restoreFromTrash } from "./ArtifactManage.js";
-import { OwnerMark, useDashboardTheme } from "./ArtifactsPage.js";
+import { OwnerMark } from "./ArtifactsPage.js";
 import { KIND_WORD } from "./artifactowner.js";
 import { hrefFor } from "./routes.js";
 import { Signed } from "./signed.js";
+import { useDashboardTheme } from "./theme.js";
 
 /**
  * What a turn made, shown as what it is: when artifacts.write succeeds, the

@@ -4,6 +4,8 @@ import type { DocView, OfficeView, PictureView, SheetView, SlideShape, SlidesVie
 import { Skeleton } from "@kos/kit";
 
 import { api } from "./api.js";
+import { useDashboardTheme } from "./theme.js";
+import { frameScrollbars } from "./widgets/framecss.js";
 
 /**
  * An Office file drawn in the dashboard: a document as a page, a workbook as
@@ -80,15 +82,19 @@ blockquote { margin: 8px 0; padding-left: 14px; border-left: 3px solid #d0d4dc; 
 @media (max-width: 600px) { body { padding: 0; } .page { padding: 28px 20px; border-radius: 0; box-shadow: none; } }
 `;
 
-/** A document's whole frame: a policy that allows inline style and data pictures, and nothing that loads or runs. */
-export function docDocument(html: string, ground = ""): string {
+/**
+ * A document's whole frame: a policy that allows inline style and data pictures, and nothing that loads or runs.
+ * `bars` is the kit's scrollbars with the shell's tokens (framecss.ts), plain CSS of KOS's own.
+ */
+export function docDocument(html: string, ground = "", bars = ""): string {
   const desk = /^#[0-9a-f]{3,8}$/i.test(ground) ? `:root{--ground:${ground}}` : "";
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width"><style>${desk}${PAPER}</style></head><body><main class="page">${html}</main></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width"><style>${desk}${PAPER}${bars.replace(/<\/style/gi, "")}</style></head><body><main class="page">${html}</main></body></html>`;
 }
 
 function DocFrame({ view }: { view: DocView }): ReactElement {
-  // The page lies on the dashboard's own ground, read once: the frame cannot see the theme's tokens.
-  const doc = useMemo(() => docDocument(view.html, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()), [view.html]);
+  // The page lies on the dashboard's own ground, read again when the theme changes: the frame cannot see the theme's tokens.
+  const theme = useDashboardTheme();
+  const doc = useMemo(() => docDocument(view.html, getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(), frameScrollbars()), [view.html, theme]);
   // No allow-* at all: no script, no forms, no popups, no same origin.
   return <iframe className="office-doc" sandbox="" srcDoc={doc} title="Document" />;
 }

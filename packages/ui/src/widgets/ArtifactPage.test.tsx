@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { SaveConflict, api, type PageSummary } from "../api.js";
 import { ArtifactPage, forgetAssets, SETTLE_MS, fixRequest, type ArtifactHandle } from "./ArtifactPage.js";
+import scrollbarsCss from "@kos/kit/scrollbars.css?raw";
 import { DONE_MS, FRAME_HEIGHT_MIN, REVEAL_MS, forgetHeights, heightGate } from "./frameheight.js";
 import { FRAME_HEIGHT_MAX, GUARD_SCRIPT, PAGE_CSP, PAGE_GUARD_CSP, WRAPPER_CSP, pageDocument, splitHtml, wrapperDocument } from "@kos/shared";
 
@@ -20,6 +21,8 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  document.documentElement.removeAttribute("style");
+  delete document.documentElement.dataset.theme;
   sessionStorage.clear();
   forgetHeights();
   forgetAssets();
@@ -87,6 +90,27 @@ describe("the page's frame", () => {
     expect(el.getAttribute("sandbox")).toBe("allow-scripts");
     expect(el.getAttribute("srcdoc")).toContain(WRAPPER_CSP);
     expect(el.getAttribute("srcdoc")).toContain("<p>hi</p>");
+  });
+
+  it("gives the page the kit's scrollbars in their own layer, ahead of the page's styles, with their tokens", async () => {
+    document.documentElement.style.setProperty("--line-strong", "#3a4150");
+    document.documentElement.style.setProperty("--faint", "#5b6377");
+    const { el } = await frame();
+    const page = new DOMParser().parseFromString(el.getAttribute("srcdoc")!, "text/html").querySelector("iframe")!.getAttribute("srcdoc")!;
+    expect(page).toContain(scrollbarsCss);
+    expect(page).toContain("@layer kos-scrollbars");
+    expect(page.indexOf("@layer kos-scrollbars")).toBeLessThan(page.indexOf("<p>hi</p>"));
+    expect(el.getAttribute("srcdoc")).toContain("<style>html{color-scheme:dark}");
+    expect(page).toMatch(/<style id="kos-tokens">[^<]*--line-strong:#3a4150[^<]*--faint:#5b6377|<style id="kos-tokens">[^<]*--faint:#5b6377[^<]*--line-strong:#3a4150/);
+  });
+
+  it("tells the wrapper and the page when the dashboard's theme changes", async () => {
+    const { el, pageWin } = await frame();
+    const wrapper = vi.spyOn(el.contentWindow!, "postMessage");
+    const page = vi.spyOn(pageWin, "postMessage");
+    document.documentElement.dataset.theme = "light";
+    await waitFor(() => expect(wrapper).toHaveBeenCalledWith(expect.objectContaining({ __kos: "theme" }), "*"));
+    expect(page).toHaveBeenCalledWith(expect.objectContaining({ __kos: "theme" }), "*");
   });
 
   it("relays its own frame's calls to the server and ignores anyone else's", async () => {

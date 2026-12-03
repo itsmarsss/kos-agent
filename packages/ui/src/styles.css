@@ -7344,14 +7344,17 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
    frame sets the height its page reports); a deck is a 16:9 stage as wide as
    the room, under its bar; a sheet fills the view below the page's head, so
    only its grid scrolls. --artifact-top is where the frame starts on the
-   page, measured by the frame (ArtifactPage.tsx). */
+   page, measured by the frame (ArtifactPage.tsx). The frame keeps the
+   dashboard's colour scheme, which its wrapper and page take too
+   (artifactdoc.ts): Chrome backs a frame whose scheme differs from its
+   holder's with an opaque ground, which would show in the page's
+   scrollbar lane. */
 .artifact { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; container-type: inline-size; --artifact-top: 8rem; }
 .artifact-frame {
   display: block;
   width: 100%;
   border: 0;
   background: transparent;
-  color-scheme: normal;
 }
 /*
  * Until it has drawn, a skeleton holds the frame's place and the frame fades
