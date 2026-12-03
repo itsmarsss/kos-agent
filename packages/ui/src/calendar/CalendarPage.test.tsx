@@ -178,3 +178,13 @@ describe("schedules' runs counted only so far", () => {
     expect(document.querySelector(".cal-trouble")).toBeNull();
   });
 });
+
+describe("where Google stands", () => {
+  it("says Google is out of date and why, never 'read just now', when a refresh after the read failed", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([], { ok: true, stale: true, fetchedAt: at("2026-12-03T07:59"), error: "Google's server is not running" }));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    const line = await screen.findByText(/Google may be out of date: Google's server is not running/);
+    expect(line.closest(".cal-google")?.className).toContain("cal-google--stale");
+    expect(document.querySelector(".cal-google")?.textContent).not.toMatch(/^Google read/);
+  });
+});
