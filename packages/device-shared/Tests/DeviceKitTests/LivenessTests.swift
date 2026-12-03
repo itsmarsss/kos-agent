@@ -13,8 +13,9 @@ import AppKit
 @Suite("Liveness")
 @MainActor
 struct LivenessTests {
-  /// Now, as the face's driver starts its motion from the clock.
-  private let start = Date()
+  /// A minute from now: near the clock the face's driver starts its motion from, and ahead of it, so the schedule's
+  /// catching up to now after a stall does not move the dates a test steps through.
+  private let start = Date(timeIntervalSinceNow: 60)
 
   /// The redraws a schedule asks for in the `seconds` after `start`, the first, drawn on appearing, not counted.
   private func redraws<S: TimelineSchedule>(_ schedule: S, seconds: Double) -> Int {
@@ -44,11 +45,25 @@ struct LivenessTests {
     #expect(redraws(GatedSchedule(.periodic(from: start, by: 1), open: false), seconds: 60) == 0)
     #expect(redraws(GatedSchedule(.animation, open: false), seconds: 60) == 0)
     #expect(redraws(GatedSchedule(.periodic(from: start, by: 1), open: true), seconds: 10) == 9)
+    #expect(faceRedraws(mood: .working, seconds: 60, open: false) == 0)
   }
 
-  @Test func theFaceDoesNotDrawWhileUnseen() {
-    #expect(faceRedraws(mood: .idle, seconds: 60, open: false) == 0)
-    #expect(faceRedraws(mood: .working, seconds: 60, open: false) == 0)
+  @Test func aLongOrBrokenGapLeavesTheFaceWhole() {
+    var blob = BlobMotion(now: 0)
+    blob.poke(now: 0)
+    for (now, dt) in [(3600.0, 3600.0), (3601, .nan), (3602, .infinity), (3603, -1)] {
+      let frame = blob.step(now: now, dt: dt, pointer: nil)
+      #expect(frame.outline.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+      #expect([frame.scaleX, frame.scaleY, frame.skew, frame.lookX, frame.lookY, frame.open].allSatisfy { $0.isFinite })
+    }
+  }
+
+  @Test func theFaceGoesOnFromNowAfterAStall() {
+    let pace = FacePace()
+    var entries = FaceSchedule(pace: pace).entries(from: Date(timeIntervalSinceNow: -3600), mode: .normal).makeIterator()
+    _ = entries.next()
+    let next = entries.next()!
+    #expect(next.timeIntervalSinceNow > -1)
   }
 
   @Test func theFaceRestsAtFifteenFramesASecondAndRunsAtSixtyWhenBusy() {
@@ -114,11 +129,41 @@ struct LivenessTests {
   }
 
   #if os(macOS)
-  @Test func aWindowNotOnScreenCannotBeSeen() {
-    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.titled], backing: .buffered, defer: false)
+  /// A window whose occlusion and Dock state a test sets, never put on screen.
+  private final class FakeWindow: NSWindow {
+    var seen: NSWindow.OcclusionState = .visible
+    var docked = false
+    override var occlusionState: NSWindow.OcclusionState { seen }
+    override var isMiniaturized: Bool { docked }
+  }
+
+  @Test func aProbeSaysWhenItsWindowGoesAndComesBack() async throws {
+    let window = FakeWindow(contentRect: CGRect(x: 0, y: 0, width: 80, height: 80), styleMask: [.titled], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
-    #expect(!windowCanBeSeen(window))
-    #expect(!windowCanBeSeen(nil))
+    let probe = VisibilityView()
+    var said: [Bool] = []
+    probe.report = { said.append($0) }
+    // Unsure before it has a window, it says nothing and the pieces run.
+    #expect(windowCanBeSeen(nil))
+    window.contentView = probe
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(said == [true])
+
+    window.seen = []
+    NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(said == [true, false])
+
+    // Back by an order-in that says nothing of its occlusion: the next update finds it.
+    window.seen = .visible
+    NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(said == [true, false, true])
+
+    window.docked = true
+    NotificationCenter.default.post(name: NSWindow.didMiniaturizeNotification, object: window)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(said == [true, false, true, false])
   }
   #endif
 }
