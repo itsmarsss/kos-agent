@@ -54,7 +54,7 @@ import { InboxPage } from "./InboxPage.js";
 import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
 import { Sidebar } from "./Sidebar.js";
 import { CalendarPage } from "./calendar/CalendarPage.js";
-import { useCalendarOn } from "./calendar/enabled.js";
+import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
@@ -85,6 +85,9 @@ export function App(): React.ReactElement {
   const [status, setStatus] = useState<Status | null>(null);
   /** Whether the calendar module is on: its nav entry and Home's strip go while it is off. */
   const calendarOn = useCalendarOn();
+  useEffect(() => {
+    if (typeof status?.calendar === "boolean") noteCalendarOn(status.calendar);
+  }, [status?.calendar]);
   // Whether KOS is answering this tab, and whether the page is from an earlier boot.
   const reach = useReach();
   /** Where the owner's theme choices here stood when the status shown was asked for. */

@@ -37,6 +37,8 @@ export interface Status {
   unhealthy?: number;
   /** A restart asked for from Settings, waiting for the host to go idle. */
   restart?: RestartState;
+  /** Whether the calendar module is on; absent from a KOS without one. */
+  calendar?: boolean;
   /** iMessage, when a thread is configured: watching, or why not. */
   imessage?: { state: "watching" | "skipped" | "failed"; detail?: string };
   /** Which model answers each task class, when the router can say. */

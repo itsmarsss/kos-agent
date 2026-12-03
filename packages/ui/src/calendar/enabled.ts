@@ -1,16 +1,16 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
-import { api, type BuiltinInfo } from "../api.js";
+import type { BuiltinInfo } from "../api.js";
 
 /**
- * Whether the calendar module is on (Settings, Modules), for the nav entry
- * and Home's strip, which go when it is off. Read once from the modules,
- * then kept by what the page learns: Settings' switch, and the calendar's
- * own routes, which answer 409 while it is off.
+ * Whether the calendar module is on (Settings, Modules), for the nav entry,
+ * the palette's Go to and Home's strip, which go when it is off. Kept from
+ * `calendar` on the status the dashboard polls, and at once from what the
+ * page learns between polls: Settings' switch, and the calendar's own
+ * routes, which answer 409 while it is off.
  */
 
 let on: boolean | null = null;
-let asked = false;
 const listeners = new Set<() => void>();
 
 export function noteCalendarOn(value: boolean): void {
@@ -19,7 +19,7 @@ export function noteCalendarOn(value: boolean): void {
   for (const l of listeners) l();
 }
 
-/** The built-in modules as Settings or Home read them. */
+/** The built-in modules as Settings reads them. */
 export function noteBuiltins(builtins: readonly Pick<BuiltinInfo, "name" | "enabled">[] | undefined): void {
   const calendar = builtins?.find((b) => b.name === "calendar");
   if (calendar) noteCalendarOn(calendar.enabled);
@@ -27,26 +27,16 @@ export function noteBuiltins(builtins: readonly Pick<BuiltinInfo, "name" | "enab
 
 /** On, off, or null before it is known. */
 export function useCalendarOn(): boolean | null {
-  const value = useSyncExternalStore(
+  return useSyncExternalStore(
     (l) => {
       listeners.add(l);
       return () => listeners.delete(l);
     },
     () => on,
   );
-  useEffect(() => {
-    if (asked) return;
-    asked = true;
-    void api
-      .modules()
-      .then((r) => noteBuiltins(r.builtins))
-      .catch(() => undefined);
-  }, []);
-  return value;
 }
 
 /** For tests: forget what was learnt. */
 export function resetCalendarOn(): void {
   on = null;
-  asked = false;
 }

@@ -48,7 +48,6 @@ beforeEach(() => {
   resetCalendarOn();
   window.location.hash = "#/calendar?view=agenda&date=2026-12-03";
   vi.spyOn(api, "calendarSettings").mockResolvedValue({ google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, defaultReminders: [10], note: true });
-  vi.spyOn(api, "modules").mockResolvedValue({ modules: [], invalid: [], builtins: [{ name: "calendar", description: "", enabled: true }] });
 });
 
 afterEach(() => {
