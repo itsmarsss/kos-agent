@@ -8655,7 +8655,7 @@ img.ov-shape { object-fit: fill; }
 .insp-facts dd.is-danger, .cal-card-value.is-danger { color: var(--danger); }
 .insp-facts dd.is-muted, .cal-card-value.is-muted { color: var(--muted); }
 .cal-recent { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
-.cal-recent-mark { width: 10px; height: 10px; border-radius: 3px; background: var(--muted); }
+.cal-recent-mark { width: 10px; height: 10px; border-radius: var(--r-xs); background: var(--muted); }
 .cal-recent-mark--ok { background: var(--ok); }
 .cal-recent-mark--failed { background: var(--danger); }
 .cal-recent-mark--partial { background: var(--warn); }
