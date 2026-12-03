@@ -29,6 +29,14 @@ export type Trust = "owner" | "external";
 /** A run's outcome, or "scheduled" for one still to come. */
 export type RunState = "scheduled" | "running" | "ok" | "partial" | "error" | "skipped" | "interrupted";
 
+/** A schedule's runs on one day, counted by outcome (runs.ts): what a folded day says instead of listing them. */
+export interface RunTally {
+  total: number;
+  states: Partial<Record<RunState, number>>;
+  /** More ran or will run that day than KOS counted (a schedule past the read's cap): say so on the day. */
+  more?: true;
+}
+
 export interface CalendarItem {
   /** Stable for the occurrence: `<source>:<id>`, plus `@<occurrence>` for one of a series. */
   id: string;
@@ -66,10 +74,50 @@ export interface CalendarItem {
   runId?: number;
   state?: RunState;
   error?: string;
+  /** Cron, one schedule's whole day as one all-day item: its runs counted, and the first still to come. */
+  tally?: RunTally;
+  nextRun?: string;
   /** Task items. */
   list?: string;
   taskId?: number;
   done?: boolean;
+}
+
+/** A schedule as an item's detail says it (GET /api/calendar/items/<id>): KOS's own words and the owner's, masked. */
+export interface ScheduleDetail {
+  id: number;
+  name: string;
+  /** The cron expression, for the reader to put in words. */
+  schedule: string;
+  enabled: boolean;
+  type: "actions" | "self_prompt";
+  project: string | null;
+  blob: string | null;
+  /** What it does, in a line: its prompt's first sentence (at most 140 characters), or the tools its actions call; key-shaped text masked. */
+  about: string;
+  /** A self-prompt job's whole prompt, masked, at most 4,000 characters; null for an actions job. */
+  instructions: string | null;
+  nextRun: string | null;
+  /** Its latest finished runs, newest first, at most five. */
+  recent: { runId: number; state: RunState; start: string; durationMs: number | null }[];
+}
+
+/** One run's own record, for a past run's detail. */
+export interface RunDetail {
+  runId: number;
+  state: RunState;
+  start: string;
+  end: string | null;
+  durationMs: number | null;
+  /** Its error's first lines, masked as kos.status masks them. */
+  error?: string;
+}
+
+/** What an item's detail adds to the item, by source. */
+export interface ItemDetail {
+  schedule?: ScheduleDetail;
+  run?: RunDetail;
+  task?: { list: string; listName: string; due: string; done: boolean; createdAt: string | null };
 }
 
 /** How one source answered a range query. */
@@ -83,9 +131,9 @@ export interface SourceStatus {
   error?: string;
   /** Left out on purpose here (Google outside the owner's own chats): no error, nothing shown. */
   withheld?: boolean;
-  /** Cron: jobs whose upcoming runs were cut at the per-job cap. */
+  /** Cron: jobs whose upcoming runs were counted only to the per-job cap (10,000); the last day counted says `more`. */
   truncated?: number[];
-  /** Cron: past runs in the range were more than shown (2,000, the newest kept). */
+  /** Cron: more past runs were to be listed one by one than a read lists (2,000 noteworthy, 2,000 of days not busy); every run is still counted. */
   pastTruncated?: boolean;
 }
 

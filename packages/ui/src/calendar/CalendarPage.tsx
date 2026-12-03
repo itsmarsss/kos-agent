@@ -9,14 +9,19 @@ import { toast } from "../Toast.js";
 import { AgendaList } from "./AgendaList.js";
 import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
-import { isoOf, seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
+import { seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
 import { isRepeating, SOURCES, targetOf } from "./items.js";
+import { shiftRule } from "./repeat.js";
+import { shownRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
+import { MoveDialog, type PendingMove } from "./MoveDialog.js";
+import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
+import { dueOf, movedItem } from "./drag.js";
 import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
-import { isDay, todayIn, wallOf, type Day } from "./time.js";
+import { daysBetween, isDay, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
 
 /**
@@ -32,6 +37,7 @@ const VIEW_WORDS: Record<CalView, string> = { day: "Day", week: "Week", month: "
 /** How often the shown range is read again from KOS's cache while the page is looked at. */
 const POLL_MS = 60_000;
 const HIDDEN_KEY = "kos.calendar.hidden";
+const EVERY_RUN_KEY = "kos.calendar.everyRun";
 const FALLBACK_REMINDERS = [10];
 
 /** The owner's zone as last read, so a page opened again starts on their day before the first answer. */
@@ -47,9 +53,33 @@ function readHidden(): Set<CalendarSource> {
   }
 }
 
+function readEveryRun(): boolean {
+  try {
+    return localStorage.getItem(EVERY_RUN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 function isNarrow(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`).matches;
 }
+
+/** Whether the page is a phone's width, followed as the window changes. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(isNarrow);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const mq = window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
+    const change = (): void => setNarrow(mq.matches);
+    mq.addEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
+  }, []);
+  return narrow;
+}
+
+/** A view's name on its chip: on a phone the week is three days and says so. */
+const viewWords = (view: CalView, narrow: boolean): string => (view === "week" && narrow ? "3 days" : VIEW_WORDS[view]);
 
 export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void }): ReactElement {
   const initial = useMemo(() => readPlace(window.location.hash), []);
@@ -60,19 +90,27 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [now, setNow] = useState(() => Date.now());
   const today = todayIn(zone, now);
   const at = anchor ?? today;
-  const range = useMemo(() => rangeOf(view, at), [view, at]);
+  const narrow = useNarrow();
+  const range = useMemo(() => rangeOf(view, at, narrow), [view, at, narrow]);
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [loading, setLoading] = useState(true);
   const [off, setOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   const [hidden, setHidden] = useState<Set<CalendarSource>>(readHidden);
+  /** Past runs that went well too; off, they are left out (calendar/runs.ts). */
+  const [everyRun, setEveryRun] = useState(readEveryRun);
   const [defaults, setDefaults] = useState<number[]>(FALLBACK_REMINDERS);
   const [editing, setEditing] = useState<EventSheetOpen | null>(null);
   const [viewing, setViewing] = useState<CalendarItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ item: CalendarItem; act: ScopeAct; go: (scope: CalendarScope) => void } | null>(null);
+  /** A drag let go, drawn where it would go until the owner says Move or Cancel. */
+  const [pending, setPending] = useState<PendingMove | null>(null);
+  /** A new event swept out or pressed on, its title asked beside its block. */
+  const [quick, setQuick] = useState<QuickDraft | null>(null);
+  const [quickError, setQuickError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const shown = useRef(range);
   shown.current = range;
@@ -100,10 +138,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   useEffect(() => {
     try {
       localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hidden]));
+      localStorage.setItem(EVERY_RUN_KEY, everyRun ? "1" : "0");
     } catch {
       // Remembered for this visit only.
     }
-  }, [hidden]);
+  }, [hidden, everyRun]);
   useEffect(() => {
     void api
       .calendarSettings()
@@ -155,13 +194,16 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   }, [apply]);
   const reload = (): void => setReads((n) => n + 1);
 
-  const items = useMemo(() => (feed?.items ?? []).filter((i) => !hidden.has(i.source)), [feed, hidden]);
+  const items = useMemo(() => {
+    const shown = shownRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), { everyRun });
+    return pending ? shown.map((i) => (i.id === pending.item.id ? movedItem(i, pending.was, pending.now, zone) : i)) : shown;
+  }, [feed, hidden, everyRun, pending, zone]);
 
   const go = (view: CalView, day: Day | null): void => {
     setView(view);
     setAnchor(day === today ? null : day);
   };
-  const step = (dir: -1 | 1): void => go(view, stepAnchor(view, at, dir));
+  const step = (dir: -1 | 1): void => go(view, stepAnchor(view, at, dir, narrow));
   const openItem = (item: CalendarItem): void => {
     setSheetError(null);
     if (item.editable) setEditing({ item });
@@ -251,24 +293,61 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     });
   };
 
+  /** A drag let go: drawn where it would go, and asked about first (MoveDialog). */
   const change = (item: CalendarItem, mode: Change, delta: number): void => {
-    const kind = item.kind === "deadline" || item.kind === "reminder" ? item.kind : "event";
     const was = timesOf(item, zone);
-    const next = shifted(was, mode, delta);
-    withScope(item, "move", async (scope) => {
-      // Drawn where it was let go while KOS is asked; the next read puts every occurrence right.
-      const ms = delta * 60_000;
-      setFeed((f) => f && { ...f, items: f.items.map((i) => (i.id !== item.id ? i : { ...i, start: mode === "move" ? isoOf(Date.parse(i.start) + ms) : i.start, end: i.end && isoOf(Date.parse(i.end) + ms) })) });
+    setPending({ item, mode, was, now: shifted(was, mode, delta) });
+  };
+  /** A repeating event's rule if all of it moves as the pending drag would, or null when its rule cannot say that. */
+  const seriesRule = pending && isRepeating(pending.item) && pending.item.recurrence ? shiftRule(pending.item.recurrence, daysBetween(pending.was.startDay, pending.now.startDay)) : undefined;
+
+  /** The owner said Move: sent to KOS (a task's due, or a KOS event for the occurrences asked), drawn there meanwhile. */
+  const confirmMove = (scope?: CalendarScope): void => {
+    const p = pending;
+    if (!p) return;
+    const rule = seriesRule;
+    setPending(null);
+    const { item, mode, was, now } = p;
+    // Drawn where it was let go while KOS is asked; the next read puts every occurrence right.
+    setFeed((f) => f && { ...f, items: f.items.map((i) => (i.id === item.id ? movedItem(i, was, now, zone) : i)) });
+    void (async () => {
       try {
-        const fields = await timesFor(item, scope, was, next, kind);
-        const target = targetOf(item, scope);
-        await api.calendarUpdate(target.id, fields, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
+        if (item.source === "task") await api.calendarTaskDue(item.id, dueOf(now));
+        else {
+          const kind = item.kind === "deadline" || item.kind === "reminder" ? item.kind : "event";
+          const fields = await timesFor(item, scope, was, now, kind);
+          // All of a series moved by days: the weekdays, month days and date its rule names move with it.
+          if (scope === "all" && rule && rule !== item.recurrence) fields.recurrence = rule;
+          const target = targetOf(item, scope);
+          await api.calendarUpdate(target.id, fields, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
+        }
         toast({ kind: "ok", text: `${mode === "move" ? "Moved" : "Changed"} “${item.title}”` });
       } catch (err) {
         toast({ kind: "err", text: err instanceof Error ? err.message : String(err) });
       }
       reload();
-    });
+    })();
+  };
+
+  /** A quick create's title saved: a KOS event at the times swept, with the default reminder. */
+  const quickSave = (title: string): void => {
+    const q = quick;
+    if (!q) return;
+    setSaving(true);
+    setQuickError(null);
+    void api
+      .calendarCreate({ title, ...timesFields(q.times, "event", zone) })
+      .then(() => {
+        setQuick(null);
+        toast({ kind: "ok", text: `Added “${title}”` });
+        reload();
+      })
+      .catch((err: unknown) => setQuickError(errorWords(err instanceof Error ? err.message : String(err))))
+      .finally(() => setSaving(false));
+  };
+  const openQuick = (draft: QuickDraft): void => {
+    setQuickError(null);
+    setQuick(draft);
   };
 
   const refreshGoogle = (): void => {
@@ -320,22 +399,22 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           </button>
         }
       />
-      <div className="cal-bar">
-        <div className="cal-bar-nav">
+      <div className="cal-toolbar">
+        <div className="cal-toolbar-nav">
           <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
             Today
           </button>
-          <IconButton label={`Previous ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1) === at}>
+          <IconButton label={`Previous ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
             <ChevronLeft title="" />
           </IconButton>
-          <IconButton label={`Next ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1) === at}>
+          <IconButton label={`Next ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
             <ChevronRight title="" />
           </IconButton>
-          <h2 className="cal-bar-title" aria-live="polite">
-            {titleOf(view, at)}
+          <h2 className="cal-toolbar-title" aria-live="polite">
+            {titleOf(view, at, narrow)}
           </h2>
         </div>
-        <div className="cal-bar-tools">
+        <div className="cal-toolbar-tools">
           <input
             type="date"
             className="kos-input kos-input--time cal-input-date cal-jump"
@@ -345,11 +424,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             max={LAST_DAY}
             onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
           />
-          <Chips label="View" small options={VIEWS.map((v) => [v, VIEW_WORDS[v]] as const)} selected={view} onChoose={(v) => setView(v)} />
+          <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
         </div>
       </div>
       <div className="cal-legend">
-        <div className="chips chips--sm" role="group" aria-label="Sources shown">
+        <div className="chips chips--sm" role="group" aria-label="What is shown">
           {SOURCES.map((s) => (
             <button
               key={s.id}
@@ -369,6 +448,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
               {s.label}
             </button>
           ))}
+          <button type="button" className="cal-legend-runs" aria-pressed={everyRun} disabled={hidden.has("cron")} title="Past runs that went well; failed ones are always shown" onClick={() => setEveryRun((v) => !v)}>
+            Done runs
+          </button>
         </div>
         <GoogleLine status={feed?.sources.google} refreshing={refreshing} onRefresh={refreshGoogle} />
       </div>
@@ -386,7 +468,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             zone={zone}
             now={now}
             onOpen={openItem}
-            onCreate={(day, minutes) => create({ allDay: false, startDay: day, startMin: minutes, endDay: day, endMin: minutes + 60 })}
+            onCreate={(day, from, to, at) => openQuick({ times: { allDay: false, startDay: day, startMin: from, endDay: day, endMin: to }, at })}
+            ghost={quick && !quick.times.allDay ? { day: quick.times.startDay, from: quick.times.startMin, to: quick.times.endMin } : null}
             onDay={(day) => go("day", day)}
             onChange={change}
           />
@@ -400,7 +483,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             today={today}
             onOpen={openItem}
             onDay={(day) => go("day", day)}
-            onCreate={(day) => create({ allDay: false, startDay: day, startMin: 9 * 60, endDay: day, endMin: 10 * 60 })}
+            onCreate={(first, last, at) => openQuick({ times: { allDay: true, startDay: first, startMin: 9 * 60, endDay: last, endMin: 10 * 60 }, at })}
+            onMove={(item, delta) => change(item, "move", delta)}
+            ghost={quick?.times.allDay ? { first: quick.times.startDay, last: quick.times.endDay } : null}
           />
         )}
         {view === "agenda" && <AgendaList days={range.days} items={items} zone={zone} today={today} loading={loading && !feed} onOpen={openItem} />}
@@ -414,6 +499,23 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           setViewing(null);
           onOpenRun(runId);
         }}
+      />
+      <MoveDialog pending={pending} zone={zone} allowAll={seriesRule !== null} onMove={confirmMove} onCancel={() => setPending(null)} />
+      <QuickCreate
+        draft={quick}
+        zone={zone}
+        busy={saving}
+        error={quickError}
+        onSave={quickSave}
+        onMore={(title) => {
+          const q = quick;
+          setQuick(null);
+          if (q) {
+            setSheetError(null);
+            setEditing({ at: q.times, ...(title ? { title } : {}) });
+          }
+        }}
+        onCancel={() => setQuick(null)}
       />
       <ScopeDialog item={ask?.item ?? null} act={ask?.act ?? "change"} onChoose={(scope) => ask?.go(scope)} onCancel={() => setAsk(null)} />
     </section>
@@ -443,9 +545,16 @@ export function GoogleLine({ status, refreshing, onRefresh }: { status: Calendar
   }
   const read = status.fetchedAt ? Date.parse(status.fetchedAt) : null;
   return (
-    <p className={`cal-google${status.stale ? " cal-google--stale" : ""}`}>
+    <p className={`cal-google${status.stale ? " cal-google--stale" : ""}`} title={status.stale && status.error ? status.error : undefined}>
       {status.stale ? (
-        <>May be out of date{read ? <>, read <When at={read} /></> : null}</>
+        <span className="cal-google-words">
+          Google may be out of date{status.error ? `: ${status.error}` : ""}
+          {read ? (
+            <>
+              . Read <When at={read} />
+            </>
+          ) : null}
+        </span>
       ) : read ? (
         <>Google read <When at={read} /></>
       ) : (
@@ -458,18 +567,18 @@ export function GoogleLine({ status, refreshing, onRefresh }: { status: Calendar
   );
 }
 
-/** A source other than Google that could not answer, said in KOS's words, so a missing run is not read as none. */
+/**
+ * A source other than Google that could not answer, said in KOS's words, so
+ * a missing run is not read as none. A schedule counted only so far says so
+ * on its own day ("1440+ runs"), not here.
+ */
 function SourceTrouble({ feed }: { feed: CalendarFeed | null }): ReactElement | null {
   if (!feed) return null;
   const down = SOURCES.filter((s) => s.id !== "google" && feed.sources[s.id] && !feed.sources[s.id]!.ok);
-  const cut = feed.sources.cron?.truncated?.length ?? 0;
-  const pastCut = feed.sources.cron?.pastTruncated === true;
-  if (down.length === 0 && cut === 0 && !pastCut) return null;
+  if (down.length === 0) return null;
   return (
     <p className="cal-trouble" role="status">
       {down.map((s) => `${s.label} could not be read: ${feed.sources[s.id]!.error ?? "no reason given"}.`).join(" ")}
-      {cut > 0 && ` ${cut === 1 ? "A schedule runs" : `${cut} schedules run`} so often that only its first 100 runs here are shown.`}
-      {pastCut && " More than 2,000 runs ran in these days: the newest 2,000 are shown."}
     </p>
   );
 }

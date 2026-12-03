@@ -5,6 +5,9 @@ import type { CalendarItem } from "../api.js";
 import { itemClass, SourceDot } from "./bits.js";
 import { itemLabel, kindWords, runState, whenWords } from "./items.js";
 import { itemsByDay } from "./layout.js";
+import { ItemHover } from "./facts.js";
+import { repeatSummary } from "./repeat.js";
+import { foldWords, isFold } from "./runs.js";
 import { dayWords, type Day } from "./time.js";
 
 /**
@@ -39,14 +42,16 @@ export function AgendaList({
           <ul className="cal-agenda-list">
             {byDay.get(day)!.map((item) => (
               <li key={item.id}>
-                <button type="button" className={itemClass(item, "cal-row")} aria-label={itemLabel(item, zone)} onClick={() => onOpen(item)}>
-                  <span className="cal-row-when">{whenWords(item, zone)}</span>
-                  <SourceDot source={item.source} />
-                  <span className="cal-row-words">
-                    <span className="cal-item-title">{item.title}</span>
-                    <RowDetail item={item} />
-                  </span>
-                </button>
+                <ItemHover item={item} zone={zone}>
+                  <button type="button" className={itemClass(item, "cal-row")} aria-label={itemLabel(item, zone)} onClick={() => onOpen(item)}>
+                    <span className="cal-row-when">{whenWords(item, zone)}</span>
+                    <SourceDot source={item.source} />
+                    <span className="cal-row-words">
+                      <span className="cal-item-title">{item.title}</span>
+                      <RowDetail item={item} />
+                    </span>
+                  </button>
+                </ItemHover>
               </li>
             ))}
           </ul>
@@ -59,7 +64,9 @@ export function AgendaList({
 /** The line under a row's title: a run's outcome, a task's list, an event's place. All of it plain text. */
 function RowDetail({ item }: { item: CalendarItem }): ReactElement {
   const state = runState(item);
-  const words = item.source === "task" ? [kindWords(item), item.list ?? ""] : item.source === "cron" ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""] : [item.cancelled ? "Cancelled" : "", item.location ?? ""];
+  const words = isFold(item)
+    ? [foldWords(item)]
+    : item.source === "task" ? [kindWords(item), item.list ?? ""] : item.source === "cron" ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""] : [item.cancelled ? "Cancelled" : "", item.recurrence ? repeatSummary(item.recurrence) : "", item.location ?? ""];
   const line = words.filter(Boolean).join(" · ");
   if (!state && !line) return <></>;
   return (

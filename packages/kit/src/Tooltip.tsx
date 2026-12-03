@@ -66,8 +66,18 @@ export interface TooltipProps {
    * in one.
    */
   describe?: string;
-  /** The one element it points at, which takes the anchor's props: a ref, focus and the pointer. */
+  /** The one element it points at, which takes the anchor's props: a ref, focus and the pointer. Its own handlers still run. */
   children: ReactElement<TooltipAnchorProps>;
+  /** How long the pointer rests before it opens, in ms: a card over a busy grid should not flash as the pointer crosses it. */
+  delay?: number;
+  /** A larger card of facts, its words to the left: a calendar item's. */
+  card?: boolean;
+  /**
+   * The element is itself a control (a calendar block): it keeps its tab
+   * stop and its press, the card opens on hover and on keyboard focus, and
+   * never on a tap, which is the control's.
+   */
+  control?: boolean;
 }
 
 /**
@@ -87,7 +97,7 @@ export interface TooltipProps {
  * to side, its arrow on the element. It is drawn at the body, so a bubble
  * that clips its overflow does not cut it off.
  */
-export function Tooltip({ tip, describe, children }: TooltipProps): ReactElement {
+export function Tooltip({ tip, describe, children, delay = 0, card: large = false, control = false }: TooltipProps): ReactElement {
   const id = useId();
   const describedBy = useId();
   const [open, setOpen] = useState(false);
@@ -98,6 +108,18 @@ export function Tooltip({ tip, describe, children }: TooltipProps): ReactElement
   const tapping = useRef(false);
   // The link or button the element sits inside, which takes focus in its place.
   const [host, setHost] = useState<HTMLElement | null>(null);
+  // A hover waiting out `delay`.
+  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const later = (): void => {
+    clearTimeout(waiting.current);
+    if (delay <= 0) setOpen(true);
+    else waiting.current = setTimeout(() => setOpen(true), delay);
+  };
+  const shut = (): void => {
+    clearTimeout(waiting.current);
+    setOpen(false);
+  };
+  useEffect(() => () => clearTimeout(waiting.current), []);
 
   useLayoutEffect(() => {
     setHost(anchor.current?.parentElement?.closest<HTMLElement>("a[href], button") ?? null);
@@ -186,29 +208,41 @@ export function Tooltip({ tip, describe, children }: TooltipProps): ReactElement
 
   const touch = (event: PointerEvent<HTMLElement>): boolean => event.pointerType === "touch" || event.pointerType === "pen";
 
-  const anchorProps: TooltipAnchorProps = {
+  const mine: TooltipAnchorProps = {
     ref: anchor,
-    tabIndex: host ? undefined : -1,
+    tabIndex: host || control ? undefined : -1,
     "aria-describedby": describe && !host ? describedBy : open ? id : undefined,
     onPointerEnter: (event) => {
-      if (!touch(event)) setOpen(true);
+      if (!touch(event)) later();
     },
     onPointerLeave: (event) => {
-      if (!touch(event)) setOpen(false);
+      if (!touch(event)) shut();
     },
     onPointerDown: (event) => {
       tapping.current = touch(event);
+      // A press on a control is the control's: a drag, or what it opens.
+      if (control) shut();
     },
     onClick: () => {
       // Inside a row, a tap opens the row; the card would only flash before the page changes.
-      if (tapping.current && !host) setOpen((was) => !was);
+      if (tapping.current && !host && !control) setOpen((was) => !was);
       tapping.current = false;
     },
     onFocus: () => {
-      if (!tapping.current) setOpen(true);
+      if (control ? anchor.current?.matches(":focus-visible") : !tapping.current) setOpen(true);
     },
-    onBlur: () => setOpen(false),
+    onBlur: shut,
   };
+  // The element's own handlers run first, then the card's.
+  type Handler = (event?: unknown) => void;
+  const own = children.props as unknown as Record<string, unknown>;
+  const anchorProps: Record<string, unknown> = { ...mine };
+  for (const key of ["onPointerEnter", "onPointerLeave", "onPointerDown", "onClick", "onFocus", "onBlur"] as const) {
+    const theirs = own[key] as Handler | undefined;
+    const ours = mine[key] as Handler;
+    if (theirs) anchorProps[key] = (event: unknown) => (theirs(event), ours(event));
+  }
+  if (control && own.tabIndex !== undefined) anchorProps.tabIndex = own.tabIndex;
 
   return (
     <>
@@ -227,7 +261,7 @@ export function Tooltip({ tip, describe, children }: TooltipProps): ReactElement
             ref={card}
             id={id}
             role="tooltip"
-            className={`kos-tip${spot?.below ? " kos-tip--below" : ""}`}
+            className={`kos-tip${large ? " kos-tip--card" : ""}${spot?.below ? " kos-tip--below" : ""}`}
             style={spot ? { left: spot.left, top: spot.top, ["--tip-arrow" as string]: `${spot.arrow}px` } : { left: 0, top: 0, visibility: "hidden" }}
           >
             {tip}

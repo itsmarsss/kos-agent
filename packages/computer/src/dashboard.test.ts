@@ -51,6 +51,13 @@ describe("what KOS for Mac may ask the dashboard", () => {
     expect(mac("GET", "/api/calendar/events/evt_0123456789ab")).toMatchObject({ kind: "read" });
     expect(mac("POST", "/api/calendar/events/evt_0123456789ab/delete", { body: { scope: "all" } })).toMatchObject({ kind: "action" });
     expect(mac("POST", "/api/calendar/events", { body: { title: "x".repeat(2001) } })).toEqual(BAD_BODY);
+    // A task's due, dragged: its list and number alone, a date in the body and nothing else.
+    expect(mac("POST", "/api/calendar/tasks/errands/1/due", { body: { due: "2026-12-05T13:00" } })).toMatchObject({ kind: "action", request: { path: "/api/calendar/tasks/errands/1/due", body: { due: "2026-12-05T13:00" } } });
+    for (const path of ["/api/calendar/tasks/Errands/1/due", "/api/calendar/tasks/errands/x/due", "/api/calendar/tasks/task%3Aerrands%2F1/due", "/api/calendar/tasks/errands/1/2/due", "/api/calendar/tasks/../1/due", "/api/calendar/tasks/errands/1"]) {
+      expect(mac("POST", path, { body: { due: "2026-12-05" } }), path).not.toMatchObject({ kind: "action" });
+    }
+    expect(mac("POST", "/api/calendar/tasks/errands/1/due", { body: { due: "2026-12-05", done: true } })).toEqual(BAD_BODY);
+    expect(mac("POST", "/api/calendar/tasks/errands/1/due", { body: {} })).toEqual(BAD_BODY);
     for (const [method, path] of [["GET", "/api/home"], ["GET", "/api/secrets"], ["GET", "/api/file"], ["POST", "/api/approve"], ["POST", "/api/crons/run"], ["GET", "/api/calendarx"]]) {
       expect(mac(method!, path!, method === "POST" ? { body: { id: 1 } } : {})).toEqual(NOT_ALLOWED);
     }

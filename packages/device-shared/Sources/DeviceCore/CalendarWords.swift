@@ -49,7 +49,8 @@ public enum CalendarWords {
       return days > 1 ? "All day, \(days) days" : "All day"
     }
     let at = time(item.start, clock)
-    if item.isSpan, let end = item.end {
+    // A span shorter than the clock reads (a run of 40 seconds) is one time: never "1:07 AM to 1:07 AM".
+    if item.isSpan, let end = item.end, !(clock.sameDay(item.start, end) && time(end, clock) == at) {
       let ends = clock.sameDay(item.start, end) || end == clock.day(1, after: item.start)
         ? time(end, clock) : "\(date(end, clock, weekday: true, short: true)) \(time(end, clock))"
       return "\(at) to \(ends)"
@@ -72,14 +73,37 @@ public enum CalendarWords {
       }
     case .google: return item.cancelled ? "Google Calendar, cancelled" : "Google Calendar"
     case .cron:
-      switch item.state {
-      case nil, "scheduled": return "Schedule run"
-      case "running": return "Schedule run, running"
-      case "ok": return "Schedule run, done"
-      case "skipped": return "Schedule run, skipped"
-      default: return "Schedule run, failed"
-      }
+      if let tally = item.tally { return "Schedule, \(CalendarRuns.words(tally))" }
+      return item.state == nil || item.state == "scheduled" ? "Schedule run" : "Schedule run, \(outcome(item).lowercased())"
     case .task: return item.done == true ? "Task, done" : "Task"
+    }
+  }
+
+  /// An item's card, line by line, as a pointer resting on it shows it (the dashboard's hover card, in words): its title,
+  /// when, what it is and where from, its place and repeat, a run's error, and where it is changed when not here.
+  public static func card(_ item: CalendarItem, _ clock: CalendarClock) -> String {
+    var lines = [CalendarText.line(item.title), "\(date(item.start, clock, weekday: true, short: true)), \(when(item, clock))", source(item)]
+    if let location = item.location, !location.isEmpty { lines.append(CalendarText.line(location)) }
+    if let rule = item.recurrence { lines.append(CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start))) }
+    if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }
+    if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
+    switch item.source {
+    case .cron: lines.append("Change the schedule to move this.")
+    case .google: lines.append("Read only here: change it in Google Calendar.")
+    default: break
+    }
+    return lines.joined(separator: "\n")
+  }
+
+  /// How a run went, or that it is still to come: "Done", "Failed", "To come".
+  public static func outcome(_ item: CalendarItem) -> String {
+    switch item.state {
+    case nil, "scheduled": "To come"
+    case "running": "Running"
+    case "ok": "Done"
+    case "skipped": "Skipped"
+    case "partial": "Partly done"
+    default: "Failed"
     }
   }
 
@@ -116,7 +140,7 @@ public enum GoogleStanding: Equatable, Sendable {
   /// Read and fresh.
   case fresh(at: Date?)
   /// The cache, possibly out of date: since when, if it was ever read whole.
-  case stale(since: Date?)
+  case stale(since: Date?, why: String?)
   /// Signed out or switched off.
   case signedOut
   /// Left out here on purpose.
@@ -133,7 +157,7 @@ public enum GoogleStanding: Equatable, Sendable {
       let why = status.error ?? ""
       self = why == "Google is not connected" || why.isEmpty ? .signedOut : .failed(why)
     } else if status.stale {
-      self = .stale(since: status.fetchedAt)
+      self = .stale(since: status.fetchedAt, why: status.error)
     } else {
       self = .fresh(at: status.fetchedAt)
     }
@@ -143,9 +167,9 @@ public enum GoogleStanding: Equatable, Sendable {
   public func words(now: Date) -> String {
     switch self {
     case .fresh(let at): return at.map { "Google Calendar read \(CalendarWords.ago($0, now: now))" } ?? "Google Calendar"
-    case .stale(let since):
-      return since.map { "Google Calendar may be out of date: last read \(CalendarWords.ago($0, now: now))" }
-        ?? "Google Calendar may be out of date: not all of it has been read yet"
+    case .stale(let since, let why):
+      let read = since.map { "last read \(CalendarWords.ago($0, now: now))" } ?? "not all of it has been read yet"
+      return why.map { "Google Calendar may be out of date: \($0); \(read)" } ?? "Google Calendar may be out of date: \(read)"
     case .signedOut: return "Google Calendar is signed out. Connect it on the dashboard, in Settings."
     case .withheld: return "Google Calendar isn't shown here."
     case .failed(let why): return "Google Calendar couldn't be read: \(why)"

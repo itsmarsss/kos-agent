@@ -2,7 +2,9 @@ import type { SettingsStore } from "../store/settings.js";
 import type { GoogleCalendar } from "./google.js";
 import type { Reminders } from "./reminders.js";
 import { type LocalCalendar, type LocalInput, type LocalPatch, parseLocalId, REMINDER_LEAD_MAX, REMINDERS_MAX } from "./local.js";
-import { type Authorship, type CalendarItem, type CalendarSource, type Range, type Reach, type Scope, SOURCE_IDS, type SourceId, type SourceStatus } from "./types.js";
+import type { RunsCalendar } from "./runs.js";
+import type { TasksCalendar } from "./tasks.js";
+import { type Authorship, type CalendarItem, type CalendarSource, type ItemDetail, type Range, type Reach, type Scope, SOURCE_IDS, type SourceId, type SourceStatus } from "./types.js";
 import { DAY_MS, isoInstant, isZone } from "./zone.js";
 
 /**
@@ -123,8 +125,8 @@ export function byStart(a: CalendarItem, b: CalendarItem): number {
 export interface CalendarDeps {
   local: LocalCalendar;
   google: GoogleCalendar;
-  runs: CalendarSource;
-  tasks: CalendarSource;
+  runs: RunsCalendar;
+  tasks: TasksCalendar;
   settings: SettingsStore;
   timezone: () => string;
 }
@@ -184,6 +186,21 @@ export class Calendar {
       items: results.flatMap(([, items]) => items).sort(byStart),
       sources: Object.fromEntries(results.map(([id, , status]) => [id, status])),
     };
+  }
+
+  /** What an item's sheet and hover card add to it: a run's schedule and record, a task's list. Undefined for none. */
+  detail(id: string): ItemDetail | undefined {
+    if (id.startsWith("cron:")) return this.deps.runs.detail(id);
+    const task = /^task:([^/]+)\/(\d+)$/.exec(id);
+    if (task) return this.deps.tasks.detail(task[1]!, Number(task[2]));
+    return undefined;
+  }
+
+  /** A task's due date or time, from a drag on the calendar. */
+  setTaskDue(id: string, due: unknown): CalendarItem {
+    const task = /^task:([^/]+)\/(\d+)$/.exec(id);
+    if (!task) throw new Error(`${id} is not a task; its ids look like task:<list>/<id>`);
+    return this.deps.tasks.setDue(task[1]!, Number(task[2]), due);
   }
 
   create(input: LocalInput, by: Authorship): CalendarItem {

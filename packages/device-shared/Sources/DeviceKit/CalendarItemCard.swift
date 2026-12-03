@@ -62,11 +62,15 @@ public struct CalendarItemCard: View {
     VStack(alignment: .leading, spacing: 8) {
       if let location = item.location, !location.isEmpty { fact("mappin.and.ellipse", Text.outside(location)) }
       if let notes = item.notes, !notes.isEmpty { fact("text.alignleft", Text.outsideLines(notes)) }
-      if let rule = item.recurrence { fact("repeat", Text(verbatim: CalendarRepeat(rule: rule).words)) }
+      if let rule = item.recurrence { fact("repeat", Text(verbatim: CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start)))) }
       if let reminders = item.reminders, item.source == .local {
         fact("bell", Text(verbatim: reminders.isEmpty ? "No reminder" : reminders.sorted().map(CalendarWords.reminder).joined(separator: ", ")))
       }
       if let error = item.error, !error.isEmpty { fact("exclamationmark.triangle", Text.outside(error), tint: Theme.danger) }
+      if let tally = item.tally {
+        fact("clock.arrow.circlepath", Text(verbatim: CalendarRuns.words(tally)))
+        if let next = item.nextRun { fact("forward.end", Text(verbatim: "Next at \(CalendarWords.time(next, clock))")) }
+      }
       if item.meeting != nil, item.source == .google { fact("video", Text("Has a video link. Open it from Google Calendar.")) }
     }
   }
@@ -131,8 +135,8 @@ public struct CalendarItemCard: View {
   }
 }
 
-/// Over the calendar: past runs cut, if they were, and Google's standing, with Read again where that may help:
-/// stale with when, signed out, left out.
+/// Over the calendar: Google's standing, with Read again where that may help: stale with when and why, signed out,
+/// left out. A schedule counted only so far says so on its own day ("520+ runs"), not here.
 public struct CalendarStatusLine: View {
   @ObservedObject private var model: CalendarModel
 
@@ -140,18 +144,7 @@ public struct CalendarStatusLine: View {
     self.model = model
   }
 
-  /// What the web says when the runs were cut (docs/calendar.md, `pastTruncated`).
-  public static let pastCut = "More than 2,000 runs ran in these days: the newest 2,000 are shown."
-
   public var body: some View {
-    if model.feed?.sources[.cron]?.pastTruncated == true {
-      HStack(spacing: 8) {
-        Dot(Theme.warn)
-        Text(Self.pastCut).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-        Spacer(minLength: 0)
-      }
-      .padding(.bottom, model.google == nil ? 0 : 4)
-    }
     if let google = model.google {
       HStack(spacing: 8) {
         Dot(google.warns ? Theme.warn : Theme.ok)

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CalendarItem, LocalEvent } from "../api.js";
 import { seriesFields, shifted, timesFields, timesOf } from "./edit.js";
 import { draftOf, draftProblem, plainFields, ruleOf } from "./EventSheet.js";
-import { dayStrip, googleLink, isRepeating, itemHref, presetOf, repeatWords, splitRule, targetOf } from "./items.js";
+import { dayStrip, googleLink, isRepeating, itemHref, targetOf } from "./items.js";
 
 const ZONE = "America/Toronto";
 const at = (wall: string): string => new Date(Date.parse(`${wall}:00-05:00`)).toISOString().replace(".000Z", "Z");
@@ -56,7 +56,7 @@ describe("the event form", () => {
     expect(d.repeat).toBe("weekdays");
     expect(plainFields({ ...d, title: " Standup " }, d)).toEqual({});
     expect(plainFields({ ...d, title: "Sync", location: "Room 4" }, d)).toEqual({ title: "Sync", location: "Room 4" });
-    expect(ruleOf({ ...d, ends: "count", count: "5" })).toBe("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=5");
+    expect(ruleOf({ ...d, ends: "count", count: "5" })).toBe("FREQ=WEEKLY;COUNT=5;BYDAY=MO,TU,WE,TH,FR");
   });
 
   it("holds a draft with no title or an end before its start", () => {
@@ -66,10 +66,18 @@ describe("the event form", () => {
     expect(d.reminders).toEqual([10]);
   });
 
-  it("keeps a rule no preset makes, and its end", () => {
-    expect(presetOf("FREQ=MONTHLY;BYDAY=2TU", "2026-12-08")).toBe("custom");
-    expect(splitRule("FREQ=DAILY;INTERVAL=2;UNTIL=20270101")).toEqual({ base: "FREQ=DAILY;INTERVAL=2", until: "2027-01-01" });
-    expect(repeatWords("FREQ=WEEKLY;BYDAY=MO;COUNT=4")).toBe("Repeats every week on Monday, 4 times");
+  it("opens a rule no preset makes as Custom, writes it back the same untouched, and keeps one it cannot show", () => {
+    const custom = draftOf({ item: { ...standup, recurrence: "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301;BYDAY=MO,WE" } }, ZONE, [10]);
+    expect(custom).toMatchObject({ repeat: "custom", ends: "until", until: "2027-03-01", kept: null });
+    expect(ruleOf(custom)).toBe("FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301;BYDAY=MO,WE");
+    expect(plainFields(custom, custom)).toEqual({});
+    // An earlier editor's plain weekly rule is kept as it was, not rewritten to a preset's.
+    const plain = draftOf({ item: { ...standup, recurrence: "FREQ=WEEKLY" } }, ZONE, [10]);
+    expect(ruleOf(plain)).toBe("FREQ=WEEKLY");
+    const kept = draftOf({ item: { ...standup, recurrence: "FREQ=MONTHLY;BYDAY=2TU,4TU" } }, ZONE, [10]);
+    expect(kept.kept).toBe("FREQ=MONTHLY;BYDAY=2TU,4TU");
+    expect(ruleOf({ ...kept, ends: "count", count: "3" })).toBe("FREQ=MONTHLY;BYDAY=2TU,4TU");
+    expect(draftProblem({ ...custom, ends: "count", count: "0" })).toBe("Repeat 1 to 1,000 times.");
   });
 });
 

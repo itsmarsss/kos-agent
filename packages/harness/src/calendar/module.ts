@@ -106,7 +106,8 @@ function span(item: CalendarItem, zone: string): string {
 function facts(item: CalendarItem): string {
   const parts: string[] = [item.kind];
   if (item.source === "google") parts.push("Google");
-  if (item.state) parts.push(item.state);
+  if (item.tally) parts.push(`${item.tally.total}${item.tally.more ? "+" : ""} runs this day (${Object.entries(item.tally.states).map(([s, n]) => `${n} ${s}`).join(", ")})`);
+  else if (item.state) parts.push(item.state);
   if (item.done) parts.push("done");
   if (item.cancelled) parts.push("cancelled");
   if (item.recurrence) parts.push(`repeats ${item.recurrence}`);
@@ -146,7 +147,7 @@ export function renderFeed(feed: Feed): string {
     if (status.withheld) lines.push(`${id}: not read in this chat (Google is read only where the owner alone reads the answer).`);
     else if (!status.ok) lines.push(`${id}: ${status.error ?? "unavailable"}`);
     else if (status.stale) lines.push(`${id}: shown from the cache${status.fetchedAt ? ` fetched ${status.fetchedAt}` : ""}, which may be out of date${status.error ? ` (${status.error})` : ""}.`);
-    if (status.truncated?.length) lines.push(`${id}: schedules ${status.truncated.map((j) => `@schedule:${j}`).join(", ")} run more often than shown.`);
+    if (status.truncated?.length) lines.push(`${id}: schedules ${status.truncated.map((j) => `@schedule:${j}`).join(", ")} run more often than counted here.`);
   }
   if (errors.length) lines.push(fenced("run errors", errors.join("\n")));
   if (outside.length) {

@@ -14,16 +14,19 @@ public struct CalendarTimeGrid: View {
   private let selected: String?
   private let open: (CalendarItem) -> Void
   private let make: ((Date) -> Void)?
+  private let sweep: ((Date, Date) -> Void)?
+  private let move: ((CalendarMove) -> Void)?
 
   /// The hours' labels' width.
   public static let gutter: CGFloat = 52
   /// How many all-day items a day shows before saying how many more.
   static let allDayMost = 3
 
-  /// `make` is given the time pressed twice on an empty part of a day, to start a new event there.
+  /// `make` is given the time pressed twice on an empty part of a day, to start a new event there; `sweep` the times
+  /// swept down one, in quarter hours; `move` a KOS event or a task dragged, to be confirmed before it is sent.
   public init(
     days: [CalendarDay], clock: CalendarClock, now: Date, hour: CGFloat = 44, selected: String? = nil, open: @escaping (CalendarItem) -> Void,
-    make: ((Date) -> Void)? = nil
+    make: ((Date) -> Void)? = nil, sweep: ((Date, Date) -> Void)? = nil, move: ((CalendarMove) -> Void)? = nil
   ) {
     self.days = days
     self.clock = clock
@@ -32,6 +35,8 @@ public struct CalendarTimeGrid: View {
     self.selected = selected
     self.open = open
     self.make = make
+    self.sweep = sweep
+    self.move = move
   }
 
   private var allDay: [[CalendarItem]] { days.map { $0.items.filter(\.allDay) } }
@@ -53,8 +58,8 @@ public struct CalendarTimeGrid: View {
         ScrollView(.vertical) {
           HStack(alignment: .top, spacing: 0) {
             hours
-            ForEach(days) { day in
-              DayColumn(day: day, clock: clock, hour: hour, selected: selected, open: open, make: make)
+            ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+              DayColumn(day: day, index: index, count: days.count, clock: clock, hour: hour, selected: selected, open: open, make: make, sweep: sweep, move: move)
                 .frame(maxWidth: .infinity)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
             }
@@ -155,14 +160,25 @@ private struct HourLines: View {
   }
 }
 
-/// One day's hours: its timed items placed, the now line if it is today, and a double press to make one.
+/// One day's hours: its timed items placed, the now line if it is today, a double press or a sweep to make one,
+/// and a KOS event or a task dragged (across days too) to move it, asked first.
 private struct DayColumn: View {
   let day: CalendarDay
+  let index: Int
+  let count: Int
   let clock: CalendarClock
   let hour: CGFloat
   let selected: String?
   let open: (CalendarItem) -> Void
   let make: ((Date) -> Void)?
+  let sweep: ((Date, Date) -> Void)?
+  let move: ((CalendarMove) -> Void)?
+  /// The quarter hours being swept.
+  @State private var swept: (from: Int, to: Int)?
+  /// The item being dragged, and how far.
+  @State private var carried: (id: String, minutes: Int, days: Int)?
+
+  private func at(_ minutes: Int) -> Date { clock.startOfDay(day.day).addingTimeInterval(TimeInterval(minutes * 60)) }
 
   var body: some View {
     let placed = CalendarLayout.place(day.items, day: day.day, clock: clock)
@@ -178,16 +194,54 @@ private struct DayColumn: View {
             let minutes = (Double(point.y / hour) * 60 / 15).rounded(.down) * 15
             make(clock.startOfDay(day.day).addingTimeInterval(minutes * 60))
           }
+          .gesture(
+            DragGesture(minimumDistance: 4)
+              .onChanged { drag in
+                guard sweep != nil else { return }
+                swept = CalendarDrag.sweep(pressed: Double(drag.startLocation.y / hour) * 60, now: Double(drag.location.y / hour) * 60)
+              }
+              .onEnded { _ in
+                if let range = swept { sweep?(at(range.from), at(range.to)) }
+                swept = nil
+              })
+        if let swept {
+          RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(Theme.accent.opacity(0.22).blended(over: Theme.panel))
+            .overlay(alignment: .topLeading) {
+              Text(verbatim: "\(CalendarWords.time(at(swept.from), clock)) to \(CalendarWords.time(at(swept.to), clock))")
+                .font(.kos(.tiny, .semibold).monospacedDigit()).foregroundStyle(Theme.text).padding(4)
+            }
+            .frame(width: max(width - 2, 8), height: CGFloat(swept.to - swept.from) / 60 * hour)
+            .offset(x: 2, y: CGFloat(swept.from) / 60 * hour)
+            .allowsHitTesting(false)
+        }
         ForEach(placed, id: \.id) { place in
           if let item = items[place.id] {
             let lane = width / CGFloat(place.columns)
+            let shift = carried?.id == item.id ? carried : nil
             Button { open(item) } label: {
-              CalendarBlock(item: item, clock: clock, height: CGFloat(place.to - place.from) / 60 * hour, picked: item.id == selected, bare: lane < CalendarBlock.narrowest)
+              CalendarBlock(item: item, clock: clock, height: CGFloat(place.to - place.from) / 60 * hour, picked: item.id == selected || shift != nil, bare: lane < CalendarBlock.narrowest)
             }
             .buttonStyle(.plain)
             .pointingHand()
             .frame(width: max(lane - 2, 8), height: max(CGFloat(place.to - place.from) / 60 * hour - 1, 12))
-            .offset(x: 2 + lane * CGFloat(place.column), y: CGFloat(place.from) / 60 * hour)
+            .offset(
+              x: 2 + lane * CGFloat(place.column) + CGFloat(shift?.days ?? 0) * geo.size.width,
+              y: CGFloat(Double(place.from) + Double(shift?.minutes ?? 0)) / 60 * hour)
+            .zIndex(shift == nil ? 0 : 1)
+            .highPriorityGesture(
+              DragGesture(minimumDistance: 4)
+                .onChanged { drag in
+                  guard move != nil, CalendarDrag.canDrag(item) else { return }
+                  let days = max(-index, min(count - 1 - index, Int((drag.translation.width / max(geo.size.width, 1)).rounded())))
+                  let minutes = max(-Int(place.from), min(1440 - Int(place.to), CalendarDrag.snapped(Double(drag.translation.height / hour) * 60)))
+                  carried = (item.id, minutes, days)
+                }
+                .onEnded { _ in
+                  if let c = carried, c.id == item.id, c.days != 0 || c.minutes != 0 { move?(CalendarMove(item: item, minutes: c.days * 1440 + c.minutes)) }
+                  carried = nil
+                },
+              including: CalendarDrag.canDrag(item) && move != nil ? .all : .subviews)
           }
         }
         NowLine(day: day.day, clock: clock, hour: hour)
@@ -245,7 +299,7 @@ struct CalendarBlock: View {
     .overlay(alignment: .leading) { SourceBar(tint: item.tint).padding(.vertical, 2).padding(.leading, 2) }
     .overlay(shape.strokeBorder(picked ? item.tint.opacity(Theme.edge) : .clear))
     .clipShape(shape)
-    .help(Text(verbatim: "\(CalendarText.line(item.title)), \(CalendarWords.when(item, clock))"))
+    .help(Text(verbatim: CalendarWords.card(item, clock)))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "\(CalendarText.line(item.title)), \(CalendarWords.when(item, clock)), \(CalendarWords.source(item))"))
   }
@@ -253,7 +307,7 @@ struct CalendarBlock: View {
   @ViewBuilder
   private var words: some View {
     HStack(alignment: .firstTextBaseline, spacing: 3) {
-      if !item.isSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
+      if !item.drawnAsSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
       Text.outside(item.title)
         .font(.kos(.small, .semibold))
         .foregroundStyle(item.gone ? Theme.muted : Theme.text)

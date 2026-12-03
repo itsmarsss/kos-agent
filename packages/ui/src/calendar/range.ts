@@ -11,6 +11,9 @@ export const AGENDA_DAYS = 30;
 /** Narrower than this, the calendar opens as the list: seven columns of hours do not fit a phone. */
 export const NARROW_PX = 640;
 
+/** On a phone the week is this many days from the day it is on, as Google Calendar's is: seven columns cannot be read there. */
+export const NARROW_WEEK_DAYS = 3;
+
 /**
  * The days the calendar can be on: KOS takes dates and instants in the years
  * 1900 to 2200, so a view's days are kept inside them, the latest a month
@@ -30,8 +33,8 @@ export interface ViewRange {
   days: Day[];
 }
 
-/** The days a view shows around the day it is anchored on. A month is whole weeks, Monday first. */
-export function rangeOf(view: CalView, anchor: Day): ViewRange {
+/** The days a view shows around the day it is anchored on. A month is whole weeks, Monday first; a `narrow` week is three days from the anchor. */
+export function rangeOf(view: CalView, anchor: Day, narrow = false): ViewRange {
   let from: Day;
   let to: Day;
   switch (view) {
@@ -40,8 +43,8 @@ export function rangeOf(view: CalView, anchor: Day): ViewRange {
       to = addDays(anchor, 1);
       break;
     case "week":
-      from = weekStart(anchor);
-      to = addDays(from, 7);
+      from = narrow ? anchor : weekStart(anchor);
+      to = addDays(from, narrow ? NARROW_WEEK_DAYS : 7);
       break;
     case "month": {
       const first = monthStart(anchor);
@@ -59,8 +62,8 @@ export function rangeOf(view: CalView, anchor: Day): ViewRange {
 }
 
 /** The anchor one step back (-1) or on (1): a day, a week, a month, or the list's length. */
-export function stepAnchor(view: CalView, anchor: Day, dir: -1 | 1): Day {
-  const step = { day: () => addDays(anchor, dir), week: () => addDays(anchor, 7 * dir), month: () => addMonths(anchor, dir), agenda: () => addDays(anchor, AGENDA_DAYS * dir) };
+export function stepAnchor(view: CalView, anchor: Day, dir: -1 | 1, narrow = false): Day {
+  const step = { day: () => addDays(anchor, dir), week: () => addDays(anchor, (narrow ? NARROW_WEEK_DAYS : 7) * dir), month: () => addMonths(anchor, dir), agenda: () => addDays(anchor, AGENDA_DAYS * dir) };
   return clampDay(step[view]());
 }
 
@@ -76,8 +79,8 @@ function fmt(key: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat
 const dateOf = (day: Day): Date => new Date(`${day}T00:00:00Z`);
 
 /** What the head says is shown: "Thursday, December 3, 2026", "Nov 30 – Dec 6, 2026", "December 2026". */
-export function titleOf(view: CalView, anchor: Day): string {
-  const range = rangeOf(view, anchor);
+export function titleOf(view: CalView, anchor: Day, narrow = false): string {
+  const range = rangeOf(view, anchor, narrow);
   switch (view) {
     case "day":
       return fmt("day", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dateOf(anchor));

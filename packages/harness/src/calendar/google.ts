@@ -401,7 +401,9 @@ export class GoogleCalendar implements CalendarSource {
         error = err instanceof Error ? err.message : String(err);
       }
     }
-    const stale = fetched === undefined || this.now() - fetched > maxAge || error !== undefined;
+    // A refresh that failed after the range was last read whole (the window's own, on its timer) makes it stale too.
+    const failedSince = this.lastError !== undefined && (fetched === undefined || this.lastError.at >= fetched);
+    const stale = fetched === undefined || this.now() - fetched > maxAge || error !== undefined || failedSince;
     const status: SourceStatus = {
       ok: true,
       stale,

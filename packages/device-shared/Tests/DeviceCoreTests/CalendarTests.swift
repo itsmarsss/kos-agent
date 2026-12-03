@@ -110,8 +110,11 @@ struct CalendarTests {
     #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google is not connected")) == .signedOut)
     #expect(GoogleStanding(CalendarSourceStatus(ok: true, withheld: true)) == .withheld)
     let stale = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T12:00:00Z")))
-    #expect(stale == .stale(since: at("2026-12-03T12:00:00Z")))
+    #expect(stale == .stale(since: at("2026-12-03T12:00:00Z"), why: nil))
     #expect(stale?.words(now: now) == "Google Calendar may be out of date: last read 3 h ago")
+    // The reason KOS gives is said, not only that it is old: a locked vault stops Google's server.
+    let down = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T14:59:30Z"), error: "Google's server is not running"))
+    #expect(down?.words(now: now) == "Google Calendar may be out of date: Google's server is not running; last read just now")
     #expect(stale?.refreshable == true && GoogleStanding.signedOut.refreshable == false)
     #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google did not answer")) == .failed("Google did not answer"))
   }
@@ -198,6 +201,133 @@ struct CalendarTests {
     #expect(by["all"] == nil)
   }
 
+  // MARK: Runs
+
+  private func run(_ id: String, job: Int, _ start: String, _ end: String? = nil, state: String) -> CalendarItem {
+    CalendarItem(id: id, source: .cron, kind: .run, title: "Job \(job)", start: at(start), end: end.map(at), jobId: job, state: state)
+  }
+
+  @Test func readsABusyDayAsCountedAndLeavesQuietRunsOut() throws {
+    let feed = try decode(
+      CalendarFeed.self,
+      #"""
+      {"from":"2026-12-03T05:00:00Z","to":"2026-12-04T05:00:00Z","timezone":"America/Toronto","sources":{"cron":{"ok":true,"truncated":[5]}},"items":[
+        {"id":"cron:day/5@2026-12-03","source":"cron","kind":"run","title":"Hourly scan","start":"2026-12-03T05:00:00Z","end":"2026-12-04T05:00:00Z","allDay":true,"date":"2026-12-03","endDate":"2026-12-04","trust":"owner","editable":false,"jobId":5,"state":"error","tally":{"total":24,"states":{"ok":9,"error":1,"scheduled":14}},"nextRun":"2026-12-03T15:07:00Z"},
+        {"id":"cron:run/104","source":"cron","kind":"run","title":"Hourly scan","start":"2026-12-03T09:07:00Z","end":null,"allDay":false,"trust":"owner","editable":false,"jobId":5,"state":"error","error":"boom"}
+      ]}
+      """#)
+    let busy = feed.items[0]
+    #expect(busy.tally == CalendarRunTally(total: 24, states: ["ok": 9, "error": 1, "scheduled": 14]))
+    #expect(busy.nextRun == at("2026-12-03T15:07:00Z") && busy.failed)
+    #expect(CalendarRuns.words(busy.tally!) == "24 runs: 1 failed, 9 done, 14 to come")
+    #expect(CalendarWords.source(busy) == "Schedule, 24 runs: 1 failed, 9 done, 14 to come")
+    let cut = CalendarRunTally(total: 520, states: ["scheduled": 520], more: true)
+    #expect(CalendarRuns.words(cut) == "520+ runs, all to come" && CalendarRuns.count(cut) == "520+")
+    // A quiet run is left out; a failed one, one to come and a busy day stay.
+    let quiet = run("ok", job: 2, "2026-12-03T14:00:00Z", "2026-12-03T14:00:40Z", state: "ok")
+    let next = run("next", job: 2, "2026-12-04T14:00:00Z", state: "scheduled")
+    #expect(CalendarRuns.shown(feed.items + [quiet, next]).map(\.id) == ["cron:day/5@2026-12-03", "cron:run/104", "next"])
+  }
+
+  // MARK: Repeating, as the dashboard reads it
+
+  /// The vectors the dashboard's tests read too (ui/src/calendar/repeat.vectors.json).
+  private struct Vectors: Decodable {
+    struct Rule: Decodable {
+      let rule: String
+      let start: String
+      let summary: String
+      let editor: Editor?
+      let opens: String
+    }
+    struct Move: Decodable { let rule: String; let from: String; let to: String; let rule_after: String }
+    struct Shift: Decodable { let rule: String; let days: Int; let after: String? }
+    struct Editor: Decodable {
+      struct Monthly: Decodable { let by: String; let day: Int?; let nth: Int?; let weekday: String? }
+      struct Yearly: Decodable { let month: Int; let day: Int }
+      struct Ends: Decodable { let kind: String; let date: String?; let count: Int? }
+      let freq: String
+      let interval: Int
+      let days: [String]
+      let monthly: Monthly?
+      let yearly: Yearly?
+      let ends: Ends
+
+      var rule: CalendarRepeatRule {
+        let ends: CalendarRepeatRule.Ends = self.ends.kind == "until" ? .until(self.ends.date!) : self.ends.kind == "count" ? .count(self.ends.count!) : .never
+        let monthly: CalendarRepeatRule.Monthly? = monthly.map { $0.by == "day" ? .day($0.day!) : .nth($0.nth!, $0.weekday!) }
+        return CalendarRepeatRule(freq: .init(rawValue: freq)!, interval: interval, days: days, monthly: monthly, yearly: yearly.map { ($0.month, $0.day) }, ends: ends)
+      }
+    }
+    struct Presets: Decodable { let start: String; let labels: [String] }
+    let rules: [Rule]
+    let presets: [Presets]
+    let moves: [Move]
+    let shifts: [Shift]
+  }
+
+  private func vectors() throws -> Vectors {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../ui/src/calendar/repeat.vectors.json").standardized
+    return try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
+  }
+
+  @Test func saysReadsAndWritesEveryRuleAsTheDashboardDoes() throws {
+    let v = try vectors()
+    #expect(v.rules.count >= 15)
+    for r in v.rules {
+      #expect(CalendarRepeatRule.summary(r.rule, start: r.start) == r.summary, "\(r.rule)")
+      #expect(CalendarRepeatRule(rule: r.rule) == r.editor?.rule, "\(r.rule)")
+      if let editor = r.editor { #expect(editor.rule.text == r.rule) }
+      let draft = CalendarRepeatDraft(rule: r.rule, start: r.start)
+      #expect(draft.key == r.opens, "\(r.rule)")
+      // Opened and saved untouched, the rule is the same text.
+      #expect(draft.rule(start: r.start) == r.rule, "\(r.rule)")
+    }
+    // Moved to another first day, a chosen rule keeps repeating, on the new day's own terms, and shows a choice offered.
+    for m in v.moves {
+      let draft = CalendarRepeatDraft(rule: m.rule, start: m.from)
+      #expect(draft.rule(start: m.to) == m.rule_after, "\(m.rule) to \(m.to)")
+      let shown = CalendarRepeatRule.offeredKey(draft.key, start: m.to)
+      #expect(shown == "custom" || CalendarRepeatRule.presets(for: m.to).contains { $0.key == shown })
+    }
+    for s in v.shifts { #expect(CalendarRepeatRule.shift(s.rule, days: s.days) == s.after, "\(s.rule) by \(s.days)") }
+    for p in v.presets {
+      #expect(CalendarRepeatRule.presets(for: p.start).map(\.label) == p.labels)
+      for preset in CalendarRepeatRule.presets(for: p.start) { if let rule = preset.rule { #expect(CalendarRepeatRule(rule: rule) != nil) } }
+    }
+    var draft = CalendarRepeatDraft(rule: "FREQ=WEEKLY;BYDAY=MO,WE", start: "2026-12-07")
+    draft.ends = .count(5)
+    #expect(draft.rule(start: "2026-12-07") == "FREQ=WEEKLY;COUNT=5;BYDAY=MO,WE")
+    draft.ends = .count(0)
+    #expect(draft.problem(start: "2026-12-07") == "Repeat 1 to 1,000 times.")
+    #expect(CalendarRepeatRule.withEnd("FREQ=MONTHLY;BYDAY=2TU,4TU", .count(3)) == "FREQ=MONTHLY;BYDAY=2TU,4TU")
+  }
+
+  @Test func sweepsQuarterHoursAndSaysAMoveFromAndTo() {
+    #expect(CalendarDrag.sweep(pressed: 607, now: 682) == (600, 675))
+    #expect(CalendarDrag.sweep(pressed: 600, now: 540) == (540, 615))
+    #expect(CalendarDrag.sweep(pressed: 1430, now: 2000) == (1425, 1440))
+    #expect(CalendarDrag.snapped(37) == 30)
+    let task = CalendarItem(id: "task:errands/1", source: .task, kind: .task, title: "Stamps", start: at("2026-12-04T05:00:00Z"), end: at("2026-12-05T05:00:00Z"), allDay: true, date: "2026-12-04", endDate: "2026-12-05", list: "errands", taskId: 1, done: false)
+    let run = CalendarItem(id: "cron:1@x", source: .cron, kind: .run, title: "Digest", start: at("2026-12-04T14:00:00Z"), state: "scheduled")
+    #expect(CalendarDrag.canDrag(task) && !CalendarDrag.canDrag(run))
+    let move = CalendarMove(item: task, minutes: 2 * 1440)
+    #expect(move.due(clock: toronto) == "2026-12-06")
+    #expect(move.moved(clock: toronto).date == "2026-12-06" && move.moved(clock: toronto).endDate == "2026-12-07")
+    let words = move.words(clock: toronto)
+    #expect(words.from.hasPrefix("Fri, Dec 4") && words.to.hasPrefix("Sun, Dec 6"))
+    #expect(CalendarWords.card(run, toronto).hasSuffix("Change the schedule to move this."))
+  }
+
+  @Test func drawsARunAsAMarkAndSaysAShortSpanAsOneTime() {
+    let day = toronto.date("2026-12-03")!
+    let long = run("long", job: 2, "2026-12-03T13:00:00Z", "2026-12-03T13:40:00Z", state: "partial")
+    #expect(CalendarLayout.place([long], day: day, clock: toronto).first?.to == 480 + CalendarLayout.shortest)
+    let blink = run("blink", job: 2, "2026-12-03T05:00:00Z", "2026-12-03T05:00:40Z", state: "error")
+    #expect(!CalendarWords.when(blink, toronto).contains(" to "))
+    #expect(CalendarWords.when(long, toronto).contains(" to "))
+  }
+
   // MARK: Changing KOS's own
 
   private func standup() throws -> CalendarItem {
@@ -242,7 +372,7 @@ struct CalendarTests {
     draft.title = "  Dentist\n"
     draft.moveStart(to: start)
     draft.reminders = [30]
-    draft.repeats = .monthly
+    draft.rule = "FREQ=MONTHLY"
     #expect(draft.problem == nil)
     #expect(
       draft.makeBody(clock: toronto)
@@ -268,12 +398,12 @@ struct CalendarTests {
     let item = try standup()
     let before = CalendarDraft(item, clock: toronto)
     #expect(before.changeBody(from: before, clock: toronto).isEmpty)
-    #expect(before.repeats == .custom("FREQ=WEEKLY;BYDAY=MO") && before.reminders == [10])
+    #expect(before.rule == "FREQ=WEEKLY;BYDAY=MO" && before.reminders == [10])
 
     var after = before
     after.title = "Standup (short)"
     after.location = "Room 2"
-    after.repeats = .never
+    after.rule = nil
     #expect(after.changeBody(from: before, clock: toronto) == ["title": .string("Standup (short)"), "location": .string("Room 2"), "recurrence": .null])
 
     var later = before

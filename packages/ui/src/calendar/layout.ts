@@ -9,6 +9,8 @@ import { addDays, DAY_MINUTES, daysBetween, wallOf, type Day } from "./time.js";
 
 /** What layout reads of an item. */
 export interface Dated {
+  /** A schedule's run is on the day it started, however long it took. */
+  kind?: string;
   start: string;
   end: string | null;
   allDay: boolean;
@@ -18,6 +20,15 @@ export interface Dated {
 
 /** The least height a piece takes on the grid, in minutes: a moment (a run, a reminder) is a line tall, and lays out as one. */
 export const MIN_MINUTES = 20;
+
+/**
+ * An end in the first minute of a later day closes the day before rather
+ * than making a piece of its own. One on the start's own day never does: a
+ * run from 00:00:00 to 00:00:40 is a moment at midnight, not the whole day.
+ */
+function endsAtMidnight(startDay: Day, end: { day: Day; minutes: number }): boolean {
+  return end.minutes === 0 && daysBetween(startDay, end.day) > 0;
+}
 
 export interface Piece<T> {
   item: T;
@@ -33,17 +44,20 @@ export interface Piece<T> {
   goesOn: boolean;
 }
 
-/** The pieces of timed items on each of `days`, in the owner's zone. */
-export function timedPieces<T extends Dated>(items: readonly T[], days: readonly Day[], zone: string): Map<Day, Piece<T>[]> {
+/**
+ * The pieces of timed items on each of `days`, in the owner's zone. An item
+ * `asMoment` says is one is drawn at its start alone, whatever its end (a
+ * schedule's run: when it ran, not how long).
+ */
+export function timedPieces<T extends Dated>(items: readonly T[], days: readonly Day[], zone: string, asMoment: (item: T) => boolean = () => false): Map<Day, Piece<T>[]> {
   const byDay = new Map<Day, Piece<T>[]>(days.map((d) => [d, []]));
   for (const item of items) {
     if (item.allDay) continue;
     const startMs = Date.parse(item.start);
-    const endMs = item.end ? Date.parse(item.end) : startMs;
+    const endMs = item.end && !asMoment(item) ? Date.parse(item.end) : startMs;
     const s = wallOf(startMs, zone);
     const e = wallOf(endMs, zone);
-    // An end at midnight is the day before's end, not a piece of the next day.
-    const atMidnight = endMs > startMs && e.minutes === 0;
+    const atMidnight = endsAtMidnight(s.day, e);
     const lastDay = atMidnight ? addDays(e.day, -1) : e.day;
     const span = Math.max(0, daysBetween(s.day, lastDay));
     for (let i = 0; i <= span; i += 1) {
@@ -135,10 +149,10 @@ export function allDayLane<T extends Dated>(items: readonly T[], days: readonly 
 export function daysOf<T extends Dated>(item: T, zone: string): { first: Day; last: Day } {
   if (item.allDay && item.date) return { first: item.date, last: addDays(item.endDate ?? addDays(item.date, 1), -1) };
   const startMs = Date.parse(item.start);
-  const endMs = item.end ? Date.parse(item.end) : startMs;
+  const endMs = item.end && item.kind !== "run" ? Date.parse(item.end) : startMs;
   const first = wallOf(startMs, zone).day;
   const e = wallOf(endMs, zone);
-  const last = endMs > startMs && e.minutes === 0 ? addDays(e.day, -1) : e.day;
+  const last = endsAtMidnight(first, e) ? addDays(e.day, -1) : e.day;
   return { first, last: daysBetween(first, last) < 0 ? first : last };
 }
 

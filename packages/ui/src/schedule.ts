@@ -206,7 +206,7 @@ export function describeCron(expr: string, locale?: string): string | null {
       return shape.days.length === 1 ? `Every ${DAYS[shape.days[0]!]} at ${at}` : `${shape.days.map((d) => SHORT[d]).join(", ")} at ${at}`;
     case "hourly": {
       const each = shape.every === 1 ? "Every hour" : `Every ${shape.every} hours`;
-      return shape.minute === 0 ? `${each}, on the hour` : `${each}, at ${String(shape.minute).padStart(2, "0")} past the hour`;
+      return shape.minute === 0 ? `${each}, on the hour` : `${each} at ${shape.minute} ${shape.minute === 1 ? "minute" : "minutes"} past`;
     }
     case "minutes":
       return shape.every === 1 ? "Every minute" : `Every ${shape.every} minutes`;

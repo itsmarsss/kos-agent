@@ -40,7 +40,7 @@ describe("reading a cron line back in words", () => {
   it("reads intervals", () => {
     expect(describeCron("*/5 * * * *")).toBe("Every 5 minutes");
     expect(describeCron("0 */6 * * *")).toBe("Every 6 hours, on the hour");
-    expect(describeCron("15 */2 * * *")).toBe("Every 2 hours, at 15 past the hour");
+    expect(describeCron("15 */2 * * *")).toBe("Every 2 hours at 15 minutes past");
     expect(describeCron("0 */1 * * *")).toBe("Every hour, on the hour");
     expect(describeCron("* * * * *")).toBe("Every minute");
   });

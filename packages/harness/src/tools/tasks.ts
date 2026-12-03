@@ -4,7 +4,7 @@ import { projectTable, slugify } from "../systems/identifiers.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { maintains, reachable } from "./fence.js";
 import { reachOf } from "./sql.js";
-import { formatDate, formatWall, parseDate, parseWall } from "../calendar/zone.js";
+import { dueOf, writeDue } from "../calendar/tasks.js";
 
 /**
  * First-party multi-instance tasks module. Blueprint = this module; each
@@ -76,17 +76,6 @@ function ensureInstanceSchema(
  * and time ("2026-12-03T17:00"). A task with one is on the calendar.
  */
 const DUE_COLUMN = { name: "due", type: "TEXT" };
-
-/** A due date or time as given, checked; null clears it. */
-function dueOf(value: unknown): string | null {
-  if (value === null || value === "") return null;
-  const text = typeof value === "string" ? value.trim() : "";
-  const date = parseDate(text);
-  if (date) return formatDate(date);
-  const wall = parseWall(text);
-  if (wall) return formatWall(wall);
-  throw new Error("due is a date \"YYYY-MM-DD\" or a date and time \"YYYY-MM-DDTHH:MM\" on the owner's clock, or null to clear it");
-}
 
 /** Whether this chat may read and change the list: its own project's, made this turn, Maintenance's or the root's. */
 function inReach(ctx: ModuleContext, slug: string): boolean {
@@ -291,8 +280,7 @@ function defineDueTool(ctx: ModuleContext): void {
       const id = Number(input.id);
       if (!Number.isInteger(id)) throw new Error("id must be an integer");
       const due = dueOf(input.due);
-      const info = db.prepare(`UPDATE ${itemsTable(slug)} SET due = ? WHERE id = ?`).run(due, id);
-      if (info.changes === 0) throw new Error(`task not found: ${id}`);
+      if (!writeDue(db, itemsTable(slug), id, due)) throw new Error(`task not found: ${id}`);
       manifest?.touchProject(slug);
       return JSON.stringify({ id, due });
     },

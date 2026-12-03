@@ -14,6 +14,8 @@ public struct CalendarEditor: View {
   @State private var draft: CalendarDraft
   @State private var scope: CalendarScope = .this
   @State private var reminder: ReminderChoice
+  /// How it repeats, as the repeat fields hold it; written into the draft's rule as it changes.
+  @State private var repeating: CalendarRepeatDraft
   /// Why KOS would not take it, in its words, until the next try.
   @State private var refused: String?
 
@@ -24,10 +26,11 @@ public struct CalendarEditor: View {
     self.init(model: model, item: item, draft: draft, large: large, done: done)
   }
 
-  /// A new one at a time picked on the grid, an hour long.
-  public init(model: CalendarModel, at time: Date, large: Bool = false, done: @escaping () -> Void) {
+  /// A new one at a time picked on the grid, an hour long, or to `until` when it was swept out.
+  public init(model: CalendarModel, at time: Date, until: Date? = nil, large: Bool = false, done: @escaping () -> Void) {
     var draft = CalendarDraft.new(on: time, now: model.now(), clock: model.clock)
     draft.moveStart(to: time)
+    if let until, until > time { draft.end = until }
     self.init(model: model, item: nil, draft: draft, large: large, done: done)
   }
 
@@ -38,6 +41,7 @@ public struct CalendarEditor: View {
     self.done = done
     _draft = State(initialValue: draft)
     _reminder = State(initialValue: ReminderChoice(draft.reminders))
+    _repeating = State(initialValue: CalendarRepeatDraft(rule: draft.rule, start: model.clock.key(draft.start)))
   }
 
   private var clock: CalendarClock { model.clock }
@@ -58,7 +62,9 @@ public struct CalendarEditor: View {
         }
       }
       times
-      choices("Repeats", CalendarRepeat.choices(keeping: draft.repeats).map { ($0, $0.words) }, selected: draft.repeats) { draft.repeats = $0 }
+      CalendarRepeatFields(value: $repeating, start: clock.key(draft.start), clock: clock, series: item?.repeats == true)
+        .onChange(of: repeating) { _, now in draft.rule = now.rule(start: clock.key(draft.start)) }
+        .onChange(of: clock.key(draft.start)) { _, day in draft.rule = repeating.rule(start: day) }
       if !(draft.kind == .deadline && draft.allDay) || draft.reminders?.isEmpty == false {
         choices("Remind me", ReminderChoice.offered(keeping: reminder, new: item == nil).map { ($0, $0.words) }, selected: reminder) { choice in
           reminder = choice
@@ -108,7 +114,7 @@ public struct CalendarEditor: View {
   }
 
   private var foot: some View {
-    let problem = draft.problem
+    let problem = draft.problem ?? repeating.problem(start: clock.key(draft.start))
     return VStack(alignment: .leading, spacing: 8) {
       if let problem {
         Text(problem).font(.kos(.small)).foregroundStyle(Theme.muted)

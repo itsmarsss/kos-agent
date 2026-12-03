@@ -169,10 +169,22 @@ describe("Home's strip", () => {
   });
 });
 
-describe("schedules' runs cut short", () => {
-  it("says when only the newest past runs are shown", async () => {
-    vi.spyOn(api, "calendar").mockResolvedValue({ ...feed([]), sources: { ...feed([]).sources, cron: { ok: true, pastTruncated: true } } });
+describe("schedules' runs counted only so far", () => {
+  it("puts up no banner for a cap KOS reads to: the day itself says it", async () => {
+    const busy = { id: "cron:day/5@2026-12-03", source: "cron" as const, kind: "run" as const, title: "Every minute", start: "2026-12-03T05:00:00Z", end: "2026-12-04T05:00:00Z", allDay: true, date: "2026-12-03", endDate: "2026-12-04", trust: "owner" as const, editable: false, jobId: 5, state: "scheduled" as const, tally: { total: 520, states: { scheduled: 520 }, more: true as const } };
+    vi.spyOn(api, "calendar").mockResolvedValue({ ...feed([busy]), sources: { ...feed([]).sources, cron: { ok: true, truncated: [5], pastTruncated: true } } });
     render(<CalendarPage onOpenRun={() => undefined} />);
-    expect(await screen.findByText(/the newest 2,000 are shown/)).toBeTruthy();
+    expect(await screen.findByText("520+ runs, all to come")).toBeTruthy();
+    expect(document.querySelector(".cal-trouble")).toBeNull();
+  });
+});
+
+describe("where Google stands", () => {
+  it("says Google is out of date and why, never 'read just now', when a refresh after the read failed", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([], { ok: true, stale: true, fetchedAt: at("2026-12-03T07:59"), error: "Google's server is not running" }));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    const line = await screen.findByText(/Google may be out of date: Google's server is not running/);
+    expect(line.closest(".cal-google")?.className).toContain("cal-google--stale");
+    expect(document.querySelector(".cal-google")?.textContent).not.toMatch(/^Google read/);
   });
 });

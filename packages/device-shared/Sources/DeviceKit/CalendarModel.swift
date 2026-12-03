@@ -43,6 +43,8 @@ public final class CalendarModel: ObservableObject {
   @Published public var opened: CalendarItem?
   /// What just happened or why it did not, said for a moment by the shell.
   @Published public var said: Said?
+  /// A drag let go, drawn where it would go until the owner says Move or Cancel.
+  @Published public private(set) var pendingMove: CalendarMove?
 
   /// Each one its own, so the same words said twice are shown twice.
   public struct Said: Equatable, Identifiable, Sendable {
@@ -86,10 +88,13 @@ public final class CalendarModel: ObservableObject {
     }
   }
 
-  /// The items the feed has, by day, over the span.
+  /// The items the feed has, by day, over the span, quiet runs left out (`CalendarRuns`).
   public var days: [CalendarDay] {
     let range = range
-    return clock.days(feed?.items ?? [], from: range.from, count: range.days)
+    let clock = clock
+    var items = CalendarRuns.shown(feed?.items ?? [])
+    if let pendingMove { items = items.map { $0.id == pendingMove.item.id ? pendingMove.moved(clock: clock) : $0 } }
+    return clock.days(items, from: range.from, count: range.days)
   }
 
   public var google: GoogleStanding? { GoogleStanding(feed?.sources[.google]) }
@@ -229,7 +234,50 @@ public final class CalendarModel: ObservableObject {
 
   /// The occurrences a change is for: all of them when the rule changed on one that repeats, else as asked.
   public static func scope(_ item: CalendarItem, draft: CalendarDraft, before: CalendarDraft, asked: CalendarScope?) -> CalendarScope? {
-    item.repeats && draft.repeats != before.repeats ? .all : asked
+    item.repeats && draft.rule != before.rule ? .all : asked
+  }
+
+  // MARK: Dragging
+
+  /// A drag let go: held, drawn where it would go, until `confirmMove` or `cancelMove`. Only what may be dragged.
+  public func ask(_ move: CalendarMove) {
+    guard CalendarDrag.canDrag(move.item), move.minutes != 0 else { return }
+    pendingMove = move
+  }
+
+  /// Cancel: the block goes back.
+  public func cancelMove() {
+    pendingMove = nil
+  }
+
+  /// Move: a task's due, or a KOS event for the occurrences `scope` names; true once KOS has it.
+  @discardableResult
+  public func confirmMove(scope: CalendarScope? = nil) async -> Bool {
+    guard let move = pendingMove else { return false }
+    defer { pendingMove = nil }
+    let item = move.item
+    if item.source == .task {
+      return await act {
+        // The task's id is `task:<list>/<n>`: the route takes the list and the number as its own segments.
+        _ = try await dashboard.post("/api/calendar/tasks/\(item.id.dropFirst("task:".count))/due", body: .object(["due": .string(move.due(clock: clock))]))
+        return "Moved \(CalendarText.line(item.title))"
+      }
+    }
+    var draft = CalendarDraft(item, clock: clock)
+    let days = move.minutes / 1440
+    if draft.allDay {
+      draft.start = clock.day(days, after: draft.start)
+      draft.lastDay = clock.day(days, after: draft.lastDay)
+    } else {
+      draft.start = draft.start.addingTimeInterval(TimeInterval(move.minutes * 60))
+      draft.end = draft.end.addingTimeInterval(TimeInterval(move.minutes * 60))
+    }
+    // All of a series moved by days: the weekdays, month days and date its rule names move with it, or only this one.
+    if scope == .all {
+      guard let rule = move.seriesRule(clock: clock) else { return refuse("Its rule can't move by this much: move only this one.") }
+      draft.rule = rule
+    }
+    return await change(item, to: draft, scope: scope)
   }
 
   /// Removes a KOS item, one occurrence or the series; true once KOS has.
@@ -254,6 +302,7 @@ public final class CalendarModel: ObservableObject {
     busy = false
     said = nil
     opened = nil
+    pendingMove = nil
   }
 
   // MARK: Inside
@@ -326,15 +375,15 @@ public final class CalendarModel: ObservableObject {
 }
 
 extension CalendarModel {
-  /// The home's strip: today's items not yet over, then the next few after today. Past runs, done tasks and
-  /// cancelled events are left out.
+  /// The home's strip: today's items not yet over, then the next few after today. Schedules' runs (a job every few
+  /// minutes would be all of it), done tasks and cancelled events are left out, as on the dashboard's Home.
   public static func soon(_ feed: CalendarFeed?, now: Date, today most: Int = 4, next: Int = 3) -> (today: [CalendarItem], next: [CalendarItem]) {
     guard let feed else { return ([], []) }
     let clock = CalendarClock(zone: feed.zone)
     let tomorrow = clock.day(1, after: now)
     let live = feed.items.filter { item in
       if item.cancelled || item.done == true { return false }
-      if item.source == .cron && item.state != "scheduled" && item.state != "running" { return false }
+      if item.source == .cron { return false }
       if item.allDay { return clock.isOn(item, day: now) || item.start >= tomorrow }
       return (item.end ?? item.start) >= now
     }

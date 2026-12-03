@@ -1,27 +1,52 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
 import { useOverlayScroll } from "@kos/kit";
 
 import type { CalendarItem } from "../api.js";
 import { itemClass } from "./bits.js";
 import { itemLabel, whenWords } from "./items.js";
 import { allDayLane, timedPieces, type Piece } from "./layout.js";
-import { DAY_MINUTES, dayWords, hourWords, wallOf, type Day } from "./time.js";
+import { ItemHover } from "./facts.js";
+import { foldCount, isFold } from "./runs.js";
+import { canDrag, canResize, clickRange, SNAP, sweepRange } from "./drag.js";
+import { clockOf, DAY_MINUTES, dayWords, hourWords, instantOf, wallOf, type Day } from "./time.js";
 
 /**
  * A day or a week as hours: the all-day lane over the columns, each timed
  * item where its hours are, overlapping ones side by side, and a line at
  * now. KOS's own events move by a drag (snapped to a quarter hour, across
- * days too) and grow or shrink by their foot; every item opens on a press
- * or Enter, which is where the keys move and change one.
+ * days too) and grow or shrink by their foot, a task's due moves the same
+ * way, and an all-day one moves across the lane's days; every drag is only
+ * asked for (`onChange`), the page confirms it. A sweep down empty time, or
+ * a press on it, draws a new event's block (`onCreate`); every item opens
+ * on a press or Enter, which is where the keys move and change one.
  */
 
 export const HOUR_PX = 48;
 const PX_PER_MINUTE = HOUR_PX / 60;
-const SNAP = 15;
 /** How far a press may wander and still be a press, not a drag. */
 const SLOP_PX = 4;
 
 export type Change = "move" | "resize";
+
+/** A sweep over empty time, from where it was pressed to where the pointer is, in minutes of the day. */
+interface Sweep {
+  day: Day;
+  pressed: number;
+  now: number;
+  y0: number;
+  moved: boolean;
+}
+
+/** An all-day bar dragged across the lane's days. */
+interface BarDrag {
+  item: CalendarItem;
+  x0: number;
+  days: number;
+  moved: boolean;
+}
+
+/** A schedule's run is drawn as a mark at the time it ran, not a block as long as it took. */
+const isRun = (item: CalendarItem): boolean => item.source === "cron";
 
 interface Drag {
   piece: Piece<CalendarItem>;
@@ -42,6 +67,7 @@ export function TimeGrid({
   now,
   onOpen,
   onCreate,
+  ghost = null,
   onDay,
   onChange,
 }: {
@@ -50,14 +76,16 @@ export function TimeGrid({
   zone: string;
   now: number;
   onOpen: (item: CalendarItem) => void;
-  /** A press on an empty hour: a new event there. */
-  onCreate: (day: Day, minutes: number) => void;
+  /** A sweep down empty time, or a press on it: a new event from `from` to `to` minutes, its block drawn at `at`. */
+  onCreate: (day: Day, from: number, to: number, at: { left: number; top: number; right: number; bottom: number }) => void;
+  /** The new event's block while its popover is open: drawn until it is saved or dropped. */
+  ghost?: { day: Day; from: number; to: number } | null;
   /** A day's head pressed: that day alone. */
   onDay: (day: Day) => void;
   /** A drag let go: the item moved, or its end moved, by `delta` minutes. */
   onChange: (item: CalendarItem, mode: Change, delta: number) => void;
 }): ReactElement {
-  const pieces = useMemo(() => timedPieces(items, days, zone), [items, days, zone]);
+  const pieces = useMemo(() => timedPieces(items, days, zone, isRun), [items, days, zone]);
   const bars = useMemo(() => allDayLane(items, days), [items, days]);
   const lanes = bars.reduce((n, b) => Math.max(n, b.row + 1), 0);
   const today = wallOf(now, zone);
@@ -66,6 +94,9 @@ export function TimeGrid({
   useOverlayScroll(scroller);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragging = useRef<Drag | null>(null);
+  const [sweep, setSweep] = useState<Sweep | null>(null);
+  const [barDrag, setBarDrag] = useState<BarDrag | null>(null);
+  const lane = useRef<HTMLDivElement>(null);
   // A press that ended a drag is not also a click that opens the item.
   const dragged = useRef(false);
 
@@ -80,7 +111,7 @@ export function TimeGrid({
   }, [days.join(",")]);
 
   const start = (e: ReactPointerEvent<HTMLElement>, piece: Piece<CalendarItem>, mode: Change): void => {
-    if (!piece.item.editable || e.button !== 0) return;
+    if (e.button !== 0 || !(mode === "move" ? canDrag(piece.item) : canResize(piece.item))) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     dragging.current = { piece, mode, x0: e.clientX, y0: e.clientY, dayIndex: days.indexOf(piece.day), days: 0, minutes: 0, moved: false };
@@ -112,6 +143,59 @@ export function TimeGrid({
     if (delta !== 0) onChange(d.piece.item, d.mode, delta);
   };
 
+  // A sweep over empty time: pressed, dragged down (or up) in quarter hours, let go. A touch scrolls instead.
+  const minuteAt = (e: ReactPointerEvent<HTMLElement>): number => (e.clientY - e.currentTarget.getBoundingClientRect().top) / PX_PER_MINUTE;
+  const sweepStart = (e: ReactPointerEvent<HTMLDivElement>, day: Day): void => {
+    if (e.target !== e.currentTarget || e.button !== 0 || e.pointerType === "touch") return;
+    // Not a text selection: the press is the sweep's.
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const at = minuteAt(e);
+    setSweep({ day, pressed: at, now: at, y0: e.clientY, moved: false });
+  };
+  const sweepMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!sweep) return;
+    const moved = sweep.moved || Math.abs(e.clientY - sweep.y0) >= SLOP_PX;
+    setSweep({ ...sweep, now: minuteAt(e), moved });
+  };
+  const sweepEnd = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!sweep) return;
+    const { from, to } = sweep.moved ? sweepRange(sweep.pressed, sweep.now) : clickRange(sweep.pressed);
+    setSweep(null);
+    const col = e.currentTarget.getBoundingClientRect();
+    onCreate(sweep.day, from, to, { left: col.left, right: col.right, top: col.top + from * PX_PER_MINUTE, bottom: col.top + to * PX_PER_MINUTE });
+  };
+  // A touch has no sweep: a tap on empty time is the press that makes an hour's block.
+  const tap = (e: ReactMouseEvent<HTMLDivElement>, day: Day): void => {
+    if (e.target !== e.currentTarget || sweep || (e.nativeEvent as PointerEvent).pointerType !== "touch") return;
+    const col = e.currentTarget.getBoundingClientRect();
+    const { from, to } = clickRange((e.clientY - col.top) / PX_PER_MINUTE);
+    onCreate(day, from, to, { left: col.left, right: col.right, top: col.top + from * PX_PER_MINUTE, bottom: col.top + to * PX_PER_MINUTE });
+  };
+  const swept = sweep ? (sweep.moved ? sweepRange(sweep.pressed, sweep.now) : null) : null;
+  const shownGhost = sweep && swept ? { day: sweep.day, ...swept } : ghost;
+
+  // An all-day bar dragged along the lane, a day per column crossed.
+  const barStart = (e: ReactPointerEvent<HTMLElement>, item: CalendarItem): void => {
+    if (e.button !== 0 || !canDrag(item)) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setBarDrag({ item, x0: e.clientX, days: 0, moved: false });
+  };
+  const barMove = (e: ReactPointerEvent<HTMLElement>): void => {
+    const width = (lane.current?.getBoundingClientRect().width ?? 0) / days.length;
+    if (!barDrag || !width) return;
+    const dx = e.clientX - barDrag.x0;
+    if (!barDrag.moved && Math.abs(dx) < SLOP_PX) return;
+    setBarDrag({ ...barDrag, days: Math.round(dx / width), moved: true });
+  };
+  const barEnd = (): void => {
+    const d = barDrag;
+    setBarDrag(null);
+    if (!d?.moved) return;
+    dragged.current = true;
+    if (d.days !== 0) onChange(d.item, "move", d.days * DAY_MINUTES);
+  };
+
   const hours = Array.from({ length: 24 }, (_, h) => h);
   return (
     <div className="cal-grid" style={{ "--cal-days": days.length } as CSSProperties}>
@@ -126,19 +210,35 @@ export function TimeGrid({
       </div>
       <div className="cal-allday">
         <span className="cal-gutter cal-allday-label">All day</span>
-        <div className="cal-allday-bars" style={{ gridTemplateRows: `repeat(${Math.max(1, lanes)}, auto)` }}>
-          {bars.map((bar) => (
-            <button
-              key={`${bar.item.id}`}
-              type="button"
-              className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}`}
-              style={{ gridColumn: `${bar.col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
-              aria-label={itemLabel(bar.item, zone)}
-              onClick={() => onOpen(bar.item)}
-            >
-              <span className="cal-item-title">{bar.item.title}</span>
-            </button>
-          ))}
+        <div className="cal-allday-bars" ref={lane} style={{ gridTemplateRows: `repeat(${Math.max(1, lanes)}, auto)` }}>
+          {bars.map((bar) => {
+            const shift = barDrag?.item.id === bar.item.id ? barDrag.days : 0;
+            const col = Math.max(0, Math.min(days.length - bar.span, bar.col + shift));
+            return (
+              <ItemHover key={bar.item.id} item={bar.item} zone={zone}>
+                <button
+                  type="button"
+                  className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}${canDrag(bar.item) ? " is-editable" : ""}${shift ? " is-dragging" : ""}`}
+                  style={{ gridColumn: `${col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
+                  aria-label={itemLabel(bar.item, zone)}
+                  onPointerDown={(e) => barStart(e, bar.item)}
+                  onPointerMove={barMove}
+                  onPointerUp={barEnd}
+                  onPointerCancel={barEnd}
+                  onClick={() => {
+                    if (dragged.current) {
+                      dragged.current = false;
+                      return;
+                    }
+                    onOpen(bar.item);
+                  }}
+                >
+                  <span className="cal-item-title">{bar.item.title}</span>
+                  {isFold(bar.item) && <span className="cal-count">{foldCount(bar.item)}</span>}
+                </button>
+              </ItemHover>
+            );
+          })}
         </div>
       </div>
       <div className="cal-grid-scroll" ref={scroller}>
@@ -157,12 +257,17 @@ export function TimeGrid({
                 className={`cal-col${day === today.day ? " is-today" : ""}`}
                 role="group"
                 aria-label={dayWords(day, "long")}
-                onClick={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-                  onCreate(day, Math.min(DAY_MINUTES - 60, Math.floor(y / PX_PER_MINUTE / 30) * 30));
-                }}
+                onPointerDown={(e) => sweepStart(e, day)}
+                onPointerMove={sweepMove}
+                onPointerUp={sweepEnd}
+                onPointerCancel={() => setSweep(null)}
+                onClick={(e) => tap(e, day)}
               >
+                {shownGhost?.day === day && (
+                  <span className="cal-ghost" style={{ top: shownGhost.from * PX_PER_MINUTE, height: (shownGhost.to - shownGhost.from) * PX_PER_MINUTE }} aria-hidden="true">
+                    {clockOf(instantOf(day, shownGhost.from, zone), zone)} to {clockOf(instantOf(day, shownGhost.to, zone), zone)}
+                  </span>
+                )}
                 {(pieces.get(day) ?? []).map((piece) => {
                   const shift = drag && drag.piece.item.id === piece.item.id ? drag : null;
                   const isOrigin = shift && shift.piece === piece;
@@ -179,30 +284,31 @@ export function TimeGrid({
                   };
                   const short = height < 36;
                   return (
-                    <button
-                      key={`${piece.item.id}@${index}`}
-                      type="button"
-                      className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null ? " is-moment" : ""}${piece.item.editable ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
-                      style={style}
-                      aria-label={itemLabel(piece.item, zone)}
-                      onPointerDown={(e) => start(e, piece, "move")}
-                      onPointerMove={move}
-                      onPointerUp={end}
-                      onPointerCancel={end}
-                      onClick={() => {
-                        if (dragged.current) {
-                          dragged.current = false;
-                          return;
-                        }
-                        onOpen(piece.item);
-                      }}
-                    >
-                      <span className="cal-item-title">{piece.item.title}</span>
-                      {!short && <span className="cal-item-when">{whenWords(piece.item, zone)}</span>}
-                      {piece.item.editable && piece.item.end !== null && !piece.goesOn && (
-                        <span className="cal-block-grow" aria-hidden="true" onPointerDown={(e) => start(e, piece, "resize")} />
-                      )}
-                    </button>
+                    <ItemHover key={`${piece.item.id}@${index}`} item={piece.item} zone={zone}>
+                      <button
+                        type="button"
+                        className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null || isRun(piece.item) ? " is-moment" : ""}${isRun(piece.item) ? " is-run" : ""}${canDrag(piece.item) ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
+                        style={style}
+                        aria-label={itemLabel(piece.item, zone)}
+                        onPointerDown={(e) => start(e, piece, "move")}
+                        onPointerMove={move}
+                        onPointerUp={end}
+                        onPointerCancel={end}
+                        onClick={() => {
+                          if (dragged.current) {
+                            dragged.current = false;
+                            return;
+                          }
+                          onOpen(piece.item);
+                        }}
+                      >
+                        <span className="cal-item-title">{piece.item.title}</span>
+                        {!short && <span className="cal-item-when">{whenWords(piece.item, zone)}</span>}
+                        {canResize(piece.item) && !piece.goesOn && (
+                          <span className="cal-block-grow" aria-hidden="true" onPointerDown={(e) => start(e, piece, "resize")} />
+                        )}
+                      </button>
+                    </ItemHover>
                   );
                 })}
                 {day === today.day && <span className="cal-now" style={{ top: today.minutes * PX_PER_MINUTE }} aria-hidden="true" />}

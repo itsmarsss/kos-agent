@@ -32,7 +32,7 @@ public struct CalendarRow: View {
   private var times: (String, String?) {
     if item.allDay { return ("All day", nil) }
     let start = CalendarWords.time(item.start, clock)
-    guard item.isSpan, let end = item.end else { return (start, nil) }
+    guard item.isSpan, let end = item.end, !(clock.sameDay(item.start, end) && CalendarWords.time(end, clock) == start) else { return (start, nil) }
     return (start, clock.sameDay(item.start, end) || end == clock.day(1, after: item.start) ? CalendarWords.time(end, clock) : nil)
   }
 

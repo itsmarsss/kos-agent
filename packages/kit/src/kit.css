@@ -16,7 +16,9 @@
 /* A control pressed, smaller by the one amount; a row that spans its list (an option, a menu's row) does not shrink. */
 :where(:is(button, [role="button"], summary):not(:disabled, [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="row"], [role="treeitem"], [data-row]):active) { transform: scale(var(--press-scale)); }
 /* The one ring: 2 px of the accent, 1 px out. */
-:where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+:where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"], :is(h1, h2, h3)[tabindex="-1"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A page's heading takes the focus by script when the page opens (landing.ts), so a screen reader starts there; it is no control, and draws no ring. */
+:is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   :where(:is(button, [role="button"], summary):active) { transform: none; }
 }
@@ -245,6 +247,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
   transform: translateX(-50%) rotate(45deg);
 }
 .kos-tip--below::after { bottom: auto; top: -5px; border-width: 1px 0 0 1px; }
+/* A card of facts (a calendar item's): wider, its words to the left, at the body's size. */
+.kos-tip--card { max-width: min(22rem, calc(100vw - 16px)); padding: 0.6rem 0.75rem; text-align: left; font-size: var(--text-base); font-weight: 400; }
 .kos-tip--below { animation-name: kos-tip-in-below; }
 @keyframes kos-tip-in { from { opacity: 0; transform: translateY(3px); } }
 @keyframes kos-tip-in-below { from { opacity: 0; transform: translateY(-3px); } }

@@ -60,7 +60,7 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 
 | Field | Type | Present | Meaning |
 | --- | --- | --- | --- |
-| `id` | string | always | Stable id: `local:evt_<12 hex>`, plus `@YYYY-MM-DD` for one occurrence of a repeating event; `google:<calendarId>/<eventId>`; `cron:<jobId>@<instant>` (upcoming) or `cron:run/<runId>` (past); `task:<list>/<taskId>` |
+| `id` | string | always | Stable id: `local:evt_<12 hex>`, plus `@YYYY-MM-DD` for one occurrence of a repeating event; `google:<calendarId>/<eventId>`; `cron:<jobId>@<instant>` (upcoming), `cron:run/<runId>` (past) or `cron:day/<jobId>@YYYY-MM-DD` (a busy day); `task:<list>/<taskId>` |
 | `source` | `"local" \| "google" \| "cron" \| "task"` | always | |
 | `kind` | `"event" \| "deadline" \| "reminder" \| "run" \| "task"` | always | event: has a span or is all-day; deadline: something due; reminder: KOS posts it to the owner at its time; run: a schedule's run; task: a due task |
 | `title` | string | always | One line, at most 300 characters. **Outside text when `trust` is `external`** (see Security) |
@@ -83,6 +83,8 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 | `runId` | number | cron, past | the run in the runs log |
 | `state` | `"scheduled" \| "running" \| "ok" \| "partial" \| "error" \| "skipped" \| "interrupted"` | cron | `scheduled` for one still to come |
 | `error` | string | cron, when the run failed | its first line, masked, at most 200 characters |
+| `tally` | `{ total, states, more? }` | cron, a busy day | one schedule's runs on one day, counted: `states` by outcome (`{ "ok": 9, "error": 1, "scheduled": 14 }`); `more` when there were more than KOS counted |
+| `nextRun` | instant | cron, a busy day | the first of that day's runs still to come |
 | `list`, `taskId`, `done` | string, number, boolean | task | the list's slug, the task's id, whether it is done |
 
 The feed orders items by `start`; on the same start all-day items come
@@ -132,7 +134,8 @@ the surface; a refusal says what to fix.
 
 ### Repeating
 
-`recurrence` is a subset of RFC 5545 RRULE:
+`recurrence` is a subset of RFC 5545 RRULE (the editors' side is under
+Editing on a surface, below):
 
 - `FREQ` `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY` (required);
 - `INTERVAL` 1 to 1000;
@@ -214,12 +217,12 @@ A range may be at most 400 days. Answer `200`:
 | Field | Meaning |
 | --- | --- |
 | `ok` | it answered; false: `error` says why (`"Google is not connected"`: signed out or switched off) |
-| `stale` | Google: the items are the cache and it is older than twice the refresh interval, or the last refresh failed. Show them, marked as possibly out of date |
+| `stale` | Google: the items are the cache and it is older than twice the refresh interval, or a refresh failed after it was read (`error` says why, the window's own refresh on its timer included). Show them, marked as possibly out of date, with the reason |
 | `fetchedAt` | Google: when the range was last fetched whole (the oldest part), or null when some of it never was |
 | `error` | why, in KOS's words (never the server's) |
 | `withheld` | Google left out on purpose (a chat that may not read it); never set on these routes |
-| `truncated` | cron: jobs whose upcoming runs were cut at 100 in the range (a job that fires every few minutes) |
-| `pastTruncated` | cron: the range held more than 2,000 past runs; the newest 2,000 are shown |
+| `truncated` | cron: jobs whose upcoming runs were counted only to 10,000 in the range (a job that fires every minute); the last day counted says `more` |
+| `pastTruncated` | cron: more past runs were to be listed one by one than a read lists (2,000 that failed or run, 2,000 of days that are not busy); every run is still counted |
 
 Errors: `400 { "error" }` for a bad range or source; `409` while the
 calendar is switched off.
@@ -246,6 +249,29 @@ Body `{}` (the window) or `{ "from", "to" }` (as the feed's). Fetches from
 Google now, without waiting out a failure's backoff. `200 { "google":
 <status> }`; `502 { "error" }` when Google could not be read (the cache is
 kept).
+
+## An item in full: `GET /api/calendar/items/<id>`
+
+What an item's sheet and hover card show beyond the feed, `200 { "detail" }`:
+
+| Field | For | What |
+| --- | --- | --- |
+| `schedule` | a run, upcoming, past or a busy day | `{ id, name, schedule, enabled, type, project, blob, about, instructions, nextRun, recent }`: the cron expression, what it does in a line (its prompt's first sentence, at most 140 characters, or the tools its actions call), `instructions` (the whole prompt, at most 4,000 characters, null for an actions job; both key-shaped text masked), when it runs next, and its last five finished runs (`{ runId, state, start, durationMs }`) |
+| `run` | a past run | `{ runId, state, start, end, durationMs, error? }`, the error's first four lines masked |
+| `task` | a task | `{ list, listName, due, done, createdAt }` |
+
+`404` for a run or task KOS does not have; `{ "detail": {} }` for anything
+else (a KOS event is `GET /api/calendar/events/<id>`; a Google event has
+nothing more than the feed: `get_events` is read without its details).
+
+## A task's due date: `POST /api/calendar/tasks/<list>/<n>/due`
+
+The task `task:<list>/<n>`, by its list's slug and its number as plain path
+segments. `{ "due": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM" }` on the owner's
+clock, as `tasks.set_due` takes it: the owner dragging a task on the
+calendar. `200 { "item" }`, audited as `calendar.task_due`; `404` for a list
+or task KOS does not have, `400` with what to fix (a done task is not
+moved).
 
 ## KOS's own events
 
@@ -360,6 +386,69 @@ gate: KOS at the root and the owner's own chats read them; a project's own
 orchestrator, whose scope has no Google, gets the calendar without them
 (the note says so); a chat scoped away from the calendar gets neither.
 
+## Drawing runs
+
+A schedule that runs every hour would be most of what the calendar holds.
+
+- **KOS folds a busy day.** A schedule with more than 3 runs on one of the
+  owner's days is sent as one all-day item for that day
+  (`cron:day/<jobId>@<date>`), its runs counted in `tally` rather than
+  listed (the runs log answers the counts; no run is read to count it), so
+  the counts are true however many there are. Whole days are counted
+  whatever hour a read starts at, so Home and the page fold the same day the
+  same way, with the same id. A run of that day
+  that failed, partly failed, was cut off or is running is still sent on
+  its own too. Clients say it in words ("24 runs: 1 failed, 9 done, 14 to
+  come"); where KOS counted only so far, the day says "520+ runs" and
+  nothing else does: no banner.
+- **Clients leave quiet runs out.** A past run that went well (`ok`,
+  `skipped`) is left out; on the dashboard, Done runs beside the sources
+  shows them again. One that failed, one running and one still to come
+  are always shown (`ui/src/calendar/runs.ts`, `CalendarRuns` in
+  DeviceCore).
+- On a day's hours a run is a mark at the time it ran, a line tall,
+  whatever it took, and a span shorter than the clock reads is one time.
+- Home leaves runs out, as the note KOS is told each turn does.
+
+## Editing on a surface
+
+What the dashboard, KOS for Mac and KOS for iPhone do with the routes above,
+the same on each:
+
+- **Repeats** are asked as Google Calendar asks: presets read from the
+  event's first day (Daily, Weekly on Thursday, Monthly on the first
+  Thursday or the last, Monthly on day 3, Annually on December 3, Every
+  weekday), or Custom: every N days, weeks, months or years, which
+  weekdays, a month's day or its nth (or last) weekday, and an end (never,
+  on a day, after N times). Only the subset above is written, in KOS's own
+  order (FREQ, INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH), so a
+  rule opened and saved untouched is the same text. A rule the editor
+  cannot show is said in words and kept until the owner replaces it. A new
+  rule is the whole series'. A first day moved keeps the rule repeating: a
+  preset the new day does not offer becomes the one it does (the first
+  Thursday moved onto the month's last week is the last Thursday), and
+  Custom's month day, nth weekday and date follow the new day. Every surface says a rule in the same words
+  ("Every 2 weeks on Mon, Wed until Mar 1, 2027"): `ui/src/calendar/repeat.ts`
+  and DeviceCore's `CalendarRepeat.swift`, both tested against
+  `ui/src/calendar/repeat.vectors.json`.
+- **A drag asks first.** Moving or growing a KOS event, or moving a task's
+  due, ends in a dialog that says what moves, from and to; Enter moves,
+  Escape puts it back. A repeating event's this one or all of them is asked
+  in the same dialog; all of them moved by days moves the weekdays, month
+  days and date the rule names with it, and where the rule cannot say the
+  move (a month's nth weekday by other than whole weeks, its last day) only
+  this one is offered. Enter on a focused button is that button's. Google's
+  events and schedules' runs are not dragged.
+- **A new event** is swept down empty time (quarter hours), or pressed for
+  an hour from the half hour; on the month, a day pressed or days swept
+  make an all-day one. Its title is asked beside its block; Enter makes a
+  KOS event with the default reminder, More options opens the whole form.
+- **An item in full**: on the dashboard a press opens its sheet, and a
+  resting pointer or keyboard focus shows a card of the same facts (`GET
+  /api/calendar/items/<id>`), outside text as plain text. KOS for Mac's
+  pointer shows the item's own words from the feed (`CalendarWords.card`);
+  the apps do not ask for an item's detail.
+
 ## Security for clients
 
 - Render every `title`, `location`, `notes` and `meeting` as plain text,
@@ -373,8 +462,8 @@ orchestrator, whose scope has no Google, gets the calendar without them
 
 KOS for iPhone and KOS for Mac reach these routes through their line's
 dashboard relay ([computer.md](computer.md)): the feed, the settings and an
-event are reads; refresh, make, change and remove are actions with exactly
-the fields above (`text?` fields at most 2,000 characters or null,
+event are reads; refresh, make, change, remove and a task's due are actions
+with exactly the fields above (`text?` fields at most 2,000 characters or null,
 `reminders` at most five whole numbers). Settings are changed on the
 dashboard. A Mac's line reaches the calendar's routes and nothing else of
 the dashboard.
