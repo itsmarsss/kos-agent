@@ -384,14 +384,24 @@ The reads, each with the query keys it takes and no other:
 - `/api/memory` (`limit`), `/api/memory/trace` (`key`);
 - `/api/runs` (`limit`, `failed`), `/api/crons`;
 - `/api/secrets`, `/api/secrets/<secret>/uses` (`limit`): what the owner
-  keeps and its uses, never a value.
+  keeps and its uses, never a value;
+- `/api/calendar` (`from`, `to`, `days`, `sources`, `cached`),
+  `/api/calendar/settings`, `/api/calendar/events/<event>`
+  ([calendar.md](calendar.md)).
 
 And the actions, `POST`, each with exactly its body: `/api/approve` (`{
 "id": 41, "remember"?: true, "code"?: "123456" }`, `code` the one-time
 code typed on the card of an ask for one, never written to the audit), `/api/deny` (`{ "id": 41 }`),
 `/api/crons/run` (`{ "id": 3 }`), `/api/crons/enable` (`{ "id": 3,
-"enabled": false }`, pause and resume) and `/api/artifacts/<id>/restore`
-(`{}`, out of the trash). An approval is not decided through the handler:
+"enabled": false }`, pause and resume), `/api/artifacts/<id>/restore`
+(`{}`, out of the trash), and the calendar's: `/api/calendar/refresh`
+(`from`, `to`), `/api/calendar/events` and `/api/calendar/events/<event>`
+(an item's fields, as calendar.md gives them, plus `scope` and
+`occurrence` to change one), and `/api/calendar/events/<event>/delete`
+(`scope`, `occurrence`). `<event>` is `evt_` and twelve hex digits, with
+`local:` before it and `@YYYY-MM-DD` after it allowed. A `text?` field is
+a string of at most 2,000 characters or null; `reminders` at most five
+whole numbers. The calendar's settings are the dashboard's to change. An approval is not decided through the handler:
 it is decided as `chat.decide` decides one, the phone as its decider, so it
 settles everywhere as a phone's decision does, and answers `{ "id",
 "approved", "outcome" }`; one with no outcome (no such ask waiting, or not

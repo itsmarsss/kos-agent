@@ -21,6 +21,29 @@ const OUTSIDE = { refused: "That file is not in the workspace." };
 const get = (path: string, query?: Record<string, unknown>) => admit({ call: 1, method: "GET", path, ...(query ? { query } : {}) });
 const post = (path: string, body?: unknown) => admit({ call: 1, method: "POST", path, ...(body !== undefined ? { body } : {}) });
 
+describe("the calendar from a phone", () => {
+  it("reads the feed with its own keys, and one event by its id", () => {
+    expect(get("/api/calendar", { from: "2026-12-01", to: "2027-01-01", sources: "local,google", cached: "1" })).toMatchObject({ kind: "read", request: { url: "/api/calendar?from=2026-12-01&to=2027-01-01&sources=local%2Cgoogle&cached=1" } });
+    expect(get("/api/calendar", { q: "x" })).toEqual(BAD_QUERY);
+    expect(get("/api/calendar/events/local:evt_0123456789ab@2026-12-07")).toMatchObject({ kind: "read" });
+    expect(get("/api/calendar/events/evt_0123456789ab")).toMatchObject({ kind: "read" });
+    expect(get("/api/calendar/events/google:primary")).toEqual(NOT_ALLOWED);
+    expect(get("/api/calendar/settings")).toMatchObject({ kind: "read" });
+  });
+
+  it("adds, moves and removes KOS's own events with exactly their fields, and changes no settings", () => {
+    expect(post("/api/calendar/events", { title: "Dentist", start: "2026-12-07T09:00", reminders: [10, 60], notes: null })).toMatchObject({ kind: "action" });
+    expect(post("/api/calendar/events", { title: "Dentist", start: "2026-12-07T09:00", guests: ["a@b.c"] })).toEqual(BAD_BODY);
+    expect(post("/api/calendar/events", { title: "x".repeat(2001) })).toEqual(BAD_BODY);
+    expect(post("/api/calendar/events", { title: "x", reminders: [1, 2, 3, 4, 5, 6] })).toEqual(BAD_BODY);
+    expect(post("/api/calendar/events", { title: "x", reminders: ["10"] })).toEqual(BAD_BODY);
+    expect(post("/api/calendar/events/local:evt_0123456789ab@2026-12-07", { start: "2026-12-07T10:00", scope: "this" })).toMatchObject({ kind: "action" });
+    expect(post("/api/calendar/events/evt_0123456789ab/delete", { scope: "all" })).toMatchObject({ kind: "action" });
+    expect(post("/api/calendar/refresh", {})).toMatchObject({ kind: "action" });
+    expect(post("/api/calendar/settings", { note: false })).toEqual(NOT_ALLOWED);
+  });
+});
+
 describe("what a phone may ask the dashboard", () => {
   it("lets each listed read through, with its own query keys in the url", () => {
     for (const path of [
