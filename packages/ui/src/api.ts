@@ -311,6 +311,8 @@ export interface CalendarItemDetail {
     project: string | null;
     blob: string | null;
     about: string;
+    /** The whole prompt, masked; null for an actions job. */
+    instructions: string | null;
     nextRun: string | null;
     recent: { runId: number; state: CalendarRunState; start: string; durationMs: number | null }[];
   };

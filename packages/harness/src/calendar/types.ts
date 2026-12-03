@@ -93,8 +93,10 @@ export interface ScheduleDetail {
   type: "actions" | "self_prompt";
   project: string | null;
   blob: string | null;
-  /** What it does: its prompt's opening, or the tools its actions call; one paragraph, key-shaped text masked. */
+  /** What it does, in a line: its prompt's first sentence (at most 140 characters), or the tools its actions call; key-shaped text masked. */
   about: string;
+  /** A self-prompt job's whole prompt, masked, at most 4,000 characters; null for an actions job. */
+  instructions: string | null;
   nextRun: string | null;
   /** Its latest finished runs, newest first, at most five. */
   recent: { runId: number; state: RunState; start: string; durationMs: number | null }[];

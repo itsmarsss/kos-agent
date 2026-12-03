@@ -256,7 +256,7 @@ What an item's sheet and hover card show beyond the feed, `200 { "detail" }`:
 
 | Field | For | What |
 | --- | --- | --- |
-| `schedule` | a run, upcoming, past or a busy day | `{ id, name, schedule, enabled, type, project, blob, about, nextRun, recent }`: the cron expression, what it does (its prompt's opening, or the tools its actions call, at most 400 characters, key-shaped text masked), when it runs next, and its last five finished runs (`{ runId, state, start, durationMs }`) |
+| `schedule` | a run, upcoming, past or a busy day | `{ id, name, schedule, enabled, type, project, blob, about, instructions, nextRun, recent }`: the cron expression, what it does in a line (its prompt's first sentence, at most 140 characters, or the tools its actions call), `instructions` (the whole prompt, at most 4,000 characters, null for an actions job; both key-shaped text masked), when it runs next, and its last five finished runs (`{ runId, state, start, durationMs }`) |
 | `run` | a past run | `{ runId, state, start, end, durationMs, error? }`, the error's first four lines masked |
 | `task` | a task | `{ list, listName, due, done, createdAt }` |
 

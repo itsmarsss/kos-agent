@@ -90,6 +90,13 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
             <div className="cal-sheet-does">
               <span className="label">What it does</span>
               <p className="cal-notes">{does}</p>
+              {more.detail?.schedule?.instructions && (
+                // The job's whole prompt, as KOS keeps it, masked: plain text to read, full width and scrolling.
+                <details className="cal-sheet-instructions">
+                  <summary>Show full instructions</summary>
+                  <pre>{more.detail.schedule.instructions}</pre>
+                </details>
+              )}
             </div>
           )}
           {/* A run's error, its first lines as KOS keeps them, masked: plain text in a block of its own. */}

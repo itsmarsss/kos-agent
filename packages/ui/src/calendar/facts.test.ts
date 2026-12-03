@@ -11,10 +11,10 @@ const facts = (item: CalendarItem, more = {}): Record<string, string> => Object.
 describe("what an item's sheet and card say", () => {
   it("tells a run's outcome and length, and its schedule: how often, what it does, where, next", () => {
     const run: CalendarItem = { ...base, id: "cron:run/7", source: "cron", kind: "run", title: "Scan", start: "2026-12-03T14:07:00Z", end: "2026-12-03T14:07:20Z", jobId: 5, runId: 7, state: "error", error: "boom" };
-    const detail = { schedule: { id: 5, name: "Scan", schedule: "7 * * * *", enabled: true, type: "self_prompt" as const, project: "career", blob: "scout", about: "Scan the boards.", nextRun: "2026-12-03T15:07:00Z", recent: [] }, run: { runId: 7, state: "error" as const, start: run.start, end: run.end, durationMs: 20_000, error: "boom\nmore" } };
+    const detail = { schedule: { id: 5, name: "Scan", schedule: "7 * * * *", enabled: true, type: "self_prompt" as const, project: "career", blob: "scout", about: "Scan the boards.", instructions: "Scan the boards.", nextRun: "2026-12-03T15:07:00Z", recent: [] }, run: { runId: 7, state: "error" as const, start: run.start, end: run.end, durationMs: 20_000, error: "boom\nmore" } };
     const said = facts(run, { detail });
     expect(said).toMatchObject({ Outcome: "Failed", Took: "20s", Does: "Scan the boards.", Project: "career", Blob: "scout" });
-    expect(said.Schedule).toMatch(/hour/i);
+    expect(said.Schedule).toBe("Every hour at 7 minutes past");
     expect(said["Next run"]).toMatch(/^Today, 10:07/);
     expect(fixedWords(run)).toBe("Change the schedule to move this.");
     const paused = facts(run, { detail: { ...detail, schedule: { ...detail.schedule, enabled: false, nextRun: null } } });

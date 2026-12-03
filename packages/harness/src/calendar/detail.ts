@@ -12,7 +12,8 @@ import { isoInstant } from "./zone.js";
  * key-shaped text masked; a run's error is cut to its first lines.
  */
 
-const ABOUT_MAX = 400;
+const ABOUT_MAX = 140;
+const INSTRUCTIONS_MAX = 4000;
 const ERROR_LINES = 4;
 const ERROR_MAX = 600;
 const RECENT = 5;
@@ -26,11 +27,19 @@ export interface RunDetailDeps {
   now?: () => number;
 }
 
-/** What a schedule does, in one paragraph: its prompt's opening, or the tools its actions call. */
+/** What a schedule does, in a line: its prompt's first sentence, or the tools its actions call; key-shaped text masked. */
 export function aboutOf(job: Pick<CronJob, "type" | "prompt" | "actions">): string {
   const text = job.type === "self_prompt" ? (job.prompt ?? "") : `Calls ${(job.actions ?? []).map((a) => a.tool).join(", ") || "nothing"}`;
   const line = scrubShapes(text.replace(/\s+/g, " ").trim()).text;
-  return line.length > ABOUT_MAX ? `${line.slice(0, ABOUT_MAX - 1)}…` : line;
+  const first = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
+  return first.length > ABOUT_MAX ? `${first.slice(0, ABOUT_MAX - 1).trimEnd()}…` : first;
+}
+
+/** A self-prompt job's whole prompt, its lines kept, key-shaped text masked, cut long; none for an actions job. */
+export function instructionsOf(job: Pick<CronJob, "type" | "prompt">): string | null {
+  if (job.type !== "self_prompt" || !job.prompt?.trim()) return null;
+  const text = scrubShapes(job.prompt.trim()).text;
+  return text.length > INSTRUCTIONS_MAX ? `${text.slice(0, INSTRUCTIONS_MAX - 1)}…` : text;
 }
 
 function errorLines(error: string): string {
@@ -75,6 +84,7 @@ export function runDetail(deps: RunDetailDeps, id: string): { schedule?: Schedul
     project: job.projectSlug,
     blob: job.agent,
     about: aboutOf(job),
+    instructions: instructionsOf(job),
     nextRun: next !== undefined ? isoInstant(next) : null,
     recent: deps.recent(job.id, RECENT).map((r) => ({ runId: r.id, state: r.status as RunState, start: isoInstant(r.startedAt), durationMs: r.durationMs })),
   };
