@@ -141,14 +141,14 @@ export function CalendarSettingsFields({ state }: { state: CalendarSettingsState
   return (
     <>
       <div className="settings-group">
-      <div className="set-rows">
-      <FieldRow label="Tell KOS your schedule" hint="Each of your messages carries the rest of today and the next few things on your calendar, so KOS knows what is coming without being asked. Titles someone else wrote are never in it.">
-        <Switch label="Tell KOS your schedule" on={form.note} onChange={(note) => set({ note })} />
-      </FieldRow>
-      </div>
-      <Field group className="set-field" label="Reminders for KOS's events" hint="When KOS messages you about a timed event made without reminders of its own. A deadline and an all-day event have none unless set.">
-        <ReminderList value={form.defaultReminders} onChange={(defaultReminders) => set({ defaultReminders })} />
-      </Field>
+        <div className="set-rows">
+          <FieldRow label="Tell KOS your schedule" hint="Each of your messages carries the rest of today and the next few things on your calendar, so KOS knows what is coming without being asked. Titles someone else wrote are never in it.">
+            <Switch label="Tell KOS your schedule" on={form.note} onChange={(note) => set({ note })} />
+          </FieldRow>
+        </div>
+        <Field group className="set-field" label="Reminders for KOS's events" hint="When KOS messages you about a timed event made without reminders of its own. A deadline and an all-day event have none unless set.">
+          <ReminderList value={form.defaultReminders} onChange={(defaultReminders) => set({ defaultReminders })} />
+        </Field>
       </div>
       <div className="settings-group">
         <div className="settings-group-head cal-settings-head">

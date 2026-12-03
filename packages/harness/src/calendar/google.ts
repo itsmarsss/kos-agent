@@ -153,9 +153,18 @@ export function parseEventsText(text: string, timeZone: string): ParsedPage {
   const events = parsed.filter((e) => count.get(e.eventId) === 1);
   const saidText = /^Successfully retrieved (\d+) events?/m.exec(text)?.[1];
   const said = saidText === undefined ? undefined : Number(saidText);
-  const suspect = twice || lines !== (said ?? 0);
-  const token = /^Next page token: (\S+)$/m.exec(text)?.[1];
-  const timeMin = /^Pagination time_min: (\S+)$/m.exec(text)?.[1];
+  // The server writes its footer once, after the end of the last event line: one anywhere else, or twice, is a title's.
+  const lastEventAt = [...text.matchAll(/ \| Link: \S+$/gm)].at(-1)?.index ?? -1;
+  const footer = (pattern: RegExp): { value?: string; count: number; early: boolean } => {
+    const found = [...text.matchAll(pattern)];
+    const last = found.at(-1);
+    return { ...(last?.[1] ? { value: last[1] } : {}), count: found.length, early: found.some((m) => m.index < lastEventAt) };
+  };
+  const tokenLine = footer(/^Next page token: (\S+)$/gm);
+  const timeLine = footer(/^Pagination time_min: (\S+)$/gm);
+  const suspect = twice || lines !== (said ?? 0) || tokenLine.count > 1 || timeLine.count > 1 || tokenLine.early || timeLine.early;
+  const token = tokenLine.value;
+  const timeMin = timeLine.value;
   return { events, ...(said !== undefined ? { said } : {}), suspect, ...(token && timeMin ? { next: { token, timeMin } } : {}) };
 }
 

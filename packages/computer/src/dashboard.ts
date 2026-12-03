@@ -151,15 +151,6 @@ export interface DashboardAsk {
 }
 
 /**
- * Whether a phone's ask goes through, and as what. The path is matched whole
- * against the routes; a path that could mean anything else to the handler (a
- * dot segment, an escape, a backslash, an empty segment, a query) is refused,
- * so what is matched is what the handler sees. Only the route's query keys
- * pass, each a short string, and a file's path never leaves the workspace by
- * its words (the handler's jail is the fence; this only keeps a traversal
- * from reaching it). A named action's body is exactly its keys.
- */
-/**
  * Which of the routes a device's line may ask: a phone every page it has;
  * KOS for Mac the calendar alone, the one page it draws from the dashboard.
  */
@@ -170,6 +161,15 @@ function inScope(route: Route, scope: RelayScope): boolean {
   return scope === "phone" || route.path === "/api/calendar" || route.path.startsWith("/api/calendar/");
 }
 
+/**
+ * Whether a phone's ask goes through, and as what. The path is matched whole
+ * against the routes; a path that could mean anything else to the handler (a
+ * dot segment, an escape, a backslash, an empty segment, a query) is refused,
+ * so what is matched is what the handler sees. Only the route's query keys
+ * pass, each a short string, and a file's path never leaves the workspace by
+ * its words (the handler's jail is the fence; this only keeps a traversal
+ * from reaching it). A named action's body is exactly its keys.
+ */
 export function admit(data: Record<string, unknown>, scope: RelayScope = "phone"): DashboardAsk | { refused: string } {
   const { method, path, query, body } = data;
   if ((method !== "GET" && method !== "POST") || typeof path !== "string" || !wellFormed(path)) return { refused: REFUSED.notAllowed };
