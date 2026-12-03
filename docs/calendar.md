@@ -1,0 +1,346 @@
+# Calendar
+
+One calendar over everything dated in KOS: KOS's own events, deadlines and
+reminders; the owner's Google Calendar (read-only); schedules' runs, to come
+and past; and tasks with a due date. It is the `calendar` module
+(`packages/harness/src/calendar/`), a built-in feature the owner can switch
+off in Settings, Modules. This page is the contract the dashboard, KOS for
+Mac and KOS for iPhone build their calendar from.
+
+## Sources
+
+| Source | `source` | What | Writable here |
+| --- | --- | --- | --- |
+| KOS's own calendar | `local` | events, deadlines, reminders the owner or KOS made | yes |
+| Google Calendar | `google` | the owner's calendars, through KOS's pinned, jailed Google server, `get_events` only | no (read-only for now) |
+| Schedules | `cron` | each enabled job's upcoming runs, and every run in the runs log with its outcome | no (Schedule page, cron tools) |
+| Tasks | `task` | items of every tasks list that have a `due` | no (tasks tools) |
+
+Each source answers a range on its own; one that fails says so in its
+status and the rest still answer. KOS's own upkeep jobs (named `kos.*`)
+are left out of `cron`.
+
+A writable Google calendar is planned as a second writable source beside
+`local`: the feed already sends every change to the source its item came
+from, so adding one changes no route or field. No Google write scope or
+write path exists today.
+
+## Time
+
+- **Instants** are RFC 3339 in UTC, to the second: `2026-12-03T14:00:00Z`.
+  Every item's `start` (and `end` when it has one) is an instant, so any
+  client sorts and places items without zone math.
+- **The owner's zone** is the profile's (`timezone` in every feed). All-day
+  dates and "midnight" are read in it.
+- **Wall times** are what an event is kept as: `"YYYY-MM-DDTHH:MM"` on the
+  clock of the event's `tz` (an IANA name, the owner's zone by default).
+  KOS works the instant out each time it reads, so a weekly 09:00 stays at
+  09:00 across a daylight-saving change. A wall time the spring change skips
+  (02:30) is read with the offset from before the change (03:30); one the
+  autumn change repeats is the first of the two.
+- **All-day** items have `date` (the first day) and `endDate` (the day
+  after the last), both `"YYYY-MM-DD"`, and `start`/`end` set to midnight
+  starting each in the owner's zone. A one-day item has `endDate` the next
+  day.
+- **Moments** (a deadline or reminder at a time, a task due at a time, a
+  run still to come) have `end: null`.
+- **Ranges** are half-open `[from, to)`. A span is in a range when it
+  overlaps it at all; a moment when its start is in it.
+
+## The item
+
+Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
+
+| Field | Type | Present | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | always | Stable id: `local:evt_<12 hex>`, plus `@YYYY-MM-DD` for one occurrence of a repeating event; `google:<calendarId>/<eventId>`; `cron:<jobId>@<instant>` (upcoming) or `cron:run/<runId>` (past); `task:<list>/<taskId>` |
+| `source` | `"local" \| "google" \| "cron" \| "task"` | always | |
+| `kind` | `"event" \| "deadline" \| "reminder" \| "run" \| "task"` | always | event: has a span or is all-day; deadline: something due; reminder: KOS posts it to the owner at its time; run: a schedule's run; task: a due task |
+| `title` | string | always | One line, at most 300 characters. **Outside text when `trust` is `external`** (see Security) |
+| `start` | instant | always | |
+| `end` | instant or null | always | null for a moment |
+| `allDay` | boolean | always | |
+| `date`, `endDate` | `"YYYY-MM-DD"` | all-day only | `endDate` exclusive |
+| `trust` | `"owner" \| "external"` | always | whose words the text is |
+| `editable` | boolean | always | true for `local` only |
+| `location`, `notes` | string | local, when set | |
+| `reminders` | number[] | local | minutes before `start` KOS reminds the owner; 0 is at the start |
+| `recurrence` | string | local, repeating | the series' rule |
+| `eventId` | string | local | the event the item is (or is an occurrence of) |
+| `occurrence` | `"YYYY-MM-DD"` | local, repeating | which occurrence |
+| `calendarId` | string | google | `primary` is the owner's own |
+| `link` | https URL | google, when Google gave one | the event in Google Calendar (only `https://www.google.com/calendar/event?eid=...` is kept) |
+| `meeting` | https URL | google, when set | a video link the invite carries: outside text |
+| `cancelled` | true | google | a cancelled occurrence |
+| `jobId` | number | cron | the schedule (`@schedule:<id>` on the dashboard) |
+| `runId` | number | cron, past | the run in the runs log |
+| `state` | `"scheduled" \| "running" \| "ok" \| "partial" \| "error" \| "skipped" \| "interrupted"` | cron | `scheduled` for one still to come |
+| `error` | string | cron, when the run failed | its first line, masked, at most 200 characters |
+| `list`, `taskId`, `done` | string, number, boolean | task | the list's slug, the task's id, whether it is done |
+
+The feed orders items by `start`; on the same start all-day items come
+first, then by title.
+
+## KOS's own events
+
+Stored in `calendar_events` (KOS's own table, out of `sql`'s reach) and
+returned whole by `GET /api/calendar/events/<id>` as `LocalEvent`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | `evt_<12 hex>` | |
+| `kind` | `"event" \| "deadline" \| "reminder"` | |
+| `title` | string | 1 to 200 characters, one line (line breaks and control characters become spaces) |
+| `notes` | string or null | at most 2,000 characters; line breaks kept |
+| `location` | string or null | at most 200 characters |
+| `allDay` | boolean | |
+| `start` | `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DD"` | wall time in `tz`, or the first day |
+| `end` | as `start`, or null | timed: the end wall time; all-day: the day after the last; null for a moment |
+| `tz` | IANA zone | |
+| `recurrence` | string or null | normalised rule |
+| `exdates` | `"YYYY-MM-DD"[]` | occurrences left out or moved out |
+| `reminders` | number[] | minutes before the start |
+| `trust` | `"owner" \| "external"` | once outside text has written to an event it stays `external` |
+| `madeBy` | string | `owner` (a surface), or the chat id of the turn that last wrote it |
+| `seriesOf` | `evt_...` or null | the series an occurrence was moved out of |
+| `createdAt`, `updatedAt` | instant | |
+
+### Fields when making or changing one
+
+| Field | Make | Change | Notes |
+| --- | --- | --- | --- |
+| `title` | required | optional | |
+| `kind` | default `event` | optional | |
+| `start` | timed: required | optional | `"YYYY-MM-DDTHH:MM"` in `tz`, or an instant with an offset (read on `tz`'s clock) |
+| `end` | optional | optional, `null` clears | events only; an hour after `start` when left out. Changing only `start` keeps the length |
+| `date` | all-day: required | optional | give `start` or `date`, never both; giving one in a change switches between timed and all-day |
+| `endDate` | optional | optional | the day after the last; one day when left out; a deadline is one day |
+| `tz` | default the owner's | optional | |
+| `recurrence` | optional | optional, `null` clears | see below |
+| `reminders` | default by kind | optional, `[]` for none | at most 5, each 0 to 40,320 (four weeks). Defaults: a timed event the settings' `defaultReminders` (10), a reminder `[0]`, a deadline and an all-day event none |
+| `notes`, `location` | optional | optional, `null` clears | |
+
+A reminder is always timed. Every rule is checked again by KOS whatever
+the surface; a refusal says what to fix.
+
+### Repeating
+
+`recurrence` is a subset of RFC 5545 RRULE:
+
+- `FREQ` `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY` (required);
+- `INTERVAL` 1 to 1000;
+- `COUNT` 1 to 1000, or `UNTIL=YYYYMMDD` (the last day an occurrence may
+  start on; a time after it is ignored), not both;
+- `BYDAY`: weekdays `MO`..`SU`; in a `MONTHLY` rule an ordinal may lead
+  (`2TU` the second Tuesday, `-1FR` the last Friday);
+- `BYMONTHDAY` 1..31 or -31..-1 (from the month's end), `MONTHLY` or
+  `YEARLY`, not with `BYDAY`;
+- `BYMONTH` 1..12, `YEARLY`;
+- `WKST=MO` only.
+
+Anything else is refused by name. A date a month lacks (the 31st in April,
+29 February) is skipped. The event's own start is always the first
+occurrence and counts toward `COUNT`; left-out occurrences count too.
+
+Occurrences are named by their date, `"YYYY-MM-DD"` (a series has at most
+one a day), and the item id carries it: `local:evt_0123456789ab@2026-12-14`.
+
+A change or removal of a repeating event takes a `scope`:
+
+- `"this"`: one occurrence, named by `occurrence` or by the occurrence's
+  own id. A change moves it out of the series: the series skips that date
+  and a single event, changed, takes its place (its `seriesOf` names the
+  series). A removal skips the date.
+- `"all"`: the whole series. Removing it removes the events moved out of it.
+
+With no `scope`, an occurrence's id means `"this"` and the event's own id
+`"all"`. A single event ignores `scope`.
+
+## The feed: `GET /api/calendar`
+
+Query (all optional):
+
+| Key | Value |
+| --- | --- |
+| `from` | `"YYYY-MM-DD"` (midnight starting it, owner's zone) or an instant with an offset. Default: midnight today |
+| `to` | as `from`, exclusive. Default: `from` plus `days` |
+| `days` | 1 to 400, when `to` is not given. Default 7 |
+| `sources` | comma-separated `local,google,cron,task`. Default all |
+| `cached` | `1`: never wait on Google, show its cache as it is |
+
+A range may be at most 400 days. Answer `200`:
+
+```json
+{
+  "from": "2026-12-03T05:00:00Z",
+  "to": "2026-12-10T05:00:00Z",
+  "timezone": "America/Toronto",
+  "items": [
+    { "id": "local:evt_0123456789ab@2026-12-07", "source": "local", "kind": "event", "title": "Standup",
+      "start": "2026-12-07T14:00:00Z", "end": "2026-12-07T14:15:00Z", "allDay": false, "trust": "owner",
+      "editable": true, "eventId": "evt_0123456789ab", "occurrence": "2026-12-07", "reminders": [10],
+      "recurrence": "FREQ=WEEKLY;BYDAY=MO" },
+    { "id": "google:primary/7kq1n0", "source": "google", "kind": "event", "title": "Lunch with Sam",
+      "start": "2026-12-08T17:00:00Z", "end": "2026-12-08T18:00:00Z", "allDay": false, "trust": "external",
+      "editable": false, "calendarId": "primary", "link": "https://www.google.com/calendar/event?eid=..." },
+    { "id": "cron:3@2026-12-09T13:00:00Z", "source": "cron", "kind": "run", "title": "Daily digest",
+      "start": "2026-12-09T13:00:00Z", "end": null, "allDay": false, "trust": "owner", "editable": false,
+      "jobId": 3, "state": "scheduled" }
+  ],
+  "sources": {
+    "local": { "ok": true },
+    "google": { "ok": true, "stale": false, "fetchedAt": "2026-12-03T14:58:12Z" },
+    "cron": { "ok": true },
+    "task": { "ok": true }
+  }
+}
+```
+
+`sources` holds one status per source asked:
+
+| Field | Meaning |
+| --- | --- |
+| `ok` | it answered; false: `error` says why (`"Google is not connected"`: signed out or switched off) |
+| `stale` | Google: the items are the cache and it is older than twice the refresh interval, or the last refresh failed. Show them, marked as possibly out of date |
+| `fetchedAt` | Google: when the range was last fetched whole (the oldest part), or null when some of it never was |
+| `error` | why, in KOS's words (never the server's) |
+| `withheld` | Google left out on purpose (a chat that may not read it); never set on these routes |
+| `truncated` | cron: jobs whose upcoming runs were cut at 100 in the range (a job that fires every few minutes) |
+
+Errors: `400 { "error" }` for a bad range or source; `409` while the
+calendar is switched off.
+
+### Google's cache
+
+A window from `pastDays` before today to `futureDays` after (settings) is
+refreshed every `refreshMinutes` (default 15; a failed refresh is retried
+after a minute), and a range outside it is fetched the first time it is
+asked for and kept. A read without `cached=1` fetches what is not fresh,
+waiting at most 20 s, then answers with the cache. When Google or its
+server is down the cache is shown, `stale: true`. Signing out or
+switching Google off empties it; so does changing which calendars are read.
+At most 2,500 events per calendar per fetch.
+
+### Refresh: `POST /api/calendar/refresh`
+
+Body `{}` (the window) or `{ "from", "to" }` (as the feed's). Fetches from
+Google now. `200 { "google": <status> }`; `502 { "error" }` when Google
+could not be read (the cache is kept).
+
+## KOS's own events
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `GET /api/calendar/events/<id>` | | `200 { "event": LocalEvent }`; `404` |
+| `POST /api/calendar/events` | the fields to make one | `201 { "item": CalendarItem, "event": LocalEvent }` (`item` is the first occurrence) |
+| `POST /api/calendar/events/<id>` | the fields that change, plus `scope`, `occurrence` | `200 { "item", "event" }`: the changed item (for `"this"`, the event moved out) |
+| `POST /api/calendar/events/<id>/delete` | `{ "scope"?, "occurrence"? }` | `200 { "removed": "evt_...", "scope": "this" \| "all", "occurrence"? }` |
+
+`<id>` is the event's id or an item's (`local:evt_...@YYYY-MM-DD`, URL
+encoded). A Google, schedule or task id is refused with `400` and how to
+change it instead. `400 { "error" }` for a field that does not fit, `404`
+for no such event. Every change from a surface is the owner's (`trust:
+owner`, `madeBy: owner`) and is written to the audit log as
+`calendar.add`, `calendar.update` or `calendar.remove`.
+
+## Settings: `GET` and `POST /api/calendar/settings`
+
+```json
+{
+  "google": { "calendars": ["primary"], "refreshMinutes": 15, "pastDays": 7, "futureDays": 60, "reminders": [] },
+  "defaultReminders": [10],
+  "note": true
+}
+```
+
+`POST` takes any part of it and answers the whole; one field that does not
+fit refuses the change (`400`). `calendars`: 1 to 10 calendar ids
+(`primary` is the owner's own). `refreshMinutes` 5 to 1440, `pastDays` 0 to 90,
+`futureDays` 1 to 365. `google.reminders`: minutes before each Google
+event KOS reminds the owner (none by default: Google reminds them itself).
+`defaultReminders`: for a timed KOS event made without `reminders`. `note`:
+whether KOS is told the owner's schedule each turn.
+
+## Reminders
+
+KOS posts a reminder to the owner alone (their DM on Discord, or wherever
+the owner's messages go), from a fixed template no model writes:
+
+```
+Reminder: “Dentist” at 15:00
+Deadline: “Taxes” today, all day
+Reminder: “Board sync” at 15:00 (Google Calendar)
+```
+
+Reminders due together go as one post, one line each. A title is put on
+one line, cut to 120 characters and escaped as a job's fixed post is
+(`cron/posttemplate.ts`): no ping, link, markup or invite card. A Google
+event's, or one written after reading outside text, says so in brackets,
+and its post draws no link previews. A reminder goes out at its time or up
+to 5 minutes after; one missed by more (KOS was off) is dropped, never
+sent late, and none is sent for an event already under way (except one at
+the start). Each is sent once. Nothing is posted while the kill switch is
+on or the calendar is off, and nothing else is posted: no receipt for a
+reminder set.
+
+## KOS and the calendar
+
+### Tools
+
+| Tool | Does | Risk |
+| --- | --- | --- |
+| `calendar.range` | the feed over a range (`from`, `to`, `days`, `sources`), as lines | safe; a private read; Google's and other outside text fenced, and the turn tainted |
+| `calendar.add` | makes a KOS event, deadline or reminder | safe |
+| `calendar.update` | changes or moves one (`id`, `scope`, `occurrence`, fields) | safe, but asks when a turn that read outside text changes an event the owner made |
+| `calendar.remove` | removes one, an occurrence or a series | asks (a delete); Auto or the owner's Always may cover it, never a burst or a job's consent |
+| `tasks.add` (`due`), `tasks.set_due` | a task's due date or time | safe |
+
+In a turn that read outside text, no saved yes covers a calendar change
+that asks. What such a turn writes is kept as `external`. Each tool
+family's changes are journaled for Undo a turn.
+
+### What each turn is told
+
+The owner's turns get a short `## Schedule` beside the clock, on both
+engines (the API loop's message and the SDK engine's prompt), never in the
+system prompt: today's items not yet over (at most 12) and the next five
+in the week after, with the ids KOS acts on, from the cache alone (a turn
+never waits on Google), and a line when Google is shown stale. Schedules'
+runs and done tasks are left out.
+
+Text someone else wrote is never in it. A Google event, an event written
+after reading outside text, and a task in a list a guest or such a turn
+wrote are shown by their time and where they are from, `(title not
+shown)`. Fencing their titles instead would put outside text in every
+turn, so every turn would have to be tainted, and the owner's every turn
+would lose Auto and saved yeses whenever an invite was on the calendar.
+`calendar.range` reads the titles when the owner asks, fenced and tainting
+as any Google read.
+
+### Where
+
+The calendar goes where the owner's Google account goes. Its tools and the
+note are withheld wherever the answer is not the owner's alone (a guest's
+turn, a place others read, a turn carrying a room's talk), as Google's are.
+Google's events in the note and in `calendar.range` follow Google's own
+gate: KOS at the root and the owner's own chats read them; a project's own
+orchestrator, whose scope has no Google, gets the calendar without them
+(the note says so); a chat scoped away from the calendar gets neither.
+
+## Security for clients
+
+- Render every `title`, `location`, `notes` and `meeting` as plain text,
+  never as HTML or markdown. Treat `trust: "external"` text as someone
+  else's words: a Google invite's author is anyone.
+- Open `link` and `meeting` only on the owner's press; `meeting` is the
+  invite author's choice of address.
+- Nothing on these routes writes to Google.
+
+## On a phone
+
+KOS for iPhone reaches these routes through its line's dashboard relay
+([computer.md](computer.md)): the feed, the settings and an event are
+reads; refresh, make, change and remove are actions with exactly the
+fields above (`text?` fields at most 2,000 characters or null,
+`reminders` at most five whole numbers). Settings are changed on the
+dashboard.

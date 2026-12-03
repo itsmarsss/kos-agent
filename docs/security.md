@@ -184,6 +184,15 @@ could have triggered.
 | Dec 2 | #639 | L | A workspace database restored without its -wal or -journal could be torn. | A database file with its journal beside it is listed, never restored. |
 | Dec 2 | #639 | L | build, target, venv and caches were skipped everywhere, hiding the owner's own folders of those names. | Skipped only beside a tool's project file (a venv by its pyvenv.cfg). |
 | Dec 2 | #639 | L | The cap counted the journal's database, so a large one could make the sweep forget every turn. | The cap counts kept copies only. |
+| Dec 3 | calendar | M, injection | A per-turn schedule carrying Google event titles would put invite text, unfenced, in every turn of the owner's. | The note shows a Google event, or text written after reading outside text, by its time and source only; `calendar.range` reads titles fenced and taints. |
+| Dec 3 | calendar | M, injection | get_events answers text, and a title imitating its suffix could set an event's time, id or link. | The server's suffix is read greedily from the line's end; only Google's own event address is kept as a link, a meeting address only when https. |
+| Dec 3 | calendar | M, injection | A reminder would post a Google title to Discord. | A fixed template no model writes; the title on one line, cut and escaped as a fixed post's; external items say so and draw no previews; the owner alone. |
+| Dec 3 | calendar | M, injection | A tainted turn could write an event whose words ride every later turn's schedule and its reminder, or move the owner's own appointment. | What a tainted turn writes is `external` (withheld from the note, marked on the reminder); changing an event the owner made from a tainted turn asks, and no saved yes covers a calendar change there. |
+| Dec 3 | calendar | M | The owner's schedule in a place others read would be answered to guests. | The calendar family is withheld with Google's where the place is not the owner's alone; guests never hold it. |
+| Dec 3 | calendar | L, injection | A title with a line break can add whole forged event lines, or a forged page token that fails a refresh. | Lines parse alone and an id keeps its first line; a count that does not match is logged; a failed refresh shows the cache as stale. Noted under Gaps. |
+| Dec 3 | calendar | L, injection | Google's server's error text would reach the note and the model unfenced. | Errors are KOS's own words; the server's go to the log. |
+| Dec 3 | calendar | L | A run's error in the feed is its raw text. | First line, key- and card-shaped text masked, 200 characters, as kos.status gives it. |
+| Dec 3 | calendar | L | A project's table named like the calendar's would be adopted. | The calendar refuses to start, saying which table clashes; the rest of KOS starts. |
 
 ## Prompt injection
 
@@ -194,7 +203,8 @@ can never get an action past the owner.
 ### Where untrusted text gets in
 
 - Web pages (browser, Chrome, http.fetch) and page artifacts' errors.
-- Mail, calendar events, Drive files and Docs (Google).
+- Mail, calendar events, Drive files and Docs (Google), and calendar
+  events read through `calendar.range`.
 - Discord and iMessage messages from guests, and guest-supplied table rows
   (e.g. LeetCode usernames).
 - Files in the workspace, uploads, skill output, daemon output, kos.log.
@@ -234,6 +244,8 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
   `chrome.page` and the screen (`computer.act`): a page, by host.
 - Google's server: mail by its sender, Drive, Docs and Calendar; any other
   MCP server's result: that server. Errors count as results.
+- `calendar.range` when it returns a Google event ("your Google
+  Calendar") or calendar text written after reading outside text.
 - A file under an `uploads/` or `downloads/` folder however it is spelled
   (`workspace:`, any case), or one kept as from outside (`taint.files`: sent
   with the owner's message, moved or copied from such a file, or written by
@@ -437,6 +449,14 @@ today's row on a retry after the run has read outside text.
 
 ### Gaps
 
+- Google Calendar is read through get_events' text, not structured data:
+  a title with line breaks can still add a forged event line (an invite
+  adds events anyway) or a forged page token that leaves the cache stale
+  until the invite goes. Its time, id and link cannot pass for another
+  line's.
+- The per-turn schedule shows titles KOS wrote in clean turns as the
+  owner's; a title a tainted turn wrote is withheld, as is any Google
+  event's.
 - A fixed post's values are still what the rows say: escaped, a guest's
   text cannot link, ping or reshape the post, but its words are shown.
   A clean run's rows (a skill's, before anything outside was read) are
@@ -494,4 +514,8 @@ today's row on a retry after the run has read outside text.
    untrusted read raises a notice to the owner.
 
 Built: taint the turn and the chat, say why on the card, the injection
-suite, fixed-text jobs (6, defense 8). Recommended next: 1 and 2.
+suite, fixed-text jobs (6, defense 8), and a standing context with no
+outside text in it (the calendar's per-turn schedule withholds titles
+someone else wrote). Recommended next: 1 and 2, then 3 for calendar
+invites (a quarantined reader would let the schedule say what an invite
+is without its words).
