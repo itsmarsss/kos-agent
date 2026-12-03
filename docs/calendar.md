@@ -9,7 +9,7 @@ Mac and KOS for iPhone build their calendar from.
 
 Whether the calendar is on is `calendar` (a boolean) on `GET /api/status`,
 which the dashboard already polls; while it is off every calendar route
-answers `409`. KOS for iPhone, which does not read `/api/status`, learns it
+answers `409`. KOS for iPhone and KOS for Mac, which do not read `/api/status`, learn it
 from that `409`.
 
 ## Sources
@@ -154,6 +154,9 @@ read gives at most 1,000 occurrences of one series.
 
 Occurrences are named by their date, `"YYYY-MM-DD"` (a series has at most
 one a day), and the item id carries it: `local:evt_0123456789ab@2026-12-14`.
+The date is the only form KOS takes or gives, for `occurrence`, in an id and
+in `exdates`; a date and time (`2026-12-14T09:00`) is refused. Keyed by the
+date, an occurrence keeps its key when the series' time of day changes.
 
 A change or removal of a repeating event takes a `scope`:
 
@@ -366,11 +369,12 @@ orchestrator, whose scope has no Google, gets the calendar without them
   invite author's choice of address.
 - Nothing on these routes writes to Google.
 
-## On a phone
+## On a phone and a Mac
 
-KOS for iPhone reaches these routes through its line's dashboard relay
-([computer.md](computer.md)): the feed, the settings and an event are
-reads; refresh, make, change and remove are actions with exactly the
-fields above (`text?` fields at most 2,000 characters or null,
+KOS for iPhone and KOS for Mac reach these routes through their line's
+dashboard relay ([computer.md](computer.md)): the feed, the settings and an
+event are reads; refresh, make, change and remove are actions with exactly
+the fields above (`text?` fields at most 2,000 characters or null,
 `reminders` at most five whole numbers). Settings are changed on the
-dashboard.
+dashboard. A Mac's line reaches the calendar's routes and nothing else of
+the dashboard.

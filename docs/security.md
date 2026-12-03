@@ -202,6 +202,7 @@ could have triggered.
 | Dec 3 | calendar | L, injection | Google's server's error text would reach the note and the model unfenced. | Errors are KOS's own words; the server's go to the log. |
 | Dec 3 | calendar | L | A run's error in the feed is its raw text. | First line, key- and card-shaped text masked, 200 characters, as kos.status gives it. |
 | Dec 3 | calendar | L | A project's table named like the calendar's would be adopted. | The calendar refuses to start, saying which table clashes; the rest of KOS starts. |
+| Dec 3 | calendar | M | KOS for Mac's calendar needed the dashboard relay, which only a phone's panel had: opening it widens what a device's line reaches. | A Mac's line asks the calendar's routes alone, with the phone's checks (exact paths, query keys and body fields, four at once, 8 MB) and each action audited as the Mac's; heard only from a device paired and proved on this KOS, by its panel's kind, so a phone, a Chrome, or a removed Mac is not answered. Tested. What a paired device's line can still do is under Gaps. |
 
 ## Prompt injection
 
@@ -472,6 +473,14 @@ today's row on a retry after the run has read outside text.
   now do.
 - A reminder missed because the owner's surface stayed down past its
   5 minutes is dropped without a word.
+- A paired device speaks as the owner on its line. A line cannot be spoofed
+  without the device's key (both sides prove their Ed25519 keys), but a
+  compromised KOS for Mac or iPhone can read the whole calendar, Google's
+  titles included, and make, move or remove KOS-calendar events without an
+  ask. What it writes is kept as the owner's words, so its titles reach the
+  per-turn schedule unwithheld. On a Mac this is little beside what the app
+  already holds (the screen and input); on a phone it was so before the
+  calendar. Each action is in the audit log as `device.dashboard`.
 - The per-turn schedule shows titles KOS wrote in clean turns as the
   owner's; a title a tainted turn wrote is withheld, as is any Google
   event's.
@@ -536,6 +545,10 @@ today's row on a retry after the run has read outside text.
    whichever turn or press happens to be running.
 9. **Taint KOS's own tables by what they hold.** A read of a transcript,
    the audit log or memory through sql is outside text when they hold it.
+10. **Devices write as devices.** What a device's line makes (a calendar
+   event, an approval) is kept as that device's, so the owner can tell it
+   apart and a compromised device's words could be withheld from standing
+   context as outside text's are.
 
 Built: taint the turn and the chat, say why on the card, the injection
 suite, fixed-text jobs (6, defense 8), a standing context with no outside

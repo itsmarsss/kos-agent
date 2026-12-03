@@ -159,10 +159,21 @@ export interface DashboardAsk {
  * its words (the handler's jail is the fence; this only keeps a traversal
  * from reaching it). A named action's body is exactly its keys.
  */
-export function admit(data: Record<string, unknown>): DashboardAsk | { refused: string } {
+/**
+ * Which of the routes a device's line may ask: a phone every page it has;
+ * KOS for Mac the calendar alone, the one page it draws from the dashboard.
+ */
+export type RelayScope = "phone" | "calendar";
+
+/** The calendar's routes: the feed, its settings and an event, refresh, and KOS's own events made, changed and removed. */
+function inScope(route: Route, scope: RelayScope): boolean {
+  return scope === "phone" || route.path === "/api/calendar" || route.path.startsWith("/api/calendar/");
+}
+
+export function admit(data: Record<string, unknown>, scope: RelayScope = "phone"): DashboardAsk | { refused: string } {
   const { method, path, query, body } = data;
   if ((method !== "GET" && method !== "POST") || typeof path !== "string" || !wellFormed(path)) return { refused: REFUSED.notAllowed };
-  const route = ROUTES.find((r) => r.method === method && matches(r.path, path));
+  const route = ROUTES.find((r) => r.method === method && matches(r.path, path) && inScope(r, scope));
   if (!route) return { refused: REFUSED.notAllowed };
   const params = queryOf(query, route.query ?? []);
   if (!params) return { refused: REFUSED.query };
@@ -243,6 +254,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 export interface DashboardDeps {
   ask: PanelDashboard;
+  /** The routes this line may ask; a phone's when absent. */
+  scope?: RelayScope;
   /** The panel's approval handler, as chat.decide reaches it; undefined while there is none to decide with. */
   decide(decision: ApprovalDecision): Promise<Awaited<ReturnType<ApprovalHandler>>> | undefined;
   audit?(entry: AuditEntry): void;
@@ -285,7 +298,7 @@ export class DashboardRelay {
   }
 
   private async settle(device: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const ask = admit(data);
+    const ask = admit(data, this.deps.scope ?? "phone");
     if ("refused" in ask) return { error: ask.refused };
     const { kind, request } = ask;
     // Every action is written down as the phone's; a read is not.

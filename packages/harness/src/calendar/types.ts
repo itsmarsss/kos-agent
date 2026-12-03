@@ -53,7 +53,7 @@ export interface CalendarItem {
   reminders?: number[];
   /** Repeat rule of the series this occurrence belongs to. */
   recurrence?: string;
-  /** Local items: the event's own id, and the occurrence key for a repeat ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM"). */
+  /** Local items: the event's own id, and for a repeat the occurrence's date, "YYYY-MM-DD" (a series has at most one a day; the key is the date whatever the event's time). */
   eventId?: string;
   occurrence?: string;
   /** Google items. */

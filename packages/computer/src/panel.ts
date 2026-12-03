@@ -109,9 +109,9 @@ export interface PanelDeps {
   glance?(): Glance;
   /** The owner's artifacts, for a device that reads them (KOS for iPhone); none, and its asks go unanswered. */
   artifacts?: PanelArtifacts;
-  /** The dashboard's own handler, for a phone's pages to ask the routes it may (KOS for iPhone); none, and its asks go unanswered. */
+  /** The dashboard's own handler: a phone's pages ask the routes it may (KOS for iPhone), a Mac's calendar the calendar's alone (KOS for Mac); none, and its asks go unanswered. */
   dashboard?: PanelDashboard;
-  /** The audit log, where what a phone does through the dashboard's routes is written as the phone's. */
+  /** The audit log, where what a device does through the dashboard's routes is written as that device's. */
   audit?(entry: AuditEntry): void;
   /** The host's log, where each panel's words and Stops are said as they arrive (never the words themselves); the console's error stream unless given. */
   log?(line: string): void;
@@ -200,7 +200,7 @@ export class DevicePanel implements ChannelAdapter {
   private readonly reader: ArtifactReader | undefined;
   /** Each device's artifact on its way, and the one it asked for since, which replaces any asked before it. */
   private readonly opening = new Map<string, Record<string, unknown> | undefined>();
-  /** The dashboard's routes a phone asks, for a phone's panel alone. */
+  /** The dashboard's routes a device asks: a phone's pages, or KOS for Mac's calendar; none for any other panel. */
   private readonly relay: DashboardRelay | undefined;
 
   constructor(
@@ -209,10 +209,12 @@ export class DevicePanel implements ChannelAdapter {
   ) {
     this.name = place.name;
     this.reader = deps.artifacts ? new ArtifactReader(deps.artifacts) : undefined;
+    const scope = place.kind === "phone" ? "phone" : place.kind === "computer" ? "calendar" : undefined;
     this.relay =
-      deps.dashboard && place.kind === "phone"
+      deps.dashboard && scope
         ? new DashboardRelay({
             ask: deps.dashboard,
+            scope,
             // As chat.decide decides, the phone as its decider.
             decide: (decision) => (this.decisions ? Promise.resolve(this.decisions(decision)) : undefined),
             ...(deps.audit ? { audit: deps.audit } : {}),
