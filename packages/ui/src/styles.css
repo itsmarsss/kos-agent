@@ -8695,7 +8695,7 @@ img.ov-shape { object-fit: fill; }
   .cal-month-items { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 3px; }
   .cal-month-items > li { display: flex; }
   .cal-chip { width: auto; padding: 2px; }
-  .cal-chip .cal-item-title, .cal-chip-when { display: none; }
+  .cal-chip .cal-item-title, .cal-chip-when, .cal-chip .cal-count { display: none; }
   .cal-more { justify-content: center; padding: 0; font-size: var(--text-xs); }
   .cal-row { grid-template-columns: 5.5rem auto minmax(0, 1fr); gap: 0.5rem; padding-inline: 0.7rem; }
   .cal-row-when { white-space: normal; }
