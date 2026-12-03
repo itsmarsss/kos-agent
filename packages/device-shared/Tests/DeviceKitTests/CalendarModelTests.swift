@@ -88,9 +88,22 @@ struct CalendarModelTests {
     model.ask(CalendarMove(item: feed.items[1], minutes: 1440 + 30))
     #expect(await model.confirmMove())
     let due = try #require(line.asked.first { $0.method == "POST" })
-    #expect(due.path == "/api/calendar/tasks/task%3Aerrands%2F1/due")
+    #expect(due.path == "/api/calendar/tasks/errands/1/due")
     #expect(due.body == .object(["due": .string("2026-12-09T13:30")]))
     #expect(model.pendingMove == nil)
+  }
+
+  @Test func movesTheWeekdayASeriesNamesWithIt() async throws {
+    let (model, line, item) = try await standupModel()
+    let move = CalendarMove(item: item, minutes: 1440)
+    // The standup repeats on Mondays: all of it moved a day on repeats on Tuesdays.
+    #expect(move.seriesRule(clock: model.clock) == "FREQ=WEEKLY;BYDAY=TU")
+    line.asked = []
+    model.ask(move)
+    #expect(await model.confirmMove(scope: .all))
+    let change = try #require(line.asked.first { $0.method == "POST" })
+    guard case .object(let body) = change.body else { Issue.record("no body"); return }
+    #expect(body["recurrence"] == .string("FREQ=WEEKLY;BYDAY=TU") && body["scope"] == .string("all"))
   }
 
   @Test func changesOneOccurrenceByTheEventsIdWithItsScope() async throws {

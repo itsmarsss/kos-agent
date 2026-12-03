@@ -328,7 +328,7 @@ export interface CalendarSourceStatus {
   error?: string;
   withheld?: boolean;
   truncated?: number[];
-  /** Cron: the range held more than 50,000 past runs; the oldest day read says `more`. */
+  /** Cron: more past runs than a read lists one by one; every run is still counted. */
   pastTruncated?: boolean;
 }
 
@@ -1720,7 +1720,8 @@ export const api = {
   calendarRemove: (id: string, target: { scope?: CalendarScope; occurrence?: string } = {}) =>
     post<{ removed: string; scope: CalendarScope; occurrence?: string }>(`/api/calendar/events/${encodeURIComponent(id)}/delete`, target),
   calendarDetail: (id: string) => get<{ detail: CalendarItemDetail }>(`/api/calendar/items/${encodeURIComponent(id)}`),
-  calendarTaskDue: (id: string, due: string) => post<{ item: CalendarItem }>(`/api/calendar/tasks/${encodeURIComponent(id)}/due`, { due }),
+  /** A task's due, by its item id `task:<list>/<n>`, sent as the route's own segments. */
+  calendarTaskDue: (id: string, due: string) => post<{ item: CalendarItem }>(`/api/calendar/tasks/${id.replace(/^task:/, "")}/due`, { due }),
   calendarSettings: () => get<CalendarSettings>("/api/calendar/settings"),
   saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google">> & { google?: Partial<CalendarSettings["google"]> }) =>
     post<CalendarSettings>("/api/calendar/settings", change),

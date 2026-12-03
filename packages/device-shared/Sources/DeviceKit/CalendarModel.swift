@@ -258,7 +258,8 @@ public final class CalendarModel: ObservableObject {
     let item = move.item
     if item.source == .task {
       return await act {
-        _ = try await dashboard.post("/api/calendar/tasks/\(Self.pathPart(item.id))/due", body: .object(["due": .string(move.due(clock: clock))]))
+        // The task's id is `task:<list>/<n>`: the route takes the list and the number as its own segments.
+        _ = try await dashboard.post("/api/calendar/tasks/\(item.id.dropFirst("task:".count))/due", body: .object(["due": .string(move.due(clock: clock))]))
         return "Moved \(CalendarText.line(item.title))"
       }
     }
@@ -271,12 +272,12 @@ public final class CalendarModel: ObservableObject {
       draft.start = draft.start.addingTimeInterval(TimeInterval(move.minutes * 60))
       draft.end = draft.end.addingTimeInterval(TimeInterval(move.minutes * 60))
     }
+    // All of a series moved by days: the weekdays, month days and date its rule names move with it, or only this one.
+    if scope == .all {
+      guard let rule = move.seriesRule(clock: clock) else { return refuse("Its rule can't move by this much: move only this one.") }
+      draft.rule = rule
+    }
     return await change(item, to: draft, scope: scope)
-  }
-
-  /// An id as one part of a route's path.
-  static func pathPart(_ id: String) -> String {
-    id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? id
   }
 
   /// Removes a KOS item, one occurrence or the series; true once KOS has.

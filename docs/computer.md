@@ -397,8 +397,9 @@ code typed on the card of an ask for one, never written to the audit), `/api/den
 (`{}`, out of the trash), and the calendar's: `/api/calendar/refresh`
 (`from`, `to`), `/api/calendar/events` and `/api/calendar/events/<event>`
 (an item's fields, as calendar.md gives them, plus `scope` and
-`occurrence` to change one), and `/api/calendar/events/<event>/delete`
-(`scope`, `occurrence`). `<event>` is `evt_` and twelve hex digits, with
+`occurrence` to change one), `/api/calendar/events/<event>/delete`
+(`scope`, `occurrence`), and `/api/calendar/tasks/<slug>/<digits>/due`
+(`due`, a task dragged). `<event>` is `evt_` and twelve hex digits, with
 `local:` before it and `@YYYY-MM-DD` after it allowed. A `text?` field is
 a string of at most 2,000 characters or null; `reminders` at most five
 whole numbers. The calendar's settings are the dashboard's to change. An approval is not decided through the handler:

@@ -21,7 +21,7 @@ export type PanelDashboard = (req: ApiRequest) => Promise<ApiResponse>;
  * out. `text?` is a longer string or null (a title, notes, a cleared end),
  * `integers?` a short list of whole numbers (a calendar item's reminders).
  */
-type BodyKey = "integer" | "boolean" | "boolean?" | "string?" | "text?" | "integers?";
+type BodyKey = "integer" | "boolean" | "boolean?" | "string" | "string?" | "text?" | "integers?";
 
 /** An approval is decided as the phone's own chat.decide is, never through the handler; the rest go through it. */
 type RouteKind = "read" | "action" | "approve" | "deny";
@@ -92,7 +92,7 @@ const ROUTES: readonly Route[] = [
   { ...action("/api/crons/run", { id: "integer" }), adds: { wait: false } },
   action("/api/crons/enable", { id: "integer", enabled: "boolean" }),
   action("/api/artifacts/<artifact>/restore", {}),
-  // The calendar (docs/calendar.md): the feed, KOS's own events, and a refresh of Google's cache.
+  // The calendar (docs/calendar.md): the feed, KOS's own events, a task's due, and a refresh of Google's cache.
   read("/api/calendar", ["from", "to", "days", "sources", "cached"]),
   read("/api/calendar/settings"),
   read("/api/calendar/events/<event>"),
@@ -100,6 +100,8 @@ const ROUTES: readonly Route[] = [
   action("/api/calendar/events", CALENDAR_EVENT),
   action("/api/calendar/events/<event>", { ...CALENDAR_EVENT, ...CALENDAR_TARGET }),
   action("/api/calendar/events/<event>/delete", CALENDAR_TARGET),
+  // A task's due, dragged on the calendar: its list and number, as its id `task:<list>/<n>` says them.
+  action("/api/calendar/tasks/<slug>/<digits>/due", { due: "string" }),
 ];
 
 /** The longest name one segment of a path may give: a chat's id is the longest KOS makes. */
@@ -232,6 +234,7 @@ function fits(type: BodyKey, value: unknown): boolean {
   switch (type) {
     case "integer":
       return Number.isSafeInteger(value);
+    case "string":
     case "string?":
       return typeof value === "string" && value.length <= BODY_STRING_MAX;
     case "text?":

@@ -30,6 +30,8 @@ const base = { allDay: false, trust: "owner", editable: false };
 const items = [
   { ...base, editable: true, id: "local:evt_000000000001", source: "local", kind: "event", title: "Dentist", start: at("2026-12-03T15:00"), end: at("2026-12-03T16:00"), eventId: "evt_000000000001", reminders: [10] },
   { ...base, editable: true, id: "local:evt_000000000002@2026-12-02", source: "local", kind: "event", title: "Standup", start: at("2026-12-02T09:30"), end: at("2026-12-02T09:45"), eventId: "evt_000000000002", occurrence: "2026-12-02", recurrence: "FREQ=DAILY", reminders: [] },
+  { ...base, editable: true, id: "local:evt_000000000003@2026-12-02", source: "local", kind: "event", title: "Review", start: at("2026-12-02T15:00"), end: at("2026-12-02T15:30"), eventId: "evt_000000000003", occurrence: "2026-12-02", recurrence: "FREQ=WEEKLY;BYDAY=WE", reminders: [] },
+  { ...base, editable: true, id: "local:evt_000000000004@2026-12-03", source: "local", kind: "event", title: "Board", start: at("2026-12-03T11:00"), end: at("2026-12-03T12:00"), eventId: "evt_000000000004", occurrence: "2026-12-03", recurrence: "FREQ=MONTHLY;BYDAY=1TH", reminders: [] },
   { ...base, id: "task:errands/1", source: "task", kind: "task", title: "Stamps", start: at("2026-12-04T13:00"), end: null, list: "errands", taskId: 1, done: false },
   { ...base, trust: "external", id: "google:primary/g1", source: "google", kind: "event", title: "Lunch", start: at("2026-12-01T12:00"), end: at("2026-12-01T13:00"), calendarId: "primary" },
   { ...base, id: "cron:day/5@2026-12-03", source: "cron", kind: "run", title: "Hourly scan", start: at("2026-12-03T00:00"), end: at("2026-12-04T00:00"), allDay: true, date: "2026-12-03", endDate: "2026-12-04", jobId: 5, state: "scheduled", tally: { total: 24, states: { ok: 9, scheduled: 15 } } },
@@ -88,7 +90,8 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     await pause(80);
   };
   const key = async (k: string): Promise<void> => {
-    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : k === "Escape" ? 27 : 0 });
+    // Enter carries its character, as a real key does, so a focused button is pressed by it.
+    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : k === "Escape" ? 27 : 0, ...(k === "Enter" ? { text: "\r" } : {}) });
     await raw("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, windowsVirtualKeyCode: k === "Enter" ? 13 : k === "Escape" ? 27 : 0 });
     await pause(80);
   };
@@ -177,13 +180,29 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     expect(await dialog()).toMatch(/Move a task's due date.*Stamps/);
     await value(`[...document.querySelectorAll('[role="dialog"].modal button')].find((b) => b.textContent === "Move").click()`);
     await until("window.sent.length === 1", "the task move");
-    expect(await sent()).toEqual([["/api/calendar/tasks/task%3Aerrands%2F1/due", { due: "2026-12-04T14:00" }]]);
+    expect(await sent()).toEqual([["/api/calendar/tasks/errands/1/due", { due: "2026-12-04T14:00" }]]);
     // Google's are read only here: no dialog, nothing sent.
     await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
     await value("window.sent = []");
     await drag(await block("Lunch"), 0, 48);
     expect(await dialog()).toBeNull();
     expect(await sent()).toEqual([]);
+  });
+
+  it("moves the weekday a series names with it, and offers only this one when its rule cannot say the move", async () => {
+    await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
+    await value("window.sent = []");
+    const width = await value<number>(`document.querySelector(".cal-col").getBoundingClientRect().width`);
+    await drag(await block("Review"), width, 0);
+    await value(`[...document.querySelectorAll('[role="dialog"].modal button')].find((b) => b.textContent === "All of them").click()`);
+    await until("window.sent.length === 1", "the series move");
+    expect((await sent())[0]![1]).toMatchObject({ scope: "all", recurrence: "FREQ=WEEKLY;BYDAY=TH" });
+    await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
+    await drag(await block("Board"), width, 0);
+    expect(await dialog()).toMatch(/only the one on/);
+    expect(await value(`[...document.querySelectorAll('[role="dialog"].modal button')].map((b) => b.textContent).join("|")`)).not.toMatch(/All of them/);
+    await key("Escape");
+    await until(`!document.querySelector(".modal-backdrop")`, "the dialog gone");
   });
 
   it("sweeps out a new event, or makes an hour from a press, and asks its title beside the block", async () => {
@@ -217,7 +236,7 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     expect(await dialog()).toMatch(/Stamps.*Fri, Dec 4.*Sat, Dec 5/);
     await key("Enter");
     await until("window.sent.length === 1", "the month move");
-    expect(await sent()).toEqual([["/api/calendar/tasks/task%3Aerrands%2F1/due", { due: "2026-12-05T13:00" }]]);
+    expect(await sent()).toEqual([["/api/calendar/tasks/errands/1/due", { due: "2026-12-05T13:00" }]]);
   });
 
   it("keeps every part of the page inside a phone's window, not only no sideways scroll", async () => {

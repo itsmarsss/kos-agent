@@ -96,9 +96,10 @@ export async function calendarRoute(deps: CalendarRouteDeps, method: string, pat
       return id.startsWith("cron:") || id.startsWith("task:") ? fail(404, `nothing more is known of ${id}`) : ok({ detail: {} });
     }
 
-    const due = /^\/tasks\/([^/]+)\/due$/.exec(sub);
+    // A task by its list and number, as its id says it (task:<list>/<id>): plain path segments, nothing to encode.
+    const due = /^\/tasks\/([a-z][a-z0-9_]*)\/(\d{1,15})\/due$/.exec(sub);
     if (method === "POST" && due) {
-      const id = decodeURIComponent(due[1]!);
+      const id = `task:${due[1]}/${due[2]}`;
       const item = calendar.setTaskDue(id, body.due);
       audit("calendar.task_due", { id, due: body.due }, item.id);
       return ok({ item });
@@ -125,7 +126,7 @@ export async function calendarRoute(deps: CalendarRouteDeps, method: string, pat
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    return fail(/^no event /.test(message) ? 404 : 400, message);
+    return fail(/^no (event|tasks list|task) /.test(message) ? 404 : 400, message);
   }
   return fail(404, `no calendar route ${method} ${path}`);
 }
