@@ -222,7 +222,7 @@ A range may be at most 400 days. Answer `200`:
 | `error` | why, in KOS's words (never the server's) |
 | `withheld` | Google left out on purpose (a chat that may not read it); never set on these routes |
 | `truncated` | cron: jobs whose upcoming runs were counted only to 10,000 in the range (a job that fires every minute); the last day counted says `more` |
-| `pastTruncated` | cron: the range held more than 50,000 past runs; the newest are counted, and the oldest day read says `more` |
+| `pastTruncated` | cron: more past runs were to be listed one by one than a read lists (2,000 that failed or run, 2,000 of days that are not busy); every run is still counted |
 
 Errors: `400 { "error" }` for a bad range or source; `409` while the
 calendar is switched off.
@@ -264,11 +264,14 @@ What an item's sheet and hover card show beyond the feed, `200 { "detail" }`:
 else (a KOS event is `GET /api/calendar/events/<id>`; a Google event has
 nothing more than the feed: `get_events` is read without its details).
 
-## A task's due date: `POST /api/calendar/tasks/<id>/due`
+## A task's due date: `POST /api/calendar/tasks/<list>/<n>/due`
 
-`{ "due": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM" }` on the owner's clock, as
-`tasks.set_due` takes it: the owner dragging a task on the calendar.
-`200 { "item" }`, audited as `calendar.task_due`; `400` with what to fix.
+The task `task:<list>/<n>`, by its list's slug and its number as plain path
+segments. `{ "due": "YYYY-MM-DD" | "YYYY-MM-DDTHH:MM" }` on the owner's
+clock, as `tasks.set_due` takes it: the owner dragging a task on the
+calendar. `200 { "item" }`, audited as `calendar.task_due`; `404` for a list
+or task KOS does not have, `400` with what to fix (a done task is not
+moved).
 
 ## KOS's own events
 
@@ -390,7 +393,10 @@ A schedule that runs every hour would be most of what the calendar holds.
 - **KOS folds a busy day.** A schedule with more than 3 runs on one of the
   owner's days is sent as one all-day item for that day
   (`cron:day/<jobId>@<date>`), its runs counted in `tally` rather than
-  listed, so the counts are true however many there are. A run of that day
+  listed (the runs log answers the counts; no run is read to count it), so
+  the counts are true however many there are. Whole days are counted
+  whatever hour a read starts at, so Home and the page fold the same day the
+  same way, with the same id. A run of that day
   that failed, partly failed, was cut off or is running is still sent on
   its own too. Clients say it in words ("24 runs: 1 failed, 9 done, 14 to
   come"); where KOS counted only so far, the day says "520+ runs" and
@@ -418,21 +424,30 @@ the same on each:
   order (FREQ, INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH), so a
   rule opened and saved untouched is the same text. A rule the editor
   cannot show is said in words and kept until the owner replaces it. A new
-  rule is the whole series'. Every surface says a rule in the same words
+  rule is the whole series'. A first day moved keeps the rule repeating: a
+  preset the new day does not offer becomes the one it does (the first
+  Thursday moved onto the month's last week is the last Thursday), and
+  Custom's month day, nth weekday and date follow the new day. Every surface says a rule in the same words
   ("Every 2 weeks on Mon, Wed until Mar 1, 2027"): `ui/src/calendar/repeat.ts`
   and DeviceCore's `CalendarRepeat.swift`, both tested against
   `ui/src/calendar/repeat.vectors.json`.
 - **A drag asks first.** Moving or growing a KOS event, or moving a task's
   due, ends in a dialog that says what moves, from and to; Enter moves,
   Escape puts it back. A repeating event's this one or all of them is asked
-  in the same dialog. Google's events and schedules' runs are not dragged.
+  in the same dialog; all of them moved by days moves the weekdays, month
+  days and date the rule names with it, and where the rule cannot say the
+  move (a month's nth weekday by other than whole weeks, its last day) only
+  this one is offered. Enter on a focused button is that button's. Google's
+  events and schedules' runs are not dragged.
 - **A new event** is swept down empty time (quarter hours), or pressed for
   an hour from the half hour; on the month, a day pressed or days swept
   make an all-day one. Its title is asked beside its block; Enter makes a
   KOS event with the default reminder, More options opens the whole form.
-- **An item in full**: a press opens its sheet; on a desk a resting pointer
-  or keyboard focus shows a card of the same facts (`GET
-  /api/calendar/items/<id>`), outside text as plain text.
+- **An item in full**: on the dashboard a press opens its sheet, and a
+  resting pointer or keyboard focus shows a card of the same facts (`GET
+  /api/calendar/items/<id>`), outside text as plain text. KOS for Mac's
+  pointer shows the item's own words from the feed (`CalendarWords.card`);
+  the apps do not ask for an item's detail.
 
 ## Security for clients
 
@@ -447,8 +462,8 @@ the same on each:
 
 KOS for iPhone and KOS for Mac reach these routes through their line's
 dashboard relay ([computer.md](computer.md)): the feed, the settings and an
-event are reads; refresh, make, change and remove are actions with exactly
-the fields above (`text?` fields at most 2,000 characters or null,
+event are reads; refresh, make, change, remove and a task's due are actions
+with exactly the fields above (`text?` fields at most 2,000 characters or null,
 `reminders` at most five whole numbers). Settings are changed on the
 dashboard. A Mac's line reaches the calendar's routes and nothing else of
 the dashboard.
