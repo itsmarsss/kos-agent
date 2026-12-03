@@ -3,6 +3,8 @@
 export type Route =
   | { name: "home" }
   | { name: "inbox"; id?: number }
+  /** Everything dated: KOS's events, Google's, schedules' runs, tasks due. Its view and day are the address's query. */
+  | { name: "calendar" }
   | { name: "projects" }
   /**
    * One project's workspace: its orchestrator and agent threads, with its
@@ -67,6 +69,7 @@ export function parseRoute(hash: string): Route {
   // An approval by its number, waiting or decided, so a chat can link to it.
   const approval = path.match(/^\/inbox\/(\d+)$/);
   if (approval?.[1]) return { name: "inbox", id: Number(approval[1]) };
+  if (path === "/calendar") return { name: "calendar" };
   if (path === "/projects") return { name: "projects" };
   const project = path.match(/^\/project\/([^/]+)(?:\/([^/]+))?$/);
   if (project?.[1]) {
@@ -177,6 +180,8 @@ export const NAV: Array<{ route: Route; label: string }> = [
   { route: { name: "home" }, label: "Overview" },
   { route: { name: "chats" }, label: "Chats" },
   { route: { name: "inbox" }, label: "Inbox" },
+  // Beside the Inbox: what needs you now, then what is coming. Gone while the calendar module is off.
+  { route: { name: "calendar" }, label: "Calendar" },
   { route: { name: "projects" }, label: "Projects" },
   { route: { name: "artifacts" }, label: "Artifacts" },
   { route: { name: "blobs" }, label: "Blobs" },
@@ -242,6 +247,7 @@ export function frameOf(route: Route): PageFrame {
 const PAGE_NAMES: Record<Route["name"], string> = {
   home: "Overview",
   inbox: "Inbox",
+  calendar: "Calendar",
   projects: "Projects",
   project: "Project",
   crons: "Schedule",

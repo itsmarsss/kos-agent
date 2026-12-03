@@ -118,6 +118,11 @@ describe("what the palette does with what you type", () => {
       }
     });
 
+    it("offers no Go to for a page whose module is off", () => {
+      expect(buildActions(ctx()).map((a) => a.label)).toContain("Go to Calendar");
+      expect(buildActions({ ...ctx(), hidden: new Set(["calendar"] as const) }).map((a) => a.label)).not.toContain("Go to Calendar");
+    });
+
     it("offers each page's create, the theme, the quick question, the browser and the keys", () => {
       const c: PaletteContext = { ...ctx(), quickAsk: vi.fn(), openBrowser: vi.fn(), setTheme: vi.fn(), showKeys: vi.fn() };
       const actions = buildActions(c);

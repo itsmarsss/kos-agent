@@ -5,6 +5,7 @@ import { AnimatePresence, m } from "motion/react";
 import { ease, EmptyState } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
+import { HomeStrip } from "./calendar/HomeStrip.js";
 import { HomeGrid } from "./HomeGrid.js";
 import { Panel } from "./HomePanels.js";
 import { PageHead } from "./PageHead.js";
@@ -183,6 +184,8 @@ export function HomePage({
           {error}
         </p>
       )}
+
+      <HomeStrip />
 
       {layout.panels.length === 0 && (
         <EmptyState title="Nothing here">

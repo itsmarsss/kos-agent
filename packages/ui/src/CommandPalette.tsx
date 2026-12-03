@@ -49,6 +49,8 @@ export interface Action {
 
 export interface PaletteContext {
   go: (route: Route) => void;
+  /** Pages whose module is off (the calendar): no Go to for them. */
+  hidden?: ReadonlySet<Route["name"]>;
   openChat: (id: string) => void;
   openSettings: () => void;
   newChat: () => void;
@@ -356,7 +358,7 @@ export function buildActions(ctx: PaletteContext): Action[] {
     },
   );
 
-  for (const item of NAV) {
+  for (const item of NAV.filter((n) => !ctx.hidden?.has(n.route.name))) {
     actions.push({
       id: `go-${item.label}`,
       label: `Go to ${item.label}`,
