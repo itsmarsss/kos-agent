@@ -51,6 +51,18 @@ describe("timed pieces by day", () => {
     expect(days.get("2026-12-04")).toEqual([]);
   });
 
+  it("keeps a span that ends in its first minute past midnight on that one day, never the whole of it", () => {
+    // A run from 00:00:00 to 00:00:40 drew as a stripe down the whole day.
+    const blink = { title: "Blink", start: at("2026-12-01T00:00"), end: new Date(Date.parse(at("2026-12-01T00:00")) + 40_000).toISOString(), allDay: false };
+    expect(timedPieces([blink], ["2026-12-01"], ZONE).get("2026-12-01")!.map((p) => [p.top, p.bottom])).toEqual([[0, 0]]);
+    expect(itemsByDay([blink], ["2026-11-30", "2026-12-01"], ZONE).get("2026-11-30")).toEqual([]);
+  });
+
+  it("draws what it is told is a moment at its start alone, whatever its end", () => {
+    const run = timed("Briefing", "2026-12-03T07:30", "2026-12-03T08:20");
+    expect(timedPieces([run], ["2026-12-03"], ZONE, () => true).get("2026-12-03")!.map((p) => [p.top, p.bottom])).toEqual([[450, 450]]);
+  });
+
   it("leaves all-day items to the lane", () => {
     expect(timedPieces([allDay("Trip", "2026-12-03", "2026-12-05")], ["2026-12-03"], ZONE).get("2026-12-03")).toEqual([]);
   });
