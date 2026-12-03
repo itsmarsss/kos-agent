@@ -122,7 +122,37 @@ public struct BlobMotion {
   }
 
   /// One frame. `pointer` is where the pointer is from the face's centre, in points, when it moved lately.
+  /// A long gap, as between frames drawn a few times a second, is stepped in slices of a 50th or less, so a spring rings
+  /// the same however often it is drawn; a gap past a quarter second, as after a pause, is not made up.
   public mutating func step(now: TimeInterval, dt rawDt: Double, pointer: CGVector?) -> BlobFrame {
+    let slices = rawDt > 0.25 ? 1 : max(1, Int((rawDt / 0.02).rounded(.up)))
+    let slice = rawDt / Double(slices)
+    for k in 1..<slices {
+      _ = advance(now: now - rawDt + slice * Double(k), dt: slice, pointer: pointer)
+    }
+    return advance(now: now, dt: slice, pointer: pointer)
+  }
+
+  /// Whether the face needs every frame just now: at work or needing you, under the pointer, pleased, blinking, its
+  /// spring or jelly still ringing, or its eyes on their way. At rest it only breathes, or its "z" drifts, which read
+  /// the same at a few frames a second.
+  public func lively(now: TimeInterval) -> Bool {
+    if mood == .working || mood == .needsYou || hover || now < happyUntil || blinkAt >= 0 { return true }
+    let rest = stance
+    let spring = abs(vx) + abs(vy) + abs(rest.x - sx) + abs(rest.y - sy)
+    let jelly = abs(wob) + abs(wv) / gait.spring.squareRoot()
+    let eyes = abs(aimX - lookX) + abs(aimY - lookY)
+    // Below these a wobble's tail or a glance's last step moves the outline or the eyes by a fraction of a point.
+    return spring > 0.004 || jelly > 0.02 || eyes > 0.1
+  }
+
+  /// How the body wants to stand, before any hop: squashed under the pointer, slumped when down.
+  private var stance: (x: Double, y: Double) {
+    if mood == .error { return (1.05, 0.88) }
+    return hover ? (1.08, 0.92) : (1, 1)
+  }
+
+  private mutating func advance(now: TimeInterval, dt rawDt: Double, pointer: CGVector?) -> BlobFrame {
     let dt = min(0.05, max(0.001, rawDt))
     let spec = MoodSpec.of(mood)
     let t = (now - t0) * spec.speed
@@ -134,20 +164,13 @@ public struct BlobMotion {
     let breathY = 1 + 0.022 * br
 
     // The body: a spring toward how it wants to stand, pushed by hovers and pokes.
-    var tx = 1.0, ty = 1.0, hop = 0.0
-    if hover {
-      tx = 1.08
-      ty = 0.92
-    }
+    var (tx, ty) = stance
+    var hop = 0.0
     if spec.hop {
       hop = -7 * max(0, sin(t * .pi * 2 / 1.1))
       let land = max(0, -sin(t * .pi * 2 / 1.1))
       tx += 0.1 * land
       ty -= 0.1 * land
-    }
-    if mood == .error {
-      tx = 1.05
-      ty = 0.88
     }
     let damp = exp(-dt * 8)
     vx = (vx + (tx - sx) * 160 * dt) * damp
