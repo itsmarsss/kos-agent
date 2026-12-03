@@ -45,11 +45,12 @@ private struct WindowVisibility: ViewModifier {
 }
 
 #if os(macOS)
-/// Whether a window can be seen at all: on screen, not in the Dock, and not wholly covered or on a hidden app.
+/// Whether a window can be seen at all: not wholly covered, ordered out or on a hidden app (its occlusion), and not
+/// in the Dock. Unsure, as with no window yet, it says yes: a piece left running costs frames, one left paused freezes.
 @MainActor
 public func windowCanBeSeen(_ window: NSWindow?) -> Bool {
-  guard let window else { return false }
-  return window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+  guard let window else { return true }
+  return window.occlusionState.contains(.visible) && !window.isMiniaturized
 }
 
 /// An empty view that watches its window and says whenever it comes into sight or goes out of it.
@@ -67,33 +68,54 @@ private struct VisibilityProbe: NSViewRepresentable {
   }
 }
 
-private final class VisibilityView: NSView {
+/// Watches a window for anything that may change whether it can be seen, and asks again on each.
+final class VisibilityView: NSView {
   var report: ((Bool) -> Void)?
-  private var watches: [NSObjectProtocol] = []
+  private var watch: WindowWatch?
+  /// What it last said; nothing yet, so the first ask is always said.
   private var said: Bool?
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    watches.forEach(NotificationCenter.default.removeObserver)
-    watches = []
-    if let window {
-      // Ordered out, covered, on a hidden app or back: each changes the occlusion; the Dock's are said apart.
-      let names = [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification]
-      watches = names.map { name in
-        NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-          MainActor.assumeIsolated { self?.check() }
-        }
-      }
-    }
+    watch = window.map { WindowWatch($0) { [weak self] in self?.check() } }
     check()
   }
 
-  private func check() {
+  func check() {
     let now = windowCanBeSeen(window)
     guard now != said else { return }
     said = now
     // Said after this pass of layout, as state must not change while a view is being drawn.
     DispatchQueue.main.async { [weak self] in self?.report?(now) }
+  }
+}
+
+/// The observers on one window, removed when the watch goes: with its view, or when the view moves to another window.
+private final class WindowWatch {
+  private var tokens: [NSObjectProtocol] = []
+  private var shown: NSKeyValueObservation?
+
+  @MainActor
+  init(_ window: NSWindow, changed: @escaping @MainActor () -> Void) {
+    // The occlusion says ordered in or out, covered, uncovered and a hidden app; the Dock is said apart. Becoming
+    // key, being exposed and each update are fallbacks, cheap, for an order-in that says nothing of its occlusion.
+    let names: [Notification.Name] = [
+      NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+      NSWindow.didBecomeKeyNotification, NSWindow.didExposeNotification, NSWindow.didUpdateNotification,
+    ]
+    tokens = names.map { name in
+      NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { _ in
+        MainActor.assumeIsolated { changed() }
+      }
+    }
+    shown = window.observe(\.isVisible) { _, _ in
+      DispatchQueue.main.async { changed() }
+    }
+  }
+
+  deinit {
+    tokens.forEach(NotificationCenter.default.removeObserver)
+    shown?.invalidate()
   }
 }
 #endif
@@ -130,7 +152,10 @@ public struct LiveTimeline<Schedule: TimelineSchedule, Content: View>: View {
   }
 
   public var body: some View {
-    TimelineView(GatedSchedule(schedule, open: visible && shown && !paused)) { context in content(context.date) }
+    let open = visible && shown && !paused
+    // Made anew when the gate turns, so a schedule that was shut starts again whether or not SwiftUI asks it.
+    TimelineView(GatedSchedule(schedule, open: open)) { context in content(context.date) }
+      .id(open)
       .onAppear { shown = true }
       .onDisappear { shown = false }
   }
