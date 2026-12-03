@@ -16,8 +16,12 @@ import { ARTIFACT_DOCUMENT_BYTES } from "./artifacts.js";
 /** What the host gives a phone's panel: the dashboard's handler, asked as the owner, with no token and no Origin. */
 export type PanelDashboard = (req: ApiRequest) => Promise<ApiResponse>;
 
-/** What a named action's body holds: each key's type, `?` when it may be left out. */
-type BodyKey = "integer" | "boolean" | "boolean?" | "string?";
+/**
+ * What a named action's body holds: each key's type, `?` when it may be left
+ * out. `text?` is a longer string or null (a title, notes, a cleared end),
+ * `integers?` a short list of whole numbers (a calendar item's reminders).
+ */
+type BodyKey = "integer" | "boolean" | "boolean?" | "string?" | "text?" | "integers?";
 
 /** An approval is decided as the phone's own chat.decide is, never through the handler; the rest go through it. */
 type RouteKind = "read" | "action" | "approve" | "deny";
@@ -35,6 +39,22 @@ interface Route {
 
 const read = (path: string, query: readonly string[] = []): Route => ({ method: "GET", path, kind: "read", query });
 const action = (path: string, body: Record<string, BodyKey>, kind: RouteKind = "action"): Route => ({ method: "POST", path, kind, body });
+
+/** A KOS-calendar item's fields, as docs/calendar.md gives them; the calendar checks each again. */
+const CALENDAR_EVENT: Record<string, BodyKey> = {
+  title: "text?",
+  kind: "string?",
+  start: "string?",
+  end: "text?",
+  date: "string?",
+  endDate: "text?",
+  tz: "string?",
+  recurrence: "text?",
+  reminders: "integers?",
+  notes: "text?",
+  location: "text?",
+};
+const CALENDAR_TARGET: Record<string, BodyKey> = { scope: "string?", occurrence: "string?" };
 
 /** Every route a phone may ask, and nothing else: reads, and the actions a phone's pages offer. */
 const ROUTES: readonly Route[] = [
@@ -72,14 +92,26 @@ const ROUTES: readonly Route[] = [
   { ...action("/api/crons/run", { id: "integer" }), adds: { wait: false } },
   action("/api/crons/enable", { id: "integer", enabled: "boolean" }),
   action("/api/artifacts/<artifact>/restore", {}),
+  // The calendar (docs/calendar.md): the feed, KOS's own events, and a refresh of Google's cache.
+  read("/api/calendar", ["from", "to", "days", "sources", "cached"]),
+  read("/api/calendar/settings"),
+  read("/api/calendar/events/<event>"),
+  action("/api/calendar/refresh", { from: "string?", to: "string?" }),
+  action("/api/calendar/events", CALENDAR_EVENT),
+  action("/api/calendar/events/<event>", { ...CALENDAR_EVENT, ...CALENDAR_TARGET }),
+  action("/api/calendar/events/<event>/delete", CALENDAR_TARGET),
 ];
 
 /** The longest name one segment of a path may give: a chat's id is the longest KOS makes. */
 const SEGMENT_MAX = 160;
 const PATH_MAX = 512;
 const QUERY_VALUE_MAX = 1024;
-/** The longest string a named action's body takes: a one-time code. */
+/** The longest string a named action's body takes: a one-time code, a date, a zone. */
 const BODY_STRING_MAX = 64;
+/** The longest `text?`: a calendar item's notes. */
+const BODY_TEXT_MAX = 2000;
+/** The most whole numbers an `integers?` holds. */
+const BODY_INTEGERS_MAX = 5;
 /** How many asks one phone may have on the way at once. */
 export const DASHBOARD_IN_FLIGHT = 4;
 /** How long an ask holds its place: as long as a phone waits on one (KOS for iPhone, 25 s), so both free it together. */
@@ -95,6 +127,8 @@ const SEGMENTS: Record<string, (s: string) => boolean> = {
   "<conversation>": (s) => /^[A-Za-z0-9][A-Za-z0-9_.:@+-]*$/.test(s),
   // A vault handle (label slug, dash, four characters) or a KOS_SECRET_* name, lowercased.
   "<secret>": (s) => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(s),
+  // A KOS-calendar event, or one occurrence of it.
+  "<event>": (s) => /^(local:)?evt_[a-f0-9]{12}(@\d{4}-\d{2}-\d{2})?$/.test(s),
 };
 
 const REFUSED = {
@@ -117,6 +151,17 @@ export interface DashboardAsk {
 }
 
 /**
+ * Which of the routes a device's line may ask: a phone every page it has;
+ * KOS for Mac the calendar alone, the one page it draws from the dashboard.
+ */
+export type RelayScope = "phone" | "calendar";
+
+/** The calendar's routes: the feed, its settings and an event, refresh, and KOS's own events made, changed and removed. */
+function inScope(route: Route, scope: RelayScope): boolean {
+  return scope === "phone" || route.path === "/api/calendar" || route.path.startsWith("/api/calendar/");
+}
+
+/**
  * Whether a phone's ask goes through, and as what. The path is matched whole
  * against the routes; a path that could mean anything else to the handler (a
  * dot segment, an escape, a backslash, an empty segment, a query) is refused,
@@ -125,10 +170,10 @@ export interface DashboardAsk {
  * its words (the handler's jail is the fence; this only keeps a traversal
  * from reaching it). A named action's body is exactly its keys.
  */
-export function admit(data: Record<string, unknown>): DashboardAsk | { refused: string } {
+export function admit(data: Record<string, unknown>, scope: RelayScope = "phone"): DashboardAsk | { refused: string } {
   const { method, path, query, body } = data;
   if ((method !== "GET" && method !== "POST") || typeof path !== "string" || !wellFormed(path)) return { refused: REFUSED.notAllowed };
-  const route = ROUTES.find((r) => r.method === method && matches(r.path, path));
+  const route = ROUTES.find((r) => r.method === method && matches(r.path, path) && inScope(r, scope));
   if (!route) return { refused: REFUSED.notAllowed };
   const params = queryOf(query, route.query ?? []);
   if (!params) return { refused: REFUSED.query };
@@ -178,10 +223,24 @@ function bodyOf(body: unknown, keys: Readonly<Record<string, BodyKey>>): Record<
   for (const [key, type] of Object.entries(keys)) {
     const value = body[key];
     if (value === undefined && type.endsWith("?")) continue;
-    const fits = type === "integer" ? Number.isSafeInteger(value) : type === "string?" ? typeof value === "string" && value.length <= BODY_STRING_MAX : typeof value === "boolean";
-    if (!fits) return undefined;
+    if (!fits(type, value)) return undefined;
   }
   return body;
+}
+
+function fits(type: BodyKey, value: unknown): boolean {
+  switch (type) {
+    case "integer":
+      return Number.isSafeInteger(value);
+    case "string?":
+      return typeof value === "string" && value.length <= BODY_STRING_MAX;
+    case "text?":
+      return value === null || (typeof value === "string" && value.length <= BODY_TEXT_MAX);
+    case "integers?":
+      return Array.isArray(value) && value.length <= BODY_INTEGERS_MAX && value.every((n) => Number.isSafeInteger(n));
+    default:
+      return typeof value === "boolean";
+  }
 }
 
 /** A body as the audit writes it down: a one-time code is named, never kept. */
@@ -195,6 +254,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 export interface DashboardDeps {
   ask: PanelDashboard;
+  /** The routes this line may ask; a phone's when absent. */
+  scope?: RelayScope;
   /** The panel's approval handler, as chat.decide reaches it; undefined while there is none to decide with. */
   decide(decision: ApprovalDecision): Promise<Awaited<ReturnType<ApprovalHandler>>> | undefined;
   audit?(entry: AuditEntry): void;
@@ -237,7 +298,7 @@ export class DashboardRelay {
   }
 
   private async settle(device: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const ask = admit(data);
+    const ask = admit(data, this.deps.scope ?? "phone");
     if ("refused" in ask) return { error: ask.refused };
     const { kind, request } = ask;
     // Every action is written down as the phone's; a read is not.

@@ -13,6 +13,8 @@ import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
 import { GOOGLE_SERVER, type GoogleConnection, type Warm } from "../google/connection.js";
 import { GOOGLE_FAMILY, GOOGLE_READ_TOOLS, googleLine } from "../google/reach.js";
+import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
+import { GOOGLE_GATE_TOOL } from "../calendar/module.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
@@ -408,14 +410,16 @@ const SURFACE_BRIEF = [
  * way to look and told the owner Google was not connected. Its writes are
  * not, so they stay with an ordinary chat, where they ask.
  */
-const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, ...GOOGLE_READ_TOOLS];
+const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, CALENDAR_FAMILY, ...GOOGLE_READ_TOOLS];
 
 /**
  * A project's own orchestrator's reach: the root's without Google. A
  * project's channel may be read by guests, and an owner's turn there would
- * answer what it read into their channel.
+ * answer what it read into their channel. Its calendar is KOS's own and the
+ * owner's schedules and tasks, never Google's events; and like Google, the
+ * calendar is withheld wherever the place is not the owner's alone.
  */
-const PROJECT_ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL];
+const PROJECT_ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, CALENDAR_FAMILY];
 
 /**
  * What a project's own orchestrator is granted: the root's chats, blobs and
@@ -586,6 +590,8 @@ export class Kernel {
   readonly mcp: McpModule;
   /** The owner's Google account behind the google server: its client, sign-in and mode. */
   readonly google: GoogleConnection;
+  /** One calendar over KOS's own events, Google, schedules and tasks; absent when its tables could not be opened. */
+  readonly calendar: Calendar | undefined;
   private readonly recalls = new Map<string, TurnRecall>();
   /** What the dream job left for the owner to decide. */
   readonly review: ReviewQueue;
@@ -782,6 +788,8 @@ export class Kernel {
     bus: EventBus;
     mcp: McpModule;
     google: GoogleConnection;
+    /** The calendar, when its tables could be opened (calendar/). */
+    calendar?: Calendar;
     review: ReviewQueue;
     roles: RoleStore;
     suggestions: SuggestionStore;
@@ -938,6 +946,7 @@ export class Kernel {
     this.events = args.events;
     this.mcp = args.mcp;
     this.google = args.google;
+    this.calendar = args.calendar;
     this.review = args.review;
     this.roles = args.roles;
     // A schedule deleted by any path (the dashboard, cron.remove) lets its thread go.
@@ -1464,7 +1473,8 @@ export class Kernel {
         const tools = this.guardedTools({
           userId,
           conversationId: sessionId,
-          ...(ownersAlone ? {} : { withhold: [GOOGLE_FAMILY] }),
+          // The owner's calendar goes where their Google account goes: nowhere others read the answer.
+          ...(ownersAlone ? {} : { withhold: [GOOGLE_FAMILY, CALENDAR_FAMILY] }),
           turnId,
           signal: stop.signal,
           // A schedule's prompt, a blob's own timer, a guest: the owner did not start this one.
@@ -1558,7 +1568,11 @@ export class Kernel {
         // How Google stands, for a turn that may read it: only where the owner alone reads, and not when its scope leaves it out.
         const google = ownersAlone && allowsTool(allow, GOOGLE_READ_TOOLS[0]!) ? this.googleNow() : undefined;
         const googleNote = google ? `## Connections\n${google}` : null;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, googleNote, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        // The owner's day, from the cache, where the calendar may be read: its Google events only where Google may be.
+        // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
+        const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
+        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), google: allowsTool(allow, GOOGLE_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, googleNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -4385,10 +4399,7 @@ export class Kernel {
   /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
   readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, {
     marks: { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) },
-    taintedTable: (table) => {
-      const lower = table.toLowerCase();
-      return this.taintedTables().includes(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
-    },
+    taintedTable: (table) => this.tableFromOutside(table),
     ownerCode: (tool, input) => tool === "skills.run" && typeof input["name"] === "string" && this.promotedNow(input["name"]),
     postTables: () =>
       this.crons.list().flatMap((job) => {
@@ -4447,6 +4458,12 @@ export class Kernel {
     const kept = this.taintedTables();
     const fresh = [...new Set(tables)].filter((t) => !isKernelTable(t) && !kept.includes(t));
     if (fresh.length) this.settings.set(TAINTED_TABLES_KEY, [...kept, ...fresh]);
+  }
+
+  /** Whether a table's rows are outside text's: a tainted turn wrote it, or guests may. */
+  tableFromOutside(table: string): boolean {
+    const lower = table.toLowerCase();
+    return this.taintedTables().includes(lower) || this.guestTablePrefixes().some((p) => lower.startsWith(p));
   }
 
   /** Table prefixes of the projects a guest may write in: every project with a place opened to guests. */

@@ -67,6 +67,7 @@ const OWN: Record<string, { kind: Shown["kind"]; name: (r: Row) => string; named
   memory_evidence: { kind: "memory", name: () => "Where a memory came from" },
   memory_forgotten: { kind: "memory", name: () => "A forgotten memory's marker" },
   manifest: { kind: "project", name: (r) => `Project “${text(r["name"])}”`, named: "name" },
+  calendar_events: { kind: "row", name: (r) => `Calendar “${text(r["title"])}”`, named: "title", columns: ["title", "kind", "start_local", "end_local", "rrule", "exdates", "reminders"] },
 };
 
 /** Lines a row shows at most: its first columns that hold something, or the ones that changed. */

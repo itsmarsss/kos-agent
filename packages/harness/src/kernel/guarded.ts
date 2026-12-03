@@ -539,7 +539,7 @@ export class GuardedTools implements ToolBox {
     const guest = this.deps.guest;
     // Who a vault secret's policy judges this call for.
     const who = { conversationId: conversationId ?? null, attended, guest: guest !== undefined };
-    const scope = { allow: this.deps.allow };
+    const scope = { allow: this.deps.allow, ...(this.deps.withhold ? { withhold: this.deps.withhold } : {}) };
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
       upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));

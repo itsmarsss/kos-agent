@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
+import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { Status } from "./api.js";
 import { hrefFor, NAV, navActive, type Route } from "./routes.js";
@@ -34,6 +34,7 @@ const MORE_ITEMS: { action: MoreAction; label: string; hint: string }[] = [
 export function Sidebar({
   route,
   status,
+  hidden,
   down,
   inboxCount,
   busy,
@@ -49,6 +50,8 @@ export function Sidebar({
 }: {
   route: Route;
   status: Status | null;
+  /** Pages whose module is off (the calendar): their entries are not drawn. */
+  hidden?: ReadonlySet<Route["name"]>;
   /** KOS has stopped answering this tab: the status above is from before. */
   down: boolean;
   /** (KOS's face is read from context; see @kos/kit's Face.tsx.) */
@@ -163,7 +166,7 @@ export function Sidebar({
           </IconButton>
         </div>
         <nav className="side-nav" aria-label="Main">
-          {NAV.map((item) => (
+          {NAV.filter((item) => !hidden?.has(item.route.name)).map((item) => (
             <a
               key={item.label}
               href={hrefFor(item.route)}
@@ -171,7 +174,7 @@ export function Sidebar({
               aria-current={navActive(item.route, route) ? "page" : undefined}
               title={item.label}
             >
-              <NavIcon name={item.route.name} />
+              {item.route.name === "calendar" ? <CalendarIcon size={18} /> : <NavIcon name={item.route.name} />}
               <span className="side-label">{item.label}</span>
               {item.route.name === "inbox" && inboxCount > 0 && (
                 <>

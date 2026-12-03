@@ -9,7 +9,7 @@ import SwiftUI
 
 /// More: the rest of the dashboard's pages, under the address of the KOS
 /// this phone is paired with. The overview first, since it is the glance; then
-/// runs, blobs, files and memory, in the dashboard's order; then this
+/// the calendar, runs, blobs, files and memory, in the dashboard's order; then this
 /// phone's own settings. Above them, quietly, a newer build of this app when
 /// KOS has one, which opens the settings' steps to run it.
 struct MoreScreen: View {
@@ -25,6 +25,7 @@ struct MoreScreen: View {
   private var pages: [(place: Place, symbol: String, tint: Color, title: String, detail: String)] {
     [
       (.overview, "waveform.path.ecg", glance.alarming ? Theme.danger : Theme.accent, "Overview", glance.summary),
+      (.calendar, "calendar", Theme.accent, "Calendar", "Your events, Google Calendar, runs and tasks due"),
       (.runs, "clock.arrow.circlepath", Theme.violet, "Runs", "Schedules, to run now or pause, and every run"),
       (.blobs, "circle.hexagongrid.fill", Theme.violet, "Blobs", "The helpers that keep things up for you"),
       (.files, "folder", Theme.accent, "Files", "Your workspace, read only"),

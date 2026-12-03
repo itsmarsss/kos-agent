@@ -20,6 +20,7 @@ export const SECTIONS = [
   { id: "skills", group: "Extensions", label: "Skills", blurb: "What KOS knows how to do, and which are on" },
   { id: "modules", group: "Extensions", label: "Modules", blurb: "Features built as servers, and which are running" },
   { id: "connections", group: "Extensions", label: "Connections", blurb: "Your Google account: Calendar, Gmail, Drive and Docs" },
+  { id: "calendar", group: "Extensions", label: "Calendar", blurb: "Which Google calendars KOS reads, how often, and the reminders it sends" },
   { id: "mcp", group: "Extensions", label: "MCP servers", blurb: "Outside tools, by the protocol they speak" },
   { id: "browser", group: "Extensions", label: "KOS's browser", blurb: "The Chrome KOS keeps for itself on this computer, apart from yours" },
   { id: "permissions", group: "Access", label: "Permissions", blurb: "Decisions you made at a prompt and kept" },
@@ -48,6 +49,13 @@ export interface SettingEntry {
 /** The settings the page writes out by hand, by section. */
 export const SETTINGS: SettingEntry[] = [
   { section: "permissions", label: "Secrets", words: "passwords logins cards keys vault" },
+  { section: "calendar", label: "Tell KOS your schedule", words: "note each turn today agenda context" },
+  { section: "calendar", label: "Reminders for KOS's events", words: "default reminder minutes before event alert" },
+  { section: "calendar", label: "Calendars KOS reads", words: "google calendar id primary shared team" },
+  { section: "calendar", label: "Reminders for Google's events", words: "google reminder minutes before invite" },
+  { section: "calendar", label: "Read Google every, in minutes", words: "refresh interval sync poll" },
+  { section: "calendar", label: "Days back KOS keeps", words: "google past cache window" },
+  { section: "calendar", label: "Days ahead KOS keeps", words: "google future cache window" },
   { section: "connections", label: "Google account", words: "calendar gmail mail drive docs oauth client sign in disconnect" },
   { section: "connections", label: "Allow changes", words: "google write edit events drafts labels files" },
   { section: "connections", label: "Allow mail changes and sending", words: "google gmail send email drafts labels" },

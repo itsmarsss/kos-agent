@@ -299,6 +299,8 @@ export function taintBars(call: TaintedCall, taint: Taint): TaintBar | false {
     return writtenTables(codeOf(sql)).some(isKernelTable) || assessment.reason === "writes KOS's own tables" ? { why: "changes KOS's own tables" } : false;
   }
   if (MEMORY_CHANGES.has(tool)) return call.upkeep ? false : { why: "changes what KOS remembers" };
+  // The owner's own calendar: a change asked for here is judged by the owner each time, never by a saved yes.
+  if (tool.startsWith("calendar.")) return { why: "changes your calendar" };
   if (inFamily(tool, LOCAL_FAMILIES)) return false;
   if (tool.startsWith("browser.")) {
     const address = addressesAsk(browserAddresses(input), call, taint);

@@ -1,0 +1,170 @@
+import Foundation
+
+/// The calendar in words, on the owner's clock: an item's time, a day's
+/// name, a reminder's offset, and where Google stands.
+public enum CalendarWords {
+  /// A clock time in the owner's zone, the locale's way: "09:00", "9:00 AM".
+  public static func time(_ date: Date, _ clock: CalendarClock) -> String {
+    var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: clock.calendar.locale ?? .current, calendar: clock.calendar)
+    style.timeZone = clock.zone
+    return date.formatted(style)
+  }
+
+  /// An hour alone, as a grid's side names it: "9 AM", "09".
+  public static func hour(_ date: Date, _ clock: CalendarClock) -> String {
+    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).hour()
+    style.timeZone = clock.zone
+    return date.formatted(style)
+  }
+
+  /// "Today", "Tomorrow", "Yesterday", or the weekday and date: "Wednesday, December 9".
+  public static func day(_ day: Date, _ clock: CalendarClock, now: Date) -> String {
+    if clock.sameDay(day, now) { return "Today" }
+    if clock.sameDay(day, clock.day(1, after: now)) { return "Tomorrow" }
+    if clock.sameDay(day, clock.day(-1, after: now)) { return "Yesterday" }
+    return date(day, clock, weekday: true)
+  }
+
+  /// A date, with its weekday when asked: "Wed, Dec 9" short, "Wednesday, December 9" long.
+  public static func date(_ day: Date, _ clock: CalendarClock, weekday: Bool = false, short: Bool = false) -> String {
+    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).month(short ? .abbreviated : .wide).day()
+    if weekday { style = style.weekday(short ? .abbreviated : .wide) }
+    if clock.calendar.component(.year, from: day) != clock.calendar.component(.year, from: Date()) { style = style.year() }
+    style.timeZone = clock.zone
+    return day.formatted(style)
+  }
+
+  /// A month and its year: "December 2026".
+  public static func month(_ day: Date, _ clock: CalendarClock) -> String {
+    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).month(.wide).year()
+    style.timeZone = clock.zone
+    return day.formatted(style)
+  }
+
+  /// When an item is, on one line: "09:00 to 10:00", "All day", "Due 17:00", "Ran 06:00".
+  public static func when(_ item: CalendarItem, _ clock: CalendarClock) -> String {
+    if item.allDay {
+      guard let first = item.date.flatMap(clock.date), let after = item.endDate.flatMap(clock.date) else { return "All day" }
+      let days = clock.calendar.dateComponents([.day], from: first, to: after).day ?? 1
+      return days > 1 ? "All day, \(days) days" : "All day"
+    }
+    let at = time(item.start, clock)
+    if item.isSpan, let end = item.end {
+      let ends = clock.sameDay(item.start, end) || end == clock.day(1, after: item.start)
+        ? time(end, clock) : "\(date(end, clock, weekday: true, short: true)) \(time(end, clock))"
+      return "\(at) to \(ends)"
+    }
+    switch item.kind {
+    case .deadline, .task: return "Due \(at)"
+    case .run: return item.state == "scheduled" || item.state == nil ? "Runs \(at)" : "Ran \(at)"
+    default: return at
+    }
+  }
+
+  /// What an item is and where it is from: "KOS event", "Google Calendar", "Schedule run, failed", "Task, done".
+  public static func source(_ item: CalendarItem) -> String {
+    switch item.source {
+    case .local:
+      switch item.kind {
+      case .deadline: return "KOS deadline"
+      case .reminder: return "KOS reminder"
+      default: return "KOS event"
+      }
+    case .google: return item.cancelled ? "Google Calendar, cancelled" : "Google Calendar"
+    case .cron:
+      switch item.state {
+      case nil, "scheduled": return "Schedule run"
+      case "running": return "Schedule run, running"
+      case "ok": return "Schedule run, done"
+      case "skipped": return "Schedule run, skipped"
+      default: return "Schedule run, failed"
+      }
+    case .task: return item.done == true ? "Task, done" : "Task"
+    }
+  }
+
+  /// A reminder's offset: "At the start", "10 min before", "1 h before", "1 day before".
+  public static func reminder(_ minutes: Int) -> String {
+    switch minutes {
+    case 0: return "At the start"
+    case let m where m % 1440 == 0: return m == 1440 ? "1 day before" : "\(m / 1440) days before"
+    default: return "\(length(minutes)) before"
+    }
+  }
+
+  /// "45 min", "2 h", "1 h 30", as the kit's `minutesWords` says a length.
+  private static func length(_ minutes: Int) -> String {
+    if minutes < 60 { return "\(minutes) min" }
+    let hours = minutes / 60, rest = minutes % 60
+    return rest == 0 ? "\(hours) h" : "\(hours) h \(rest)"
+  }
+
+  /// How long ago, short: "just now", "12 min ago", "3 h ago", "2 days ago".
+  public static func ago(_ date: Date, now: Date) -> String {
+    let minutes = Int(now.timeIntervalSince(date) / 60)
+    if minutes < 1 { return "just now" }
+    if minutes < 60 { return "\(minutes) min ago" }
+    if minutes < 1440 { return "\(minutes / 60) h ago" }
+    let days = minutes / 1440
+    return days == 1 ? "a day ago" : "\(days) days ago"
+  }
+}
+
+/// Where Google Calendar stands in a feed, as the calendar says it over its
+/// items. KOS's words for why are its own (never Google's server's).
+public enum GoogleStanding: Equatable, Sendable {
+  /// Read and fresh.
+  case fresh(at: Date?)
+  /// The cache, possibly out of date: since when, if it was ever read whole.
+  case stale(since: Date?)
+  /// Signed out or switched off.
+  case signedOut
+  /// Left out here on purpose.
+  case withheld
+  /// It failed, KOS says why.
+  case failed(String)
+
+  /// None when the feed did not ask Google.
+  public init?(_ status: CalendarSourceStatus?) {
+    guard let status else { return nil }
+    if status.withheld {
+      self = .withheld
+    } else if !status.ok {
+      let why = status.error ?? ""
+      self = why == "Google is not connected" || why.isEmpty ? .signedOut : .failed(why)
+    } else if status.stale {
+      self = .stale(since: status.fetchedAt)
+    } else {
+      self = .fresh(at: status.fetchedAt)
+    }
+  }
+
+  /// The line over the calendar.
+  public func words(now: Date) -> String {
+    switch self {
+    case .fresh(let at): return at.map { "Google Calendar read \(CalendarWords.ago($0, now: now))" } ?? "Google Calendar"
+    case .stale(let since):
+      return since.map { "Google Calendar may be out of date: last read \(CalendarWords.ago($0, now: now))" }
+        ?? "Google Calendar may be out of date: not all of it has been read yet"
+    case .signedOut: return "Google Calendar is signed out. Connect it on the dashboard, in Settings."
+    case .withheld: return "Google Calendar isn't shown here."
+    case .failed(let why): return "Google Calendar couldn't be read: \(why)"
+    }
+  }
+
+  /// Worth a mark in the warn's tone.
+  public var warns: Bool {
+    switch self {
+    case .fresh, .withheld: false
+    default: true
+    }
+  }
+
+  /// A refresh may put it right: not when it is signed out or left out.
+  public var refreshable: Bool {
+    switch self {
+    case .signedOut, .withheld: false
+    default: true
+    }
+  }
+}

@@ -46,6 +46,15 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    where: "The calendar",
+    keys: [
+      { keys: "T", does: "Today" },
+      { keys: "J  K", does: "The next or the last day, week or month" },
+      { keys: "D  W  M  A", does: "Day, week, month or the list" },
+      { keys: "C", does: "A new event" },
+    ],
+  },
+  {
     where: "Runs, Schedule and other lists",
     keys: [
       { keys: "↑  ↓  Home  End", does: "Move between rows" },

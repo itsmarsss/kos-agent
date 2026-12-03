@@ -379,19 +379,50 @@ describe("KOS for iPhone's dashboard pages", () => {
     ]);
   });
 
-  it("leaves a Mac's and a Chrome's asks unanswered, given the handler or not", async () => {
+  it("answers KOS for Mac's calendar asks and nothing else, written down as the Mac's", async () => {
     const { asked, dashboard } = handler();
-    for (const [place, platform] of [[MAC_PANEL, "macos"], [CHROME_PANEL, "chrome"]] as const) {
-      const { pair } = setup({ place, dashboard });
-      const device = pair(platform);
-      device.event("dashboard.request", { call: 5, method: "GET", path: "/api/approvals" });
-      await flush();
-      expect(sent(device, "dashboard.reply")).toEqual([]);
-    }
-    // A phone's ask is not heard by another kind's panel either.
-    const { pair } = setup({ place: MAC_PANEL, dashboard });
-    pair("ios").event("dashboard.request", { call: 6, method: "GET", path: "/api/approvals" });
+    const audited: AuditEntry[] = [];
+    const { pair } = setup({ place: MAC_PANEL, dashboard, audit: (e) => void audited.push(e) });
+    const mac = pair("macos");
+    mac.event("dashboard.request", { call: 1, method: "GET", path: "/api/calendar", query: { from: "2026-12-01", days: "7" } });
+    mac.event("dashboard.request", { call: 2, method: "POST", path: "/api/calendar/events", body: { title: "Dentist", start: "2026-12-07T09:00" } });
+    mac.event("dashboard.request", { call: 3, method: "GET", path: "/api/approvals" });
     await flush();
+    mac.event("dashboard.request", { call: 4, method: "POST", path: "/api/approve", body: { id: 41 } });
+    mac.event("dashboard.request", { call: 5, method: "GET", path: "/api/secrets" });
+    mac.event("dashboard.request", { call: 6, method: "POST", path: "/api/calendar/settings", body: { note: false } });
+    mac.event("dashboard.request", { call: 7, method: "POST", path: "/api/calendar/events", body: { title: "x", guests: ["a@b.c"] } });
+    await flush();
+    const replies = sent(mac, "dashboard.reply").sort((a, b) => Number(a["call"]) - Number(b["call"]));
+    expect(replies.map((r) => [r["call"], r["status"] ?? r["error"]])).toEqual([
+      [1, 200],
+      [2, 200],
+      [3, "A phone cannot ask the dashboard for that."],
+      [4, "A phone cannot ask the dashboard for that."],
+      [5, "A phone cannot ask the dashboard for that."],
+      [6, "A phone cannot ask the dashboard for that."],
+      [7, "That is not what that action takes."],
+    ]);
+    expect(asked.map((r) => r.url)).toEqual(["/api/calendar?from=2026-12-01&days=7", "/api/calendar/events"]);
+    expect(audited.map((e) => [e.tool, e.args["device"], e.args["path"]])).toEqual([["device.dashboard", mac.id, "/api/calendar/events"]]);
+  });
+
+  it("leaves a Chrome's asks unanswered, a device of another kind unheard, and a removed Mac's line deaf", async () => {
+    const { asked, dashboard } = handler();
+    const chrome = setup({ place: CHROME_PANEL, dashboard }).pair("chrome");
+    chrome.event("dashboard.request", { call: 5, method: "GET", path: "/api/calendar" });
+    await flush();
+    expect(sent(chrome, "dashboard.reply")).toEqual([]);
+    // A phone's line is not the Mac panel's to answer, and a Chrome's is not either.
+    const mac = setup({ place: MAC_PANEL, dashboard });
+    mac.pair("ios").event("dashboard.request", { call: 6, method: "GET", path: "/api/calendar" });
+    mac.pair("chrome").event("dashboard.request", { call: 7, method: "GET", path: "/api/calendar" });
+    // A Mac the owner removed: its line is no longer paired.
+    const gone = mac.pair("macos");
+    mac.hub.remove(gone.id);
+    gone.event("dashboard.request", { call: 8, method: "GET", path: "/api/calendar" });
+    await flush();
+    expect(sent(gone, "dashboard.reply")).toEqual([]);
     expect(asked).toEqual([]);
   });
 

@@ -12,7 +12,7 @@ let package = Package(
     .library(name: "DeviceLink", targets: ["DeviceLink"]),
   ],
   targets: [
-    // The rules and the wire format, Foundation alone, so all of it is tested.
+    // The rules, the wire format and the dashboard's routes over it, Foundation and OSLog alone, so all of it is tested.
     .target(name: "DeviceCore"),
     // KOS's look in SwiftUI, and the chat as a device draws it: the kit both apps are drawn from.
     .target(name: "DeviceKit", dependencies: ["DeviceCore"]),

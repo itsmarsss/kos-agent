@@ -744,14 +744,24 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     theme: () => boot.current?.dashboardTheme() ?? { mode: "system" },
     panels: {
       chrome: whenUp(panelDeps("chrome", chromeChat), booted),
-      mac: whenUp(panelDeps("mac", macChat), booted),
+      // KOS for Mac's calendar: the dashboard's handler, answered for the calendar's routes alone (computer/dashboard.ts).
+      mac: {
+        ...whenUp(
+          {
+            ...panelDeps("mac", macChat),
+            dashboard: (req: Parameters<typeof handleApiRequest>[1]) => handleApiRequest(booted(), req, dashboardBox.get()),
+          },
+          booted,
+        ),
+        audit: (entry) => boot.when((k) => void k.audit.record({ ...entry, userId: k.profile.ownerId })),
+      },
       phone: {
         ...whenUp(
           {
             ...panelDeps("phone", phoneChat),
             glance,
             artifacts: phoneArtifacts,
-            // The dashboard's own handler, with no token: the phone is proved on its line. Only a phone's panel is given it.
+            // The dashboard's own handler, with no token: the phone is proved on its line. A phone's panel asks its pages; a Mac's, the calendar alone.
             dashboard: (req: Parameters<typeof handleApiRequest>[1]) => handleApiRequest(booted(), req, dashboardBox.get()),
           },
           booted,
