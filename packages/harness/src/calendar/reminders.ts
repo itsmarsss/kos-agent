@@ -26,14 +26,35 @@ import { dateAt, daysBetween, wallAt } from "./zone.js";
 export const GRACE_MS = 5 * 60_000;
 const TICK_MS = 30_000;
 const TITLE_MAX = 120;
+/** Lines one post holds at most; the rest are counted. */
+export const POST_LINES_MAX = 10;
 /** How long a sent reminder is remembered. */
 const KEEP_MS = 40 * 86_400_000;
+
+/**
+ * One post of reminders, two ways: `text` for the owner's messaging surface,
+ * and `dashboard`, for when there is none, with no outside text in it (a
+ * line left on the dashboard is kept in the owner's main chat as KOS's own
+ * words, so an invite's title must not be one).
+ */
+export interface ReminderPost {
+  text: string;
+  dashboard: string;
+  /** It carries outside text: the surface draws no previews. */
+  external: boolean;
+}
+
+/** Thrown by `send` when the post surely did not go (the surface is down): the reminders are tried again within the grace. */
+export class ReminderNotSent extends Error {}
 
 export interface ReminderDeps {
   calendar: Calendar;
   db: Db;
-  /** Post to the owner alone. `external`: the post carries outside text, so the surface draws no previews. */
-  send: (text: string, external: boolean) => Promise<void>;
+  /**
+   * Post to the owner alone, through a path that never asks who is calling:
+   * a reminder fires on a timer, beside whatever turn or press is running.
+   */
+  send: (post: ReminderPost) => Promise<void>;
   halted: () => boolean;
   dialect?: PostDialect;
   now?: () => number;
@@ -74,9 +95,25 @@ export function reminderLine(item: CalendarItem, now: number, zone: string, dial
 }
 
 /** The post for reminders due together. */
-export function reminderPost(due: readonly DueReminder[], now: number, zone: string, dialect: PostDialect = "discord"): string {
-  const lines = due.map((d) => reminderLine(d.item, now, zone, dialect));
-  return lines.length === 1 ? lines[0]! : lines.map((l) => `- ${l}`).join("\n");
+export function reminderPost(due: readonly DueReminder[], now: number, zone: string, dialect: PostDialect = "discord"): ReminderPost {
+  const shown = due.slice(0, POST_LINES_MAX);
+  const more = due.length - shown.length;
+  const join = (lines: string[]): string => {
+    const all = more > 0 ? [...lines, `and ${more} more`] : lines;
+    return all.length === 1 ? all[0]! : all.map((l) => `- ${l}`).join("\n");
+  };
+  return {
+    text: join(shown.map((d) => reminderLine(d.item, now, zone, dialect))),
+    dashboard: join(shown.map((d) => (d.item.trust === "owner" ? reminderLine(d.item, now, zone, "plain") : withheldLine(d.item, now, zone)))),
+    external: due.some((d) => d.item.trust === "external"),
+  };
+}
+
+/** A reminder line with no outside text: where the item is from, and when. */
+function withheldLine(item: CalendarItem, now: number, zone: string): string {
+  const what = item.kind === "deadline" ? "Deadline" : "Reminder";
+  const from = item.source === "google" ? "an event on Google Calendar" : "an event written after reading outside text";
+  return `${what}: ${from} ${whenWords(item, now, zone)} (its title is shown in the calendar)`;
 }
 
 /** The reminders due at `now` among items, by each item's own leads (Google's from the settings). */
@@ -128,12 +165,24 @@ export class Reminders {
       const sent = db.prepare(`SELECT 1 FROM calendar_reminders_sent WHERE key = ?`);
       const due = dueReminders(feed.items, now, calendar.settings().google.reminders).filter((d) => !sent.get(d.key));
       if (!due.length) return [];
-      await this.deps.send(reminderPost(due, now, calendar.timezone(), this.deps.dialect), due.some((d) => d.item.trust === "external"));
-      const mark = db.prepare(`INSERT OR IGNORE INTO calendar_reminders_sent (key, sent_at) VALUES (?, ?)`);
+      // Claimed before sending: a reminder goes out at most once, even if KOS stops mid-send.
+      const claim = db.prepare(`INSERT OR IGNORE INTO calendar_reminders_sent (key, sent_at) VALUES (?, ?)`);
       db.transaction(() => {
-        for (const d of due) mark.run(d.key, now);
+        for (const d of due) claim.run(d.key, now);
         db.prepare(`DELETE FROM calendar_reminders_sent WHERE sent_at < ?`).run(now - KEEP_MS);
       })();
+      try {
+        await this.deps.send(reminderPost(due, now, calendar.timezone(), this.deps.dialect));
+      } catch (err) {
+        // Surely not sent (the surface is down): given back, to be tried again within the grace.
+        if (err instanceof ReminderNotSent) {
+          const unclaim = db.prepare(`DELETE FROM calendar_reminders_sent WHERE key = ?`);
+          db.transaction(() => {
+            for (const d of due) unclaim.run(d.key);
+          })();
+        }
+        throw err;
+      }
       return due.map((d) => d.key);
     } catch (err) {
       this.deps.report?.(`calendar reminders: ${err instanceof Error ? err.message : String(err)}`);

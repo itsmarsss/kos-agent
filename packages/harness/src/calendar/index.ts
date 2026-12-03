@@ -6,7 +6,7 @@ import { Calendar } from "./feed.js";
 import { GoogleCalendar } from "./google.js";
 import { LocalCalendar } from "./local.js";
 import { createCalendarModule } from "./module.js";
-import { Reminders } from "./reminders.js";
+import { type ReminderPost, Reminders } from "./reminders.js";
 import { RunsCalendar } from "./runs.js";
 import { migrateCalendar } from "./schema.js";
 import { TasksCalendar } from "./tasks.js";
@@ -15,6 +15,7 @@ import type { Trust } from "./types.js";
 export { Calendar, CALENDAR_SETTINGS_KEY } from "./feed.js";
 export { CALENDAR_FAMILY, CALENDAR_READ_TOOL } from "./module.js";
 export { scheduleNote } from "./note.js";
+export { ReminderNotSent, type ReminderPost } from "./reminders.js";
 export { calendarRoute } from "./routes.js";
 export { CALENDAR_TABLES } from "./schema.js";
 
@@ -33,8 +34,8 @@ export interface CalendarHost {
   runs: (from: number, to: number, limit: number) => RunRecord[];
   taskLists: () => { slug: string; name: string }[];
   tableTrust: (table: string) => Trust;
-  /** Post to the owner alone. */
-  send: (text: string, external: boolean) => Promise<void>;
+  /** Post to the owner alone, never through the calling turn's place (reminders.ts). */
+  send: (post: ReminderPost) => Promise<void>;
   halted: () => boolean;
   report: (message: string) => void;
 }
@@ -54,5 +55,6 @@ export function createCalendar(host: CalendarHost): { calendar: Calendar; module
     timezone: host.timezone,
   });
   const reminders = new Reminders({ calendar, db: host.db, send: host.send, halted: host.halted, report: host.report });
+  calendar.reminders = reminders;
   return { calendar, module: createCalendarModule({ calendar, reminders }) };
 }

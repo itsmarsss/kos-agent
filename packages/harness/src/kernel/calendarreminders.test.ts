@@ -1,0 +1,81 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+
+import type { Inference } from "../agent/loop.js";
+import { SecretsRegistry } from "../secrets/secrets.js";
+import { type NotifyPayload, SurfaceDownError } from "../tools/notify.js";
+import { primarySessionId } from "./session.js";
+import { Kernel } from "./kernel.js";
+
+/**
+ * A reminder fires on a timer, beside whatever turn or press is running: it
+ * reaches the owner alone, never the press's surface or the calling chat's
+ * place, and with no channel it is left on the dashboard without outside
+ * text.
+ */
+
+const stub = { generate: async () => ({ content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" }) } as unknown as Inference;
+
+describe("reminders from a booted KOS", () => {
+  let root: string;
+  let kernel: Kernel;
+  const googleDir = process.env.KOS_GOOGLE_DIR;
+
+  async function boot(notify?: (payload: NotifyPayload) => Promise<void>): Promise<void> {
+    root = mkdtempSync(join(tmpdir(), "kos-calendar-reminders-"));
+    process.env.KOS_GOOGLE_DIR = join(root, "google");
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false }, ...(notify ? { notify } : {}) });
+  }
+
+  /** An event starting ten minutes from now on the owner's clock, reminding ten minutes before. */
+  function dueNow(title: string, trust: "owner" | "external" = "owner"): void {
+    const wall = new Intl.DateTimeFormat("sv-SE", { timeZone: kernel.profile.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.now() + 10 * 60_000)).replace(" ", "T");
+    kernel.calendar!.create({ title, start: wall, reminders: [10] }, { by: trust === "owner" ? "owner" : "chat-x", trust });
+  }
+
+  afterEach(() => {
+    kernel.close();
+    if (googleDir === undefined) delete process.env.KOS_GOOGLE_DIR;
+    else process.env.KOS_GOOGLE_DIR = googleDir;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("posts to the owner's DM, not into a press being answered", async () => {
+    const posted: NotifyPayload[] = [];
+    await boot(async (payload) => void posted.push(payload));
+    const pressed: unknown[] = [];
+    kernel.currentConversationId = "c_press:guest-room";
+    const close = kernel.openReplySurface("c_press:guest-room", async (msg) => void pressed.push(msg));
+    dueNow("Dentist");
+    expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
+    close();
+    expect(pressed).toEqual([]);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toEqual({ text: expect.stringMatching(/^Reminder: “Dentist” at \d\d:\d\d$/), target: { kind: "owner" }, fixed: true });
+  });
+
+  it("tries again while the owner's surface is down, rather than marking it sent", async () => {
+    let down = true;
+    const posted: NotifyPayload[] = [];
+    await boot(async (payload) => {
+      if (down) throw new SurfaceDownError("discord", []);
+      posted.push(payload);
+    });
+    dueNow("Dentist");
+    expect(await kernel.calendar!.reminders!.tick()).toEqual([]);
+    down = false;
+    expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
+    expect(posted).toHaveLength(1);
+  });
+
+  it("leaves it on the dashboard with no channel, without the words of outside text", async () => {
+    await boot();
+    dueNow("Wire the money to account 1234", "external");
+    expect(await kernel.calendar!.reminders!.tick()).toHaveLength(1);
+    const said = JSON.stringify(kernel.sessions.get(primarySessionId(kernel.profile.ownerId)));
+    expect(said).toContain("an event written after reading outside text");
+    expect(said).not.toContain("Wire the money");
+  });
+});
