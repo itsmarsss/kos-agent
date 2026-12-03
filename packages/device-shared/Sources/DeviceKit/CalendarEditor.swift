@@ -14,6 +14,8 @@ public struct CalendarEditor: View {
   @State private var draft: CalendarDraft
   @State private var scope: CalendarScope = .this
   @State private var reminder: ReminderChoice
+  /// Why KOS would not take it, in its words, until the next try.
+  @State private var refused: String?
 
   /// A new one on `day`, or `item` to change. `large` for a phone. `done` is told once KOS has it, or on Cancel.
   public init(model: CalendarModel, item: CalendarItem? = nil, day: Date? = nil, allDay: Bool = false, large: Bool = false, done: @escaping () -> Void) {
@@ -106,6 +108,8 @@ public struct CalendarEditor: View {
     return VStack(alignment: .leading, spacing: 8) {
       if let problem {
         Text(problem).font(.kos(.small)).foregroundStyle(Theme.muted)
+      } else if let refused {
+        Text(verbatim: refused).font(.kos(.small)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
       }
       HStack(spacing: 8) {
         if !large { Spacer(minLength: 0) }
@@ -119,9 +123,10 @@ public struct CalendarEditor: View {
   }
 
   private func save() {
+    refused = nil
     Task {
       let saved = if let item { await model.change(item, to: draft, scope: item.repeats ? scope : nil) } else { await model.make(draft) }
-      if saved { done() }
+      if saved { done() } else { refused = model.said?.words }
     }
   }
 }

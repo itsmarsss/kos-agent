@@ -31,7 +31,9 @@ struct CalendarScreen: View {
 
   /// The month or the agenda's first day, under the title.
   private var detail: String {
-    calendar.span == .month ? CalendarWords.month(calendar.anchor, clock) : "From \(CalendarWords.day(calendar.anchor, clock, now: calendar.now()).lowercased())"
+    if calendar.span == .month { return CalendarWords.month(calendar.anchor, clock) }
+    let day = CalendarWords.day(calendar.anchor, clock, now: calendar.now())
+    return "From " + (["Today", "Tomorrow", "Yesterday"].contains(day) ? day.lowercased() : day)
   }
 
   var body: some View {

@@ -13,6 +13,8 @@ public struct CalendarItemCard: View {
   private let edit: () -> Void
   private let close: () -> Void
   @State private var removing = false
+  /// Why KOS would not remove it, in its words.
+  @State private var refused: String?
   @Environment(\.openURL) private var openURL
 
   /// `large` for a phone: buttons a thumb presses. `close` is told once the item is removed.
@@ -49,6 +51,9 @@ public struct CalendarItemCard: View {
           .font(.kos(.small)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
       }
       actions
+      if let refused {
+        Text(verbatim: refused).font(.kos(.small)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 
@@ -118,8 +123,9 @@ public struct CalendarItemCard: View {
   }
 
   private func remove(_ scope: CalendarScope?) {
+    refused = nil
     Task {
-      if await model.remove(item, scope: scope) { close() }
+      if await model.remove(item, scope: scope) { close() } else { refused = model.said?.words }
       removing = false
     }
   }
@@ -137,7 +143,7 @@ public struct CalendarStatusLine: View {
     if let google = model.google {
       HStack(spacing: 8) {
         Dot(google.warns ? Theme.warn : Theme.ok)
-        Text(verbatim: google.words(now: model.now())).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(2)
+        Text(verbatim: google.words(now: model.now())).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
         if google.refreshable {
           Button {

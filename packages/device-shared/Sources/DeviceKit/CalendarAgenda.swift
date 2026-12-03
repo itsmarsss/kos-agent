@@ -16,6 +16,11 @@ public struct CalendarRow: View {
     self.compact = compact
   }
 
+  /// The time column's width, grown with the text size so "12:00 PM" is never cut; one width, so the bars line up.
+  static func timeWidth(compact: Bool) -> CGFloat {
+    (compact ? 58 : 64) * KOSType.detail.scaled / KOSType.detail.rawValue
+  }
+
   private var detail: String {
     var parts = [CalendarWords.source(item)]
     if let location = item.location, !location.isEmpty { parts.append(CalendarText.line(location)) }
@@ -40,7 +45,7 @@ public struct CalendarRow: View {
         }
       }
       .lineLimit(1)
-      .frame(width: compact ? 58 : 64, alignment: .trailing)
+      .frame(width: Self.timeWidth(compact: compact), alignment: .trailing)
       SourceBar(tint: item.tint)
       VStack(alignment: .leading, spacing: 2) {
         HStack(spacing: 5) {
@@ -96,7 +101,7 @@ public struct CalendarAgenda: View {
         ForEach(shown) { day in
           CalendarDayHead(day: day.day, clock: clock, now: now)
           if day.items.isEmpty {
-            Text("Nothing else today.").font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.leading, 74).padding(.vertical, 6)
+            Text("Nothing else today.").font(.kos(.dense)).foregroundStyle(Theme.muted).padding(.leading, CalendarRow.timeWidth(compact: false) + 23).padding(.vertical, 6)
           }
           ForEach(day.items) { item in
             Button { open(item) } label: { CalendarRow(item, clock: clock) }
@@ -165,7 +170,7 @@ public struct CalendarStrip: View {
           VStack(alignment: .leading, spacing: 0) {
             // The day once, over its first item.
             if n == 0 || !clock.sameDay(soon.next[n - 1].start, item.start) {
-              Text(CalendarWords.day(item.start, clock, now: now)).font(.kos(.tiny)).foregroundStyle(Theme.faint).padding(.leading, 68)
+              Text(CalendarWords.day(item.start, clock, now: now)).font(.kos(.tiny)).foregroundStyle(Theme.faint).padding(.leading, CalendarRow.timeWidth(compact: true) + 23)
             }
             row(item, clock)
           }
