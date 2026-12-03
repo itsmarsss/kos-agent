@@ -1,0 +1,216 @@
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
+import { useOverlayScroll } from "@kos/kit";
+
+import type { CalendarItem } from "../api.js";
+import { itemClass } from "./bits.js";
+import { itemLabel, whenWords } from "./items.js";
+import { allDayLane, timedPieces, type Piece } from "./layout.js";
+import { DAY_MINUTES, dayWords, hourWords, wallOf, type Day } from "./time.js";
+
+/**
+ * A day or a week as hours: the all-day lane over the columns, each timed
+ * item where its hours are, overlapping ones side by side, and a line at
+ * now. KOS's own events move by a drag (snapped to a quarter hour, across
+ * days too) and grow or shrink by their foot; every item opens on a press
+ * or Enter, which is where the keys move and change one.
+ */
+
+export const HOUR_PX = 48;
+const PX_PER_MINUTE = HOUR_PX / 60;
+const SNAP = 15;
+/** How far a press may wander and still be a press, not a drag. */
+const SLOP_PX = 4;
+
+export type Change = "move" | "resize";
+
+interface Drag {
+  piece: Piece<CalendarItem>;
+  mode: Change;
+  x0: number;
+  y0: number;
+  dayIndex: number;
+  /** Days and minutes the item has moved (its start) or grown (its end, minutes only) so far. */
+  days: number;
+  minutes: number;
+  moved: boolean;
+}
+
+export function TimeGrid({
+  days,
+  items,
+  zone,
+  now,
+  onOpen,
+  onCreate,
+  onDay,
+  onChange,
+}: {
+  days: readonly Day[];
+  items: readonly CalendarItem[];
+  zone: string;
+  now: number;
+  onOpen: (item: CalendarItem) => void;
+  /** A press on an empty hour: a new event there. */
+  onCreate: (day: Day, minutes: number) => void;
+  /** A day's head pressed: that day alone. */
+  onDay: (day: Day) => void;
+  /** A drag let go: the item moved, or its end moved, by `delta` minutes. */
+  onChange: (item: CalendarItem, mode: Change, delta: number) => void;
+}): ReactElement {
+  const pieces = useMemo(() => timedPieces(items, days, zone), [items, days, zone]);
+  const bars = useMemo(() => allDayLane(items, days), [items, days]);
+  const lanes = bars.reduce((n, b) => Math.max(n, b.row + 1), 0);
+  const today = wallOf(now, zone);
+  const scroller = useRef<HTMLDivElement>(null);
+  const columns = useRef<HTMLDivElement>(null);
+  useOverlayScroll(scroller);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragging = useRef<Drag | null>(null);
+  // A press that ended a drag is not also a click that opens the item.
+  const dragged = useRef(false);
+
+  // Opened at the working day, or an hour and a half before now when today is shown.
+  const shownToday = days.includes(today.day);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const hour = shownToday ? today.minutes / 60 - 1.5 : 7;
+    el.scrollTop = Math.max(0, hour * HOUR_PX);
+    // Only when the days change: a tick of the clock does not scroll the grid back.
+  }, [days.join(",")]);
+
+  const start = (e: ReactPointerEvent<HTMLElement>, piece: Piece<CalendarItem>, mode: Change): void => {
+    if (!piece.item.editable || e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragging.current = { piece, mode, x0: e.clientX, y0: e.clientY, dayIndex: days.indexOf(piece.day), days: 0, minutes: 0, moved: false };
+  };
+  const move = (e: ReactPointerEvent<HTMLElement>): void => {
+    const d = dragging.current;
+    const cols = columns.current;
+    if (!d || !cols) return;
+    const dx = e.clientX - d.x0;
+    const dy = e.clientY - d.y0;
+    if (!d.moved && Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX) return;
+    const width = cols.getBoundingClientRect().width / days.length;
+    const dayShift = d.mode === "move" ? Math.max(-d.dayIndex, Math.min(days.length - 1 - d.dayIndex, Math.round(dx / width))) : 0;
+    let minutes = Math.round(dy / PX_PER_MINUTE / SNAP) * SNAP;
+    // A piece is never dragged off its day's top or bottom, nor shrunk past a quarter hour.
+    if (d.mode === "move") minutes = Math.max(-d.piece.top, Math.min(DAY_MINUTES - Math.max(d.piece.bottom, d.piece.top + SNAP), minutes));
+    else minutes = Math.max(d.piece.top + SNAP - d.piece.bottom, Math.min(DAY_MINUTES - d.piece.bottom, minutes));
+    const next = { ...d, days: dayShift, minutes, moved: true };
+    dragging.current = next;
+    setDrag(next);
+  };
+  const end = (): void => {
+    const d = dragging.current;
+    dragging.current = null;
+    setDrag(null);
+    if (!d?.moved) return;
+    dragged.current = true;
+    const delta = d.days * DAY_MINUTES + d.minutes;
+    if (delta !== 0) onChange(d.piece.item, d.mode, delta);
+  };
+
+  const hours = Array.from({ length: 24 }, (_, h) => h);
+  return (
+    <div className="cal-grid" style={{ "--cal-days": days.length } as CSSProperties}>
+      <div className="cal-grid-head" aria-hidden={false}>
+        <span className="cal-gutter" />
+        {days.map((day) => (
+          <button key={day} type="button" className={`cal-dayhead${day === today.day ? " is-today" : ""}`} onClick={() => onDay(day)} aria-label={`${dayWords(day, "long")}${day === today.day ? ", today" : ""}`}>
+            <span className="cal-dayhead-name">{dayWords(day, "weekday")}</span>
+            <span className="cal-dayhead-num">{dayWords(day, "number")}</span>
+          </button>
+        ))}
+      </div>
+      <div className="cal-allday">
+        <span className="cal-gutter cal-allday-label">All day</span>
+        <div className="cal-allday-bars" style={{ gridTemplateRows: `repeat(${Math.max(1, lanes)}, auto)` }}>
+          {bars.map((bar) => (
+            <button
+              key={`${bar.item.id}`}
+              type="button"
+              className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}`}
+              style={{ gridColumn: `${bar.col + 1} / span ${bar.span}`, gridRow: bar.row + 1 }}
+              aria-label={itemLabel(bar.item, zone)}
+              onClick={() => onOpen(bar.item)}
+            >
+              <span className="cal-item-title">{bar.item.title}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="cal-grid-scroll" ref={scroller}>
+        <div className="cal-grid-body" style={{ height: 24 * HOUR_PX }}>
+          <div className="cal-hours" aria-hidden="true">
+            {hours.map((h) => (
+              <span key={h} className="cal-hour" style={{ top: h * HOUR_PX }}>
+                {h === 0 ? "" : hourWords(h)}
+              </span>
+            ))}
+          </div>
+          <div className="cal-cols" ref={columns}>
+            {days.map((day, index) => (
+              <div
+                key={day}
+                className={`cal-col${day === today.day ? " is-today" : ""}`}
+                role="group"
+                aria-label={dayWords(day, "long")}
+                onClick={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+                  onCreate(day, Math.min(DAY_MINUTES - 60, Math.floor(y / PX_PER_MINUTE / 30) * 30));
+                }}
+              >
+                {(pieces.get(day) ?? []).map((piece) => {
+                  const shift = drag && drag.piece.item.id === piece.item.id ? drag : null;
+                  const isOrigin = shift && shift.piece === piece;
+                  // The piece being dragged is drawn where it would land; its other days' pieces wait.
+                  const top = isOrigin && shift.mode === "move" ? piece.top + shift.minutes : piece.top;
+                  const bottom = isOrigin ? piece.bottom + shift.minutes : piece.bottom;
+                  const dayShift = isOrigin ? shift.days : 0;
+                  const height = Math.max(bottom - top, 0) * PX_PER_MINUTE;
+                  const style: CSSProperties = {
+                    top: top * PX_PER_MINUTE,
+                    height: Math.max(height, 20),
+                    left: `calc(${(piece.col / piece.cols) * 100}% + ${dayShift * 100}%)`,
+                    width: `calc(${100 / piece.cols}% - 2px)`,
+                  };
+                  const short = height < 36;
+                  return (
+                    <button
+                      key={`${piece.item.id}@${index}`}
+                      type="button"
+                      className={`${itemClass(piece.item)} cal-block${short ? " is-short" : ""}${piece.item.end === null ? " is-moment" : ""}${piece.item.editable ? " is-editable" : ""}${isOrigin ? " is-dragging" : ""}`}
+                      style={style}
+                      aria-label={itemLabel(piece.item, zone)}
+                      onPointerDown={(e) => start(e, piece, "move")}
+                      onPointerMove={move}
+                      onPointerUp={end}
+                      onPointerCancel={end}
+                      onClick={() => {
+                        if (dragged.current) {
+                          dragged.current = false;
+                          return;
+                        }
+                        onOpen(piece.item);
+                      }}
+                    >
+                      <span className="cal-item-title">{piece.item.title}</span>
+                      {!short && <span className="cal-item-when">{whenWords(piece.item, zone)}</span>}
+                      {piece.item.editable && piece.item.end !== null && !piece.goesOn && (
+                        <span className="cal-block-grow" aria-hidden="true" onPointerDown={(e) => start(e, piece, "resize")} />
+                      )}
+                    </button>
+                  );
+                })}
+                {day === today.day && <span className="cal-now" style={{ top: today.minutes * PX_PER_MINUTE }} aria-hidden="true" />}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
