@@ -22,7 +22,20 @@ export interface PendingMove {
  * moves, Escape cancels and the block goes back. A repeating event asks
  * here which of it moves (this one or all of them), in the same dialog.
  */
-export function MoveDialog({ pending, zone, onMove, onCancel }: { pending: PendingMove | null; zone: string; onMove: (scope?: CalendarScope) => void; onCancel: () => void }): ReactElement {
+export function MoveDialog({
+  pending,
+  zone,
+  allowAll = true,
+  onMove,
+  onCancel,
+}: {
+  pending: PendingMove | null;
+  zone: string;
+  /** A repeating event's whole series may move by as much: false when its rule names a day it cannot say moved. */
+  allowAll?: boolean;
+  onMove: (scope?: CalendarScope) => void;
+  onCancel: () => void;
+}): ReactElement {
   const repeating = pending ? isRepeating(pending.item) : false;
   const verb = pending?.mode === "resize" ? "Change" : "Move";
   const moment = pending ? pending.item.end === null : false;
@@ -31,6 +44,8 @@ export function MoveDialog({ pending, zone, onMove, onCancel }: { pending: Pendi
     if (!pending) return undefined;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Enter" || e.defaultPrevented || e.isComposing) return;
+      // Enter on a focused control is that control's own: Cancel cancels, All of them moves them all.
+      if (e.target instanceof Element && e.target.closest("button, input, select, textarea, a[href]")) return;
       e.preventDefault();
       onMove(repeating ? "this" : undefined);
     };
@@ -49,15 +64,18 @@ export function MoveDialog({ pending, zone, onMove, onCancel }: { pending: Pendi
           primary={
             repeating ? (
               <span className="cal-scope-acts">
-                <button type="button" className="btn btn--primary" onClick={() => onMove("this")}>
+                {/* The keys land on the answer a slip of the mouse wants least to lose: Enter moves this one. */}
+                <button type="button" className="btn btn--primary" autoFocus onClick={() => onMove("this")}>
                   This one
                 </button>
-                <button type="button" className="btn" onClick={() => onMove("all")}>
-                  All of them
-                </button>
+                {allowAll && (
+                  <button type="button" className="btn" onClick={() => onMove("all")}>
+                    All of them
+                  </button>
+                )}
               </span>
             ) : (
-              <button type="button" className="btn btn--primary" onClick={() => onMove()}>
+              <button type="button" className="btn btn--primary" autoFocus onClick={() => onMove()}>
                 {verb}
               </button>
             )
@@ -75,7 +93,13 @@ export function MoveDialog({ pending, zone, onMove, onCancel }: { pending: Pendi
             </span>
             <span className="cal-move-now">{timesWords(pending.now, zone, moment)}</span>
           </p>
-          {repeating && pending.item.occurrence && <p className="hint">It repeats. Move only the one on {dayWords(pending.item.occurrence, "long")}, or every one in the series by as much?</p>}
+          {repeating && pending.item.occurrence && (
+            <p className="hint">
+              {allowAll
+                ? `It repeats. Move only the one on ${dayWords(pending.item.occurrence, "long")}, or every one in the series by as much?`
+                : `It repeats on a day its rule names, which cannot move by this much: only the one on ${dayWords(pending.item.occurrence, "long")} moves.`}
+            </p>
+          )}
         </div>
       )}
     </Modal>
