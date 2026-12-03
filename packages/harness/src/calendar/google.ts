@@ -162,7 +162,7 @@ interface EventRow {
   fetched_at: number;
 }
 
-export interface SpanRow {
+interface SpanRow {
   calendar_id: string;
   from_ms: number;
   to_ms: number;
