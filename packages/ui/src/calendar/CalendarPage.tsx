@@ -64,6 +64,22 @@ function isNarrow(): boolean {
   return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`).matches;
 }
 
+/** Whether the page is a phone's width, followed as the window changes. */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(isNarrow);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const mq = window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
+    const change = (): void => setNarrow(mq.matches);
+    mq.addEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
+  }, []);
+  return narrow;
+}
+
+/** A view's name on its chip: on a phone the week is three days and says so. */
+const viewWords = (view: CalView, narrow: boolean): string => (view === "week" && narrow ? "3 days" : VIEW_WORDS[view]);
+
 export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void }): ReactElement {
   const initial = useMemo(() => readPlace(window.location.hash), []);
   const [view, setView] = useState<CalView>(initial.view ?? (isNarrow() ? "agenda" : "week"));
@@ -73,7 +89,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [now, setNow] = useState(() => Date.now());
   const today = todayIn(zone, now);
   const at = anchor ?? today;
-  const range = useMemo(() => rangeOf(view, at), [view, at]);
+  const narrow = useNarrow();
+  const range = useMemo(() => rangeOf(view, at, narrow), [view, at, narrow]);
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [loading, setLoading] = useState(true);
   const [off, setOff] = useState(false);
@@ -185,7 +202,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     setView(view);
     setAnchor(day === today ? null : day);
   };
-  const step = (dir: -1 | 1): void => go(view, stepAnchor(view, at, dir));
+  const step = (dir: -1 | 1): void => go(view, stepAnchor(view, at, dir, narrow));
   const openItem = (item: CalendarItem): void => {
     setSheetError(null);
     if (item.editable) setEditing({ item });
@@ -380,14 +397,14 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
             Today
           </button>
-          <IconButton label={`Previous ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1) === at}>
+          <IconButton label={`Previous ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
             <ChevronLeft title="" />
           </IconButton>
-          <IconButton label={`Next ${VIEW_WORDS[view].toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1) === at}>
+          <IconButton label={`Next ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
             <ChevronRight title="" />
           </IconButton>
           <h2 className="cal-toolbar-title" aria-live="polite">
-            {titleOf(view, at)}
+            {titleOf(view, at, narrow)}
           </h2>
         </div>
         <div className="cal-toolbar-tools">
@@ -400,7 +417,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             max={LAST_DAY}
             onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
           />
-          <Chips label="View" small options={VIEWS.map((v) => [v, VIEW_WORDS[v]] as const)} selected={view} onChoose={(v) => setView(v)} />
+          <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
         </div>
       </div>
       <div className="cal-legend">

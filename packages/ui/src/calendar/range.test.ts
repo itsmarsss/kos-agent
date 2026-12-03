@@ -8,6 +8,10 @@ describe("the range a view shows", () => {
     expect(rangeOf("day", "2026-12-03")).toMatchObject({ from: "2026-12-03", to: "2026-12-04" });
     expect(rangeOf("week", "2026-12-03")).toMatchObject({ from: "2026-11-30", to: "2026-12-07" });
     expect(rangeOf("week", "2026-12-06").from).toBe("2026-11-30");
+    // On a phone, three days from the day it is on, stepped three at a time.
+    expect(rangeOf("week", "2026-12-03", true)).toMatchObject({ from: "2026-12-03", to: "2026-12-06", days: ["2026-12-03", "2026-12-04", "2026-12-05"] });
+    expect(stepAnchor("week", "2026-12-03", 1, true)).toBe("2026-12-06");
+    expect(titleOf("week", "2026-12-03", true)).toMatch(/3.+5/);
     const month = rangeOf("month", "2026-12-17");
     expect(month).toMatchObject({ from: "2026-11-30", to: "2027-01-04" });
     expect(month.days).toHaveLength(35);
