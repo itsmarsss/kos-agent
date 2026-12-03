@@ -1,5 +1,6 @@
 import type { CronJob } from "../cron/types.js";
 import type { RunRecord } from "../ops/runs.js";
+import { scrubShapes } from "../secrets/shapes.js";
 import type { CalendarItem, CalendarSource, Range, RunState, SourceResult } from "./types.js";
 import { isoInstant } from "./zone.js";
 
@@ -23,6 +24,13 @@ export interface RunsDeps {
   /** Cron runs started in a range, oldest first. */
   runs: (from: number, to: number, limit: number) => RunRecord[];
   now?: () => number;
+}
+
+/** A run's error as kos.status gives it: its first line, key- and card-shaped text masked, cut short. */
+function errorLine(error: string): string {
+  const first = error.split("\n").find((line) => line.trim())?.trim() ?? "unknown error";
+  const line = scrubShapes(first).text;
+  return line.length > ERROR_MAX ? `${line.slice(0, ERROR_MAX - 1)}…` : line;
 }
 
 function own(job: Pick<CronJob, "name">): boolean {
@@ -58,7 +66,7 @@ export class RunsCalendar implements CalendarSource {
         ...(Number.isInteger(jobId) ? { jobId } : {}),
         runId: run.id,
         state: run.status as RunState,
-        ...(run.error ? { error: run.error.slice(0, ERROR_MAX) } : {}),
+        ...(run.error ? { error: errorLine(run.error) } : {}),
       });
     }
 

@@ -2,6 +2,8 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LocalCalendar } from "../calendar/local.js";
+import { migrateCalendar } from "../calendar/schema.js";
 
 import type { FileHome } from "@kos/shared";
 
@@ -419,6 +421,21 @@ describe("undo a turn", () => {
       undo.apply({ turn: "t1" }, "owner");
       expect(facts.get("owner", "coffee")?.value).toBe("black");
       expect(facts.get("owner", "city")).toBeUndefined();
+    });
+
+    it("puts back the calendar as it was: an event added, one moved and one removed", () => {
+      migrateCalendar(ws.db);
+      const local = new LocalCalendar(ws.db, { timezone: () => "America/Toronto", defaultReminders: () => [] });
+      const owner = { by: "owner", trust: "owner" as const };
+      const moved = local.create({ title: "Dentist", start: "2026-12-05T09:00" }, owner);
+      const gone = local.create({ title: "Gym", start: "2026-12-06T07:00" }, owner);
+      call("t1", "calendar.add", {}, () => void local.create({ title: "Injected", start: "2026-12-07T09:00" }, owner));
+      call("t1", "calendar.update", {}, () => void local.update(moved.eventId!, { start: "2026-12-05T15:00" }, { scope: "all" }, owner));
+      call("t1", "calendar.remove", {}, () => void local.remove(gone.eventId!, { scope: "all" }));
+      expect(undo.sheet("t1")!.items.map((i) => i.label).sort()).toEqual(["Calendar “Dentist”", "Calendar “Gym”", "Calendar “Injected”"]);
+      undo.apply({ turn: "t1" }, "owner");
+      const rows = ws.db.prepare("SELECT title, start_local FROM calendar_events ORDER BY title").all();
+      expect(rows).toEqual([{ title: "Dentist", start_local: "2026-12-05T09:00" }, { title: "Gym", start_local: "2026-12-06T07:00" }]);
     });
 
     it("takes back a task added to a list", () => {

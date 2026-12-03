@@ -28,6 +28,8 @@ export interface Effects {
 export const SCHEDULE_TABLES = ["crons"] as const;
 export const MEMORY_TABLES = ["memory_claims", "memory_evidence", "memory_forgotten"] as const;
 export const PROJECT_TABLES = ["manifest"] as const;
+/** KOS's own calendar: events, deadlines and reminders, each a row. */
+export const CALENDAR_TABLES = ["calendar_events"] as const;
 
 const FILE_PATHS: Record<string, readonly string[]> = {
   "files.write": ["path"],
@@ -49,7 +51,7 @@ const READ_VERBS = new Set([
 ]);
 
 /** Tools that only read whatever their last word says. */
-const READS = new Set(["context.recall", "export.query"]);
+const READS = new Set(["context.recall", "export.query", "calendar.range"]);
 
 const last = (tool: string): string => tool.slice(tool.lastIndexOf(".") + 1);
 
@@ -61,7 +63,8 @@ export function effectsOf(tool: string, input: Record<string, unknown>): Effects
   if (tool === "shell.run") return readOnlyLine(typeof input["command"] === "string" ? input["command"] : "") !== undefined ? {} : { writeRoots: true, stage: true };
   if (tool === "skills.run") return { writeRoots: true, wide: true, stage: true, tables: "projects", ...(typeof input["name"] === "string" ? { paths: [`skills/${input["name"]}`] } : {}) };
   if (tool === "python.run") return { paths: ["scratch/python"], stage: false };
-  if (tool === "tasks.add" || tool === "tasks.complete") return { tables: "tasks" };
+  if (tool === "tasks.add" || tool === "tasks.complete" || tool === "tasks.set_due") return { tables: "tasks" };
+  if (tool === "calendar.add" || tool === "calendar.update" || tool === "calendar.remove") return { tables: CALENDAR_TABLES };
   if (tool === "tasks.create_list" || tool === "systems.project_create") return { tables: PROJECT_TABLES, schema: true };
   if (tool === "systems.migrate") return { schema: true };
   if (tool === "cron.schedule" || tool === "cron.remove") return { tables: SCHEDULE_TABLES };

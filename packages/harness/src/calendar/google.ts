@@ -26,6 +26,8 @@ const PAGE_SIZE = 250;
 const PAGES_MAX = 10;
 /** The longest a fetch may take before the cache is shown instead. */
 export const FETCH_TIMEOUT_MS = 20_000;
+/** How soon a failed refresh is tried again. */
+const RETRY_MS = 60_000;
 /** The longest range fetched at once. */
 const FETCH_DAYS_MAX = 400;
 
@@ -167,10 +169,13 @@ export interface SpanRow {
   fetched_at: number;
 }
 
+/** A failure KOS words itself, safe to show the owner and the model; any other is the server's and is only logged. */
+class CalendarFetchError extends Error {}
+
 function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} took longer than ${Math.round(ms / 1000)} s`)), ms);
+    timer = setTimeout(() => reject(new CalendarFetchError(`${what} took longer than ${Math.round(ms / 1000)} s`)), ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
@@ -181,24 +186,35 @@ export class GoogleCalendar implements CalendarSource {
   private lastError: { at: number; message: string } | undefined;
   private readonly inFlight = new Map<string, Promise<void>>();
   private timer: NodeJS.Timeout | undefined;
+  /** The running refresh loop; a stopped or restarted one schedules nothing more. */
+  private loop: object | undefined;
 
   constructor(private readonly deps: GoogleDeps) {
     this.now = deps.now ?? Date.now;
   }
 
-  /** Keep the window around today fresh, on the settings' interval. */
+  /** Keep the window around today fresh, on the settings' interval; a failed refresh (the server still starting) is tried again in a minute. */
   start(): void {
     this.stop();
-    const tick = (): void => {
-      void this.refreshWindow().catch(() => undefined);
-      this.timer = setTimeout(tick, Math.max(1, this.deps.settings().refreshMinutes) * 60_000);
+    const loop = {};
+    this.loop = loop;
+    const next = (ms: number): void => {
+      if (this.loop !== loop) return;
+      this.timer = setTimeout(tick, ms);
       this.timer.unref?.();
     };
-    this.timer = setTimeout(tick, 5_000);
-    this.timer.unref?.();
+    const tick = (): void => {
+      const every = Math.max(1, this.deps.settings().refreshMinutes) * 60_000;
+      void this.refreshWindow().then(
+        () => next(every),
+        () => next(Math.min(every, RETRY_MS)),
+      );
+    };
+    next(5_000);
   }
 
   stop(): void {
+    this.loop = undefined;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
   }
@@ -220,7 +236,7 @@ export class GoogleCalendar implements CalendarSource {
     const email = this.deps.email();
     if (!email) throw new Error("Google is not signed in");
     if (!this.deps.connected()) {
-      const error = new Error("Google's server is not running");
+      const error = new CalendarFetchError("Google's server is not running");
       this.lastError = { at: this.now(), message: error.message };
       throw error;
     }
@@ -230,10 +246,12 @@ export class GoogleCalendar implements CalendarSource {
       await Promise.all(calendars.map((id) => this.refreshOne(email, id, clipped)));
       this.lastError = undefined;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      // The server's own words go to the log; what the owner and the model are told is KOS's.
+      const raw = err instanceof Error ? err.message : String(err);
+      const message = err instanceof CalendarFetchError ? raw : "Google Calendar answered with an error";
       this.lastError = { at: this.now(), message };
-      this.deps.report?.(`google calendar: ${message}`);
-      throw err;
+      this.deps.report?.(`google calendar: ${raw}`);
+      throw new Error(message);
     }
   }
 
@@ -262,7 +280,7 @@ export class GoogleCalendar implements CalendarSource {
         detailed: false,
         ...(page ? { page_token: page.token } : {}),
       });
-      if (!readable(text)) throw new Error("Google answered something other than a list of events (signed out, or an error)");
+      if (!readable(text)) throw new CalendarFetchError("Google answered something other than a list of events (signed out, or an error)");
       const parsed = parseEventsText(text, zone);
       if (parsed.said !== undefined && parsed.said !== parsed.events.length) {
         this.deps.report?.(`google calendar: ${parsed.said} events said, ${parsed.events.length} read (a title with a line break, or a line that did not parse)`);
@@ -296,8 +314,9 @@ export class GoogleCalendar implements CalendarSource {
 
   /** Forget everything fetched: Google was disconnected or switched off. */
   forget(): void {
-    this.deps.db.exec(`DELETE FROM calendar_google_events; DELETE FROM calendar_google_spans;`);
     this.lastError = undefined;
+    if (!this.deps.db.prepare(`SELECT 1 FROM calendar_google_spans LIMIT 1`).get() && !this.deps.db.prepare(`SELECT 1 FROM calendar_google_events LIMIT 1`).get()) return;
+    this.deps.db.exec(`DELETE FROM calendar_google_events; DELETE FROM calendar_google_spans;`);
   }
 
   /** When the range was last fetched whole for every calendar, as the oldest of those times; undefined when some of it never was. */
