@@ -428,7 +428,14 @@ Nothing else is asked, read or write.
   hands each freed turn straight to the next. An ask's turn is given back
   when it is answered or after 25 s, the phone's own wait, whichever is
   first, so the two keep the same count.
-- Phones only: every other device kind's asks go unanswered.
+- A phone asks every route above. KOS for Mac, a `computer` device, asks
+  the calendar's alone (`/api/calendar`, `/api/calendar/settings`,
+  `/api/calendar/events/<event>` and the calendar's actions), with the same
+  checks, the same four-at-once limit and the same audit, as the Mac's;
+  anything else from a Mac's line is refused in words. A Chrome's asks,
+  and every other device kind's, go unanswered. A line is heard only from a
+  device paired with this KOS and proved on it, by its panel's kind: a
+  phone's ask on the Mac's panel, or a removed Mac's, is not answered.
 
 **Files with the words.** A device's frames over the Wi-Fi are at most
 512 KB, so each file the owner sends with their words comes first, in

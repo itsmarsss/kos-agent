@@ -44,6 +44,19 @@ describe("the calendar from a phone", () => {
   });
 });
 
+describe("what KOS for Mac may ask the dashboard", () => {
+  const mac = (method: string, path: string, extra: Record<string, unknown> = {}) => admit({ call: 1, method, path, ...extra }, "calendar");
+  it("is the calendar's routes alone, with the phone's checks", () => {
+    expect(mac("GET", "/api/calendar", { query: { from: "2026-12-01" } })).toMatchObject({ kind: "read" });
+    expect(mac("GET", "/api/calendar/events/evt_0123456789ab")).toMatchObject({ kind: "read" });
+    expect(mac("POST", "/api/calendar/events/evt_0123456789ab/delete", { body: { scope: "all" } })).toMatchObject({ kind: "action" });
+    expect(mac("POST", "/api/calendar/events", { body: { title: "x".repeat(2001) } })).toEqual(BAD_BODY);
+    for (const [method, path] of [["GET", "/api/home"], ["GET", "/api/secrets"], ["GET", "/api/file"], ["POST", "/api/approve"], ["POST", "/api/crons/run"], ["GET", "/api/calendarx"]]) {
+      expect(mac(method!, path!, method === "POST" ? { body: { id: 1 } } : {})).toEqual(NOT_ALLOWED);
+    }
+  });
+});
+
 describe("what a phone may ask the dashboard", () => {
   it("lets each listed read through, with its own query keys in the url", () => {
     for (const path of [

@@ -172,8 +172,12 @@ export function addWallMinutes(wall: Wall, minutes: number): Wall {
 export function parseInstant(text: string): number | undefined {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i.test(text.trim())) return undefined;
   const at = Date.parse(text.trim());
-  return Number.isFinite(at) ? at : undefined;
+  // The years parseDate takes, so no range or event reaches a century nobody plans in.
+  return Number.isFinite(at) && at >= INSTANT_MIN && at < INSTANT_MAX ? at : undefined;
 }
+
+const INSTANT_MIN = Date.UTC(1900, 0, 1);
+const INSTANT_MAX = Date.UTC(2201, 0, 1);
 
 /** An instant as RFC 3339 in UTC, to the second. */
 export function isoInstant(at: number): string {

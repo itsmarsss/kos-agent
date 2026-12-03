@@ -189,10 +189,20 @@ could have triggered.
 | Dec 3 | calendar | M, injection | A reminder would post a Google title to Discord. | A fixed template no model writes; the title on one line, cut and escaped as a fixed post's; external items say so and draw no previews; the owner alone. |
 | Dec 3 | calendar | M, injection | A tainted turn could write an event whose words ride every later turn's schedule and its reminder, or move the owner's own appointment. | What a tainted turn writes is `external` (withheld from the note, marked on the reminder); changing an event the owner made from a tainted turn asks, and no saved yes covers a calendar change there. |
 | Dec 3 | calendar | M | The owner's schedule in a place others read would be answered to guests. | The calendar family is withheld with Google's where the place is not the owner's alone; guests never hold it. |
-| Dec 3 | calendar | L, injection | A title with a line break can add whole forged event lines, or a forged page token that fails a refresh. | Lines parse alone and an id keeps its first line; a count that does not match is logged; a failed refresh shows the cache as stale. Noted under Gaps. |
+| Dec 3 | calendar | L, injection | A title with a line break can add whole forged event lines, or a forged page token that fails a refresh. | Superseded by the audit's M2 below. |
+| Dec 3 | calendar audit | H | Reminders went through the turn-aware notify path: one firing while a guest's press was answered was sent as that press's answer, into the guest's channel, and the owner never got it. | Reminders go straight to the owner's DM through the channel, never asking who is calling: no reply surface, no sender, no place. Tested with a press open. |
+| Dec 3 | calendar audit | H, injection | With no channel, a reminder fell back to a line in the owner's main chat, kept unfenced as KOS's words with an invite's title in it, and was marked sent even when the channel existed but was down. | The dashboard line leaves an outside text's title out; a reminder is given back and tried again within the grace when the surface is down. |
+| Dec 3 | calendar audit | M, injection | Keeping the first line per event id let a multi-line invite title forge a line with a real event's id, taking over its time, link and reminder. | Every copy of a repeated id is dropped; a page with more event lines than Google said it returned is not kept at all (the range stays stale); a next page is followed only after a full page. |
+| Dec 3 | calendar audit | M, injection | Maintenance's sql could read Google's cache and outside text's events untainted. | A sql read naming the calendar's tables taints the turn (Google Calendar, or the calendar). The wider gap for KOS's other tables is under Gaps. |
+| Dec 3 | calendar audit | M | A repeating event was walked from its start to the range: a week in 2199 took 7.5 s and 9999 10.3 s, holding the loop, from a safe tool any turn calls. | Instants bounded to 1900 to 2200; a rule without COUNT starts its walk near the range; at most 1,000 occurrences of a series a read. |
+| Dec 3 | calendar audit | M | calendar.range read every tasks list and schedule, past the tasks fence. | Lists and schedules by the chat's reach, as the tasks and cron tools give it; the root, its schedules and Maintenance see all. |
+| Dec 3 | calendar audit | L, injection | A tainted turn could set a repeating reminder that posts its words to the owner again and again unasked. | calendar.add and calendar.update ask when a tainted turn sets a repeat with reminders. |
+| Dec 3 | calendar audit | L | Google refreshes had no backoff and could stack on a hung server; a fetch cut at its page cap marked the whole range fetched and deleted events past it. | Backoff from a minute to half an hour (the owner's refresh skips it); no read while one is unanswered; only up to the last event read counts as fetched. |
+| Dec 3 | calendar audit | L | A run's error text was unfenced in calendar.range; past runs were oldest-first with no sign of a cut; a crash mid-send could send a reminder twice; posts had no line cap. | Errors fenced; newest first, kos.* left out in the query, `pastTruncated`, an index on runs_log (kind, started_at); a reminder is claimed before it is sent; ten lines and "and N more". |
 | Dec 3 | calendar | L, injection | Google's server's error text would reach the note and the model unfenced. | Errors are KOS's own words; the server's go to the log. |
 | Dec 3 | calendar | L | A run's error in the feed is its raw text. | First line, key- and card-shaped text masked, 200 characters, as kos.status gives it. |
 | Dec 3 | calendar | L | A project's table named like the calendar's would be adopted. | The calendar refuses to start, saying which table clashes; the rest of KOS starts. |
+| Dec 3 | calendar | M | KOS for Mac's calendar needed the dashboard relay, which only a phone's panel had: opening it widens what a device's line reaches. | A Mac's line asks the calendar's routes alone, with the phone's checks (exact paths, query keys and body fields, four at once, 8 MB) and each action audited as the Mac's; heard only from a device paired and proved on this KOS, by its panel's kind, so a phone, a Chrome, or a removed Mac is not answered. Tested. What a paired device's line can still do is under Gaps. |
 
 ## Prompt injection
 
@@ -449,11 +459,28 @@ today's row on a retry after the run has read outside text.
 
 ### Gaps
 
-- Google Calendar is read through get_events' text, not structured data:
-  a title with line breaks can still add a forged event line (an invite
-  adds events anyway) or a forged page token that leaves the cache stale
-  until the invite goes. Its time, id and link cannot pass for another
-  line's.
+- Google Calendar is read through get_events' text, not structured data.
+  A title with line breaks could write whole lines of its own, one naming
+  a real event's id; such a page has more event lines than Google said it
+  returned, so it is not kept, but that leaves the range stale (its last
+  good cache shown) for as long as the invite stands: an invite can hold
+  a stretch of the owner's calendar out of date. Structured output from
+  the server, or a quarantined reader, would close it.
+- `sql` in Maintenance reads KOS's own tables untainted apart from the
+  calendar's and the tables kept as tainted: chat transcripts, the audit
+  log, pending asks and memory can hold outside text a repair then reads as
+  clean. Each such table should taint by what it holds, as the calendar's
+  now do.
+- A reminder missed because the owner's surface stayed down past its
+  5 minutes is dropped without a word.
+- A paired device speaks as the owner on its line. A line cannot be spoofed
+  without the device's key (both sides prove their Ed25519 keys), but a
+  compromised KOS for Mac or iPhone can read the whole calendar, Google's
+  titles included, and make, move or remove KOS-calendar events without an
+  ask. What it writes is kept as the owner's words, so its titles reach the
+  per-turn schedule unwithheld. On a Mac this is little beside what the app
+  already holds (the screen and input); on a phone it was so before the
+  calendar. Each action is in the audit log as `device.dashboard`.
 - The per-turn schedule shows titles KOS wrote in clean turns as the
   owner's; a title a tainted turn wrote is withheld, as is any Google
   event's.
@@ -513,9 +540,19 @@ today's row on a retry after the run has read outside text.
 7. **Alerts.** A burst of asks, a new host, or a send right after an
    untrusted read raises a notice to the owner.
 
+8. **Owner-only paths that ignore the caller.** Anything KOS sends on its
+   own (reminders, notices) goes through a path that cannot be steered by
+   whichever turn or press happens to be running.
+9. **Taint KOS's own tables by what they hold.** A read of a transcript,
+   the audit log or memory through sql is outside text when they hold it.
+10. **Devices write as devices.** What a device's line makes (a calendar
+   event, an approval) is kept as that device's, so the owner can tell it
+   apart and a compromised device's words could be withheld from standing
+   context as outside text's are.
+
 Built: taint the turn and the chat, say why on the card, the injection
-suite, fixed-text jobs (6, defense 8), and a standing context with no
-outside text in it (the calendar's per-turn schedule withholds titles
-someone else wrote). Recommended next: 1 and 2, then 3 for calendar
-invites (a quarantined reader would let the schedule say what an invite
+suite, fixed-text jobs (6, defense 8), a standing context with no outside
+text in it (the calendar's per-turn schedule withholds titles someone else
+wrote), and 8 for reminders. Recommended next: 1 and 2, 9, then 3 for
+calendar invites (a quarantined reader would let the schedule say what an invite
 is without its words).

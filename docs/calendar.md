@@ -7,6 +7,11 @@ and past; and tasks with a due date. It is the `calendar` module
 off in Settings, Modules. This page is the contract the dashboard, KOS for
 Mac and KOS for iPhone build their calendar from.
 
+Whether the calendar is on is `calendar` (a boolean) on `GET /api/status`,
+which the dashboard already polls; while it is off every calendar route
+answers `409`. KOS for iPhone and KOS for Mac, which do not read `/api/status`, learn it
+from that `409`.
+
 ## Sources
 
 | Source | `source` | What | Writable here |
@@ -28,6 +33,8 @@ write path exists today.
 ## Time
 
 - **Instants** are RFC 3339 in UTC, to the second: `2026-12-03T14:00:00Z`.
+  One given to KOS (with `Z` or an offset) must fall in the years 1900 to
+  2200, as dates must.
   Every item's `start` (and `end` when it has one) is an instant, so any
   client sorts and places items without zone math.
 - **The owner's zone** is the profile's (`timezone` in every feed). All-day
@@ -129,21 +136,27 @@ the surface; a refusal says what to fix.
 
 - `FREQ` `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY` (required);
 - `INTERVAL` 1 to 1000;
-- `COUNT` 1 to 1000, or `UNTIL=YYYYMMDD` (the last day an occurrence may
-  start on; a time after it is ignored), not both;
+- `COUNT` 1 to 1000, or `UNTIL=YYYYMMDD` (a real date in 1900 to 2200,
+  the last day an occurrence may start on; a time after it is ignored),
+  not both;
 - `BYDAY`: weekdays `MO`..`SU`; in a `MONTHLY` rule an ordinal may lead
   (`2TU` the second Tuesday, `-1FR` the last Friday);
 - `BYMONTHDAY` 1..31 or -31..-1 (from the month's end), `MONTHLY` or
-  `YEARLY`, not with `BYDAY`;
+  `YEARLY`, not with `BYDAY`; in a `YEARLY` rule without `BYMONTH` it is
+  that day of every month (RFC 5545);
 - `BYMONTH` 1..12, `YEARLY`;
 - `WKST=MO` only.
 
 Anything else is refused by name. A date a month lacks (the 31st in April,
 29 February) is skipped. The event's own start is always the first
-occurrence and counts toward `COUNT`; left-out occurrences count too.
+occurrence and counts toward `COUNT`; left-out occurrences count too. One
+read gives at most 1,000 occurrences of one series.
 
 Occurrences are named by their date, `"YYYY-MM-DD"` (a series has at most
 one a day), and the item id carries it: `local:evt_0123456789ab@2026-12-14`.
+The date is the only form KOS takes or gives, for `occurrence`, in an id and
+in `exdates`; a date and time (`2026-12-14T09:00`) is refused. Keyed by the
+date, an occurrence keeps its key when the series' time of day changes.
 
 A change or removal of a repeating event takes a `scope`:
 
@@ -206,6 +219,7 @@ A range may be at most 400 days. Answer `200`:
 | `error` | why, in KOS's words (never the server's) |
 | `withheld` | Google left out on purpose (a chat that may not read it); never set on these routes |
 | `truncated` | cron: jobs whose upcoming runs were cut at 100 in the range (a job that fires every few minutes) |
+| `pastTruncated` | cron: the range held more than 2,000 past runs; the newest 2,000 are shown |
 
 Errors: `400 { "error" }` for a bad range or source; `409` while the
 calendar is switched off.
@@ -213,19 +227,25 @@ calendar is switched off.
 ### Google's cache
 
 A window from `pastDays` before today to `futureDays` after (settings) is
-refreshed every `refreshMinutes` (default 15; a failed refresh is retried
-after a minute), and a range outside it is fetched the first time it is
+refreshed every `refreshMinutes` (default 15; after a failure the next try
+waits a minute, doubling up to half an hour, and no read is sent while an
+earlier one has not answered), and a range outside it is fetched the first time it is
 asked for and kept. A read without `cached=1` fetches what is not fresh,
 waiting at most 20 s, then answers with the cache. When Google or its
 server is down the cache is shown, `stale: true`. Signing out or
 switching Google off empties it; so does changing which calendars are read.
-At most 2,500 events per calendar per fetch.
+At most 2,500 events per calendar per fetch; past that, only up to the last
+event read counts as fetched. An answer KOS cannot trust (more event lines
+than Google said it returned, which a title with line breaks makes, or one
+event id twice) is not kept: the range stays as it was, `stale` with an
+`error` saying so, until the invite's title is fixed or it is declined.
 
 ### Refresh: `POST /api/calendar/refresh`
 
 Body `{}` (the window) or `{ "from", "to" }` (as the feed's). Fetches from
-Google now. `200 { "google": <status> }`; `502 { "error" }` when Google
-could not be read (the cache is kept).
+Google now, without waiting out a failure's backoff. `200 { "google":
+<status> }`; `502 { "error" }` when Google could not be read (the cache is
+kept).
 
 ## KOS's own events
 
@@ -272,16 +292,23 @@ Deadline: “Taxes” today, all day
 Reminder: “Board sync” at 15:00 (Google Calendar)
 ```
 
-Reminders due together go as one post, one line each. A title is put on
+Reminders due together go as one post, one line each, at most 10 lines
+and then `and N more`. A title is put on
 one line, cut to 120 characters and escaped as a job's fixed post is
 (`cron/posttemplate.ts`): no ping, link, markup or invite card. A Google
 event's, or one written after reading outside text, says so in brackets,
 and its post draws no link previews. A reminder goes out at its time or up
 to 5 minutes after; one missed by more (KOS was off) is dropped, never
 sent late, and none is sent for an event already under way (except one at
-the start). Each is sent once. Nothing is posted while the kill switch is
-on or the calendar is off, and nothing else is posted: no receipt for a
-reminder set.
+the start). Each is sent at most once: it is marked before it is sent,
+and given back only when the owner's surface is known to be down, to be
+tried again within those 5 minutes. With no messaging surface at all it is
+left in the owner's main chat on the dashboard, and there an outside
+text's title is not shown ("Reminder: an event on Google Calendar at
+15:00 (its title is shown in the calendar)"). Reminders go to the owner's
+own DM whatever else is running, never into a press being answered or a
+chat's place. Nothing is posted while the kill switch is on or the
+calendar is off, and nothing else is posted: no receipt for a reminder set.
 
 ## KOS and the calendar
 
@@ -289,11 +316,17 @@ reminder set.
 
 | Tool | Does | Risk |
 | --- | --- | --- |
-| `calendar.range` | the feed over a range (`from`, `to`, `days`, `sources`), as lines | safe; a private read; Google's and other outside text fenced, and the turn tainted |
-| `calendar.add` | makes a KOS event, deadline or reminder | safe |
-| `calendar.update` | changes or moves one (`id`, `scope`, `occurrence`, fields) | safe, but asks when a turn that read outside text changes an event the owner made |
+| `calendar.range` | the feed over a range (`from`, `to`, `days`, `sources`), as lines | safe; a private read; Google's and other outside text fenced, and the turn tainted; runs' errors fenced |
+| `calendar.add` | makes a KOS event, deadline or reminder | safe, but asks when a turn that read outside text makes it repeat with reminders |
+| `calendar.update` | changes or moves one (`id`, `scope`, `occurrence`, fields) | safe, but asks when a turn that read outside text changes an event the owner made, or makes one repeat with reminders |
 | `calendar.remove` | removes one, an occurrence or a series | asks (a delete); Auto or the owner's Always may cover it, never a burst or a job's consent |
 | `tasks.add` (`due`), `tasks.set_due` | a task's due date or time | safe |
+
+A chat sees the tasks lists and schedules the tasks and cron fences give
+it: KOS at the root, its schedules and Maintenance all of them; a project's
+chats and orchestrator their project's; a blob its own schedule. The
+routes, which are the owner's, see all. `sql` reading the calendar's own
+tables (Maintenance) taints the turn as `calendar.range` does.
 
 In a turn that read outside text, no saved yes covers a calendar change
 that asks. What such a turn writes is kept as `external`. Each tool
@@ -336,11 +369,12 @@ orchestrator, whose scope has no Google, gets the calendar without them
   invite author's choice of address.
 - Nothing on these routes writes to Google.
 
-## On a phone
+## On a phone and a Mac
 
-KOS for iPhone reaches these routes through its line's dashboard relay
-([computer.md](computer.md)): the feed, the settings and an event are
-reads; refresh, make, change and remove are actions with exactly the
-fields above (`text?` fields at most 2,000 characters or null,
+KOS for iPhone and KOS for Mac reach these routes through their line's
+dashboard relay ([computer.md](computer.md)): the feed, the settings and an
+event are reads; refresh, make, change and remove are actions with exactly
+the fields above (`text?` fields at most 2,000 characters or null,
 `reminders` at most five whole numbers). Settings are changed on the
-dashboard.
+dashboard. A Mac's line reaches the calendar's routes and nothing else of
+the dashboard.

@@ -1,7 +1,7 @@
 import type { CronJob } from "../cron/types.js";
 import type { RunRecord } from "../ops/runs.js";
 import { scrubShapes } from "../secrets/shapes.js";
-import type { CalendarItem, CalendarSource, Range, RunState, SourceResult } from "./types.js";
+import type { CalendarItem, CalendarSource, Range, ReadOptions, RunState, SourceResult } from "./types.js";
 import { isoInstant } from "./zone.js";
 
 /**
@@ -21,8 +21,8 @@ export interface RunsDeps {
   jobs: () => CronJob[];
   /** When a job fires next, soonest first, epoch ms: as many as asked for. */
   upcoming: (jobId: number, count: number) => number[];
-  /** Cron runs started in a range, oldest first. */
-  runs: (from: number, to: number, limit: number) => RunRecord[];
+  /** Cron runs started in a range, newest first, at most `limit`, without the refs named (KOS's own jobs). */
+  runs: (from: number, to: number, limit: number, without: readonly string[]) => RunRecord[];
   now?: () => number;
 }
 
@@ -42,17 +42,20 @@ export class RunsCalendar implements CalendarSource {
 
   constructor(private readonly deps: RunsDeps) {}
 
-  read(range: Range): SourceResult {
+  read(range: Range, options: ReadOptions = {}): SourceResult {
     const now = (this.deps.now ?? Date.now)();
     const jobs = this.deps.jobs();
     const byId = new Map(jobs.map((j) => [j.id, j]));
+    const reaches = (job: CronJob | undefined): boolean => !options.reach || options.reach.job(job);
     const items: CalendarItem[] = [];
     const truncated: number[] = [];
 
-    for (const run of this.deps.runs(range.from, range.to, PAST_MAX)) {
+    // Newest first, so a busy range keeps its latest runs; KOS's own upkeep is left out by the query.
+    const past = this.deps.runs(range.from, range.to, PAST_MAX, jobs.filter((j) => !own(j)).map((j) => String(j.id)));
+    for (const run of past) {
       const jobId = Number(run.ref);
       const job = Number.isInteger(jobId) ? byId.get(jobId) : undefined;
-      if (job && !own(job)) continue;
+      if (!reaches(job)) continue;
       items.push({
         id: `cron:run/${run.id}`,
         source: "cron",
@@ -72,7 +75,7 @@ export class RunsCalendar implements CalendarSource {
 
     if (range.to > now) {
       for (const job of jobs) {
-        if (!job.enabled || !own(job)) continue;
+        if (!job.enabled || !own(job) || !reaches(job)) continue;
         const next = this.deps.upcoming(job.id, UPCOMING_PER_JOB);
         if (next.length === UPCOMING_PER_JOB && (next.at(-1) ?? 0) < range.to) truncated.push(job.id);
         for (const at of next) {
@@ -94,6 +97,6 @@ export class RunsCalendar implements CalendarSource {
         }
       }
     }
-    return { items, status: { ok: true, ...(truncated.length ? { truncated } : {}) } };
+    return { items, status: { ok: true, ...(truncated.length ? { truncated } : {}), ...(past.length >= PAST_MAX ? { pastTruncated: true } : {}) } };
   }
 }

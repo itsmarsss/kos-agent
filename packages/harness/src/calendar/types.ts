@@ -53,7 +53,7 @@ export interface CalendarItem {
   reminders?: number[];
   /** Repeat rule of the series this occurrence belongs to. */
   recurrence?: string;
-  /** Local items: the event's own id, and the occurrence key for a repeat ("YYYY-MM-DD" or "YYYY-MM-DDTHH:MM"). */
+  /** Local items: the event's own id, and for a repeat the occurrence's date, "YYYY-MM-DD" (a series has at most one a day; the key is the date whatever the event's time). */
   eventId?: string;
   occurrence?: string;
   /** Google items. */
@@ -85,6 +85,8 @@ export interface SourceStatus {
   withheld?: boolean;
   /** Cron: jobs whose upcoming runs were cut at the per-job cap. */
   truncated?: number[];
+  /** Cron: past runs in the range were more than shown (2,000, the newest kept). */
+  pastTruncated?: boolean;
 }
 
 export interface SourceResult {
@@ -98,10 +100,22 @@ export interface Range {
   to: number;
 }
 
+/**
+ * Which tasks lists and schedules a reader reaches, as the tasks and cron
+ * fences give them: a project's chat its own project's, the root and
+ * Maintenance everything. Absent: everything (the owner on a surface).
+ */
+export interface Reach {
+  list: (slug: string) => boolean;
+  /** A schedule by its project and the blob it belongs to; a removed schedule's runs pass with `undefined`. */
+  job: (job: { projectSlug: string | null; agent: string | null } | undefined) => boolean;
+}
+
 /** What a read asks of the sources beyond the range. */
 export interface ReadOptions {
   /** Only what is cached: never waits on Google. The per-turn note and reminders read this way. */
   cachedOnly?: boolean;
+  reach?: Reach;
 }
 
 /**

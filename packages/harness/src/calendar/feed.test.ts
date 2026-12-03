@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { applySettings, CALENDAR_DEFAULTS, parseCalendarSettings } from "./feed.js";
-import { calendarFixture, googleLine, googlePage } from "./fixture.js";
+import { calendarFixture, googleLine, googlePage } from "./calendar.fixture.js";
 
 const OWNER = { by: "owner", trust: "owner" as const };
 const week = { from: Date.parse("2026-12-03T05:00:00Z"), to: Date.parse("2026-12-10T05:00:00Z") };

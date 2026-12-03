@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { expandDates, formatRule, parseRule } from "./recurrence.js";
-import { formatDate, instantOf, isoInstant, parseDate, wallAt } from "./zone.js";
+import { formatDate, instantOf, isoInstant, parseDate, parseInstant, wallAt } from "./zone.js";
 
 const d = (text: string) => parseDate(text)!;
 const dates = (rule: string, start: string, through: string, skip: string[] = []) => expandDates(parseRule(rule), d(start), d(through), new Set(skip)).map(formatDate);
@@ -65,5 +65,27 @@ describe("repeat rules", () => {
   it("ends a walk with no match in reach instead of running on", () => {
     expect(dates("FREQ=MONTHLY;BYMONTHDAY=31", "2026-04-30", "2026-04-30")).toEqual(["2026-04-30"]);
     expect(dates("FREQ=DAILY;BYDAY=SA", "2026-12-01", "2026-12-04")).toEqual(["2026-12-01"]);
+  });
+
+  it("takes BYMONTHDAY in a YEARLY rule as that day of every month, and refuses an UNTIL that is no date", () => {
+    expect(dates("FREQ=YEARLY;BYMONTHDAY=15", "2026-01-15", "2026-04-30")).toEqual(["2026-01-15", "2026-02-15", "2026-03-15", "2026-04-15"]);
+    expect(dates("FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1", "2026-03-01", "2028-12-31")).toEqual(["2026-03-01", "2027-03-01", "2028-03-01"]);
+    expect(() => parseRule("FREQ=DAILY;UNTIL=20261345")).toThrow(/real date/);
+    expect(() => parseRule("FREQ=DAILY;UNTIL=99991231")).toThrow(/real date/);
+  });
+
+  it("starts a walk near the dates wanted, so a read far from the start costs no more than one near it", () => {
+    const rule = parseRule("FREQ=DAILY");
+    const t = Date.now();
+    const got = expandDates(rule, d("1950-01-01"), d("2199-12-08"), new Set(), { from: d("2199-12-01") });
+    expect(Date.now() - t).toBeLessThan(200);
+    expect(got.map(formatDate)).toEqual(["2199-12-01", "2199-12-02", "2199-12-03", "2199-12-04", "2199-12-05", "2199-12-06", "2199-12-07", "2199-12-08"]);
+    expect(expandDates(parseRule("FREQ=WEEKLY;BYDAY=MO,TU"), d("2026-12-01"), d("2199-12-31"), new Set(), { from: d("2199-12-01") }).map(formatDate)[0]).toBe("2199-12-02");
+    expect(expandDates(rule, d("2026-01-01"), d("2199-12-31"), new Set(), { limit: 5 })).toHaveLength(5);
+  });
+
+  it("refuses an instant outside 1900 to 2200", () => {
+    expect(parseInstant("9999-12-01T00:00:00Z")).toBeUndefined();
+    expect(parseInstant("2199-12-01T00:00:00Z")).toBe(Date.UTC(2199, 11, 1));
   });
 });

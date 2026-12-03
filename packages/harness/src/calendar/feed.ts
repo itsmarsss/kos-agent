@@ -1,7 +1,8 @@
 import type { SettingsStore } from "../store/settings.js";
 import type { GoogleCalendar } from "./google.js";
+import type { Reminders } from "./reminders.js";
 import { type LocalCalendar, type LocalInput, type LocalPatch, parseLocalId, REMINDER_LEAD_MAX, REMINDERS_MAX } from "./local.js";
-import { type Authorship, type CalendarItem, type CalendarSource, type Range, type Scope, SOURCE_IDS, type SourceId, type SourceStatus } from "./types.js";
+import { type Authorship, type CalendarItem, type CalendarSource, type Range, type Reach, type Scope, SOURCE_IDS, type SourceId, type SourceStatus } from "./types.js";
 import { DAY_MS, isoInstant, isZone } from "./zone.js";
 
 /**
@@ -94,6 +95,8 @@ export interface FeedQuery {
   cachedOnly?: boolean;
   /** Whether this reader may see the owner's Google account (google/reach.ts); withheld, not an error, when not. */
   google: boolean;
+  /** The tasks lists and schedules this reader reaches; all when absent. */
+  reach?: Reach;
 }
 
 export interface Feed {
@@ -132,6 +135,8 @@ export class Calendar {
   private readonly sources: Record<SourceId, CalendarSource>;
   /** Off while the calendar module is switched off: routes refuse, the note says nothing, nothing is posted. */
   active = false;
+  /** What posts reminders, once made (index.ts). */
+  reminders: Reminders | undefined;
 
   constructor(private readonly deps: CalendarDeps) {
     this.local = deps.local;
@@ -165,7 +170,7 @@ export class Calendar {
       wanted.map(async (id): Promise<[SourceId, CalendarItem[], SourceStatus]> => {
         if (id === "google" && !query.google) return [id, [], { ok: true, withheld: true }];
         try {
-          const result = await this.sources[id].read(range, { ...(query.cachedOnly ? { cachedOnly: true } : {}) });
+          const result = await this.sources[id].read(range, { ...(query.cachedOnly ? { cachedOnly: true } : {}), ...(query.reach ? { reach: query.reach } : {}) });
           return [id, result.items, result.status];
         } catch (err) {
           return [id, [], { ok: false, error: err instanceof Error ? err.message : String(err) }];
