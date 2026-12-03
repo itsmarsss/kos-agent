@@ -3,7 +3,7 @@
 //  - the libraries an HTML page may name (react, charts) and each kind's runtime
 //    (kos-doc, kos-deck, kos-sheet), as plain scripts;
 //  - the bundled fonts (fonts/*.woff2), inlined on demand as data;
-//  - frame.css, the kit's stylesheets as the dashboard gives a frame;
+//  - frame.css, the kit's stylesheets as the dashboard gives a frame (widgets/framecss.ts);
 //  - tokens.json, KOS's tokens in both themes, read from the dashboard's stylesheet.
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -30,7 +30,7 @@ mkdirSync(join(out, "fonts"), { recursive: true });
 cpSync(join(root, "pagelib", "fonts"), join(out, "fonts"), { recursive: true, filter: (src) => !src.endsWith(".md") });
 
 const kit = join(root, "..", "kit", "src");
-writeFileSync(join(out, "frame.css"), `${readFileSync(join(kit, "kit.css"), "utf8")}\n${readFileSync(join(kit, "page.css"), "utf8")}`);
+writeFileSync(join(out, "frame.css"), ["kit.css", "page.css", "scrollbars.css"].map((file) => readFileSync(join(kit, file), "utf8")).join("\n"));
 
 /** The custom properties of every top-level rule whose selector is exactly this, later ones winning. */
 function block(css, selector) {

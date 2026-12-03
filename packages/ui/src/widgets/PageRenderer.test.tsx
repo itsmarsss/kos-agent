@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { PageSpec } from "@kos/shared";
+import scrollbarsCss from "@kos/kit/scrollbars.css?raw";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -179,6 +180,18 @@ describe("chart widget", () => {
     expect(doc.indexOf(policy)).toBeGreaterThan(-1);
     expect(doc.indexOf(policy)).toBeLessThan(doc.indexOf("<script>(function(){var d=Object.defineProperty"));
     expect(doc.indexOf("RTCPeerConnection")).toBeLessThan(doc.indexOf("x.example"));
+  });
+
+  it("gives custom_html the kit's scrollbars, with the shell's tokens, before the widget's markup", () => {
+    document.documentElement.style.setProperty("--line-strong", "#3a4150");
+    const { container } = render(
+      <PageRenderer spec={{ id: "p", title: "P", widgets: [{ type: "custom_html", html: "<style>::-webkit-scrollbar{width:12px}</style><p>mine</p>" }] }} data={{}} />,
+    );
+    const doc = container.querySelector("iframe")!.getAttribute("srcdoc")!;
+    document.documentElement.style.removeProperty("--line-strong");
+    expect(doc).toContain(scrollbarsCss);
+    expect(doc).toContain(":root{--line-strong:#3a4150}");
+    expect(doc.indexOf("@layer kos-scrollbars")).toBeLessThan(doc.indexOf("<style>::-webkit-scrollbar{width:12px}"));
   });
 
   it("repairs a closing tag the model escaped as if it were in a JS string", () => {

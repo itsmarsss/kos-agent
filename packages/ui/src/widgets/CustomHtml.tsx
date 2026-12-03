@@ -1,6 +1,7 @@
 import { PAGE_CSP, RTC_GUARD, type CustomHtmlWidget } from "@kos/shared";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
+import { frameScrollbars } from "./framecss.js";
 import type { WidgetProps } from "./types.js";
 
 /**
@@ -59,6 +60,7 @@ function frameDocument(html: string): string {
     "a{color:inherit}img,table{max-width:100%}",
     "table{border-collapse:collapse}th,td{border-bottom:1px solid var(--line);",
     "padding:.35rem .4rem;text-align:left}th{color:var(--muted);font-weight:500}",
+    typeof window === "undefined" ? "" : frameScrollbars(),
     "</style></head><body>",
     unescapeClosingTags(html),
     // The frame is cross-origin, so the parent cannot measure it. It reports
