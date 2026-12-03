@@ -4,6 +4,7 @@ import { projectTable, slugify } from "../systems/identifiers.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { maintains, reachable } from "./fence.js";
 import { reachOf } from "./sql.js";
+import { formatDate, formatWall, parseDate, parseWall } from "../calendar/zone.js";
 
 /**
  * First-party multi-instance tasks module. Blueprint = this module; each
@@ -48,7 +49,12 @@ function ensureInstanceSchema(
       `SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?`,
     )
     .get(phys);
-  if (exists) return;
+  if (exists) {
+    // Lists made before tasks had due dates get the column, through migrate so it is in the list's history.
+    const columns = db.prepare(`SELECT name FROM pragma_table_info(?)`).all(phys) as { name: string }[];
+    if (!columns.some((c) => c.name === "due")) migrator.migrate(slug, { op: "add_column", table: "items", column: DUE_COLUMN });
+    return;
+  }
   migrator.migrate(slug, {
     op: "create_table",
     table: "items",
@@ -60,8 +66,26 @@ function ensureInstanceSchema(
       // no default this column could only be filled by the agent, and adding
       // a task from its own page failed on the NOT NULL constraint.
       { name: "created_at", type: "INTEGER", notNull: true, default: { expr: "now" } },
+      DUE_COLUMN,
     ],
   });
+}
+
+/**
+ * When a task is due, on the owner's clock: a date ("2026-12-03") or a date
+ * and time ("2026-12-03T17:00"). A task with one is on the calendar.
+ */
+const DUE_COLUMN = { name: "due", type: "TEXT" };
+
+/** A due date or time as given, checked; null clears it. */
+function dueOf(value: unknown): string | null {
+  if (value === null || value === "") return null;
+  const text = typeof value === "string" ? value.trim() : "";
+  const date = parseDate(text);
+  if (date) return formatDate(date);
+  const wall = parseWall(text);
+  if (wall) return formatWall(wall);
+  throw new Error("due is a date \"YYYY-MM-DD\" or a date and time \"YYYY-MM-DDTHH:MM\" on the owner's clock, or null to clear it");
 }
 
 /** Whether this chat may read and change the list: its own project's, made this turn, Maintenance's or the root's. */
@@ -155,12 +179,13 @@ function defineTasksTools(ctx: ModuleContext): void {
     {
       name: "tasks.add",
       description:
-        "Add a task item to an existing list. instance = project slug (e.g. tonight from create_list). Safe; no approval needed.",
+        "Add a task item to an existing list. instance = project slug (e.g. tonight from create_list). due puts it on the owner's calendar. Safe; no approval needed.",
       inputSchema: {
         type: "object",
         properties: {
           instance: { type: "string", description: "project slug from create_list" },
           title: { type: "string" },
+          due: { type: "string", description: "When it is due, on the owner's clock: \"YYYY-MM-DD\" or \"YYYY-MM-DDTHH:MM\"." },
         },
         required: ["instance", "title"],
       },
@@ -168,14 +193,15 @@ function defineTasksTools(ctx: ModuleContext): void {
     (input) => {
       const slug = listIn(ctx, input);
       const title = str(input, "title");
+      const due = input.due === undefined ? null : dueOf(input.due);
       const table = itemsTable(slug);
       const info = db
         .prepare(
-          `INSERT INTO ${table} (title, done, created_at) VALUES (?, 0, ?)`,
+          `INSERT INTO ${table} (title, done, created_at, due) VALUES (?, 0, ?, ?)`,
         )
-        .run(title, Date.now());
+        .run(title, Date.now(), due);
       manifest.touchProject(slug);
-      return JSON.stringify({ id: Number(info.lastInsertRowid), title });
+      return JSON.stringify({ id: Number(info.lastInsertRowid), title, ...(due ? { due } : {}) });
     },
     { floor: "safe" },
     { tags: ["tasks"] },
@@ -244,6 +270,37 @@ function defineTasksTools(ctx: ModuleContext): void {
   );
 }
 
+function defineDueTool(ctx: ModuleContext): void {
+  const { db, manifest } = requireServices(ctx);
+  ctx.registerTool(
+    {
+      name: "tasks.set_due",
+      description: "Set or clear when a task is due (due: \"YYYY-MM-DD\" or \"YYYY-MM-DDTHH:MM\" on the owner's clock, or null). A task with a due date is on the owner's calendar.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          instance: { type: "string" },
+          id: { type: "number" },
+          due: { type: ["string", "null"] },
+        },
+        required: ["instance", "id", "due"],
+      },
+    },
+    (input) => {
+      const slug = listIn(ctx, input);
+      const id = Number(input.id);
+      if (!Number.isInteger(id)) throw new Error("id must be an integer");
+      const due = dueOf(input.due);
+      const info = db.prepare(`UPDATE ${itemsTable(slug)} SET due = ? WHERE id = ?`).run(due, id);
+      if (info.changes === 0) throw new Error(`task not found: ${id}`);
+      manifest?.touchProject(slug);
+      return JSON.stringify({ id, due });
+    },
+    { floor: "safe" },
+    { tags: ["tasks"] },
+  );
+}
+
 function writeTasksPage(
   pages: NonNullable<ReturnType<typeof requireServices>["pages"]>,
   slug: string,
@@ -292,16 +349,18 @@ function writeTasksPage(
 export const tasksModule: KosModule = {
   manifest: {
     name: "tasks",
-    version: "1.0.0",
+    version: "1.1.0",
     provides: [
       { kind: "tool", name: "tasks.create_list", version: "1.0.0" },
       { kind: "tool", name: "tasks.add", version: "1.0.0" },
       { kind: "tool", name: "tasks.list", version: "1.0.0" },
       { kind: "tool", name: "tasks.complete", version: "1.0.0" },
+      { kind: "tool", name: "tasks.set_due", version: "1.0.0" },
     ],
     riskTier: "safe",
   },
   activate(ctx) {
     defineTasksTools(ctx);
+    defineDueTool(ctx);
   },
 };

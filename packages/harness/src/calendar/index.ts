@@ -1,0 +1,58 @@
+import type { CronJob } from "../cron/types.js";
+import type { RunRecord } from "../ops/runs.js";
+import type { Db } from "../store/db.js";
+import type { SettingsStore } from "../store/settings.js";
+import { Calendar } from "./feed.js";
+import { GoogleCalendar } from "./google.js";
+import { LocalCalendar } from "./local.js";
+import { createCalendarModule } from "./module.js";
+import { Reminders } from "./reminders.js";
+import { RunsCalendar } from "./runs.js";
+import { migrateCalendar } from "./schema.js";
+import { TasksCalendar } from "./tasks.js";
+import type { Trust } from "./types.js";
+
+export { Calendar, CALENDAR_SETTINGS_KEY } from "./feed.js";
+export { CALENDAR_FAMILY, CALENDAR_READ_TOOL } from "./module.js";
+export { scheduleNote } from "./note.js";
+export { calendarRoute } from "./routes.js";
+export { CALENDAR_TABLES } from "./schema.js";
+
+/** What the calendar is built from: KOS's own stores, the Google server, and the owner's zone. */
+export interface CalendarHost {
+  db: Db;
+  settings: SettingsStore;
+  timezone: () => string;
+  google: {
+    call: (tool: string, args: Record<string, unknown>) => Promise<string>;
+    email: () => string | undefined;
+    connected: () => boolean;
+  };
+  jobs: () => CronJob[];
+  upcoming: (jobId: number, count: number) => number[];
+  runs: (from: number, to: number, limit: number) => RunRecord[];
+  taskLists: () => { slug: string; name: string }[];
+  tableTrust: (table: string) => Trust;
+  /** Post to the owner alone. */
+  send: (text: string, external: boolean) => Promise<void>;
+  halted: () => boolean;
+  report: (message: string) => void;
+}
+
+/** The calendar, its reminders and its module, its tables brought up to date first. Throws when its tables cannot be (schema.ts). */
+export function createCalendar(host: CalendarHost): { calendar: Calendar; module: ReturnType<typeof createCalendarModule> } {
+  migrateCalendar(host.db);
+  // The sources read the settings and the zone through the calendar, once it exists: called only after.
+  const settings = (): ReturnType<Calendar["settings"]> => calendar.settings();
+  const zone = (): string => calendar.timezone();
+  const calendar: Calendar = new Calendar({
+    local: new LocalCalendar(host.db, { timezone: zone, defaultReminders: () => settings().defaultReminders }),
+    google: new GoogleCalendar({ db: host.db, ...host.google, settings: () => settings().google, timezone: zone, report: host.report }),
+    runs: new RunsCalendar({ jobs: host.jobs, upcoming: host.upcoming, runs: host.runs }),
+    tasks: new TasksCalendar({ db: host.db, lists: host.taskLists, trust: host.tableTrust, timezone: zone }),
+    settings: host.settings,
+    timezone: host.timezone,
+  });
+  const reminders = new Reminders({ calendar, db: host.db, send: host.send, halted: host.halted, report: host.report });
+  return { calendar, module: createCalendarModule({ calendar, reminders }) };
+}

@@ -126,6 +126,14 @@ export class RunsLog {
     return rows.map(toRecord);
   }
 
+  /** The runs of one kind started in [from, to), oldest first, at most `limit`: a calendar's window. */
+  between(kind: string, from: number, to: number, limit = 2000): RunRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM runs_log WHERE kind = ? AND started_at >= ? AND started_at < ? ORDER BY started_at LIMIT ?`)
+      .all(kind, from, to, limit) as Row[];
+    return rows.map(toRecord);
+  }
+
   /** The finished runs of one thing, newest first: a job's, by its id. */
   finishedFor(kind: string, ref: string, limit = 50): RunRecord[] {
     const rows = this.db

@@ -13,6 +13,7 @@ import { Migrator } from "../systems/migrate.js";
 import { PageStore } from "../systems/pages.js";
 import { systemsModule } from "./systems.js";
 import { tasksModule } from "./tasks.js";
+import { TasksCalendar } from "../calendar/tasks.js";
 
 describe("tasksModule", () => {
   let root: string;
@@ -155,4 +156,34 @@ describe("tasksModule", () => {
     await new ModuleLoader(toolRegistryContext(blob, { workspace: ws, db: ws.db, secrets: new SecretsRegistry(), manifest, migrator, pages, callerBlob: () => ({ name: "helper", id: "b1" }) })).load([tasksModule]);
     expect((await blob.execute("tasks.list", { instance: "groceries" })).isError).toBe(true);
   });
+  it("keeps when a task is due, adds the column to a list made before due dates, and puts it on the calendar", async () => {
+    // A list as an older KOS made it: no due column.
+    const old = manifest.createProject({ name: "Old list", type: "tasks", module: "tasks", instancing: "multi" });
+    migrator.migrate(old.slug, { op: "create_table", table: "items", columns: [
+      { name: "id", type: "INTEGER", primaryKey: true },
+      { name: "title", type: "TEXT", notNull: true },
+      { name: "done", type: "INTEGER", notNull: true, default: 0 },
+      { name: "created_at", type: "INTEGER", notNull: true, default: { expr: "now" } },
+    ] });
+    ws.db.prepare(`INSERT INTO old_list_items (title, done, created_at) VALUES ('kept', 0, 1)`).run();
+    const added = await registry.execute("tasks.add", { instance: "old_list", title: "file taxes", due: "2026-12-10" });
+    expect(JSON.parse(added.content)).toMatchObject({ title: "file taxes", due: "2026-12-10" });
+    expect(migrator.history(old.slug).map((m) => m.op)).toEqual(["create_table", "add_column"]);
+    const rows = JSON.parse((await registry.execute("tasks.list", { instance: "old_list" })).content) as { id: number; title: string; due: string | null }[];
+    expect(rows.map((r) => [r.title, r.due]).sort()).toEqual([["file taxes", "2026-12-10"], ["kept", null]]);
+
+    const kept = rows.find((r) => r.title === "kept")!;
+    expect((await registry.execute("tasks.set_due", { instance: "old_list", id: kept.id, due: "2026-12-04T17:00:00" })).isError).toBe(false);
+    expect((await registry.execute("tasks.set_due", { instance: "old_list", id: kept.id, due: "friday" })).content).toMatch(/YYYY-MM-DD/);
+
+    const calendar = new TasksCalendar({ db: ws.db, lists: () => [{ slug: "old_list", name: "Old list" }], trust: () => "owner", timezone: () => "America/Toronto" });
+    const { items } = calendar.read({ from: Date.parse("2026-12-01T00:00:00Z"), to: Date.parse("2026-12-31T00:00:00Z") });
+    expect(items.map((i) => [i.title, i.start, i.allDay])).toEqual([
+      ["kept", "2026-12-04T22:00:00Z", false],
+      ["file taxes", "2026-12-10T05:00:00Z", true],
+    ].sort((a, b) => String(a[1]).localeCompare(String(b[1]))));
+    expect((await registry.execute("tasks.set_due", { instance: "old_list", id: kept.id, due: null })).isError).toBe(false);
+    expect(calendar.read({ from: 0, to: Date.parse("2027-01-01T00:00:00Z") }).items.map((i) => i.title)).toEqual(["file taxes"]);
+  });
 });
+
