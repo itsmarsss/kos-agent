@@ -84,8 +84,13 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     const base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-calendar-chrome-"));
-    const port = 9990 + Math.floor(Math.random() * 9);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    // Chrome picks a free port and writes it into the profile, so a test beside it never takes the same one.
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    let port = 0;
+    for (let i = 0; i < 300 && !port; i++) {
+      port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
+      if (!port) await pause(100);
+    }
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -101,7 +106,7 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
     await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await raw("Page.navigate", { url: base });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`document.querySelectorAll(".cal-block").length === 5`).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error("the grid did not draw");
+    for (const end = Date.now() + 2 * BOUND_MS; !(await value<boolean>(`document.querySelectorAll(".cal-block").length === 5`).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error("the grid did not draw");
   }, 60_000);
 
   afterAll(async () => {

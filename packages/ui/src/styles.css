@@ -8642,3 +8642,8 @@ img.ov-shape { object-fit: fill; }
 /* The reminders' tags and the picker that adds one, at one height. */
 .cal-form-reminders .tag, .cal-form-reminders .sel-button { height: var(--control-h-sm); }
 .cal-form-reminders .sel-button { font-size: var(--text-sm); }
+/* A calendar's id to read, and Add beside it, at one height. */
+.cal-settings-add { display: flex; gap: 0.5rem; max-width: 32rem; margin-top: 0.35rem; }
+.cal-settings-add .kos-input { flex: 1; min-width: 0; }
+.cal-settings-head { flex-wrap: wrap; row-gap: 0.15rem; }
+.cal-settings-head strong { white-space: nowrap; }

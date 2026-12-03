@@ -14,7 +14,7 @@ describe("the calendar's settings", () => {
   });
 
   it("holds a number KOS would refuse, by its field", () => {
-    expect(formProblems({ ...formOf(SAVED), refreshMinutes: "2", futureDays: "1.5" })).toEqual({ refreshMinutes: "A whole number from 5 to 1440.", futureDays: "A whole number from 1 to 365." });
+    expect(formProblems({ ...formOf(SAVED), refreshMinutes: "2", futureDays: "1.5" })).toEqual({ refreshMinutes: "A whole number from 5 to 1,440.", futureDays: "A whole number from 1 to 365." });
     expect(formProblems(formOf(SAVED))).toEqual({});
   });
 });
