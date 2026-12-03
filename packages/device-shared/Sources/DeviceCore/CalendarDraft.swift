@@ -182,23 +182,46 @@ public struct CalendarDraft: Equatable, Sendable {
   }
 
   /// When a whole series is now, moved from `before` (the occurrence opened) as the web's `seriesFields` does: the
-  /// series' own first day shifted by as many days as the occurrence moved, at the time picked, as wall times on the
-  /// owner's clock, and the event put on the owner's zone when it was kept on another. The occurrence's own date is
-  /// never sent, so moving the 7 December one of a series begun in September keeps September.
-  public func seriesTimes(from before: CalendarDraft, event: CalendarEvent, clock: CalendarClock) -> [String: JSONValue] {
-    let moved = clock.calendar.dateComponents([.day], from: clock.startOfDay(before.start), to: clock.startOfDay(start)).day ?? 0
-    let first = CivilDay.add(moved, to: String(event.start.prefix(10)))
+  /// series' own first day, read on the owner's clock, shifted by as many days as the occurrence moved, at the time
+  /// picked, as wall times on the owner's clock (`zone`, the feed's own name for it), and the event put on the owner's
+  /// zone when it was kept on another. The occurrence's own date is never sent, so moving the 7 December one of a
+  /// series begun in September keeps September.
+  public func seriesTimes(from before: CalendarDraft, event: CalendarEvent, clock: CalendarClock, zone: String) -> [String: JSONValue] {
+    let moved = days(from: before.start, to: start, clock: clock)
+    let first = CivilDay.add(moved, to: Self.firstDay(of: event, clock: clock))
     if allDay {
-      let span = clock.calendar.dateComponents([.day], from: clock.startOfDay(start), to: clock.startOfDay(max(lastDay, start))).day ?? 0
+      let span = days(from: start, to: max(lastDay, start), clock: clock)
       return ["date": .string(first), "endDate": .string(CivilDay.add(kind == .event ? span + 1 : 1, to: first))]
     }
     let minutes = Int(clock.minutes(start))
+    // The length as the clock face reads it, as KOS counts a series' (wallMinutes): 23:00 to 03:00 is four hours
+    // whichever night the clocks change.
+    let length = days(from: start, to: end, clock: clock) * 1440 + Int(clock.minutes(end)) - minutes
     var body: [String: JSONValue] = [
       "start": .string(CivilDay.wall(first, minutes: minutes)),
-      "end": kind == .event ? .string(CivilDay.wall(first, minutes: minutes + Int(end.timeIntervalSince(start) / 60))) : .null,
+      "end": kind == .event ? .string(CivilDay.wall(first, minutes: minutes + length)) : .null,
     ]
-    if event.tz != clock.zone.identifier { body["tz"] = .string(clock.zone.identifier) }
+    if event.tz != zone { body["tz"] = .string(zone) }
     return body
+  }
+
+  /// Whole days between the days two moments fall on, on the clock.
+  private func days(from a: Date, to b: Date, clock: CalendarClock) -> Int {
+    clock.calendar.dateComponents([.day], from: clock.startOfDay(a), to: clock.startOfDay(b)).day ?? 0
+  }
+
+  /// The series' first day on the owner's clock: a timed one kept on another zone is read there first (a Paris 01:00
+  /// is the day before in Toronto), an all-day one is its date wherever it is read.
+  static func firstDay(of event: CalendarEvent, clock: CalendarClock) -> String {
+    let day = String(event.start.prefix(10))
+    guard !event.allDay, event.start.count >= 16, let there = TimeZone(identifier: event.tz) else { return day }
+    let parts = day.split(separator: "-").compactMap { Int($0) }
+    let time = event.start.dropFirst(11).split(separator: ":").compactMap { Int($0) }
+    guard parts.count == 3, time.count >= 2 else { return day }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = there
+    guard let instant = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: time[0], minute: time[1])) else { return day }
+    return clock.key(instant)
   }
 
   /// When it is: a day and the day after its last, or a start and (for an event) an end.

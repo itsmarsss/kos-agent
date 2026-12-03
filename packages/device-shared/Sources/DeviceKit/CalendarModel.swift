@@ -69,6 +69,9 @@ public final class CalendarModel: ObservableObject {
     anchor = CalendarClock(zone: zone).startOfDay(now())
   }
 
+  /// The owner's zone as KOS names it, compared as written ("UTC" stays "UTC", where a TimeZone would say "GMT").
+  private var zoneName: String { feed?.timezone ?? soon?.timezone ?? zone.identifier }
+
   /// The owner's clock, once KOS has named their zone; this device's until then.
   public var clock: CalendarClock { CalendarClock(zone: zone) }
 
@@ -200,9 +203,9 @@ public final class CalendarModel: ObservableObject {
   }
 
   /// Changes a KOS item to the draft, for the occurrences `scope` names; true once KOS has it (or nothing changed).
-  @discardableResult
   /// A new rule is the series' whatever `scope` says: there is no "this one" of how it repeats, and KOS clears the
   /// rule of an occurrence moved out. A whole series' times are its own first start moved, read from KOS first.
+  @discardableResult
   public func change(_ item: CalendarItem, to draft: CalendarDraft, scope: CalendarScope?) async -> Bool {
     if let problem = draft.problem { return refuse(problem) }
     let before = CalendarDraft(item, clock: clock)
@@ -215,7 +218,7 @@ public final class CalendarModel: ObservableObject {
       var fields = draft.plainBody(from: before)
       if series {
         let event = try await dashboard.get(CalendarEventAnswer.self, target.path).event
-        fields.merge(draft.seriesTimes(from: before, event: event, clock: clock)) { _, new in new }
+        fields.merge(draft.seriesTimes(from: before, event: event, clock: clock, zone: zoneName)) { _, new in new }
       } else {
         fields = draft.changeBody(from: before, clock: clock)
       }

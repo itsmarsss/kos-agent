@@ -297,21 +297,56 @@ struct CalendarTests {
     let series = try septemberSeries()
     var later = before
     later.moveStart(to: at("2026-12-07T15:00:00Z"))
-    #expect(later.seriesTimes(from: before, event: series, clock: toronto) == ["start": .string("2026-09-07T10:00"), "end": .string("2026-09-07T10:15")])
+    #expect(later.seriesTimes(from: before, event: series, clock: toronto, zone: "America/Toronto") == ["start": .string("2026-09-07T10:00"), "end": .string("2026-09-07T10:15")])
     // A day later, as the occurrence moved: the series' first day by as many days.
     var tuesday = before
     tuesday.moveStart(to: at("2026-12-08T14:00:00Z"))
-    #expect(tuesday.seriesTimes(from: before, event: series, clock: toronto) == ["start": .string("2026-09-08T09:00"), "end": .string("2026-09-08T09:15")])
+    #expect(tuesday.seriesTimes(from: before, event: series, clock: toronto, zone: "America/Toronto") == ["start": .string("2026-09-08T09:00"), "end": .string("2026-09-08T09:15")])
     // Kept on another zone, it is put on the owner's, where the time was picked.
     let paris = try decode(CalendarEvent.self, #"{"id":"evt_0123456789ab","kind":"event","title":"x","start":"2026-09-07T15:00","tz":"Europe/Paris"}"#)
-    #expect(later.seriesTimes(from: before, event: paris, clock: toronto)["tz"] == .string("America/Toronto"))
+    #expect(later.seriesTimes(from: before, event: paris, clock: toronto, zone: "America/Toronto")["tz"] == .string("America/Toronto"))
     // All day: the first day moved, the span kept.
     var allDay = before
     allDay.allDay = true
     allDay.start = toronto.date("2026-12-09")!
     allDay.lastDay = toronto.date("2026-12-10")!
-    #expect(allDay.seriesTimes(from: before, event: series, clock: toronto) == ["date": .string("2026-09-09"), "endDate": .string("2026-09-11")])
+    #expect(allDay.seriesTimes(from: before, event: series, clock: toronto, zone: "America/Toronto") == ["date": .string("2026-09-09"), "endDate": .string("2026-09-11")])
     #expect(CivilDay.wall("2026-12-31", minutes: 1500) == "2027-01-01T01:00")
+  }
+
+  @Test func keepsASeriesLengthOnTheClockFaceAcrossTheFallBack() throws {
+    // 23:00 to 03:00 across the night Toronto falls back (1 November 2026): five hours elapsed, four on the clock.
+    let night = CalendarItem(
+      id: "local:evt_00000000000a@2026-10-31", source: .local, kind: .event, title: "Night shift", start: at("2026-11-01T03:00:00Z"),
+      end: at("2026-11-01T08:00:00Z"), editable: true, recurrence: "FREQ=WEEKLY", eventId: "evt_00000000000a", occurrence: "2026-10-31")
+    let draft = CalendarDraft(night, clock: toronto)
+    let series = try decode(CalendarEvent.self, #"{"id":"evt_00000000000a","kind":"event","title":"Night shift","start":"2026-10-03T23:00","end":"2026-10-04T03:00","tz":"America/Toronto"}"#)
+    #expect(draft.seriesTimes(from: draft, event: series, clock: toronto, zone: "America/Toronto") == ["start": .string("2026-10-03T23:00"), "end": .string("2026-10-04T03:00")])
+  }
+
+  @Test func comparesTheZoneAsKOSNamesIt() throws {
+    let utc = CalendarClock(zone: TimeZone(identifier: "UTC")!)
+    let item = CalendarItem(
+      id: "local:evt_00000000000b@2026-12-07", source: .local, kind: .event, title: "x", start: at("2026-12-07T09:00:00Z"), end: at("2026-12-07T10:00:00Z"),
+      editable: true, recurrence: "FREQ=DAILY", eventId: "evt_00000000000b", occurrence: "2026-12-07")
+    let before = CalendarDraft(item, clock: utc)
+    var later = before
+    later.moveStart(to: at("2026-12-07T10:00:00Z"))
+    let event = try decode(CalendarEvent.self, #"{"id":"evt_00000000000b","kind":"event","title":"x","start":"2026-12-01T09:00","tz":"UTC"}"#)
+    #expect(later.seriesTimes(from: before, event: event, clock: utc, zone: "UTC")["tz"] == nil)
+  }
+
+  @Test func readsASeriesKeptOnAnotherZoneOnTheOwnersDays() throws {
+    // 01:00 in Paris on 8 September is 19:00 on the 7th in Toronto; moved to 20:00, it stays on the 7th (a Monday).
+    let occurrence = CalendarItem(
+      id: "local:evt_00000000000c@2026-12-07", source: .local, kind: .event, title: "Call", start: at("2026-12-08T00:00:00Z"),
+      end: at("2026-12-08T00:30:00Z"), editable: true, recurrence: "FREQ=WEEKLY", eventId: "evt_00000000000c", occurrence: "2026-12-07")
+    let before = CalendarDraft(occurrence, clock: toronto)
+    var later = before
+    later.moveStart(to: at("2026-12-08T01:00:00Z"))
+    let paris = try decode(CalendarEvent.self, #"{"id":"evt_00000000000c","kind":"event","title":"Call","start":"2026-09-08T01:00","end":"2026-09-08T01:30","tz":"Europe/Paris"}"#)
+    #expect(later.seriesTimes(from: before, event: paris, clock: toronto, zone: "America/Toronto")
+      == ["start": .string("2026-09-07T20:00"), "end": .string("2026-09-07T20:30"), "tz": .string("America/Toronto")])
   }
 
   @Test func readsRunsCutInThePast() throws {
