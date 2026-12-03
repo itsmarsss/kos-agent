@@ -56,14 +56,14 @@ struct CalendarModelTests {
   @Test func saysWhyAReadFailedAndKeepsWhatItHad() async {
     var fail = false
     let line = Line { request in
-      fail ? DashboardReply(call: request.call, status: 409, body: .object(["error": .string("The calendar is switched off.")])) : DashboardReply(call: request.call, status: 200, body: self.feed())
+      fail ? DashboardReply(call: request.call, status: 400, body: .object(["error": .string("from must be a date")])) : DashboardReply(call: request.call, status: 200, body: self.feed())
     }
     let model = CalendarModel(dashboard: dashboard(line), span: .week, now: { self.at("2026-12-03T16:00:00Z") })
     await model.load()
     fail = true
     await model.load()
     #expect(model.feed != nil)
-    #expect(model.error == "KOS couldn't do that: The calendar is switched off.")
+    #expect(model.error == "KOS couldn't do that: from must be a date")
   }
 
   @Test func changesOneOccurrenceByTheEventsIdWithItsScope() async throws {
@@ -113,6 +113,58 @@ struct CalendarModelTests {
     let soon = CalendarModel.soon(feed, now: at("2026-12-03T16:00:00Z"))
     #expect(soon.today.map(\.id) == ["c", "d"])
     #expect(soon.next.map(\.id) == ["f"])
+  }
+
+  // MARK: KOS for Mac's line
+
+  /// KOS's relay as it answers a Mac (docs/computer.md): the calendar's routes alone, anything else refused in its
+  /// own words, which were written for a phone.
+  private func macRelay(_ line: Line) -> Dashboard {
+    let dashboard = dashboard(line)
+    dashboard.asks = CalendarModel.isCalendarPath
+    dashboard.relayWords = false
+    return dashboard
+  }
+
+  @Test func asksKOSForTheCalendarsRoutesAloneFromAMac() async throws {
+    let line = Line { request in
+      CalendarModel.isCalendarPath(request.path)
+        ? DashboardReply(call: request.call, status: 200, body: self.feed())
+        : DashboardReply(call: request.call, error: "A phone cannot ask the dashboard for that.")
+    }
+    let dashboard = macRelay(line)
+    let model = CalendarModel(dashboard: dashboard, span: .week)
+    await model.load()
+    await model.refreshGoogle()
+    #expect(line.asked.allSatisfy { CalendarModel.isCalendarPath($0.path) })
+    #expect(line.asked.map(\.path).contains("/api/calendar/refresh"))
+    // Anything else is refused here, before it goes on the line.
+    await #expect(throws: Dashboard.Refusal("This app doesn't ask KOS for that.")) { try await dashboard.post("/api/approve", body: .object(["id": .number(1)])) }
+    #expect(!line.asked.contains { $0.path == "/api/approve" })
+    #expect(!CalendarModel.isCalendarPath("/api/calendarx") && !CalendarModel.isCalendarPath("/api/inbox"))
+  }
+
+  @Test func saysKOSsRefusalInWordsThatFitAMac() async {
+    let line = Line { DashboardReply(call: $0.call, error: "The phone is asking for too much at once. Try again in a moment.") }
+    let model = CalendarModel(dashboard: macRelay(line), span: .week)
+    await model.load()
+    #expect(model.error == Dashboard.refused)
+    #expect(model.error?.contains("phone") == false)
+  }
+
+  @Test func saysTheCalendarIsSwitchedOffAndComesBackWhenItIsOn() async {
+    var on = false
+    let line = Line { request in
+      on ? DashboardReply(call: request.call, status: 200, body: self.feed())
+        : DashboardReply(call: request.call, status: 409, body: .object(["error": .string("the calendar is switched off (Settings > Modules)")]))
+    }
+    let model = CalendarModel(dashboard: macRelay(line), span: .week)
+    await model.load()
+    await model.loadSoon()
+    #expect(model.off && model.feed == nil && model.error == nil && model.soon == nil)
+    on = true
+    await model.load()
+    #expect(!model.off && model.feed != nil)
   }
 
   // MARK: Outside words, drawn

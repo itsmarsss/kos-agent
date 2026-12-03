@@ -43,13 +43,16 @@ extension RenderTests {
   }
 
   /// A phone whose KOS answers the calendar's routes with `calendarFeed`, read.
-  func calendarPhone(span: CalendarModel.Span) async -> Phone {
+  func calendarPhone(span: CalendarModel.Span, off: Bool = false) async -> Phone {
     let phone = Phone.preview()
     online(phone)
     let dashboard = phone.board.dashboard
     dashboard.tell = { [weak dashboard] event in
       guard case .dashboard(let request) = event else { return false }
-      dashboard?.received(DashboardReply(call: request.call, status: 200, body: Self.calendarFeed()))
+      dashboard?.received(
+        off
+          ? DashboardReply(call: request.call, status: 409, body: .object(["error": .string("the calendar is switched off (Settings > Modules)")]))
+          : DashboardReply(call: request.call, status: 200, body: Self.calendarFeed()))
       return true
     }
     phone.board.calendar.span = span
@@ -81,6 +84,19 @@ extension RenderTests {
       SheetOver(height: 0.92) { Tabbed(tab: .more) { CalendarScreen(calendar: calendar, toasts: phone.board.toasts) } } sheet: {
         CalendarSheet { CalendarEditor(model: calendar, item: standup, large: true) {} }
       }
+    }
+  }
+
+  @Test func theCalendarSwitchedOff() async throws {
+    let phone = await calendarPhone(span: .agenda, off: true)
+    #expect(phone.board.calendar.off)
+    try render("calendar-off", only: ["390"]) { Tabbed(tab: .more) { CalendarScreen(calendar: phone.board.calendar, toasts: phone.board.toasts) } }
+    phone.glance.received(Self.glance())
+    phone.board.overview.home.value = try Self.read(
+      Routes.Home.self,
+      #"{"approvals":[],"runs":[],"health":{"ok":true,"failing":[],"recent":{"total":0,"errors":0,"rate":0}},"projects":[],"chats":[],"upcoming":[],"memory":{"claims":0,"unread":0,"extraction":true,"decisions":0,"jobs":[]}}"#)
+    try render("overview-calendar-off", only: ["390"]) {
+      Tabbed(tab: .more) { OverviewScreen(overview: phone.board.overview, glance: phone.glance, calendar: phone.board.calendar) }
     }
   }
 

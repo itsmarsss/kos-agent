@@ -62,12 +62,17 @@ struct CalendarRenderTests {
     return try! JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
   }
 
-  /// A calendar whose KOS answers with `feed`, read.
-  private func calendar(_ span: CalendarModel.Span) async -> CalendarModel {
+  /// A calendar whose KOS answers with `feed` (or, switched off, 409), read, over the Mac's line as the app sets it.
+  private func calendar(_ span: CalendarModel.Span, off: Bool = false) async -> CalendarModel {
     let dashboard = Dashboard(sleep: { _ in try? await Task.sleep(for: .seconds(60)) })
+    dashboard.asks = CalendarModel.isCalendarPath
+    dashboard.relayWords = false
     dashboard.tell = { [weak dashboard] event in
       guard case .dashboard(let request) = event else { return false }
-      dashboard?.received(DashboardReply(call: request.call, status: 200, body: Self.feed()))
+      dashboard?.received(
+        off
+          ? DashboardReply(call: request.call, status: 409, body: .object(["error": .string("the calendar is switched off (Settings > Modules)")]))
+          : DashboardReply(call: request.call, status: 200, body: Self.feed()))
       return true
     }
     let model = CalendarModel(dashboard: dashboard, span: span)
@@ -92,6 +97,18 @@ struct CalendarRenderTests {
     for (name, editor) in [("new", CalendarEditor(model: model, day: Date()) {}), ("repeating", CalendarEditor(model: model, item: standup) {})] {
       try render("calendar-editor-\(name)", editor.padding(18).frame(width: CalendarView.panel, height: 860, alignment: .top).background(Theme.panel), size: CGSize(width: CalendarView.panel, height: 860))
     }
+  }
+
+  @Test func theCalendarSwitchedOff() async throws {
+    let model = await calendar(.week, off: true)
+    #expect(model.off)
+    try render("calendar-off", CalendarView(model: model), size: CalendarView.size)
+    let home = HomeModel()
+    home.kos = [KOSEntry(id: "d1", host: "127.0.0.1:4417", dashboard: URL(string: "http://127.0.0.1:4417"), deviceName: "Studio MacBook", link: .connected, askFirst: true)]
+    home.screenGranted = true
+    home.inputGranted = true
+    home.calendar = model
+    try render("home-calendar-off", HomeView(model: home), size: CGSize(width: HomeView.width, height: HomeView.height))
   }
 
   @Test func theHomesToday() async throws {

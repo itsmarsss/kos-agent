@@ -223,6 +223,14 @@ struct CalendarTests {
     #expect(CalendarTarget(single, scope: .all)?.fields() == .object([:]))
   }
 
+  @Test func namesAnOccurrenceByItsDayAlone() {
+    let timed = CalendarItem(
+      id: "local:evt_0123456789ab@2026-12-07T09:00", source: .local, kind: .event, title: "x", start: Date(), editable: true,
+      recurrence: "FREQ=DAILY", eventId: "evt_0123456789ab", occurrence: "2026-12-07T09:00")
+    #expect(CalendarTarget(timed, scope: .this) == nil)
+    #expect(CalendarTarget(timed, scope: .all)?.fields() == .object(["scope": .string("all")]))
+  }
+
   @Test func changesNothingItDoesNotKeep() throws {
     let lunch = try decode(CalendarFeed.self, Self.documented).items[1]
     #expect(lunch.scopeChoices.isEmpty && CalendarTarget(lunch, scope: .all) == nil)
