@@ -1,4 +1,4 @@
-import { addDays, daysBetween, weekdayOf, type Day } from "./time.js";
+import { addDays, daysBetween, isDay, weekdayOf, type Day } from "./time.js";
 
 /**
  * How a KOS event repeats, as Google Calendar asks it: presets read from the
@@ -208,19 +208,6 @@ export function withEnd(rule: string, ends: Ends): string {
   return r ? formatRepeat({ ...r, ends }) : rule;
 }
 
-/** Which preset a rule is for a start day (its end aside), "custom" for one no preset makes, "none" for none. */
-export function presetKeyOf(rule: string | null, start: Day): RepeatPreset["key"] | "custom" {
-  if (!rule) return "none";
-  const base = withoutEnd(rule);
-  const found = presetsFor(start).find((p) => p.rule === base);
-  if (found) return found.key;
-  // The plain rules an earlier editor wrote repeat on the start's own weekday, date or day of the year.
-  if (base === "FREQ=WEEKLY") return "weekly";
-  if (base === "FREQ=MONTHLY") return "monthly-day";
-  if (base === "FREQ=YEARLY") return "yearly";
-  return "custom";
-}
-
 /** The editor's starting point for Custom: the rule as it is, or every week on the start's weekday. */
 export function customFrom(rule: string | null, start: Day): Repeat {
   const r = rule ? parseRepeat(rule) : null;
@@ -233,4 +220,129 @@ export function endProblem(ends: Ends, start: Day): string | null {
   if (ends.kind === "count" && !(Number.isInteger(ends.count) && ends.count >= 1 && ends.count <= 1000)) return "Repeat 1 to 1,000 times.";
   if (ends.kind === "until" && daysBetween(start, ends.date) < 0) return "The last day must be on or after the first.";
   return null;
+}
+
+// The draft: how an editor holds a rule while it is changed.
+
+/** How a draft repeats, as an editor holds it. */
+export interface RepeatDraft {
+  /** A preset, Custom, or none. */
+  repeat: RepeatPreset["key"] | "custom";
+  /** Custom's rule, its end aside. */
+  custom: Repeat;
+  ends: "never" | "until" | "count";
+  until: Day;
+  count: string;
+  /** A rule the editor cannot show, kept as it is until the owner replaces it. */
+  kept: string | null;
+  /** The first day the draft was opened on: moved off it, Custom's month day, nth weekday and date follow the new one. */
+  origin: Day;
+}
+
+/**
+ * How an event's rule opens: its preset when it is one exactly, else Custom
+ * with the rule as it is (so saved untouched it is the same text), or kept
+ * whole when the editor cannot show it.
+ */
+export function repeatDraftOf(rule: string | null, start: Day): RepeatDraft {
+  const plain: RepeatDraft = { repeat: "none", custom: customFrom(null, start), ends: "never", until: addDays(start, 30), count: "10", kept: null, origin: start };
+  if (!rule) return plain;
+  const r = parseRepeat(rule);
+  if (!r) return { ...plain, repeat: "custom", kept: rule };
+  const preset = presetsFor(start).find((p) => p.rule === withoutEnd(rule));
+  return {
+    ...plain,
+    repeat: preset?.key ?? "custom",
+    custom: { ...r, ends: { kind: "never" } },
+    ends: r.ends.kind,
+    ...(r.ends.kind === "until" ? { until: r.ends.date } : {}),
+    ...(r.ends.kind === "count" ? { count: String(r.ends.count) } : {}),
+  };
+}
+
+/**
+ * The preset a key stands for on a start day: one the day offers. A month's
+ * nth weekday moved onto its last week becomes "the last", and the last
+ * moved off it becomes the nth; every day offers one of the two.
+ */
+export function offeredKey(key: RepeatDraft["repeat"], start: Day): RepeatDraft["repeat"] {
+  if (key === "none" || key === "custom" || presetsFor(start).some((p) => p.key === key)) return key;
+  return key === "monthly-nth" ? "monthly-last" : key === "monthly-last" ? "monthly-nth" : "custom";
+}
+
+/** Custom's rule read again for a new first day: a month's day, its nth (or last) weekday and a year's date are the day's own. */
+export function rederive(r: Repeat, start: Day): Repeat {
+  const { nth, last } = nthOf(start);
+  const date = Number(start.slice(8, 10));
+  if (r.freq === "MONTHLY" && r.monthly?.by === "nth") return { ...r, monthly: { by: "nth", nth: (r.monthly.nth === -1 && last) || nth > 4 ? -1 : nth, weekday: weekdayCode(start) } };
+  if (r.freq === "MONTHLY" && r.monthly?.by === "day" && r.monthly.day > 0) return { ...r, monthly: { by: "day", day: date } };
+  if (r.freq === "YEARLY" && r.yearly) return { ...r, yearly: { month: Number(start.slice(5, 7)), day: date } };
+  return r;
+}
+
+/** The rule a draft makes for a first day, or null for none: never null for a rule that was chosen, whatever day it moves to. */
+export function ruleFrom(d: RepeatDraft, start: Day): string | null {
+  if (d.kept) return d.kept;
+  if (d.repeat === "none") return null;
+  const count = Number(d.count);
+  const ends: Ends = d.ends === "until" ? { kind: "until", date: d.until } : d.ends === "count" && Number.isInteger(count) && count > 0 ? { kind: "count", count } : { kind: "never" };
+  if (d.repeat === "custom") return formatRepeat({ ...(start === d.origin ? d.custom : rederive(d.custom, start)), ends });
+  const preset = presetsFor(start).find((p) => p.key === offeredKey(d.repeat, start))!;
+  return withEnd(preset.rule!, ends);
+}
+
+// A whole series moved by a drag.
+
+const shiftDay = (code: Weekday, days: number): Weekday => WEEKDAYS[(((WEEKDAYS.indexOf(code) + days) % 7) + 7) % 7]!;
+
+/**
+ * A series' rule after its days move by `days` (a drag of "all of them"):
+ * the weekdays, the month's days and the year's date it names move with it,
+ * the last day it may start on too. Null when the rule cannot say the move
+ * (a month's nth weekday moved by other than whole weeks, the last day of a
+ * month, months named alone): then only the one occurrence moves.
+ */
+export function shiftRule(rule: string, days: number): string | null {
+  if (days === 0) return rule;
+  const p = parts(rule);
+  const freq = p?.get("FREQ");
+  if (!p || !freq) return null;
+  const out: string[] = [];
+  for (const [key, value] of p) {
+    let next = value;
+    if (key === "UNTIL") {
+      const day = untilDay(value);
+      if (!day) return null;
+      next = addDays(day, days).replaceAll("-", "");
+    } else if (key === "BYDAY") {
+      const codes = value.split(",").map((c) => /^(-?\d)?(MO|TU|WE|TH|FR|SA|SU)$/.exec(c));
+      if (codes.some((m) => !m)) return null;
+      if (codes.some((m) => m![1])) {
+        // The nth weekday of a month moves only by whole weeks, and stays inside the month's first four or its last.
+        if (days % 7 !== 0) return null;
+        const moved = codes.map((m) => (m![1] ? Number(m![1]) : 0) + days / 7);
+        if (codes.some((m) => Number(m![1]) === -1) || moved.some((n) => n < 1 || n > 4)) return null;
+        next = codes.map((m, i) => `${moved[i]}${m![2]}`).join(",");
+      } else {
+        const moved = codes.map((m) => shiftDay(m![2] as Weekday, days));
+        next = WEEKDAYS.filter((d) => moved.includes(d)).join(",");
+      }
+    } else if (key === "BYMONTHDAY") {
+      if (freq === "YEARLY" && p.has("BYMONTH")) {
+        // A year's date moves as a date: across a month's end into the next month.
+        if (value.includes(",") || p.get("BYMONTH")!.includes(",")) return null;
+        const from = `2001-${p.get("BYMONTH")!.padStart(2, "0")}-${value.padStart(2, "0")}`;
+        if (!isDay(from)) return null;
+        const date = addDays(from, days);
+        next = String(Number(date.slice(8, 10)));
+        p.set("BYMONTH", String(Number(date.slice(5, 7))));
+      } else {
+        const moved = value.split(",").map((d) => Number(d) + days);
+        if (value.split(",").some((d) => Number(d) < 0) || moved.some((d) => d < 1 || d > 31)) return null;
+        next = moved.join(",");
+      }
+    } else if (key === "BYMONTH" && !p.has("BYMONTHDAY")) return null;
+    out.push(`${key}=${key === "BYMONTH" ? p.get("BYMONTH") : next}`);
+  }
+  return out.join(";");
 }

@@ -12,6 +12,7 @@ import { noteCalendarOn } from "./enabled.js";
 import { seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
 import { isRepeating, SOURCES, targetOf } from "./items.js";
+import { shiftRule } from "./repeat.js";
 import { shownRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
 import { MonthGrid } from "./MonthGrid.js";
@@ -20,7 +21,7 @@ import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
 import { dueOf, movedItem } from "./drag.js";
 import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
-import { isDay, todayIn, wallOf, type Day } from "./time.js";
+import { daysBetween, isDay, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
 
 /**
@@ -297,10 +298,14 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     const was = timesOf(item, zone);
     setPending({ item, mode, was, now: shifted(was, mode, delta) });
   };
+  /** A repeating event's rule if all of it moves as the pending drag would, or null when its rule cannot say that. */
+  const seriesRule = pending && isRepeating(pending.item) && pending.item.recurrence ? shiftRule(pending.item.recurrence, daysBetween(pending.was.startDay, pending.now.startDay)) : undefined;
+
   /** The owner said Move: sent to KOS (a task's due, or a KOS event for the occurrences asked), drawn there meanwhile. */
   const confirmMove = (scope?: CalendarScope): void => {
     const p = pending;
     if (!p) return;
+    const rule = seriesRule;
     setPending(null);
     const { item, mode, was, now } = p;
     // Drawn where it was let go while KOS is asked; the next read puts every occurrence right.
@@ -311,6 +316,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         else {
           const kind = item.kind === "deadline" || item.kind === "reminder" ? item.kind : "event";
           const fields = await timesFor(item, scope, was, now, kind);
+          // All of a series moved by days: the weekdays, month days and date its rule names move with it.
+          if (scope === "all" && rule && rule !== item.recurrence) fields.recurrence = rule;
           const target = targetOf(item, scope);
           await api.calendarUpdate(target.id, fields, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
         }
@@ -493,7 +500,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           onOpenRun(runId);
         }}
       />
-      <MoveDialog pending={pending} zone={zone} onMove={confirmMove} onCancel={() => setPending(null)} />
+      <MoveDialog pending={pending} zone={zone} allowAll={seriesRule !== null} onMove={confirmMove} onCancel={() => setPending(null)} />
       <QuickCreate
         draft={quick}
         zone={zone}

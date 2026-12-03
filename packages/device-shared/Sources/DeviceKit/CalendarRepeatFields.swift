@@ -54,7 +54,7 @@ struct CalendarRepeatFields: View {
       }
     } label: {
       HStack(spacing: 6) {
-        Text(presets.first { $0.key == value.key }?.label ?? "Custom").lineLimit(1)
+        Text(presets.first { $0.key == CalendarRepeatRule.offeredKey(value.key, start: start) }?.label ?? "Custom").lineLimit(1)
         Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
       }
       .font(.kos(.dense, .medium))

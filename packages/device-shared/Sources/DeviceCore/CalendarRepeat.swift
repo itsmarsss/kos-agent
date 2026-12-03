@@ -255,17 +255,88 @@ public struct CalendarRepeatRule: Equatable, Sendable {
     return r.text
   }
 
-  /// Which preset a rule is for a start day (its end aside), "custom" for one no preset makes, "none" for none.
-  public static func presetKey(_ rule: String?, start: String) -> String {
-    guard let rule else { return "none" }
-    let base = withoutEnd(rule)
-    if let found = presets(for: start).first(where: { $0.rule == base }) { return found.key }
-    switch base {
-    case "FREQ=WEEKLY": return "weekly"
-    case "FREQ=MONTHLY": return "monthly-day"
-    case "FREQ=YEARLY": return "yearly"
-    default: return "custom"
+  /// The preset a key stands for on a start day: one the day offers. A month's nth weekday moved onto its last week
+  /// becomes "the last", and the last moved off it the nth; every day offers one of the two.
+  public static func offeredKey(_ key: String, start: String) -> String {
+    if key == "none" || key == "custom" || presets(for: start).contains(where: { $0.key == key }) { return key }
+    return key == "monthly-nth" ? "monthly-last" : key == "monthly-last" ? "monthly-nth" : "custom"
+  }
+
+  /// Custom's rule read again for a new first day: a month's day, its nth (or last) weekday and a year's date are the
+  /// day's own.
+  public func rederived(start: String) -> CalendarRepeatRule {
+    var r = self
+    let (nth, last) = Self.nthOf(start)
+    let date = Int(start.suffix(2)) ?? 1
+    switch (freq, monthly) {
+    case (.monthly, .nth(let n, _)?): r.monthly = .nth((n == -1 && last) || nth > 4 ? -1 : nth, Self.weekdayCode(start))
+    case (.monthly, .day(let d)?) where d > 0: r.monthly = .day(date)
+    default: break
     }
+    if freq == .yearly && yearly != nil { r.yearly = (Int(start.dropFirst(5).prefix(2)) ?? 1, date) }
+    return r
+  }
+
+  /// A series' rule after its days move by `days` (a drag of "all of them"): the weekdays, the month's days and the
+  /// year's date it names move with it, the last day it may start on too. Nil when the rule cannot say the move (a
+  /// month's nth weekday moved by other than whole weeks, the last day of a month, months named alone).
+  public static func shift(_ rule: String, days: Int) -> String? {
+    if days == 0 { return rule }
+    let pairs = rule.split(separator: ";").map { $0.split(separator: "=", maxSplits: 1).map(String.init) }
+    guard pairs.allSatisfy({ $0.count == 2 }) else { return nil }
+    var p = Dictionary(uniqueKeysWithValues: pairs.map { ($0[0], $0[1]) })
+    guard let freq = p["FREQ"] else { return nil }
+    var out: [String] = []
+    for pair in pairs {
+      let key = pair[0], value = pair[1]
+      var next = value
+      switch key {
+      case "UNTIL":
+        guard let day = untilDay(value) else { return nil }
+        next = CivilDay.add(days, to: day).replacingOccurrences(of: "-", with: "")
+      case "BYDAY":
+        let codes = value.split(separator: ",").map(String.init)
+        let parsed = codes.map { code -> (Int?, String)? in
+          guard let day = weekdays.first(where: { code.hasSuffix($0) }) else { return nil }
+          let n = String(code.dropLast(2))
+          if n.isEmpty { return (nil, day) }
+          guard let i = Int(n) else { return nil }
+          return (i, day)
+        }
+        guard parsed.allSatisfy({ $0 != nil }) else { return nil }
+        let all = parsed.map { $0! }
+        if all.contains(where: { $0.0 != nil }) {
+          guard days % 7 == 0, !all.contains(where: { $0.0 == -1 }) else { return nil }
+          let moved = all.map { ($0.0 ?? 0) + days / 7 }
+          guard moved.allSatisfy({ (1...4).contains($0) }) else { return nil }
+          next = zip(moved, all).map { "\($0)\($1.1)" }.joined(separator: ",")
+        } else {
+          let moved = all.map { weekdays[(((weekdays.firstIndex(of: $0.1)! + days) % 7) + 7) % 7] }
+          next = weekdays.filter(moved.contains).joined(separator: ",")
+        }
+      case "BYMONTHDAY":
+        if freq == "YEARLY", let month = p["BYMONTH"] {
+          guard !value.contains(","), !month.contains(","), let m = Int(month), let d = Int(value) else { return nil }
+          let from = String(format: "2001-%02d-%02d", m, d)
+          guard CalendarTarget.isDay(from), CivilDay.add(0, to: from) == from else { return nil }
+          let date = CivilDay.add(days, to: from)
+          next = String(Int(date.suffix(2)) ?? d)
+          p["BYMONTH"] = String(Int(date.dropFirst(5).prefix(2)) ?? m)
+        } else {
+          let values = value.split(separator: ",").compactMap { Int($0) }
+          guard values.count == value.split(separator: ",").count, values.allSatisfy({ $0 > 0 }) else { return nil }
+          let moved = values.map { $0 + days }
+          guard moved.allSatisfy({ (1...31).contains($0) }) else { return nil }
+          next = moved.map(String.init).joined(separator: ",")
+        }
+      case "BYMONTH":
+        guard p["BYMONTHDAY"] != nil else { return nil }
+        next = p["BYMONTH"] ?? value
+      default: break
+      }
+      out.append("\(key)=\(next)")
+    }
+    return out.joined(separator: ";")
   }
 
   /// Custom's starting point: the rule as it is, or every week on the start's weekday.
@@ -287,10 +358,13 @@ public struct CalendarRepeatDraft: Equatable, Sendable {
   public var ends: CalendarRepeatRule.Ends
   /// A rule the editor cannot show, kept until it is replaced.
   public var kept: String?
+  /// The first day it was opened on: moved off it, Custom's month day, nth weekday and date follow the new one.
+  public let origin: String
 
   /// How an event's rule opens: its preset when it is one exactly, else Custom with the rule as it is (so saved
   /// untouched it is the same text), or kept whole when the editor cannot show it.
   public init(rule: String?, start: String) {
+    origin = start
     custom = CalendarRepeatRule.custom(from: nil, start: start)
     ends = .never
     kept = nil
@@ -308,16 +382,17 @@ public struct CalendarRepeatDraft: Equatable, Sendable {
     key = CalendarRepeatRule.presets(for: start).first { $0.rule == CalendarRepeatRule.withoutEnd(rule) }?.key ?? "custom"
   }
 
-  /// The rule it makes for a start day, or nil for none.
+  /// The rule it makes for a start day, or nil for none: never nil for a rule that was chosen, whatever day it moves to.
   public func rule(start: String) -> String? {
     if let kept { return kept }
     if key == "none" { return nil }
     if key == "custom" {
-      var r = custom
+      var r = start == origin ? custom : custom.rederived(start: start)
       r.ends = ends
       return r.text
     }
-    return CalendarRepeatRule.presets(for: start).first { $0.key == key }?.rule.map { CalendarRepeatRule.withEnd($0, ends) }
+    let offered = CalendarRepeatRule.offeredKey(key, start: start)
+    return CalendarRepeatRule.presets(for: start).first { $0.key == offered }?.rule.map { CalendarRepeatRule.withEnd($0, ends) }
   }
 
   /// What is wrong with its end for a start day; nil when KOS will take it.

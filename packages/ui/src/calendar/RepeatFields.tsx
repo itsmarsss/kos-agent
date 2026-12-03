@@ -1,21 +1,8 @@
 import type { ReactElement } from "react";
 
 import { Select } from "../Select.js";
-import { customFrom, dayName, formatRepeat, nthOf, presetsFor, repeatSummary, shortDay, weekdayCode, WEEKDAYS, withEnd, type Freq, type Repeat, type RepeatPreset } from "./repeat.js";
+import { customFrom, dayName, nthOf, offeredKey, presetsFor, repeatSummary, shortDay, weekdayCode, WEEKDAYS, type Freq, type Repeat, type RepeatDraft, type RepeatPreset } from "./repeat.js";
 import { isDay, type Day } from "./time.js";
-
-/** How a draft repeats, as the sheet holds it. */
-export interface RepeatDraft {
-  /** A preset, Custom, or none. */
-  repeat: RepeatPreset["key"] | "custom";
-  /** Custom's rule, its end aside. */
-  custom: Repeat;
-  ends: "never" | "until" | "count";
-  until: Day;
-  count: string;
-  /** A rule this editor cannot show, kept as it is until the owner replaces it. */
-  kept: string | null;
-}
 
 const FREQ_WORDS: { value: Freq; one: string; many: string }[] = [
   { value: "DAILY", one: "day", many: "days" },
@@ -55,7 +42,7 @@ export function RepeatFields({ value, start, series, rule, onChange }: { value: 
     <div className="cal-repeat">
       <Select
         label="Repeats"
-        value={value.repeat}
+        value={offeredKey(value.repeat, start)}
         options={[...presets.map((p) => ({ value: p.key, label: p.label })), { value: "custom", label: "Custom…" }]}
         onChange={(key) => onChange(key === "custom" ? { repeat: "custom", custom: customFrom(value.repeat === "none" ? null : rule, start) } : { repeat: key as RepeatPreset["key"] })}
       />
@@ -126,15 +113,4 @@ export function RepeatFields({ value, start, series, rule, onChange }: { value: 
       )}
     </div>
   );
-}
-
-/** The rule a draft repeats by, or null for none: a kept rule as it is, else the preset's or Custom's with its end. */
-export function ruleFrom(d: RepeatDraft, start: Day): string | null {
-  if (d.kept) return d.kept;
-  if (d.repeat === "none") return null;
-  const count = Number(d.count);
-  const ends: Repeat["ends"] = d.ends === "until" ? { kind: "until", date: d.until } : d.ends === "count" && Number.isInteger(count) && count > 0 ? { kind: "count", count } : { kind: "never" };
-  if (d.repeat === "custom") return formatRepeat({ ...d.custom, ends });
-  const preset = presetsFor(start).find((p) => p.key === d.repeat)?.rule;
-  return preset ? withEnd(preset, ends) : null;
 }

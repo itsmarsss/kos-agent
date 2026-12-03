@@ -62,6 +62,18 @@ public struct CalendarMove: Equatable, Identifiable, Sendable {
     return (say(item), say(moved(clock: clock)))
   }
 
+  /// Whole days the move takes it on (or back), on the owner's clock.
+  public func days(clock: CalendarClock) -> Int {
+    clock.calendar.dateComponents([.day], from: clock.startOfDay(item.start), to: clock.startOfDay(moved(clock: clock).start)).day ?? 0
+  }
+
+  /// A repeating event's rule if all of it moves as this one does; nil when its rule cannot say the move, so only this
+  /// one may (`CalendarRepeatRule.shift`).
+  public func seriesRule(clock: CalendarClock) -> String? {
+    guard let rule = item.recurrence else { return nil }
+    return CalendarRepeatRule.shift(rule, days: days(clock: clock))
+  }
+
   /// A task's due after the move, as tasks.set_due takes it: its date, or its date and time on the owner's clock.
   public func due(clock: CalendarClock) -> String {
     let at = moved(clock: clock)

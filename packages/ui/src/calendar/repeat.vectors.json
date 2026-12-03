@@ -1,25 +1,408 @@
 {
-  "about": "Repeat rules as the dashboard (ui/src/calendar/repeat.ts) and DeviceCore (CalendarRepeat.swift) read them: the rule, the event's first day, the sentence both say, the editor's state when it can show the rule (null when it cannot), and the preset it is.",
+  "about": "Repeat rules as the dashboard (ui/src/calendar/repeat.ts) and DeviceCore (CalendarRepeat.swift) read them. rules: the rule, the event's first day, the sentence both say, the editor's state when it can show the rule (null when it cannot), and what the editor opens it as. presets: Google Calendar's presets for a first day. moves: a rule opened on one first day and saved for another, never stopping repeating. shifts: a series' rule after a drag moves all of it by some days, null when only this one can move.",
   "rules": [
-    { "rule": "FREQ=DAILY", "start": "2026-12-03", "summary": "Every day", "editor": { "freq": "DAILY", "interval": 1, "days": [], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "daily" },
-    { "rule": "FREQ=WEEKLY;BYDAY=TH", "start": "2026-12-03", "summary": "Every week on Thu", "editor": { "freq": "WEEKLY", "interval": 1, "days": ["TH"], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "weekly" },
-    { "rule": "FREQ=WEEKLY", "start": "2026-12-03", "summary": "Every week on Thu", "editor": { "freq": "WEEKLY", "interval": 1, "days": [], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "weekly" },
-    { "rule": "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301;BYDAY=MO,WE", "start": "2026-12-07", "summary": "Every 2 weeks on Mon, Wed until Mar 1, 2027", "editor": { "freq": "WEEKLY", "interval": 2, "days": ["MO", "WE"], "monthly": null, "yearly": null, "ends": { "kind": "until", "date": "2027-03-01" } }, "preset": "custom" },
-    { "rule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "start": "2026-12-03", "summary": "Every weekday", "editor": { "freq": "WEEKLY", "interval": 1, "days": ["MO", "TU", "WE", "TH", "FR"], "monthly": null, "yearly": null, "ends": { "kind": "never" } }, "preset": "weekdays" },
-    { "rule": "FREQ=MONTHLY;BYDAY=1TH", "start": "2026-12-03", "summary": "Every month on the first Thursday", "editor": { "freq": "MONTHLY", "interval": 1, "days": [], "monthly": { "by": "nth", "nth": 1, "weekday": "TH" }, "yearly": null, "ends": { "kind": "never" } }, "preset": "monthly-nth" },
-    { "rule": "FREQ=MONTHLY;COUNT=10;BYDAY=-1FR", "start": "2026-12-25", "summary": "Every month on the last Friday, 10 times", "editor": { "freq": "MONTHLY", "interval": 1, "days": [], "monthly": { "by": "nth", "nth": -1, "weekday": "FR" }, "yearly": null, "ends": { "kind": "count", "count": 10 } }, "preset": "monthly-last" },
-    { "rule": "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15", "start": "2026-12-15", "summary": "Every 3 months on day 15", "editor": { "freq": "MONTHLY", "interval": 3, "days": [], "monthly": { "by": "day", "day": 15 }, "yearly": null, "ends": { "kind": "never" } }, "preset": "custom" },
-    { "rule": "FREQ=MONTHLY;BYMONTHDAY=-1", "start": "2026-12-31", "summary": "Every month on the last day", "editor": { "freq": "MONTHLY", "interval": 1, "days": [], "monthly": { "by": "day", "day": -1 }, "yearly": null, "ends": { "kind": "never" } }, "preset": "custom" },
-    { "rule": "FREQ=YEARLY;BYMONTHDAY=3;BYMONTH=12", "start": "2026-12-03", "summary": "Every year on December 3", "editor": { "freq": "YEARLY", "interval": 1, "days": [], "monthly": null, "yearly": { "month": 12, "day": 3 }, "ends": { "kind": "never" } }, "preset": "yearly" },
-    { "rule": "FREQ=YEARLY;COUNT=1", "start": "2026-12-03", "summary": "Every year on December 3, once", "editor": { "freq": "YEARLY", "interval": 1, "days": [], "monthly": null, "yearly": null, "ends": { "kind": "count", "count": 1 } }, "preset": "yearly" },
-    { "rule": "FREQ=MONTHLY;BYDAY=2TU,4TU", "start": "2026-12-08", "summary": "Every month on the second Tuesday and the fourth Tuesday", "editor": null, "preset": "custom" },
-    { "rule": "FREQ=YEARLY;BYMONTH=3,6", "start": "2026-03-01", "summary": "Every year in March, June", "editor": null, "preset": "custom" },
-    { "rule": "FREQ=DAILY;BYDAY=SA,SU", "start": "2026-12-05", "summary": "Every day on Sat, Sun", "editor": null, "preset": "custom" },
-    { "rule": "FREQ=WEEKLY;BYDAY=WE,MO", "start": "2026-12-07", "summary": "Every week on Wed, Mon", "editor": null, "preset": "custom" }
+    {
+      "rule": "FREQ=DAILY",
+      "start": "2026-12-03",
+      "summary": "Every day",
+      "editor": {
+        "freq": "DAILY",
+        "interval": 1,
+        "days": [],
+        "monthly": null,
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "daily"
+    },
+    {
+      "rule": "FREQ=WEEKLY;BYDAY=TH",
+      "start": "2026-12-03",
+      "summary": "Every week on Thu",
+      "editor": {
+        "freq": "WEEKLY",
+        "interval": 1,
+        "days": [
+          "TH"
+        ],
+        "monthly": null,
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "weekly"
+    },
+    {
+      "rule": "FREQ=WEEKLY",
+      "start": "2026-12-03",
+      "summary": "Every week on Thu",
+      "editor": {
+        "freq": "WEEKLY",
+        "interval": 1,
+        "days": [],
+        "monthly": null,
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270301;BYDAY=MO,WE",
+      "start": "2026-12-07",
+      "summary": "Every 2 weeks on Mon, Wed until Mar 1, 2027",
+      "editor": {
+        "freq": "WEEKLY",
+        "interval": 2,
+        "days": [
+          "MO",
+          "WE"
+        ],
+        "monthly": null,
+        "yearly": null,
+        "ends": {
+          "kind": "until",
+          "date": "2027-03-01"
+        }
+      },
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "start": "2026-12-03",
+      "summary": "Every weekday",
+      "editor": {
+        "freq": "WEEKLY",
+        "interval": 1,
+        "days": [
+          "MO",
+          "TU",
+          "WE",
+          "TH",
+          "FR"
+        ],
+        "monthly": null,
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "weekdays"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=1TH",
+      "start": "2026-12-03",
+      "summary": "Every month on the first Thursday",
+      "editor": {
+        "freq": "MONTHLY",
+        "interval": 1,
+        "days": [],
+        "monthly": {
+          "by": "nth",
+          "nth": 1,
+          "weekday": "TH"
+        },
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "monthly-nth"
+    },
+    {
+      "rule": "FREQ=MONTHLY;COUNT=10;BYDAY=-1FR",
+      "start": "2026-12-25",
+      "summary": "Every month on the last Friday, 10 times",
+      "editor": {
+        "freq": "MONTHLY",
+        "interval": 1,
+        "days": [],
+        "monthly": {
+          "by": "nth",
+          "nth": -1,
+          "weekday": "FR"
+        },
+        "yearly": null,
+        "ends": {
+          "kind": "count",
+          "count": 10
+        }
+      },
+      "opens": "monthly-last"
+    },
+    {
+      "rule": "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15",
+      "start": "2026-12-15",
+      "summary": "Every 3 months on day 15",
+      "editor": {
+        "freq": "MONTHLY",
+        "interval": 3,
+        "days": [],
+        "monthly": {
+          "by": "day",
+          "day": 15
+        },
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=-1",
+      "start": "2026-12-31",
+      "summary": "Every month on the last day",
+      "editor": {
+        "freq": "MONTHLY",
+        "interval": 1,
+        "days": [],
+        "monthly": {
+          "by": "day",
+          "day": -1
+        },
+        "yearly": null,
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTHDAY=3;BYMONTH=12",
+      "start": "2026-12-03",
+      "summary": "Every year on December 3",
+      "editor": {
+        "freq": "YEARLY",
+        "interval": 1,
+        "days": [],
+        "monthly": null,
+        "yearly": {
+          "month": 12,
+          "day": 3
+        },
+        "ends": {
+          "kind": "never"
+        }
+      },
+      "opens": "yearly"
+    },
+    {
+      "rule": "FREQ=YEARLY;COUNT=1",
+      "start": "2026-12-03",
+      "summary": "Every year on December 3, once",
+      "editor": {
+        "freq": "YEARLY",
+        "interval": 1,
+        "days": [],
+        "monthly": null,
+        "yearly": null,
+        "ends": {
+          "kind": "count",
+          "count": 1
+        }
+      },
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=2TU,4TU",
+      "start": "2026-12-08",
+      "summary": "Every month on the second Tuesday and the fourth Tuesday",
+      "editor": null,
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTH=3,6",
+      "start": "2026-03-01",
+      "summary": "Every year in March, June",
+      "editor": null,
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=DAILY;BYDAY=SA,SU",
+      "start": "2026-12-05",
+      "summary": "Every day on Sat, Sun",
+      "editor": null,
+      "opens": "custom"
+    },
+    {
+      "rule": "FREQ=WEEKLY;BYDAY=WE,MO",
+      "start": "2026-12-07",
+      "summary": "Every week on Wed, Mon",
+      "editor": null,
+      "opens": "custom"
+    }
   ],
   "presets": [
-    { "start": "2026-12-03", "labels": ["Does not repeat", "Daily", "Weekly on Thursday", "Monthly on the first Thursday", "Monthly on day 3", "Annually on December 3", "Every weekday (Monday to Friday)"] },
-    { "start": "2026-12-31", "labels": ["Does not repeat", "Daily", "Weekly on Thursday", "Monthly on the last Thursday", "Monthly on day 31", "Annually on December 31", "Every weekday (Monday to Friday)"] },
-    { "start": "2026-11-26", "labels": ["Does not repeat", "Daily", "Weekly on Thursday", "Monthly on the fourth Thursday", "Monthly on the last Thursday", "Monthly on day 26", "Annually on November 26", "Every weekday (Monday to Friday)"] }
+    {
+      "start": "2026-12-03",
+      "labels": [
+        "Does not repeat",
+        "Daily",
+        "Weekly on Thursday",
+        "Monthly on the first Thursday",
+        "Monthly on day 3",
+        "Annually on December 3",
+        "Every weekday (Monday to Friday)"
+      ]
+    },
+    {
+      "start": "2026-12-31",
+      "labels": [
+        "Does not repeat",
+        "Daily",
+        "Weekly on Thursday",
+        "Monthly on the last Thursday",
+        "Monthly on day 31",
+        "Annually on December 31",
+        "Every weekday (Monday to Friday)"
+      ]
+    },
+    {
+      "start": "2026-11-26",
+      "labels": [
+        "Does not repeat",
+        "Daily",
+        "Weekly on Thursday",
+        "Monthly on the fourth Thursday",
+        "Monthly on the last Thursday",
+        "Monthly on day 26",
+        "Annually on November 26",
+        "Every weekday (Monday to Friday)"
+      ]
+    }
+  ],
+  "moves": [
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=1TH",
+      "from": "2026-12-03",
+      "to": "2026-12-31",
+      "rule_after": "FREQ=MONTHLY;BYDAY=-1TH"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=-1TH",
+      "from": "2026-12-31",
+      "to": "2026-12-10",
+      "rule_after": "FREQ=MONTHLY;BYDAY=2TH"
+    },
+    {
+      "rule": "FREQ=MONTHLY;COUNT=5;BYDAY=1TH",
+      "from": "2026-12-03",
+      "to": "2026-12-29",
+      "rule_after": "FREQ=MONTHLY;COUNT=5;BYDAY=-1TU"
+    },
+    {
+      "rule": "FREQ=MONTHLY;INTERVAL=2;BYDAY=2TU",
+      "from": "2026-12-08",
+      "to": "2026-12-17",
+      "rule_after": "FREQ=MONTHLY;INTERVAL=2;BYDAY=3TH"
+    },
+    {
+      "rule": "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15",
+      "from": "2026-12-15",
+      "to": "2026-12-20",
+      "rule_after": "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=20"
+    },
+    {
+      "rule": "FREQ=WEEKLY;BYDAY=TH",
+      "from": "2026-12-03",
+      "to": "2026-12-08",
+      "rule_after": "FREQ=WEEKLY;BYDAY=TU"
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTHDAY=3;BYMONTH=12",
+      "from": "2026-12-03",
+      "to": "2027-01-05",
+      "rule_after": "FREQ=YEARLY;BYMONTHDAY=5;BYMONTH=1"
+    },
+    {
+      "rule": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE",
+      "from": "2026-12-07",
+      "to": "2026-12-08",
+      "rule_after": "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=2TU,4TU",
+      "from": "2026-12-08",
+      "to": "2026-12-09",
+      "rule_after": "FREQ=MONTHLY;BYDAY=2TU,4TU"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=-1",
+      "from": "2026-12-31",
+      "to": "2026-12-30",
+      "rule_after": "FREQ=MONTHLY;BYMONTHDAY=-1"
+    }
+  ],
+  "shifts": [
+    {
+      "rule": "FREQ=WEEKLY;BYDAY=MO,WE",
+      "days": 1,
+      "after": "FREQ=WEEKLY;BYDAY=TU,TH"
+    },
+    {
+      "rule": "FREQ=WEEKLY;BYDAY=FR,SU",
+      "days": 1,
+      "after": "FREQ=WEEKLY;BYDAY=MO,SA"
+    },
+    {
+      "rule": "FREQ=WEEKLY;UNTIL=20270301;BYDAY=TH",
+      "days": -2,
+      "after": "FREQ=WEEKLY;UNTIL=20270227;BYDAY=TU"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=15",
+      "days": 3,
+      "after": "FREQ=MONTHLY;BYMONTHDAY=18"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=30",
+      "days": 2,
+      "after": null
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYMONTHDAY=-1",
+      "days": 1,
+      "after": null
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=1TH",
+      "days": 7,
+      "after": "FREQ=MONTHLY;BYDAY=2TH"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=1TH",
+      "days": 1,
+      "after": null
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=-1FR",
+      "days": 7,
+      "after": null
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTHDAY=31;BYMONTH=12",
+      "days": 1,
+      "after": "FREQ=YEARLY;BYMONTHDAY=1;BYMONTH=1"
+    },
+    {
+      "rule": "FREQ=YEARLY;BYMONTH=3,6",
+      "days": 1,
+      "after": null
+    },
+    {
+      "rule": "FREQ=DAILY;COUNT=10",
+      "days": 5,
+      "after": "FREQ=DAILY;COUNT=10"
+    },
+    {
+      "rule": "FREQ=MONTHLY;BYDAY=1TH",
+      "days": 0,
+      "after": "FREQ=MONTHLY;BYDAY=1TH"
+    }
   ]
 }

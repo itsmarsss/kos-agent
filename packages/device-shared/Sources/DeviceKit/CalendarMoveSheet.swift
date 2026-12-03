@@ -28,7 +28,8 @@ public struct CalendarMoveSheet: View {
         }
       }
       if move.item.repeats {
-        Text("It repeats. Move only this one, or every one in the series by as much?").font(.kos(.small)).foregroundStyle(Theme.muted)
+        Text(allowAll ? "It repeats. Move only this one, or every one in the series by as much?" : "It repeats on a day its rule names, which can't move by this much: only this one moves.")
+          .font(.kos(.small)).foregroundStyle(Theme.muted)
           .fixedSize(horizontal: false, vertical: true)
       }
       HStack(spacing: 8) {
@@ -37,7 +38,7 @@ public struct CalendarMoveSheet: View {
           .buttonStyle(KOSButtonStyle(.secondary))
           .keyboardShortcut(.cancelAction)
         if move.item.repeats {
-          Button("All of them") { go(.all) }.buttonStyle(KOSButtonStyle(.secondary))
+          if allowAll { Button("All of them") { go(.all) }.buttonStyle(KOSButtonStyle(.secondary)) }
           Button("This one") { go(.this) }.buttonStyle(KOSButtonStyle(.primary)).keyboardShortcut(.defaultAction)
         } else {
           Button("Move") { go(nil) }.buttonStyle(KOSButtonStyle(.primary)).keyboardShortcut(.defaultAction)
@@ -49,6 +50,9 @@ public struct CalendarMoveSheet: View {
     .frame(width: 380)
     .background(Theme.panel)
   }
+
+  /// The whole series may move by as much: its rule can say it.
+  private var allowAll: Bool { move.seriesRule(clock: model.clock) != nil }
 
   private func go(_ scope: CalendarScope?) {
     Task { await model.confirmMove(scope: scope) }

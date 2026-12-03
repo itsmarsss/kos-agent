@@ -7,9 +7,9 @@ import { ConfirmButton } from "../kit.js";
 import { clockText, minutesOf, sameTimes, timesOf, type EventKind, type Times } from "./edit.js";
 import { isRepeating } from "./items.js";
 import { ReminderList } from "./ReminderList.js";
-import { customFrom, endProblem, parseRepeat, presetsFor, withoutEnd } from "./repeat.js";
-import { RepeatFields, ruleFrom, type RepeatDraft } from "./RepeatFields.js";
-import { addDays, daysBetween, isDay, type Day } from "./time.js";
+import { endProblem, repeatDraftOf, ruleFrom, type RepeatDraft } from "./repeat.js";
+import { RepeatFields } from "./RepeatFields.js";
+import { addDays, daysBetween, isDay } from "./time.js";
 
 /**
  * A KOS event, deadline or reminder, made or changed: its title, kind and
@@ -54,27 +54,6 @@ export function draftOf(open: EventSheetOpen, zone: string, defaults: readonly n
     reminders: [...(item.reminders ?? [])],
     location: item.location ?? "",
     notes: item.notes ?? "",
-  };
-}
-
-/**
- * How an event's rule opens in the form: its preset when it is one exactly,
- * else Custom with the rule as it is (so saved untouched it is the same
- * text), or kept whole when the form cannot show it.
- */
-export function repeatDraftOf(rule: string | null, start: Day): RepeatDraft {
-  const plain: RepeatDraft = { repeat: "none", custom: customFrom(null, start), ends: "never", until: addDays(start, 30), count: "10", kept: null };
-  if (!rule) return plain;
-  const r = parseRepeat(rule);
-  if (!r) return { ...plain, repeat: "custom", kept: rule };
-  const preset = presetsFor(start).find((p) => p.rule === withoutEnd(rule));
-  return {
-    ...plain,
-    repeat: preset?.key ?? "custom",
-    custom: { ...r, ends: { kind: "never" } },
-    ends: r.ends.kind,
-    ...(r.ends.kind === "until" ? { until: r.ends.date } : {}),
-    ...(r.ends.kind === "count" ? { count: String(r.ends.count) } : {}),
   };
 }
 

@@ -238,8 +238,10 @@ struct CalendarTests {
       let start: String
       let summary: String
       let editor: Editor?
-      let preset: String
+      let opens: String
     }
+    struct Move: Decodable { let rule: String; let from: String; let to: String; let rule_after: String }
+    struct Shift: Decodable { let rule: String; let days: Int; let after: String? }
     struct Editor: Decodable {
       struct Monthly: Decodable { let by: String; let day: Int?; let nth: Int?; let weekday: String? }
       struct Yearly: Decodable { let month: Int; let day: Int }
@@ -260,6 +262,8 @@ struct CalendarTests {
     struct Presets: Decodable { let start: String; let labels: [String] }
     let rules: [Rule]
     let presets: [Presets]
+    let moves: [Move]
+    let shifts: [Shift]
   }
 
   private func vectors() throws -> Vectors {
@@ -274,10 +278,19 @@ struct CalendarTests {
       #expect(CalendarRepeatRule.summary(r.rule, start: r.start) == r.summary, "\(r.rule)")
       #expect(CalendarRepeatRule(rule: r.rule) == r.editor?.rule, "\(r.rule)")
       if let editor = r.editor { #expect(editor.rule.text == r.rule) }
-      #expect(CalendarRepeatRule.presetKey(r.rule, start: r.start) == r.preset, "\(r.rule)")
+      let draft = CalendarRepeatDraft(rule: r.rule, start: r.start)
+      #expect(draft.key == r.opens, "\(r.rule)")
       // Opened and saved untouched, the rule is the same text.
-      #expect(CalendarRepeatDraft(rule: r.rule, start: r.start).rule(start: r.start) == r.rule, "\(r.rule)")
+      #expect(draft.rule(start: r.start) == r.rule, "\(r.rule)")
     }
+    // Moved to another first day, a chosen rule keeps repeating, on the new day's own terms, and shows a choice offered.
+    for m in v.moves {
+      let draft = CalendarRepeatDraft(rule: m.rule, start: m.from)
+      #expect(draft.rule(start: m.to) == m.rule_after, "\(m.rule) to \(m.to)")
+      let shown = CalendarRepeatRule.offeredKey(draft.key, start: m.to)
+      #expect(shown == "custom" || CalendarRepeatRule.presets(for: m.to).contains { $0.key == shown })
+    }
+    for s in v.shifts { #expect(CalendarRepeatRule.shift(s.rule, days: s.days) == s.after, "\(s.rule) by \(s.days)") }
     for p in v.presets {
       #expect(CalendarRepeatRule.presets(for: p.start).map(\.label) == p.labels)
       for preset in CalendarRepeatRule.presets(for: p.start) { if let rule = preset.rule { #expect(CalendarRepeatRule(rule: rule) != nil) } }

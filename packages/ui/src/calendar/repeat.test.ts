@@ -2,20 +2,36 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { customFrom, endProblem, formatRepeat, parseRepeat, presetKeyOf, presetsFor, repeatSummary, withEnd, type Repeat } from "./repeat.js";
+import { customFrom, endProblem, formatRepeat, offeredKey, parseRepeat, presetsFor, repeatDraftOf, repeatSummary, ruleFrom, shiftRule, withEnd, type Repeat } from "./repeat.js";
 
 /** The vectors DeviceCore's tests read too, so both sides say and write a rule the same. */
 const vectors = JSON.parse(readFileSync(join(import.meta.dirname, "repeat.vectors.json"), "utf8")) as {
-  rules: { rule: string; start: string; summary: string; editor: Repeat | null; preset: string }[];
+  rules: { rule: string; start: string; summary: string; editor: Repeat | null; opens: string }[];
   presets: { start: string; labels: string[] }[];
+  moves: { rule: string; from: string; to: string; rule_after: string }[];
+  shifts: { rule: string; days: number; after: string | null }[];
 };
 
 describe("repeat rules, as both sides read them", () => {
-  it.each(vectors.rules)("$rule: says it, reads it into the editor and writes it back unchanged", ({ rule, start, summary, editor, preset }) => {
+  it.each(vectors.rules)("$rule: says it, reads it into the editor and writes it back unchanged", ({ rule, start, summary, editor, opens }) => {
     expect(repeatSummary(rule, start)).toBe(summary);
     expect(parseRepeat(rule)).toEqual(editor);
     if (editor) expect(formatRepeat(editor)).toBe(rule);
-    expect(presetKeyOf(rule, start)).toBe(preset);
+    const draft = repeatDraftOf(rule, start);
+    expect(draft.repeat).toBe(opens);
+    expect(ruleFrom(draft, start)).toBe(rule);
+  });
+
+  it.each(vectors.moves)("$rule opened on $from and saved for $to keeps repeating, on the new day's own terms", ({ rule, from, to, rule_after }) => {
+    const draft = repeatDraftOf(rule, from);
+    expect(ruleFrom(draft, to)).toBe(rule_after);
+    // The editor always shows a choice it offers.
+    const shown = offeredKey(draft.repeat, to);
+    expect(shown === "custom" || presetsFor(to).some((p) => p.key === shown)).toBe(true);
+  });
+
+  it.each(vectors.shifts)("$rule moved $days days as a series is $after", ({ rule, days, after }) => {
+    expect(shiftRule(rule, days)).toBe(after);
   });
 
   it.each(vectors.presets)("offers Google Calendar's presets for $start", ({ start, labels }) => {
