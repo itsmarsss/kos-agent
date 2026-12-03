@@ -67,8 +67,12 @@ public struct CalendarEditor: View {
       }
       KOSField("Where", placeholder: "A place, if it has one", text: $draft.location)
       KOSField("Notes", placeholder: "Anything to keep with it", text: $draft.notes, lines: 2...6)
-      if item?.repeats == true {
-        choices("Change", [(CalendarScope.this, "Only this one"), (.all, "All of them")], selected: scope) { scope = $0 }
+      if let item, item.repeats {
+        if CalendarModel.scope(item, draft: draft, before: CalendarDraft(item, clock: clock), asked: nil) == .all {
+          Text("A new rule changes every one of them.").font(.kos(.small)).foregroundStyle(Theme.muted)
+        } else {
+          choices("Change", [(CalendarScope.this, "Only this one"), (.all, "All of them")], selected: scope) { scope = $0 }
+        }
       }
       foot
     }

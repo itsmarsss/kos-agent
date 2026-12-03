@@ -201,15 +201,32 @@ public final class CalendarModel: ObservableObject {
 
   /// Changes a KOS item to the draft, for the occurrences `scope` names; true once KOS has it (or nothing changed).
   @discardableResult
+  /// A new rule is the series' whatever `scope` says: there is no "this one" of how it repeats, and KOS clears the
+  /// rule of an occurrence moved out. A whole series' times are its own first start moved, read from KOS first.
   public func change(_ item: CalendarItem, to draft: CalendarDraft, scope: CalendarScope?) async -> Bool {
     if let problem = draft.problem { return refuse(problem) }
+    let before = CalendarDraft(item, clock: clock)
+    let scope = Self.scope(item, draft: draft, before: before, asked: scope)
     guard let target = CalendarTarget(item, scope: scope) else { return refuse(Self.notKOS(item)) }
-    let fields = draft.changeBody(from: CalendarDraft(item, clock: clock), clock: clock)
-    if fields.isEmpty { return true }
+    let clock = clock
+    let series = target.scope == .all && draft.timesMoved(from: before, clock: clock)
+    if !series && draft.changeBody(from: before, clock: clock).isEmpty { return true }
     return await act {
+      var fields = draft.plainBody(from: before)
+      if series {
+        let event = try await dashboard.get(CalendarEventAnswer.self, target.path).event
+        fields.merge(draft.seriesTimes(from: before, event: event, clock: clock)) { _, new in new }
+      } else {
+        fields = draft.changeBody(from: before, clock: clock)
+      }
       _ = try await dashboard.post(target.path, body: target.fields(fields))
       return "Saved \(draft.cleanTitle)"
     }
+  }
+
+  /// The occurrences a change is for: all of them when the rule changed on one that repeats, else as asked.
+  public static func scope(_ item: CalendarItem, draft: CalendarDraft, before: CalendarDraft, asked: CalendarScope?) -> CalendarScope? {
+    item.repeats && draft.repeats != before.repeats ? .all : asked
   }
 
   /// Removes a KOS item, one occurrence or the series; true once KOS has.
