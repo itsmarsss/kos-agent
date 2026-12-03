@@ -192,6 +192,8 @@ public struct CalendarTarget: Equatable, Sendable {
     eventId = id
     if item.repeats {
       let scope = scope ?? .this
+      // One occurrence is named by its day alone, YYYY-MM-DD; anything else is not one KOS would name.
+      if scope == .this && !Self.isDay(item.occurrence) { return nil }
       self.scope = scope
       occurrence = scope == .this ? item.occurrence : nil
     } else {
@@ -203,6 +205,12 @@ public struct CalendarTarget: Equatable, Sendable {
   /// `evt_` and twelve hex digits, as KOS makes them and the line lets through.
   public static func isEventId(_ id: String) -> Bool {
     id.count == 16 && id.hasPrefix("evt_") && id.dropFirst(4).allSatisfy { $0.isHexDigit && ($0.isNumber || $0.isLowercase) }
+  }
+
+  /// `YYYY-MM-DD`, digits where they go.
+  static func isDay(_ text: String?) -> Bool {
+    guard let text, text.count == 10 else { return false }
+    return text.enumerated().allSatisfy { i, c in i == 4 || i == 7 ? c == "-" : c.isASCII && c.isNumber }
   }
 
   public var path: String { "/api/calendar/events/\(eventId)" }

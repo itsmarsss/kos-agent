@@ -182,7 +182,7 @@ private struct DayColumn: View {
           if let item = items[place.id] {
             let lane = width / CGFloat(place.columns)
             Button { open(item) } label: {
-              CalendarBlock(item: item, clock: clock, height: CGFloat(place.to - place.from) / 60 * hour, picked: item.id == selected)
+              CalendarBlock(item: item, clock: clock, height: CGFloat(place.to - place.from) / 60 * hour, picked: item.id == selected, bare: lane < CalendarBlock.narrowest)
             }
             .buttonStyle(.plain)
             .pointingHand()
@@ -226,21 +226,16 @@ struct CalendarBlock: View {
   let clock: CalendarClock
   let height: CGFloat
   let picked: Bool
+  /// Too narrow for words: the source's wash and bar alone, named for a screen reader and opened by a press.
+  var bare = false
+
+  /// The narrowest lane words are drawn in; under it a block is bare rather than an ellipsis.
+  static let narrowest: CGFloat = 44
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
     VStack(alignment: .leading, spacing: 1) {
-      HStack(alignment: .firstTextBaseline, spacing: 3) {
-        if !item.isSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
-        Text.outside(item.title)
-          .font(.kos(.small, .semibold))
-          .foregroundStyle(item.gone ? Theme.muted : Theme.text)
-          .strikethrough(item.gone)
-          .lineLimit(height >= 44 ? 2 : 1)
-      }
-      if height >= 34 {
-        Text(CalendarWords.when(item, clock)).font(.kos(.tiny).monospacedDigit()).foregroundStyle(Theme.muted).lineLimit(1)
-      }
+      if !bare { words }
     }
     .padding(.leading, 7)
     .padding(.trailing, 4)
@@ -250,8 +245,24 @@ struct CalendarBlock: View {
     .overlay(alignment: .leading) { SourceBar(tint: item.tint).padding(.vertical, 2).padding(.leading, 2) }
     .overlay(shape.strokeBorder(picked ? item.tint.opacity(Theme.edge) : .clear))
     .clipShape(shape)
-    .accessibilityElement(children: .combine)
+    .help(Text(verbatim: "\(CalendarText.line(item.title)), \(CalendarWords.when(item, clock))"))
+    .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "\(CalendarText.line(item.title)), \(CalendarWords.when(item, clock)), \(CalendarWords.source(item))"))
+  }
+
+  @ViewBuilder
+  private var words: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 3) {
+      if !item.isSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
+      Text.outside(item.title)
+        .font(.kos(.small, .semibold))
+        .foregroundStyle(item.gone ? Theme.muted : Theme.text)
+        .strikethrough(item.gone)
+        .lineLimit(height >= 44 ? 2 : 1)
+    }
+    if height >= 34 {
+      Text(CalendarWords.when(item, clock)).font(.kos(.tiny).monospacedDigit()).foregroundStyle(Theme.muted).lineLimit(1)
+    }
   }
 }
 

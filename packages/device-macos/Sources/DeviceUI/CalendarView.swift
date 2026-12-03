@@ -92,6 +92,7 @@ public struct CalendarView: View {
       }
       .buttonStyle(KOSButtonStyle(.primary, small: true))
       .keyboardShortcut("n", modifiers: .command)
+      .disabled(model.off)
     }
     .padding(.leading, Self.lights)
     .padding(.trailing, 16)
@@ -102,7 +103,15 @@ public struct CalendarView: View {
 
   @ViewBuilder
   private var content: some View {
-    if model.feed == nil {
+    if model.off {
+      VStack(spacing: 10) {
+        Tile("calendar", tint: Theme.muted)
+        Text(CalendarModel.offWords.title).font(.kos(.body, .semibold)).foregroundStyle(Theme.text)
+        Text(CalendarModel.offWords.detail).font(.kos(.dense)).foregroundStyle(Theme.muted)
+        Button("Try again") { Task { await model.load() } }.buttonStyle(KOSButtonStyle(.secondary))
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else if model.feed == nil {
       VStack(spacing: 10) {
         if let error = model.error {
           Tile("exclamationmark.triangle", tint: Theme.warn)

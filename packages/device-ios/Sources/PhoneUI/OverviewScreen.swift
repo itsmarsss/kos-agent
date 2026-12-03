@@ -43,12 +43,16 @@ struct OverviewScreen: View {
           }
           tiles(home).padding(.top, 14).pageRow(separator: false)
           waiting
-          GroupHead(title: "Today").pageRow(separator: false)
-          CalendarStrip(model: calendar, open: { go(.calendar) }) { item in
-            calendar.opened = item
-            go(.calendar)
+          CalendarToday(model: calendar) {
+            VStack(alignment: .leading, spacing: 0) {
+              GroupHead(title: "Today")
+              CalendarStrip(model: calendar, open: { go(.calendar) }) { item in
+                calendar.opened = item
+                go(.calendar)
+              }
+            }
+            .pageRow()
           }
-          .pageRow()
           running
           failing(home.health.failing)
           lately(home)

@@ -33,6 +33,8 @@ public final class CalendarModel: ObservableObject {
   @Published public private(set) var error: String?
   /// Today and the week after, from KOS's cache, for the home's strip.
   @Published public private(set) var soon: CalendarFeed?
+  /// KOS answered that the calendar is switched off (409): the calendar says so, and the home's Today is hidden.
+  @Published public private(set) var off = false
   /// The strip's last read failed: it says so rather than waiting on.
   @Published public private(set) var soonFailed = false
   /// A change, a removal or a refresh on its way: their buttons wait.
@@ -107,9 +109,20 @@ public final class CalendarModel: ObservableObject {
       }
       feed = got
       error = nil
+      // Switched on again: the home's Today comes back.
+      if off {
+        off = false
+        Task { await loadSoon() }
+      }
     } catch {
       guard read == reads else { return }
-      self.error = Self.words(error)
+      if Self.switchedOff(error) {
+        off = true
+        feed = nil
+        self.error = nil
+      } else {
+        self.error = Self.words(error)
+      }
     }
   }
 
@@ -120,8 +133,13 @@ public final class CalendarModel: ObservableObject {
       _ = adopt(got.zone)
       soon = got
       soonFailed = false
+      off = false
     } catch {
       // The strip says only that it could not: the calendar itself says why.
+      if Self.switchedOff(error) {
+        off = true
+        soon = nil
+      }
       soonFailed = true
     }
   }
@@ -210,6 +228,7 @@ public final class CalendarModel: ObservableObject {
     feed = nil
     soon = nil
     soonFailed = false
+    off = false
     error = nil
     loading = false
     busy = false
@@ -257,6 +276,18 @@ public final class CalendarModel: ObservableObject {
   private func refuse(_ words: String) -> Bool {
     said = Said(words: words, failed: true)
     return false
+  }
+
+  /// The calendar's routes, the only ones KOS for Mac asks over its line (docs/computer.md).
+  public static func isCalendarPath(_ path: String) -> Bool {
+    path == "/api/calendar" || path.hasPrefix("/api/calendar/")
+  }
+
+  /// What the switched-off calendar says, where it would be drawn.
+  public static let offWords = (title: "Calendar is switched off", detail: "Turn it on on the dashboard, in Settings, Modules.")
+
+  private static func switchedOff(_ error: Error) -> Bool {
+    (error as? Dashboard.Refusal)?.status == 409
   }
 
   private static func words(_ error: Error) -> String {

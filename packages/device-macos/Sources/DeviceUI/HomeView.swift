@@ -143,8 +143,10 @@ public struct HomeView: View {
         updateCard(update, words).transition(.opacity.combined(with: .move(edge: .top)))
       }
       if let calendar = model.calendar, !model.kos.isEmpty {
-        KOSSection("Today") {
-          Card { CalendarStrip(model: calendar, open: { model.actions.openCalendar(nil) }, openItem: model.actions.openCalendar) }
+        CalendarToday(model: calendar) {
+          KOSSection("Today") {
+            Card { CalendarStrip(model: calendar, open: { model.actions.openCalendar(nil) }, openItem: model.actions.openCalendar) }
+          }
         }
       }
       kosSection

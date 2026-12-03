@@ -142,6 +142,23 @@ public struct CalendarDayHead: View {
   }
 }
 
+/// A home's Today, head and all, read when it is first shown, and gone while the calendar is switched off.
+public struct CalendarToday<Content: View>: View {
+  @ObservedObject private var model: CalendarModel
+  private let content: () -> Content
+
+  public init(model: CalendarModel, @ViewBuilder content: @escaping () -> Content) {
+    self.model = model
+    self.content = content
+  }
+
+  public var body: some View {
+    if !model.off {
+      content().task { await model.loadSoon() }
+    }
+  }
+}
+
 /// Today and what is next, small, for a home: today's items not yet over,
 /// then the next few after today, and a way into the calendar.
 public struct CalendarStrip: View {
@@ -181,7 +198,6 @@ public struct CalendarStrip: View {
         .padding(.top, 6)
         .padding(.leading, -8)
     }
-    .task { await model.loadSoon() }
   }
 
   private func row(_ item: CalendarItem, _ clock: CalendarClock) -> some View {

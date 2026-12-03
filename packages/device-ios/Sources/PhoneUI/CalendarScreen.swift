@@ -40,6 +40,7 @@ struct CalendarScreen: View {
     PageFrame {
       PageHead(title: "Calendar", detail: detail, back: { dismiss() }) {
         HeaderButton(symbol: "plus", label: "New event", tint: Theme.accent) { editing = .new(calendar.anchor) }
+          .disabled(calendar.off)
       }
     } content: {
       VStack(spacing: 0) {
@@ -50,7 +51,9 @@ struct CalendarScreen: View {
             if let error = calendar.error, calendar.feed != nil {
               StaleNote(error: error)
             }
-            if calendar.feed == nil {
+            if calendar.off {
+              PageNote(kind: .empty(symbol: "calendar", title: CalendarModel.offWords.title, detail: CalendarModel.offWords.detail))
+            } else if calendar.feed == nil {
               if let error = calendar.error {
                 PageNote(kind: .failed(error, retry: calendar.load))
               } else {

@@ -133,6 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       chat.refresh(asking: true)
       followCalendar()
     }
+    // KOS answers a Mac's line for the calendar's routes alone; nothing else is asked, and its refusals are said plainly.
+    dashboard.asks = CalendarModel.isCalendarPath
+    dashboard.relayWords = false
     dashboard.tell = { [unowned self] event in
       guard let target = chatTarget(), target.link == .connected, let line = lines[target.id], let frame = try? event.frame() else { return false }
       line.send(frame)
