@@ -16,6 +16,7 @@ export interface BuiltinFeature {
 
 export const BUILTIN_FEATURES: BuiltinFeature[] = [
   { name: "tasks", description: "Task lists, one per project instance" },
+  { name: "calendar", description: "One calendar: KOS's own events, Google Calendar, schedules and tasks" },
   { name: "sites", description: "Pages and sites KOS writes and serves" },
   { name: "export", description: "Query results as CSV or markdown" },
   { name: "builds", description: "Larger builds handed to a Claude Code sub-agent" },

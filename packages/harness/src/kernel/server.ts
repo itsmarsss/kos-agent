@@ -97,6 +97,7 @@ import {
 } from "../catalog/catalog.js";
 import { DEFAULT_SEARCH } from "@kos/browser";
 import { googleRoute } from "../google/routes.js";
+import { calendarRoute } from "../calendar/index.js";
 import { readMcpConfig, removeMcpServer, serversFromJson, setMcpServerEnabled, upsertMcpServers } from "../tools/mcp.js";
 import { RETENTION_DEFAULTS, RETENTION_KEY, cronSessionId, historySize, picturesIn } from "./session.js";
 
@@ -1276,6 +1277,19 @@ export async function handleApiRequest(
   // The owner's Google account: its client, sign-in, mode and disconnect (google/routes.ts).
   const googled = await googleRoute(kernel, method, path, body);
   if (googled) return googled;
+
+  // The calendar: one feed over KOS's own events, Google, schedules and tasks, and KOS's own events changed (calendar/routes.ts).
+  if (kernel.calendar) {
+    const calendar = kernel.calendar;
+    const answered = await calendarRoute(
+      { calendar, audit: (tool, args, result, isError = false) => void kernel.audit.record({ tool, args, result, isError, userId: kernel.profile.ownerId }) },
+      method,
+      path,
+      queryParams(req.url),
+      body,
+    );
+    if (answered) return answered;
+  }
 
   /*
    * Servers in mcp.json, with whether each is up. The file is the owner's;

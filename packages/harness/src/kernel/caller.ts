@@ -139,11 +139,22 @@ export function scheduledJob(): number | undefined {
  * undefined inside is unrestricted. Set for every call, so work a call
  * sets up to run later (a schedule) is held to the same list.
  */
-export const toolScope = new AsyncLocalStorage<{ allow: readonly string[] | undefined }>();
+export const toolScope = new AsyncLocalStorage<{ allow: readonly string[] | undefined; withhold?: readonly string[] }>();
 
 /** The current call's allow-list, undefined when unrestricted or outside a call. */
 export function scopeAllow(): readonly string[] | undefined {
   return toolScope.getStore()?.allow;
+}
+
+/** Whether the current call's turn withholds a tool whatever its allow-list says (Google where others read the answer). */
+export function scopeWithholds(name: string): boolean {
+  const withhold = toolScope.getStore()?.withhold;
+  return withhold !== undefined && withhold.length > 0 && allowsTool(withhold, name);
+}
+
+/** The conversation the current call is made in, when inside one. */
+export function callerConversationOf(): string | undefined {
+  return caller.getStore();
 }
 
 /** Whether an allow-list lets a tool through: a name, or a family by its prefix ("memory" for memory.*). Undefined lets all. */

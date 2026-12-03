@@ -80,7 +80,7 @@ function namesIn(sql: string): string[] {
 }
 
 /** Families whose answer is the owner's own data: memory, their chats, their artifacts, their tasks, what is kept, their Google account. */
-const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "context.recall", "search.", ...GOOGLE_READS.map((t) => `mcp.google.${t}`)];
+const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "calendar.range", "context.recall", "search.", ...GOOGLE_READS.map((t) => `mcp.google.${t}`)];
 
 /**
  * Whether a call read the owner's own data: memory, their files, their

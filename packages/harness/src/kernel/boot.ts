@@ -46,6 +46,7 @@ import { PageStore } from "../systems/pages.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
 import { GOOGLE_SERVER, GoogleConnection } from "../google/connection.js";
+import { createCalendar } from "../calendar/index.js";
 import { retireBrowserEngine } from "../ops/browsersettings.js";
 import { adoptFixes } from "./caretaker.js";
 import { createModulesModule } from "../tools/modules.js";
@@ -415,6 +416,40 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     },
   };
 
+  /*
+   * The calendar, over KOS's own events, the owner's Google Calendar (read
+   * through KOS's own Google server, outside any turn), schedules and
+   * tasks. A clash with a project's tables leaves it off and says why; the
+   * rest of KOS starts as before.
+   */
+  let calendarParts: ReturnType<typeof createCalendar> | undefined;
+  try {
+    calendarParts = createCalendar({
+      db: workspace.db,
+      settings,
+      timezone: () => kernelRef?.profile.timezone ?? profile.timezone,
+      google: {
+        call: (tool, args) => mcp.call(GOOGLE_SERVER, tool, args),
+        // Read only while Google is on and the owner's own address is signed in.
+        email: () => (google.settings().on && google.account() ? google.email() : undefined),
+        connected: () => mcp.status()[GOOGLE_SERVER]?.connected === true,
+      },
+      jobs: () => crons.list(),
+      upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
+      runs: (from, to, limit) => runs.between("cron", from, to, limit),
+      taskLists: () => manifest.list().filter((p) => p.module === "tasks").map((p) => ({ slug: p.slug, name: p.name })),
+      tableTrust: (table) => (kernelRef?.tableFromOutside(table) ?? true ? "external" : "owner"),
+      // A fixed post to the owner alone: no model wrote it, so nothing of KOS's own rewriting and nobody pinged.
+      send: async (text, external) => {
+        await services.notify?.({ text, target: { kind: "owner" }, fixed: true, ...(external ? { noPreviews: true } : {}) });
+      },
+      halted: () => killSwitch.halted,
+      report: (message) => console.warn(`[calendar] ${message}`),
+    });
+  } catch (err) {
+    console.error(`[calendar] off: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
   const modules: KosModule[] = [
     filesModule,
     sqlModule,
@@ -577,6 +612,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       },
     }),
     tasksModule,
+    ...(calendarParts ? [calendarParts.module] : []),
     exportModule,
     // KOS's own health in counts and names, for chats that cannot read its tables.
     createStatusModule({
@@ -856,6 +892,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     bus,
     mcp,
     google,
+    ...(calendarParts ? { calendar: calendarParts.calendar } : {}),
     review,
     roles,
     suggestions,
