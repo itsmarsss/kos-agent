@@ -5,6 +5,8 @@ import { AnimatePresence, m } from "motion/react";
 import { ease, EmptyState } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
+import { noteBuiltins } from "./calendar/enabled.js";
+import { HomeStrip } from "./calendar/HomeStrip.js";
 import { HomeGrid } from "./HomeGrid.js";
 import { Panel } from "./HomePanels.js";
 import { PageHead } from "./PageHead.js";
@@ -75,6 +77,7 @@ export function HomePage({
       .home()
       .then((r) => {
         setData(r);
+        noteBuiltins(r.modules.builtins);
         const hold = editing || dragging.current || saving.current > 0;
         setLayout((current) => (hold && current ? current : r.layout));
         setError(null);
@@ -183,6 +186,8 @@ export function HomePage({
           {error}
         </p>
       )}
+
+      <HomeStrip />
 
       {layout.panels.length === 0 && (
         <EmptyState title="Nothing here">

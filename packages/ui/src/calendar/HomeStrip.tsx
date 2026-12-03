@@ -1,0 +1,98 @@
+import { useEffect, useState, type ReactElement } from "react";
+import { GroupHead } from "@kos/kit";
+
+import { api, HttpError, type CalendarFeed } from "../api.js";
+import { SourceDot } from "./bits.js";
+import { noteCalendarOn, useCalendarOn } from "./enabled.js";
+import { dayStrip, itemLabel, whenWords } from "./items.js";
+import { daysOf } from "./layout.js";
+import { placeHref } from "./range.js";
+import { dayWords, todayIn } from "./time.js";
+
+/** How often Home reads the calendar's cache again. */
+const POLL_MS = 60_000;
+
+/**
+ * Today on Home, in one band over the panels: what is left of today and the
+ * next thing after it, from the calendar's cache (never waiting on Google),
+ * schedules' runs left out. Each opens its day on the calendar. Gone while
+ * the calendar module is off.
+ */
+export function HomeStrip(): ReactElement | null {
+  const on = useCalendarOn();
+  const [feed, setFeed] = useState<CalendarFeed | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (on === false) return;
+    let live = true;
+    const read = (): void => {
+      if (document.visibilityState === "hidden") return;
+      void api
+        .calendar({ days: 8, cached: true })
+        .then((f) => {
+          if (!live) return;
+          setFeed(f);
+          setNow(Date.now());
+          noteCalendarOn(true);
+        })
+        .catch((err: unknown) => {
+          if (err instanceof HttpError && err.status === 409) noteCalendarOn(false);
+        });
+    };
+    read();
+    const t = setInterval(read, POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [on]);
+  if (on === false || !feed) return null;
+  const zone = feed.timezone;
+  const today = todayIn(zone, now);
+  const strip = dayStrip(feed.items, zone, now);
+  const next = strip.next;
+  return (
+    <section className="panel cal-strip" aria-label="Today on the calendar">
+      <header className="panel-head">
+        <GroupHead
+          title={`Today, ${dayWords(today)}`}
+          action={
+            <a className="link panel-more" href={placeHref("day", today)}>
+              Calendar
+            </a>
+          }
+        />
+      </header>
+      {strip.today.length === 0 ? (
+        <p className="cal-strip-empty">Nothing else today.</p>
+      ) : (
+        <ul className="cal-strip-list">
+          {strip.today.map((item) => (
+            <li key={item.id}>
+              <a className="cal-strip-item" href={placeHref("day", today)} aria-label={itemLabel(item, zone)}>
+                <SourceDot source={item.source} />
+                <span className="cal-strip-when">{whenWords(item, zone)}</span>
+                <span className="cal-item-title">{item.title}</span>
+              </a>
+            </li>
+          ))}
+          {strip.more > 0 && (
+            <li>
+              <a className="link cal-strip-more" href={placeHref("day", today)}>
+                {strip.more} more
+              </a>
+            </li>
+          )}
+        </ul>
+      )}
+      {next && (
+        <a className="cal-strip-next" href={placeHref("day", daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
+          <span className="cal-strip-label">Next</span>
+          <SourceDot source={next.source} />
+          <span className="cal-strip-when">{whenWords(next, zone, true)}</span>
+          <span className="cal-item-title">{next.title}</span>
+        </a>
+      )}
+    </section>
+  );
+}
