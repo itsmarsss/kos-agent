@@ -10,6 +10,8 @@ export default defineConfig({
   test: {
     globalSetup: ["./vitest.undo-setup.ts"],
     setupFiles: ["./vitest.setup.ts"],
+    // A stylesheet imported as text (?raw) is text a frame is given, so it is read as the build reads it, not emptied.
+    css: { include: [/\.css\?raw$/] },
     exclude: [
       "**/node_modules/**",
       "**/dist/**",

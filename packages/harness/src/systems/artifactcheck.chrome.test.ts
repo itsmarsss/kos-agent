@@ -26,7 +26,7 @@ const KIT = resolve(here, "../../../kit/src");
 function pageLib(into: string): string {
   const dir = join(into, "lib");
   mkdirSync(join(dir, "fonts"), { recursive: true });
-  writeFileSync(join(dir, "frame.css"), `${readFileSync(join(KIT, "kit.css"), "utf8")}\n${readFileSync(join(KIT, "page.css"), "utf8")}`);
+  writeFileSync(join(dir, "frame.css"), ["kit.css", "page.css", "scrollbars.css"].map((file) => readFileSync(join(KIT, file), "utf8")).join("\n"));
   const dark = Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [`--${k}`, v]));
   const light = { ...dark, "--bg": "#f4f5f8", "--panel": "#ffffff", "--panel-2": "#eceef3", "--line": "#dde1e8", "--text": "#161a22", "--muted": "#58607a", "--accent": "#3558d6", "--on-accent": "#ffffff" };
   writeFileSync(join(dir, "tokens.json"), JSON.stringify({ dark, light }));

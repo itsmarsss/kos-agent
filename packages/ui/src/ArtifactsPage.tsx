@@ -20,6 +20,7 @@ import { openAudience, presentSession } from "./presentlink.js";
 import { chatShown, hrefFor } from "./routes.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
 import { Signed } from "./signed.js";
+import { useDashboardTheme } from "./theme.js";
 
 /**
  * Everything KOS has made for the owner, in one place: pages, docs, decks and
@@ -65,18 +66,6 @@ const WIDGET_PAGE_WORDS = "This is an older widget page; open it from its projec
 
 /** The words the gallery's search looks in. */
 const haystack = (a: ArtifactSummary, project: string): string => `${a.title} ${a.description ?? ""} ${project}`.toLowerCase();
-
-/** The dashboard's palette now, followed as the owner changes it: the thumbnails match it. */
-export function useDashboardTheme(): "light" | "dark" {
-  const read = (): "light" | "dark" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
-  const [theme, setTheme] = useState(read);
-  useEffect(() => {
-    const watch = new MutationObserver(() => setTheme(read()));
-    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => watch.disconnect();
-  }, []);
-  return theme;
-}
 
 /** How the gallery is laid out: one grid, newest first, or a section per owner. */
 type Grouping = "recent" | "project";

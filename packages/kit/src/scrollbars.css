@@ -6,22 +6,27 @@
  * edge, as the platform's own overlay bars do. The ::-webkit parts are
  * what Chrome and Safari draw it with; Chrome drops them the moment
  * scrollbar-width is set (its "thin" is an 11px slab), so the two-value
- * form is only for browsers without them (Firefox). The apps load this; an
- * artifact's frame does not, since its scrolling is the page's own.
+ * form is only for browsers without them (Firefox). The apps load this, and
+ * every frame KOS draws a document in (an artifact, a widget's markup, an
+ * Office document) is given it too. It is a layer of its own, so any rule a
+ * sheet writes outside a layer wins over it whatever its specificity: an
+ * artifact that styles its own scrollbars keeps them.
  */
-@supports not selector(::-webkit-scrollbar) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+@layer kos-scrollbars {
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-strong) transparent;
+    }
   }
+  ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
+  /* Chrome repaints a scrollbar only when the bar itself changes, never for
+     its thumb alone, so the hover touches the bar too, in a colour no eye
+     can see. */
+  :hover::-webkit-scrollbar { background: rgb(0 0 0 / 0.001); }
+  :hover::-webkit-scrollbar-thumb { background: var(--line-strong); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--faint); }
+  ::-webkit-scrollbar-corner { background: transparent; }
 }
-::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: transparent; border-radius: 999px; }
-/* Chrome repaints a scrollbar only when the bar itself changes, never for
-   its thumb alone, so the hover touches the bar too, in a colour no eye
-   can see. */
-:hover::-webkit-scrollbar { background: rgb(0 0 0 / 0.001); }
-:hover::-webkit-scrollbar-thumb { background: var(--line-strong); }
-::-webkit-scrollbar-thumb:hover { background: var(--faint); }
-::-webkit-scrollbar-corner { background: transparent; }
