@@ -134,7 +134,8 @@ the surface; a refusal says what to fix.
 
 ### Repeating
 
-`recurrence` is a subset of RFC 5545 RRULE:
+`recurrence` is a subset of RFC 5545 RRULE (the editors' side is under
+Editing on a surface, below):
 
 - `FREQ` `DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY` (required);
 - `INTERVAL` 1 to 1000;
@@ -402,6 +403,36 @@ A schedule that runs every hour would be most of what the calendar holds.
 - On a day's hours a run is a mark at the time it ran, a line tall,
   whatever it took, and a span shorter than the clock reads is one time.
 - Home leaves runs out, as the note KOS is told each turn does.
+
+## Editing on a surface
+
+What the dashboard, KOS for Mac and KOS for iPhone do with the routes above,
+the same on each:
+
+- **Repeats** are asked as Google Calendar asks: presets read from the
+  event's first day (Daily, Weekly on Thursday, Monthly on the first
+  Thursday or the last, Monthly on day 3, Annually on December 3, Every
+  weekday), or Custom: every N days, weeks, months or years, which
+  weekdays, a month's day or its nth (or last) weekday, and an end (never,
+  on a day, after N times). Only the subset above is written, in KOS's own
+  order (FREQ, INTERVAL, COUNT, UNTIL, BYDAY, BYMONTHDAY, BYMONTH), so a
+  rule opened and saved untouched is the same text. A rule the editor
+  cannot show is said in words and kept until the owner replaces it. A new
+  rule is the whole series'. Every surface says a rule in the same words
+  ("Every 2 weeks on Mon, Wed until Mar 1, 2027"): `ui/src/calendar/repeat.ts`
+  and DeviceCore's `CalendarRepeat.swift`, both tested against
+  `ui/src/calendar/repeat.vectors.json`.
+- **A drag asks first.** Moving or growing a KOS event, or moving a task's
+  due, ends in a dialog that says what moves, from and to; Enter moves,
+  Escape puts it back. A repeating event's this one or all of them is asked
+  in the same dialog. Google's events and schedules' runs are not dragged.
+- **A new event** is swept down empty time (quarter hours), or pressed for
+  an hour from the half hour; on the month, a day pressed or days swept
+  make an all-day one. Its title is asked beside its block; Enter makes a
+  KOS event with the default reminder, More options opens the whole form.
+- **An item in full**: a press opens its sheet; on a desk a resting pointer
+  or keyboard focus shows a card of the same facts (`GET
+  /api/calendar/items/<id>`), outside text as plain text.
 
 ## Security for clients
 
