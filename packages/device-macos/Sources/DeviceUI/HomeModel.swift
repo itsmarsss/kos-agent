@@ -178,6 +178,8 @@ public struct HomeActions {
   public var minimize: () -> Void = {}
   /// The chat window, as the menu's Chat with KOS opens it.
   public var openChat: () -> Void = {}
+  /// The calendar's window, with an item open in it when one is given.
+  public var openCalendar: (CalendarItem?) -> Void = { _ in }
   public var setLongest: (Int) -> Void = { _ in }
   public var setPromptWait: (Int) -> Void = { _ in }
   public var setIdle: (Int) -> Void = { _ in }
@@ -251,6 +253,8 @@ public final class HomeModel: ObservableObject {
   public var idleChoices = [1, 3, 5, 10, 15]
 
   public var actions = HomeActions()
+  /// The calendar of the KOS the chat talks to, for the home's Today; none before the app sets it.
+  public var calendar: CalendarModel?
 
   /// How KOS for Mac keeps the Mac safe, in the repository's own words.
   public static let safety = URL(string: "https://github.com/itsmarsss/kos-agent/blob/main/docs/computer.md#security-model")!

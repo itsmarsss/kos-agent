@@ -18,6 +18,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Set at launch, before any window, so the first one opens in the owner's theme.
   private var appearance: AppearanceModel?
   private let chat = ChatController()
+  /// The dashboard's routes, asked of the KOS the chat talks to over its line: the calendar's (docs/calendar.md).
+  private lazy var dashboard = Dashboard(subsystem: Log.subsystem)
+  private lazy var calendar = CalendarModel(dashboard: dashboard, span: .week)
+  private lazy var calendarWindow = CalendarWindow(model: calendar)
+  /// The KOS the calendar reads and whether its line was up: another, or the line gone, and nothing asked is waited on.
+  private var calendarKOS: (id: String, online: Bool)?
   /// The KOS the chat window talks to: chosen once, and kept while it is paired.
   private var chatKOS: String?
   private var chatKey: HotKey?
@@ -125,7 +131,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.model.chooseKOS = { [unowned self] id in
       chatKOS = id
       chat.refresh(asking: true)
+      followCalendar()
     }
+    dashboard.tell = { [unowned self] event in
+      guard let target = chatTarget(), target.link == .connected, let line = lines[target.id], let frame = try? event.frame() else { return false }
+      line.send(frame)
+      return true
+    }
+    model.calendar = calendar
+    model.actions.openCalendar = { [unowned self] item in openCalendar(item) }
+    menu.onCalendar = { [unowned self] in openCalendar(nil) }
     chatKey = HotKey(code: HotKey.chat.code, modifiers: HotKey.chat.modifiers) { [unowned self] in chat.toggle() }
     if chatKey == nil { Log.app.error("⌥⌘K is taken by another app; the chat window opens from the menu") }
     menu.onPause = { [unowned self] in controller.pause() }
@@ -212,6 +227,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // The chat's calls carry the chat, not the computer: they go to the window, every other call to the controller.
     line.onCall = { [unowned self] call in
       if let method = ChatMethod(rawValue: call.method) { return chat.handle(call, method, from: id) }
+      if call.method == DashboardReply.method {
+        // Only the KOS the calendar asked: another's answer is to nothing asked of it.
+        if id == calendarKOS?.id, let reply = try? call.params(DashboardReply.self) { dashboard.received(reply) }
+        return try? Outbound.reply(id: call.id, result: EmptyResult())
+      }
       return await controller.handle(call, from: id)
     }
     line.onDrop = { [unowned self] in controller.lineDropped(from: id) }
@@ -351,6 +371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func changed() {
     chat.model.kosChoices = pairings.map { .init(id: $0.deviceId, name: Self.name($0)) }
     chat.refresh()
+    followCalendar()
     let model = home.model
     model.kos = pairings.map { paired in
       let status = lines[paired.deviceId]?.status ?? .disconnected
@@ -377,6 +398,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         chat: live.conversation.flatMap { id in try? origin?.kosAddress().chat(id) }, until: live.until, paused: live.paused)
     }
     turnChanged()
+  }
+
+  /// The calendar reads the KOS the chat talks to. Another KOS forgets the last one's; a line gone lets go of what
+  /// was asked of it; a line come up reads the home's Today again.
+  private func followCalendar() {
+    let now = chatTarget().map { (id: $0.id, online: $0.link == .connected) }
+    if now?.id != calendarKOS?.id {
+      dashboard.reset()
+      calendar.reset()
+    } else if calendarKOS?.online == true && now?.online != true {
+      dashboard.reset()
+    }
+    let cameOn = now?.online == true && calendarKOS?.online != true
+    calendarKOS = now
+    if cameOn { Task { await calendar.loadSoon() } }
+  }
+
+  /// The calendar's window, at an item's day with it open when one is given.
+  private func openCalendar(_ item: CalendarItem?) {
+    if let item {
+      calendar.pick(item.start)
+      calendar.opened = item
+    }
+    calendarWindow.show()
   }
 
   /// What KOS is at, on this Mac and in the chat window.
