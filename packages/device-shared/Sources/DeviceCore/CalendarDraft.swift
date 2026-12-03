@@ -147,17 +147,20 @@ public struct CalendarDraft: Equatable, Sendable {
     return .object(body)
   }
 
-  /// What changed since `before`, to change it (`POST /api/calendar/events/<id>`); nothing when nothing did.
+  /// What changed since `before`, to change it (`POST /api/calendar/events/<id>`); nothing when nothing did. Its
+  /// times are the occurrence's own: right for a single event and for "this" one, never for a whole series, which
+  /// takes `seriesTimes` in their place.
   public func changeBody(from before: CalendarDraft, clock: CalendarClock) -> [String: JSONValue] {
+    var body = plainBody(from: before)
+    if timesMoved(from: before, clock: clock) { body.merge(timesBody(from: before, clock: clock)) { _, new in new } }
+    return body
+  }
+
+  /// What changed but when it is.
+  public func plainBody(from before: CalendarDraft) -> [String: JSONValue] {
     var body: [String: JSONValue] = [:]
     if cleanTitle != before.cleanTitle { body["title"] = .string(cleanTitle) }
     if kind != before.kind { body["kind"] = .string(kind.rawValue) }
-    let now = when(clock: clock), then = before.when(clock: clock)
-    if now != then || kind != before.kind {
-      body.merge(now) { _, new in new }
-      // A deadline or reminder is a moment: an end an event had goes.
-      if !allDay && kind != .event && before.kind == .event && !before.allDay { body["end"] = .null }
-    }
     if repeats != before.repeats { body["recurrence"] = repeats.rule.map(JSONValue.string) ?? .null }
     if let reminders, reminders != before.reminders { body["reminders"] = .array(reminders.map { .number(Double($0)) }) }
     if location != before.location { body["location"] = location.isEmpty ? .null : .string(location) }
@@ -165,8 +168,41 @@ public struct CalendarDraft: Equatable, Sendable {
     return body
   }
 
+  /// Its time, its day or its kind moved.
+  public func timesMoved(from before: CalendarDraft, clock: CalendarClock) -> Bool {
+    kind != before.kind || when(clock: clock) != before.when(clock: clock)
+  }
+
+  /// When it is now, as the occurrence's own times.
+  private func timesBody(from before: CalendarDraft, clock: CalendarClock) -> [String: JSONValue] {
+    var body = when(clock: clock)
+    // A deadline or reminder is a moment: an end an event had goes.
+    if !allDay && kind != .event && before.kind == .event && !before.allDay { body["end"] = .null }
+    return body
+  }
+
+  /// When a whole series is now, moved from `before` (the occurrence opened) as the web's `seriesFields` does: the
+  /// series' own first day shifted by as many days as the occurrence moved, at the time picked, as wall times on the
+  /// owner's clock, and the event put on the owner's zone when it was kept on another. The occurrence's own date is
+  /// never sent, so moving the 7 December one of a series begun in September keeps September.
+  public func seriesTimes(from before: CalendarDraft, event: CalendarEvent, clock: CalendarClock) -> [String: JSONValue] {
+    let moved = clock.calendar.dateComponents([.day], from: clock.startOfDay(before.start), to: clock.startOfDay(start)).day ?? 0
+    let first = CivilDay.add(moved, to: String(event.start.prefix(10)))
+    if allDay {
+      let span = clock.calendar.dateComponents([.day], from: clock.startOfDay(start), to: clock.startOfDay(max(lastDay, start))).day ?? 0
+      return ["date": .string(first), "endDate": .string(CivilDay.add(kind == .event ? span + 1 : 1, to: first))]
+    }
+    let minutes = Int(clock.minutes(start))
+    var body: [String: JSONValue] = [
+      "start": .string(CivilDay.wall(first, minutes: minutes)),
+      "end": kind == .event ? .string(CivilDay.wall(first, minutes: minutes + Int(end.timeIntervalSince(start) / 60))) : .null,
+    ]
+    if event.tz != clock.zone.identifier { body["tz"] = .string(clock.zone.identifier) }
+    return body
+  }
+
   /// When it is: a day and the day after its last, or a start and (for an event) an end.
-  private func when(clock: CalendarClock) -> [String: JSONValue] {
+  fileprivate func when(clock: CalendarClock) -> [String: JSONValue] {
     if allDay {
       var fields: [String: JSONValue] = ["date": .string(clock.key(start))]
       // A deadline is one day.
@@ -176,6 +212,30 @@ public struct CalendarDraft: Equatable, Sendable {
     var fields: [String: JSONValue] = ["start": .string(CalendarInstant.string(start))]
     if kind == .event { fields["end"] = .string(CalendarInstant.string(end)) }
     return fields
+  }
+}
+
+/// Days as written, `YYYY-MM-DD`, counted on no one's clock: a series' first day moved by whole days.
+enum CivilDay {
+  private static let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    return calendar
+  }()
+
+  static func add(_ days: Int, to day: String) -> String {
+    let parts = day.split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+      let moved = calendar.date(byAdding: .day, value: days, to: date)
+    else { return day }
+    let c = calendar.dateComponents([.year, .month, .day], from: moved)
+    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+  }
+
+  /// `YYYY-MM-DDTHH:MM`, `minutes` past the day's midnight, on to the next days past 1440.
+  static func wall(_ day: String, minutes: Int) -> String {
+    let whole = max(0, minutes)
+    return add(whole / 1440, to: day) + String(format: "T%02d:%02d", (whole % 1440) / 60, whole % 60)
   }
 }
 

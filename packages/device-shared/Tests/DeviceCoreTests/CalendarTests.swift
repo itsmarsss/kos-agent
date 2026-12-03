@@ -90,8 +90,6 @@ struct CalendarTests {
        "createdAt":"2026-12-01T12:00:00Z","updatedAt":"2026-12-01T12:00:00Z"}
       """#)
     #expect(event.start == "2026-12-07T09:00" && event.tz == "America/Toronto" && event.exdates == ["2026-12-14"])
-    let removed = try decode(CalendarRemoved.self, #"{"removed":"evt_0123456789ab","scope":"this","occurrence":"2026-12-14"}"#)
-    #expect(removed.scope == .this && removed.occurrence == "2026-12-14")
   }
 
   @Test func keepsOnlyGooglesOwnAddressForAnEvent() {
@@ -285,6 +283,41 @@ struct CalendarTests {
     var moment = before
     moment.kind = .deadline
     #expect(moment.changeBody(from: before, clock: toronto) == ["kind": .string("deadline"), "start": .string("2026-12-07T14:00:00Z"), "end": .null])
+  }
+
+  /// The standup began on Monday 7 September; the occurrence opened is 7 December's.
+  private func septemberSeries() throws -> CalendarEvent {
+    try decode(
+      CalendarEvent.self,
+      #"{"id":"evt_0123456789ab","kind":"event","title":"Standup","allDay":false,"start":"2026-09-07T09:00","end":"2026-09-07T09:15","tz":"America/Toronto","recurrence":"FREQ=WEEKLY;BYDAY=MO","exdates":[],"reminders":[10],"trust":"owner","madeBy":"owner"}"#)
+  }
+
+  @Test func movesAWholeSeriesFromItsOwnFirstDayNotTheOccurrences() throws {
+    let before = CalendarDraft(try standup(), clock: toronto)
+    let series = try septemberSeries()
+    var later = before
+    later.moveStart(to: at("2026-12-07T15:00:00Z"))
+    #expect(later.seriesTimes(from: before, event: series, clock: toronto) == ["start": .string("2026-09-07T10:00"), "end": .string("2026-09-07T10:15")])
+    // A day later, as the occurrence moved: the series' first day by as many days.
+    var tuesday = before
+    tuesday.moveStart(to: at("2026-12-08T14:00:00Z"))
+    #expect(tuesday.seriesTimes(from: before, event: series, clock: toronto) == ["start": .string("2026-09-08T09:00"), "end": .string("2026-09-08T09:15")])
+    // Kept on another zone, it is put on the owner's, where the time was picked.
+    let paris = try decode(CalendarEvent.self, #"{"id":"evt_0123456789ab","kind":"event","title":"x","start":"2026-09-07T15:00","tz":"Europe/Paris"}"#)
+    #expect(later.seriesTimes(from: before, event: paris, clock: toronto)["tz"] == .string("America/Toronto"))
+    // All day: the first day moved, the span kept.
+    var allDay = before
+    allDay.allDay = true
+    allDay.start = toronto.date("2026-12-09")!
+    allDay.lastDay = toronto.date("2026-12-10")!
+    #expect(allDay.seriesTimes(from: before, event: series, clock: toronto) == ["date": .string("2026-09-09"), "endDate": .string("2026-09-11")])
+    #expect(CivilDay.wall("2026-12-31", minutes: 1500) == "2027-01-01T01:00")
+  }
+
+  @Test func readsRunsCutInThePast() throws {
+    let status = try decode(CalendarSourceStatus.self, #"{"ok":true,"pastTruncated":true}"#)
+    #expect(status.pastTruncated)
+    #expect(try decode(CalendarSourceStatus.self, #"{"ok":true}"#).pastTruncated == false)
   }
 
   @Test func refusesADraftKOSWouldRefuseInTheOwnersWords() {

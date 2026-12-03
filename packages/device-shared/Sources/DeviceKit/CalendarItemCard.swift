@@ -131,7 +131,8 @@ public struct CalendarItemCard: View {
   }
 }
 
-/// Google's standing over the calendar, and Read again where that may help: stale with when, signed out, left out.
+/// Over the calendar: past runs cut, if they were, and Google's standing, with Read again where that may help:
+/// stale with when, signed out, left out.
 public struct CalendarStatusLine: View {
   @ObservedObject private var model: CalendarModel
 
@@ -139,7 +140,18 @@ public struct CalendarStatusLine: View {
     self.model = model
   }
 
+  /// What the web says when the runs were cut (docs/calendar.md, `pastTruncated`).
+  public static let pastCut = "More than 2,000 runs ran in these days: the newest 2,000 are shown."
+
   public var body: some View {
+    if model.feed?.sources[.cron]?.pastTruncated == true {
+      HStack(spacing: 8) {
+        Dot(Theme.warn)
+        Text(Self.pastCut).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+      }
+      .padding(.bottom, model.google == nil ? 0 : 4)
+    }
     if let google = model.google {
       HStack(spacing: 8) {
         Dot(google.warns ? Theme.warn : Theme.ok)

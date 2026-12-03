@@ -86,6 +86,54 @@ struct CalendarModelTests {
     #expect(line.asked.first?.body == .object(["scope": .string("all")]))
   }
 
+  /// The standup's series, begun in September, as KOS answers a read of it.
+  private static let series: JSONValue = try! JSONDecoder().decode(
+    JSONValue.self,
+    from: Data(#"{"event":{"id":"evt_0123456789ab","kind":"event","title":"Standup","allDay":false,"start":"2026-09-07T09:00","end":"2026-09-07T09:15","tz":"America/Toronto","recurrence":"FREQ=WEEKLY;BYDAY=MO","exdates":[],"reminders":[10],"trust":"owner","madeBy":"owner"}}"#.utf8))
+
+  private func standupModel() async throws -> (CalendarModel, Line, CalendarItem) {
+    let standup = #"[{"id":"local:evt_0123456789ab@2026-12-07","source":"local","kind":"event","title":"Standup","start":"2026-12-07T14:00:00Z","end":"2026-12-07T14:15:00Z","allDay":false,"trust":"owner","editable":true,"eventId":"evt_0123456789ab","occurrence":"2026-12-07","reminders":[10],"recurrence":"FREQ=WEEKLY;BYDAY=MO"}]"#
+    let line = Line { request in
+      request.method == "GET" && request.path.hasPrefix("/api/calendar/events/")
+        ? DashboardReply(call: request.call, status: 200, body: Self.series)
+        : DashboardReply(call: request.call, status: 200, body: self.feed(items: standup))
+    }
+    let model = CalendarModel(dashboard: dashboard(line), span: .week, zone: TimeZone(identifier: "America/Toronto")!, now: { self.at("2026-12-03T16:00:00Z") })
+    await model.load()
+    return (model, line, try #require(model.feed?.items.first))
+  }
+
+  @Test func movesEveryOccurrenceFromTheSeriesOwnStart() async throws {
+    let (model, line, item) = try await standupModel()
+    var draft = CalendarDraft(item, clock: model.clock)
+    draft.moveStart(to: at("2026-12-08T15:00:00Z"))
+    line.asked = []
+    #expect(await model.change(item, to: draft, scope: .all))
+    #expect(line.asked.first?.method == "GET" && line.asked.first?.path == "/api/calendar/events/evt_0123456789ab")
+    let change = try #require(line.asked.first { $0.method == "POST" })
+    // Tuesday the 8th of September at 10:00, never the 8th of December: the series keeps its past.
+    #expect(change.body == .object(["start": .string("2026-09-08T10:00"), "end": .string("2026-09-08T10:15"), "scope": .string("all")]))
+  }
+
+  @Test func changesTheRuleForEveryOccurrenceWhateverWasAsked() async throws {
+    let (model, line, item) = try await standupModel()
+    var draft = CalendarDraft(item, clock: model.clock)
+    draft.repeats = .daily
+    #expect(CalendarModel.scope(item, draft: draft, before: CalendarDraft(item, clock: model.clock), asked: .this) == .all)
+    line.asked = []
+    #expect(await model.change(item, to: draft, scope: .this))
+    let change = try #require(line.asked.first { $0.method == "POST" })
+    #expect(change.body == .object(["recurrence": .string("FREQ=DAILY"), "scope": .string("all")]))
+    // Only this one's time, asked as such, keeps the occurrence's own instant.
+    var once = CalendarDraft(item, clock: model.clock)
+    once.moveStart(to: at("2026-12-07T15:00:00Z"))
+    line.asked = []
+    #expect(await model.change(item, to: once, scope: .this))
+    #expect(!line.asked.contains { $0.method == "GET" && $0.path.hasPrefix("/api/calendar/events/") })
+    #expect(line.asked.first { $0.method == "POST" }?.body
+      == .object(["start": .string("2026-12-07T15:00:00Z"), "end": .string("2026-12-07T15:15:00Z"), "scope": .string("this"), "occurrence": .string("2026-12-07")]))
+  }
+
   @Test func neverSendsAChangeToSomethingKOSDoesNotKeep() async throws {
     let line = Line { DashboardReply(call: $0.call, status: 200, body: self.feed()) }
     let model = CalendarModel(dashboard: dashboard(line), span: .week)
