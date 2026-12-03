@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+
+import { placeHref, rangeOf, readPlace, stepAnchor, titleOf } from "./range.js";
+import { instantOf, wallOf } from "./time.js";
+
+describe("the range a view shows", () => {
+  it("is the day, the week from Monday, whole weeks around the month, or the list's 30 days", () => {
+    expect(rangeOf("day", "2026-12-03")).toMatchObject({ from: "2026-12-03", to: "2026-12-04" });
+    expect(rangeOf("week", "2026-12-03")).toMatchObject({ from: "2026-11-30", to: "2026-12-07" });
+    expect(rangeOf("week", "2026-12-06").from).toBe("2026-11-30");
+    const month = rangeOf("month", "2026-12-17");
+    expect(month).toMatchObject({ from: "2026-11-30", to: "2027-01-04" });
+    expect(month.days).toHaveLength(35);
+    expect(rangeOf("agenda", "2026-12-03")).toMatchObject({ from: "2026-12-03", to: "2027-01-02" });
+  });
+
+  it("goes back and on by a day, a week, a month or the list's length, across years", () => {
+    expect(stepAnchor("day", "2026-12-31", 1)).toBe("2027-01-01");
+    expect(stepAnchor("week", "2026-12-03", -1)).toBe("2026-11-26");
+    // A month on from the 31st is the next month's last day, not a day into the one after.
+    expect(stepAnchor("month", "2027-01-31", 1)).toBe("2027-02-28");
+    expect(stepAnchor("month", "2026-12-15", 1)).toBe("2027-01-15");
+    expect(stepAnchor("agenda", "2026-12-03", 1)).toBe("2027-01-02");
+  });
+
+  it("says the month and the week in words", () => {
+    expect(titleOf("month", "2026-12-03")).toMatch(/December 2026/);
+    expect(titleOf("week", "2026-12-03")).toMatch(/30/);
+  });
+});
+
+describe("the address", () => {
+  it("takes a view and a day it knows, and nothing else", () => {
+    expect(readPlace(placeHref("month", "2026-12-03"))).toEqual({ view: "month", date: "2026-12-03" });
+    expect(readPlace("#/calendar?view=year&date=2026-13-40")).toEqual({});
+    expect(readPlace("#/calendar")).toEqual({});
+  });
+});
+
+describe("the owner's clock", () => {
+  it("reads days and times in the owner's zone, whatever the browser's", () => {
+    // 03:30 UTC is still the evening before in Toronto.
+    expect(wallOf(Date.parse("2026-12-04T03:30:00Z"), "America/Toronto")).toEqual({ day: "2026-12-03", minutes: 22 * 60 + 30 });
+    expect(new Date(instantOf("2026-12-03", 9 * 60, "America/Toronto")).toISOString()).toBe("2026-12-03T14:00:00.000Z");
+    // Across the spring change the wall time stays: nine is nine.
+    expect(new Date(instantOf("2027-03-15", 9 * 60, "America/Toronto")).toISOString()).toBe("2027-03-15T13:00:00.000Z");
+  });
+});

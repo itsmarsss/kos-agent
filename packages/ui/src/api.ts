@@ -242,6 +242,117 @@ export interface McpServerInfo {
   error?: string;
 }
 
+/** Where a calendar item comes from (docs/calendar.md, Sources). */
+export type CalendarSource = "local" | "google" | "cron" | "task";
+
+/** A run's outcome, or "scheduled" for one still to come. */
+export type CalendarRunState = "scheduled" | "running" | "ok" | "partial" | "error" | "skipped" | "interrupted";
+
+/**
+ * One dated thing on the calendar, in the one shape every source gives
+ * (`CalendarItem`, docs/calendar.md, The item). Its `title`, `location`,
+ * `notes` and `meeting` are drawn as plain text only: with `trust` external
+ * they are someone else's words.
+ */
+export interface CalendarItem {
+  id: string;
+  source: CalendarSource;
+  kind: "event" | "deadline" | "reminder" | "run" | "task";
+  title: string;
+  /** RFC 3339, UTC. */
+  start: string;
+  /** Null for a moment. */
+  end: string | null;
+  allDay: boolean;
+  /** All-day: the first day and the day after the last, "YYYY-MM-DD". */
+  date?: string;
+  endDate?: string;
+  trust: "owner" | "external";
+  editable: boolean;
+  location?: string;
+  notes?: string;
+  reminders?: number[];
+  recurrence?: string;
+  eventId?: string;
+  occurrence?: string;
+  calendarId?: string;
+  link?: string;
+  meeting?: string;
+  cancelled?: boolean;
+  jobId?: number;
+  runId?: number;
+  state?: CalendarRunState;
+  error?: string;
+  list?: string;
+  taskId?: number;
+  done?: boolean;
+}
+
+/** How one source answered a range. */
+export interface CalendarSourceStatus {
+  ok: boolean;
+  stale?: boolean;
+  fetchedAt?: string | null;
+  error?: string;
+  withheld?: boolean;
+  truncated?: number[];
+}
+
+export interface CalendarFeed {
+  from: string;
+  to: string;
+  /** The owner's zone, which every day and "midnight" is read in. */
+  timezone: string;
+  items: CalendarItem[];
+  sources: Partial<Record<CalendarSource, CalendarSourceStatus>>;
+}
+
+/** A KOS event as kept: wall times on its own zone's clock. */
+export interface LocalEvent {
+  id: string;
+  kind: "event" | "deadline" | "reminder";
+  title: string;
+  notes: string | null;
+  location: string | null;
+  allDay: boolean;
+  /** "YYYY-MM-DDTHH:MM" in `tz`, or "YYYY-MM-DD" all-day. */
+  start: string;
+  end: string | null;
+  tz: string;
+  recurrence: string | null;
+  exdates: string[];
+  reminders: number[];
+  trust: "owner" | "external";
+  madeBy: string;
+  seriesOf: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** The fields a make or a change sends (docs/calendar.md, Fields when making or changing one). */
+export interface LocalEventFields {
+  title?: string;
+  kind?: LocalEvent["kind"];
+  start?: string;
+  end?: string | null;
+  date?: string;
+  endDate?: string;
+  tz?: string;
+  recurrence?: string | null;
+  reminders?: number[];
+  notes?: string | null;
+  location?: string | null;
+}
+
+export interface CalendarSettings {
+  google: { calendars: string[]; refreshMinutes: number; pastDays: number; futureDays: number; reminders: number[] };
+  defaultReminders: number[];
+  note: boolean;
+}
+
+/** Which occurrences of a repeating event a change touches. */
+export type CalendarScope = "this" | "all";
+
 /** A module in the workspace as the owner sees it in Settings. */
 export interface ModuleInfo {
   name: string;
@@ -1555,6 +1666,28 @@ export const api = {
     post<{ project: Project }>("/api/modules/instantiate", { module, name }),
   setModuleEnabled: (name: string, enabled: boolean) =>
     post<{ name: string; enabled: boolean; connected?: boolean; tools?: string[]; error?: string }>("/api/modules/enable", { name, enabled }),
+  /** The calendar over `[from, to)`: dates in the owner's zone, or instants. `cached` never waits on Google. */
+  calendar: (q: { from?: string; to?: string; days?: number; sources?: CalendarSource[]; cached?: boolean }, signal?: AbortSignal) => {
+    const params = new URLSearchParams();
+    if (q.from) params.set("from", q.from);
+    if (q.to) params.set("to", q.to);
+    if (q.days !== undefined) params.set("days", String(q.days));
+    if (q.sources) params.set("sources", q.sources.join(","));
+    if (q.cached) params.set("cached", "1");
+    const query = params.toString();
+    return get<CalendarFeed>(`/api/calendar${query ? `?${query}` : ""}`, signal);
+  },
+  /** Read Google again now, over a range or the cached window. */
+  calendarRefresh: (range: { from?: string; to?: string } = {}) => post<{ google: CalendarSourceStatus }>("/api/calendar/refresh", range),
+  calendarEvent: (id: string) => get<{ event: LocalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`),
+  calendarCreate: (fields: LocalEventFields) => post<{ item: CalendarItem; event: LocalEvent }>("/api/calendar/events", fields),
+  calendarUpdate: (id: string, fields: LocalEventFields, target: { scope?: CalendarScope; occurrence?: string } = {}) =>
+    post<{ item: CalendarItem; event: LocalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`, { ...fields, ...target }),
+  calendarRemove: (id: string, target: { scope?: CalendarScope; occurrence?: string } = {}) =>
+    post<{ removed: string; scope: CalendarScope; occurrence?: string }>(`/api/calendar/events/${encodeURIComponent(id)}/delete`, target),
+  calendarSettings: () => get<CalendarSettings>("/api/calendar/settings"),
+  saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google">> & { google?: Partial<CalendarSettings["google"]> }) =>
+    post<CalendarSettings>("/api/calendar/settings", change),
   crons: () => get<CronJob[]>("/api/crons"),
   createCron: (job: Record<string, unknown>) =>
     post<CronJob>("/api/crons/create", job),
