@@ -44,7 +44,11 @@ export function googleDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function googlePlaces(env: NodeJS.ProcessEnv = process.env): GooglePlaces {
-  const root = googleDir(env);
+  return placesAt(googleDir(env));
+}
+
+/** A server's folders under a root of its own: each connected account's (connections/) is one. */
+export function placesAt(root: string): GooglePlaces {
   return {
     root,
     credentials: join(root, "credentials"),
@@ -291,14 +295,17 @@ export type RevokeFetch = (url: string, init: { method: "POST"; headers: Record<
 /**
  * Revoke at Google and delete the token files of the accounts named, or of
  * all. Says whether Google confirmed every revoke; the files go either way.
+ * Without `revoke` the files are only deleted: Google's revoke ends the
+ * whole grant of that address to the client, so a stray sign-in as another
+ * connected account is deleted, never revoked.
  */
-export async function forget(places: GooglePlaces, fetchFn: RevokeFetch, only?: string[]): Promise<{ accounts: string[]; revoked: boolean }> {
+export async function forget(places: GooglePlaces, fetchFn: RevokeFetch, only?: string[], revoke = true): Promise<{ accounts: string[]; revoked: boolean }> {
   const files = accountFiles(places).filter((f) => !only || only.some((e) => same(e, f.email)));
   let revoked = true;
   for (const { name } of files) {
     const token = readToken(places.credentials, name);
     const value = token?.refresh_token || token?.token;
-    if (value) {
+    if (value && revoke) {
       try {
         const res = await fetchFn(REVOKE_URL, {
           method: "POST",
@@ -314,21 +321,4 @@ export async function forget(places: GooglePlaces, fetchFn: RevokeFetch, only?: 
     removeFile(places.credentials, name);
   }
   return { accounts: files.map((f) => f.email), revoked };
-}
-
-/**
- * Sign out for good: every token revoked and deleted, and with them the
- * server's logs, downloads and state, so nothing of the account stays on
- * disk. The switches stay; the account the owner expected goes.
- */
-export async function disconnect(places: GooglePlaces, fetchFn: RevokeFetch): Promise<{ accounts: string[]; revoked: boolean }> {
-  const done = await forget(places, fetchFn);
-  // rm takes a link away rather than following it, at the top and inside.
-  for (const dir of [places.credentials, places.logs, places.attachments, places.tmp]) {
-    rmSync(dir, { recursive: true, force: true });
-    realDir(dir);
-  }
-  const { email: _gone, ...kept } = readSettingsFile(places);
-  writeSettingsFile(places, kept);
-  return done;
 }

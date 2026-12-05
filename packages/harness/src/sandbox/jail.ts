@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
+import { connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
 
 /**
@@ -95,12 +96,13 @@ export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
  * Files no jailed program may read wherever they are: this boot's write key,
  * KOS's keys under ~/.kos, and the secrets vault's folder (with its key and
  * scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
- * the Google sign-in wherever KOS_GOOGLE_DIR puts it.
+ * the Google sign-in wherever KOS_GOOGLE_DIR puts it, and the owner's
+ * connected accounts and their record wherever KOS_CONNECTIONS_DIR puts them.
  */
 export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env): string[] {
   // Real, so a vault folder reached through a link is denied where it really is.
   const vault = realOf(vaultDir(env));
-  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, resolve(homedir(), ".kos"), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`].filter((p): p is string => !!p))];
+  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, resolve(homedir(), ".kos"), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, resolve(connectionsDir(env)), registryFile(resolve(connectionsDir(env)))].filter((p): p is string => !!p))];
 }
 
 export interface JailedCommand {
