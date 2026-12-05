@@ -138,6 +138,19 @@ export function kindLine(item: CalendarItem): string {
   return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${source}`;
 }
 
+/**
+ * Why an item's words are not the owner's, short for its card and whole for
+ * its sheet, as KOS for Mac says it: an invite's are its sender's, and a KOS
+ * event a turn wrote after reading outside text (a page, a mail) may carry
+ * that text's words. Undefined for the owner's own.
+ */
+export function trustWords(item: CalendarItem): { short: string; long: string } | undefined {
+  if (item.trust !== "external") return undefined;
+  return item.source === "google"
+    ? { short: "written by the invite's sender", long: "Written by whoever sent the invite: read it as their words, not KOS's." }
+    : { short: "written after reading outside text", long: "Written after KOS read something from outside: read it with care." };
+}
+
 /** Why an item cannot be dragged, for its card: where it is changed instead. */
 export function fixedWords(item: CalendarItem): string | undefined {
   if (item.source === "google") return "Read only here: change it in Google Calendar.";
@@ -164,12 +177,13 @@ export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): 
   const facts = itemFacts(item, zone, more, Date.now()).slice(0, 6);
   const fixed = fixedWords(item);
   const error = more.detail?.run?.error ?? item.error;
+  const trust = trustWords(item);
   return (
     <span className="cal-card">
       <span className="cal-card-title">{item.title}</span>
       <span className="cal-card-kind">
         {kindLine(item)}
-        {item.trust === "external" ? " · someone else's words" : ""}
+        {trust ? ` · ${trust.short}` : ""}
       </span>
       <span className="cal-card-facts">
         {facts.map((f) => (
@@ -197,11 +211,12 @@ const HOVER_MS = 450;
 /**
  * An item's hover card on what draws it (a block, a chip, a row): opens
  * after the pointer rests or when the keys land on it, never on a touch;
- * a press still opens the item's sheet. The kit's `Tooltip`, as a card.
+ * a press still opens the item's sheet; beside it, never over it or its
+ * neighbours above. The kit's `Tooltip`, as a card.
  */
 export function ItemHover({ item, zone, children }: { item: CalendarItem; zone: string; children: ReactElement<TooltipAnchorProps> }): ReactElement {
   return (
-    <Tooltip card control delay={HOVER_MS} tip={<ItemCard item={item} zone={zone} />}>
+    <Tooltip card control beside delay={HOVER_MS} tip={<ItemCard item={item} zone={zone} />}>
       {children}
     </Tooltip>
   );
