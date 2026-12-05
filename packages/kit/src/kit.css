@@ -247,11 +247,19 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
   transform: translateX(-50%) rotate(45deg);
 }
 .kos-tip--below::after { bottom: auto; top: -5px; border-width: 1px 0 0 1px; }
+/* Beside its element: the arrow on the near edge, at the element's middle. */
+.kos-tip--left::after, .kos-tip--right::after { bottom: auto; top: var(--tip-arrow, 50%); transform: translateY(-50%) rotate(45deg); }
+.kos-tip--left::after { left: auto; right: -5px; border-width: 1px 1px 0 0; }
+.kos-tip--right::after { left: -5px; border-width: 0 0 1px 1px; }
 /* A card of facts (a calendar item's): wider, its words to the left, at the body's size. */
 .kos-tip--card { max-width: min(22rem, calc(100vw - 16px)); padding: 0.6rem 0.75rem; text-align: left; font-size: var(--text-base); font-weight: 400; }
 .kos-tip--below { animation-name: kos-tip-in-below; }
+.kos-tip--left { animation-name: kos-tip-in-left; }
+.kos-tip--right { animation-name: kos-tip-in-right; }
 @keyframes kos-tip-in { from { opacity: 0; transform: translateY(3px); } }
 @keyframes kos-tip-in-below { from { opacity: 0; transform: translateY(-3px); } }
+@keyframes kos-tip-in-left { from { opacity: 0; transform: translateX(3px); } }
+@keyframes kos-tip-in-right { from { opacity: 0; transform: translateX(-3px); } }
 @media (prefers-reduced-motion: reduce) { .kos-tip { animation: none; } }
 .md code {
   font-family: var(--mono);
