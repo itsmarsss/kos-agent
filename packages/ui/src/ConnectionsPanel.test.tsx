@@ -6,7 +6,11 @@ import { api, type AccountView, type ConnectionsView } from "./api.js";
 import { ConnectionsPanel, removeWords, standing } from "./ConnectionsPanel.js";
 
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?client_id=1&state=s";
-const ADMIN_URL = "https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=1&scope=x";
+const MS_CLIENT = "00000000-0000-0000-0000-000000000001";
+const READ_SCOPES = ["User.Read", "Mail.Read", "Calendars.Read", "Files.Read"].map((x) => `https://graph.microsoft.com/${x}`).join(" ");
+/** As the host builds it, and as the page shows it once parsed. */
+const RAW_ADMIN_URL = `https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=${MS_CLIENT}&scope=${READ_SCOPES}&redirect_uri=https://login.microsoftonline.com/common/oauth2/nativeclient`;
+const ADMIN_URL = new URL(RAW_ADMIN_URL).href;
 
 const account = (over: Partial<AccountView>): AccountView => ({
   id: "acc_3f9a0c12de",
@@ -32,7 +36,7 @@ const SCHOOL = account({ id: "acc_77b2e04a91", provider: "microsoft", kind: "wor
 const view = (accounts: AccountView[], over: Partial<ConnectionsView> = {}): ConnectionsView => ({
   accounts,
   primary: accounts.find((a) => a.primary)?.id ?? null,
-  clients: { google: { id: "1-abc.apps.googleusercontent.com" }, microsoft: { id: "00000000-0000-0000-0000-000000000001" } },
+  clients: { google: { id: "1-abc.apps.googleusercontent.com" }, microsoft: { id: MS_CLIENT } },
   redirectUris: { google: "http://localhost:4327/oauth2callback", microsoft: "https://login.microsoftonline.com/common/oauth2/nativeclient" },
   ...over,
 });
@@ -89,7 +93,7 @@ describe("an account's state", () => {
   it("gives the admin's approval address to copy, and only Microsoft's own", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText: write } });
-    vi.spyOn(api, "connections").mockResolvedValue(view([{ ...SCHOOL, status: "needs_admin", adminConsentUrl: ADMIN_URL }]));
+    vi.spyOn(api, "connections").mockResolvedValue(view([{ ...SCHOOL, status: "needs_admin", adminConsentUrl: RAW_ADMIN_URL }]));
     render(<ConnectionsPanel />);
     const school = await waitFor(() => card(/^School/));
     expect(within(school).getByText("Needs admin approval")).toBeTruthy();
@@ -103,16 +107,22 @@ describe("an account's state", () => {
     fireEvent.click(within(school).getByRole("button", { name: "Copy the approval address" }));
     await waitFor(() => expect(write).toHaveBeenCalledWith(ADMIN_URL));
     cleanup();
-    vi.spyOn(api, "connections").mockResolvedValue(view([{ ...SCHOOL, status: "needs_admin", adminConsentUrl: "https://evil.example/organizations/v2.0/adminconsent" }]));
-    render(<ConnectionsPanel />);
-    await waitFor(() => card(/^School/));
-    expect(screen.queryByText(/evil\.example/)).toBeNull();
+    // Another host, another app's client id, or a scope beyond the four reads: none is shown or linked.
+    for (const bad of [RAW_ADMIN_URL.replace("login.microsoftonline.com/organizations", "evil.example/organizations"), RAW_ADMIN_URL.replace(MS_CLIENT, "11111111-2222-3333-4444-555555555555"), RAW_ADMIN_URL.replace("Files.Read", "Files.ReadWrite.All")]) {
+      cleanup();
+      vi.spyOn(api, "connections").mockResolvedValue(view([{ ...SCHOOL, status: "needs_admin", adminConsentUrl: bad }]));
+      render(<ConnectionsPanel />);
+      await waitFor(() => card(/^School/));
+      expect(document.querySelector(".conn-address")).toBeNull();
+      expect([...document.querySelectorAll("a")].some((a) => a.href.includes("adminconsent"))).toBe(false);
+    }
   });
 });
 
 describe("adding an account", () => {
-  it("signs in with Google: the server's consent page opens once it arrives, as a link too", async () => {
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
+  it("signs in with Google: a tab opened on the press goes to the consent page once it arrives, a link too", async () => {
+    const tab = { opener: {} as unknown, location: { replace: vi.fn() }, close: vi.fn() };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     const waiting = account({ id: "acc_0000000001", address: null, kind: null, label: "Google", status: "signing_in", server: null, connectedAt: null });
     const connections = vi.spyOn(api, "connections").mockResolvedValue(view([]));
     const add = vi.spyOn(api, "addAccount").mockResolvedValue({ ...view([waiting]), account: waiting });
@@ -123,12 +133,16 @@ describe("adding an account", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
     await waitFor(() => expect(add).toHaveBeenCalledWith({ provider: "google" }));
     expect(await screen.findByText(/Starting Google's server/)).toBeTruthy();
-    expect(open).not.toHaveBeenCalled();
+    // Opened on the press, blank and with no way back to this page: a browser blocks a tab a poll opens later.
+    expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+    expect(tab.opener).toBeNull();
+    expect(tab.location.replace).not.toHaveBeenCalled();
     connections.mockResolvedValue(view([{ ...waiting, signInUrl: GOOGLE_URL }]));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2100);
     });
-    await waitFor(() => expect(open).toHaveBeenCalledWith(GOOGLE_URL, "_blank", "noopener,noreferrer"));
+    await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith(GOOGLE_URL));
+    expect(open).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "Open Google's sign-in" }).getAttribute("href")).toBe(GOOGLE_URL);
   });
 
@@ -161,6 +175,22 @@ describe("adding an account", () => {
     });
     await waitFor(() => expect(within(card(/^School/)).getByText("Connected")).toBeTruthy());
     expect(screen.queryByLabelText("Sign-in code")).toBeNull();
+  });
+
+  it("shuts the tab it opened when the sign-in ends without Google's page", async () => {
+    const tab = { opener: {} as unknown, location: { replace: vi.fn() }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect" }]));
+    vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in", server: null }]));
+    render(<ConnectionsPanel />);
+    fireEvent.click(within(await waitFor(() => card(/^Personal/))).getByRole("button", { name: "Reconnect" }));
+    await waitFor(() => card(/^Personal, Google, Signing in/));
+    connections.mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect", error: "the sign-in was not finished in the browser in time" }]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    await waitFor(() => expect(tab.close).toHaveBeenCalled());
+    expect(tab.location.replace).not.toHaveBeenCalled();
   });
 
   it("shows no sign-in page that is not the provider's own", async () => {

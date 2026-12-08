@@ -88,6 +88,7 @@ function connections(): Connections {
     // As an install would leave it: the pinned Microsoft server in the account's own folder.
     install: async (run) => {
       installs.push(run);
+      if (run.args.some((a) => a.startsWith("workspace-mcp"))) googleEnv(placesAt(dirname(run.cwd)));
       if (run.args.some((a) => a.includes(MS_PACKAGE))) {
         const entry = msEntry(placesAt(dirname(run.cwd)));
         mkdirSync(dirname(entry), { recursive: true });
@@ -103,6 +104,13 @@ function connections(): Connections {
 const until = async (check: () => boolean): Promise<void> => {
   for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
 };
+
+/** The environment uv leaves in the account's cache once the pinned Google server is installed. */
+function googleEnv(places: ServerPlaces): void {
+  const bin = join(places.home, ".cache", "uv", "archive-v0", "env1", "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "workspace-mcp"), "");
+}
 
 /** The token file Google's server writes once the browser comes back. */
 function googleToken(places: ServerPlaces, email: string, scopes: readonly string[] = GOOGLE_READ_SCOPES): void {
@@ -184,6 +192,8 @@ describe("adding and signing in", () => {
     await until(() => c.list()[0]?.status !== "signing_in");
     expect(c.list()[0]).toMatchObject({ status: "connected", address: "me@gmail.com", kind: "personal", primary: true });
     expect(googleSessions[0]!.closed).toBe(true);
+    // The sign-in installed it in the account's own cache first.
+    await until(() => c.servers()[serverName(added.id)] !== undefined);
     const server = c.servers()[serverName(added.id)]!;
     const places = accountPlaces(dir, added.id);
     expect(server.hidden).toBe(true);
@@ -554,6 +564,47 @@ describe("installing an account's server", () => {
   });
 });
 
+describe("a first start with the network down", () => {
+  it("keeps Google's server down while it is not installed, and tries the install again on its own until it is", async () => {
+    googleToken(legacy, "me@gmail.com");
+    legacySettings({ email: "me@gmail.com", on: true });
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    let online = false;
+    const tries: InstallRun[] = [];
+    const offline = new Connections({
+      providers: (c as unknown as { providers: never }).providers,
+      dir,
+      legacy: legacy.root,
+      installRetryMs: 20,
+      // The download fails until the network is back; then uv leaves the environment.
+      install: async (run) => {
+        tries.push(run);
+        if (online) googleEnv(placesAt(dirname(run.cwd)));
+      },
+    });
+    let reloads = 0;
+    offline.onChange(() => void (reloads += 1));
+    const moved = offline.migrate()!;
+    await until(() => tries.length === 1);
+    await new Promise((r) => setTimeout(r, 5));
+    // Never started without its environment: uvx would download it on start, and a failed start is not tried again.
+    for (let i = 0; i < 3; i++) expect(offline.servers()).toEqual({});
+    expect(offline.list()[0]!.jailProblem).toMatch(/not installed/);
+    // Tried again on its own, after a wait, without anything else changing.
+    await until(() => tries.length >= 2);
+    online = true;
+    await until(() => Object.keys(offline.servers()).length === 1);
+    expect(Object.keys(offline.servers())).toEqual([serverName(moved.account.id)]);
+    expect(reloads).toBeGreaterThan(0);
+    const settled = tries.length;
+    await new Promise((r) => setTimeout(r, 80));
+    offline.servers();
+    expect(tries.length).toBe(settled);
+    await offline.close();
+  });
+});
+
 describe("moving the older Google sign-in, when a step fails", () => {
   /** The older KOS's folder, signed in, with uv's environment naming where it is. */
   function older(): void {
@@ -618,6 +669,26 @@ describe("moving the older Google sign-in, when a step fails", () => {
     expect(readRegistry(dir)).toMatchObject({ pending: null, legacy: id });
     expect(existsSync(legacySettingsFile(legacy.root))).toBe(false);
     expect(existsSync(join(accountPlaces(dir, id).home, ".cache", "uv"))).toBe(false);
+  });
+
+  it("finishes a move a start was cut off from after the final record, and rebuilds uv's environments", async () => {
+    older();
+    // The record final and the folder moved, but the older switches and uv's environments still there: as a crash leaves it.
+    const moved = migrateLegacyGoogle(dir, legacy.root, 1, { write: writeRegistry, rename: renameSync })!;
+    const home = accountPlaces(dir, moved.account.id).home;
+    legacySettings({ email: "me@gmail.com", on: true });
+    mkdirSync(join(home, ".cache", "uv", "archive-v0", "stale"), { recursive: true });
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    const before = installs.length;
+    const again = c.migrate()!;
+    expect(again.account.id).toBe(moved.account.id);
+    expect(existsSync(legacySettingsFile(legacy.root))).toBe(false);
+    expect(existsSync(join(home, ".cache", "uv", "archive-v0", "stale"))).toBe(false);
+    // The rebuild is scheduled, and the next start has nothing left to do.
+    await until(() => installs.length > before);
+    expect(c.migrate()).toBeUndefined();
+    expect(readRegistry(dir).accounts).toHaveLength(1);
   });
 
   it("adopts an account's folder holding the pinned address when the record lost it", () => {

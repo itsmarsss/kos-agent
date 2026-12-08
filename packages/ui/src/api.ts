@@ -205,7 +205,6 @@ export interface BrowserSettings {
   search: string;
 }
 
-/** The owner's Google account as Settings > Connections shows it: never the client secret or a token. */
 /** A connected account's provider (docs/connections.md). */
 export type AccountProvider = "google" | "microsoft";
 
@@ -1770,7 +1769,7 @@ export const api = {
     post<{ project: Project }>("/api/modules/instantiate", { module, name }),
   setModuleEnabled: (name: string, enabled: boolean) =>
     post<{ name: string; enabled: boolean; connected?: boolean; tools?: string[]; error?: string }>("/api/modules/enable", { name, enabled }),
-  /** The calendar over `[from, to)`: dates in the owner's zone, or instants. `cached` never waits on Google. */
+  /** The calendar over `[from, to)`: dates in the owner's zone, or instants. `cached` never waits on a connected account. */
   calendar: (q: { from?: string; to?: string; days?: number; sources?: CalendarSource[]; cached?: boolean }, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (q.from) params.set("from", q.from);
@@ -1781,7 +1780,7 @@ export const api = {
     const query = params.toString();
     return get<CalendarFeed>(`/api/calendar${query ? `?${query}` : ""}`, signal);
   },
-  /** Read Google again now, over a range or the cached window. */
+  /** Read every connected account's calendars again now, over a range or the cached window. */
   calendarRefresh: (range: { from?: string; to?: string } = {}) => post<{ accounts?: Record<string, CalendarAccountStatus> }>("/api/calendar/refresh", range),
   calendarEvent: (id: string) => get<{ event: LocalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`),
   calendarCreate: (fields: LocalEventFields) => post<{ item: CalendarItem; event: LocalEvent }>("/api/calendar/events", fields),

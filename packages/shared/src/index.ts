@@ -368,6 +368,6 @@ export { assertName, checkName, NAME_MAX, NameError, nameRefusal, sameName, type
 export { stepLine, TOOL_WORDS, toolWords } from "./toolwords.js";
 export { messageKeysIn, quietReason, quietWords } from "./quiet.js";
 export { errorWords } from "./errorwords.js";
-export { adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf } from "./accountlinks.js";
+export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
 export type { UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";

@@ -47,8 +47,12 @@ export function FieldRow({ label, hint, note, after, badge, meta, className, chi
   );
 }
 
-/** A command for the owner to run in Terminal: selectable, with Copy beside it that says Copied for a moment, at one width. `what` names it for Copy's label when it is something else to copy whole (a meeting's address). */
-export function CommandLine({ command, what = "the command" }: { command: string; what?: string }): ReactElement {
+/**
+ * A command for the owner to run in Terminal: selectable, with Copy beside it that says Copied for a moment, at one width.
+ * `what` names it for Copy's label when it is something else to copy whole (a meeting's address); `shown` draws it
+ * otherwise than whole (a sign-in code large, an address cut to fit); `actions` go before Copy (an address's Open).
+ */
+export function CommandLine({ command, what = "the command", shown, actions, className }: { command: string; what?: string; shown?: ReactNode; actions?: ReactNode; className?: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   const copy = (): void => {
     void navigator.clipboard.writeText(command).then(() => {
@@ -57,8 +61,9 @@ export function CommandLine({ command, what = "the command" }: { command: string
     });
   };
   return (
-    <div className="command-line">
-      <code>{command}</code>
+    <div className={`command-line${className ? ` ${className}` : ""}`}>
+      {shown ?? <code>{command}</code>}
+      {actions}
       <button type="button" className="btn btn--sm command-copy" onClick={copy} aria-label={copied ? "Copied" : `Copy ${what}`}>
         {copied ? "Copied" : "Copy"}
       </button>

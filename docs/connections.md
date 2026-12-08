@@ -43,7 +43,11 @@ grants one is revoked (where the provider can) and deleted.
 Each server runs in KOS's jail (docs/security.md, Connected accounts): the
 network open but KOS's own ports, writes only inside its own folder, every
 other account's folder, the record, the vault and the rest of `~/.kos`
-unreadable. On a Mac a server that cannot be jailed does not start. Servers
+unreadable. On a Mac a server that cannot be jailed does not start. A
+server not installed in its account's folder (Google's uv environment,
+Microsoft's npm install) is not started: it is installed first, and an
+install that fails (the network down at a first start) is tried again on
+its own after a minute, the wait doubling to half an hour. Servers
 start when the vault opens (and on any change below) and stop when it
 locks, the account is switched off, signed out, removed, or has every
 capability off.
@@ -200,7 +204,11 @@ https://login.microsoftonline.com/<tenant or organizations>/v2.0/adminconsent?cl
 ```
 
 The owner forwards it to the admin; once approved, they reconnect. KOS
-never asks for more than the four read scopes, admin-approved or not.
+never asks for more than the four read scopes, admin-approved or not. The
+address is built afresh from the vault's client id each time it is shown,
+never kept; the dashboard and `kos connections` show it only when it names
+this app's client id, exactly the four scopes and the native-client return
+address.
 
 ## KOS's tools
 

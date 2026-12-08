@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { CONNECTIONS_PREFIX, type AccountView, type ConnectionsView } from "@kos/harness";
-import { signInUrlOf } from "@kos/shared";
+import { adminConsentUrl, signInUrlOf, terminalLine } from "@kos/shared";
 
 /**
  * `kos connections ...`: the owner's accounts from a terminal, through the
@@ -38,19 +38,22 @@ function signInUrl(account: AccountView): string | undefined {
   return signInUrlOf(account.provider, account.signInUrl);
 }
 
-/** One account in a line or two. */
-export function describeAccount(a: AccountView): string[] {
+/** One account in a line or two, every word from the host on one line with no control characters; the approval address only when it is Microsoft's own for this app. */
+function describeAccount(a: AccountView, msClient: string | undefined): string[] {
   const reads = Object.entries(a.capabilities).filter(([, on]) => on).map(([c]) => c).join(", ") || "nothing";
-  const lines = [`${a.label}${a.primary ? " (primary)" : ""}: ${a.provider}, ${a.address ?? "not signed in"}${a.kind ? `, ${a.kind === "work" ? "work or school" : "personal"}` : ""}; ${a.status.replace(/_/g, " ")}; reads ${reads}; ${a.id}`];
-  if (a.error) lines.push(`  ${a.error}`);
-  if (a.status === "needs_admin" && a.adminConsentUrl) lines.push(`  forward to the organization's admin: ${a.adminConsentUrl}`);
-  if (a.jail === "none") lines.push(`  jail: none (${a.jailProblem ?? "this computer has none"})`);
+  const lines = [terminalLine(`${a.label}${a.primary ? " (primary)" : ""}: ${a.provider}, ${a.address ?? "not signed in"}${a.kind ? `, ${a.kind === "work" ? "work or school" : "personal"}` : ""}; ${a.status.replace(/_/g, " ")}; reads ${reads}; ${a.id}`)];
+  if (a.error) lines.push(`  ${terminalLine(a.error)}`);
+  const admin = a.status === "needs_admin" && msClient ? adminConsentUrl(a.adminConsentUrl, msClient) : undefined;
+  if (admin) lines.push(`  forward to the organization's admin: ${admin}`);
+  if (a.jail === "none") lines.push(`  jail: none (${terminalLine(a.jailProblem ?? "this computer has none")})`);
   return lines;
 }
 
+const msClientOf = (view: ConnectionsView): string | undefined => ("id" in view.clients.microsoft ? view.clients.microsoft.id : undefined);
+
 export function describe(view: ConnectionsView): string[] {
-  const clients = Object.entries(view.clients).map(([p, c]) => `${p} app: ${"id" in c ? c.id : c.problem}`);
-  return [...clients, ...(view.accounts.length ? view.accounts.flatMap(describeAccount) : ["no accounts yet: kos connections add google | add microsoft personal|work"])];
+  const clients = Object.entries(view.clients).map(([p, c]) => terminalLine(`${p} app: ${"id" in c ? c.id : c.problem}`));
+  return [...clients, ...(view.accounts.length ? view.accounts.flatMap((a) => describeAccount(a, msClientOf(view))) : ["no accounts yet: kos connections add google | add microsoft personal|work"])];
 }
 
 /** The account a word names, as the host's tools resolve it. */
@@ -70,15 +73,16 @@ async function follow(host: ConnectionsHost, id: string, io: ConnectionsIo): Pro
   const until = Date.now() + (io.waitMs ?? SIGN_IN_WAIT_MS);
   let shown = false;
   for (;;) {
-    const account = (await host.get<ConnectionsView>(CONNECTIONS_PREFIX)).accounts.find((a) => a.id === id);
+    const view = await host.get<ConnectionsView>(CONNECTIONS_PREFIX);
+    const account = view.accounts.find((a) => a.id === id);
     if (!account) return;
     const url = signInUrl(account);
     if (url && !shown) {
       shown = true;
-      io.say(account.signInCode ? `go to ${url} and enter the code ${account.signInCode}` : `sign in in your browser; if it did not open, go to ${url}`);
+      io.say(account.signInCode ? `go to ${url} and enter the code ${terminalLine(account.signInCode)}` : `sign in in your browser; if it did not open, go to ${url}`);
       io.open(url);
     }
-    if (account.status !== "signing_in" || Date.now() >= until) return describeAccount(account).forEach((l) => io.say(l));
+    if (account.status !== "signing_in" || Date.now() >= until) return describeAccount(account, msClientOf(view)).forEach((l) => io.say(l));
     await new Promise((resolve) => setTimeout(resolve, io.pollMs ?? 2000));
   }
 }
@@ -114,7 +118,8 @@ export async function runConnections(host: ConnectionsHost, rest: string[], io: 
   if (sub === "cancel") return show(await host.post<ConnectionsView>(await at(a, "/signin/cancel")));
   if (sub === "on" || sub === "off") return show(await host.post<ConnectionsView>(await at(a), { on: sub === "on" }));
   if (sub === "primary") return show(await host.post<ConnectionsView>(await at(a, "/primary")));
-  if (sub === "rename" && b) return show(await host.post<ConnectionsView>(await at(a), { label: b }));
+  // The label is every word after the account, as typed: `kos connections rename school My School`.
+  if (sub === "rename" && b) return show(await host.post<ConnectionsView>(await at(a), { label: rest.slice(2).join(" ") }));
   if (sub === "color" && b) return show(await host.post<ConnectionsView>(await at(a), { color: b }));
   if (sub === "remove") {
     const done = await host.post<ConnectionsView & { removed: { accounts: string[]; revoked: boolean | null } }>(await at(a, "/remove"));

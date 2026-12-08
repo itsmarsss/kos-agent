@@ -54,9 +54,6 @@ describe("kos connections", () => {
     const out = io();
     await runConnections(host({}), [], out);
     expect(out.said).toEqual(["google app: not added yet", "microsoft app: 11111111-2222-3333-4444-555555555555", "School (primary): microsoft, me@school.edu, work or school; connected; reads mail, calendar; acc_00000000aa"]);
-    expect(describeView({ ...VIEW, accounts: [{ ...ACCOUNT, status: "needs_admin", adminConsentUrl: "https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=x" }] })).toContain(
-      "  forward to the organization's admin: https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=x",
-    );
   });
 
   it("adds a Microsoft account, shows the device code, opens Microsoft's page alone, and waits for the end", async () => {
@@ -81,13 +78,23 @@ describe("kos connections", () => {
     expect(deviceLoginUrl("-a Calculator")).toBeUndefined();
   });
 
+  it("prints the admin's approval address only when it is Microsoft's own for this app, and the host's words on one line", () => {
+    const scope = ["User.Read", "Mail.Read", "Calendars.Read", "Files.Read"].map((x) => `https://graph.microsoft.com/${x}`).join(" ");
+    const good = `https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=11111111-2222-3333-4444-555555555555&scope=${encodeURIComponent(scope)}`;
+    const admin = (url: string): string[] => describeView({ ...VIEW, accounts: [{ ...ACCOUNT, status: "needs_admin", adminConsentUrl: url, error: "needs\u001b[31m approval\nnow" }] });
+    expect(admin(good)).toContain(`  forward to the organization's admin: ${new URL(good).href}`);
+    expect(admin(good)).toContain("  needs [31m approval now");
+    for (const bad of [good.replace("11111111", "99999999"), good.replace("Files.Read", "Files.ReadWrite"), good.replace("login.microsoftonline.com", "evil.example"), `${good}&prompt=x`])
+      expect(admin(bad).join("\n")).not.toContain("forward to");
+  });
+
   it("names an account by label, address or id, and says what removing it did", async () => {
     const h = host({ "POST /api/connections/accounts/acc_00000000aa/remove": [{ ...VIEW, accounts: [], removed: { accounts: ["me@school.edu"], revoked: null } }] });
     const out = io();
     await runConnections(h, ["off", "School"], out);
-    await runConnections(h, ["rename", "me@school.edu", "Uni"], out);
+    await runConnections(h, ["rename", "me@school.edu", "My", "Uni"], out);
     await runConnections(h, ["remove", "acc_00000000aa"], out);
-    expect(h.calls.filter((c) => c.startsWith("POST"))).toEqual(['POST /api/connections/accounts/acc_00000000aa {"on":false}', 'POST /api/connections/accounts/acc_00000000aa {"label":"Uni"}', "POST /api/connections/accounts/acc_00000000aa/remove {}"]);
+    expect(h.calls.filter((c) => c.startsWith("POST"))).toEqual(['POST /api/connections/accounts/acc_00000000aa {"on":false}', 'POST /api/connections/accounts/acc_00000000aa {"label":"My Uni"}', "POST /api/connections/accounts/acc_00000000aa/remove {}"]);
     expect(out.said).toContain("deleted me@school.edu; remove KOS's access in your Microsoft account too (account.microsoft.com/privacy/app-access or myapps.microsoft.com)");
     await expect(runConnections(h, ["off", "Club"], out)).rejects.toThrow(/no account is called "Club"/);
   });

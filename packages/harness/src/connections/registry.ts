@@ -236,7 +236,9 @@ function pinnedAddress(root: string): string {
  * Crash-safe. The record is written first with the move pending, then the
  * folder is moved, then the record finalised; a step that fails undoes the
  * ones before it. A start that finds a move pending finishes it (the folder
- * moved) or takes it back (the folder not moved); one that finds an
+ * moved) or takes it back (the folder not moved); one cut off after the
+ * final record finishes the move (the older switches still there, the
+ * folder gone), so the install rebuilds uv's environments; one that finds an
  * account's folder holding the pinned address with no account in the
  * record (a record lost) adopts it. A record that cannot be read moves
  * nothing.
@@ -246,6 +248,12 @@ export function migrateLegacyGoogle(dir: string, legacyRoot: string = googleDir(
   if (problem) return undefined;
   const email = pinnedAddress(legacyRoot);
   if (registry.pending) return settlePending(dir, registry, registry.pending, legacyRoot, now, steps);
+  // A start cut off after the final record but before the move was finished: the older switches still beside a folder that has gone.
+  const unfinished = registry.legacy ? registry.accounts.find((a) => a.id === registry.legacy) : undefined;
+  if (unfinished && existsSync(legacySettingsFile(legacyRoot)) && !existsSync(legacyRoot) && existsSync(accountPlaces(dir, unfinished.id).root)) {
+    finish(legacyRoot, accountPlaces(dir, unfinished.id));
+    return { account: unfinished, from: legacyRoot };
+  }
   if (email && !registry.accounts.some((a) => a.provider === "google" && a.address === email)) {
     const adopted = adoptOrphan(dir, registry, legacyRoot, email, now, steps);
     if (adopted) return adopted;

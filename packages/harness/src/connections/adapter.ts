@@ -83,6 +83,8 @@ export interface ProviderAdapter {
   server(context: AccountContext): ServerSpawn;
   /** Install the pinned server into the account's folder, where it is not run from a cache; undefined when nothing is to be done or it cannot be jailed. */
   install?(context: AccountContext): InstallRun | undefined;
+  /** Whether the account's server is installed and can start; a server not installed is installed first, and tried again on a backoff when that fails. */
+  installed?(context: AccountContext): boolean;
   /** Bring up a sign-in for the account, given up on when the signal aborts. */
   signIn(context: AccountContext, signal: AbortSignal): Promise<SignInSession>;
   /**

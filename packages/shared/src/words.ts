@@ -94,9 +94,11 @@ const PROVIDER_WORDS: Readonly<Record<string, string>> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
   custom: "Your own server",
+  google: "Google",
+  microsoft: "Microsoft",
 };
 
-/** A model provider as the owner reads it: "Your own server" for custom, a known one by its name, any other as stored. */
+/** A provider (a model's, a connected account's) as the owner reads it: "Your own server" for custom, a known one by its name, any other as stored. */
 export function providerWord(provider: string): string {
   return PROVIDER_WORDS[provider] ?? provider;
 }

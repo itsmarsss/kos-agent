@@ -25,8 +25,10 @@ import { CAPABILITIES, PROVIDERS, type AccountColor, type AccountKind, type Acco
 export const SIGN_IN_WAIT_MS = 15 * 60_000;
 /** How long an install (Microsoft's server, Google's download) may run. */
 export const INSTALL_MS = 15 * 60_000;
-/** How soon a server that is not installed is tried again on its own: a failed install never loops. */
+/** The longest wait before a failed install is tried again on its own; the first wait is `installRetryMs`, doubling to this. */
 export const INSTALL_RETRY_MS = 30 * 60_000;
+/** The first wait after a failed install (the network down at a first start): doubled after each that fails. */
+export const INSTALL_FIRST_RETRY_MS = 60_000;
 
 /** The MCP server name an account's server runs under: its id, never a word of the owner's. */
 export const serverName = (id: string): string => id;
@@ -42,6 +44,8 @@ export interface ConnectionsOptions {
   install?: Install;
   pollMs?: number;
   waitMs?: number;
+  /** The first wait before a failed install is tried again; INSTALL_FIRST_RETRY_MS. */
+  installRetryMs?: number;
   now?: () => number;
 }
 
@@ -90,8 +94,8 @@ export class Connections {
   private readonly waiting = new Map<string, Waiting>();
   private readonly jails = new Map<string, { kind: JailKind; problem?: string }>();
   private readonly installs = new Map<string, Promise<void>>();
-  /** When each account's install last started, so one that fails is not run again at once. */
-  private readonly installed = new Map<string, number>();
+  /** Each account whose install failed: when it may be tried again, the wait it was given, and the timer that tries it. */
+  private readonly installRetry = new Map<string, { at: number; wait: number; timer: ReturnType<typeof setTimeout> }>();
   private readonly stopping = new AbortController();
   private readonly listeners = new Set<() => unknown>();
   private attempts = 0;
@@ -195,7 +199,8 @@ export class Connections {
     const { status, signIn, error } = this.standing(account);
     const wait = this.waiting.get(account.id);
     const server = live[serverName(account.id)];
-    const admin = status === "needs_admin" ? (this.providerOf(account).adminConsentUrl?.(account) ?? account.admin?.url) : undefined;
+    // Built afresh from the vault's client id and the four read scopes each time, never the address kept when it was asked: a record changed on disk cannot point the owner elsewhere.
+    const admin = status === "needs_admin" ? this.providerOf(account).adminConsentUrl?.(account) : undefined;
     return {
       id: account.id,
       provider: account.provider,
@@ -307,7 +312,7 @@ export class Connections {
         const problem = err instanceof Error ? err.message : String(err);
         this.jails.set(account.id, { kind: "none", problem });
         // Not installed yet (an account moved here, a folder emptied): installed in the background, and brought up after; a failed install waits.
-        if (/not installed/.test(problem) && this.now() - (this.installed.get(account.id) ?? -Infinity) >= INSTALL_RETRY_MS) void this.ensureInstalled(account);
+        if (/not installed/.test(problem) && this.now() >= (this.installRetry.get(account.id)?.at ?? -Infinity)) void this.ensureInstalled(account);
       }
     }
     return out;
@@ -317,14 +322,18 @@ export class Connections {
   private ensureInstalled(account: AccountRecord): Promise<void> {
     const running = this.installs.get(account.id);
     if (running) return running;
-    const run = this.providerOf(account).install?.(this.context(account));
+    const provider = this.providerOf(account);
+    const run = provider.install?.(this.context(account));
     if (!run) return Promise.resolve();
-    this.installed.set(account.id, this.now());
     const work = (this.options.install ?? spawnInstall)(run, INSTALL_MS, this.stopping.signal)
       .catch(() => undefined)
       .finally(() => {
         this.installs.delete(account.id);
-        if (!this.stopping.signal.aborted && !this.waiting.has(account.id)) void this.changed().catch(() => undefined);
+        if (this.stopping.signal.aborted) return;
+        const done = provider.installed?.(this.context(account)) ?? true;
+        if (!done) return this.retryInstall(account.id);
+        this.clearRetry(account.id);
+        if (!this.waiting.has(account.id)) void this.changed().catch(() => undefined);
       });
     this.installs.set(account.id, work);
     return work;
@@ -552,6 +561,7 @@ export class Connections {
   async remove(id: string): Promise<{ id: string; accounts: string[]; revoked: boolean | null }> {
     const account = this.resolve(id);
     await this.stopSignIn(account.id);
+    this.clearRetry(account.id);
     const registry = this.registry();
     registry.accounts = registry.accounts.filter((a) => a.id !== account.id);
     if (registry.primary === account.id) registry.primary = registry.accounts[0]?.id ?? null;
@@ -571,9 +581,31 @@ export class Connections {
     return { id: account.id, ...done };
   }
 
+  /**
+   * A failed install (the network down at a first start) is tried again on
+   * its own after a wait, doubled each time to INSTALL_RETRY_MS: nothing
+   * else would, since its server's config never changes until it is in.
+   */
+  private retryInstall(id: string): void {
+    const before = this.installRetry.get(id);
+    if (before) clearTimeout(before.timer);
+    const first = this.options.installRetryMs ?? INSTALL_FIRST_RETRY_MS;
+    const wait = before ? Math.min(before.wait * 2, Math.max(first, INSTALL_RETRY_MS)) : first;
+    const timer = setTimeout(() => void this.changed().catch(() => undefined), wait);
+    timer.unref?.();
+    this.installRetry.set(id, { at: this.now() + wait, wait, timer });
+  }
+
+  private clearRetry(id: string): void {
+    const retry = this.installRetry.get(id);
+    if (retry) clearTimeout(retry.timer);
+    this.installRetry.delete(id);
+  }
+
   /** Let go of waiting sign-ins and installs, at shutdown. */
   async close(): Promise<void> {
     this.stopping.abort();
+    for (const id of [...this.installRetry.keys()]) this.clearRetry(id);
     for (const id of [...this.waiting.keys()]) await this.stopSignIn(id);
   }
 }

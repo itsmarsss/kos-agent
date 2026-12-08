@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { googleSignInUrl } from "@kos/shared";
@@ -91,6 +91,22 @@ function serverArgs(): string[] {
 /** The same environment installed, and only Python's no-op run in it: nothing of the package's executes. */
 export function installArgs(): string[] {
   return ["--exclude-newer", RESOLVED_BEFORE, "--from", WORKSPACE_MCP, "python", "-c", "pass"];
+}
+
+/**
+ * Whether uv has the pinned server's environment in the account's own cache:
+ * an environment holding its `workspace-mcp` program (uv writes one whole,
+ * then moves it into place). Until it has, the server is not started: run
+ * without one, uvx downloads it on start, and a start that fails for want of
+ * the network is not tried again until something changes.
+ */
+export function googleInstalled(places: ServerPlaces): boolean {
+  const envs = join(places.home, ".cache", "uv", "archive-v0");
+  try {
+    return readdirSync(envs).some((env) => existsSync(join(envs, env, "bin", "workspace-mcp")));
+  } catch {
+    return false;
+  }
 }
 
 /** The server's home, profile and temp: the account's folder, so its uv cache is there too. */
@@ -254,7 +270,11 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
       return address ? otherAccounts(places, address) : [];
     },
     excess: (scopes) => scopes.filter((s) => !ALLOWED.has(s)),
-    server: (context) => spawnConfig(context, false),
+    server(context) {
+      if (!googleInstalled(context.places)) throw new Error("the Google server is not installed in this account's folder yet");
+      return spawnConfig(context, false);
+    },
+    installed: (context) => googleInstalled(context.places),
     install(context) {
       preparePlaces(context.places);
       let run: ServerRun;

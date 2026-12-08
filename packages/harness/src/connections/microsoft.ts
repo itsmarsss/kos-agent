@@ -451,6 +451,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
       };
       return { config, jail: r.jail, ...(r.problem ? { problem: r.problem } : {}) };
     },
+    installed: (context) => msInstalled(context.places),
     install(context) {
       preparePlaces(context.places);
       if (msInstalled(context.places)) return undefined;

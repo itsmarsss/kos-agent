@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf } from "./accountlinks.js";
+import { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
 const JUNK = ["javascript:alert(1)", "-a Calculator", "not a url", undefined, 42];
 
@@ -43,12 +43,36 @@ describe("Microsoft's device login", () => {
 });
 
 describe("an admin-consent address", () => {
-  it("is Microsoft's own adminconsent page", () => {
-    const ok = "https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=1&scope=x";
-    expect(adminConsentUrl(ok)).toBe(ok);
-    expect(adminConsentUrl("https://login.microsoftonline.com/3f9a0c12-de00-4b1a-9c3d-0123456789ab/v2.0/adminconsent?client_id=1")).toBeDefined();
-    for (const bad of ["https://login.microsoftonline.com/common/oauth2/authorize", "https://evil.example/organizations/v2.0/adminconsent", "http://login.microsoftonline.com/organizations/v2.0/adminconsent", ...JUNK])
-      expect(adminConsentUrl(bad)).toBeUndefined();
+  const CLIENT = "8a1f2c3d-0000-4000-8000-1234567890ab";
+  const scope = ADMIN_CONSENT_SCOPES.join(" ");
+  const at = (q: string): string => `https://login.microsoftonline.com/organizations/v2.0/adminconsent?${q}`;
+  const ok = at(`client_id=${CLIENT}&scope=${encodeURIComponent(scope)}&redirect_uri=${encodeURIComponent(ADMIN_CONSENT_REDIRECT)}`);
+
+  it("is Microsoft's own page for this app, the four read scopes and nothing else, answered as parsed", () => {
+    expect(adminConsentUrl(ok, CLIENT)).toBe(new URL(ok).href);
+    expect(adminConsentUrl(ok)).toBe(new URL(ok).href);
+    // As the host writes it, with the scopes' spaces as they are.
+    expect(adminConsentUrl(at(`client_id=${CLIENT}&scope=${scope}`), CLIENT)).toBe(new URL(at(`client_id=${CLIENT}&scope=${scope}`)).href);
+    for (const bad of [
+      ok.replace(CLIENT, "11111111-2222-3333-4444-555555555555"),
+      at(`client_id=${CLIENT}&scope=${encodeURIComponent(scope.replace("Files.Read", "Files.ReadWrite.All"))}`),
+      at(`client_id=${CLIENT}&scope=${encodeURIComponent(`${scope} https://graph.microsoft.com/Mail.Send`)}`),
+      at(`client_id=${CLIENT}&scope=${encodeURIComponent(scope)}&redirect_uri=${encodeURIComponent("https://evil.example/")}`),
+      at(`client_id=${CLIENT}&client_id=${CLIENT}&scope=${encodeURIComponent(scope)}`),
+      at(`client_id=not-a-guid&scope=${encodeURIComponent(scope)}`),
+      `${ok}&prompt=consent`,
+      ok.replace("login.microsoftonline.com", "evil.example"),
+      ok.replace("/v2.0/adminconsent", "/oauth2/authorize"),
+      ...JUNK,
+    ])
+      expect(adminConsentUrl(bad, CLIENT)).toBeUndefined();
+  });
+});
+
+describe("a host's words in a terminal", () => {
+  it("lose control characters and the marks that turn text around", () => {
+    expect(terminalLine("a\u001b[2Jb\nc\u202ed\u2066e")).toBe("a [2Jb c d e");
+    expect(terminalLine("School, work or school")).toBe("School, work or school");
   });
 });
 

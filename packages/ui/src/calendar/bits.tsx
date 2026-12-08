@@ -14,7 +14,7 @@ import { namesItsBlob } from "./items.js";
  */
 
 /** An account's colour as KOS names it, or none for anything else the feed says. */
-export function toneOf(color: string | undefined): AccountColor | undefined {
+function toneOf(color: string | undefined): AccountColor | undefined {
   return ACCOUNT_COLORS.find((c) => c === color);
 }
 

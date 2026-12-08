@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Chips, EmptyState, Field, Pill, Switch, Tag, type Tone } from "@kos/kit";
-import { adminConsentUrl, errorWords, googleSignInUrl, signInUrlOf } from "@kos/shared";
+import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
@@ -20,12 +20,11 @@ import { toast } from "./Toast.js";
 
 const POLL_MS = 2000;
 
-export const PROVIDER_WORDS: Record<AccountProvider, string> = { google: "Google", microsoft: "Microsoft" };
 const CAPABILITY_WORDS: Record<AccountCapability, string> = { mail: "Mail", calendar: "Calendar", files: "Files" };
 const COLOR_WORDS: Record<AccountColor, string> = { blue: "Blue", green: "Green", orange: "Orange", purple: "Purple", red: "Red", teal: "Teal", yellow: "Yellow", gray: "Grey" };
 
 /** Where the owner takes KOS's access away in the account itself, for a remove that could not revoke it. */
-export function revokeWhere(provider: AccountProvider, kind: AccountView["kind"]): string {
+function revokeWhere(provider: AccountProvider, kind: AccountView["kind"]): string {
   if (provider === "google") return "myaccount.google.com/permissions";
   return kind === "work" ? "myapps.microsoft.com" : "account.microsoft.com/privacy/app-access";
 }
@@ -68,8 +67,13 @@ export function ConnectionsPanel(): ReactElement {
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [setup, setSetup] = useState<Record<AccountProvider, boolean>>({ google: false, microsoft: false });
-  /** Accounts whose sign-in this page started: Google's page opens in a tab of its own once it arrives. */
-  const openWhenReady = useRef(new Set<string>());
+  /**
+   * Google sign-ins this page started, each with the tab opened on the press
+   * (a browser lets a tab open only on a press, not later from a poll): it
+   * goes to Google's page once that arrives, and shuts if the sign-in ends
+   * without one. The page's own link stays for a browser that blocked it.
+   */
+  const tabs = useRef(new Map<string, Window>());
 
   const load = useCallback(() => {
     void api.connections().then(
@@ -90,16 +94,18 @@ export function ConnectionsPanel(): ReactElement {
     return () => clearInterval(timer);
   }, [waiting, load]);
   useEffect(() => {
-    for (const a of view?.accounts ?? []) {
-      const url = a.provider === "google" && a.status === "signing_in" ? googleSignInUrl(a.signInUrl) : undefined;
-      if (!url || !openWhenReady.current.has(a.id)) continue;
-      openWhenReady.current.delete(a.id);
-      window.open(url, "_blank", "noopener,noreferrer");
+    for (const [id, tab] of tabs.current) {
+      const a = view?.accounts.find((x) => x.id === id);
+      const url = a?.status === "signing_in" ? googleSignInUrl(a.signInUrl) : undefined;
+      if (url) tab.location.replace(url);
+      else if (a?.status === "signing_in") continue;
+      else tab.close();
+      tabs.current.delete(id);
     }
   }, [view]);
 
   /** A change sent; what comes back is the whole view. What failed may be stale, so the page reads again. */
-  const run = <T extends ConnectionsView>(work: Promise<T>, after?: (next: T) => void): void => {
+  const run = <T extends ConnectionsView>(work: Promise<T>, after?: (next: T) => void, failed?: () => void): void => {
     setBusy(true);
     setError(null);
     void work
@@ -109,6 +115,7 @@ export function ConnectionsPanel(): ReactElement {
           after?.(next);
         },
         (err: unknown) => {
+          failed?.();
           setError(errorWords(err instanceof Error ? err.message : String(err)));
           load();
         },
@@ -120,15 +127,27 @@ export function ConnectionsPanel(): ReactElement {
 
   /** While the record cannot be read every change is refused: the controls say so by being off. */
   const held = busy || Boolean(view.problem);
+  /** A blank tab of its own, opened on the press, with no handle back to this page. */
+  const blankTab = (provider: AccountProvider): Window | null => {
+    if (provider !== "google") return null;
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    return tab;
+  };
   const signIn = (a: AccountView): void => {
-    if (a.provider === "google") openWhenReady.current.add(a.id);
-    run(api.accountSignIn(a.id));
+    const tab = blankTab(a.provider);
+    if (tab) tabs.current.set(a.id, tab);
+    run(api.accountSignIn(a.id), undefined, () => {
+      tab?.close();
+      tabs.current.delete(a.id);
+    });
   };
   const act = {
     patch: (a: AccountView, patch: AccountPatch) => run(api.updateAccount(a.id, patch)),
     signIn,
     cancel: (a: AccountView) => {
-      openWhenReady.current.delete(a.id);
+      tabs.current.get(a.id)?.close();
+      tabs.current.delete(a.id);
       run(api.cancelAccountSignIn(a.id));
     },
     primary: (a: AccountView) => run(api.setPrimaryAccount(a.id)),
@@ -153,7 +172,7 @@ export function ConnectionsPanel(): ReactElement {
       {view.accounts.length === 0 && !adding && <EmptyState variant="inline">No accounts yet. Add your personal and school or work accounts, Google or Microsoft.</EmptyState>}
       <div className="conn-list" data-field="Accounts">
         {view.accounts.map((a) => (
-          <AccountCard key={a.id} account={a} busy={held} act={act} />
+          <AccountCard key={a.id} account={a} busy={held} act={act} msClient={"id" in view.clients.microsoft ? view.clients.microsoft.id : undefined} />
         ))}
       </div>
       {adding ? (
@@ -162,12 +181,17 @@ export function ConnectionsPanel(): ReactElement {
           busy={held}
           onCancel={() => setAdding(false)}
           onSetup={(p) => setSetup((s) => ({ ...s, [p]: true }))}
-          onAdd={(input) =>
-            run(api.addAccount(input), (next) => {
-              if (input.provider === "google") openWhenReady.current.add(next.account.id);
-              setAdding(false);
-            })
-          }
+          onAdd={(input) => {
+            const tab = blankTab(input.provider);
+            run(
+              api.addAccount(input),
+              (next) => {
+                if (tab) tabs.current.set(next.account.id, tab);
+                setAdding(false);
+              },
+              () => tab?.close(),
+            );
+          }}
         />
       ) : (
         <div className="set-inline" data-field="Add account">
@@ -195,7 +219,7 @@ interface CardActs {
 }
 
 /** One account: who it is, how it stands, what KOS reads of it, and what can be done with it. */
-export function AccountCard({ account: a, busy, act }: { account: AccountView; busy: boolean; act: CardActs }): ReactElement {
+function AccountCard({ account: a, busy, act, msClient }: { account: AccountView; busy: boolean; act: CardActs; msClient: string | undefined }): ReactElement {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [colouring, setColouring] = useState(false);
   const state = standing(a);
@@ -206,9 +230,9 @@ export function AccountCard({ account: a, busy, act }: { account: AccountView; b
     if (next && next !== a.label) act.patch(a, { label: next });
   };
   return (
-    <article className={`conn-card cal-tone--${a.color}`} aria-label={`${a.label}, ${PROVIDER_WORDS[a.provider]}, ${state.word}`}>
+    <article className={`conn-card cal-tone--${a.color}`} aria-label={`${a.label}, ${providerWord(a.provider)}, ${state.word}`}>
       <div className="conn-card-head">
-        <span className="tile" data-tone="muted" title={PROVIDER_WORDS[a.provider]} aria-hidden="true">
+        <span className="tile" data-tone="muted" title={providerWord(a.provider)} aria-hidden="true">
           {a.provider === "google" ? "G" : "M"}
         </span>
         <div className="conn-card-who">
@@ -238,7 +262,7 @@ export function AccountCard({ account: a, busy, act }: { account: AccountView; b
             </span>
           )}
           <span className="conn-card-address">
-            {PROVIDER_WORDS[a.provider]} · {a.address ?? "not signed in yet"}
+            {providerWord(a.provider)} · {a.address ?? "not signed in yet"}
           </span>
         </div>
         <span className="conn-card-state">
@@ -266,7 +290,7 @@ export function AccountCard({ account: a, busy, act }: { account: AccountView; b
           ))}
         </div>
       )}
-      <AccountNotes account={a} busy={busy} act={act} />
+      <AccountNotes account={a} busy={busy} act={act} msClient={msClient} />
       <div className="conn-reads" role="group" aria-label={`What KOS reads of ${a.label}`}>
         <span className="conn-reads-label">Reads</span>
         {(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c) => (
@@ -297,10 +321,10 @@ export function AccountCard({ account: a, busy, act }: { account: AccountView; b
 }
 
 /** What an account's state asks of the owner: the sign-in step, the admin's approval, why it stopped, a missing jail. */
-function AccountNotes({ account: a, busy, act }: { account: AccountView; busy: boolean; act: CardActs }): ReactElement | null {
+function AccountNotes({ account: a, busy, act, msClient }: { account: AccountView; busy: boolean; act: CardActs; msClient: string | undefined }): ReactElement | null {
   const notes: ReactNode[] = [];
   if (a.status === "signing_in") notes.push(<SignInStep key="signin" account={a} busy={busy} onCancel={() => act.cancel(a)} />);
-  if (a.status === "needs_admin") notes.push(<AdminStep key="admin" account={a} />);
+  if (a.status === "needs_admin") notes.push(<AdminStep key="admin" account={a} msClient={msClient} />);
   if (a.error && a.status !== "signing_in" && a.status !== "needs_admin")
     notes.push(
       <p key="error" className="ops-alert ops-alert--err" role="alert">
@@ -323,7 +347,7 @@ function AccountNotes({ account: a, busy, act }: { account: AccountView; busy: b
 }
 
 /** A sign-in waiting: Google's consent page to open, or Microsoft's code and the page to type it at. */
-export function SignInStep({ account: a, busy, onCancel }: { account: AccountView; busy: boolean; onCancel: () => void }): ReactElement {
+function SignInStep({ account: a, busy, onCancel }: { account: AccountView; busy: boolean; onCancel: () => void }): ReactElement {
   const url = signInUrlOf(a.provider, a.signInUrl);
   const cancel = (
     <button type="button" className="btn btn--sm btn--ghost" disabled={busy} onClick={onCancel}>
@@ -368,31 +392,19 @@ export function SignInStep({ account: a, busy, onCancel }: { account: AccountVie
   );
 }
 
-/** Copy, saying Copied for a moment. */
-function CopyButton({ text, what }: { text: string; what: string }): ReactElement {
-  const [copied, setCopied] = useState(false);
-  const copy = (): void => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2_000);
-    });
-  };
-  return (
-    <button type="button" className="btn btn--sm command-copy" onClick={copy} aria-label={copied ? "Copied" : `Copy ${what}`}>
-      {copied ? "Copied" : "Copy"}
-    </button>
-  );
-}
-
 /** Microsoft's code, large enough to read across the room, and Copy beside it. */
 function SignInCode({ code }: { code: string }): ReactElement {
   return (
-    <span className="conn-code">
-      <span className="device-code" aria-label="Sign-in code">
-        {code}
-      </span>
-      <CopyButton text={code} what="the sign-in code" />
-    </span>
+    <CommandLine
+      command={code}
+      what="the sign-in code"
+      className="conn-code"
+      shown={
+        <span className="device-code" aria-label="Sign-in code">
+          {code}
+        </span>
+      }
+    />
   );
 }
 
@@ -400,13 +412,17 @@ function SignInCode({ code }: { code: string }): ReactElement {
 function AddressLine({ url, what }: { url: string; what: string }): ReactElement {
   return (
     <div className="conn-address">
-      <div className="command-line conn-address-line">
-        <FitName name={url} isFile={false} className="conn-address-text" />
-        <a className="btn btn--sm" href={url} target="_blank" rel="noopener noreferrer">
-          Open
-        </a>
-        <CopyButton text={url} what={what} />
-      </div>
+      <CommandLine
+        command={url}
+        what={what}
+        className="conn-address-line"
+        shown={<FitName name={url} isFile={false} className="conn-address-text" />}
+        actions={
+          <a className="btn btn--sm" href={url} target="_blank" rel="noopener noreferrer">
+            Open
+          </a>
+        }
+      />
       <details className="settings-more conn-address-whole">
         <summary>Show the whole address</summary>
         <code>{url}</code>
@@ -416,8 +432,9 @@ function AddressLine({ url, what }: { url: string; what: string }): ReactElement
 }
 
 /** A work or school tenant whose admin must approve KOS: the address to forward, to copy. */
-export function AdminStep({ account: a }: { account: AccountView }): ReactElement {
-  const url = adminConsentUrl(a.adminConsentUrl);
+function AdminStep({ account: a, msClient }: { account: AccountView; msClient: string | undefined }): ReactElement {
+  // Only Microsoft's own page for this app registration, asking the four read scopes: nothing else is shown or opened.
+  const url = msClient ? adminConsentUrl(a.adminConsentUrl, msClient) : undefined;
   return (
     <div className="conn-step">
       <p className="hint">
@@ -430,7 +447,7 @@ export function AdminStep({ account: a }: { account: AccountView }): ReactElemen
 }
 
 /** Add an account: the provider, for Microsoft personal or work or school, a name, then its sign-in. */
-export function AddAccount({
+function AddAccount({
   view,
   busy,
   onAdd,
@@ -473,9 +490,9 @@ export function AddAccount({
       )}
       {provider && client && "problem" in client && (
         <p className="hint">
-          Set up the {PROVIDER_WORDS[provider]} app first: {client.problem}.{" "}
+          Set up the {providerWord(provider)} app first: {client.problem}.{" "}
           <button type="button" className="link" onClick={() => onSetup(provider)}>
-            Open {PROVIDER_WORDS[provider]} app setup
+            Open {providerWord(provider)} app setup
           </button>
         </p>
       )}
@@ -486,7 +503,7 @@ export function AddAccount({
           disabled={busy || !ready}
           onClick={() => provider && onAdd({ provider, ...(provider === "microsoft" && kind ? { kind } : {}), ...(label.trim() ? { label: label.trim() } : {}) })}
         >
-          {provider ? `Sign in with ${PROVIDER_WORDS[provider]}` : "Sign in"}
+          {provider ? `Sign in with ${providerWord(provider)}` : "Sign in"}
         </button>
         <button type="button" className="btn btn--sm btn--ghost" onClick={onCancel}>
           Cancel
@@ -526,7 +543,7 @@ function AppSetup({
   return (
     <details className="settings-more conn-app" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary>
-        {PROVIDER_WORDS[provider]} app <Pill tone={id ? "ok" : "muted"}>{id ? "Added" : "Not added"}</Pill>
+        {providerWord(provider)} app <Pill tone={id ? "ok" : "muted"}>{id ? "Added" : "Not added"}</Pill>
       </summary>
       <div className="conn-app-body">
         {id && !replacing ? (
