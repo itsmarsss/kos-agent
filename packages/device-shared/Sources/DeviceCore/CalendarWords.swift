@@ -79,10 +79,41 @@ public enum CalendarWords {
     }
   }
 
+  /// Whether its title only names its blob's own schedule ("blob.watch"), which the blob's name says on its own.
+  public static func namesItsBlob(_ item: CalendarItem) -> Bool {
+    item.blob.map { item.title == "blob.\($0)" } ?? false
+  }
+
+  /// Its title in words, on one line: a blob's own schedule as "watch's schedule".
+  public static func title(_ item: CalendarItem) -> String {
+    if let blob = item.blob, namesItsBlob(item) { return "\(CalendarText.line(blob))'s schedule" }
+    return CalendarText.line(item.title)
+  }
+
+  /// Why its words are not the owner's, short for its card and whole for its sheet: an invite's are its sender's, and
+  /// a KOS event a turn wrote after reading outside text (a page, a mail) may carry that text's words. Nil for the owner's.
+  public static func trust(_ item: CalendarItem) -> (short: String, long: String)? {
+    guard item.trust == .external else { return nil }
+    return item.source == .google
+      ? ("Written by the invite's sender", "Written by whoever sent the invite: read it as their words, not KOS's.")
+      : ("Written after reading outside text", "Written after KOS read something from outside: read it with care.")
+  }
+
+  /// Whose work it is, in a line each: its blob, its project, the chat that wrote it.
+  public static func work(_ item: CalendarItem) -> [String] {
+    var lines: [String] = []
+    if let blob = item.blob { lines.append("Blob @\(CalendarText.line(blob))") }
+    if let project = item.project { lines.append("Project \(CalendarText.line(project))") }
+    if item.chat != nil { lines.append("Made by KOS, in a chat") }
+    return lines
+  }
+
   /// An item's card, line by line, as a pointer resting on it shows it (the dashboard's hover card, in words): its title,
   /// when, what it is and where from, its place and repeat, a run's error, and where it is changed when not here.
   public static func card(_ item: CalendarItem, _ clock: CalendarClock) -> String {
-    var lines = [CalendarText.line(item.title), "\(date(item.start, clock, weekday: true, short: true)), \(when(item, clock))", source(item)]
+    var lines = [title(item), "\(date(item.start, clock, weekday: true, short: true)), \(when(item, clock))", source(item)]
+    lines += work(item)
+    if let trust = trust(item) { lines.append(trust.short) }
     if let location = item.location, !location.isEmpty { lines.append(CalendarText.line(location)) }
     if let rule = item.recurrence { lines.append(CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start))) }
     if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }

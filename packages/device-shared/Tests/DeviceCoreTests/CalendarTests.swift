@@ -319,6 +319,25 @@ struct CalendarTests {
     #expect(CalendarWords.card(run, toronto).hasSuffix("Change the schedule to move this."))
   }
 
+  @Test func saysWhoseWorkAnItemIsAndWhyItsWordsAreNotTheOwners() throws {
+    let watch = try decode(
+      CalendarItem.self,
+      #"{"id":"cron:17@x","source":"cron","kind":"run","title":"blob.watch","start":"2026-12-04T14:00:00Z","trust":"owner","jobId":17,"blob":"watch","project":"school"}"#)
+    #expect(watch.blob == "watch" && watch.project == "school" && watch.chat == nil)
+    #expect(CalendarWords.namesItsBlob(watch) && CalendarWords.title(watch) == "watch's schedule")
+    #expect(CalendarWords.work(watch) == ["Blob @watch", "Project school"])
+    let card = CalendarWords.card(watch, toronto).split(separator: "\n").map(String.init)
+    #expect(card.first == "watch's schedule" && card.contains("Blob @watch"))
+    let made = CalendarItem(id: "local:evt_1", source: .local, kind: .event, title: "Dentist", start: at("2026-12-04T14:00:00Z"), trust: .external, chat: "chat_abc")
+    #expect(!CalendarWords.namesItsBlob(made) && CalendarWords.title(made) == "Dentist")
+    #expect(CalendarWords.work(made) == ["Made by KOS, in a chat"])
+    #expect(CalendarWords.trust(made)?.short == "Written after reading outside text")
+    #expect(CalendarWords.card(made, toronto).contains("Written after reading outside text"))
+    let invite = CalendarItem(id: "google:primary/1", source: .google, kind: .event, title: "Lunch", start: Date(), trust: .external)
+    #expect(CalendarWords.trust(invite)?.short == "Written by the invite's sender")
+    #expect(CalendarWords.trust(watch) == nil)
+  }
+
   @Test func drawsARunAsAMarkAndSaysAShortSpanAsOneTime() {
     let day = toronto.date("2026-12-03")!
     let long = run("long", job: 2, "2026-12-03T13:00:00Z", "2026-12-03T13:40:00Z", state: "partial")
