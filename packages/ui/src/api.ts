@@ -440,6 +440,8 @@ export interface CalendarSettings {
   google: { calendars: string[]; refreshMinutes: number; pastDays: number; futureDays: number; reminders: number[] };
   /** Each account's calendar ids, where the owner set them; one without an entry reads its own. */
   accounts: Record<string, { calendars: string[] }>;
+  /** The account an older KOS's single Google sign-in became, which reads `google.calendars` until it has an entry; answered, never sent. */
+  legacyAccount?: string | null;
   defaultReminders: number[];
   note: boolean;
 }
@@ -1787,7 +1789,7 @@ export const api = {
   /** A task's due, by its item id `task:<list>/<n>`, sent as the route's own segments. */
   calendarTaskDue: (id: string, due: string) => post<{ item: CalendarItem }>(`/api/calendar/tasks/${id.replace(/^task:/, "")}/due`, { due }),
   calendarSettings: () => get<CalendarSettings>("/api/calendar/settings"),
-  saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google" | "accounts">> & { google?: Partial<CalendarSettings["google"]>; accounts?: Record<string, { calendars: string[] } | null> }) =>
+  saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google" | "accounts" | "legacyAccount">> & { google?: Partial<CalendarSettings["google"]>; accounts?: Record<string, { calendars: string[] } | null> }) =>
     post<CalendarSettings>("/api/calendar/settings", change),
   crons: () => get<CronJob[]>("/api/crons"),
   createCron: (job: Record<string, unknown>) =>

@@ -6,8 +6,8 @@ import { accountCalendars, formOf, formProblems, settingsChange, type SettingsAc
 
 const SAVED: CalendarSettings = { google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, accounts: {}, defaultReminders: [10], note: true };
 const ON = { mail: true, calendar: true, files: true };
-const PERSONAL: SettingsAccount = { id: "acc_3f9a0c12de", provider: "google", label: "Personal", color: "blue", capabilities: ON, createdAt: "2026-11-01T00:00:00Z", address: "me@gmail.com" };
-const SCHOOL: SettingsAccount = { id: "acc_77b2e04a91", provider: "microsoft", label: "School", color: "green", capabilities: ON, createdAt: "2026-12-01T00:00:00Z", address: "me@school.edu" };
+const PERSONAL: SettingsAccount = { id: "acc_3f9a0c12de", provider: "google", label: "Personal", color: "blue", capabilities: ON, address: "me@gmail.com" };
+const SCHOOL: SettingsAccount = { id: "acc_77b2e04a91", provider: "microsoft", label: "School", color: "green", capabilities: ON, address: "me@school.edu" };
 
 describe("the calendar's settings", () => {
   it("sends only what changed, numbers as numbers", () => {
@@ -27,10 +27,11 @@ describe("the calendar's settings", () => {
     expect(accountCalendars(set, [PERSONAL, SCHOOL])[SCHOOL.id]).toEqual(["default", "AAMkAGI2=="]);
   });
 
-  it("gives the older single Google sign-in's account the calendars it read before", () => {
+  it("gives the account KOS names as the older single Google sign-in's the calendars it read before", () => {
     const older = { ...SAVED, google: { ...SAVED.google, calendars: ["primary", "team@group.calendar.google.com"] } };
-    const later: SettingsAccount = { ...PERSONAL, id: "acc_0000000001", label: "School Google", createdAt: "2026-12-05T00:00:00Z" };
-    expect(accountCalendars(older, [later, PERSONAL])).toEqual({ [later.id]: ["primary"], [PERSONAL.id]: ["primary", "team@group.calendar.google.com"] });
+    const later: SettingsAccount = { ...PERSONAL, id: "acc_0000000001", label: "School Google" };
+    expect(accountCalendars(older, [later, PERSONAL])).toEqual({ [later.id]: ["primary"], [PERSONAL.id]: ["primary"] });
+    expect(accountCalendars({ ...older, legacyAccount: PERSONAL.id }, [later, PERSONAL])).toEqual({ [later.id]: ["primary"], [PERSONAL.id]: ["primary", "team@group.calendar.google.com"] });
   });
 
   it("sends an account's calendars only once the owner changed them", () => {

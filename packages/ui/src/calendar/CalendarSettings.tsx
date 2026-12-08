@@ -26,7 +26,7 @@ const CALENDAR_ID = /^[A-Za-z0-9._@#+=/-]{1,400}$/;
 type NumberKey = keyof typeof LIMITS;
 
 /** An account as the calendar's settings show it. */
-export type SettingsAccount = Pick<AccountView, "id" | "provider" | "label" | "color" | "capabilities" | "createdAt" | "address">;
+export type SettingsAccount = Pick<AccountView, "id" | "provider" | "label" | "color" | "capabilities" | "address">;
 
 /** What the form holds: the numbers as typed, and each account's calendars as they are read now. */
 export interface SettingsForm {
@@ -44,13 +44,11 @@ const ownCalendar = (provider: AccountView["provider"]): string => (provider ===
 
 /**
  * The calendars each account reads now. One without an entry reads its own,
- * except the account an older KOS's single Google sign-in became, which reads
- * `google.calendars`: the settings do not name it, so it is taken to be the
- * first Google account without an entry (docs/connections.md, From an older KOS).
+ * except the account an older KOS's single Google sign-in became (KOS names
+ * it, `legacyAccount`), which reads `google.calendars` until it has one.
  */
 export function accountCalendars(s: CalendarSettings, accounts: readonly SettingsAccount[]): Record<string, string[]> {
-  const legacy = [...accounts].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).find((a) => a.provider === "google" && !s.accounts[a.id]);
-  return Object.fromEntries(accounts.map((a) => [a.id, [...(s.accounts[a.id]?.calendars ?? (a.id === legacy?.id ? s.google.calendars : [ownCalendar(a.provider)]))]]));
+  return Object.fromEntries(accounts.map((a) => [a.id, [...(s.accounts[a.id]?.calendars ?? (a.id === s.legacyAccount ? s.google.calendars : [ownCalendar(a.provider)]))]]));
 }
 
 export function formOf(s: CalendarSettings, accounts: readonly SettingsAccount[] = []): SettingsForm {
