@@ -1,6 +1,6 @@
 import { askRisk, KOS_SEED, timeMarks, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, TimeLine, type Tone, useDismiss, useOverlayScroll, useTimeReveal, WorkingDots } from "@kos/kit";
+import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -1031,12 +1031,8 @@ function Composer({
   useEffect(() => {
     if (unsent) setText((t) => t || unsent);
   }, [unsent]);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [text]);
+  // Grows with what is typed, as the dashboard's composer does, then scrolls.
+  useAutoGrow(box, text, COMPOSER_ROWS);
   const go = (): void => {
     if (!online || !text.trim()) return;
     // A command is about the chat, not the page: it goes without the selection.

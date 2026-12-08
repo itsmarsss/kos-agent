@@ -19,7 +19,7 @@ export function viewerKeys(): KeyPlatform {
  * them, since the host names the ids in them.
  */
 export function pendingView(a: PendingAction): AskView {
-  const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule ?? null, ...(a.yours ? { yours: true } : {}), ...(a.asksAlways ? { asksAlways: true } : {}), ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.secret ? { secret: a.secret } : {}), platform: viewerKeys() });
+  const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule ?? null, ...(a.yours ? { yours: true } : {}), ...(a.asksAlways ? { asksAlways: true } : {}), ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.secret ? { secret: a.secret } : {}), ...(a.targets ? { targets: a.targets } : {}), ...(a.heldByTaint ? { heldByTaint: true } : {}), platform: viewerKeys() });
   // The host's words where it sent them: it names the ids in the title and the destination an Always keeps.
   return {
     ...view,
@@ -28,6 +28,9 @@ export function pendingView(a: PendingAction): AskView {
     // Only the host knows whether a turn still waits on it.
     ...(a.detached ? { detached: a.detached } : {}),
     ...(a.after ? { after: a.after } : {}),
+    // The host's plain sentence, which reads what the turn read; and the rule's own words under Details.
+    ...(a.notice ? { notice: a.notice } : {}),
+    ...(a.detail ? { detail: a.detail } : {}),
   };
 }
 

@@ -3,7 +3,8 @@ import DeviceKit
 import Foundation
 
 /// The asks a card is drawn for, as the host sends them: the owner's zoom in Google Docs, a shell command, an
-/// email, a long typed reply, a run on the Mac, and a schedule's message that runs for no waiting turn.
+/// email, a long typed reply, a run on the Mac, a schedule's message that runs for no waiting turn, and a click on a
+/// page read first, as a host that says why in a sentence sends it.
 enum AskCases {
   static let expires = Date().addingTimeInterval(4 * 60 + 20)
   static let all: [(name: String, ask: ChatModel.Ask)] = [
@@ -58,5 +59,11 @@ enum AskCases {
     ("toolong", .init(
       id: "108", tool: "computer.act", title: "Use your Mac", said: "Paste the quarterly report", place: "On your Mac", tooLong: true, risk: "Uses your Mac",
       asker: "Numbers", expires: expires)),
+    ("owner", .init(
+      id: "111", tool: "browser.act", title: "Click the button \u{201C}Create key\u{201D}",
+      args: #"{"intent":"Create a new API key","actions":[{"click":"@e370"}]}"#, place: "In your Chrome on platform.claude.com", risk: "Clicks, types or fills on the page",
+      notice: "KOS read this page's text, so it asks before clicking, even in Auto.", warns: true,
+      detail: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write, so no saved yes or Auto covers it.",
+      asker: "test", expires: Date().addingTimeInterval(30 * 60), after: "After reading: a page on platform.claude.com")),
   ]
 }

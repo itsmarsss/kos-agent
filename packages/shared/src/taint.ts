@@ -1,3 +1,4 @@
+import { registrableDomain } from "./domain.js";
 import { BIDI, showInvisible } from "./invisible.js";
 
 /**
@@ -74,6 +75,34 @@ export function taintLine(sources: readonly TaintSource[] | null | undefined): s
   const named = kept.slice(0, SHOWN).map((s) => WORDS[s.kind](s.where));
   const more = kept.length - SHOWN;
   return `After reading: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+}
+
+/** One source as "KOS read ..." says it, ahead of a comma: a noun phrase that needs nothing after it. */
+const READ: Readonly<Record<TaintKind, (where: string | undefined) => string>> = {
+  page: (w) => (w ? `a page on ${w}` : "a web page"),
+  mail: (w) => (w ? `an email from ${w}` : "an email"),
+  doc: () => "a document someone else wrote",
+  file: () => "a file someone else wrote",
+  guest: () => "a guest's message",
+  rows: () => "rows guests wrote",
+  stored: () => "something kept from outside text",
+  server: (w) => (w ? `a result from ${w}` : "a connected server's result"),
+  chat: () => "another chat's words",
+  log: () => "KOS's log",
+  program: () => "a program's output",
+};
+
+/**
+ * What a turn read, as the sentence on an ask held by it names it: "this
+ * page's text" when every source is a page of the site the call acts on,
+ * one source in a phrase, else "text you did not write". The card's
+ * "After reading" line names them all.
+ */
+export function readWords(sources: readonly TaintSource[] | null | undefined, site?: string): string {
+  const kept = keptSources(sources ?? []);
+  const here = site ? registrableDomain(site.toLowerCase()) : undefined;
+  if (here && kept.length && kept.every((s) => s.kind === "page" && s.where !== undefined && registrableDomain(s.where.toLowerCase()) === here)) return "this page's text";
+  return kept.length === 1 ? READ[kept[0]!.kind](kept[0]!.where) : "text you did not write";
 }
 
 /** Sources read back from storage or the wire: anything not of their shape is dropped. */

@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskSecret, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskSecret, AskTargets, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -105,6 +105,14 @@ export interface PendingAction {
   detached?: string;
   /** The host's line naming what the asking turn read that the owner did not write. */
   after?: string;
+  /** The host's one plain sentence saying why it asks. */
+  notice?: string;
+  /** Why it asks in the rule's own words, for Details, where the notice said it plainly. */
+  detail?: string;
+  /** The elements a browser call's refs point at, as the asking turn's looks named them. */
+  targets?: AskTargets | null;
+  /** Only what the asking turn read kept Auto or a saved yes from covering it: no saved yes is offered. */
+  heldByTaint?: boolean;
 }
 
 export interface Project {

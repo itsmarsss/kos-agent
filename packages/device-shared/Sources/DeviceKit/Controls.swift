@@ -447,6 +447,26 @@ public struct WarnNote: View {
   }
 }
 
+/// Why an ask asks when nothing about it warns, quietly: the web kit's `.kos-ask-notice` on the raised panel, muted.
+public struct QuietNote: View {
+  private let text: String
+
+  public init(_ text: String) {
+    self.text = text
+  }
+
+  public var body: some View {
+    Text(text)
+      .font(.kos(.detail))
+      .foregroundStyle(Theme.muted)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 6)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusXs, style: .continuous))
+  }
+}
+
 /// What the owner quoted with their words, the web kit's QuoteLine: a small head (the quote mark, a label, where it
 /// is from, and × when it can be left out), then the words in quotes, cut to a few lines, on a soft tint with a
 /// hairline edge. In the composer it is the selection going with the next words; in a bubble, what went with them.

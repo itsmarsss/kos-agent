@@ -18,6 +18,7 @@ function fakeTab(urls: string[], onStep: (signal?: AbortSignal, step?: unknown) 
       return "Clicked Next";
     },
     takeNotes: () => [],
+    currentDocument: () => "d1",
     whereAmI: async () => {
       asked.whereAmI++;
       return { url: urls[at]!, title: "Shop" };

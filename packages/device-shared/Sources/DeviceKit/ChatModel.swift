@@ -78,10 +78,15 @@ public final class ChatModel: ObservableObject {
     public let place: String?
     /// Too big to have been sent whole: the card offers no Approve and sends the owner to the dashboard.
     public let tooLong: Bool
-    /// Why it asks, as a phrase.
+    /// Why it asks, as a phrase; an older host's, drawn when no notice came.
     public let risk: String?
     public let why: String?
     public let reason: String?
+    /// Why it asks, as one plain sentence, and the technical reason behind it, shown only under Details.
+    public let notice: String?
+    public let detail: String?
+    /// The notice warns, on the warn's tint; else it is drawn quietly.
+    public let warns: Bool
     /// The words of a yes that is remembered, when one may be, and exactly what it keeps.
     public let always: String?
     public let alwaysTip: String?
@@ -103,7 +108,7 @@ public final class ChatModel: ObservableObject {
     public init(
       id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool = false, risk: String? = nil, why: String? = nil, reason: String? = nil,
-      always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
+      notice: String? = nil, warns: Bool = false, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
       chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil
     ) {
       self.id = id
@@ -123,6 +128,9 @@ public final class ChatModel: ObservableObject {
       self.risk = risk
       self.why = why
       self.reason = reason
+      self.notice = notice
+      self.warns = warns
+      self.detail = detail
       self.always = always
       self.alwaysTip = alwaysTip
       self.alwaysNote = alwaysNote
@@ -132,6 +140,9 @@ public final class ChatModel: ObservableObject {
 
     /// The card's title: the host's, or the summary or tool an older host sent alone.
     public var heading: String { title ?? summary ?? tool }
+
+    /// Why it asks, as the card says it: the host's sentence, or an older host's risk or reason.
+    public var warning: String? { notice ?? risk ?? reason.flatMap(AskWords.risk) }
 
     /// The steps the card lists: the host's lines, or an older host's mechanics as one line.
     public var stepLines: [StepLine] {

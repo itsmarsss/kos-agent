@@ -5,13 +5,13 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
-import { actionSteps, summarizeAction, type ActionHome, type ActionNames, type StepLine } from "./format-action.js";
+import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
 import { placePath } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { usesSecret } from "./secretref.js";
 import { PRIVATE_TOOLS, type AskSecret } from "./secrets.js";
 import type { KeyPlatform } from "./keys.js";
-import { taintLine, type TaintSource } from "./taint.js";
+import { readWords, taintLine, type TaintSource } from "./taint.js";
 
 /** What a yes-and-remember keeps: the tool or its family, the scope it covers, the project it holds in. */
 export interface AskRule {
@@ -39,6 +39,12 @@ export interface AskView {
   steps?: StepLine[];
   /** Why it asks, as a phrase: "Clicks, types or fills on the page". */
   risk?: string;
+  /** Why it asks, as the card says it: one plain sentence (askNotice). */
+  notice?: string;
+  /** The notice warns (the turn read outside text, or a control's name may mislead): drawn on the warn's tint, else quietly. */
+  warns?: boolean;
+  /** Why it asks in the rule's own words, for Details, where the notice put it plainly. */
+  detail?: string;
   /** The remembered yes's button, when the ask can be remembered: "Always allow on docs.google.com". */
   always?: string;
   /** What that yes keeps, exactly, and where to take it back. */
@@ -78,6 +84,13 @@ export interface AskInput {
   detached?: AskDetached;
   /** What the asking turn read that the owner did not write: its card says so in one line. */
   taint?: readonly TaintSource[] | null;
+  /**
+   * The turn had read outside text and the call reaches outside, so neither Auto nor a saved yes covers it
+   * (risk/taint.ts), whether or not either would have otherwise: the card says so, and offers no saved yes.
+   */
+  heldByTaint?: boolean;
+  /** The elements a browser call's refs point at, as the page's last look named them. */
+  targets?: AskTargets | null;
   names?: ActionNames;
   /** Where the asking turn's paths start, so a file tool's title names the path it really reaches. */
   where?: ActionHome;
@@ -133,6 +146,14 @@ function folderOf(path: unknown): string {
   return i <= 0 ? "" : path.slice(0, i);
 }
 
+/** Which browser a browser ask acts in, and on what site when its rule or address says. */
+function browserPlace(rule: AskRule | null | undefined, yours: boolean | undefined, a: Record<string, unknown>): { browser: string; site?: string } {
+  const scope = scopeParts(rule?.scope);
+  const site = scope && (scope[0] === "your-chrome" || scope[0] === "site") ? scope[1] : hostOf(a.url);
+  const browser = yours || scope?.[0] === "your-chrome" ? "In your Chrome" : "In KOS's browser";
+  return site ? { browser, site } : { browser };
+}
+
 /**
  * Where an ask would act: which browser and on what site, the Mac, a
  * folder, a host on the web, a connected server. Nothing for a tool that
@@ -142,9 +163,7 @@ export function askPlace(input: Pick<AskInput, "tool" | "args" | "rule" | "yours
   const { tool, rule, yours } = input;
   const a = argsOf(input.args);
   if (tool.startsWith("browser.")) {
-    const scope = scopeParts(rule?.scope);
-    const site = scope && (scope[0] === "your-chrome" || scope[0] === "site") ? scope[1] : hostOf(a.url);
-    const browser = yours || scope?.[0] === "your-chrome" ? "In your Chrome" : "In KOS's browser";
+    const { browser, site } = browserPlace(rule, yours, a);
     return { words: site ? `${browser} on ${site}` : browser };
   }
   if (tool.startsWith("chrome.")) return { words: "In your Chrome" };
@@ -291,28 +310,129 @@ function clipboardLines(a: Record<string, unknown>): StepLine[] | undefined {
   return [[{ text: `“${showInvisible(cut)}”${all}` }]];
 }
 
+/** What a browser step does, as "before ..." says it: by its one kind of action, else acting on the page. */
+const ACT_WORDS: Readonly<Record<string, string>> = {
+  click: "clicking",
+  dblclick: "clicking",
+  rightclick: "clicking",
+  fill: "typing",
+  type: "typing",
+  press: "pressing keys",
+  select: "choosing an option",
+  check: "ticking a box",
+  uncheck: "unticking a box",
+  drag: "dragging",
+  open: "opening a page",
+  go: "moving between pages",
+};
+
+/** What a call would do, as the end of "it checks with you before ...". */
+function doingWords(tool: string, a: Record<string, unknown>): string {
+  if (tool === "browser.act") {
+    const list = Array.isArray(a.actions) ? a.actions : Array.isArray(a.steps) ? a.steps : [];
+    const kinds = new Set(list.map((s: unknown) => ACT_WORDS[s && typeof s === "object" ? (Object.keys(s)[0] ?? "") : ""] ?? "acting on the page"));
+    return kinds.size === 1 ? [...kinds][0]! : "acting on the page";
+  }
+  if (tool === "browser.visit" || tool === "browser.new_tab") return "opening a page";
+  if (tool === "browser.eval") return "running script in the page";
+  if (tool.startsWith("browser.") || tool.startsWith("chrome.")) return "using the browser";
+  if (tool.startsWith("computer.")) return "using your Mac";
+  if (tool === "http.fetch") return hostOf(a.url) ? `reaching ${hostOf(a.url)}` : "going online";
+  if (tool === "notify" || tool.startsWith("discord.")) return "posting";
+  if (tool === "shell.run" || tool === "python.run") return "running a program";
+  if (tool === "skills.run" || tool === "skills.test") return "running a skill";
+  if (tool.startsWith("files.")) return "changing files";
+  if (tool.startsWith("memory.")) return "changing what it remembers";
+  if (tool.startsWith("calendar.")) return "changing your calendar";
+  if (tool === "sql") return "changing KOS's tables";
+  if (tool.startsWith("secrets.")) return "using a secret";
+  const mcp = /^mcp\.([^.]+)\./.exec(tool);
+  if (mcp) return `using ${mcp[1]}`;
+  return "going ahead";
+}
+
+/** Names a page gives a control to sound harmless: on a risky step the card says the name is the page's own. */
+const SOFT_WORDS = new Set(["cancel", "close", "back", "no", "nope", "not", "dismiss", "skip", "later", "maybe", "ok", "okay", "continue", "got", "done", "exit", "x"]);
+
+/** Latin letters that Cyrillic and Greek ones pass for, so "Сancel" in Cyrillic is read as Cancel. */
+const LOOKALIKES: Readonly<Record<string, string>> = {
+  а: "a", е: "e", о: "o", с: "c", р: "p", х: "x", у: "y", к: "k", і: "i", ѕ: "s", ӏ: "l", ј: "j", ԁ: "d", ո: "n",
+  α: "a", ε: "e", ο: "o", κ: "k", ν: "v", τ: "t", ι: "i", χ: "x", ρ: "p",
+};
+
+/** A name as it is weighed for sounding harmless: compatibility forms folded, lowercased, look-alikes read as Latin, words alone. */
+export function softWords(name: string): string[] {
+  const folded = name.normalize("NFKC").toLowerCase().replace(/./gu, (c) => LOOKALIKES[c] ?? c);
+  return folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+/** Whether a name sounds harmless: its first word is one a dismissal starts with, or it has no words at all (a bare ✕). */
+function soundsSoft(name: string): boolean {
+  const words = softWords(name);
+  return words.length === 0 || SOFT_WORDS.has(words[0]!);
+}
+
+/** The first harmless-sounding name among the elements a call points at, as the card quotes it. */
+function softName(targets: AskTargets | null | undefined): string | undefined {
+  for (const t of Object.values(targets ?? {})) {
+    const name = t.name ? quotedName(t.name).trim() : "";
+    if (name && soundsSoft(t.name!)) return name;
+  }
+  return undefined;
+}
+
+/**
+ * Why an ask asks, as the card says it: one plain sentence, and whether it
+ * warns. A call that reaches outside in a turn that read outside text says
+ * what was read and that it asks even in Auto, which holds whether or not
+ * Auto or a saved yes would otherwise have covered it ("KOS read this
+ * page's text, so it asks before clicking, even in Auto."). Otherwise the
+ * rule's phrase, as a sentence, quietly. A control a page named to sound
+ * harmless ("Cancel") on such an ask is said to be the page's own name.
+ */
+export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "rule" | "yours" | "taint" | "heldByTaint" | "targets">): { words: string; warns: boolean } | undefined {
+  const a = argsOf(input.args);
+  const soft = softName(input.targets);
+  const caution = soft ? ` The page calls it “${soft}”; that name is the page's own, so check what it does.` : "";
+  if (input.heldByTaint) {
+    const site = input.tool.startsWith("browser.") ? browserPlace(input.rule, input.yours, a).site : undefined;
+    return { words: `KOS read ${readWords(input.taint, site)}, so it asks before ${doingWords(input.tool, a)}, even in Auto.${caution}`, warns: true };
+  }
+  const risk = askRisk(input.reason);
+  if (!risk) return caution ? { words: caution.trim(), warns: true } : undefined;
+  return { words: `${/[.!?]$/.test(risk) ? risk : `${risk}.`}${caution}`, warns: caution !== "" };
+}
+
+/** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
+const TITLE_STEP_MAX = 90;
+
 /** An ask, as every card lays it out. */
 export function askView(input: AskInput): AskView {
   const { tool, args, reason, rule, names, where, platform } = input;
   const a = argsOf(args);
-  const place = askPlace(input);
   const risk = askRisk(reason);
-  const acting = actionSteps(tool, args, platform);
-  const lines = acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : undefined);
-  // A run of actions with no purpose said is titled by what it acts on and
-  // listed in full; one action alone is its own title.
+  const acting = actionSteps(tool, args, platform, input.targets ?? undefined);
   // The model's account of a step is its words, said apart and quieter: the
   // card is titled by what the call does, which is what a yes is given for.
   const intent = typeof a.intent === "string" ? a.intent.replace(/\s+/g, " ").trim() : "";
-  // A run of actions is listed whole, the most prominent thing on the card, under a title saying what it acts on.
-  const steps = lines;
+  // One action of words alone is the card's title ("Click the button “Create key”"); its site stays on the place line,
+  // apart from a name the page chose, so no name can pass for the site. A run of them, or one pressing keys drawn as
+  // caps, is listed whole under a title saying what it acts on.
+  const one = acting?.length === 1 && acting[0]!.every((p) => "text" in p) ? stepText(acting[0]!) : undefined;
+  const alone = one !== undefined && one.length <= TITLE_STEP_MAX ? one : undefined;
+  const steps = alone ? undefined : (acting ?? (tool === CLIPBOARD_READ ? clipboardLines(a) : undefined));
+  const place = askPlace(input);
   // A shell command's folder is its place line, so its title is the command alone.
   const titled = { ...a, intent: undefined, ...(tool === "shell.run" ? { cwd: undefined } : {}) };
-  const title = acting ? (tool === "computer.act" ? "Use your Mac" : "Act on the page") : summarizeAction(tool, titled, names, where, platform);
+  const title = alone ?? (acting ? (tool === "computer.act" ? "Use your Mac" : "Act on the page") : summarizeAction(tool, titled, names, where, platform, input.targets ?? undefined));
   // A fixed post asked about carries the post: what the owner reads is what is sent.
   const post = tool === "notify" && a.template === true && typeof a.post === "string" && a.post ? a.post : undefined;
   const always = !(input.asksAlways ?? usesSecret(tool, a));
   const after = taintLine(input.taint);
+  const notice = askNotice(input);
+  // The rule's own words go under Details wherever the notice said something else.
+  const said = reason?.trim() ? upperFirst(reason.trim()).replace(/[.]?$/, ".") : undefined;
+  const detail = said && notice && notice.words !== said && notice.words !== `${risk ?? ""}.` ? said : undefined;
   const secret = input.secret ?? undefined;
   // A secret whose policy is "site" offers its own remembered yes: a grant on this origin, or in this Mac app, kept in the vault.
   const host = secret?.origin ? hostOf(secret.origin) : undefined;
@@ -324,6 +444,8 @@ export function askView(input: AskInput): AskView {
     ...(place ? { place: place.words } : {}),
     ...(steps ? { steps } : {}),
     ...(risk ? { risk } : {}),
+    ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
+    ...(detail ? { detail } : {}),
     ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
     ...(after ? { after } : {}),
     // A call that places a secret is asked about every time: nothing is remembered for it, so nothing is offered.
@@ -340,7 +462,7 @@ export function askView(input: AskInput): AskView {
         ? { alwaysNote: PRIVATE_TOOLS.includes(tool) ? "Asks every time" : "Secrets always ask" }
         : input.beyondAuto
           ? { alwaysNote: BEYOND_AUTO_NOTE }
-          : rule
+          : rule && !input.heldByTaint
             ? { always: rule.job !== undefined && rule.job !== null ? `${alwaysWords(rule.scope, names)} for this schedule` : alwaysWords(rule.scope, names), alwaysTip: alwaysTip(rule, names) }
             : {}),
   };

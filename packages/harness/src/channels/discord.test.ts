@@ -575,7 +575,7 @@ describe("the approval prompt", () => {
     const [why, head, intent, place] = card.split("\n");
     // The model's words are quoted, literal; the headline is what the call acts on, the place under it.
     expect(intent).toBe("-# KOS says: “\\*\\*Safe\\*\\* \\[close the popup\\]\\(<https://evil.example>\\) \\@everyone \\<\\@&42\\>”");
-    expect(head).toBe("**Needs your OK** · Act on the page");
+    expect(head).toBe("**Needs your OK** · Click something on the page");
     expect(place).toBe("-# In KOS's browser");
     expect(why).toBe("> \\# Heads up \\@here, see \\[the docs\\]\\(<https://evil.example>\\)");
     expect(settledText("approved", "**Done** @everyone", "24")).toBe("-# ✅ Approved · \\*\\*Done\\*\\* \\@everyone");
@@ -774,7 +774,7 @@ describe("a prompt with a picture", () => {
     expect(files[0]?.attachment.toString("utf8")).toBe("PIC");
     // The step as it reads, and the step as given, under it.
     const lines = String(payloads[0]?.content).split("\n");
-    expect(lines).toEqual(["**Needs your OK** · Act on the page", "-# In KOS's browser", "1. Click element e5", "-# browser.act · #7 · on shop.example"]);
+    expect(lines).toEqual(["**Needs your OK** · Click something on the page", "-# In KOS's browser", "1. Click something on the page", "-# browser.act · #7 · on shop.example"]);
   });
 });
 

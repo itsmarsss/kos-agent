@@ -177,50 +177,6 @@ export function useStickToBottom<T extends HTMLElement>(
   }, [ref, openOn]);
 }
 
-/**
- * Grow a textarea with what is typed, up to a ceiling.
- *
- * A fixed three-row box means a long message is written through a slot, and a
- * one-word message reserves three rows of a thread that could have used them.
- */
-export function useAutoGrow(
-  ref: RefObject<HTMLTextAreaElement | null>,
-  value: string,
-  maxRows = 12,
-  /**
-   * What the box is drawn for (the chat): sized again when it comes, since
-   * a box drawn after the first render was never sized while empty, and its
-   * first line then grew it by less than a line.
-   */
-  drawnFor?: unknown,
-): void {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // Reset first: without it the box can only ever get taller.
-    el.style.height = "auto";
-    const style = getComputedStyle(el);
-    const line = parseFloat(style.lineHeight || "20") || 20;
-    // A border-box's height holds its border too, or one line is drawn a little short of a line.
-    const edge = style.boxSizing === "border-box" ? (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0) : 0;
-    const pad = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0) + edge;
-    const { height, scrolls } = grownHeight(el.scrollHeight, line, pad, maxRows);
-    el.style.height = `${height}px`;
-    el.style.overflowY = scrolls ? "auto" : "hidden";
-  }, [ref, value, maxRows, drawnFor]);
-}
-
-/**
- * A box's height for what it holds, a whole number of its lines and never
- * more than `maxRows` of them. The content's own height, taken as it came,
- * grew the box by a line and a bit, then a line less a bit, as the
- * fractions of a line height rounded one way and the other.
- */
-export function grownHeight(contentHeight: number, line: number, pad: number, maxRows: number): { height: number; scrolls: boolean } {
-  const rows = Math.max(1, Math.round((contentHeight - pad) / line));
-  return { height: Math.min(rows, maxRows) * line + pad, scrolls: rows > maxRows };
-}
-
 /** Something in a draft that looks like a secret, where it is, and what it would be kept as. */
 export interface FoundSecret {
   kind: "login" | "card" | "apikey";

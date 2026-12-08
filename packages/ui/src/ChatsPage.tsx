@@ -11,7 +11,7 @@ import {
 
 import { AnimatePresence, m } from "motion/react";
 import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, Menu, ModeChip, NotFound, rise } from "@kos/kit";
+import { announce, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -95,7 +95,7 @@ import { useFound } from "./found.js";
 import { hrefFor } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { fileMention } from "./finder/model.js";
-import { backInComposer, composerKeyDown, unsentHome, useAutoGrow, useStickToBottom } from "./composer.js";
+import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -591,7 +591,7 @@ export function ChatsPage({
   const inlineScroll = useOverlayScroll<HTMLDivElement>();
 
   const active = conversations.find((c) => c.id === activeId);
-  useAutoGrow(inputRef, draft, 12, active?.id);
+  useAutoGrow(inputRef, draft, COMPOSER_ROWS, active?.id);
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
   const stray = useFound(strayKey, () => api.conversations(true).then((all) => all.some((c) => c.id === activeId)));
@@ -821,32 +821,6 @@ export function ChatsPage({
 
   // The live turn grows as it streams, so it is part of what pins the scroll.
   useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length], `${activeId}:${sendingIn === activeId}`);
-
-  /*
-   * Grow the composer with what is typed.
-   *
-   * There was no growing at all: the field was one row and scrolled inside
-   * itself, and its content box was two pixels shorter than its own
-   * line-height, so a single line sat slightly clipped and the box appeared
-   * to shrink the moment you typed into it. Measured, not guessed: 42.09px
-   * empty against 40px with text.
-   */
-  useEffect(() => {
-    const ta = inputRef.current;
-    if (!ta) return;
-    // Reset first: scrollHeight cannot shrink below the height already set.
-    ta.style.height = "auto";
-    const style = window.getComputedStyle(ta);
-    const border =
-      parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
-    const max = parseFloat(style.maxHeight);
-    // scrollHeight excludes the border, and the box is border-box, so the
-    // border has to be added back or the field is short by exactly that much.
-    const wanted = ta.scrollHeight + border;
-    const height = Number.isFinite(max) ? Math.min(wanted, max) : wanted;
-    ta.style.height = `${height}px`;
-    ta.style.overflowY = wanted > height ? "auto" : "hidden";
-  }, [draft, activeId]);
 
   // The orchestrator lives above the list: it is how work gets routed, not one
   // of the threads the routing produces.

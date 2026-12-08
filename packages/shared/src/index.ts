@@ -79,7 +79,7 @@ export { decidedWords, typedVia, type DecidedFacts, type DecidedVia, type LapseV
 
 export { hasSecretRef, usesSecret } from "./secretref.js";
 export { registrableDomain } from "./domain.js";
-export { cleanWhere, keptSources, readSources, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
+export { cleanWhere, keptSources, readSources, readWords, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
 export {
   SECRET_FIELDS,
   SECRET_KINDS,
@@ -187,7 +187,7 @@ export {
   type BlobWhim,
   type Lobe,
 } from "./blob.js";
-export type { ActionHome, ActionNames } from "./format-action.js";
+export type { ActionHome, ActionNames, AskTargets, RefTarget } from "./format-action.js";
 export {
   LAYOUT_FOLDERS,
   ROOT_HOME,

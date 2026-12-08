@@ -1,4 +1,4 @@
-import type { AskSecret, TaintSource } from "@kos/shared";
+import type { AskSecret, AskTargets, TaintSource } from "@kos/shared";
 
 import type { ToolDef } from "../models/types.js";
 import type { HeardWords } from "../models/heard.js";
@@ -18,6 +18,16 @@ export interface ToolOutput {
   images?: ToolImage[];
   /** The call ended somewhere its last picture is not of: a visit whose last page had none. */
   endUnseen?: boolean;
+  /** A browser call's page: where it ended, and the elements its look listed by ref. */
+  page?: PageSeen;
+}
+
+/** Where a browser call left its tab, and the elements a look there listed by ref, from the page's tree. */
+export interface PageSeen {
+  url?: string;
+  refs?: AskTargets;
+  /** The document the tab held: a reload or a submit to the same address is another, with other refs. */
+  document?: string;
 }
 
 export type ToolHandler = (
@@ -58,6 +68,8 @@ export interface ToolExecution {
   images?: ToolImage[];
   /** The call ended somewhere its last picture is not of. */
   endUnseen?: boolean;
+  /** A browser call's page, as its handler gave it. */
+  page?: PageSeen;
   /** What the owner said while the turn ran, heard with this result. */
   heard?: HeardWords;
 }
@@ -211,7 +223,7 @@ export class ToolRegistry {
     try {
       const out = await tool.handler(input);
       if (typeof out === "string") return { content: out, isError: false };
-      return { content: out.text, isError: false, ...(out.images?.length ? { images: out.images } : {}), ...(out.endUnseen ? { endUnseen: true } : {}) };
+      return { content: out.text, isError: false, ...(out.images?.length ? { images: out.images } : {}), ...(out.endUnseen ? { endUnseen: true } : {}), ...(out.page ? { page: out.page } : {}) };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return { content: `tool error: ${message}`, isError: true };
