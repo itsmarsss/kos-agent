@@ -21,7 +21,7 @@ describe("the calendar routes", () => {
   beforeEach(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "kos-calendar-api-")));
     process.env.KOS_GOOGLE_DIR = join(root, "google");
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false }, googleWarm: async () => undefined });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false }, connections: { install: async () => undefined } });
   });
 
   afterEach(() => {

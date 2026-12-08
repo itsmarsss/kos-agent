@@ -64,7 +64,7 @@ describe("posting reminders", () => {
     f.calendar.create({ title: "Call", kind: "reminder", start: "2026-12-03T10:00" }, OWNER);
     f.calendar.setSettings({ google: { reminders: [10] } });
     f.google.answer = () => googlePage([googleLine("Board <@1>", "2026-12-03T10:10:00-05:00", "2026-12-03T11:00:00-05:00", "g1")]);
-    await f.calendar.google.refreshWindow();
+    await f.calendar.accounts.refresh(f.calendar.accounts.window());
     const sent: ReminderPost[] = [];
     let halted = true;
     const reminders = new Reminders({ calendar: f.calendar, db: f.db, send: async (post) => void sent.push(post), halted: () => halted, now: () => f.clock.now });

@@ -159,7 +159,8 @@ export class Connections {
     if (this.waiting.has(account.id)) return { status: "signing_in", signIn: undefined };
     if (!account.on) return { status: "off", signIn: this.signInOf(account) };
     if (account.admin) return { status: "needs_admin", signIn: undefined, error: account.error ?? "the organization's admin must approve KOS first" };
-    const signIn = this.signInOf(account);
+    // Never connected before its address is pinned: a sign-in in its folder no settle has checked is no account's.
+    const signIn = account.address ? this.signInOf(account) : undefined;
     if (!signIn) return { status: "needs_reconnect", signIn, error: account.error ?? (account.connectedAt ? "signed out, or the sign-in lapsed" : "not signed in yet") };
     const excess = this.providerOf(account).excess(signIn.scopes);
     if (excess.length) return { status: "needs_reconnect", signIn, error: `it holds more than read-only (${excess.join(", ")}); reconnect to sign in for reading alone` };
