@@ -71,11 +71,13 @@ export async function calendarRoute(deps: CalendarRouteDeps, method: string, pat
     }
 
     if (sub === "/settings") {
-      if (method === "GET") return ok(calendar.settings());
+      // The account an older KOS's single Google sign-in became reads `google.calendars` until it has an entry: named so a surface need not guess.
+      const answer = (settings: ReturnType<typeof calendar.settings>) => ok({ ...settings, legacyAccount: calendar.accounts.legacy() });
+      if (method === "GET") return answer(calendar.settings());
       if (method === "POST") {
         const settings = calendar.setSettings(body);
         audit("calendar.settings", body, "saved");
-        return ok(settings);
+        return answer(settings);
       }
     }
 

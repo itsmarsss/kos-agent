@@ -350,7 +350,8 @@ owner`, `madeBy: owner`) and is written to the audit log as
   "google": { "calendars": ["primary"], "refreshMinutes": 15, "pastDays": 7, "futureDays": 60, "reminders": [] },
   "accounts": { "acc_77b2e04a91": { "calendars": ["default", "AAMkAGI2...="] } },
   "defaultReminders": [10],
-  "note": true
+  "note": true,
+  "legacyAccount": "acc_3f9a0c12de"
 }
 ```
 
@@ -366,6 +367,9 @@ own. An account without an entry reads its own calendar, except the
 account an older KOS's single Google sign-in became, which reads
 `google.calendars` until it has an entry. Whether an account's calendar
 is read at all is its `calendar` capability (docs/connections.md).
+`legacyAccount` (answered, never taken) names that account, or is `null`
+when there is none, so a surface shows each account's calendars without
+guessing.
 `defaultReminders`: for a timed KOS event made without `reminders`. `note`:
 whether KOS is told the owner's schedule each turn.
 

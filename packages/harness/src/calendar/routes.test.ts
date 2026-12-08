@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { Kernel } from "../kernel/kernel.js";
@@ -86,6 +86,11 @@ describe("the calendar routes", () => {
     expect((await call("POST", "/api/calendar/settings", { google: { refreshMinutes: 2 } })).status).toBe(400);
     expect((await call("POST", "/api/calendar/settings", { defaultReminders: [5], note: false })).body).toMatchObject({ defaultReminders: [5], note: false });
     expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ defaultReminders: [5], note: false, google: { calendars: ["primary"] } });
+    // No older single Google sign-in here: no account reads google.calendars.
+    expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ legacyAccount: null });
+    vi.spyOn(kernel.calendar!.accounts, "legacy").mockReturnValue("acc_3f9a0c12de");
+    expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ legacyAccount: "acc_3f9a0c12de" });
+    expect((await call("POST", "/api/calendar/settings", { note: true })).body).toMatchObject({ legacyAccount: "acc_3f9a0c12de", note: true });
     expect(((await call("GET", "/api/status")).body as { calendar: boolean }).calendar).toBe(true);
     await kernel.setBuiltinEnabled("calendar", false);
     expect(((await call("GET", "/api/status")).body as { calendar: boolean }).calendar).toBe(false);
