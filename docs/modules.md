@@ -193,75 +193,18 @@ template writes it. A tab is one agent's at a time; an agent's tabs
 close together when it idles out, and the owner's own are closed only by
 the owner.
 
-### Google: Calendar, Gmail, Drive and Docs
+### Connected accounts: Google and Microsoft
 
-Settings > Connections, or `kos google`. KOS runs the community
-`workspace-mcp` server (pinned: `uvx --exclude-newer 2026-11-25T00:00:00Z
-workspace-mcp==2.7.0`, so no dependency published later is resolved) as the
-`google` MCP server, once three things hold: the owner's OAuth client is in
-the vault, the owner has signed in as the address they gave, and Use Google
-is on. It is the one way to connect Google; there is no catalog pick.
-
-- **Client.** The JSON Google Cloud downloads for a Desktop app client,
-  imported on the page or with `kos google import <file>`. It is kept in the
-  vault as KOS's `google` key (secret as token, id as username) and given to
-  the server in its environment at spawn; it is never written to a file.
-- **Sign-in.** The owner gives their address, then Sign in with Google (or
-  `kos google signin you@gmail.com`) brings up a server for the sign-in alone
-  and opens Google in a new tab; Google sends the browser back to
-  `http://localhost:4327/oauth2callback`. A sign-in as any other account is
-  revoked and deleted, and the server is started with that address alone
-  (`USER_GOOGLE_EMAIL`). A call naming any other `user_google_email` is
-  refused, and a token for another account is revoked and deleted before the
-  server starts and the moment it lands while it runs. No jailed program may bind or reach 4327. The server never
-  opens a browser itself (`BROWSER=true`, and the jail denies `open`).
-  The sign-in answers at once; the server can take minutes to come up the
-  first time (uvx fetches some 400 MB), so Google's address arrives later as
-  `signInUrl` on `GET /api/google`, shown on the page with an Open link and
-  by `kos google status`, and the page and `kos google signin` wait for it.
-  Cancel on the page, or `kos google signin --cancel`, ends a waiting sign-in
-  so it can start over. Only an https address on `accounts.google.com` is
-  ever linked or opened. Importing the client fetches the server ahead in the
-  background: uvx installs the pinned release and runs only `python -c pass`
-  in it, in the jail with every KOS port shut (4327 too), with no client or
-  account in its environment, stopped after 15 minutes or at shutdown, and
-  never where there is no jail.
-- **Storage.** The server can keep tokens only as files, so they live in
-  `~/.kos/google/credentials` (folder 0700, files 0600), outside the
-  workspace and denied to every jailed program with the rest of `~/.kos` (or
-  wherever `KOS_GOOGLE_DIR` puts them). Its HOME, uv cache, temp, logs
-  (warnings only, emptied past 5 MB) and downloads are beside them. The
-  server writes in those folders, so KOS never follows a link in them and
-  acts only on regular files. The owner's switches and address are KOS's own,
-  in `~/.kos/google.settings.json`, outside the server's reach and any sql
-  statement's.
-  Disconnect revokes at Google and deletes the tokens, logs and downloads.
-- **Jail.** On macOS and on Linux with bubblewrap the server runs in KOS's
-  jail: network open, KOS's own ports shut, writes only to its own folders,
-  the owner's home unreadable but for `uv` and `uvx`, and KOS's other
-  secrets unreadable. On macOS a jail that cannot be set up stops it. In the
-  container the container is the jail; on Linux without bubblewrap it runs
-  unjailed, and Settings and `kos google` say so.
-- **Mode.** Read-only until Allow changes is on, which opens Calendar, Drive
-  and Docs and leaves Gmail read-only. Allow mail changes and sending is a
-  switch past that: Google has no scope that drafts or labels without also
-  allowing a send. Each mode starts the server with only its scopes and
-  tools (`--permissions`), and a wider one asks the owner to sign in again.
-  Files the server reads or writes are capped at 25 MB, and it may not read
-  local files.
-- **Risk** (`google/risk.ts`). Reads are safe. Every write asks, is beyond
-  Auto, and no burst or job consent covers it. One that reaches past the
-  owner's own things (a share or sharing setting, a guest, an invitation or
-  RSVP, any write to an event that exists, a comment, a folder other than
-  root or a calendar other than primary, a URL the server would fetch) says
-  so on the card; a delete is a delete, however its arguments are spelled; a
-  send asks every time, whatever rule was kept. A tool the table does not
-  know asks, beyond Auto. A guest's work is refused outright.
-- **Untrusted.** Every result is fenced as outside text. A result that is
-  the server's own sign-in prompt, or that carries a Google sign-in address
-  for the owner's client, is replaced by words sending the owner to
-  Settings. Arguments are judged with their keys spelled as the server reads
-  them (`addLabelIds` is `add_label_ids`).
+Settings > Connections, or `kos connections`. Several Google and Microsoft
+accounts, personal and work or school, each read-only through its own
+pinned, jailed MCP server (`workspace-mcp==2.7.0` for Google,
+`@softeria/ms-365-mcp-server@0.190.5` for Microsoft), its own tokens under
+`~/.kos/connections/<id>` and its own calendar source. KOS is each
+server's MCP client and offers the model its own `connections.*` reads,
+never a server's tools. docs/connections.md is the contract: the routes,
+statuses, sign-ins, admin approval, the tools, and the owner's Google Cloud
+and Azure setup. It is the one way to connect either; there is no catalog
+pick.
 
 The Morning brief template under Schedule reads the calendar and mail once
 this is connected.
