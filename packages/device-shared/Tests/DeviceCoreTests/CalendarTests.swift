@@ -330,11 +330,13 @@ struct CalendarTests {
     #expect(card.first == "watch's schedule" && card.contains("Blob @watch"))
     let made = CalendarItem(id: "local:evt_1", source: .local, kind: .event, title: "Dentist", start: at("2026-12-04T14:00:00Z"), trust: .external, chat: "chat_abc")
     #expect(!CalendarWords.namesItsBlob(made) && CalendarWords.title(made) == "Dentist")
-    #expect(CalendarWords.work(made) == ["Made by KOS, in a chat"])
+    #expect(CalendarWords.work(made) == ["Last changed in a chat"])
     #expect(CalendarWords.trust(made)?.short == "Written after reading outside text")
     #expect(CalendarWords.card(made, toronto).contains("Written after reading outside text"))
     let invite = CalendarItem(id: "google:primary/1", source: .google, kind: .event, title: "Lunch", start: Date(), trust: .external)
-    #expect(CalendarWords.trust(invite)?.short == "Written by the invite's sender")
+    #expect(CalendarWords.trust(invite)?.short == "From Google Calendar, may be someone else's invite")
+    let task = CalendarItem(id: "task:errands/1", source: .task, kind: .task, title: "Stamps", start: Date(), trust: .external)
+    #expect(CalendarWords.trust(task)?.short == "Written by a guest")
     #expect(CalendarWords.trust(watch) == nil)
   }
 

@@ -238,7 +238,7 @@ describe("whose work an item is", () => {
     sheet = await screen.findByRole("dialog");
     const chat = within(sheet).getByRole("link", { name: "Dentist plans" });
     expect(chat.getAttribute("href")).toBe("#/chats/chat_abc");
-    expect(chat.closest("p")?.textContent).toBe("Made by KOS, inDentist plans");
+    expect(chat.closest("p")?.textContent).toBe("Last changed by KOS, inDentist plans");
   });
 
   it("shows the blob's mention on Home's band", async () => {

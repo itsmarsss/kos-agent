@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CalendarItem, LocalEvent } from "../api.js";
-import { fixedWords, itemFacts } from "./facts.js";
+import { fixedWords, itemFacts, trustWords } from "./facts.js";
 
 const ZONE = "America/Toronto";
 const NOW = Date.parse("2026-12-03T15:00:00Z");
@@ -29,15 +29,23 @@ describe("what an item's sheet and card say", () => {
   it("tells a KOS event's repeat, reminders and who made it, and a task's list and status", () => {
     const standup: CalendarItem = { ...base, editable: true, id: "local:evt_000000000002@2026-12-04", source: "local", kind: "event", title: "Standup", start: "2026-12-04T14:30:00Z", end: "2026-12-04T14:45:00Z", eventId: "evt_000000000002", reminders: [10, 0], recurrence: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", location: "Room 4" };
     const event = { madeBy: "chat_abc", updatedAt: "2026-12-02T20:00:00Z" } as LocalEvent;
-    expect(facts(standup, { event })).toMatchObject({ Kind: "Event", Repeats: "Every weekday", Reminds: "10 minutes before, At the start", Where: "Room 4", "Made by": "KOS" });
-    expect(facts(standup, { event: { ...event, madeBy: "owner" } })["Made by"]).toBe("You");
+    expect(facts(standup, { event })).toMatchObject({ Kind: "Event", Repeats: "Every weekday", Reminds: "10 minutes before, At the start", Where: "Room 4", "Last changed by": "KOS" });
+    expect(facts(standup, { event: { ...event, madeBy: "owner" } })["Last changed by"]).toBe("You");
     // The thread that wrote it, from the feed, as its mention.
-    expect(itemFacts({ ...standup, chat: "chat_abc" }, ZONE, {}, NOW).find((f) => f.label === "Made by")).toEqual({ label: "Made by", value: "KOS, in", work: [{ kind: "chat", id: "chat_abc" }] });
+    expect(itemFacts({ ...standup, chat: "chat_abc" }, ZONE, {}, NOW).find((f) => f.label === "Last changed by")).toEqual({ label: "Last changed by", value: "KOS, in", work: [{ kind: "chat", id: "chat_abc" }] });
     expect(fixedWords(standup)).toBeUndefined();
     const task: CalendarItem = { ...base, id: "task:errands/1", source: "task", kind: "task", title: "Stamps", start: "2026-12-04T05:00:00Z", end: "2026-12-05T05:00:00Z", allDay: true, date: "2026-12-04", endDate: "2026-12-05", list: "errands", taskId: 1, done: false };
     expect(facts(task, { detail: { task: { list: "errands", listName: "Errands", due: "2026-12-04", done: false, createdAt: "2026-12-03T14:00:00Z" } } })).toMatchObject({ List: "Errands", Status: "Open", Added: expect.stringMatching(/^Today, 9:00/) });
     const invite: CalendarItem = { ...base, trust: "external", id: "google:primary/x", source: "google", kind: "event", title: "Lunch", start: "2026-12-04T17:00:00Z", end: "2026-12-04T18:00:00Z", calendarId: "primary" };
     expect(facts(invite)).toMatchObject({ Calendar: "Your own" });
     expect(fixedWords(invite)).toMatch(/Google Calendar/);
+  });
+
+  it("says why words may not be the owner's, true of the owner's own Google entries too", () => {
+    const at = { start: "2026-12-04T17:00:00Z", end: null, kind: "event" as const };
+    expect(trustWords({ ...base, ...at, id: "google:primary/x", source: "google", title: "Dentist", trust: "external" })?.short).toBe("from Google Calendar, may be someone else's invite");
+    expect(trustWords({ ...base, ...at, id: "task:shared/1", source: "task", kind: "task", title: "Buy", trust: "external" })?.short).toBe("written by a guest");
+    expect(trustWords({ ...base, ...at, id: "local:evt_1", source: "local", title: "Plan", trust: "external" })?.short).toBe("written after reading outside text");
+    expect(trustWords({ ...base, ...at, id: "local:evt_2", source: "local", title: "Mine" })).toBeUndefined();
   });
 });

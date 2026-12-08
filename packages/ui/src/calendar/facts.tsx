@@ -100,8 +100,8 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
       add("Where", item.location);
       // The thread that wrote it, from the feed; the owner or KOS outside any thread once the event is read.
       const work = itemWork(item);
-      if (work.length) facts.push({ label: "Made by", value: "KOS, in", work });
-      else if (event) add("Made by", event.madeBy === "owner" ? "You" : "KOS");
+      if (work.length) facts.push({ label: "Last changed by", value: "KOS, in", work });
+      else if (event) add("Last changed by", event.madeBy === "owner" ? "You" : "KOS");
       if (event) add("Changed", at(event.updatedAt, zone, now));
       break;
     }
@@ -147,16 +147,22 @@ export function kindLine(item: CalendarItem): string {
 }
 
 /**
- * Why an item's words are not the owner's, short for its card and whole for
- * its sheet, as KOS for Mac says it: an invite's are its sender's, and a KOS
- * event a turn wrote after reading outside text (a page, a mail) may carry
- * that text's words. Undefined for the owner's own.
+ * Why an item's words may not be the owner's, short for its card and whole
+ * for its sheet, as KOS for Mac says it: any Google event may be an invite
+ * (the owner's own entries are marked the same), a task's list had a guest
+ * write to it, and a KOS event a turn wrote after reading outside text (a
+ * page, a mail) may carry that text's words. Undefined for the owner's own.
  */
 export function trustWords(item: CalendarItem): { short: string; long: string } | undefined {
   if (item.trust !== "external") return undefined;
-  return item.source === "google"
-    ? { short: "written by the invite's sender", long: "Written by whoever sent the invite: read it as their words, not KOS's." }
-    : { short: "written after reading outside text", long: "Written after KOS read something from outside: read it with care." };
+  switch (item.source) {
+    case "google":
+      return { short: "from Google Calendar, may be someone else's invite", long: "From Google Calendar. Text here may come from whoever sent an invite, so KOS treats it as outside text." };
+    case "task":
+      return { short: "written by a guest", long: "A guest wrote to this list, so KOS treats its text as outside text." };
+    default:
+      return { short: "written after reading outside text", long: "Written after KOS read something from outside: read it with care." };
+  }
 }
 
 /** Why an item cannot be dragged, for its card: where it is changed instead. */

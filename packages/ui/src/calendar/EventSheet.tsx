@@ -243,7 +243,7 @@ export function EventSheet({
           {editing && itemWork(open.item).length > 0 && (
             // The thread that last wrote it, as its mention, to go back to where it was made.
             <p className="hint">
-              <FactValue fact={{ label: "Made by", value: "Made by KOS, in", work: itemWork(open.item) }} />
+              <FactValue fact={{ label: "Last changed by", value: "Last changed by KOS, in", work: itemWork(open.item) }} />
             </p>
           )}
           {editing && trustWords(open.item) && <p className="hint">{trustWords(open.item)?.long}</p>}

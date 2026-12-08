@@ -90,13 +90,18 @@ public enum CalendarWords {
     return CalendarText.line(item.title)
   }
 
-  /// Why its words are not the owner's, short for its card and whole for its sheet: an invite's are its sender's, and
-  /// a KOS event a turn wrote after reading outside text (a page, a mail) may carry that text's words. Nil for the owner's.
+  /// Why its words may not be the owner's, short for its card and whole for its sheet: any Google event may be an
+  /// invite (the owner's own entries are marked the same), a task's list had a guest write to it, and a KOS event a
+  /// turn wrote after reading outside text (a page, a mail) may carry that text's words. Nil for the owner's.
   public static func trust(_ item: CalendarItem) -> (short: String, long: String)? {
     guard item.trust == .external else { return nil }
-    return item.source == .google
-      ? ("Written by the invite's sender", "Written by whoever sent the invite: read it as their words, not KOS's.")
-      : ("Written after reading outside text", "Written after KOS read something from outside: read it with care.")
+    switch item.source {
+    case .google:
+      return ("From Google Calendar, may be someone else's invite",
+        "From Google Calendar. Text here may come from whoever sent an invite, so KOS treats it as outside text.")
+    case .task: return ("Written by a guest", "A guest wrote to this list, so KOS treats its text as outside text.")
+    default: return ("Written after reading outside text", "Written after KOS read something from outside: read it with care.")
+    }
   }
 
   /// Whose work it is, in a line each: its blob, its project, the chat that wrote it.
@@ -104,7 +109,7 @@ public enum CalendarWords {
     var lines: [String] = []
     if let blob = item.blob { lines.append("Blob @\(CalendarText.line(blob))") }
     if let project = item.project { lines.append("Project \(CalendarText.line(project))") }
-    if item.chat != nil { lines.append("Made by KOS, in a chat") }
+    if item.chat != nil { lines.append("Last changed in a chat") }
     return lines
   }
 

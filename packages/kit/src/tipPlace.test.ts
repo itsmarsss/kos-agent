@@ -46,7 +46,6 @@ describe("tipPlace", () => {
     expect(s.top + s.arrow).toBeGreaterThan(chip.top);
   });
 
-
   it("is above, else below, for a plain tip, slid inside side to side", () => {
     const chip = box(4, 10, 60, 20);
     const s = tipPlace(chip, { width: 200, height: 50 }, VIEW, ["top", "bottom"], ROOM)!;
@@ -78,6 +77,21 @@ describe("tipPlace", () => {
         expect(aim[0]! > aim[1]! && aim[0]! < aim[2]!, `${x},${y}`).toBe(true);
       }
     }
+  });
+
+  it("clear of a band, goes under it, and beside it when it must, its arrow still on the element", () => {
+    const bar = box(100, 240, 160, 20);
+    const lane: Box = { ...bar, top: 230, bottom: 300 };
+    const CLEAR: TipSide[] = ["bottom", "top", "right", "left"];
+    const under = tipPlace(lane, CARD, VIEW, CLEAR, ROOM, bar)!;
+    expect([under.side, under.top, under.left + under.arrow]).toEqual(["bottom", 308, 180]);
+    // No room under or over the band: beside it, the arrow on the bar's middle, not the band's.
+    const tall: Box = { ...bar, top: 100, bottom: 760 };
+    const beside = tipPlace(tall, CARD, VIEW, CLEAR, ROOM, bar)!;
+    expect(beside.side).toBe("right");
+    expect(beside.top + beside.arrow).toBe(250);
+    const fallback = tipFallback({ ...tall, top: 0, bottom: 800, right: 1150 }, CARD, VIEW, CLEAR, ROOM, bar);
+    expect(fallback.top + fallback.arrow).toBe(250);
   });
 
   it("is null when no side holds it, and the fallback takes the side with most room", () => {

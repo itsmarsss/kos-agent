@@ -65,7 +65,7 @@ export function own(job: Pick<CronJob, "name">): boolean {
 }
 
 /** Whose work a job's runs are: the blob whose schedule it is, and its project. */
-function workOf(job: Pick<CronJob, "agent" | "projectSlug"> | undefined): Pick<CalendarItem, "blob" | "project"> {
+export function jobWork(job: Pick<CronJob, "agent" | "projectSlug"> | undefined): Pick<CalendarItem, "blob" | "project"> {
   return { ...(job?.agent ? { blob: job.agent } : {}), ...(job?.projectSlug ? { project: job.projectSlug } : {}) };
 }
 
@@ -118,7 +118,7 @@ export class RunsCalendar implements CalendarSource {
       const day = dayOf(at);
       const key = `${ref}|${day}`;
       let d = counted.get(key);
-      if (!d) counted.set(key, (d = { ref, title, ...(jobId !== undefined ? { jobId } : {}), work: workOf(job), day, states: {} }));
+      if (!d) counted.set(key, (d = { ref, title, ...(jobId !== undefined ? { jobId } : {}), work: jobWork(job), day, states: {} }));
       d.states[state] = (d.states[state] ?? 0) + n;
       return d;
     };
@@ -179,7 +179,7 @@ export class RunsCalendar implements CalendarSource {
         trust: "owner",
         editable: false,
         ...(who.jobId !== undefined ? { jobId: who.jobId } : {}),
-        ...workOf(who.job),
+        ...jobWork(who.job),
         runId: run.id,
         state: run.status as RunState,
         ...(run.error ? { error: errorLine(run.error) } : {}),
@@ -187,7 +187,7 @@ export class RunsCalendar implements CalendarSource {
     }
     for (const { job, at, day } of toCome) {
       if (folded(day) || at < range.from || at >= range.to) continue;
-      items.push({ id: `cron:${job.id}@${isoInstant(at)}`, source: "cron", kind: "run", title: job.name, start: isoInstant(at), end: null, allDay: false, trust: "owner", editable: false, jobId: job.id, ...workOf(job), state: "scheduled" });
+      items.push({ id: `cron:${job.id}@${isoInstant(at)}`, source: "cron", kind: "run", title: job.name, start: isoInstant(at), end: null, allDay: false, trust: "owner", editable: false, jobId: job.id, ...jobWork(job), state: "scheduled" });
     }
     const listedAll = noteworthy.length < LIST_MAX && quiet.length < LIST_MAX;
     return { items, status: { ok: true, ...(truncated.length ? { truncated } : {}), ...(listedAll ? {} : { pastTruncated: true }) } };

@@ -208,7 +208,9 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
       const from: Box = band ? { left: at.left, right: at.right, top: Math.min(at.top, band.top), bottom: Math.max(at.bottom, band.bottom) } : boxOf(at);
       const sides = band ? CLEAR : beside ? BESIDE : ABOVE;
       const size = { width: box.width, height: box.height };
-      setSpot(tipPlace(from, size, bounds, sides, ROOM) ?? (inner ? tipPlace(from, size, view, sides, ROOM) : null) ?? tipFallback(from, size, view, sides, ROOM));
+      // The arrow points at the element, whatever the card keeps clear of.
+      const aim = boxOf(at);
+      setSpot(tipPlace(from, size, bounds, sides, ROOM, aim) ?? (inner ? tipPlace(from, size, view, sides, ROOM, aim) : null) ?? tipFallback(from, size, view, sides, ROOM, aim));
     };
     place();
     // A chat that streams scrolls itself under a resting pointer; the card follows, once a frame.

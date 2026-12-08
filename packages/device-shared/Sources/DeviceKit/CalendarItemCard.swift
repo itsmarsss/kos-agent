@@ -62,7 +62,7 @@ public struct CalendarItemCard: View {
     VStack(alignment: .leading, spacing: 8) {
       if let blob = item.blob { fact("person.crop.circle", Text(verbatim: "@\(CalendarText.line(blob))").foregroundColor(Theme.warn)) }
       if let project = item.project { fact("folder", Text.outside(project)) }
-      if item.chat != nil { fact("bubble.left", Text("Made by KOS, in a chat")) }
+      if item.chat != nil { fact("bubble.left", Text("Last changed in a chat")) }
       if let location = item.location, !location.isEmpty { fact("mappin.and.ellipse", Text.outside(location)) }
       if let notes = item.notes, !notes.isEmpty { fact("text.alignleft", Text.outsideLines(notes)) }
       if let rule = item.recurrence { fact("repeat", Text(verbatim: CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start)))) }

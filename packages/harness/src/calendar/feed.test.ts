@@ -30,7 +30,7 @@ describe("the feed", () => {
     f.upcoming.set(7, [Date.parse("2026-12-04T13:00:00Z")]);
     f.upcoming.set(8, [Date.parse("2026-12-04T13:00:00Z")]);
     f.runs.push({ id: 3, kind: "cron", ref: "7", status: "error", error: "x", startedAt: Date.parse("2026-12-03T13:00:00Z"), finishedAt: Date.parse("2026-12-03T13:01:00Z"), durationMs: 60_000 });
-    for (const by of ["owner", "kos", "agent:watch", "project:school", "discord:thread:1"]) f.calendar.create({ title: by, start: "2026-12-05T19:00" }, { by, trust: "owner" });
+    for (const by of ["owner", "kos", "orchestrator:owner", "agent:watch", "project:school", "cron:7", "cron:8", "cron:99", "discord:thread:1"]) f.calendar.create({ title: by, start: "2026-12-05T19:00" }, { by, trust: "owner" });
     const feed = await f.calendar.read({ range: week, google: true });
     const work = (i: (typeof feed.items)[number]): unknown => ({ blob: i.blob, project: i.project, chat: i.chat });
     expect(Object.fromEntries(feed.items.map((i) => [`${i.title} ${i.state ?? ""}`, work(i)]))).toEqual({
@@ -39,7 +39,11 @@ describe("the feed", () => {
       "Digest scheduled": { project: "school" },
       "owner ": {},
       "kos ": {},
+      "orchestrator:owner ": {},
       "agent:watch ": { blob: "watch" },
+      "cron:7 ": { blob: "watch" },
+      "cron:8 ": { project: "school" },
+      "cron:99 ": {},
       "project:school ": { project: "school" },
       "discord:thread:1 ": { chat: "discord:thread:1" },
     });

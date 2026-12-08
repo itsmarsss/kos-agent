@@ -67,17 +67,18 @@ function fits(side: TipSide, at: Box, card: { width: number; height: number }, b
 /**
  * Where a card of `card`'s size goes for the element at `at` inside `bounds`.
  * `null` when no side in `sides` holds it whole; the caller then tries wider
- * bounds or `tipFallback`.
+ * bounds or `tipFallback`. `aim` is what the arrow points at when the card
+ * keeps clear of more than it (a band around it): `at` itself otherwise.
  */
-export function tipPlace(at: Box, card: { width: number; height: number }, bounds: Box, sides: readonly TipSide[], r: TipRoom): TipSpot | null {
+export function tipPlace(at: Box, card: { width: number; height: number }, bounds: Box, sides: readonly TipSide[], r: TipRoom, aim: Box = at): TipSpot | null {
   const side = sides.find((s) => fits(s, at, card, bounds, r));
-  return side ? spotOn(side, at, card, bounds, r) : null;
+  return side ? spotOn(side, at, card, bounds, r, aim) : null;
 }
 
 /** The side with the most room, for a card that fits whole nowhere: against the element on that side, slid inside the bounds along it. */
-export function tipFallback(at: Box, card: { width: number; height: number }, bounds: Box, sides: readonly TipSide[], r: TipRoom): TipSpot {
+export function tipFallback(at: Box, card: { width: number; height: number }, bounds: Box, sides: readonly TipSide[], r: TipRoom, aim: Box = at): TipSpot {
   const side = [...sides].sort((a, b) => room(b, at, bounds, r) - room(a, at, bounds, r))[0] ?? "top";
-  return spotOn(side, at, card, bounds, r);
+  return spotOn(side, at, card, bounds, r, aim);
 }
 
 /**
@@ -90,9 +91,9 @@ function slide(middle: number, size: number, lo: number, hi: number, r: TipRoom)
   return clamp(clamp(start, middle - size + r.inset, middle - r.inset), lo, hi - size);
 }
 
-function spotOn(side: TipSide, at: Box, card: { width: number; height: number }, bounds: Box, r: TipRoom): TipSpot {
+function spotOn(side: TipSide, at: Box, card: { width: number; height: number }, bounds: Box, r: TipRoom, aim: Box): TipSpot {
   // The arrow points at the middle of what shows of the element.
-  const seen = overlap(at, bounds) ?? at;
+  const seen = overlap(aim, bounds) ?? aim;
   if (across(side)) {
     const middle = (seen.top + seen.bottom) / 2;
     const top = slide(middle, card.height, bounds.top, bounds.bottom, r);

@@ -3,6 +3,7 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type MouseEvent,
   type ReactElement,
@@ -101,7 +102,9 @@ export function MentionNames({
   hrefOf?: (kind: string, id: string) => string | undefined;
   children: ReactNode;
 }): ReactElement {
-  return <Names.Provider value={hrefOf ? { resolve, hrefOf } : { resolve }}>{children}</Names.Provider>;
+  // The same value while the namers are, so every mention under it is not drawn again on each render above.
+  const value = useMemo(() => (hrefOf ? { resolve, hrefOf } : { resolve }), [resolve, hrefOf]);
+  return <Names.Provider value={value}>{children}</Names.Provider>;
 }
 
 /**

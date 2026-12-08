@@ -467,9 +467,11 @@ the same on each:
 - Render every `title`, `location`, `notes` and `meeting` as plain text,
   never as HTML or markdown. Treat `trust: "external"` text as someone
   else's words: a Google invite's author is anyone. Say why in plain
-  words: an invite's is "written by the invite's sender", a KOS event's
-  "written after reading outside text" (a turn that read a page or a mail
-  wrote it), never only "someone else's words".
+  words, true of the owner's own entries too: a Google event's is "from
+  Google Calendar, may be someone else's invite", a task's "written by a
+  guest" (a guest wrote to its list), a KOS event's "written after reading
+  outside text" (a turn that read a page or a mail wrote it), never only
+  "someone else's words".
 - Open `link` and `meeting` only on the owner's press; `meeting` is the
   invite author's choice of address.
 - Nothing on these routes writes to Google.
