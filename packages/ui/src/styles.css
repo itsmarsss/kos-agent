@@ -8511,12 +8511,10 @@ img.ov-shape { object-fit: fill; }
 .cal-item-head { display: flex; align-items: center; gap: 0.3em; min-width: 0; max-width: 100%; }
 .cal-item-head > .chip-ref { flex: none; min-width: 0; padding: 0 0.35em; font-size: inherit; line-height: 1.2; }
 .cal-item-head > .chip-ref:only-child { flex: 0 1 auto; }
-/* A day or a block too narrow for a blob's name keeps its face: a chip cut to "w…" names nothing. */
+/* A day or a block too narrow for the chip: the face, unboxed, then the name cut like a title, never an empty capsule. */
 .cal-month-cell, .cal-block, .cal-bar { container-type: inline-size; }
 @container (max-width: 7.5rem) {
-  .cal-item-head > .chip-ref { padding-inline: 0.2em; }
-  .cal-item-head > .chip-ref .chip-label { display: none; }
-  .cal-item-head > .chip-ref .blob { margin: 0; }
+  .cal-item-head > .chip-ref { flex: 0 1 auto; padding: 0; border: 0; background: none; color: inherit; }
 }
 .cal-item-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cal-now { position: absolute; left: 0; right: 0; z-index: 2; height: 0; border-top: 2px solid var(--danger); pointer-events: none; }

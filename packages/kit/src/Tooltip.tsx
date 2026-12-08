@@ -21,6 +21,8 @@ const ROOM: TipRoom = { gap: 8, edge: 8, inset: 12 };
 const ABOVE: readonly TipSide[] = ["top", "bottom"];
 /** Beside, clear of a block in a grid: right, left, then below or above. */
 const BESIDE: readonly TipSide[] = ["right", "left", "bottom", "top"];
+/** Clear of a band the element sits in: below it, above it, then beside. */
+const CLEAR: readonly TipSide[] = ["bottom", "top", "right", "left"];
 
 /** The card's class for the side it is on: the arrow's edge and the way it settles in. */
 const SIDE_CLASS: Record<TipSide, string> = { top: "", bottom: " kos-tip--below", left: " kos-tip--left", right: " kos-tip--right" };
@@ -80,6 +82,13 @@ export interface TooltipProps {
    * For a block in a grid, whose neighbours a card above would cover.
    */
   beside?: boolean;
+  /**
+   * With `beside`, a selector for a band around the element the card keeps
+   * clear of as well (a week's all-day lane): below the band, else above
+   * it, beside the element only when neither holds; its arrow still on the
+   * element.
+   */
+  clear?: string;
 }
 
 /**
@@ -101,7 +110,7 @@ export interface TooltipProps {
  * element's middle, placed again when its content grows (`tipPlace`). It is
  * drawn at the body, so a bubble that clips its overflow does not cut it off.
  */
-export function Tooltip({ tip, describe, children, delay = 0, card: large = false, control = false, beside = false }: TooltipProps): ReactElement {
+export function Tooltip({ tip, describe, children, delay = 0, card: large = false, control = false, beside = false, clear }: TooltipProps): ReactElement {
   const id = useId();
   const describedBy = useId();
   const [open, setOpen] = useState(false);
@@ -194,9 +203,12 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
         setOpen(false);
         return;
       }
-      const sides = beside ? BESIDE : ABOVE;
+      // Clear of a band: the element as tall as the band, so the card goes under or over all of it.
+      const band = beside && clear ? anchor.current!.closest(clear)?.getBoundingClientRect() : undefined;
+      const from: Box = band ? { left: at.left, right: at.right, top: Math.min(at.top, band.top), bottom: Math.max(at.bottom, band.bottom) } : boxOf(at);
+      const sides = band ? CLEAR : beside ? BESIDE : ABOVE;
       const size = { width: box.width, height: box.height };
-      setSpot(tipPlace(boxOf(at), size, bounds, sides, ROOM) ?? (inner ? tipPlace(boxOf(at), size, view, sides, ROOM) : null) ?? tipFallback(boxOf(at), size, view, sides, ROOM));
+      setSpot(tipPlace(from, size, bounds, sides, ROOM) ?? (inner ? tipPlace(from, size, view, sides, ROOM) : null) ?? tipFallback(from, size, view, sides, ROOM));
     };
     place();
     // A chat that streams scrolls itself under a resting pointer; the card follows, once a frame.
@@ -219,7 +231,7 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
       window.removeEventListener("scroll", moved, true);
       window.removeEventListener("resize", moved);
     };
-  }, [open, beside]);
+  }, [open, beside, clear]);
 
   const touch = (event: PointerEvent<HTMLElement>): boolean => event.pointerType === "touch" || event.pointerType === "pen";
 

@@ -237,9 +237,20 @@ const HOVER_MS = 450;
  * a press still opens the item's sheet; beside it, never over it or its
  * neighbours above. The kit's `Tooltip`, as a card.
  */
-export function ItemHover({ item, zone, children }: { item: CalendarItem; zone: string; children: ReactElement<TooltipAnchorProps> }): ReactElement {
+export function ItemHover({
+  item,
+  zone,
+  clear,
+  children,
+}: {
+  item: CalendarItem;
+  zone: string;
+  /** A band around it the card keeps clear of too: the week's all-day lane, so the card goes into the hours, off the days' heads. */
+  clear?: string;
+  children: ReactElement<TooltipAnchorProps>;
+}): ReactElement {
   return (
-    <Tooltip card control beside delay={HOVER_MS} tip={<ItemCard item={item} zone={zone} />}>
+    <Tooltip card control beside delay={HOVER_MS} tip={<ItemCard item={item} zone={zone} />} {...(clear ? { clear } : {})}>
       {children}
     </Tooltip>
   );

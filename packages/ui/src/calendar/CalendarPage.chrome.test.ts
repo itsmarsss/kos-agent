@@ -292,6 +292,14 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
       await hover(at.x, at.y);
       await cardBeside(`[...document.querySelectorAll(".cal-block")].find((n) => n.getAttribute("aria-label").startsWith(${JSON.stringify(title)}))`, 1280, 900, title);
     }
+    // An all-day bar's card goes under the whole all-day lane, into the hours, off the days' heads.
+    const bar = await block("Hourly scan", ".cal-bar");
+    await hover(bar.x, bar.y);
+    await until(`(() => { const t = document.querySelector(".kos-tip--card"); return !!t && t.style.visibility !== "hidden" && getComputedStyle(t).opacity === "1"; })()`, "the bar's card");
+    const under = await value<{ tip: number; lane: number; side: string }>(`({ tip: document.querySelector(".kos-tip--card").getBoundingClientRect().top, lane: document.querySelector(".cal-allday").getBoundingClientRect().bottom, side: document.querySelector(".kos-tip--card").className })`);
+    expect(under.side).toContain("kos-tip--below");
+    expect(under.tip).toBeGreaterThanOrEqual(under.lane);
+    await cardBeside(`[...document.querySelectorAll(".cal-bar")].find((n) => n.getAttribute("aria-label").startsWith("Hourly scan"))`, 1280, 900, "Hourly scan");
     await open("month", 1280, 900);
     const chip = await value<{ text: string; face: boolean; fits: boolean; link: boolean }>(
       `(() => { const c = [...document.querySelectorAll(".cal-chip")].find((n) => n.getAttribute("aria-label").startsWith("watch's schedule")); const m = c.querySelector(".chip-ref--blob"); const cell = c.closest(".cal-month-cell").getBoundingClientRect(); const r = m.getBoundingClientRect(); return { text: c.textContent, face: !!m.querySelector(".blob svg"), fits: r.right <= cell.right && r.bottom <= cell.bottom, link: !!c.querySelector("a") }; })()`,

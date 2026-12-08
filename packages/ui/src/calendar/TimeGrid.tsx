@@ -215,7 +215,7 @@ export function TimeGrid({
             const shift = barDrag?.item.id === bar.item.id ? barDrag.days : 0;
             const col = Math.max(0, Math.min(days.length - bar.span, bar.col + shift));
             return (
-              <ItemHover key={bar.item.id} item={bar.item} zone={zone}>
+              <ItemHover key={bar.item.id} item={bar.item} zone={zone} clear=".cal-allday">
                 <button
                   type="button"
                   className={`${itemClass(bar.item)} cal-bar${bar.fromBefore ? " is-from-before" : ""}${bar.goesOn ? " is-going-on" : ""}${canDrag(bar.item) ? " is-editable" : ""}${shift ? " is-dragging" : ""}`}
