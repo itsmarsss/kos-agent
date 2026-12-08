@@ -27,7 +27,7 @@ import { McpAdd, SkillsAdd } from "./ExtensionBrowser.js";
 import { chooseTheme, isDensity, isTheme, readDensity, setDensity, useTheme, type Density } from "./theme.js";
 import { SpendPanel } from "./SpendPanel.js";
 import { DevicesPanel } from "./DevicesPanel.js";
-import { GooglePanel } from "./GooglePanel.js";
+import { ConnectionsPanel } from "./ConnectionsPanel.js";
 import { GROUPS, SECTIONS, SETTINGS, isSettingsSection, searchSettings, type SettingEntry, type SettingHit, type SettingsSection } from "./settingsindex.js";
 
 /**
@@ -1524,14 +1524,14 @@ export function SettingsPage({
           </Section>
         )}
         {active === "connections" && (
-          <Section title="Connections" blurb="Your Google account, for your calendar, mail, Drive and Docs. Reading only, until you allow changes here; sending mail is a switch of its own.">
-            <GooglePanel />
+          <Section title="Connections" blurb="Your Google and Microsoft accounts, personal and school or work: their mail, calendars and files, read only.">
+            <ConnectionsPanel />
           </Section>
         )}
         {active === "calendar" && (
           <Section
             title="Calendar"
-            blurb="KOS's own events, your Google Calendar read only, schedules' runs and tasks due, on one calendar. Here: which Google calendars KOS reads and how often, and the reminders it sends you."
+            blurb="KOS's own events, your accounts' calendars read only, schedules' runs and tasks due, on one calendar. Here: which of each account's calendars KOS reads and how often, and the reminders it sends you."
             {...(calendar.off ? {} : saveBar("calendar", calendar.dirty && calendar.valid, () => run("calendar", calendar.save(), "Saved")))}
           >
             <CalendarSettingsFields state={calendar} />
