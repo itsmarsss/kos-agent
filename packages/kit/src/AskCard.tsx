@@ -10,10 +10,13 @@ import { Tooltip } from "./Tooltip.js";
 import { useSteadyPress } from "./useSteadyPress.js";
 
 /**
- * An approval, as every web surface asks it: what KOS wants to do, where,
- * each action it takes with its keys as keycaps, why it asks, then the
- * arguments folded under Details, and Deny, the remembered yes and Approve,
- * one height, under it all. Focused, Enter approves and ⌘⌫ denies;
+ * An approval, as every web surface asks it: who asks and when it lapses,
+ * quietly; what KOS wants to do, where, each action of a run with its keys
+ * as keycaps, why it asks in one plain sentence, then the rule's words and
+ * the arguments folded under Details; under it all Approve, Deny, and the
+ * remembered yes as a quiet text button where one is offered. In a row on a
+ * wide card, Deny and Approve side by side under the rest on a narrow one.
+ * Focused, Enter approves and ⌘⌫ denies;
  * Escape never decides (it means back off everywhere else). The
  * dashboard's Inbox, Home, chat and builds and KOS for
  * Chrome's side panel all draw this one (docs/components.md). An ask for a
@@ -199,7 +202,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       }}
     >
       <div className="kos-ask-head">
-        {/* Who asks, in a line: a long chat title is cut, and whole in its tooltip. */}
+        {/* Who asks and when it lapses, quietly: a long chat title is cut, and whole in its tooltip. */}
         <Tooltip tip={asker ? `${asker} asks` : "KOS asks"}>
           <span className="kos-ask-who">{asker ? `${asker} asks` : "KOS asks"}</span>
         </Tooltip>
@@ -225,10 +228,11 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       {view.secret && <AskSecretBlock secret={view.secret} />}
       {why && <p className="kos-ask-why">{why}</p>}
       {view.steps && <AskStepList steps={view.steps} />}
-      {view.risk && (
-        <span className="kos-ask-risk">
-          <Tag tone="warn">{view.risk}</Tag>
-        </span>
+      {/* Why it asks, in one plain sentence; the rule's own words are under Details. */}
+      {(view.notice ?? view.risk) && (
+        <p className="kos-ask-detached kos-ask-notice" role="note">
+          {view.notice ?? view.risk}
+        </p>
       )}
       {/* Before any yes: the turn read what the owner did not write first, which may be what suggested this. */}
       {view.after && (
@@ -263,10 +267,10 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           />
         </form>
       )}
-      {args !== undefined && args !== "" && <AskDetails tool={tool} args={args} />}
+      {((args !== undefined && args !== "") || view.detail) && <AskDetails tool={tool} args={args} detail={view.detail} />}
       {meta && <p className="kos-ask-meta">{meta}</p>}
       {tooLong && <p className="kos-ask-meta">Too long to show here in full. Open it in the dashboard's Inbox to approve it.</p>}
-      {/* In the order they are seen and tabbed through: Deny, the remembered yes, then Approve, last. */}
+      {/* In the order they are tabbed through: the remembered yes, quiet, then Deny, then Approve, last. */}
       <div className="kos-ask-actions">
         {/* Why there is no remembered yes, beside the buttons where it would have been. */}
         {!always && !noRemember && view.alwaysNote && <span className="kos-ask-note">{view.alwaysNote}</span>}
@@ -275,12 +279,8 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
             {held}
           </span>
         )}
-        {extra}
-        <button type="button" className="btn" disabled={busy} title="Deny (⌘⌫)" onClick={() => decide("no")}>
-          {working("no", labels?.no ?? "Deny")}
-        </button>
         {always && (
-          <button type="button" className="btn" disabled={busy} onClick={() => decide("always")}>
+          <button type="button" className="kos-ask-always" disabled={busy} onClick={() => decide("always")}>
             {busy && pressed === "always" ? (
               working("always", always)
             ) : (
@@ -290,8 +290,12 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
             )}
           </button>
         )}
+        {extra}
+        <button type="button" className="btn kos-ask-no" disabled={busy} title="Deny (⌘⌫)" onClick={() => decide("no")}>
+          {working("no", labels?.no ?? "Deny")}
+        </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary" disabled={busy || (asksCode && !codeReady)} title="Approve (Enter)" onClick={() => decide("yes")}>
+          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || (asksCode && !codeReady)} title="Approve (Enter)" onClick={() => decide("yes")}>
             {working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
@@ -484,7 +488,7 @@ function parsed(args: string | Record<string, unknown>): { value: unknown; json:
 /** About how long the details take to open, the spring settling. */
 const DETAILS_OPEN_MS = 320;
 
-export function AskDetails({ tool, args }: { tool: string; args: string | Record<string, unknown> }): ReactElement {
+export function AskDetails({ tool, args, detail }: { tool: string; args?: string | Record<string, unknown> | undefined; detail?: string | undefined }): ReactElement {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const scroll = useOverlayScroll<HTMLDivElement>();
@@ -496,7 +500,8 @@ export function AskDetails({ tool, args }: { tool: string; args: string | Record
     const t = setTimeout(() => box.current?.closest(".kos-ask")?.querySelector(".kos-ask-actions")?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), DETAILS_OPEN_MS);
     return () => clearTimeout(t);
   }, [open]);
-  const { value, json } = parsed(args);
+  const given = args !== undefined && args !== "";
+  const { value, json } = parsed(given ? args : {});
   useEffect(() => {
     if (!copied) return undefined;
     const t = setTimeout(() => setCopied(false), 1500);
@@ -513,16 +518,27 @@ export function AskDetails({ tool, args }: { tool: string; args: string | Record
       </button>
       <Collapse open={open}>
         <div className="ask-details-body">
+          {/* Why it asks in the rule's own words, which the card's face said plainly. */}
+          {detail && (
+            <p className="ask-details-why">
+              <span>Why it asks</span>
+              {detail}
+            </p>
+          )}
           <div className="ask-details-head">
             <Tag mono>{tool}</Tag>
-            <button type="button" className="btn btn--sm btn--ghost ask-details-copy" onClick={copy}>
-              {copied ? <CheckIcon size={12} title="" /> : <CopyIcon size={12} title="" />}
-              {copied ? "Copied" : "Copy JSON"}
-            </button>
+            {given && (
+              <button type="button" className="btn btn--sm btn--ghost ask-details-copy" onClick={copy}>
+                {copied ? <CheckIcon size={12} title="" /> : <CopyIcon size={12} title="" />}
+                {copied ? "Copied" : "Copy JSON"}
+              </button>
+            )}
           </div>
-          <div className="ask-details-scroll" ref={scroll}>
-            <Value value={value} />
-          </div>
+          {given && (
+            <div className="ask-details-scroll" ref={scroll}>
+              <Value value={value} />
+            </div>
+          )}
         </div>
       </Collapse>
     </div>

@@ -11,7 +11,7 @@ import {
 
 import { AnimatePresence, m } from "motion/react";
 import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, Menu, ModeChip, NotFound, rise } from "@kos/kit";
+import { announce, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -95,7 +95,7 @@ import { useFound } from "./found.js";
 import { hrefFor } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { fileMention } from "./finder/model.js";
-import { backInComposer, composerKeyDown, unsentHome, useAutoGrow, useStickToBottom } from "./composer.js";
+import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -591,7 +591,7 @@ export function ChatsPage({
   const inlineScroll = useOverlayScroll<HTMLDivElement>();
 
   const active = conversations.find((c) => c.id === activeId);
-  useAutoGrow(inputRef, draft, 12, active?.id);
+  useAutoGrow(inputRef, draft, COMPOSER_ROWS, active?.id);
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
   const stray = useFound(strayKey, () => api.conversations(true).then((all) => all.some((c) => c.id === activeId)));
