@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Tooltip, type TooltipAnchorProps } from "@kos/kit";
+import { Mention, Tooltip, type TooltipAnchorProps } from "@kos/kit";
 import { formatDuration, stateOfRun, STATE_WORDS } from "@kos/shared";
 
 import { api, type CalendarItem, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { kindWords, SOURCES, whenWords } from "./items.js";
+import { itemWork, kindWords, SOURCES, titleWords, whenWords, type Work, type WorkKind } from "./items.js";
 import { repeatSummary } from "./repeat.js";
 import { foldWords, isFold } from "./runs.js";
 import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
@@ -19,8 +19,11 @@ import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
 
 export interface Fact {
   label: string;
+  /** In words; with `work`, what leads the mentions ("KOS, in"), or nothing. */
   value: string;
   tone?: "danger" | "muted";
+  /** Whose work it is, drawn as their mentions after the words. */
+  work?: Work[];
 }
 
 /** What is read for an item beyond the feed: its schedule and run, or its KOS event whole. */
@@ -85,18 +88,23 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
   const add = (label: string, value: string | null | undefined, tone?: Fact["tone"]): void => {
     if (value) facts.push({ label, value, ...(tone ? { tone } : {}) });
   };
+  const mention = (label: string, kind: WorkKind, id: string | null | undefined): void => {
+    if (id) facts.push({ label, value: "", work: [{ kind, id }] });
+  };
   const { detail, event } = more;
   switch (item.source) {
-    case "local":
+    case "local": {
       add("Kind", kindWords(item));
       add("Repeats", item.recurrence ? repeatSummary(item.recurrence, item.occurrence ?? wallOf(Date.parse(item.start), zone).day) : undefined);
       add("Reminds", item.reminders?.length ? item.reminders.map(reminderWords).join(", ") : item.reminders ? "No reminder" : undefined);
       add("Where", item.location);
-      if (event) {
-        add("Made by", event.madeBy === "owner" ? "You" : "KOS, in a chat");
-        add("Changed", at(event.updatedAt, zone, now));
-      }
+      // The thread that wrote it, from the feed; the owner or KOS outside any thread once the event is read.
+      const work = itemWork(item);
+      if (work.length) facts.push({ label: "Made by", value: "KOS, in", work });
+      else if (event) add("Made by", event.madeBy === "owner" ? "You" : "KOS");
+      if (event) add("Changed", at(event.updatedAt, zone, now));
       break;
+    }
     case "google":
       add("Calendar", item.calendarId === "primary" ? "Your own" : item.calendarId);
       add("Where", item.location);
@@ -112,11 +120,11 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
         add("Took", took && took > 0 ? formatDuration(took) : undefined);
       }
       const s = detail?.schedule;
+      mention("Blob", "blob", item.blob ?? s?.blob);
+      mention("Project", "project", item.project ?? s?.project);
       if (s) {
         add("Schedule", `${scheduleWords(s.schedule)}${s.enabled ? "" : ", paused"}`);
         add("Does", s.about);
-        add("Project", s.project);
-        add("Blob", s.blob);
         if (!isFold(item)) add("Next run", s.nextRun ? at(s.nextRun, zone, now) : s.enabled ? undefined : "None while paused");
       }
       break;
@@ -171,6 +179,19 @@ export function RecentRuns({ recent, zone }: { recent: NonNullable<CalendarItemD
   );
 }
 
+/** A fact's value: its words, then the mentions of whose work it is, links in a sheet, `plain` in a hover card, which is no place to press. */
+export function FactValue({ fact, plain = false }: { fact: Fact; plain?: boolean }): ReactElement {
+  if (!fact.work) return <>{fact.value}</>;
+  return (
+    <span className="cal-work">
+      {fact.value && <span>{fact.value}</span>}
+      {fact.work.map((w) => (
+        <Mention key={`${w.kind}:${w.id}`} kind={w.kind} id={w.id} plain={plain} />
+      ))}
+    </span>
+  );
+}
+
 /** What a hover card says of an item: its title, where it is from, the first facts, and why it cannot be dragged. */
 export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): ReactElement {
   const more = useItemMore(item);
@@ -180,7 +201,7 @@ export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): 
   const trust = trustWords(item);
   return (
     <span className="cal-card">
-      <span className="cal-card-title">{item.title}</span>
+      <span className="cal-card-title">{titleWords(item)}</span>
       <span className="cal-card-kind">
         {kindLine(item)}
         {trust ? ` · ${trust.short}` : ""}
@@ -189,7 +210,9 @@ export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): 
         {facts.map((f) => (
           <span key={f.label} className="cal-card-fact">
             <span className="cal-card-label">{f.label}</span>
-            <span className={`cal-card-value${f.tone ? ` is-${f.tone}` : ""}`}>{f.value}</span>
+            <span className={`cal-card-value${f.tone ? ` is-${f.tone}` : ""}`}>
+              <FactValue fact={f} plain />
+            </span>
           </span>
         ))}
       </span>

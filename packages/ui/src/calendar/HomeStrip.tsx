@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { GroupHead } from "@kos/kit";
 
 import { api, HttpError, type CalendarFeed } from "../api.js";
-import { SourceDot } from "./bits.js";
+import { ItemTitle, SourceDot } from "./bits.js";
 import { ItemHover } from "./facts.js";
 import { noteCalendarOn, useCalendarOn } from "./enabled.js";
 import { dayStrip, itemLabel, whenWords } from "./items.js";
@@ -74,7 +74,7 @@ export function HomeStrip(): ReactElement | null {
                 <a className="cal-strip-item" href={placeHref("day", today)} aria-label={itemLabel(item, zone)}>
                   <SourceDot source={item.source} />
                   <span className="cal-strip-when">{whenWords(item, zone)}</span>
-                  <span className="cal-item-title">{item.title}</span>
+                  <ItemTitle item={item} />
                 </a>
               </ItemHover>
             </li>
@@ -94,7 +94,7 @@ export function HomeStrip(): ReactElement | null {
             <span className="cal-strip-label">Next</span>
             <SourceDot source={next.source} />
             <span className="cal-strip-when">{whenWords(next, zone, true)}</span>
-            <span className="cal-item-title">{next.title}</span>
+            <ItemTitle item={next} />
           </a>
         </ItemHover>
       )}

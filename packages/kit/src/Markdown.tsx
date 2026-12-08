@@ -226,14 +226,21 @@ export function RefChip({
   );
 }
 
-function MentionChip({ kind, id }: { kind: string; id: string }): ReactElement {
+/**
+ * One of the owner's things by kind and id, as an @ mention in a message is
+ * drawn: a blob's face or the kind's mark, then its name (`MentionNames`
+ * names it, its id when nothing does), leading to its page (`RefLinks`).
+ * `plain` for a mention inside something that is itself a control (a
+ * calendar block), which cannot hold a link: the same chip, not a link.
+ */
+export function Mention({ kind, id, plain = false }: { kind: string; id: string; plain?: boolean }): ReactElement {
   const names = useContext(Names);
   const links = useContext(RefLinks);
   // An approval's own name is its number.
   const label = names?.resolve(kind, id) ?? (kind === "approval" ? `#${id}` : id);
   const title = `${kind === "agent" ? "blob" : kind}: ${id}`;
   // A blob is a face, not a mark.
-  const mark = kind === "blob" || kind === "agent" ? <Face seed={id} size={12} label={`${id}'s face`} /> : undefined;
+  const mark = kind === "blob" || kind === "agent" ? <Face seed={id} size={12} label={plain ? "" : `${id}'s face`} /> : undefined;
   // A kind the surface opens in place (a tab) is opened there; its href is only where it lands without that.
   const onClick = links?.open
     ? (e: MouseEvent): void => {
@@ -241,7 +248,7 @@ function MentionChip({ kind, id }: { kind: string; id: string }): ReactElement {
       }
     : undefined;
   return (
-    <RefChip kind={kind} mark={mark} title={title} {...(links ? { href: links.hrefOf(kind, id), onClick } : {})}>
+    <RefChip kind={kind} mark={mark} {...(plain ? {} : { title })} {...(links && !plain ? { href: links.hrefOf(kind, id), onClick } : {})}>
       {label}
     </RefChip>
   );
@@ -308,7 +315,7 @@ const INLINE: Array<{
     render: (m, k) => (
       // Bracketed or plain, whichever branch matched. A schedule is named by
       // its owner and usually has spaces, so the plain form cannot carry it.
-      <MentionChip key={k} kind={m[1] ?? ""} id={m[2] ?? m[3] ?? ""} />
+      <Mention key={k} kind={m[1] ?? ""} id={m[2] ?? m[3] ?? ""} />
     ),
   },
   {

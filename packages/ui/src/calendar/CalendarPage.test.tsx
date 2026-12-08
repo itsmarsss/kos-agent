@@ -6,6 +6,8 @@ import { api, HttpError, type CalendarFeed, type CalendarItem } from "../api.js"
 import { CalendarPage } from "./CalendarPage.js";
 import { resetCalendarOn } from "./enabled.js";
 import { HomeStrip } from "./HomeStrip.js";
+import { MentionNames } from "@kos/kit";
+import { DashboardRefs } from "../refs.js";
 
 const ZONE = "America/Toronto";
 const at = (wall: string): string => new Date(Date.parse(`${wall}:00-05:00`)).toISOString().replace(".000Z", "Z");
@@ -186,5 +188,64 @@ describe("where Google stands", () => {
     const line = await screen.findByText(/Google may be out of date: Google's server is not running/);
     expect(line.closest(".cal-google")?.className).toContain("cal-google--stale");
     expect(document.querySelector(".cal-google")?.textContent).not.toMatch(/^Google read/);
+  });
+});
+
+describe("whose work an item is", () => {
+  const watch: CalendarItem = { ...run, id: "cron:17@x", title: "blob.watch", jobId: 17, blob: "watch", start: at("2026-12-03T17:00") };
+  const digest: CalendarItem = { ...run, id: "cron:8@x", title: "School digest", jobId: 8, project: "school", start: at("2026-12-03T19:00") };
+  const made: CalendarItem = { ...standup, id: "local:evt_000000000009", title: "Dentist", recurrence: undefined, occurrence: undefined, eventId: "evt_000000000009", start: at("2026-12-03T15:00"), end: at("2026-12-03T16:00"), chat: "chat_abc" };
+  const names = (kind: string, id: string): string | undefined => (kind === "project" && id === "school" ? "School" : kind === "chat" && id === "chat_abc" ? "Dentist plans" : undefined);
+  const page = (): ReturnType<typeof render> =>
+    render(
+      <DashboardRefs>
+        <MentionNames resolve={names}>
+          <CalendarPage onOpenRun={() => undefined} />
+        </MentionNames>
+      </DashboardRefs>,
+    );
+
+  it("draws a blob's own schedule as the blob's mention, never 'blob.watch', and no link inside the row", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([watch, digest]));
+    const { container } = page();
+    const watchRow = await waitFor(() => row(/^watch's schedule, /));
+    const chip = watchRow.querySelector(".chip-ref--blob");
+    expect(chip?.textContent).toBe("watch");
+    expect(chip?.querySelector(".blob")).toBeTruthy();
+    expect(watchRow.textContent).not.toContain("blob.watch");
+    expect(container.querySelector("button a, a button")).toBeNull();
+    // A project's run keeps its title; its project is said in its sheet.
+    expect(row(/^School digest/).querySelector(".chip-ref")).toBeNull();
+  });
+
+  it("names the blob, project and chat in the sheet as mentions that lead to them", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([watch, digest, made]));
+    vi.spyOn(api, "calendarDetail").mockRejectedValue(new Error("none"));
+    vi.spyOn(api, "calendarEvent").mockRejectedValue(new Error("none"));
+    page();
+    fireEvent.click(await waitFor(() => row(/^watch's schedule/)));
+    let sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { name: "watch's schedule" })).toBeTruthy();
+    expect(within(sheet).getByRole("link", { name: /watch/ }).getAttribute("href")).toBe("#/blobs/watch");
+    cleanup();
+    page();
+    fireEvent.click(await waitFor(() => row(/^School digest/)));
+    sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("link", { name: "School" }).getAttribute("href")).toBe("#/project/school");
+    cleanup();
+    page();
+    fireEvent.click(await waitFor(() => row(/^Dentist/)));
+    sheet = await screen.findByRole("dialog");
+    const chat = within(sheet).getByRole("link", { name: "Dentist plans" });
+    expect(chat.getAttribute("href")).toBe("#/chats/chat_abc");
+    expect(chat.closest("p")?.textContent).toBe("Made by KOS, inDentist plans");
+  });
+
+  it("shows the blob's mention on Home's band", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([{ ...made, chat: undefined, blob: "watch", title: "Check the feeds" }]));
+    render(<HomeStrip />);
+    const item = await screen.findByRole("link", { name: /^Check the feeds/ });
+    expect(item.querySelector(".chip-ref--blob")?.textContent).toBe("watch");
+    expect(item.querySelector("a")).toBeNull();
   });
 });

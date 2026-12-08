@@ -412,6 +412,13 @@ A schedule that runs every hour would be most of what the calendar holds.
 - On a day's hours a run is a mark at the time it ran, a line tall,
   whatever it took, and a span shorter than the clock reads is one time.
 - Home leaves runs out, as the note KOS is told each turn does.
+- **Whose work it is.** An item with a `blob` shows the blob's mention
+  (its face and name, as a message's `@blob:` does) before its title on
+  every block, chip, row and Home's band, and a schedule titled
+  `blob.<name>` shows the mention alone. Its sheet and card name the blob,
+  the project and the chat as mentions that lead to them; a block, which
+  is itself a control, holds the mention as no link. KOS for Mac and KOS
+  for iPhone say the blob's name with its face on the item and in its card.
 
 ## Editing on a surface
 

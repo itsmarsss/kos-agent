@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Mo
 import { useOverlayScroll } from "@kos/kit";
 
 import type { CalendarItem } from "../api.js";
-import { itemClass } from "./bits.js";
+import { itemClass, ItemTitle } from "./bits.js";
 import { itemLabel, whenWords } from "./items.js";
 import { allDayLane, timedPieces, type Piece } from "./layout.js";
 import { ItemHover } from "./facts.js";
@@ -233,7 +233,7 @@ export function TimeGrid({
                     onOpen(bar.item);
                   }}
                 >
-                  <span className="cal-item-title">{bar.item.title}</span>
+                  <ItemTitle item={bar.item} />
                   {isFold(bar.item) && <span className="cal-count">{foldCount(bar.item)}</span>}
                 </button>
               </ItemHover>
@@ -302,7 +302,7 @@ export function TimeGrid({
                           onOpen(piece.item);
                         }}
                       >
-                        <span className="cal-item-title">{piece.item.title}</span>
+                        <ItemTitle item={piece.item} />
                         {!short && <span className="cal-item-when">{whenWords(piece.item, zone)}</span>}
                         {canResize(piece.item) && !piece.goesOn && (
                           <span className="cal-block-grow" aria-hidden="true" onPointerDown={(e) => start(e, piece, "resize")} />
