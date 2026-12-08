@@ -50,7 +50,7 @@ const LABEL_MAX = 40;
 /** A label as kept: one line, trimmed, at most 40 characters; undefined when nothing is left. */
 export function cleanLabel(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const one = value.replace(/[\p{Cc}\p{Cf}  ]+/gu, " ").replace(/\s+/g, " ").trim();
+  const one = value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
   return one ? Array.from(one).slice(0, LABEL_MAX).join("") : undefined;
 }
 
