@@ -95,6 +95,8 @@ export interface AccountView {
   scopes: string[];
   /** Waiting sign-in's consent address, once the server has given it. */
   signInUrl?: string;
+  /** Microsoft's device login: the code the owner types at signInUrl. */
+  signInCode?: string;
   /** For needs_admin: the address the owner forwards to the tenant's admin. */
   adminConsentUrl?: string;
   /** Why it is not connected, in KOS's words. */
@@ -103,6 +105,8 @@ export interface AccountView {
   server: { connected: boolean; error?: string } | null;
   /** What holds its server: KOS's jail, the container, or nothing; null before it first starts. */
   jail: "kos" | "container" | "none" | null;
+  /** Why its server is not jailed, or would not start. */
+  jailProblem?: string;
   createdAt: string;
   connectedAt: string | null;
 }

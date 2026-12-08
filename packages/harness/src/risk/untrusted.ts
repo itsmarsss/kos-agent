@@ -53,7 +53,7 @@ const INBOUND = /(^|[\/:\s"'])(uploads|downloads)\//im;
 const MAIL = /gmail|mail|message|thread|draft/;
 
 /** The first sender an email result names, an address alone. */
-function senderIn(text: string): string | undefined {
+export function senderIn(text: string): string | undefined {
   const m = /^\s*(?:from|sender)\s*:\s*(?:[^<\n]*<)?([^\s<>@"]+@[^\s<>"]+?)>?\s*$/im.exec(text);
   return m?.[1]?.toLowerCase();
 }
