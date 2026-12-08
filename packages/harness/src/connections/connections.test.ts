@@ -620,7 +620,8 @@ describe("where the server cannot be jailed", () => {
     expect(bare.servers()).toEqual({});
     expect(installs).toEqual([]);
     expect(bare.list()[0]).toMatchObject({ jail: "none", jailProblem: expect.stringMatching(/^the Google server cannot run here: KOS installs and runs it only in its jail, and /) });
-    expect(bare.list()[0]!.jailProblem).not.toMatch(/not installed/);
+    // Never the waiting-on-an-install wording; the jail's own reason may say its tool is not installed.
+    expect(bare.list()[0]!.jailProblem).not.toMatch(/not installed in this account's folder/);
   });
 
   it("takes an environment of another release for none", () => {
