@@ -28,12 +28,39 @@ export function whenWords(item: CalendarItem, zone: string, withDay = false): st
   return sameDay ? `${lead}${from} to ${clockOf(end, zone)}` : `${lead}${from} to ${dayWords(endDay)}, ${clockOf(end, zone)}`;
 }
 
+export type WorkKind = "blob" | "project" | "chat";
+
+/** One whose work an item is, by kind and id, drawn as its mention. */
+export interface Work {
+  kind: WorkKind;
+  id: string;
+}
+
+/** Whose work an item is, as mentions: its blob, its project, the chat that wrote it. */
+export function itemWork(item: CalendarItem): Work[] {
+  const work: Work[] = [];
+  if (item.blob) work.push({ kind: "blob", id: item.blob });
+  if (item.project) work.push({ kind: "project", id: item.project });
+  if (item.chat) work.push({ kind: "chat", id: item.chat });
+  return work;
+}
+
+/** Whether the title only names its blob's own schedule ("blob.watch"), which the blob's mention says on its own. */
+export function namesItsBlob(item: CalendarItem): boolean {
+  return !!item.blob && item.title === `blob.${item.blob}`;
+}
+
+/** An item's title in words: a blob's own schedule as "watch's schedule". */
+export function titleWords(item: CalendarItem): string {
+  return namesItsBlob(item) ? `${item.blob!}'s schedule` : item.title;
+}
+
 /** What a screen reader hears for an item on a grid: its title, when, and where it is from. */
 export function itemLabel(item: CalendarItem, zone: string): string {
-  if (isFold(item)) return `${item.title}, ${dayWords(item.date ?? wallOf(Date.parse(item.start), zone).day)}, ${foldWords(item)}`;
+  if (isFold(item)) return `${titleWords(item)}, ${dayWords(item.date ?? wallOf(Date.parse(item.start), zone).day)}, ${foldWords(item)}`;
   const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
   const state = item.cancelled ? ", cancelled" : item.done ? ", done" : item.source === "cron" && item.state === "error" ? ", failed" : "";
-  return `${item.title}, ${whenWords(item, zone, true)}, ${source} ${kindWords(item).toLowerCase()}${state}`;
+  return `${titleWords(item)}, ${whenWords(item, zone, true)}, ${source} ${kindWords(item).toLowerCase()}${state}`;
 }
 
 /** What kind of thing an item is, in a word, for a sheet's line and a screen reader. */

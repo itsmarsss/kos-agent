@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, When } from "@kos/kit";
+import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, When } from "@kos/kit";
 import { errorWords, slugWords } from "@kos/shared";
 
 import {
@@ -244,6 +244,12 @@ export function App(): React.ReactElement {
   const agentFaces = useMemo(
     () => new Map(conversations.filter((c) => c.role && c.face).map((c) => [c.role!, c.face!])),
     [conversations],
+  );
+  /** A mention outside a chat (a calendar item's project or chat) by its name; a chat's own page names its mentions itself. */
+  const mentionName = useCallback(
+    (kind: string, id: string): string | undefined =>
+      kind === "project" ? projectNames?.get(id) : kind === "chat" ? conversations.find((c) => c.id === id)?.title : undefined,
+    [projectNames, conversations],
   );
   // The workspace's theme, as every device that follows the dashboard draws it, is this tab's too, unless the owner chose since.
   useEffect(() => {
@@ -831,6 +837,7 @@ export function App(): React.ReactElement {
       <DashboardRefs>
       <KosLook.Provider value={kosLook}>
       <AgentFaces.Provider value={agentFaces}>
+      <MentionNames resolve={mentionName}>
       <div className="app">
       <Sidebar
         route={route}
@@ -1009,6 +1016,7 @@ export function App(): React.ReactElement {
           : {})}
       />
       </div>
+      </MentionNames>
       </AgentFaces.Provider>
       </KosLook.Provider>
       </DashboardRefs>

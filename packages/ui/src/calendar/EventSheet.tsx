@@ -5,7 +5,8 @@ import type { CalendarItem, LocalEventFields } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { ConfirmButton } from "../kit.js";
 import { clockText, minutesOf, sameTimes, timesOf, type EventKind, type Times } from "./edit.js";
-import { isRepeating } from "./items.js";
+import { FactValue, trustWords } from "./facts.js";
+import { isRepeating, itemWork } from "./items.js";
 import { ReminderList } from "./ReminderList.js";
 import { endProblem, repeatDraftOf, ruleFrom, type RepeatDraft } from "./repeat.js";
 import { RepeatFields } from "./RepeatFields.js";
@@ -239,6 +240,13 @@ export function EventSheet({
           <Field label="Notes">
             <textarea className="kos-input" rows={3} maxLength={2000} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} />
           </Field>
+          {editing && itemWork(open.item).length > 0 && (
+            // The thread that last wrote it, as its mention, to go back to where it was made.
+            <p className="hint">
+              <FactValue fact={{ label: "Last changed by", value: "Last changed by KOS, in", work: itemWork(open.item) }} />
+            </p>
+          )}
+          {editing && trustWords(open.item) && <p className="hint">{trustWords(open.item)?.long}</p>}
           {error && (
             <p className="ops-alert ops-alert--err" role="alert">
               {error}

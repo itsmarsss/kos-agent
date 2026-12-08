@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Tooltip, type TooltipAnchorProps } from "@kos/kit";
+import { Mention, Tooltip, type TooltipAnchorProps } from "@kos/kit";
 import { formatDuration, stateOfRun, STATE_WORDS } from "@kos/shared";
 
 import { api, type CalendarItem, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { kindWords, SOURCES, whenWords } from "./items.js";
+import { itemWork, kindWords, SOURCES, titleWords, whenWords, type Work, type WorkKind } from "./items.js";
 import { repeatSummary } from "./repeat.js";
 import { foldWords, isFold } from "./runs.js";
 import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
@@ -19,8 +19,11 @@ import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
 
 export interface Fact {
   label: string;
+  /** In words; with `work`, what leads the mentions ("KOS, in"), or nothing. */
   value: string;
   tone?: "danger" | "muted";
+  /** Whose work it is, drawn as their mentions after the words. */
+  work?: Work[];
 }
 
 /** What is read for an item beyond the feed: its schedule and run, or its KOS event whole. */
@@ -85,18 +88,23 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
   const add = (label: string, value: string | null | undefined, tone?: Fact["tone"]): void => {
     if (value) facts.push({ label, value, ...(tone ? { tone } : {}) });
   };
+  const mention = (label: string, kind: WorkKind, id: string | null | undefined): void => {
+    if (id) facts.push({ label, value: "", work: [{ kind, id }] });
+  };
   const { detail, event } = more;
   switch (item.source) {
-    case "local":
+    case "local": {
       add("Kind", kindWords(item));
       add("Repeats", item.recurrence ? repeatSummary(item.recurrence, item.occurrence ?? wallOf(Date.parse(item.start), zone).day) : undefined);
       add("Reminds", item.reminders?.length ? item.reminders.map(reminderWords).join(", ") : item.reminders ? "No reminder" : undefined);
       add("Where", item.location);
-      if (event) {
-        add("Made by", event.madeBy === "owner" ? "You" : "KOS, in a chat");
-        add("Changed", at(event.updatedAt, zone, now));
-      }
+      // The thread that wrote it, from the feed; the owner or KOS outside any thread once the event is read.
+      const work = itemWork(item);
+      if (work.length) facts.push({ label: "Last changed by", value: "KOS, in", work });
+      else if (event) add("Last changed by", event.madeBy === "owner" ? "You" : "KOS");
+      if (event) add("Changed", at(event.updatedAt, zone, now));
       break;
+    }
     case "google":
       add("Calendar", item.calendarId === "primary" ? "Your own" : item.calendarId);
       add("Where", item.location);
@@ -112,11 +120,11 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
         add("Took", took && took > 0 ? formatDuration(took) : undefined);
       }
       const s = detail?.schedule;
+      mention("Blob", "blob", item.blob ?? s?.blob);
+      mention("Project", "project", item.project ?? s?.project);
       if (s) {
         add("Schedule", `${scheduleWords(s.schedule)}${s.enabled ? "" : ", paused"}`);
         add("Does", s.about);
-        add("Project", s.project);
-        add("Blob", s.blob);
         if (!isFold(item)) add("Next run", s.nextRun ? at(s.nextRun, zone, now) : s.enabled ? undefined : "None while paused");
       }
       break;
@@ -136,6 +144,25 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
 export function kindLine(item: CalendarItem): string {
   const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
   return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${source}`;
+}
+
+/**
+ * Why an item's words may not be the owner's, short for its card and whole
+ * for its sheet, as KOS for Mac says it: any Google event may be an invite
+ * (the owner's own entries are marked the same), a task's list had a guest
+ * write to it, and a KOS event a turn wrote after reading outside text (a
+ * page, a mail) may carry that text's words. Undefined for the owner's own.
+ */
+export function trustWords(item: CalendarItem): { short: string; long: string } | undefined {
+  if (item.trust !== "external") return undefined;
+  switch (item.source) {
+    case "google":
+      return { short: "from Google Calendar, may be someone else's invite", long: "From Google Calendar. Text here may come from whoever sent an invite, so KOS treats it as outside text." };
+    case "task":
+      return { short: "written by a guest", long: "A guest wrote to this list, so KOS treats its text as outside text." };
+    default:
+      return { short: "written after reading outside text", long: "Written after KOS read something from outside: read it with care." };
+  }
 }
 
 /** Why an item cannot be dragged, for its card: where it is changed instead. */
@@ -158,24 +185,40 @@ export function RecentRuns({ recent, zone }: { recent: NonNullable<CalendarItemD
   );
 }
 
+/** A fact's value: its words, then the mentions of whose work it is, links in a sheet, `plain` in a hover card, which is no place to press. */
+export function FactValue({ fact, plain = false }: { fact: Fact; plain?: boolean }): ReactElement {
+  if (!fact.work) return <>{fact.value}</>;
+  return (
+    <span className="cal-work">
+      {fact.value && <span>{fact.value}</span>}
+      {fact.work.map((w) => (
+        <Mention key={`${w.kind}:${w.id}`} kind={w.kind} id={w.id} plain={plain} />
+      ))}
+    </span>
+  );
+}
+
 /** What a hover card says of an item: its title, where it is from, the first facts, and why it cannot be dragged. */
 export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): ReactElement {
   const more = useItemMore(item);
   const facts = itemFacts(item, zone, more, Date.now()).slice(0, 6);
   const fixed = fixedWords(item);
   const error = more.detail?.run?.error ?? item.error;
+  const trust = trustWords(item);
   return (
     <span className="cal-card">
-      <span className="cal-card-title">{item.title}</span>
+      <span className="cal-card-title">{titleWords(item)}</span>
       <span className="cal-card-kind">
         {kindLine(item)}
-        {item.trust === "external" ? " · someone else's words" : ""}
+        {trust ? ` · ${trust.short}` : ""}
       </span>
       <span className="cal-card-facts">
         {facts.map((f) => (
           <span key={f.label} className="cal-card-fact">
             <span className="cal-card-label">{f.label}</span>
-            <span className={`cal-card-value${f.tone ? ` is-${f.tone}` : ""}`}>{f.value}</span>
+            <span className={`cal-card-value${f.tone ? ` is-${f.tone}` : ""}`}>
+              <FactValue fact={f} plain />
+            </span>
           </span>
         ))}
       </span>
@@ -197,11 +240,23 @@ const HOVER_MS = 450;
 /**
  * An item's hover card on what draws it (a block, a chip, a row): opens
  * after the pointer rests or when the keys land on it, never on a touch;
- * a press still opens the item's sheet. The kit's `Tooltip`, as a card.
+ * a press still opens the item's sheet; beside it, never over it or its
+ * neighbours above. The kit's `Tooltip`, as a card.
  */
-export function ItemHover({ item, zone, children }: { item: CalendarItem; zone: string; children: ReactElement<TooltipAnchorProps> }): ReactElement {
+export function ItemHover({
+  item,
+  zone,
+  clear,
+  children,
+}: {
+  item: CalendarItem;
+  zone: string;
+  /** A band around it the card keeps clear of too: the week's all-day lane, so the card goes into the hours, off the days' heads. */
+  clear?: string;
+  children: ReactElement<TooltipAnchorProps>;
+}): ReactElement {
   return (
-    <Tooltip card control delay={HOVER_MS} tip={<ItemCard item={item} zone={zone} />}>
+    <Tooltip card control beside delay={HOVER_MS} tip={<ItemCard item={item} zone={zone} />} {...(clear ? { clear } : {})}>
       {children}
     </Tooltip>
   );

@@ -37,7 +37,7 @@ export function calendarFixture(now = Date.parse("2026-12-03T15:00:00Z")): Calen
   const fixture: Omit<CalendarFixture, "calendar"> = { db, clock, google, jobs: [], upcoming: new Map(), runs: [], lists: [], outside: new Set(), touched: [] };
   const zone = (): string => FIXTURE_ZONE;
   const calendar: Calendar = new Calendar({
-    local: new LocalCalendar(db, { timezone: zone, defaultReminders: () => calendar.settings().defaultReminders, now: () => clock.now }),
+    local: new LocalCalendar(db, { timezone: zone, defaultReminders: () => calendar.settings().defaultReminders, job: (id) => fixture.jobs.find((j) => j.id === id), now: () => clock.now }),
     google: new GoogleCalendar({
       db,
       call: async (tool, args) => {

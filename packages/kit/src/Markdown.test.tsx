@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { Markdown, MentionNames } from "./Markdown.js";
+import { Markdown, Mention, MentionNames, RefLinks } from "./Markdown.js";
 
 function html(text: string): string {
   const { container } = render(<Markdown text={text} />);
@@ -300,6 +300,28 @@ describe("every kind of reference", () => {
     expect(container.querySelector("code")?.textContent).toBe("#leetcode");
     // With no view to say, a # stays words.
     expect(html("in #leetcode")).not.toContain("chip-ref");
+  });
+
+  it("draws a mention outside a message as the same chip, a link, or plain inside a control", () => {
+    const links = { hrefOf: (kind: string, id: string) => `#/${kind}/${id}` };
+    const { container } = render(
+      <RefLinks.Provider value={links}>
+        <Mention kind="blob" id="watch" />
+        <button type="button">
+          <Mention kind="blob" id="watch" plain />
+        </button>
+      </RefLinks.Provider>,
+    );
+    const [link, plain] = [...container.querySelectorAll(".chip-ref--blob")];
+    expect(link?.tagName).toBe("A");
+    expect(link?.getAttribute("href")).toBe("#/blob/watch");
+    expect(link?.querySelector(".blob")).toBeTruthy();
+    expect(link?.textContent).toBe("watch");
+    // Inside a button, no link in a control: a span, its face hidden from a reader the button already names.
+    expect(plain?.tagName).toBe("SPAN");
+    expect(plain?.getAttribute("title")).toBeNull();
+    expect(plain?.querySelector(".blob")?.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector("button a")).toBeNull();
   });
 
   it("falls back to the id when nothing knows better", () => {

@@ -86,6 +86,9 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 | `tally` | `{ total, states, more? }` | cron, a busy day | one schedule's runs on one day, counted: `states` by outcome (`{ "ok": 9, "error": 1, "scheduled": 14 }`); `more` when there were more than KOS counted |
 | `nextRun` | instant | cron, a busy day | the first of that day's runs still to come |
 | `list`, `taskId`, `done` | string, number, boolean | task | the list's slug, the task's id, whether it is done |
+| `blob` | string | cron, local, when it is one's | the blob whose work it is: a schedule's role (`agent`), or the blob's own thread (`agent:<name>`) that last wrote a KOS event. Surfaces draw it as the blob's mention, its face and name, linking to the blob; a schedule titled `blob.<name>` is drawn as the mention alone |
+| `project` | string | cron, local, when it is one's | the project's slug: a schedule's project, or a project's thread that last wrote a KOS event; drawn as the project's mention |
+| `chat` | string | local, when a chat wrote it | the chat id of the turn that last wrote a KOS event, when it is no blob's or project's thread; drawn as the chat's mention |
 
 The feed orders items by `start`; on the same start all-day items come
 first, then by title.
@@ -409,6 +412,13 @@ A schedule that runs every hour would be most of what the calendar holds.
 - On a day's hours a run is a mark at the time it ran, a line tall,
   whatever it took, and a span shorter than the clock reads is one time.
 - Home leaves runs out, as the note KOS is told each turn does.
+- **Whose work it is.** An item with a `blob` shows the blob's mention
+  (its face and name, as a message's `@blob:` does) before its title on
+  every block, chip, row and Home's band, and a schedule titled
+  `blob.<name>` shows the mention alone. Its sheet and card name the blob,
+  the project and the chat as mentions that lead to them; a block, which
+  is itself a control, holds the mention as no link. KOS for Mac and KOS
+  for iPhone say the blob's name with its face on the item and in its card.
 
 ## Editing on a surface
 
@@ -445,7 +455,10 @@ the same on each:
   KOS event with the default reminder, More options opens the whole form.
 - **An item in full**: on the dashboard a press opens its sheet, and a
   resting pointer or keyboard focus shows a card of the same facts (`GET
-  /api/calendar/items/<id>`), outside text as plain text. KOS for Mac's
+  /api/calendar/items/<id>`), outside text as plain text. The card sits
+  beside the item, never over it or the days and hours around it above:
+  right of it, else left, else below or above, inside the window and the
+  box the item scrolls in, its arrow on the item. KOS for Mac's
   pointer shows the item's own words from the feed (`CalendarWords.card`);
   the apps do not ask for an item's detail.
 
@@ -453,7 +466,12 @@ the same on each:
 
 - Render every `title`, `location`, `notes` and `meeting` as plain text,
   never as HTML or markdown. Treat `trust: "external"` text as someone
-  else's words: a Google invite's author is anyone.
+  else's words: a Google invite's author is anyone. Say why in plain
+  words, true of the owner's own entries too: a Google event's is "from
+  Google Calendar, may be someone else's invite", a task's "written by a
+  guest" (a guest wrote to its list), a KOS event's "written after reading
+  outside text" (a turn that read a page or a mail wrote it), never only
+  "someone else's words".
 - Open `link` and `meeting` only on the owner's press; `meeting` is the
   invite author's choice of address.
 - Nothing on these routes writes to Google.

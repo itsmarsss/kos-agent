@@ -91,7 +91,7 @@ private struct MonthDay: View {
                 AllDayChip(item: item, picked: false)
               } else {
                 Dot(item.tint, size: 5)
-                Text.outside(item.title).font(.kos(.tiny)).foregroundStyle(item.gone ? Theme.muted : Theme.text).strikethrough(item.gone).lineLimit(1)
+                Text.itemTitle(item).font(.kos(.tiny)).foregroundStyle(item.gone ? Theme.muted : Theme.text).strikethrough(item.gone).lineLimit(1)
               }
             }
           }

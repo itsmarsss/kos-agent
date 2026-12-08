@@ -52,7 +52,7 @@ public struct CalendarRow: View {
           if !item.isSpan && !item.allDay {
             Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint)
           }
-          Text.outside(item.title)
+          Text.itemTitle(item)
             .font(.kos(compact ? .small : .dense, .medium))
             .foregroundStyle(item.gone ? Theme.muted : Theme.text)
             .strikethrough(item.gone)

@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 
+import type { CronJob } from "../cron/types.js";
 import type { Db } from "../store/db.js";
 import { expandDates, formatRule, parseRule } from "./recurrence.js";
+import { jobWork } from "./runs.js";
 import type { Authorship, CalendarItem, Range, Scope, SourceResult, Trust, WritableSource } from "./types.js";
 import {
   addDays,
@@ -236,7 +238,24 @@ export interface LocalDeps {
   timezone: () => string;
   /** Minutes before a timed event KOS reminds the owner, when the event names none. */
   defaultReminders: () => number[];
+  /** A schedule by its id, for an event one of its runs wrote: whose work that is. */
+  job?: (id: number) => Pick<CronJob, "agent" | "projectSlug"> | undefined;
   now?: () => number;
+}
+
+/**
+ * Whose work an event is, by the thread that last wrote it: a blob's own
+ * thread is the blob, a project's the project, a schedule's run the job's
+ * blob and project, any other chat the chat. The owner's own, KOS's own
+ * thread and KOS outside any thread are no one's: no mention leads to a
+ * thread that is not a chat.
+ */
+export function workOf(madeBy: string, job: LocalDeps["job"] = () => undefined): Pick<CalendarItem, "blob" | "project" | "chat"> {
+  if (madeBy === "owner" || madeBy === "kos" || madeBy.startsWith("orchestrator:")) return {};
+  if (madeBy.startsWith("agent:")) return { blob: madeBy.slice("agent:".length) };
+  if (madeBy.startsWith("project:")) return { project: madeBy.slice("project:".length) };
+  if (madeBy.startsWith("cron:")) return jobWork(job(Number(madeBy.slice("cron:".length))));
+  return { chat: madeBy };
 }
 
 /** The id a local item has in the feed. */
@@ -430,6 +449,7 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
       ...(row.notes ? { notes: row.notes } : {}),
       reminders: JSON.parse(row.reminders) as number[],
       ...(row.rrule ? { recurrence: row.rrule } : {}),
+      ...workOf(row.made_by, this.deps.job),
     };
     if (row.all_day === 1) {
       const days = daysBetween(dateIn(row.start_local, "start"), dateIn(row.end_local!, "end"));

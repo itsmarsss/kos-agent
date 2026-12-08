@@ -4,8 +4,8 @@ import { SheetFoot, StatusPill } from "@kos/kit";
 import type { CalendarItem } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
-import { fixedWords, itemFacts, kindLine, RecentRuns, useItemMore } from "./facts.js";
-import { googleLink, itemHref, runState } from "./items.js";
+import { FactValue, fixedWords, itemFacts, kindLine, RecentRuns, trustWords, useItemMore } from "./facts.js";
+import { googleLink, itemHref, runState, titleWords } from "./items.js";
 
 /**
  * Something on the calendar KOS does not keep, to read: a Google event, a
@@ -30,10 +30,11 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const error = more.detail?.run?.error ?? item?.error;
   const recent = more.detail?.schedule?.recent ?? [];
   const fixed = item ? fixedWords(item) : undefined;
+  const trust = item ? trustWords(item) : undefined;
   return (
     <Drawer
       open={item !== null}
-      title={item?.title ?? ""}
+      title={item ? titleWords(item) : ""}
       subtitle={item ? `${kindLine(item)}${item.cancelled ? " · cancelled" : ""}${item.done ? " · done" : ""}` : undefined}
       onClose={onClose}
       footer={
@@ -75,7 +76,9 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
             {facts.map((f) => (
               <div key={f.label}>
                 <dt>{f.label}</dt>
-                <dd className={f.tone ? `is-${f.tone}` : undefined}>{f.value}</dd>
+                <dd className={f.tone ? `is-${f.tone}` : undefined}>
+                  <FactValue fact={f} />
+                </dd>
               </div>
             ))}
             {recent.length > 0 && (
@@ -110,7 +113,7 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
               <CommandLine command={item.meeting} what="the meeting address" />
             </div>
           )}
-          {item.trust === "external" && <p className="hint">Someone else wrote this: an invite says whatever its author put in it.</p>}
+          {trust && <p className="hint">{trust.long}</p>}
           {fixed && <p className="hint">{fixed}</p>}
         </div>
       )}
