@@ -525,3 +525,27 @@ describe("what Microsoft's server answers", () => {
     expect(ms.present('{"value":[]}')).toBe('{"value":[]}');
   });
 });
+
+describe("installing an account's server", () => {
+  it("installs a missing Microsoft server in the background once, and never again at once when it fails", async () => {
+    const c = connections();
+    await c.importClient("microsoft", MS_CLIENT);
+    const added = await c.add({ provider: "microsoft", kind: "personal" });
+    await until(() => logins.length === 1);
+    logins[0]!.said(DEVICE);
+    await until(() => c.list()[0]?.signInCode !== undefined);
+    msCache(accountPlaces(dir, added.id), "me@outlook.com", CONSUMERS_TENANT);
+    logins[0]!.exit(0, "");
+    await until(() => c.list()[0]?.status === "connected");
+    // The install goes (a folder emptied): the next reloads install once, and a failed install is not run again at once.
+    rmSync(join(accountPlaces(dir, added.id).home, "server"), { recursive: true, force: true });
+    const before = installs.length;
+    const failing = new Connections({ providers: (c as unknown as { providers: never }).providers, dir, legacy, install: async (run) => void installs.push(run) });
+    for (let i = 0; i < 5; i++) expect(failing.servers()).toEqual({});
+    await until(() => installs.length > before);
+    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 5; i++) failing.servers();
+    expect(installs.length).toBe(before + 1);
+    expect(failing.list()[0]!.jailProblem).toMatch(/not installed/);
+  });
+});

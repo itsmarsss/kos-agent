@@ -25,6 +25,8 @@ import { CAPABILITIES, PROVIDERS, type AccountColor, type AccountKind, type Acco
 export const SIGN_IN_WAIT_MS = 15 * 60_000;
 /** How long an install (Microsoft's server, Google's download) may run. */
 export const INSTALL_MS = 15 * 60_000;
+/** How soon a server that is not installed is tried again on its own: a failed install never loops. */
+export const INSTALL_RETRY_MS = 30 * 60_000;
 
 /** The MCP server name an account's server runs under: its id, never a word of the owner's. */
 export const serverName = (id: string): string => id;
@@ -88,6 +90,8 @@ export class Connections {
   private readonly waiting = new Map<string, Waiting>();
   private readonly jails = new Map<string, { kind: JailKind; problem?: string }>();
   private readonly installs = new Map<string, Promise<void>>();
+  /** When each account's install last started, so one that fails is not run again at once. */
+  private readonly installed = new Map<string, number>();
   private readonly stopping = new AbortController();
   private readonly listeners = new Set<() => unknown>();
   private attempts = 0;
@@ -287,8 +291,8 @@ export class Connections {
       } catch (err) {
         const problem = err instanceof Error ? err.message : String(err);
         this.jails.set(account.id, { kind: "none", problem });
-        // Not installed yet (an account moved here, a folder emptied): installed in the background, and brought up after.
-        if (/not installed/.test(problem)) this.ensureInstalled(account);
+        // Not installed yet (an account moved here, a folder emptied): installed in the background, and brought up after; a failed install waits.
+        if (/not installed/.test(problem) && this.now() - (this.installed.get(account.id) ?? -Infinity) >= INSTALL_RETRY_MS) void this.ensureInstalled(account);
       }
     }
     return out;
@@ -300,6 +304,7 @@ export class Connections {
     if (running) return running;
     const run = this.providerOf(account).install?.(this.context(account));
     if (!run) return Promise.resolve();
+    this.installed.set(account.id, this.now());
     const work = (this.options.install ?? spawnInstall)(run, INSTALL_MS, this.stopping.signal)
       .catch(() => undefined)
       .finally(() => {
