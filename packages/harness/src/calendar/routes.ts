@@ -8,7 +8,7 @@ import { SOURCE_IDS, type SourceId } from "./types.js";
  * The calendar's routes, for the dashboard, KOS for Mac and KOS for iPhone
  * (docs/calendar.md is their contract). They sit behind the dashboard's
  * token, write key and cross-site check as every route does, and speak for
- * the owner: what they make is the owner's, and Google is theirs to read.
+ * the owner: what they make is the owner's, and their accounts are theirs to read.
  */
 
 export const CALENDAR_PREFIX = "/api/calendar";
@@ -58,27 +58,26 @@ export async function calendarRoute(deps: CalendarRouteDeps, method: string, pat
     if (method === "GET" && sub === "") {
       const range = rangeOf({ from: query.get("from") ?? undefined, to: query.get("to") ?? undefined, days: query.get("days") ?? undefined }, calendar.timezone(), now);
       const sources = sourcesParam(query.get("sources"));
-      const feed = await calendar.read({ range, ...(sources ? { sources } : {}), cachedOnly: query.get("cached") === "1", google: true });
+      const feed = await calendar.read({ range, ...(sources ? { sources } : {}), cachedOnly: query.get("cached") === "1", accounts: true });
       return ok(feed);
     }
 
     if (method === "POST" && sub === "/refresh") {
-      const range = typeof body.from === "string" || typeof body.to === "string" ? rangeOf({ from: body.from as string | undefined, to: body.to as string | undefined, days: body.days }, calendar.timezone(), now) : calendar.google.window();
-      try {
-        await calendar.google.refresh(range, { force: true });
-      } catch (err) {
-        return fail(502, err);
-      }
-      const feed = await calendar.read({ range, sources: ["google"], cachedOnly: true, google: true });
-      return ok({ google: feed.sources.google });
+      const range = typeof body.from === "string" || typeof body.to === "string" ? rangeOf({ from: body.from as string | undefined, to: body.to as string | undefined, days: body.days }, calendar.timezone(), now) : calendar.accounts.window();
+      // Each account's failure is its own status, never the others'.
+      await calendar.accounts.refresh(range, { force: true });
+      const feed = await calendar.read({ range, sources: ["google", "microsoft"], cachedOnly: true, accounts: true });
+      return ok({ google: feed.sources.google, microsoft: feed.sources.microsoft, accounts: feed.accounts });
     }
 
     if (sub === "/settings") {
-      if (method === "GET") return ok(calendar.settings());
+      // The account an older KOS's single Google sign-in became reads `google.calendars` until it has an entry: named so a surface need not guess.
+      const answer = (settings: ReturnType<typeof calendar.settings>) => ok({ ...settings, legacyAccount: calendar.accounts.legacy() });
+      if (method === "GET") return answer(calendar.settings());
       if (method === "POST") {
         const settings = calendar.setSettings(body);
         audit("calendar.settings", body, "saved");
-        return ok(settings);
+        return answer(settings);
       }
     }
 

@@ -51,10 +51,10 @@ import {
   readWriteKey,
   writeKeyPath,
 } from "@kos/harness";
-import { googleSignInUrl } from "@kos/shared";
+import { deviceLoginUrl, googleSignInUrl } from "@kos/shared";
 
 import { KosClient, probeDaemon } from "@kos/client";
-import { runGoogle } from "./google.js";
+import { runConnections } from "./connections.js";
 import { OFFLINE_COMMANDS, parseArgs, runCommand, statusLine } from "./commands.js";
 import { runDoctor } from "./doctor.js";
 import { loadEnv, REPO_ROOT } from "./env.js";
@@ -648,16 +648,16 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
   }
 }
 
-/** `kos google ...`, through the running host: it holds the vault the client goes into. */
-async function cmdGoogle(rootDir: string, rest: string[]): Promise<void> {
+/** `kos connections ...`, through the running host: it holds the vault the app registrations go into. */
+async function cmdConnections(rootDir: string, rest: string[]): Promise<void> {
   try {
     const live = await resolveLiveClient(rootDir);
     if (!live) throw new Error("no host running; kos start, then try again");
-    await runGoogle(live.client, rest, {
+    await runConnections(live.client, rest, {
       say: (line) => console.log(line),
       open: (url) => {
-        // Only Google's own https sign-in page, never read as an option: open's -u takes it as a URL; xdg-open has no `--`, and an https URL cannot start with "-".
-        const safe = googleSignInUrl(url);
+        // Only a provider's own https sign-in page, never read as an option: open's -u takes it as a URL; xdg-open has no `--`, and an https URL cannot start with "-".
+        const safe = googleSignInUrl(url) ?? deviceLoginUrl(url);
         if (!safe) return;
         const opener = process.platform === "darwin" ? ["open", "-u", safe] : process.platform === "win32" ? undefined : ["xdg-open", safe];
         if (opener) spawn(opener[0]!, opener.slice(1), { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
@@ -896,8 +896,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (command === "google") {
-    await cmdGoogle(rootDir, rest);
+  if (command === "connections") {
+    await cmdConnections(rootDir, rest);
     return;
   }
 

@@ -1,17 +1,50 @@
-import { stateOfRun, type State } from "@kos/shared";
+import { outlookEventUrl, stateOfRun, type State } from "@kos/shared";
 
-import type { CalendarItem, CalendarScope, CalendarSource } from "../api.js";
+import type { AccountProvider, CalendarFeed, CalendarItem, CalendarScope, CalendarSource } from "../api.js";
 import { daysOf } from "./layout.js";
 import { foldWords, isFold } from "./runs.js";
 import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf } from "./time.js";
 
-/** The sources, in the order the legend shows them, each by the name the owner knows it by. */
+/** The sources, each by the name the owner knows it by. An account's own label names its events (`sourceWords`). */
 export const SOURCES: readonly { id: CalendarSource; label: string; hint: string }[] = [
   { id: "local", label: "KOS", hint: "Events, deadlines and reminders you or KOS made" },
-  { id: "google", label: "Google", hint: "Your Google Calendar, read only" },
+  { id: "google", label: "Google", hint: "A Google account's calendars, read only" },
+  { id: "microsoft", label: "Outlook", hint: "A Microsoft account's Outlook calendars, read only" },
   { id: "cron", label: "Runs", hint: "Each schedule's runs, to come and past" },
   { id: "task", label: "Tasks", hint: "Tasks with a due date" },
 ];
+
+/** Each provider's calendar by the name the owner knows it by. */
+export const PROVIDER_CALENDAR: Record<AccountProvider, string> = { google: "Google Calendar", microsoft: "Outlook calendar" };
+
+/** One toggle of the legend: a source of KOS's own, or one connected account in its colour. */
+export interface LegendEntry {
+  /** A source's id, or the account's (`acc_...`). */
+  key: string;
+  source: CalendarSource;
+  label: string;
+  hint: string;
+  color?: string;
+}
+
+/** What the legend toggles, in order: KOS, each account the feed names, Runs, Tasks. */
+export function legendOf(feed: Pick<CalendarFeed, "accounts"> | null): LegendEntry[] {
+  const own = (id: CalendarSource): LegendEntry => {
+    const s = SOURCES.find((x) => x.id === id)!;
+    return { key: id, source: id, label: s.label, hint: s.hint };
+  };
+  const accounts = Object.entries(feed?.accounts ?? {}).map(([id, a]): LegendEntry => ({ key: id, source: a.provider, label: a.label, hint: `${a.label}'s ${PROVIDER_CALENDAR[a.provider]}, read only`, color: a.color }));
+  return [own("local"), ...accounts, own("cron"), own("task")];
+}
+
+/** Whether an item is left out by the legend: its source, or its account, toggled off. */
+export const isHidden = (item: CalendarItem, hidden: ReadonlySet<string>): boolean => hidden.has(item.source) || (item.account !== undefined && hidden.has(item.account));
+
+/** Where an item is from, for a line and a screen reader: "KOS", "School, Outlook calendar". */
+export function sourceWords(item: CalendarItem): string {
+  if (item.source === "google" || item.source === "microsoft") return item.accountLabel ? `${item.accountLabel}, ${PROVIDER_CALENDAR[item.source]}` : PROVIDER_CALENDAR[item.source];
+  return SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
+}
 
 /** When an item is, on the owner's clock: "All day", "Thu 3 Dec to Sat 5 Dec", "9:00 AM to 10:00 AM", "9:00 AM". */
 export function whenWords(item: CalendarItem, zone: string, withDay = false): string {
@@ -58,9 +91,9 @@ export function titleWords(item: CalendarItem): string {
 /** What a screen reader hears for an item on a grid: its title, when, and where it is from. */
 export function itemLabel(item: CalendarItem, zone: string): string {
   if (isFold(item)) return `${titleWords(item)}, ${dayWords(item.date ?? wallOf(Date.parse(item.start), zone).day)}, ${foldWords(item)}`;
-  const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
+  const source = sourceWords(item);
   const state = item.cancelled ? ", cancelled" : item.done ? ", done" : item.source === "cron" && item.state === "error" ? ", failed" : "";
-  return `${titleWords(item)}, ${whenWords(item, zone, true)}, ${source} ${kindWords(item).toLowerCase()}${state}`;
+  return `${titleWords(item)}, ${whenWords(item, zone, true)}, ${kindWords(item).toLowerCase()} from ${source}${state}`;
 }
 
 /** What kind of thing an item is, in a word, for a sheet's line and a screen reader. */
@@ -88,8 +121,8 @@ export function runState(item: CalendarItem): State | undefined {
 /**
  * Google's own link to the event, and only that: an https address on
  * www.google.com's /calendar/event with an `eid`. The server keeps no other
- * (docs/calendar.md); this checks again, since it is the one outside
- * address the page makes a link of.
+ * (docs/calendar.md); this checks again, since it is an outside address the
+ * page makes a link of.
  */
 export function googleLink(item: CalendarItem): string | undefined {
   if (item.source !== "google" || !item.link) return undefined;
@@ -100,6 +133,19 @@ export function googleLink(item: CalendarItem): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** An account's event on its provider's own page, checked to be that: Google Calendar's, or Outlook on the web's. */
+export function accountLink(item: CalendarItem): { href: string; words: string } | undefined {
+  if (item.source === "google") {
+    const href = googleLink(item);
+    return href ? { href, words: "Open in Google Calendar" } : undefined;
+  }
+  if (item.source === "microsoft") {
+    const href = outlookEventUrl(item.link);
+    return href ? { href, words: "Open in Outlook" } : undefined;
+  }
+  return undefined;
 }
 
 /** Where an item that is not KOS's opens on the dashboard: a schedule by its number, a task's list. A past run opens its record instead. */

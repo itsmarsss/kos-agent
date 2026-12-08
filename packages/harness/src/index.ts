@@ -54,7 +54,8 @@ export {
   upsertMcpServers,
   type McpServerConfig,
 } from "./tools/mcp.js";
-export { GOOGLE_PREFIX, type GoogleView } from "./google/routes.js";
+export { CONNECTIONS_PREFIX, type ConnectionsView } from "./connections/routes.js";
+export type { AccountView, AccountStatus, Provider, Capability } from "./connections/types.js";
 export { SettingsStore } from "./store/settings.js";
 
 // Live turn narration and the progress stream, so a surface outside the

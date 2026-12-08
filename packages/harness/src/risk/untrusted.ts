@@ -1,6 +1,5 @@
 import type { TaintSource } from "@kos/shared";
 
-import { GOOGLE_READS } from "../google/risk.js";
 import { codeOf } from "../tools/fence.js";
 import { hostOf } from "./rules.js";
 
@@ -49,11 +48,8 @@ const BROWSER_OWN = new Set(["browser.new_tab", "browser.handoff"]);
 /** Workspace folders whose files came from outside: what the owner was sent, and what a browser downloaded. */
 const INBOUND = /(^|[\/:\s"'])(uploads|downloads)\//im;
 
-/** Google's services, by the words of a tool's name: mail, or a document of some kind. */
-const MAIL = /gmail|mail|message|thread|draft/;
-
 /** The first sender an email result names, an address alone. */
-function senderIn(text: string): string | undefined {
+export function senderIn(text: string): string | undefined {
   const m = /^\s*(?:from|sender)\s*:\s*(?:[^<\n]*<)?([^\s<>@"]+@[^\s<>"]+?)>?\s*$/im.exec(text);
   return m?.[1]?.toLowerCase();
 }
@@ -79,8 +75,8 @@ function namesIn(sql: string): string[] {
   return (codeOf(sql).match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).map((n) => n.toLowerCase().replace(/^["`\[]|["`\]]$/g, ""));
 }
 
-/** Families whose answer is the owner's own data: memory, their chats, their artifacts, their tasks, what is kept, their Google account. */
-const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "calendar.range", "context.recall", "search.", ...GOOGLE_READS.map((t) => `mcp.google.${t}`)];
+/** Families whose answer is the owner's own data: memory, their chats, their artifacts, their tasks, what is kept, their connected accounts. */
+const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "calendar.range", "context.recall", "search.", "connections."];
 
 /**
  * Whether a call read the owner's own data: memory, their files, their
@@ -112,18 +108,8 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     return { kind: "page", ...(host ? { where: host } : {}) };
   }
   if (tool === "chrome.page" || tool === "computer.act") return { kind: "page", where: tool === "chrome.page" ? "your Chrome" : "your screen" };
-  const mcp = /^mcp\.([^.]+)\.(.+)$/.exec(tool);
-  if (mcp) {
-    const [, server, name] = mcp as unknown as [string, string, string];
-    if (server === "google") {
-      if (MAIL.test(name)) {
-        const from = senderIn(result);
-        return { kind: "mail", ...(from ? { where: from } : {}) };
-      }
-      return { kind: "doc", where: /calendar|event/.test(name) ? "your Google Calendar" : "your Google Drive" };
-    }
-    return { kind: "server", where: server };
-  }
+  const mcp = /^mcp\.([^.]+)\./.exec(tool);
+  if (mcp) return { kind: "server", where: mcp[1]! };
   if (tool === "files.read") {
     const path = str(input, "path");
     const placed = path ? (context.place?.(path) ?? path) : undefined;
@@ -143,7 +129,7 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     const sql = str(input, "sql");
     // The calendar's own tables hold invites' words (Google's cache) and events a tainted turn wrote: Maintenance reads them as outside text.
     const names = sql ? namesIn(sql) : [];
-    if (names.some((n) => n.startsWith("calendar_google_"))) return { kind: "doc", where: "your Google Calendar" };
+    if (names.some((n) => n.startsWith("calendar_account_") || n.startsWith("calendar_google_"))) return { kind: "doc", where: "your connected calendars" };
     if (names.includes("calendar_events")) return { kind: "stored", where: "the calendar" };
     const table = sql ? guestTablesIn(sql, context.guestTables ?? []) : undefined;
     if (table) return { kind: "rows", where: table };

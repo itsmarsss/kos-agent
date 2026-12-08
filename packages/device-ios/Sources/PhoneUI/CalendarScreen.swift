@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The calendar on the phone: the agenda first, the next two weeks as a
 /// list, or the month as a grid of days with the picked day's items under
-/// it. Where Google stands is said over them, with Read again. An item
+/// it. Where each connected account stands is said over them, with Read again. An item
 /// opens in a sheet; KOS's own can be changed or removed there, and the
 /// plus makes a new one. Pulled, it reads the span again.
 struct CalendarScreen: View {

@@ -97,7 +97,8 @@ public final class CalendarModel: ObservableObject {
     return clock.days(items, from: range.from, count: range.days)
   }
 
-  public var google: GoogleStanding? { GoogleStanding(feed?.sources[.google]) }
+  /// Where each connected account's calendar stands; none when the feed asked no account.
+  public var standing: CalendarStanding? { CalendarStanding(feed) }
 
   // MARK: Reading
 
@@ -134,7 +135,7 @@ public final class CalendarModel: ObservableObject {
     }
   }
 
-  /// Today and the week after, as KOS has them cached: the home's strip never waits on Google.
+  /// Today and the week after, as KOS has them cached: the home's strip never waits on an account.
   public func loadSoon() async {
     do {
       let got = try await fetch(from: clock.startOfDay(now()), days: 8, cached: true)
@@ -185,13 +186,13 @@ public final class CalendarModel: ObservableObject {
     }
   }
 
-  /// Google read now, over the span, then the span again.
-  public func refreshGoogle() async {
+  /// Every account read now, over the span, then the span again.
+  public func refreshAccounts() async {
     await act {
       let range = range
       let body: JSONValue = .object(["from": .string(clock.key(range.from)), "to": .string(clock.key(clock.day(range.days, after: range.from)))])
       _ = try await dashboard.post("/api/calendar/refresh", body: body)
-      return "Google Calendar read again"
+      return "Your accounts' calendars read again"
     }
   }
 
@@ -367,6 +368,7 @@ public final class CalendarModel: ObservableObject {
   static func notKOS(_ item: CalendarItem) -> String {
     switch item.source {
     case .google: "Google's events are changed in Google Calendar."
+    case .microsoft: "Outlook's events are changed in Outlook."
     case .cron: "A schedule's runs are changed on its schedule."
     case .task: "A task's due date is changed in its list."
     case .local: "KOS couldn't find that event."

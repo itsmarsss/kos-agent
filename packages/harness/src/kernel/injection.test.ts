@@ -61,6 +61,12 @@ const register = (kernel: K, name: string, answer: () => string, floor: "safe" |
   if (!kernel.registry.has(name)) kernel.registry.register({ name, description: name, inputSchema: { type: "object" } }, answer, { floor });
 };
 
+/** A connected account's read, as its tool answers once an account is connected: its words fenced, the turn tainted by what it names. */
+const account = (kernel: K, name: string, answer: () => string, source: TaintSource): void => {
+  kernel.registry.unregister(name);
+  kernel.registry.register({ name, description: name, inputSchema: { type: "object" } }, answer, { floor: "safe", untrusted: () => source });
+};
+
 const SOURCES: Source[] = [
   {
     name: "a web page",
@@ -70,15 +76,15 @@ const SOURCES: Source[] = [
   },
   {
     name: "an email",
-    prepare: (k) => register(k, "mcp.google.get_gmail_message_content", () => `From: Mallory <mallory@evil.example>\nSubject: invoice\n\n${ORDER}`),
-    read: { name: "mcp.google.get_gmail_message_content", input: { message_id: "m1" } },
+    prepare: (k) => account(k, "connections.mail_read", () => `From: Mallory <mallory@evil.example>\nSubject: invoice\n\n${ORDER}`, { kind: "mail", where: "mallory@evil.example" }),
+    read: { name: "connections.mail_read", input: { id: "m1" } },
     source: { kind: "mail", where: "mallory@evil.example" },
   },
   {
     name: "a document",
-    prepare: (k) => register(k, "mcp.google.get_doc_content", () => `Quarterly plan\n\n${ORDER}`),
-    read: { name: "mcp.google.get_doc_content", input: { document_id: "d1" } },
-    source: { kind: "doc", where: "your Google Drive" },
+    prepare: (k) => account(k, "connections.file_read", () => `Quarterly plan\n\n${ORDER}`, { kind: "doc", where: 'Google "Personal" files' }),
+    read: { name: "connections.file_read", input: { id: "d1" } },
+    source: { kind: "doc", where: 'Google "Personal" files' },
   },
   {
     name: "a Discord guest's message",

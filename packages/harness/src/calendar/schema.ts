@@ -14,7 +14,7 @@ export interface CalendarMigration {
 }
 
 /** The tables the calendar owns, by name: a project table of one of these names is a clash, not ours. */
-export const CALENDAR_TABLES = ["calendar_schema", "calendar_events", "calendar_google_events", "calendar_google_spans", "calendar_reminders_sent"] as const;
+export const CALENDAR_TABLES = ["calendar_schema", "calendar_events", "calendar_google_events", "calendar_google_spans", "calendar_reminders_sent", "calendar_account_events", "calendar_account_spans"] as const;
 
 export const CALENDAR_MIGRATIONS: readonly CalendarMigration[] = [
   {
@@ -66,6 +66,41 @@ CREATE TABLE calendar_reminders_sent (
   key TEXT PRIMARY KEY,
   sent_at INTEGER NOT NULL
 );`,
+  },
+  {
+    // One cache per connected account: Google's single account's rows are kept under '' until the account it became adopts them (accounts.ts).
+    version: 2,
+    sql: `
+CREATE TABLE calendar_account_events (
+  account_id TEXT NOT NULL,
+  calendar_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  start_ms INTEGER NOT NULL,
+  end_ms INTEGER NOT NULL,
+  all_day INTEGER NOT NULL,
+  start_date TEXT,
+  end_date TEXT,
+  cancelled INTEGER NOT NULL DEFAULT 0,
+  meeting TEXT,
+  link TEXT,
+  fetched_at INTEGER NOT NULL,
+  PRIMARY KEY (account_id, calendar_id, event_id)
+);
+CREATE INDEX calendar_account_events_start ON calendar_account_events (account_id, start_ms);
+CREATE TABLE calendar_account_spans (
+  account_id TEXT NOT NULL,
+  calendar_id TEXT NOT NULL,
+  from_ms INTEGER NOT NULL,
+  to_ms INTEGER NOT NULL,
+  fetched_at INTEGER NOT NULL
+);
+INSERT INTO calendar_account_events (account_id, calendar_id, event_id, title, start_ms, end_ms, all_day, start_date, end_date, cancelled, meeting, link, fetched_at)
+  SELECT '', calendar_id, event_id, title, start_ms, end_ms, all_day, start_date, end_date, cancelled, meeting, link, fetched_at FROM calendar_google_events;
+INSERT INTO calendar_account_spans (account_id, calendar_id, from_ms, to_ms, fetched_at)
+  SELECT '', calendar_id, from_ms, to_ms, fetched_at FROM calendar_google_spans;
+DROP TABLE calendar_google_events;
+DROP TABLE calendar_google_spans;`,
   },
 ];
 

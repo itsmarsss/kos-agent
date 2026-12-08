@@ -86,6 +86,12 @@ export interface McpServerConfig {
   risks?: (tool: string) => ToolRisk;
   /** What a result says, rewritten before the model reads it. Code only. */
   results?: (text: string) => string;
+  /**
+   * Connected for KOS's own calls (`call`) alone: none of its tools is
+   * registered, so the model never sees or calls them. A connected
+   * account's server is one: KOS offers its own tools over it. Code only.
+   */
+  hidden?: boolean;
   /** Undoes what jailing the server put in place: called once it is dropped, or at once when this config is not the one brought up. */
   release?: () => unknown;
 }
@@ -396,6 +402,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
   }
 
   const status: McpStatus = {};
+  /** Servers up for KOS's own calls alone: their tools were never registered. */
+  const hidden = new Set<string>();
   let context: ModuleContext | undefined;
   let offVault: (() => void) | undefined;
   let stopping = false;
@@ -412,6 +420,11 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       return;
     }
     connected.set(name, link);
+    if (server.hidden) {
+      hidden.add(name);
+      status[name] = { connected: true, tools: link.tools };
+      return;
+    }
     const registered: string[] = [];
     const listed = await link.client.listTools();
     for (const tool of listed.tools) {
@@ -455,7 +468,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       connected.delete(name);
     }
     releaseHold(name);
-    for (const tool of status[name]?.tools ?? []) context!.unregisterTool?.(tool);
+    if (!hidden.delete(name)) for (const tool of status[name]?.tools ?? []) context!.unregisterTool?.(tool);
     delete status[name];
   }
 

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// KOS for Mac's calendar window: the week by default, or a day, the month
 /// or the agenda, with the way back and forth and New at the top, where
-/// Google stands under them, and the item or the editor in a panel at the
+/// each connected account stands under them, and the item or the editor in a panel at the
 /// right. A double press on an empty time, or a sweep down it, makes an
 /// event there; a KOS event or a task dragged asks to move first; a day in
 /// the month opens that day.
@@ -44,7 +44,7 @@ public struct CalendarView: View {
       bar
       CalendarStatusLine(model: model)
         .padding(.horizontal, 16)
-        .padding(.bottom, model.google == nil ? 0 : 8)
+        .padding(.bottom, model.standing == nil ? 0 : 8)
       Hairline()
       HStack(spacing: 0) {
         content.frame(maxWidth: .infinity, maxHeight: .infinity)

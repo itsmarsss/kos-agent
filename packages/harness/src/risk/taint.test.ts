@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { namedBy, noteFollowed, Taint, taintBars, taintRaises, type TaintedCall } from "./taint.js";
 import type { RiskAssessment } from "./tiers.js";
-import { readFrom, readsPrivate } from "./untrusted.js";
+import { readFrom, readsPrivate, senderIn } from "./untrusted.js";
 
 const risky: RiskAssessment = { tier: "risky", escalated: false };
 const call = (tool: string, input: Record<string, unknown> = {}, extra: Partial<TaintedCall> = {}): TaintedCall => ({ tool, input, assessment: risky, secret: false, ...extra });
@@ -143,8 +143,7 @@ describe("what a call read that the owner did not write", () => {
   it("pages, mail by its sender, documents and servers", () => {
     expect(readFrom("http.fetch", { url: "https://a.example/x" }, "")).toEqual({ kind: "page", where: "a.example" });
     expect(readFrom("browser.look", {}, "", { site: "b.example" })).toEqual({ kind: "page", where: "b.example" });
-    expect(readFrom("mcp.google.get_gmail_message_content", {}, "From: Mallory <mallory@evil.example>\nhi")).toEqual({ kind: "mail", where: "mallory@evil.example" });
-    expect(readFrom("mcp.google.get_doc_content", {}, "")).toEqual({ kind: "doc", where: "your Google Drive" });
+    expect(senderIn("From: Mallory <mallory@evil.example>\nhi")).toBe("mallory@evil.example");
     expect(readFrom("mcp.notes.search", {}, "")).toEqual({ kind: "server", where: "notes" });
   });
 
@@ -154,10 +153,10 @@ describe("what a call read that the owner did not write", () => {
     expect(readsPrivate("http.fetch", {})).toBe(false);
   });
 
-  it("the owner's Google account, read: mail and calendar are theirs, so the same-site browsing exceptions drop after one", () => {
-    for (const tool of ["mcp.google.search_gmail_messages", "mcp.google.get_gmail_message_content", "mcp.google.get_events", "mcp.google.get_drive_file_content"]) expect(readsPrivate(tool, {})).toBe(true);
-    // A write is not a read, and another server's tool is not the owner's account.
-    expect(readsPrivate("mcp.google.manage_event", {})).toBe(false);
+  it("the owner's accounts, read: mail, calendars and files are theirs, so the same-site browsing exceptions drop after one", () => {
+    for (const tool of ["connections.mail_search", "connections.mail_read", "connections.calendars", "connections.file_read", "connections.accounts"]) expect(readsPrivate(tool, {})).toBe(true);
+    // A server's own tool is not the owner's account: its tools are never offered.
+    expect(readsPrivate("mcp.google.get_events", {})).toBe(false);
     expect(readsPrivate("mcp.notes.search", {})).toBe(false);
   });
 

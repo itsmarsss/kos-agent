@@ -4,7 +4,7 @@ import { formatDuration, stateOfRun, STATE_WORDS } from "@kos/shared";
 
 import { api, type CalendarItem, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { itemWork, kindWords, SOURCES, titleWords, whenWords, type Work, type WorkKind } from "./items.js";
+import { itemWork, kindWords, PROVIDER_CALENDAR, sourceWords, titleWords, whenWords, type Work, type WorkKind } from "./items.js";
 import { repeatSummary } from "./repeat.js";
 import { foldWords, isFold } from "./runs.js";
 import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
@@ -106,7 +106,9 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
       break;
     }
     case "google":
-      add("Calendar", item.calendarId === "primary" ? "Your own" : item.calendarId);
+    case "microsoft":
+      add("Account", item.accountLabel ? `${item.accountLabel}, ${PROVIDER_CALENDAR[item.source]}` : PROVIDER_CALENDAR[item.source]);
+      add("Calendar", item.calendarId === "primary" || item.calendarId === "default" ? "Your own" : item.calendarId);
       add("Where", item.location);
       add("Status", item.cancelled ? "Cancelled" : undefined, "muted");
       break;
@@ -140,15 +142,14 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
   return facts;
 }
 
-/** What an item is and where from, in a line: "Event · Google", "Scheduled run", "Task · Tasks"; a run says its source already. */
+/** What an item is and where from, in a line: "Event · KOS", "Event · School, Outlook calendar", "Scheduled run"; a run says its source already. */
 export function kindLine(item: CalendarItem): string {
-  const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
-  return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${source}`;
+  return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${sourceWords(item)}`;
 }
 
 /**
  * Why an item's words may not be the owner's, short for its card and whole
- * for its sheet, as KOS for Mac says it: any Google event may be an invite
+ * for its sheet, as KOS for Mac says it: any account's event may be an invite
  * (the owner's own entries are marked the same), a task's list had a guest
  * write to it, and a KOS event a turn wrote after reading outside text (a
  * page, a mail) may carry that text's words. Undefined for the owner's own.
@@ -157,7 +158,8 @@ export function trustWords(item: CalendarItem): { short: string; long: string } 
   if (item.trust !== "external") return undefined;
   switch (item.source) {
     case "google":
-      return { short: "from Google Calendar, may be someone else's invite", long: "From Google Calendar. Text here may come from whoever sent an invite, so KOS treats it as outside text." };
+    case "microsoft":
+      return { short: `from ${PROVIDER_CALENDAR[item.source]}, may be someone else's invite`, long: `From ${PROVIDER_CALENDAR[item.source]}. Text here may come from whoever sent an invite, so KOS treats it as outside text.` };
     case "task":
       return { short: "written by a guest", long: "A guest wrote to this list, so KOS treats its text as outside text." };
     default:
@@ -168,6 +170,7 @@ export function trustWords(item: CalendarItem): { short: string; long: string } 
 /** Why an item cannot be dragged, for its card: where it is changed instead. */
 export function fixedWords(item: CalendarItem): string | undefined {
   if (item.source === "google") return "Read only here: change it in Google Calendar.";
+  if (item.source === "microsoft") return "Read only here: change it in Outlook.";
   if (item.source === "cron") return "Change the schedule to move this.";
   return undefined;
 }
@@ -209,7 +212,7 @@ export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): 
     <span className="cal-card">
       <span className="cal-card-title">{titleWords(item)}</span>
       <span className="cal-card-kind">
-        {kindLine(item)}
+        {item.source === "google" || item.source === "microsoft" ? `${kindWords(item)} · ${item.accountLabel ?? PROVIDER_CALENDAR[item.source]}` : kindLine(item)}
         {trust ? ` · ${trust.short}` : ""}
       </span>
       <span className="cal-card-facts">

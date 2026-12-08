@@ -4,19 +4,37 @@ import type { CronJob } from "../cron/types.js";
 import { type RunRecord, TALLY_BUCKET_MS } from "../ops/runs.js";
 import { SettingsStore } from "../store/settings.js";
 import { Calendar } from "./feed.js";
-import { GoogleCalendar } from "./google.js";
+import { AccountCalendars, type CalendarAccount } from "./accounts.js";
 import { LocalCalendar } from "./local.js";
 import { RunsCalendar } from "./runs.js";
 import { migrateCalendar } from "./schema.js";
 import { TasksCalendar } from "./tasks.js";
 import type { Trust } from "./types.js";
 
-/** A calendar over an in-memory database with a stand-in Google server, for tests. */
+/** A stand-in connected account: its server up or not, what it answers, and every call it was made. */
+export interface FixtureAccount {
+  provider: CalendarAccount["provider"];
+  label: string;
+  color: string;
+  up: boolean;
+  /** Its pinned address; undefined is not connected (signed out, switched off, its calendar off). */
+  email: string | undefined;
+  answer: (tool: string, args: Record<string, unknown>) => string;
+  calls: Record<string, unknown>[];
+}
+
+/** The fixture's Google account, which an older KOS's single sign-in became. */
+export const GOOGLE_ACCOUNT = "acc_00000000aa";
+
+/** A calendar over an in-memory database with stand-in account servers, for tests. */
 export interface CalendarFixture {
   db: Database.Database;
   calendar: Calendar;
   clock: { now: number };
-  google: { up: boolean; email: string | undefined; answer: () => string; calls: Record<string, unknown>[] };
+  /** Every account by id, in order; `google` is the first. */
+  accounts: Map<string, FixtureAccount>;
+  google: FixtureAccount;
+  legacy: { id: string | null };
   jobs: CronJob[];
   upcoming: Map<number, number[]>;
   runs: RunRecord[];
@@ -33,21 +51,37 @@ export function calendarFixture(now = Date.parse("2026-12-03T15:00:00Z")): Calen
   migrateCalendar(db);
   const settings = new SettingsStore(db);
   const clock = { now };
-  const google = { up: true, email: "me@example.com" as string | undefined, answer: () => "No events found in calendar 'primary' for me@example.com for the specified time range.", calls: [] as Record<string, unknown>[] };
-  const fixture: Omit<CalendarFixture, "calendar"> = { db, clock, google, jobs: [], upcoming: new Map(), runs: [], lists: [], outside: new Set(), touched: [] };
+  const google: FixtureAccount = {
+    provider: "google",
+    label: "Personal",
+    color: "blue",
+    up: true,
+    email: "me@example.com",
+    answer: () => "No events found in calendar 'primary' for me@example.com for the specified time range.",
+    calls: [],
+  };
+  const accounts = new Map<string, FixtureAccount>([[GOOGLE_ACCOUNT, google]]);
+  const legacy = { id: GOOGLE_ACCOUNT as string | null };
+  const fixture: Omit<CalendarFixture, "calendar"> = { db, clock, accounts, google, legacy, jobs: [], upcoming: new Map(), runs: [], lists: [], outside: new Set(), touched: [] };
   const zone = (): string => FIXTURE_ZONE;
   const calendar: Calendar = new Calendar({
     local: new LocalCalendar(db, { timezone: zone, defaultReminders: () => calendar.settings().defaultReminders, job: (id) => fixture.jobs.find((j) => j.id === id), now: () => clock.now }),
-    google: new GoogleCalendar({
+    accounts: new AccountCalendars({
       db,
-      call: async (tool, args) => {
-        google.calls.push({ tool, ...args });
-        if (!google.up) throw new Error("not connected");
-        return google.answer();
+      host: {
+        live: () => [...accounts].filter(([, a]) => a.email !== undefined).map(([id, a]) => ({ id, provider: a.provider, address: a.email!, label: a.label, color: a.color })),
+        legacy: () => legacy.id,
+        kept: () => [...accounts.keys()],
+        connected: (id) => accounts.get(id)?.up === true,
+        call: async (id, tool, args) => {
+          const account = accounts.get(id)!;
+          account.calls.push({ tool, ...args });
+          if (!account.up) throw new Error("not connected");
+          return account.answer(tool, args);
+        },
       },
-      email: () => google.email,
-      connected: () => google.up,
-      settings: () => calendar.settings().google,
+      timing: () => calendar.settings().google,
+      calendars: (account, legacyId) => calendar.calendarsOf(account, legacyId),
       timezone: zone,
       now: () => clock.now,
     }),

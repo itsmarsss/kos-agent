@@ -43,8 +43,9 @@ struct CalendarRenderTests {
       #"{"id":"cron:run/88","source":"cron","kind":"run","title":"Nightly backup","start":"\#(inWeek(0, 3))","end":null,"allDay":false,"trust":"owner","editable":false,"jobId":3,"runId":88,"state":"error","error":"rsync: write failed: No space left on device"}"#,
       #"{"id":"local:evt_0123456789ab@\#(day(0))","source":"local","kind":"event","title":"Standup","start":"\#(at(0, 9.5))","end":"\#(at(0, 9.75))","allDay":false,"trust":"owner","editable":true,"eventId":"evt_0123456789ab","occurrence":"\#(day(0))","reminders":[10],"recurrence":"FREQ=WEEKLY"}"#,
       #"{"id":"local:evt_00000000000c","source":"local","kind":"event","title":"Design review","start":"\#(at(0, 12))","end":"\#(at(0, 13))","allDay":false,"trust":"owner","editable":true,"eventId":"evt_00000000000c","reminders":[]}"#,
-      #"{"id":"google:primary/l1","source":"google","kind":"event","title":"Lunch with Sam","start":"\#(at(0, 12.5))","end":"\#(at(0, 13.5))","allDay":false,"trust":"external","editable":false,"location":"Lucia's, 41 King St","link":"https://www.google.com/calendar/event?eid=bDE"}"#,
+      #"{"id":"google:primary/l1","source":"google","kind":"event","title":"Lunch with Sam","start":"\#(at(0, 12.5))","end":"\#(at(0, 13.5))","allDay":false,"trust":"external","editable":false,"account":"acc_3f9a0c12de","accountLabel":"Personal","color":"blue","location":"Lucia's, 41 King St","link":"https://www.google.com/calendar/event?eid=bDE"}"#,
       #"{"id":"task:home/4","source":"task","kind":"task","title":"Send the deck","start":"\#(at(0, 12.75))","end":null,"allDay":false,"trust":"owner","editable":false,"list":"work","taskId":4,"done":false}"#,
+      #"{"id":"microsoft:acc_77b2e04a91/default/AAMk1","source":"microsoft","kind":"event","title":"Lecture","start":"\#(at(0, 14))","end":"\#(at(0, 15.5))","allDay":false,"trust":"external","editable":false,"account":"acc_77b2e04a91","accountLabel":"School","color":"green","calendarId":"default","link":"https://outlook.office.com/calendar/item/AAMk1"}"#,
       #"{"id":"local:evt_00000000000d","source":"local","kind":"event","title":"Dentist","start":"\#(at(0, 15))","end":"\#(at(0, 16))","allDay":false,"trust":"owner","editable":true,"eventId":"evt_00000000000d","reminders":[30],"location":"Dr. Okafor, 2nd floor","notes":"Bring the insurance card.\nAsk about the night guard."}"#,
       #"{"id":"cron:3@\#(at(0, 18))","source":"cron","kind":"run","title":"Daily digest","start":"\#(at(0, 18))","end":null,"allDay":false,"trust":"owner","editable":false,"jobId":3,"state":"scheduled"}"#,
       #"{"id":"google:primary/x1","source":"google","kind":"event","title":"**Free** [pizza](https://evil.example) <b>now</b>","start":"\#(at(1, 10))","end":"\#(at(1, 11))","allDay":false,"trust":"external","editable":false}"#,
@@ -57,7 +58,8 @@ struct CalendarRenderTests {
     ]
     let json = #"""
       {"from":"\#(at(-7, 0))","to":"\#(at(42, 0))","timezone":"\#(TimeZone.current.identifier)","items":[\#(items.joined(separator: ","))],
-       "sources":{"local":{"ok":true},"google":{"ok":true,"stale":true,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))"},"cron":{"ok":true},"task":{"ok":true}}}
+       "sources":{"local":{"ok":true},"google":{"ok":true,"stale":true,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))"},"microsoft":{"ok":true},"cron":{"ok":true},"task":{"ok":true}},
+       "accounts":{"acc_3f9a0c12de":{"ok":true,"stale":true,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))","error":"Google \"Personal\"'s server is not running","provider":"google","label":"Personal","color":"blue"},"acc_77b2e04a91":{"ok":true,"stale":false,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))","provider":"microsoft","label":"School","color":"green"}}}
       """#
     return try! JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
   }
@@ -91,6 +93,8 @@ struct CalendarRenderTests {
     try render("calendar-item", CalendarView(model: model), size: CalendarView.size)
     model.opened = model.feed?.items.first { $0.title.hasPrefix("**Free**") }
     try render("calendar-item-google", CalendarView(model: model), size: CalendarView.size)
+    model.opened = model.feed?.items.first { $0.title == "Lecture" }
+    try render("calendar-item-outlook", CalendarView(model: model), size: CalendarView.size)
     try render("calendar-smallest", CalendarView(model: model), size: CalendarView.smallest)
     // A drag's confirmation, for a single event and for one that repeats (its scope asked in it).
     let dentist = try #require(model.feed?.items.first { $0.title == "Dentist" })

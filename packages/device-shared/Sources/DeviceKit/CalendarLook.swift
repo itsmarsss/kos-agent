@@ -2,15 +2,18 @@ import DeviceCore
 import SwiftUI
 
 /// The calendar's look, shared by every view of it: a colour and a mark for
-/// each source, from the kit's tokens, so a KOS event, a Google one, a run
-/// and a task read the same in the week, the month, the agenda and the strip.
+/// each source, from the kit's tokens, and a connected account's own colour,
+/// so a KOS event, a school account's, a run and a task read the same in the
+/// week, the month, the agenda and the strip.
 
 extension CalendarSource {
-  /// KOS's own in the accent, Google's in green, schedules' runs in violet as the Runs page draws them, tasks in amber.
+  /// KOS's own in the accent, Google's in green, Outlook's in blue (an account's own colour wins), schedules' runs in
+  /// violet as the Runs page draws them, tasks in amber.
   public var tint: Color {
     switch self {
     case .local: Theme.accent
     case .google: Theme.ok
+    case .microsoft: AccountTint.color("blue") ?? Theme.accent
     case .cron: Theme.violet
     case .task: Theme.warn
     }
@@ -19,7 +22,7 @@ extension CalendarSource {
   public var symbol: String {
     switch self {
     case .local: "calendar"
-    case .google: "globe"
+    case .google, .microsoft: "globe"
     case .cron: "clock.arrow.circlepath"
     case .task: "checklist"
     }
@@ -30,6 +33,7 @@ extension CalendarSource {
     switch self {
     case .local: "KOS"
     case .google: "Google"
+    case .microsoft: "Outlook"
     case .cron: "Runs"
     case .task: "Tasks"
     }
@@ -37,11 +41,11 @@ extension CalendarSource {
 }
 
 extension CalendarItem {
-  /// Its source's colour; a failed run in the danger's, a done task or a cancelled event greyed.
+  /// Its account's colour, else its source's; a failed run in the danger's, a done task or a cancelled event greyed.
   public var tint: Color {
     if failed { return Theme.danger }
     if done == true || cancelled { return Theme.muted }
-    return source.tint
+    return AccountTint.color(color) ?? source.tint
   }
 
   /// A moment's mark: what it is at a glance where there is no length to draw.
@@ -57,6 +61,24 @@ extension CalendarItem {
 
   /// Drawn struck through: no longer on.
   public var gone: Bool { cancelled || done == true }
+}
+
+/// A connected account's colour by the name KOS gives it (docs/connections.md), as the dashboard draws it
+/// (`cal-tone--*` in styles.css: a sky blue apart from KOS's accent, the chart's green, orange and yellow, the violet, the danger, a teal, the muted).
+public enum AccountTint {
+  public static func color(_ name: String?) -> Color? {
+    switch name {
+    case "blue": Color(dark: Color(hex: 0x2EA6E8), light: Color(hex: 0x0A78C2))
+    case "green": Color(dark: Color(hex: 0x199E70), light: Color(hex: 0x1BAF7A))
+    case "orange": Color(dark: Color(hex: 0xD95926), light: Color(hex: 0xEB6834))
+    case "purple": Theme.violet
+    case "red": Theme.danger
+    case "teal": Color(dark: Color(hex: 0x1A9BB0), light: Color(hex: 0x0F7F92))
+    case "yellow": Color(dark: Color(hex: 0xC98500), light: Color(hex: 0xEDA100))
+    case "gray": Theme.muted
+    default: nil
+    }
+  }
 }
 
 extension Text {

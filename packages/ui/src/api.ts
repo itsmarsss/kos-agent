@@ -213,26 +213,69 @@ export interface BrowserSettings {
   search: string;
 }
 
-/** The owner's Google account as Settings > Connections shows it: never the client secret or a token. */
-export interface GoogleInfo {
-  client: { id: string } | null;
-  /** Why the client cannot be read now: the vault is locked or missing. */
-  vault?: string;
-  account: { email: string; scopes: string[]; refreshable: boolean; savedAt: number } | null;
-  /** The address the owner signs in as, once said. */
-  email: string | null;
-  settings: { on: boolean; changes: boolean; send: boolean };
-  /** Scopes the mode needs that the sign-in did not grant. */
-  missing: string[];
-  signingIn: boolean;
-  /** Google's address for the waiting sign-in, once the server has given it. */
+/** A connected account's provider (docs/connections.md). */
+export type AccountProvider = "google" | "microsoft";
+
+/** The owner's colours for an account, by name: its events are drawn in it. */
+export const ACCOUNT_COLORS = ["blue", "green", "orange", "purple", "red", "teal", "yellow", "gray"] as const;
+export type AccountColor = (typeof ACCOUNT_COLORS)[number];
+
+/** What KOS reads of an account, each switched on and off by the owner. */
+export type AccountCapability = "mail" | "calendar" | "files";
+
+/** How an account stands, from KOS's own state (docs/connections.md, Status). */
+export type AccountStatus = "connected" | "signing_in" | "needs_reconnect" | "needs_admin" | "off";
+
+/** One connected account as `GET /api/connections` lists it: never a token. */
+export interface AccountView {
+  id: string;
+  provider: AccountProvider;
+  /** Personal, or work or school; null before the first sign-in. */
+  kind: "personal" | "work" | null;
+  address: string | null;
+  label: string;
+  color: AccountColor;
+  capabilities: Record<AccountCapability, boolean>;
+  primary: boolean;
+  status: AccountStatus;
+  scopes: string[];
+  /** While signing in: Google's consent page or Microsoft's device login, checked again before it is shown. */
   signInUrl?: string;
-  /** What holds the Google server: KOS's jail, the container, or nothing. */
+  /** Microsoft: the code the owner types at signInUrl. */
+  signInCode?: string;
+  /** needs_admin: the address the owner forwards to the organization's admin. */
+  adminConsentUrl?: string;
+  error?: string;
+  server: { connected: boolean; error?: string } | null;
   jail: "kos" | "container" | "none" | null;
   jailProblem?: string;
-  error?: string;
-  redirectUri: string;
-  server: { connected: boolean; tools: number; error?: string } | null;
+  createdAt: string;
+  connectedAt: string | null;
+}
+
+/** Every account, each provider's app registration by its public id (or why it cannot be read), and the addresses each sends the browser back to. */
+export interface ConnectionsView {
+  accounts: AccountView[];
+  primary: string | null;
+  clients: Record<AccountProvider, { id: string } | { problem: string }>;
+  redirectUris: Record<AccountProvider, string>;
+  /** Why the record of accounts cannot be read: the accounts are shown from its backup, or not at all, and every change is refused until it is fixed. */
+  problem?: string;
+}
+
+/** What a remove did: `revoked` false when Google did not confirm, null for Microsoft, which has no revoke a public client can call. */
+export interface AccountRemoved {
+  id: string;
+  accounts: string[];
+  revoked: boolean | null;
+}
+
+/** What may change about an account from Settings. */
+export interface AccountPatch {
+  label?: string;
+  color?: AccountColor;
+  capabilities?: Partial<Record<AccountCapability, boolean>>;
+  on?: boolean;
 }
 
 /** A server in mcp.json as the owner sees it in Settings, with whether it is up. */
@@ -253,7 +296,7 @@ export interface McpServerInfo {
 }
 
 /** Where a calendar item comes from (docs/calendar.md, Sources). */
-export type CalendarSource = "local" | "google" | "cron" | "task";
+export type CalendarSource = "local" | "google" | "microsoft" | "cron" | "task";
 
 /** A run's outcome, or "scheduled" for one still to come. */
 export type CalendarRunState = "scheduled" | "running" | "ok" | "partial" | "error" | "skipped" | "interrupted";
@@ -285,6 +328,10 @@ export interface CalendarItem {
   recurrence?: string;
   eventId?: string;
   occurrence?: string;
+  /** A connected account's event: the account's id, the owner's label and colour for it, and the calendar within it. */
+  account?: string;
+  accountLabel?: string;
+  color?: string;
   calendarId?: string;
   link?: string;
   meeting?: string;
@@ -351,6 +398,15 @@ export interface CalendarFeed {
   timezone: string;
   items: CalendarItem[];
   sources: Partial<Record<CalendarSource, CalendarSourceStatus>>;
+  /** Each connected account with its calendar on: how it answered, and its provider, label and colour. */
+  accounts?: Record<string, CalendarAccountStatus>;
+}
+
+/** One account's calendar as the feed says it stands. */
+export interface CalendarAccountStatus extends CalendarSourceStatus {
+  provider: AccountProvider;
+  label: string;
+  color: string;
 }
 
 /** A KOS event as kept: wall times on its own zone's clock. */
@@ -391,7 +447,12 @@ export interface LocalEventFields {
 }
 
 export interface CalendarSettings {
+  /** Every account's timing and reminders (named before there were other providers); `calendars` the older single Google account's. */
   google: { calendars: string[]; refreshMinutes: number; pastDays: number; futureDays: number; reminders: number[] };
+  /** Each account's calendar ids, where the owner set them; one without an entry reads its own. */
+  accounts: Record<string, { calendars: string[] }>;
+  /** The account an older KOS's single Google sign-in became, which reads `google.calendars` until it has an entry; answered, never sent. */
+  legacyAccount?: string | null;
   defaultReminders: number[];
   note: boolean;
 }
@@ -1671,15 +1732,19 @@ export const api = {
   updateSkill: (name: string) => post<{ updated: string; origin: string | null }>("/api/skills/update", { name }),
   removeSkill: (name: string) => post<{ removed: string }>("/api/skills/remove", { name }),
   mcpServers: () => get<{ servers: McpServerInfo[] }>("/api/mcp"),
-  google: () => get<GoogleInfo>("/api/google"),
-  /** The client JSON Google Cloud downloaded, into the vault. */
-  importGoogleClient: (json: string) => post<GoogleInfo>("/api/google/client", { json }),
-  /** Begin signing in as this address; Google's address arrives later as signInUrl, and any other account Google hands back is refused. */
-  googleSignIn: (email?: string) => post<GoogleInfo>("/api/google/signin", email ? { email } : {}),
-  /** End a waiting sign-in so it can be started over. */
-  cancelGoogleSignIn: () => post<GoogleInfo & { cancelled: boolean }>("/api/google/signin/cancel"),
-  setGoogle: (patch: Partial<GoogleInfo["settings"]>) => post<GoogleInfo>("/api/google/settings", patch),
-  disconnectGoogle: () => post<GoogleInfo & { revoked: boolean }>("/api/google/disconnect"),
+  connections: () => get<ConnectionsView>("/api/connections"),
+  /** Google's OAuth client JSON (as downloaded), into the vault. */
+  importGoogleClient: (json: string) => post<ConnectionsView>("/api/connections/clients/google", { json }),
+  /** The Azure app registration's Application (client) ID, into the vault. */
+  setMicrosoftClient: (clientId: string) => post<ConnectionsView>("/api/connections/clients/microsoft", { clientId }),
+  /** Add an account and start its sign-in; its sign-in address arrives later on `connections()`. */
+  addAccount: (input: { provider: AccountProvider; kind?: "personal" | "work"; label?: string }) => post<ConnectionsView & { account: AccountView }>("/api/connections/accounts", input),
+  updateAccount: (id: string, patch: AccountPatch) => post<ConnectionsView>(`/api/connections/accounts/${id}`, patch),
+  /** Reconnect: a new sign-in for the account. */
+  accountSignIn: (id: string) => post<ConnectionsView>(`/api/connections/accounts/${id}/signin`),
+  cancelAccountSignIn: (id: string) => post<ConnectionsView & { cancelled: boolean }>(`/api/connections/accounts/${id}/signin/cancel`),
+  setPrimaryAccount: (id: string) => post<ConnectionsView>(`/api/connections/accounts/${id}/primary`),
+  removeAccount: (id: string) => post<ConnectionsView & { removed: AccountRemoved }>(`/api/connections/accounts/${id}/remove`),
   /** Skills in a repository folder, Anthropic's unless a source is given. */
   catalogSkills: (source?: string) =>
     get<CatalogSkills>(`/api/catalog/skills${source ? `?source=${encodeURIComponent(source)}` : ""}`),
@@ -1712,7 +1777,7 @@ export const api = {
     post<{ project: Project }>("/api/modules/instantiate", { module, name }),
   setModuleEnabled: (name: string, enabled: boolean) =>
     post<{ name: string; enabled: boolean; connected?: boolean; tools?: string[]; error?: string }>("/api/modules/enable", { name, enabled }),
-  /** The calendar over `[from, to)`: dates in the owner's zone, or instants. `cached` never waits on Google. */
+  /** The calendar over `[from, to)`: dates in the owner's zone, or instants. `cached` never waits on a connected account. */
   calendar: (q: { from?: string; to?: string; days?: number; sources?: CalendarSource[]; cached?: boolean }, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (q.from) params.set("from", q.from);
@@ -1723,8 +1788,8 @@ export const api = {
     const query = params.toString();
     return get<CalendarFeed>(`/api/calendar${query ? `?${query}` : ""}`, signal);
   },
-  /** Read Google again now, over a range or the cached window. */
-  calendarRefresh: (range: { from?: string; to?: string } = {}) => post<{ google: CalendarSourceStatus }>("/api/calendar/refresh", range),
+  /** Read every connected account's calendars again now, over a range or the cached window. */
+  calendarRefresh: (range: { from?: string; to?: string } = {}) => post<{ accounts?: Record<string, CalendarAccountStatus> }>("/api/calendar/refresh", range),
   calendarEvent: (id: string) => get<{ event: LocalEvent }>(`/api/calendar/events/${encodeURIComponent(id)}`),
   calendarCreate: (fields: LocalEventFields) => post<{ item: CalendarItem; event: LocalEvent }>("/api/calendar/events", fields),
   calendarUpdate: (id: string, fields: LocalEventFields, target: { scope?: CalendarScope; occurrence?: string } = {}) =>
@@ -1735,7 +1800,7 @@ export const api = {
   /** A task's due, by its item id `task:<list>/<n>`, sent as the route's own segments. */
   calendarTaskDue: (id: string, due: string) => post<{ item: CalendarItem }>(`/api/calendar/tasks/${id.replace(/^task:/, "")}/due`, { due }),
   calendarSettings: () => get<CalendarSettings>("/api/calendar/settings"),
-  saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google">> & { google?: Partial<CalendarSettings["google"]> }) =>
+  saveCalendarSettings: (change: Partial<Omit<CalendarSettings, "google" | "accounts" | "legacyAccount">> & { google?: Partial<CalendarSettings["google"]>; accounts?: Record<string, { calendars: string[] } | null> }) =>
     post<CalendarSettings>("/api/calendar/settings", change),
   crons: () => get<CronJob[]>("/api/crons"),
   createCron: (job: Record<string, unknown>) =>

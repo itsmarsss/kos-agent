@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { ChevronLeft, ChevronRight, Chips, EmptyState, IconButton, RetryIcon, sheetOpen, When } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
-import { api, HttpError, type CalendarFeed, type CalendarItem, type CalendarScope, type CalendarSource, type CalendarSourceStatus, type LocalEventFields } from "../api.js";
+import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type CalendarScope, type LocalEventFields } from "../api.js";
 import { PageHead } from "../PageHead.js";
 import { isLooseKey } from "../shortcuts.js";
 import { toast } from "../Toast.js";
@@ -11,7 +11,7 @@ import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
 import { seriesFields, sameTimes, shifted, timesFields, timesOf, type Times } from "./edit.js";
 import { EventSheet, plainFields, type Draft, type EventSheetOpen } from "./EventSheet.js";
-import { isRepeating, SOURCES, targetOf } from "./items.js";
+import { isHidden, isRepeating, legendOf, SOURCES, targetOf } from "./items.js";
 import { shiftRule } from "./repeat.js";
 import { shownRuns } from "./runs.js";
 import { ItemSheet } from "./ItemSheet.js";
@@ -26,7 +26,7 @@ import { TimeGrid, type Change } from "./TimeGrid.js";
 
 /**
  * Everything dated in KOS on one calendar: KOS's own events, deadlines and
- * reminders, the owner's Google Calendar (read only), schedules' runs to
+ * reminders, each connected account's calendars (read only), schedules' runs to
  * come and past with how each went, and tasks with a due date
  * (docs/calendar.md). A day or a week as hours, a month, or a list; the
  * owner's own zone whatever the browser's. KOS's own events are made,
@@ -44,10 +44,13 @@ const FALLBACK_REMINDERS = [10];
 let knownZone: string | null = null;
 const browserZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
-function readHidden(): Set<CalendarSource> {
+/** A legend's key as kept: a source of KOS's own, or a connected account's id. */
+const isLegendKey = (s: unknown): s is string => typeof s === "string" && (SOURCES.some((x) => x.id === s) || /^acc_[0-9a-f]{10}$/.test(s));
+
+function readHidden(): Set<string> {
   try {
     const raw = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? "[]") as unknown;
-    return new Set(Array.isArray(raw) ? raw.filter((s): s is CalendarSource => SOURCES.some((x) => x.id === s)) : []);
+    return new Set(Array.isArray(raw) ? raw.filter(isLegendKey) : []);
   } catch {
     return new Set();
   }
@@ -97,7 +100,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [off, setOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
-  const [hidden, setHidden] = useState<Set<CalendarSource>>(readHidden);
+  const [hidden, setHidden] = useState<Set<string>>(readHidden);
   /** Past runs that went well too; off, they are left out (calendar/runs.ts). */
   const [everyRun, setEveryRun] = useState(readEveryRun);
   const [defaults, setDefaults] = useState<number[]>(FALLBACK_REMINDERS);
@@ -170,7 +173,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     setError(errorWords(err instanceof Error ? err.message : String(err)));
   }, []);
 
-  // The range from KOS's cache at once, then again once Google has been read for it (at most 20 s).
+  // The range from KOS's cache at once, then again once the accounts have been read for it (at most 20 s).
   useEffect(() => {
     const ctrl = new AbortController();
     const asked = keyOf(range);
@@ -195,7 +198,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const reload = (): void => setReads((n) => n + 1);
 
   const items = useMemo(() => {
-    const shown = shownRuns((feed?.items ?? []).filter((i) => !hidden.has(i.source)), { everyRun });
+    const shown = shownRuns((feed?.items ?? []).filter((i) => !isHidden(i, hidden)), { everyRun });
     return pending ? shown.map((i) => (i.id === pending.item.id ? movedItem(i, pending.was, pending.now, zone) : i)) : shown;
   }, [feed, hidden, everyRun, pending, zone]);
 
@@ -350,7 +353,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     setQuick(draft);
   };
 
-  const refreshGoogle = (): void => {
+  const refreshAccounts = (): void => {
     setRefreshing(true);
     void api
       .calendarRefresh({ from: range.from, to: range.to })
@@ -392,7 +395,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     <section className="cal-page">
       <PageHead
         title="Calendar"
-        subtitle="KOS's events, your Google Calendar, schedules' runs and tasks due, on your clock."
+        subtitle="KOS's events, your accounts' calendars, schedules' runs and tasks due, on your clock."
         actions={
           <button type="button" className="btn btn--primary" onClick={() => create(newAt())}>
             New event
@@ -429,22 +432,22 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       </div>
       <div className="cal-legend">
         <div className="chips chips--sm" role="group" aria-label="What is shown">
-          {SOURCES.map((s) => (
+          {legendOf(feed).map((s) => (
             <button
-              key={s.id}
+              key={s.key}
               type="button"
-              aria-pressed={!hidden.has(s.id)}
+              aria-pressed={!hidden.has(s.key)}
               title={s.hint}
               onClick={() =>
                 setHidden((h) => {
                   const next = new Set(h);
-                  if (next.has(s.id)) next.delete(s.id);
-                  else next.add(s.id);
+                  if (next.has(s.key)) next.delete(s.key);
+                  else next.add(s.key);
                   return next;
                 })
               }
             >
-              <SourceDot source={s.id} />
+              <SourceDot source={s.source} color={s.color} />
               {s.label}
             </button>
           ))}
@@ -452,7 +455,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             Done runs
           </button>
         </div>
-        <GoogleLine status={feed?.sources.google} refreshing={refreshing} onRefresh={refreshGoogle} />
+        <AccountsLine feed={feed} refreshing={refreshing} onRefresh={refreshAccounts} />
       </div>
       {error && (
         <p className="ops-alert ops-alert--err" role="alert">
@@ -525,56 +528,87 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
 const keyOf = (range: { from: Day; to: Day }): string => `${range.from}/${range.to}`;
 
 /**
- * Google's state beside the legend: read when, possibly out of date (and
- * since when), signed out (with where to sign in), or left out here; and
- * Refresh to read it again now.
+ * Each account's calendar beside the legend, as the feed says it stands:
+ * the ones read fine together with when, each one that may be out of date
+ * or could not be read on its own with why, in its colour; and Read again,
+ * which reads every account now. No account connected says where to add
+ * one; a chat that may not read them says they are left out.
  */
-export function GoogleLine({ status, refreshing, onRefresh }: { status: CalendarSourceStatus | undefined; refreshing: boolean; onRefresh: () => void }): ReactElement | null {
-  if (!status) return null;
-  if (status.withheld) return <p className="cal-google">Google Calendar is left out here.</p>;
-  if (!status.ok) {
-    const signedOut = status.error === "Google is not connected";
+export function AccountsLine({ feed, refreshing, onRefresh }: { feed: CalendarFeed | null; refreshing: boolean; onRefresh: () => void }): ReactElement | null {
+  if (!feed) return null;
+  const accounts = Object.entries(feed.accounts ?? {});
+  const summed = [feed.sources.google, feed.sources.microsoft].filter((s) => s !== undefined);
+  if (summed.length === 0 && accounts.length === 0) return null;
+  if (summed.some((s) => s.withheld)) return <p className="cal-accounts">Your accounts' calendars are left out here.</p>;
+  if (accounts.length === 0)
     return (
-      <p className="cal-google cal-google--off">
-        {signedOut ? "Google Calendar is not connected." : `Google Calendar could not be read: ${status.error ?? "no reason given"}.`}{" "}
+      <p className="cal-accounts">
+        No account's calendar is connected.{" "}
         <a className="link" href="#/settings/connections">
-          {signedOut ? "Connect it" : "Google in Settings"}
+          Add one in Settings
         </a>
       </p>
     );
-  }
-  const read = status.fetchedAt ? Date.parse(status.fetchedAt) : null;
+  const fine = accounts.filter(([, a]) => a.ok && !a.stale);
+  const oldest = fine.map(([, a]) => (a.fetchedAt ? Date.parse(a.fetchedAt) : null)).reduce<number | null>((m, t) => (t === null ? m : m === null ? t : Math.min(m, t)), null);
   return (
-    <p className={`cal-google${status.stale ? " cal-google--stale" : ""}`} title={status.stale && status.error ? status.error : undefined}>
-      {status.stale ? (
-        <span className="cal-google-words">
-          Google may be out of date{status.error ? `: ${status.error}` : ""}
-          {read ? (
-            <>
-              . Read <When at={read} />
-            </>
-          ) : null}
+    <div className="cal-accounts">
+      <p className="cal-accounts-lines">
+      {fine.length > 0 && (
+        <span className="cal-account">
+          {fine.map(([id, a]) => (
+            <SourceDot key={id} source={a.provider} color={a.color} />
+          ))}
+          <span className="cal-account-words">
+            {listWords(fine.map(([, a]) => a.label))} {oldest ? <>read <When at={oldest} /></> : "connected"}
+          </span>
         </span>
-      ) : read ? (
-        <>Google read <When at={read} /></>
-      ) : (
-        "Google connected"
       )}
-      <IconButton label={refreshing ? "Reading Google" : "Read Google again"} onClick={onRefresh} disabled={refreshing}>
+      {accounts
+        .filter(([, a]) => !a.ok || a.stale)
+        .map(([id, a]) => (
+          <AccountTrouble key={id} account={a} />
+        ))}
+      </p>
+      <IconButton label={refreshing ? "Reading your accounts" : "Read your accounts again"} onClick={onRefresh} disabled={refreshing}>
         <RetryIcon size={14} title="" />
       </IconButton>
-    </p>
+    </div>
   );
 }
 
+/** One account that may be out of date, or could not be read, with why and when it was last read. */
+function AccountTrouble({ account: a }: { account: CalendarAccountStatus }): ReactElement {
+  const read = a.fetchedAt ? Date.parse(a.fetchedAt) : null;
+  return (
+    <span className={`cal-account cal-account--${a.ok ? "stale" : "off"}`} title={a.error}>
+      <SourceDot source={a.provider} color={a.color} />
+      <span className="cal-account-words">
+        {a.ok ? `${a.label} may be out of date` : `${a.label} could not be read`}
+        {a.error ? `: ${a.error}` : ""}
+        {read ? (
+          <>
+            . Read <When at={read} />
+          </>
+        ) : null}
+      </span>
+    </span>
+  );
+}
+
+/** Names in a list: "Personal", "Personal and School", "Personal, Work and School". */
+function listWords(names: string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 /**
- * A source other than Google that could not answer, said in KOS's words, so
+ * A source other than the accounts that could not answer, said in KOS's words, so
  * a missing run is not read as none. A schedule counted only so far says so
  * on its own day ("1440+ runs"), not here.
  */
 function SourceTrouble({ feed }: { feed: CalendarFeed | null }): ReactElement | null {
   if (!feed) return null;
-  const down = SOURCES.filter((s) => s.id !== "google" && feed.sources[s.id] && !feed.sources[s.id]!.ok);
+  const down = SOURCES.filter((s) => s.id !== "google" && s.id !== "microsoft" && feed.sources[s.id] && !feed.sources[s.id]!.ok);
   if (down.length === 0) return null;
   return (
     <p className="cal-trouble" role="status">

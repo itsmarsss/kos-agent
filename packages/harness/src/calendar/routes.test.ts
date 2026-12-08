@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { Kernel } from "../kernel/kernel.js";
@@ -21,7 +21,7 @@ describe("the calendar routes", () => {
   beforeEach(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "kos-calendar-api-")));
     process.env.KOS_GOOGLE_DIR = join(root, "google");
-    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false }, googleWarm: async () => undefined });
+    kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false }, connections: { install: async () => undefined } });
   });
 
   afterEach(() => {
@@ -74,16 +74,23 @@ describe("the calendar routes", () => {
     expect((await call("POST", "/api/calendar/tasks/Errands/1/due", { due: "2026-12-05" })).status).toBe(404);
   });
 
-  it("says Google is not connected, and refuses a refresh it cannot make", async () => {
+  it("says no account is connected, per provider, and a refresh reads nothing", async () => {
     const feed = (await call("GET", "/api/calendar")).body as Feed;
     expect(feed.sources.google).toEqual({ ok: false, error: "Google is not connected" });
-    expect((await call("POST", "/api/calendar/refresh", {})).status).toBe(502);
+    expect(feed.sources.microsoft).toEqual({ ok: false, error: "Microsoft is not connected" });
+    expect(feed.accounts).toEqual({});
+    expect((await call("POST", "/api/calendar/refresh", {})).body).toEqual({ google: { ok: false, error: "Google is not connected" }, microsoft: { ok: false, error: "Microsoft is not connected" }, accounts: {} });
   });
 
   it("keeps settings checked, and is off while the module is", async () => {
     expect((await call("POST", "/api/calendar/settings", { google: { refreshMinutes: 2 } })).status).toBe(400);
     expect((await call("POST", "/api/calendar/settings", { defaultReminders: [5], note: false })).body).toMatchObject({ defaultReminders: [5], note: false });
     expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ defaultReminders: [5], note: false, google: { calendars: ["primary"] } });
+    // No older single Google sign-in here: no account reads google.calendars.
+    expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ legacyAccount: null });
+    vi.spyOn(kernel.calendar!.accounts, "legacy").mockReturnValue("acc_3f9a0c12de");
+    expect((await call("GET", "/api/calendar/settings")).body).toMatchObject({ legacyAccount: "acc_3f9a0c12de" });
+    expect((await call("POST", "/api/calendar/settings", { note: true })).body).toMatchObject({ legacyAccount: "acc_3f9a0c12de", note: true });
     expect(((await call("GET", "/api/status")).body as { calendar: boolean }).calendar).toBe(true);
     await kernel.setBuiltinEnabled("calendar", false);
     expect(((await call("GET", "/api/status")).body as { calendar: boolean }).calendar).toBe(false);

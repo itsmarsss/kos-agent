@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
+import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
 
 /**
@@ -95,12 +96,13 @@ export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
  * Files no jailed program may read wherever they are: this boot's write key,
  * KOS's keys under ~/.kos, and the secrets vault's folder (with its key and
  * scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
- * the Google sign-in wherever KOS_GOOGLE_DIR puts it.
+ * the Google sign-in wherever KOS_GOOGLE_DIR puts it, and the owner's
+ * connected accounts and their record wherever KOS_CONNECTIONS_DIR puts them.
  */
 export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env): string[] {
   // Real, so a vault folder reached through a link is denied where it really is.
   const vault = realOf(vaultDir(env));
-  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, resolve(homedir(), ".kos"), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`].filter((p): p is string => !!p))];
+  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, resolve(homedir(), ".kos"), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
 }
 
 export interface JailedCommand {
@@ -214,7 +216,8 @@ export function sandboxProfile(options: JailOptions): string {
     ...networkRules(options.network, options.kosPorts ?? kosPorts()),
     "(deny file-write*)",
     `(allow file-write* ${writes} (literal "/dev/null") (literal "/dev/tty"))`,
-    ...homes.map((h) => `(deny file-read* (subpath ${sb(resolve(h))}))`),
+    // Each home as named and where it really is: a home reached through a link is denied at its real place too.
+    ...[...new Set(homes.flatMap((h) => [resolve(h), realOf(h)]))].map((h) => `(deny file-read* (subpath ${sb(h)}))`),
     `(allow file-read* ${[ws, ...(options.reads?.length ? [subpaths(options.reads)] : [])].join(" ")})`,
     ...(options.hidden?.length ? [`(deny file-read* ${subpaths(options.hidden)})`] : []),
     ...(options.writes?.length ? [`(allow file-read* ${writes})`] : []),

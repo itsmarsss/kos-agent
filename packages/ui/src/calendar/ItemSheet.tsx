@@ -5,20 +5,21 @@ import type { CalendarItem } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
 import { FactValue, fixedWords, itemFacts, kindLine, RecentRuns, trustWords, useItemMore } from "./facts.js";
-import { googleLink, itemHref, runState, titleWords } from "./items.js";
+import { accountLink, itemHref, runState, titleWords } from "./items.js";
 
 /**
- * Something on the calendar KOS does not keep, to read: a Google event, a
+ * Something on the calendar KOS does not keep, to read: an account's event, a
  * schedule's run or a busy day of one, a task. What it is and everything
  * KOS knows of it (a run's schedule, what it does, how its last runs went,
  * when it runs next; a task's list), every word drawn as plain text, never
  * as markup or a link: an invite's title, place, notes and meeting address
- * are whatever its author wrote. The one link made is Google's own to the
- * event, checked to be that; the meeting address is shown to copy.
+ * are whatever its author wrote. The one link made is the provider's own
+ * page for the event (Google Calendar's, Outlook on the web's), checked to
+ * be that; the meeting address is shown to copy.
  */
 export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarItem | null; zone: string; onClose: () => void; onOpenRun: (runId: number) => void }): ReactElement {
   const more = useItemMore(item);
-  const link = item ? googleLink(item) : undefined;
+  const link = item ? accountLink(item) : undefined;
   const href = item ? itemHref(item) : undefined;
   const state = item ? runState(item) : undefined;
   // What a schedule does is a paragraph of its own, under the facts.
@@ -55,8 +56,8 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
                   </a>
                 )}
                 {link && (
-                  <a className="btn btn--primary" href={link} target="_blank" rel="noopener noreferrer">
-                    Open in Google
+                  <a className="btn btn--primary" href={link.href} target="_blank" rel="noopener noreferrer">
+                    {link.words}
                   </a>
                 )}
               </span>

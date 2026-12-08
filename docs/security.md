@@ -10,7 +10,8 @@ separate audit before it merges; each finding lands here.
    (`risk/tiers.ts`). Risky asks unless Auto or a saved yes covers it; beyond
    Auto always asks. Some calls are *never learned*: no saved yes, burst or
    job rule ever covers them (sends to a person, deletes, money, KOS's own
-   tables, guest-visible posts, every Google write).
+   tables, guest-visible posts). Connected accounts (Google, Microsoft)
+   are read-only: no account holds a scope that writes, and no tool does.
 2. **The fence.** Projects reach only their own tables and folders; guests
    reach only their room (`tools/fence.ts`, `inScopeFor`). sql runs one
    SELECT, INSERT, UPDATE or DELETE; schema goes through `systems.migrate`;
@@ -62,7 +63,7 @@ separate audit before it merges; each finding lands here.
    kept, never silently left out. A long call is credited with every row and schema change made
    in its tables while it ran, by anyone: rows are compared before and
    after, not traced to their writer. Things done beyond KOS (a message sent, a site acted on,
-   an MCP or Google write) are listed and never attempted.
+   an MCP write) are listed and never attempted.
 10. **Audits.** A separate reviewer attacks every PR before merge.
 
 ## Findings log
@@ -210,6 +211,22 @@ could have triggered.
 | Dec 3 | calendar | L | A project's table named like the calendar's would be adopted. | The calendar refuses to start, saying which table clashes; the rest of KOS starts. |
 | Dec 3 | calendar | M | KOS for Mac's calendar needed the dashboard relay, which only a phone's panel had: opening it widens what a device's line reaches. | A Mac's line asks the calendar's routes alone, with the phone's checks (exact paths, query keys and body fields, four at once, 8 MB) and each action audited as the Mac's; heard only from a device paired and proved on this KOS, by its panel's kind, so a phone, a Chrome, or a removed Mac is not answered. Tested. What a paired device's line can still do is under Gaps. |
 | Dec 3 | #643 | L, injection | get_events' footer was read from its first match anywhere, so a multi-line invite title could write a page token and time ahead of the real footer, on a full page. | The footer counts only after the end of the last event line, and once: a footer line before it, or either line twice, makes the page suspect (not kept, the range stale). |
+| Dec 8 | connections audit | M | Moving the older Google folder was not atomic: a record write failing after the move left the folder orphaned under connections/, ~/.kos/google gone, the owner signed out, the token unrevoked and unlisted, and its cached calendar deleted as stray. | Record written pending first, then the move, then finalised; each failure undoes the steps before it; a start finishes or takes back a pending move and adopts an orphaned folder holding the pinned address. The legacy cache is kept until an account adopts it, and an off or write-scope account's until it reconnects. Each failure point and a second start tested. |
+| Dec 8 | connections audit | M | A record that could not be read was taken for empty: the next change overwrote it, losing every account, orphaning their tokens, and the calendar deleted their cached events. | Only a missing record is empty; any other failure is shown from a backup written whole with every save, refuses every save, deletes nothing, and is said on GET /api/connections. Tested with a truncated file, a folder in its place and a missing record. |
+| Dec 8 | connections audit | M | uv's environments moved with the older Google folder name its old place (links, pyvenv.cfg), which the jail denies. | Deleted on the move and rebuilt by an install before the account's server starts. Tested on a layout with links. |
+| Dec 8 | connections audit | L | Removing an account revoked and deleted its tokens only after the reload: a reload that failed left them on disk, out of the record. | Revoke and delete in a finally. Tested. |
+| Dec 8 | connections audit | L | The jail denied the accounts' folder and KOS's secrets by the path as named: a KOS_CONNECTIONS_DIR reached through a link was readable where it really is. | Every home, secret and allowed folder by its real path too. Tested with a linked folder. |
+| Dec 8 | connections audit | L | Microsoft's install trusted whatever tarball the registry served for 0.190.5. | Its sha512 is pinned in code; an install whose npm record names another is not run and is started over. Tested. |
+| Dec 8 | connections audit | L, injection | Outlook mail read as Graph's JSON tainted the turn by account, not by sender. | The sender is read from from.emailAddress.address, as Google's From line is. Tested. |
+| Dec 8 | connections audit | L | A Microsoft sign-in holding extra scopes told the owner to reconnect, which brings them back: Microsoft grants everything consented for the app. | The error says to remove those permissions from the app registration or the tenant's consent first. |
+| Dec 8 | connections build | M | An account added but never settled (its first sign-in ended early, the login exiting before its device code) read as connected once any sign-in sat in its folder, with no pinned address: a token KOS never checked could have run. | No account is connected before its address is pinned; only a settled sign-in pins it. Tested. |
+| Dec 8 | connections build | M | A Google sign-in that once held write scopes (the older KOS's changes and send modes) would get them back: Google hands an app's earlier grant back with a new one. | Such an account is never run (needs reconnect, naming the scopes); reconnecting revokes the old grant first, and any sign-in that grants more than read-only is revoked and deleted. Tested. |
+| Dec 8 | connections build | M | Two accounts signed in as one address would share a grant: removing one revokes the other's. | A second account of the same provider and address is refused at sign-in; its tokens are deleted, never revoked. Tested. |
+| Dec 8 | connections build | L | Every account's folder sits under ~/.kos/connections, beside the record of them. | Each server's jail denies the whole folder, its own read back, writes only in its own server folders (never their entries), and the record and the vault denied; every other jailed program is denied all of it. Tested on the profile. |
+| Dec 8 | connections build | L | A KOS test that boots a kernel would read the owner's ~/.kos/google and move it into ~/.kos/connections. | The test run's global setup points KOS_GOOGLE_DIR and KOS_CONNECTIONS_DIR at its own temporary folder. |
+| Dec 8 | #647 | M, injection | The admin-approval address was checked by host and path only, and fell back to the address kept in the record when it was asked: a record changed on disk, or a query naming another app or more scopes, would be forwarded to an organization's admin. | Built afresh from the vault's client id and the four read scopes every time, never the kept one; the dashboard and `kos connections` show it only when its client id is this app's, its scopes exactly the four reads, its return address the native-client one and nothing else is in it. Tested. |
+| Dec 8 | #647 | L, injection | `kos connections` printed the approval address unchecked, and an account's error and jail problem as the host gave them, control characters and all (a terminal escape could rewrite the screen). | The address is checked as above; every word from the host is put on one line with control characters and the marks that turn text around made spaces. Tested. |
+| Dec 8 | #647 | L | The sign-in and approval checks answered the text they were given, not the address they parsed, so what was opened could differ from what was checked. | Each answers the parsed address (`URL.href`), and that is what is opened and linked. Tested. |
 | Dec 8 | #646 | H, injection | An ask named the element a browser step's ref points at by parsing look-shaped lines out of any browser result's text, so a page read, a script's output or a mail body that spelled `button "Archive" @e88` renamed the look's "Delete forever" and the card said Click "Archive". | Names come only as data from the page's accessibility tree (`Seen.refs`, the controls a look or snapshot listed), never from any result's text; the map is dropped on another address, a tab switched or opened, a result that does not say where the tab is (a script, an act that did not look), and a reload that renames a ref (`kernel/seenrefs.ts`). Tested with the forged line. |
 | Dec 8 | #646 | M, injection | A name is still the page's choice: it could close the card's quotes and pass for another site (`x” on yourbank.com` with U+202E), or call a destructive control "Cancel". | The role is said with the name ("the button “Cancel”"); quote marks and control characters are stripped and direction marks shown as code points; the site stays on the place line, never beside the name; a harmless-sounding name on a risky ask is said to be the page's own, on the warn tint; the raw ref stays in Details' arguments. |
 | Dec 8 | #646 | M, injection | The redesigned card moved "After reading: ..." into Details on an ask the taint held, so what the turn read left the card's face (and Discord and iMessage). | It stays on the face beside the notice, naming up to three sources, on every surface. |
@@ -217,6 +234,85 @@ could have triggered.
 | Dec 8 | #646 | L, injection | Names a look listed were not cut, unlike the model's line. | Cut at the line's 100 characters. |
 | Dec 8 | #646 | L, injection | The harmless-name flag matched whole names exactly, so "Cancel.", "Cancel ✕", "No, thanks", "Close dialog" or a Cyrillic "Сancel" passed. | Names are folded (NFKC, case, Cyrillic and Greek look-alikes read as Latin, punctuation and symbols dropped) and flagged by their first word, or when they have no words at all. Look-alikes from other scripts are not folded. |
 | Dec 8 | #646 | L, injection | U+2028 and U+2029 survived in a quoted name, and a submit button's value kept its line breaks; a page-chosen role token could read as a word of the title ("the pay “X”"). | Both stripped from names, submit and image values whitespace-collapsed, and only the roles a look lists as controls are said. |
+
+## Connected accounts
+
+Several Google and Microsoft accounts, personal and work or school, each
+read through its own MCP server (docs/connections.md). What could go wrong,
+and what holds:
+
+- **Many tokens.** Each account's tokens are in its own folder,
+  `~/.kos/connections/<id>/credentials` (Google: one file per address;
+  Microsoft: MSAL's cache, AES-256-GCM, its key file beside it, never the
+  Keychain), 0700/0600, written by its server alone. KOS reads them only
+  to know who signed in and what was granted, never a token's value, and
+  acts only on lone regular files opened without following a link. The
+  record (`~/.kos/connections.json`: labels, switches, the primary) holds no
+  token and sits outside every server's reach. App registrations live in
+  the vault: Google's client id and secret, Microsoft's client id (a public
+  client, no secret). Removing an account revokes it where the provider can
+  (Google) and deletes its whole folder; Microsoft has no revoke a public
+  client can call, so the owner removes KOS's access in their account too
+  (docs/connections.md says where).
+- **One account's server reading another's tokens.** Each server runs in
+  KOS's jail: the owner's home and the whole connections folder unreadable,
+  its own folder read back, writes only inside its own credentials, home,
+  logs, attachments and tmp (never the folders' own entries, so none can
+  be swapped for a link), the vault, the record and the rest of ~/.kos
+  denied, every KOS port shut. On a Mac a server that cannot be jailed does
+  not start. In the container the container is the jail. On a Linux without
+  bubblewrap a server is neither installed nor started: the account says
+  it cannot run there and why.
+- **Cross-account confusion.** Each account pins the address it first
+  signed in as; a sign-in as any other address is deleted and the sign-in
+  fails saying so; a second account of the same provider and address is
+  refused. A server is started with that address alone
+  (`USER_GOOGLE_EMAIL`; Microsoft's `--expected-username`, which refuses any
+  other cached account). A tool names the account it reads by label,
+  address or id, and its answer opens with KOS's own line naming the
+  account, so the model is told which account each answer came from; an
+  ambiguous label is refused, naming the accounts. The calendar keys every
+  cached row by account and drops an account's rows when it goes.
+- **Read-only.** Google signs in for `gmail.readonly`, `calendar.readonly`,
+  `drive.readonly`, `documents.readonly` and identity; its server runs with
+  read permissions alone and its sign-in tool withheld. Microsoft signs in
+  for `User.Read`, `Mail.Read`, `Calendars.Read` and `Files.Read` (MSAL adds
+  `openid`, `profile`, `offline_access`), and its server runs with
+  `--read-only`, `--allowed-scopes` naming those four and `--enabled-tools`
+  anchored to eighteen GET tools. An account whose token holds any other
+  scope is not run, and a sign-in that grants one is revoked and deleted.
+  No server's own tool is ever offered to the model: KOS calls a few reads
+  and re-exposes them as its own `connections.*` tools, none of which writes.
+- **School and work tenants.** A tenant's data is the organization's, and
+  its admin may not have approved KOS: Microsoft refuses the sign-in
+  (AADSTS65001, 90094, 90095, 90008) and the account waits in "needs admin
+  approval" with the admin-consent address the owner forwards; KOS never
+  asks for an admin-only scope. A school Google Workspace that blocks the
+  app shows its refusal in the browser; the sign-in then ends when its wait
+  runs out. Mail and files from a work or school account are read only in
+  the owner's own chats, as any account's.
+- **Invites and mail reaching the model.** Anyone can mail the owner or
+  send an invite. Every answer is fenced as outside text and taints the
+  turn: mail by its sender, files and calendars by provider and account
+  (`Google "Personal" files`). Reads are private reads, so a turn that has
+  read one and something outside asks before anything leaves. The tools
+  run only at the root and in the owner's own chats: withheld where others
+  read the answer or a room's talk rides in, refused outright for a
+  guest's work. The per-turn note names accounts and how they stand, never
+  a word a provider wrote; the schedule note withholds every account
+  event's title.
+- **The server's network reach.** A server's jail leaves the network open
+  (it talks to its provider) but for KOS's own ports. A pinned server could
+  still reach any host; what limits it is the pin (exact versions:
+  workspace-mcp 2.7.0 with its dependencies frozen to 2026-11-25;
+  @softeria/ms-365-mcp-server 0.190.5, installed with `--ignore-scripts`,
+  no optional dependencies and nothing published after 2026-11-24), its
+  read-only scopes, and its tools: Microsoft's `download-bytes` takes only
+  a plain relative Graph path, and the tool that mints download links is
+  not enabled. A supply-chain change needs a new pin, reviewed.
+- **Device login.** Microsoft's sign-in is a device code. The code and its
+  page are shown on Settings and in `kos connections` alone, never to the
+  model, and only Microsoft's own device-login page is shown or opened.
 
 ## Prompt injection
 
@@ -227,8 +323,9 @@ can never get an action past the owner.
 ### Where untrusted text gets in
 
 - Web pages (browser, Chrome, http.fetch) and page artifacts' errors.
-- Mail, calendar events, Drive files and Docs (Google), and calendar
-  events read through `calendar.range`.
+- Mail, calendar events and files of every connected account (Google,
+  Microsoft, personal and work or school), and account events read
+  through `calendar.range`.
 - Discord and iMessage messages from guests, and guest-supplied table rows
   (e.g. LeetCode usernames).
 - Files in the workspace, uploads, skill output, daemon output, kos.log.
@@ -478,6 +575,17 @@ today's row on a retry after the run has read outside text.
 
 ### Gaps
 
+- A connected account's server may reach any host on the network (its
+  jail shuts only KOS's own ports), localhost and the LAN included: another
+  program listening on this computer or a device on the Wi-Fi (a router's
+  page, a printer, a dev server) is reachable from it. An allow-list of each provider's hosts
+  (Google's APIs, graph.microsoft.com, login.microsoftonline.com) would
+  close it; macOS's sandbox cannot filter by host name, so it needs a proxy.
+- Microsoft has no token revoke a public client can call: removing an
+  account deletes its tokens here, and the refresh token stays valid at
+  Microsoft until it lapses or the owner removes KOS's access.
+- A school Google Workspace that blocks KOS is seen only as a sign-in that
+  never finished, not as "needs admin approval".
 - Google Calendar is read through get_events' text, not structured data.
   A title with line breaks could write whole lines of its own, one naming
   a real event's id; such a page has more event lines than Google said it

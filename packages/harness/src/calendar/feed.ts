@@ -1,10 +1,10 @@
 import type { SettingsStore } from "../store/settings.js";
-import type { GoogleCalendar } from "./google.js";
+import { type AccountCalendars, type AccountSourceStatus, type CalendarAccount, defaultCalendars } from "./accounts.js";
 import type { Reminders } from "./reminders.js";
 import { type LocalCalendar, type LocalInput, type LocalPatch, parseLocalId, REMINDER_LEAD_MAX, REMINDERS_MAX } from "./local.js";
 import type { RunsCalendar } from "./runs.js";
 import type { TasksCalendar } from "./tasks.js";
-import { type Authorship, type CalendarItem, type CalendarSource, type ItemDetail, type Range, type Reach, type Scope, SOURCE_IDS, type SourceId, type SourceStatus } from "./types.js";
+import { ACCOUNT_SOURCES, type Authorship, type CalendarItem, type CalendarSource, type ItemDetail, type Range, type Reach, type Scope, SOURCE_IDS, type SourceId, type SourceStatus } from "./types.js";
 import { DAY_MS, isoInstant, isZone } from "./zone.js";
 
 /**
@@ -17,15 +17,18 @@ export const CALENDAR_SETTINGS_KEY = "calendar";
 export const RANGE_DAYS_MAX = 400;
 
 export interface CalendarSettings {
+  /** Every connected account's refresh and reminders (named before there were other providers), and the calendars of the account an older KOS's single Google sign-in became. */
   google: {
-    /** Calendar ids to read; "primary" is the owner's own. */
+    /** That account's calendar ids, until it has its own under `accounts`; "primary" is the owner's own. */
     calendars: string[];
     refreshMinutes: number;
     pastDays: number;
     futureDays: number;
-    /** Minutes before a Google event KOS reminds the owner; none by default, since Google reminds them itself. */
+    /** Minutes before a connected account's event KOS reminds the owner; none by default, since the provider reminds them itself. */
     reminders: number[];
   };
+  /** Each account's calendar ids, by account id; an account without an entry reads its own (Google "primary", Microsoft "default"). */
+  accounts: Record<string, { calendars: string[] }>;
   /** Minutes before a timed KOS-calendar event KOS reminds the owner when the event names none. */
   defaultReminders: number[];
   /** Whether each of the owner's turns is told their schedule (note.ts). */
@@ -34,12 +37,22 @@ export interface CalendarSettings {
 
 export const CALENDAR_DEFAULTS: CalendarSettings = {
   google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] },
+  accounts: {},
   defaultReminders: [10],
   note: true,
 };
 
 const LIMITS = { refreshMinutes: [5, 1440], pastDays: [0, 90], futureDays: [1, 365] } as const;
-const CALENDAR_ID = /^[A-Za-z0-9._@#+-]{1,200}$/;
+/** A Google calendar id (an address, "primary") or a Microsoft one (base64 with "=", "-", "_"), or "default". */
+const CALENDAR_ID = /^[A-Za-z0-9._@#+=\/-]{1,400}$/;
+const ACCOUNT_ID = /^acc_[0-9a-f]{10}$/;
+
+function calendarList(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 10 || !value.every((c) => typeof c === "string" && CALENDAR_ID.test(c))) {
+    throw new Error(`${name} is a list of 1 to 10 calendar ids, such as ["primary"]`);
+  }
+  return [...new Set(value as string[])];
+}
 
 function minutesList(value: unknown, name: string): number[] {
   if (!Array.isArray(value) || value.length > REMINDERS_MAX || !value.every((v) => Number.isInteger(v) && v >= 0 && v <= REMINDER_LEAD_MAX)) {
@@ -77,14 +90,24 @@ export function applySettings(base: CalendarSettings, patch: Record<string, unkn
   if (g !== undefined) {
     if (!g || typeof g !== "object") throw new Error("google is an object");
     const google = g as Record<string, unknown>;
-    if (google.calendars !== undefined) {
-      if (!Array.isArray(google.calendars) || google.calendars.length < 1 || google.calendars.length > 10 || !google.calendars.every((c) => typeof c === "string" && CALENDAR_ID.test(c))) {
-        throw new Error("google.calendars is a list of 1 to 10 calendar ids, such as [\"primary\"]");
-      }
-      out.google.calendars = [...new Set(google.calendars as string[])];
-    }
+    if (google.calendars !== undefined) out.google.calendars = calendarList(google.calendars, "google.calendars");
     for (const key of ["refreshMinutes", "pastDays", "futureDays"] as const) if (google[key] !== undefined) out.google[key] = bounded(google[key], key);
     if (google.reminders !== undefined) out.google.reminders = minutesList(google.reminders, "google.reminders");
+  }
+  const a = patch.accounts;
+  if (a !== undefined) {
+    if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error("accounts is an object of account ids");
+    for (const [id, entry] of Object.entries(a as Record<string, unknown>)) {
+      if (!ACCOUNT_ID.test(id)) throw new Error(`${id} is not an account id`);
+      // null goes back to the account's own calendar.
+      if (entry === null) {
+        delete out.accounts[id];
+        continue;
+      }
+      if (!entry || typeof entry !== "object") throw new Error(`accounts.${id} is { calendars: [...] } or null`);
+      out.accounts[id] = { calendars: calendarList((entry as Record<string, unknown>).calendars, `accounts.${id}.calendars`) };
+    }
+    if (Object.keys(out.accounts).length > 50) throw new Error("at most 50 accounts have calendars of their own");
   }
   return out;
 }
@@ -93,10 +116,10 @@ export interface FeedQuery {
   range: Range;
   /** Sources to read; all when absent. */
   sources?: readonly SourceId[];
-  /** Never wait on Google: the cache as it is. */
+  /** Never wait on a connected account: the cache as it is. */
   cachedOnly?: boolean;
-  /** Whether this reader may see the owner's Google account (google/reach.ts); withheld, not an error, when not. */
-  google: boolean;
+  /** Whether this reader may see the owner's connected accounts (the connections tools' reach); withheld, not an error, when not. */
+  accounts: boolean;
   /** The tasks lists and schedules this reader reaches; all when absent. */
   reach?: Reach;
 }
@@ -106,7 +129,10 @@ export interface Feed {
   to: string;
   timezone: string;
   items: CalendarItem[];
+  /** One status per provider, over its accounts (the most stale, the first error): what an older reader shows. */
   sources: Partial<Record<SourceId, SourceStatus>>;
+  /** Each connected account's own status, by account id, with its label and colour. */
+  accounts: Record<string, AccountSourceStatus>;
 }
 
 /** A range from the API's or a tool's words: instants or dates; checked for order and length. */
@@ -124,7 +150,7 @@ export function byStart(a: CalendarItem, b: CalendarItem): number {
 
 export interface CalendarDeps {
   local: LocalCalendar;
-  google: GoogleCalendar;
+  accounts: AccountCalendars;
   runs: RunsCalendar;
   tasks: TasksCalendar;
   settings: SettingsStore;
@@ -133,8 +159,8 @@ export interface CalendarDeps {
 
 export class Calendar {
   readonly local: LocalCalendar;
-  readonly google: GoogleCalendar;
-  private readonly sources: Record<SourceId, CalendarSource>;
+  readonly accounts: AccountCalendars;
+  private readonly sources: Record<"local" | "cron" | "task", CalendarSource>;
   /** Off while the calendar module is switched off: routes refuse, the note says nothing, nothing is posted. */
   active = false;
   /** What posts reminders, once made (index.ts). */
@@ -142,8 +168,8 @@ export class Calendar {
 
   constructor(private readonly deps: CalendarDeps) {
     this.local = deps.local;
-    this.google = deps.google;
-    this.sources = { local: deps.local, google: deps.google, cron: deps.runs, task: deps.tasks };
+    this.accounts = deps.accounts;
+    this.sources = { local: deps.local, cron: deps.runs, task: deps.tasks };
   }
 
   timezone(): string {
@@ -155,12 +181,20 @@ export class Calendar {
     return parseCalendarSettings(this.deps.settings.get(CALENDAR_SETTINGS_KEY));
   }
 
+  /** An account's calendar ids: its own entry, the migrated Google account's older setting, or its provider's default. */
+  calendarsOf(account: CalendarAccount, legacy: string | null, settings: CalendarSettings = this.settings()): string[] {
+    return settings.accounts[account.id]?.calendars ?? (account.provider === "google" && account.id === legacy ? settings.google.calendars : defaultCalendars(account.provider));
+  }
+
   setSettings(patch: Record<string, unknown>): CalendarSettings {
+    const legacy = this.accounts.legacy();
     const before = this.settings();
     const next = applySettings(before, patch);
     this.deps.settings.set(CALENDAR_SETTINGS_KEY, next);
-    // Calendars no longer read are not kept.
-    if (next.google.calendars.join("|") !== before.google.calendars.join("|")) this.google.forget();
+    // An account's calendars no longer read are not kept.
+    for (const { account } of this.accounts.sync()) {
+      if (this.calendarsOf(account, legacy, before).join("|") !== this.calendarsOf(account, legacy, next).join("|")) this.accounts.forget(account.id);
+    }
     return next;
   }
 
@@ -168,23 +202,35 @@ export class Calendar {
   async read(query: FeedQuery): Promise<Feed> {
     const range = checkRange(query.range);
     const wanted = query.sources?.length ? SOURCE_IDS.filter((s) => query.sources!.includes(s)) : SOURCE_IDS;
-    const results = await Promise.all(
-      wanted.map(async (id): Promise<[SourceId, CalendarItem[], SourceStatus]> => {
-        if (id === "google" && !query.google) return [id, [], { ok: true, withheld: true }];
-        try {
-          const result = await this.sources[id].read(range, { ...(query.cachedOnly ? { cachedOnly: true } : {}), ...(query.reach ? { reach: query.reach } : {}) });
-          return [id, result.items, result.status];
-        } catch (err) {
-          return [id, [], { ok: false, error: err instanceof Error ? err.message : String(err) }];
-        }
-      }),
-    );
+    const options = { ...(query.cachedOnly ? { cachedOnly: true } : {}), ...(query.reach ? { reach: query.reach } : {}) };
+    const own = wanted.filter((id): id is "local" | "cron" | "task" => id in this.sources);
+    const providers = ACCOUNT_SOURCES.filter((p) => wanted.includes(p));
+    const [results, accounts] = await Promise.all([
+      Promise.all(
+        own.map(async (id): Promise<[SourceId, CalendarItem[], SourceStatus]> => {
+          try {
+            const result = await this.sources[id].read(range, options);
+            return [id, result.items, result.status];
+          } catch (err) {
+            return [id, [], { ok: false, error: err instanceof Error ? err.message : String(err) }];
+          }
+        }),
+      ),
+      providers.length && query.accounts ? this.accounts.read(range, { ...options, providers }) : Promise.resolve({ items: [], accounts: {} }),
+    ]);
+    const sources: Partial<Record<SourceId, SourceStatus>> = Object.fromEntries(results.map(([id, , status]) => [id, status]));
+    // Withheld only where there is an account to withhold: a provider with none is not connected, here or not.
+    const connected = query.accounts ? undefined : new Set(this.accounts.sync().map(({ account }) => account.provider));
+    for (const provider of providers) {
+      sources[provider] = connected?.has(provider) ? { ok: true, withheld: true } : providerStatus(provider, Object.values(accounts.accounts).filter((a) => a.provider === provider));
+    }
     return {
       from: isoInstant(range.from),
       to: isoInstant(range.to),
       timezone: this.timezone(),
-      items: results.flatMap(([, items]) => items).sort(byStart),
-      sources: Object.fromEntries(results.map(([id, , status]) => [id, status])),
+      items: [...results.flatMap(([, items]) => items), ...accounts.items].sort(byStart),
+      sources,
+      accounts: accounts.accounts,
     };
   }
 
@@ -228,9 +274,23 @@ export class Calendar {
       const named = occurrence ?? local.occurrence;
       return { eventId: local.eventId, ...(named ? { occurrence: named } : {}) };
     }
-    if (id.startsWith("google:")) throw new Error("Google events are read-only in KOS for now: change it in Google Calendar");
+    if (id.startsWith("google:") || id.startsWith("microsoft:")) throw new Error("a connected account's events are read-only in KOS: change it in Google Calendar or Outlook");
     if (id.startsWith("cron:")) throw new Error("a schedule's run is changed through its schedule (cron tools, or the Schedule page)");
     if (id.startsWith("task:")) throw new Error("a task is changed through its list (tasks.complete, tasks.set_due)");
     throw new Error(`${id} is not an item of KOS's calendar; its ids look like local:evt_… (from calendar.range)`);
   }
+}
+
+const PROVIDER_NAMES: Record<(typeof ACCOUNT_SOURCES)[number], string> = { google: "Google", microsoft: "Microsoft" };
+
+/** A provider's status over its accounts, for a reader that knows one source per provider: none connected, or the most stale and the first error. */
+export function providerStatus(provider: (typeof ACCOUNT_SOURCES)[number], accounts: readonly SourceStatus[]): SourceStatus {
+  if (!accounts.length) return { ok: false, error: `${PROVIDER_NAMES[provider]} is not connected` };
+  const ok = accounts.filter((a) => a.ok);
+  if (!ok.length) return { ok: false, error: accounts[0]!.error ?? "unavailable" };
+  const stale = ok.some((a) => a.stale);
+  const times = ok.map((a) => a.fetchedAt);
+  const fetchedAt = times.includes(null) || times.includes(undefined) ? null : times.sort()[0]!;
+  const error = accounts.find((a) => a.error)?.error;
+  return { ok: true, stale, fetchedAt, ...(error ? { error } : {}) };
 }

@@ -1,20 +1,21 @@
 import type { Calendar } from "./feed.js";
-import type { CalendarItem, Reach, SourceStatus } from "./types.js";
+import type { AccountSourceStatus } from "./accounts.js";
+import { type CalendarItem, fromAccount, type Reach, type SourceStatus } from "./types.js";
 import { addDays, dateAt, startOfDate, wallAt } from "./zone.js";
 
 /**
  * The owner's day, told to each of their turns on both engines, beside the
  * clock: today's items not yet over and the next few after, from the cache
- * alone (a turn never waits on Google), in a few lines.
+ * alone (a turn never waits on a connected account), in a few lines.
  *
- * Text someone else wrote never enters it. A Google event's title, an
+ * Text someone else wrote never enters it. An account event's title, an
  * event a turn wrote after reading outside text, a task a guest or such a
  * turn wrote: each is shown by its time and where it is from, with its
  * words left out. Fencing them instead would put outside text in every
  * turn, which would then have to be tainted, and every turn of the owner's
  * would lose Auto and its saved yeses whenever an invite sat on the
  * calendar. The titles are one calendar.range call away, which fences and
- * taints as any Google read does.
+ * taints as any account read does.
  */
 
 /** Items of today shown at most, and items after today. */
@@ -42,7 +43,7 @@ function day(at: number, zone: string): string {
 function label(item: CalendarItem): string {
   const what = item.kind === "deadline" ? "Deadline: " : item.kind === "reminder" ? "Reminder: " : item.kind === "task" ? "Due: " : "";
   if (item.trust === "external") {
-    const from = item.source === "google" ? "an event on Google Calendar" : item.source === "task" ? `a task in ${item.list}` : "an event written after reading outside text";
+    const from = fromAccount(item) ? `an event on ${item.source === "google" ? "Google" : "Microsoft"} "${item.accountLabel ?? item.account}"` : item.source === "task" ? `a task in ${item.list}` : "an event written after reading outside text";
     return `${what}${from} (title not shown)`;
   }
   const title = Array.from(item.title).length > TITLE_MAX ? `${Array.from(item.title).slice(0, TITLE_MAX - 1).join("")}…` : item.title;
@@ -64,17 +65,20 @@ function when(item: CalendarItem, zone: string, withDay: boolean): string {
   return `${prefix}${clock(start, zone)}-${clock(Date.parse(item.end), zone)}`;
 }
 
-function googleLine(status: SourceStatus | undefined, now: number, zone: string): string | undefined {
-  if (!status || status.withheld) return status?.withheld ? "Google Calendar is not read in this chat, so its events are not shown." : undefined;
-  if (!status.ok) return undefined;
-  if (!status.stale) return undefined;
+/** A line for an account shown from a stale cache; none for one that is fresh or failed. */
+function staleLine(status: AccountSourceStatus, now: number, zone: string): string | undefined {
+  if (!status.ok || !status.stale) return undefined;
   const at = status.fetchedAt ? Date.parse(status.fetchedAt) : undefined;
   const asOf = at === undefined ? "never fetched" : `as of ${day(at, zone)} ${clock(at, zone)}`;
-  return `Google Calendar shown from the cache, ${asOf}${status.error ? ` (it could not be refreshed: ${status.error.slice(0, 120)})` : ""}.`;
+  return `${status.provider === "google" ? "Google" : "Microsoft"} "${status.label}" shown from the cache, ${asOf}${status.error ? ` (it could not be refreshed: ${status.error.slice(0, 120)})` : ""}.`;
+}
+
+function withheld(sources: Partial<Record<string, SourceStatus>>): boolean {
+  return sources.google?.withheld === true || sources.microsoft?.withheld === true;
 }
 
 /** The note, or undefined when there is nothing to say. Never throws into a turn. */
-export async function scheduleNote(calendar: Calendar, options: { now: number; google: boolean; reach?: Reach }): Promise<string | undefined> {
+export async function scheduleNote(calendar: Calendar, options: { now: number; accounts: boolean; reach?: Reach }): Promise<string | undefined> {
   try {
     if (!calendar.active || !calendar.settings().note) return undefined;
     const zone = calendar.timezone();
@@ -83,7 +87,7 @@ export async function scheduleNote(calendar: Calendar, options: { now: number; g
     const from = startOfDate(today, zone);
     const tomorrow = startOfDate(addDays(today, 1), zone);
     const to = startOfDate(addDays(today, 1 + AHEAD_DAYS), zone);
-    const feed = await calendar.read({ range: { from, to }, sources: ["local", "google", "task"], cachedOnly: true, google: options.google, ...(options.reach ? { reach: options.reach } : {}) });
+    const feed = await calendar.read({ range: { from, to }, sources: ["local", "google", "microsoft", "task"], cachedOnly: true, accounts: options.accounts, ...(options.reach ? { reach: options.reach } : {}) });
     const shown = feed.items.filter((i) => !i.cancelled && !i.done);
     const over = (i: CalendarItem): boolean => (i.end ? Date.parse(i.end) <= now : !i.allDay && Date.parse(i.start) < now);
     const todays = shown.filter((i) => Date.parse(i.start) < tomorrow && !over(i));
@@ -100,8 +104,11 @@ export async function scheduleNote(calendar: Calendar, options: { now: number; g
       lines.push("Next:");
       for (const item of next) lines.push(`- ${when(item, zone, true)} ${label(item)}${handle(item)}`);
     }
-    const google = googleLine(feed.sources.google, now, zone);
-    if (google) lines.push(google);
+    if (withheld(feed.sources)) lines.push("Connected calendars are not read in this chat, so their events are not shown.");
+    for (const status of Object.values(feed.accounts)) {
+      const line = staleLine(status, now, zone);
+      if (line) lines.push(line);
+    }
     if (shown.some((i) => i.trust === "external")) lines.push("Titles not shown are outside text: calendar.range reads them, fenced, when the owner asks about them.");
     return ["## Schedule", ...lines].join("\n");
   } catch {
