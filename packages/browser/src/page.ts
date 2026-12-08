@@ -740,6 +740,7 @@ export class Page {
 
   /** The whole page as an outline, each element with its ref. */
   async tree(scope?: string): Promise<{ text: string; cut: boolean; refs: RefNames; unread: string[] }> {
+    this.freshDocument();
     if (scope) this.refsOnly(`looking within ${scope}`);
     const { nodes, unread } = await this.nodes(scope);
     const tree = treeOf(nodes, this.refs);
@@ -1820,6 +1821,12 @@ export class Page {
     const metrics = await this.send("Page.getLayoutMetrics");
     const view = (metrics["cssVisualViewport"] ?? metrics["layoutViewport"] ?? {}) as { clientWidth?: number; clientHeight?: number };
     return { width: view.clientWidth ?? 1280, height: view.clientHeight ?? 800 };
+  }
+
+  /** The document the tab holds now, as its loader names it: a reload or a submit to the same address is another one. */
+  currentDocument(): string {
+    this.freshDocument();
+    return this.documentId;
   }
 
   /** A new document: its elements are new, and so are their refs. */

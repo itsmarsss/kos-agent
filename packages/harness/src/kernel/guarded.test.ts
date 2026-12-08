@@ -801,8 +801,8 @@ describe("GuardedTools", () => {
   describe("a browser step's ask", () => {
     const page = "https://mail.example/inbox";
     const look = (): void =>
-      registry.register({ name: "browser.look", description: "l", inputSchema: { type: "object" } }, () => ({ text: 'Can be acted on:\nbutton "Delete forever" @e88', page: { url: page, refs: { e88: { role: "button", name: "Delete forever" } } } }));
-    const act = (): void => registry.register({ name: "browser.act", description: "a", inputSchema: { type: "object" } }, () => ({ text: "clicked", page: { url: page } }), { floor: "risky" });
+      registry.register({ name: "browser.look", description: "l", inputSchema: { type: "object" } }, () => ({ text: 'Can be acted on:\nbutton "Delete forever" @e88', page: { url: page, document: "d1", refs: { e88: { role: "button", name: "Delete forever" } } } }));
+    const act = (): void => registry.register({ name: "browser.act", description: "a", inputSchema: { type: "object" } }, () => ({ text: "clicked", page: { url: page, document: "d1" } }), { floor: "risky" });
     const asked = async (tools: ReturnType<typeof guarded>): Promise<unknown> => {
       const acted = tools.execute("browser.act", { actions: [{ click: "@e88" }] });
       await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
@@ -838,7 +838,7 @@ describe("GuardedTools", () => {
     it("forgets what a look listed once the turn is on another tab, even at the same address", async () => {
       look();
       act();
-      registry.register({ name: "browser.use_tab", description: "u", inputSchema: { type: "object" } }, () => ({ text: "Now on tab t2.", page: { url: page } }));
+      registry.register({ name: "browser.use_tab", description: "u", inputSchema: { type: "object" } }, () => ({ text: "Now on tab t2.", page: { url: page, document: "d1" } }));
       const tools = guarded({ conversationId: "c1" });
       await tools.execute("browser.look", {});
       await tools.execute("browser.use_tab", { tab: "t2" });

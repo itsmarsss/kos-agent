@@ -26,6 +26,8 @@ export interface ToolOutput {
 export interface PageSeen {
   url?: string;
   refs?: AskTargets;
+  /** The document the tab held: a reload or a submit to the same address is another, with other refs. */
+  document?: string;
 }
 
 export type ToolHandler = (

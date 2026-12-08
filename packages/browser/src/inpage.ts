@@ -375,8 +375,8 @@ export function controls(scope: string | null, max: number): Element[] {
     const by = byIds(el, "aria-labelledby") || squash(el.getAttribute("aria-label") ?? "");
     if (by) return by;
     if (el instanceof HTMLInputElement) {
-      if (el.type === "submit" || el.type === "reset" || el.type === "button") return el.value || (el.type === "submit" ? "Submit" : el.type === "reset" ? "Reset" : "");
-      if (el.type === "image") return el.alt || el.value || "Submit";
+      if (el.type === "submit" || el.type === "reset" || el.type === "button") return squash(el.value) || (el.type === "submit" ? "Submit" : el.type === "reset" ? "Reset" : "");
+      if (el.type === "image") return squash(el.alt) || squash(el.value) || "Submit";
     }
     if (el instanceof HTMLOptionElement) return squash(el.label || el.text);
     const labels = (el as HTMLInputElement).labels;

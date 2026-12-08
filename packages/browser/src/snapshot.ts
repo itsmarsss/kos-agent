@@ -288,7 +288,8 @@ export function indexOf(controls: Control[], total: number, refs: Refs, max = IN
     groups.set(key, lines);
     const ref = refs.refOf(c.node, c.via);
     const line = describe(c.role, c.name, c.states, VALUED.has(c.role) ? (c.value ?? "") : "", ref);
-    lines.push({ line: c.more ? `${line} (+${c.more} more like it)` : line, ref, named: { role: c.role, name: c.name } });
+    // Named as the line names it: cut where the model's line is cut.
+    lines.push({ line: c.more ? `${line} (+${c.more} more like it)` : line, ref, named: { role: c.role, name: clip(c.name, 100) } });
   }
   const ordered: Listed[] = [];
   for (const [dialog, lines] of groups) {

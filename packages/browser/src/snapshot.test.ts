@@ -88,6 +88,9 @@ describe("the index of a page", () => {
     expect(Object.keys(refs)).toHaveLength(60);
     expect(refs["e1"]).toEqual({ role: "button", name: "B0" });
     expect(refs["e61"]).toBeUndefined();
+    // A name is cut where the model's line cuts it, however the page wrote it.
+    const long = indexOfControls([{ node: 1, role: "button", name: "y".repeat(500), states: [] }], 1, new Refs());
+    expect(long.refs["e1"]!.name.length).toBe(100);
   });
 });
 

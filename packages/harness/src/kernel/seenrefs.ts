@@ -15,24 +15,27 @@ import type { PageSeen } from "../agent/registry.js";
  *
  * A ref keeps its element while its document lives and a new document
  * numbers from e1 again, so what was listed is dropped whenever the tab may
- * be on another page: a result from another address, one that does not say
- * where it ended (a script, an act that did not look), a tab switched or
- * opened, or a look that names a known ref as something else (a reload).
+ * hold another document: another document id (a reload or a submit to the
+ * same address), another address, a result that does not say which document
+ * it ended on (a script, an act that did not look), a tab switched or
+ * opened, or a look that names a known ref as something else.
  */
 export class SeenRefs {
   private refs = new Map<string, RefTarget>();
   private url: string | undefined;
+  private document: string | undefined;
 
   /** Keep what a browser result listed, or forget it all when the tab may have moved. */
   note(page: PageSeen | undefined): void {
-    if (!page?.url) return this.clear();
+    if (!page?.url || !page.document) return this.clear();
     const listed = Object.entries(page.refs ?? {});
-    const moved = page.url !== this.url || listed.some(([ref, seen]) => {
+    const moved = page.url !== this.url || page.document !== this.document || listed.some(([ref, seen]) => {
       const known = this.refs.get(ref);
       return known !== undefined && (known.role !== seen.role || known.name !== seen.name);
     });
     if (moved) this.refs = new Map();
     this.url = page.url;
+    this.document = page.document;
     for (const [ref, seen] of listed) this.refs.set(ref, seen);
   }
 
@@ -40,6 +43,7 @@ export class SeenRefs {
   clear(): void {
     this.refs = new Map();
     this.url = undefined;
+    this.document = undefined;
   }
 
   /** The elements a call's arguments point at by ref, as the looks listed them; undefined when it names none known. */

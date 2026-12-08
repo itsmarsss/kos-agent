@@ -168,7 +168,7 @@ function urlsOf(input: Record<string, unknown>): string[] {
 
 /** A page's result: its words, its pictures, and where it ended with what its look listed, for the asks that follow. */
 function answer(seen: Seen): ToolOutput {
-  const page = { ...(seen.url ? { url: seen.url } : {}), ...(seen.refs ? { refs: seen.refs } : {}) };
+  const page = { ...(seen.url ? { url: seen.url } : {}), ...(seen.refs ? { refs: seen.refs } : {}), ...(seen.document ? { document: seen.document } : {}) };
   return { text: seen.text, ...(seen.images.length ? { images: seen.images } : {}), ...(seen.endUnseen ? { endUnseen: true } : {}), ...(Object.keys(page).length ? { page } : {}) };
 }
 

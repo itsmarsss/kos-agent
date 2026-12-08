@@ -35,6 +35,8 @@ export interface Seen {
   endUnseen?: boolean;
   /** The elements a look or snapshot listed, by ref, from the page's tree: never read out of the text, which the page writes. */
   refs?: RefNames;
+  /** The document the tab held when it was seen: refs belong to one document, and a reload at the same address is another. */
+  document?: string;
 }
 
 /** A tab as the hands use it: its page, and a picture of it. */
@@ -125,12 +127,12 @@ export async function seeAfter(tab: Tab, then: Then, scope?: string, options: Se
   };
   if (then === "read") {
     const [{ head, url }, text] = await Promise.all([heading(), page.read(scope)]);
-    return { text: `${head}${lines(page.takeNotes().join("\n"))}${fenced(text)}`, images: [], url };
+    return { text: `${head}${lines(page.takeNotes().join("\n"))}${fenced(text)}`, images: [], url, ...documentOf(page) };
   }
   if (then === "snapshot") {
     const [{ head, url }, tree] = await Promise.all([heading(), page.tree(scope)]);
     const cut = tree.cut ? "\n(cut; `scope` narrows it to one part)" : "";
-    return { text: `${head}${lines(page.takeNotes().join("\n"))}${tree.text ? fenced(tree.text) : "(nothing on the page)"}${cut}${unreadNote(tree.unread)}`, images: [], url, refs: tree.refs };
+    return { text: `${head}${lines(page.takeNotes().join("\n"))}${tree.text ? fenced(tree.text) : "(nothing on the page)"}${cut}${unreadNote(tree.unread)}`, images: [], url, refs: tree.refs, ...documentOf(page) };
   }
   const [{ head, url }, look, shot] = await Promise.all([heading(), page.index(scope), tab.capture(PICTURE.edge).catch(() => undefined)]);
   const { index } = look;
@@ -143,7 +145,14 @@ export async function seeAfter(tab: Tab, then: Then, scope?: string, options: Se
     images: shot && !same ? [{ mediaType: "image/jpeg", data: shot }] : [],
     url,
     refs: index.refs,
+    ...documentOf(page),
   };
+}
+
+/** The document a page holds now, for a Seen; nothing when the page does not say. */
+function documentOf(page: Pick<Page, "currentDocument">): { document?: string } {
+  const document = page.currentDocument();
+  return document ? { document } : {};
 }
 
 function unreadNote(hosts: string[]): string {
@@ -181,7 +190,7 @@ export async function visit(tab: Tab, urls: string[], options: { then: Then; sco
       await tab.page.release();
     }
     // Where it ended and what that page listed: what the next step's refs mean.
-    return { text: parts.join("\n\n"), images, ...(images.length && !lastSeen ? { endUnseen: true } : {}), ...(last?.url ? { url: last.url } : {}), ...(last?.refs ? { refs: last.refs } : {}) };
+    return { text: parts.join("\n\n"), images, ...(images.length && !lastSeen ? { endUnseen: true } : {}), ...(last?.url ? { url: last.url } : {}), ...(last?.refs ? { refs: last.refs } : {}), ...(last?.document ? { document: last.document } : {}) };
   });
 }
 
@@ -269,7 +278,7 @@ export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSig
       const seen = await seeAfter(tab, then, undefined, see);
       const to = seen.url ?? (await whereOrNowhere(page)).url;
       const moved = to && to !== from ? ` Now at ${to}.` : "";
-      return { text: `${doneText(done)}${moved}\n${seen.text}`.trim(), images: seen.images, ...(to ? { url: to } : {}), ...(seen.refs ? { refs: seen.refs } : {}) };
+      return { text: `${doneText(done)}${moved}\n${seen.text}`.trim(), images: seen.images, ...(to ? { url: to } : {}), ...(seen.refs ? { refs: seen.refs } : {}), ...(seen.document ? { document: seen.document } : {}) };
     } finally {
       await page.release();
     }
