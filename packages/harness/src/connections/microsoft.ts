@@ -257,7 +257,7 @@ export function adminConsentUrl(clientId: string, tenant: string | null): string
 }
 
 /** What the server's tools answer when the account's sign-in lapsed. */
-const SIGNED_OUT = /\b(no valid token|not logged in|login required|interaction_required|invalid_grant|AADSTS70043|AADSTS700082)\b/i;
+const SIGNED_OUT = /\b(no valid token|not logged in|login required|no accounts found|please log ?in first|interaction_required|invalid_grant|AADSTS70043|AADSTS700082)\b/i;
 
 export const MS_SIGN_IN_AGAIN = "This Microsoft account is not signed in, or its sign-in lapsed. Nothing was done. The owner reconnects it under Settings > Connections.";
 

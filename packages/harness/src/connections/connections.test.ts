@@ -517,3 +517,11 @@ describe("the vault opening after boot", () => {
     await mcp.deactivate!();
   });
 });
+
+describe("what Microsoft's server answers", () => {
+  it("is KOS's own words when the account is signed out, as the pinned release says it", () => {
+    const ms = createMicrosoftProvider({ secrets });
+    expect(ms.present('{"error":"No accounts found. Please login first."}')).toMatch(/^This Microsoft account is not signed in/);
+    expect(ms.present('{"value":[]}')).toBe('{"value":[]}');
+  });
+});
