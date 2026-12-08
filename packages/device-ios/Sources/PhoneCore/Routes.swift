@@ -31,6 +31,9 @@ public enum Routes {
     public let place: String?
     public let risk: String?
     public let why: String?
+    /// Why it asks, as one plain sentence, and the technical reason behind it, shown only under Details.
+    public let notice: String?
+    public let detail: String?
     public let conversationId: String?
     /// The chat asking, by the name the owner knows it by.
     public let asker: String?
@@ -50,7 +53,7 @@ public enum Routes {
     public init(
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
-      conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
+      notice: String? = nil, detail: String? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
       alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil
     ) {
       self.id = id
@@ -68,6 +71,8 @@ public enum Routes {
       self.said = said
       self.risk = risk
       self.why = why
+      self.notice = notice
+      self.detail = detail
       self.conversationId = conversationId
       self.asker = asker
       self.requestedAt = requestedAt

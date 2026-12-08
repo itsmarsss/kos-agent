@@ -104,6 +104,26 @@ struct ChatCallsTests {
     #expect(ask.alwaysTip == "Undo it in Settings, Permissions." && ask.alwaysNote == "Secrets always ask")
   }
 
+  @Test func anAskSaysWhyInASentenceAndKeepsTheReasonForDetails() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c1","title":"Chat","messages":[]}"#)
+    try draw(
+      model, "chat.ask",
+      #"{"chat":"c1","approval":{"id":"16","tool":"browser.act","title":"Click “Create key” on platform.claude.com","place":"In your Chrome","risk":"Clicks, types or fills on the page","notice":"KOS read this page's text first, so it checks with you before clicking.","detail":"Clicks, types or fills on the page, in your Chrome. After reading: a page on platform.claude.com","asker":"test"}}"#)
+    let ask = try #require(model.asks.first)
+    #expect(ask.notice == "KOS read this page's text first, so it checks with you before clicking.")
+    #expect(ask.detail == "Clicks, types or fills on the page, in your Chrome. After reading: a page on platform.claude.com")
+    #expect(ask.warning == ask.notice && ask.always == nil && ask.stepLines.isEmpty)
+  }
+
+  @Test func anOlderHostsAskWarnsInItsRiskOrReason() throws {
+    let risk = ChatModel.Ask(id: "1", tool: "browser.act", risk: "Clicks, types or fills on the page", reason: "on shop.example")
+    #expect(risk.warning == "Clicks, types or fills on the page" && risk.notice == nil && risk.detail == nil)
+    let reason = ChatModel.Ask(id: "2", tool: "browser.act", reason: "clicks, types or fills on the page, in your Chrome")
+    #expect(reason.warning == "Clicks, types or fills on the page")
+    #expect(ChatModel.Ask(id: "3", tool: "browser.act", reason: "risky tool").warning == nil)
+  }
+
   @Test func anAskTooLongToSendComesWithNothingToApprove() throws {
     let model = ChatModel()
     try draw(model, "chat.show", #"{"chat":"c1","title":"Chat","messages":[]}"#)

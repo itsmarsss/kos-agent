@@ -217,8 +217,10 @@ struct RenderTests {
         }
       }
     }
-    try render("approval-details", only: ["390"]) {
-      AskDetails(tool: AskCases.all[2].ask.tool, args: AskCases.all[2].ask.args ?? "", open: true).padding(20).frame(maxHeight: .infinity, alignment: .top).background(Theme.panel)
+    for (name, ask) in AskCases.all where name == "email" || name == "owner" {
+      try render("approval-\(name)-details", only: ["390"]) {
+        AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail, open: true).padding(20).frame(maxHeight: .infinity, alignment: .top).background(Theme.panel)
+      }
     }
   }
 

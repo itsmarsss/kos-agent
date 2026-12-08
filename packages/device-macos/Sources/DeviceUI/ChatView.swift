@@ -194,7 +194,7 @@ public struct ChatView: View {
       }
       TextField("", text: $model.draft, axis: .vertical)
         .textFieldStyle(.plain)
-        .lineLimit(1...6)
+        .lineLimit(1...12)
         .focused($typing)
         .disabled(!model.usable)
         .onSubmit(sendDraft)
@@ -510,9 +510,10 @@ private struct ConsentCard: View {
 }
 
 /// An approval to decide in the thread, as the dashboard's card asks it (`AskSummary`): who asks and how long it
-/// has, what KOS wants to do and where, each step with its keys as keycaps, why, the arguments under Details, then
-/// Deny, the remembered yes and Approve at one height. Focused, Return approves and Escape or ⌘⌫ denies. An ask for a
-/// one-time code has its masked box (`AskCodeField`) above the buttons, and Approve only once a code is in it.
+/// has on one quiet line, what KOS wants to do and where, each step with its keys as keycaps, why in a sentence, the
+/// arguments under Details, then the remembered yes as quiet words, Deny and Approve. Focused, Return approves and
+/// Escape or ⌘⌫ denies. An ask for a one-time code has its masked box (`AskCodeField`) above the buttons, and Approve
+/// only once a code is in it.
 struct AskCard: View {
   let ask: ChatModel.Ask
   let answer: (_ id: String, _ approved: Bool, _ remember: Bool, _ code: String?) -> Void
@@ -527,37 +528,42 @@ struct AskCard: View {
   var body: some View {
     Card(tone: Theme.warn, padding: EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) {
       HStack(alignment: .firstTextBaseline) {
-        SectionLabel(ask.asker.map { "\($0) asks" } ?? "KOS asks")
+        Text(ask.asker.map { "\($0) asks" } ?? "KOS asks").lineLimit(1).truncationMode(.tail)
         Spacer(minLength: 6)
         if let expires = ask.expires {
           LiveTimeline(.periodic(from: .now, by: 1)) { now in
             Text("lapses in \(secondsLeft(until: expires, now: now))")
-              .font(.kos(.detail).monospacedDigit())
+              .monospacedDigit()
               .foregroundStyle(expires.timeIntervalSince(now) <= 15 ? Theme.warn : Theme.faint)
           }
         }
       }
+      .font(.kos(.small))
+      .foregroundStyle(Theme.faint)
       AskSummary(ask)
       if let secret = ask.secret, secret.asksCode { AskCodeField(secret: secret, code: $code) { decide(approved: true, remember: false) } }
-      if let args = ask.args { AskDetails(tool: ask.tool, args: args) }
+      if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
       if ask.tooLong {
         Text("Too long to show here in full. Open it in the dashboard's Inbox to approve it.").font(.kos(.detail)).foregroundStyle(Theme.muted)
           .fixedSize(horizontal: false, vertical: true)
       } else if ask.always == nil, let note = ask.alwaysNote {
         Text(note).font(.kos(.detail)).foregroundStyle(Theme.faint)
       }
-      // One row at the foot when it fits; else one to a row, full width, Approve first.
+      // One row at the foot when it fits, Approve rightmost; else the remembered yes on its own line over Deny and
+      // Approve at equal widths.
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 6) {
-          Spacer(minLength: 0)
+          remembered
+          Spacer(minLength: 8)
           deny(wide: false)
-          always(wide: false)
           approve(wide: false)
         }
-        VStack(spacing: 6) {
-          approve(wide: true)
-          always(wide: true)
-          deny(wide: true)
+        VStack(alignment: .leading, spacing: 4) {
+          remembered
+          HStack(spacing: 6) {
+            deny(wide: true)
+            approve(wide: true)
+          }
         }
       }
       .padding(.top, 2)
@@ -597,10 +603,9 @@ struct AskCard: View {
     }
   }
 
-  @ViewBuilder private func always(wide: Bool) -> some View {
+  @ViewBuilder private var remembered: some View {
     if let always = ask.always, !ask.tooLong, ask.secret?.asksCode != true {
-      Button { decide(approved: true, remember: true) } label: { Text(always).frame(maxWidth: wide ? .infinity : nil) }
-        .buttonStyle(KOSButtonStyle(.secondary))
+      AskAlwaysButton(always) { decide(approved: true, remember: true) }
         .help(ask.alwaysTip ?? "Approves this, and stops asking for the same again. Undo it in Settings, Permissions.")
     }
   }
