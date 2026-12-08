@@ -227,6 +227,13 @@ could have triggered.
 | Dec 8 | #647 | M, injection | The admin-approval address was checked by host and path only, and fell back to the address kept in the record when it was asked: a record changed on disk, or a query naming another app or more scopes, would be forwarded to an organization's admin. | Built afresh from the vault's client id and the four read scopes every time, never the kept one; the dashboard and `kos connections` show it only when its client id is this app's, its scopes exactly the four reads, its return address the native-client one and nothing else is in it. Tested. |
 | Dec 8 | #647 | L, injection | `kos connections` printed the approval address unchecked, and an account's error and jail problem as the host gave them, control characters and all (a terminal escape could rewrite the screen). | The address is checked as above; every word from the host is put on one line with control characters and the marks that turn text around made spaces. Tested. |
 | Dec 8 | #647 | L | The sign-in and approval checks answered the text they were given, not the address they parsed, so what was opened could differ from what was checked. | Each answers the parsed address (`URL.href`), and that is what is opened and linked. Tested. |
+| Dec 8 | #646 | H, injection | An ask named the element a browser step's ref points at by parsing look-shaped lines out of any browser result's text, so a page read, a script's output or a mail body that spelled `button "Archive" @e88` renamed the look's "Delete forever" and the card said Click "Archive". | Names come only as data from the page's accessibility tree (`Seen.refs`, the controls a look or snapshot listed), never from any result's text; the map is dropped on another address, a tab switched or opened, a result that does not say where the tab is (a script, an act that did not look), and a reload that renames a ref (`kernel/seenrefs.ts`). Tested with the forged line. |
+| Dec 8 | #646 | M, injection | A name is still the page's choice: it could close the card's quotes and pass for another site (`x” on yourbank.com` with U+202E), or call a destructive control "Cancel". | The role is said with the name ("the button “Cancel”"); quote marks and control characters are stripped and direction marks shown as code points; the site stays on the place line, never beside the name; a harmless-sounding name on a risky ask is said to be the page's own, on the warn tint; the raw ref stays in Details' arguments. |
+| Dec 8 | #646 | M, injection | The redesigned card moved "After reading: ..." into Details on an ask the taint held, so what the turn read left the card's face (and Discord and iMessage). | It stays on the face beside the notice, naming up to three sources, on every surface. |
+| Dec 8 | #646 | L, injection | The seen-ref map was keyed by address, so a reload or a submit to the same address could reuse e88 for another element under the old name. | Each look carries the tab's document (its loader id, `Page.currentDocument`); another document, or a result that does not say which, drops the map. Tested with a reload at the same address. |
+| Dec 8 | #646 | L, injection | Names a look listed were not cut, unlike the model's line. | Cut at the line's 100 characters. |
+| Dec 8 | #646 | L, injection | The harmless-name flag matched whole names exactly, so "Cancel.", "Cancel ✕", "No, thanks", "Close dialog" or a Cyrillic "Сancel" passed. | Names are folded (NFKC, case, Cyrillic and Greek look-alikes read as Latin, punctuation and symbols dropped) and flagged by their first word, or when they have no words at all. Look-alikes from other scripts are not folded. |
+| Dec 8 | #646 | L, injection | U+2028 and U+2029 survived in a quoted name, and a submit button's value kept its line breaks; a page-chosen role token could read as a word of the title ("the pay “X”"). | Both stripped from names, submit and image values whitespace-collapsed, and only the roles a look lists as controls are said. |
 
 ## Connected accounts
 
@@ -426,8 +433,13 @@ the owner's or a clean one of KOS's.
 Reads stay free, and so does a post the owner alone reads, without its
 card's link or pictures and without previews. `memory.remember` runs, but
 its claim is kept as outside text's: external, unpinned, citing nothing.
-Saved yeses are kept: Always is still offered, and covers again in a clean
-turn.
+Saved yeses are kept, and cover again in a clean turn; but an ask the taint
+holds (`heldByTaint`: the turn read outside text and the call reaches
+outside, whether or not Auto or a saved yes would otherwise have covered it)
+offers no Always, its rule left unnamed. Its card says why in one sentence
+on the warn tint ("KOS read this page's text, so it asks before clicking,
+even in Auto.", `askNotice`), with "After reading: ..." beside it; the
+rule's own words are under Details.
 
 Text the owner pastes into their own message (an email, a page's words)
 is theirs as far as memory can tell: it is logged at owner trust, live and

@@ -53,7 +53,36 @@ describe("the approval card", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector(".kos-ask-steps")?.textContent).toBe("Press ⌘− 4 times, then ⌘Home");
     expect([...container.querySelectorAll(".keycap")].map((k) => k.textContent)).toEqual(["⌘−", "⌘Home"]);
-    expect(container.querySelector(".kos-ask-risk")?.textContent).toBe("Clicks, types or fills on the page");
+    // Why, as a sentence in a quiet rounded note, never a capsule tag: it warns only when the turn read outside text.
+    expect(container.querySelector(".kos-ask-notice")?.textContent).toBe("Clicks, types or fills on the page.");
+    expect(container.querySelector(".kos-ask-notice")?.classList.contains("kos-ask-detached")).toBe(false);
+    expect(container.querySelector(".kos-ask .tag")).toBeNull();
+  });
+
+  it("says plainly why an ask the turn's reading held asks, keeps the rule's words under Details, and offers no saved yes", () => {
+    const held = askView({
+      tool: "browser.act",
+      args: { actions: [{ click: "@e370" }] },
+      reason: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write, so no saved yes or Auto covers it",
+      rule: { tool: "browser.*", scope: "your-chrome:platform.claude.com", project: null },
+      yours: true,
+      taint: [{ kind: "page", where: "platform.claude.com" }],
+      heldByTaint: true,
+      targets: { e370: { role: "button", name: "Create key" } },
+    });
+    const { container } = render(<AskCard view={held} tool="browser.act" args={{ actions: [{ click: "@e370" }] }} asker="test" onDecide={vi.fn()} />);
+    expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Click the button “Create key”");
+    expect(container.querySelector(".kos-ask-place")?.textContent).toBe("In your Chrome on platform.claude.com");
+    expect(container.querySelector(".kos-ask-steps")).toBeNull();
+    const notice = container.querySelector(".kos-ask-notice");
+    expect(notice?.textContent).toBe("KOS read this page's text, so it asks before clicking, even in Auto.");
+    expect(notice?.classList.contains("kos-ask-detached")).toBe(true);
+    // What it read stays on the face, beside the notice.
+    expect(container.querySelector(".kos-ask-after")?.textContent).toBe("After reading: a page on platform.claude.com");
+    expect(container.textContent).not.toMatch(/e370|no saved yes/);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Details", "Deny", "Approve"]);
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(container.querySelector(".ask-details-why")?.textContent).toMatch(/^Why it asksClicks, types or fills on the page, in your Chrome; .* no saved yes or Auto covers it\.$/);
   });
 
   it("names what the turn read before any yes, and nothing for an untainted ask", () => {
@@ -103,9 +132,13 @@ describe("the approval card", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
-  it("says on the remembered yes what it keeps", () => {
-    const { onDecide } = card();
+  it("offers the remembered yes as quiet words before Deny and Approve, and says what it keeps", () => {
+    const { onDecide, container } = card();
     const always = screen.getByRole("button", { name: "Always allow on docs.google.com" });
+    expect(always.classList.contains("kos-ask-always")).toBe(true);
+    expect(always.classList.contains("btn")).toBe(false);
+    // Tabbed through in this order, Approve last.
+    expect([...container.querySelectorAll(".kos-ask-actions button")].map((b) => b.textContent)).toEqual(["Always allow on docs.google.com", "Deny", "Approve"]);
     // Focus the keys move there: a press before it would focus without the card.
     fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => always.focus());
@@ -281,10 +314,10 @@ describe("the approval card's sheet", () => {
     expect(css).not.toContain("kos-ask--compact");
   });
 
-  it("stands the buttons one to a row, full width, Deny then Approve, on a narrow card", () => {
+  it("puts Deny and Approve side by side on a narrow card, at the full control's height, and the rest on lines above", () => {
     const narrow = /@container \(max-width: 420px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
-    expect(narrow).toMatch(/\.kos-ask-actions \{ flex-direction: column; \}/);
-    expect(narrow).toMatch(/\.kos-ask-actions \.btn \{ width: 100%;/);
+    expect(narrow).toMatch(/\.kos-ask-actions > \* \{ flex: 1 0 100%; \}/);
+    expect(narrow).toMatch(/\.kos-ask-actions > \.kos-ask-yes \{ flex: 1 1 0; min-width: 0; height: var\(--control-h/);
     expect(/\.kos-ask \{[^}]*container-type: inline-size/.test(css)).toBe(true);
   });
 

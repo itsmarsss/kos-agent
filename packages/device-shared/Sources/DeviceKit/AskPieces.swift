@@ -3,8 +3,9 @@ import Foundation
 import SwiftUI
 
 /// An approval as KOS for Mac and KOS for iPhone ask it, the web kit's AskCard in SwiftUI: what KOS wants to do,
-/// where, each action with its keys as keycaps, why it asks, and the arguments folded under Details. The buttons
-/// are the surface's own (a row on the Mac, a thumb's stack on the phone), drawn with KOSButtonStyle at one height.
+/// where, each action with its keys as keycaps, why it asks in one sentence on the warn's note, and the arguments
+/// folded under Details. The buttons are the surface's own: Deny and Approve at one height, the remembered yes a
+/// quiet `AskAlwaysButton`.
 public struct AskSummary: View {
   private let ask: ChatModel.Ask
 
@@ -36,7 +37,11 @@ public struct AskSummary: View {
       }
       if let secret = ask.secret { AskSecretBlock(secret) }
       AskStepList(steps)
-      if let risk = ask.risk ?? ask.reason.flatMap(AskWords.risk) { RiskTag(risk) }
+      // Why it asks, in a sentence; the technical reason waits under Details.
+      // Why it asks: on the warn's tint when the turn read outside text or a name may mislead, else quietly.
+      if let warning = ask.warning {
+        if ask.warns { WarnNote(warning) } else { QuietNote(warning) }
+      }
       // Before any yes: the turn read what the owner did not write first, which may be what suggested this.
       if let after = ask.after { WarnNote(after) }
       // Before any yes: no turn waits on this one, so its result goes to its chat unread.
@@ -142,22 +147,36 @@ public struct StepWords: View {
   }
 }
 
-/// Why an ask asks, on the warning's tint.
-public struct RiskTag: View {
-  private let text: String
+/// The remembered yes, quieter than Deny and Approve: muted words with no box, as the web kit's `.kos-ask-always`,
+/// underlined under the pointer. As tall as a button beside it, so a row of them shares a line; `oneLine` keeps it
+/// from wrapping, so a row too narrow for it gives way to the stacked layout instead.
+public struct AskAlwaysButton: View {
+  private let title: String
+  private let oneLine: Bool
+  private let action: () -> Void
+  @State private var hovering = false
 
-  public init(_ text: String) {
-    self.text = text
+  public init(_ title: String, oneLine: Bool = false, action: @escaping () -> Void) {
+    self.title = title
+    self.oneLine = oneLine
+    self.action = action
   }
 
   public var body: some View {
-    Text(text)
-      .font(.kos(.small, .medium))
-      .foregroundStyle(Theme.warn)
-      .padding(.horizontal, 8)
-      .padding(.vertical, 3)
-      .background(Theme.warn.opacity(0.12), in: Capsule())
-      .overlay(CapsuleEdge().strokeBorder(Theme.warn.opacity(0.35)))
+    Button(action: action) {
+      Text(title)
+        .font(.kos(.detail, .medium))
+        .underline(true, color: hovering ? Theme.text : Theme.muted.opacity(0.35))
+        .foregroundStyle(hovering ? Theme.text : Theme.muted)
+        .multilineTextAlignment(.leading)
+        .lineLimit(oneLine ? 1 : nil)
+        .fixedSize(horizontal: oneLine, vertical: true)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .onHover { hovering = $0 }
+    .pointingHand()
   }
 }
 
@@ -174,11 +193,13 @@ struct PlaceMark: View {
   }
 }
 
-/// The arguments, folded until asked for: the tool's name, each field by its name, a list numbered, a long string
-/// cut with Show all, in a box that scrolls rather than running off the card; and Copy JSON.
+/// The arguments, folded until asked for: why it asks in the host's technical words, then the tool's name, each field
+/// by its name, a list numbered, a long string cut with Show all, in a box that scrolls rather than running off the
+/// card; and Copy JSON.
 public struct AskDetails: View {
   private let tool: String
-  private let args: String
+  private let args: String?
+  private let detail: String?
   @State private var open = false
   @State private var copied = false
   @State private var tall: CGFloat = 0
@@ -190,9 +211,10 @@ public struct AskDetails: View {
   }
 
   /// `open` to draw it unfolded, as a picture of it does.
-  public init(tool: String, args: String, open: Bool = false) {
+  public init(tool: String, args: String?, detail: String? = nil, open: Bool = false) {
     self.tool = tool
     self.args = args
+    self.detail = detail
     _open = State(initialValue: open)
   }
 
@@ -210,7 +232,15 @@ public struct AskDetails: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(open ? "Hide the details" : "Show the details")
-      if open {
+      if open, let detail {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Why it asks").font(.kos(.small, .semibold)).foregroundStyle(Theme.faint)
+          Text(detail).font(.kos(.detail)).foregroundStyle(Theme.muted).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+        .transition(.opacity)
+      }
+      if open, let args {
         VStack(alignment: .leading, spacing: 8) {
           HStack {
             Text(tool).font(.kos(.small, design: .monospaced)).foregroundStyle(Theme.text)
@@ -218,7 +248,7 @@ public struct AskDetails: View {
               .background(Theme.panel2, in: Capsule())
               .overlay(CapsuleEdge().strokeBorder(Theme.line))
             Spacer(minLength: 6)
-            Button(copied ? "Copied" : "Copy JSON") { copy() }.buttonStyle(KOSButtonStyle(.ghost, small: true))
+            Button(copied ? "Copied" : "Copy JSON") { copy(args) }.buttonStyle(KOSButtonStyle(.ghost, small: true))
           }
           // As tall as the fields, up to a scroll's worth: it never runs off the card.
           ScrollView {
@@ -237,7 +267,7 @@ public struct AskDetails: View {
     }
   }
 
-  private func copy() {
+  private func copy(_ args: String) {
     // What KOS is about to send, and a clipboard read's preview of the owner's own: marked, and gone in a minute.
     Clipboard.copy(ArgNode.pretty(args), sensitive: true)
     copied = true

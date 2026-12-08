@@ -180,11 +180,11 @@ function describe(role: string, name: string, state: string[], value: string, re
   return `${role}${name ? ` ${quoted(clip(name, 100))}` : ""}${state.length ? ` [${state.join(", ")}]` : ""}${value ? ` = ${quoted(clip(value, 60))}` : ""}${ref ? ` @${ref}` : ""}`;
 }
 
-/** A node as one line, with its ref when it is an element. */
-function lineOf(node: AxNode, role: string, refs: Refs): string {
+/** A node as one line, with its ref when it is an element, and the ref and name it gives. */
+function lineOf(node: AxNode, role: string, refs: Refs): { line: string; ref: string; name: string } {
   const ref = node.backendDOMNodeId !== undefined ? refs.refOf(node.backendDOMNodeId) : "";
   const name = text(node.name, 100);
-  return describe(role, name, states(node), valueOf(node, role, name), ref);
+  return { line: describe(role, name, states(node), valueOf(node, role, name), ref), ref, name };
 }
 
 interface Walked {
@@ -222,7 +222,18 @@ export interface PageIndex {
   lines: string[];
   /** How many there were before the cap. */
   total: number;
+  /** The element each listed ref stands for, as the lines name it. */
+  refs: RefNames;
 }
+
+/** An element a look lists by ref: its role and name as a reader hears them, taken from the tree, never from the page's text. */
+export interface RefName {
+  role: string;
+  name: string;
+}
+
+/** The elements a look lists, by ref. */
+export type RefNames = Record<string, RefName>;
 
 /** A control the index names: what it is, as a reader hears it, and its element. */
 export interface Control {
@@ -270,37 +281,49 @@ export function controlsOf(nodes: AxNode[]): { controls: Control[]; total: numbe
  * given in reading order.
  */
 export function indexOf(controls: Control[], total: number, refs: Refs, max = INDEX_MAX): PageIndex {
-  const groups = new Map<string, string[]>();
+  const groups = new Map<string, Listed[]>();
   for (const c of controls) {
     const key = c.dialog ?? "";
     const lines = groups.get(key) ?? [];
     groups.set(key, lines);
-    const line = describe(c.role, c.name, c.states, VALUED.has(c.role) ? (c.value ?? "") : "", refs.refOf(c.node, c.via));
-    lines.push(c.more ? `${line} (+${c.more} more like it)` : line);
+    const ref = refs.refOf(c.node, c.via);
+    const line = describe(c.role, c.name, c.states, VALUED.has(c.role) ? (c.value ?? "") : "", ref);
+    // Named as the line names it: cut where the model's line is cut.
+    lines.push({ line: c.more ? `${line} (+${c.more} more like it)` : line, ref, named: { role: c.role, name: clip(c.name, 100) } });
   }
-  const ordered: string[] = [];
+  const ordered: Listed[] = [];
   for (const [dialog, lines] of groups) {
     if (!dialog) continue;
-    ordered.push(`In the dialog ${quoted(clip(dialog, DIALOG_NAME_MAX))}:`, ...lines.map((l) => `  ${l}`));
+    ordered.push({ line: `In the dialog ${quoted(clip(dialog, DIALOG_NAME_MAX))}:` }, ...lines.map((l) => ({ ...l, line: `  ${l.line}` })));
   }
   const page = groups.get("") ?? [];
-  if (ordered.length && page.length) ordered.push("On the page:");
+  if (ordered.length && page.length) ordered.push({ line: "On the page:" });
   ordered.push(...page);
-  return { lines: cap(ordered, max), total };
+  const kept = cap(ordered, max);
+  const named: RefNames = {};
+  for (const l of kept) if (l.ref && l.named) named[l.ref] = l.named;
+  return { lines: kept.map((l) => l.line), total, refs: named };
+}
+
+/** A line of the index: a heading, or a control's line with its ref and what it is. */
+interface Listed {
+  line: string;
+  ref?: string;
+  named?: RefName;
 }
 
 /** The first `max` controls, the dialog headings around them kept. */
-function cap(lines: string[], max: number): string[] {
-  const out: string[] = [];
+function cap(lines: Listed[], max: number): Listed[] {
+  const out: Listed[] = [];
   let controls = 0;
-  for (const line of lines) {
-    const heading = line.endsWith(":") && !line.includes("@");
+  for (const item of lines) {
+    const heading = item.ref === undefined;
     if (!heading && controls >= max) break;
-    out.push(line);
+    out.push(item);
     if (!heading) controls++;
   }
   // A heading with nothing under it says nothing.
-  while (out.length && out[out.length - 1]!.endsWith(":") && !out[out.length - 1]!.includes("@")) out.pop();
+  while (out.length && out[out.length - 1]!.ref === undefined) out.pop();
   return out;
 }
 
@@ -309,8 +332,9 @@ function cap(lines: string[], max: number): string[] {
  * controls, each element with its ref. Text a control already says as its
  * name is not said again under it. Cut at `maxChars`.
  */
-export function treeOf(nodes: AxNode[], refs: Refs, maxChars = TREE_MAX): { text: string; cut: boolean } {
+export function treeOf(nodes: AxNode[], refs: Refs, maxChars = TREE_MAX): { text: string; cut: boolean; refs: RefNames } {
   const out: string[] = [];
+  const named: RefNames = {};
   let size = 0;
   const said: string[] = [];
   /** How deep the secret field being passed is: what it holds is drawn inside it too, as its text. */
@@ -320,18 +344,22 @@ export function treeOf(nodes: AxNode[], refs: Refs, maxChars = TREE_MAX): { text
     secretAt = valueOf(node, role, text(node.name, 100)) === HIDDEN_VALUE ? depth : undefined;
     said.length = depth;
     let line: string;
+    let element: { ref: string; name: string } | undefined;
     if (role === "StaticText") {
       const words = text(node.name, 400);
       if (!words || said.some((s) => s === words)) continue;
       line = `text ${quoted(words)}`;
     } else {
-      line = lineOf(node, role, refs);
+      const drawn = lineOf(node, role, refs);
+      line = drawn.line;
+      element = drawn;
     }
     said[depth] = text(node.name, 400);
     const entry = `${"  ".repeat(depth)}- ${line}`;
-    if (size + entry.length + 1 > maxChars) return { text: out.join("\n"), cut: true };
+    if (size + entry.length + 1 > maxChars) return { text: out.join("\n"), cut: true, refs: named };
     out.push(entry);
+    if (element?.ref) named[element.ref] = { role, name: element.name };
     size += entry.length + 1;
   }
-  return { text: out.join("\n"), cut: false };
+  return { text: out.join("\n"), cut: false, refs: named };
 }

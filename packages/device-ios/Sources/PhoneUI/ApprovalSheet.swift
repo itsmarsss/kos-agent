@@ -32,8 +32,9 @@ struct ApprovalSheet: View {
 }
 
 /// One ask, as the sheet lays it out: the dashboard's card (`AskSummary`, `AskDetails`) under who asks, then how
-/// long it has and the buttons for the thumb, full width, Approve first. An ask for a one-time code has its masked
-/// box above the buttons (`AskCodeField`), and Approve only once a code is in it.
+/// long it has, the remembered yes as quiet words (`AskAlwaysButton`), and Deny and Approve for the thumb, side by
+/// side, Approve on the right. An ask for a one-time code has its masked box above the buttons (`AskCodeField`), and
+/// Approve only once a code is in it.
 struct AskBody: View {
   let ask: ChatModel.Ask
   /// How many more wait after this one.
@@ -64,7 +65,7 @@ struct AskBody: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
           AskSummary(ask)
-          if let args = ask.args { AskDetails(tool: ask.tool, args: args) }
+          if ask.args != nil || ask.detail != nil { AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
@@ -78,24 +79,25 @@ struct AskBody: View {
       } else if ask.always == nil, let note = ask.alwaysNote {
         Text(note).font(.kos(.detail)).foregroundStyle(Theme.faint)
       }
-      VStack(spacing: 8) {
-        if !ask.tooLong {
-          Button("Approve") { approve() }
-            .buttonStyle(KOSButtonStyle(.primary, large: true))
-            .disabled(asksCode && typed == nil)
-            .accessibilityHint("KOS runs \(ask.tool) once")
-        }
+      VStack(alignment: .leading, spacing: 6) {
         if let always = ask.always, !ask.tooLong, !asksCode {
-          Button(always) { answer(true, true, nil) }
-            .buttonStyle(KOSButtonStyle(.secondary, large: true))
+          AskAlwaysButton(always) { answer(true, true, nil) }
             .accessibilityHint(ask.alwaysTip ?? "Approves, and stops asking for this")
         }
-        Button("Deny") {
-          code = ""
-          answer(false, false, nil)
-        }
+        HStack(spacing: 8) {
+          Button("Deny") {
+            code = ""
+            answer(false, false, nil)
+          }
           .buttonStyle(KOSButtonStyle(.secondary, large: true))
           .accessibilityHint("KOS will not run \(ask.tool)")
+          if !ask.tooLong {
+            Button("Approve") { approve() }
+              .buttonStyle(KOSButtonStyle(.primary, large: true))
+              .disabled(asksCode && typed == nil)
+              .accessibilityHint("KOS runs \(ask.tool) once")
+          }
+        }
       }
     }
     .padding(.horizontal, 20)

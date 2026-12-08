@@ -712,7 +712,7 @@ p.list-loading { padding: 4px 0; }
 .kos-ask--bare:focus-visible { outline-offset: 4px; border-radius: var(--r-xs); }
 .kos-ask-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 /* Who asks, in sentence case at the small size (uppercase is for section titles): one line, cut, whole in its tooltip. */
-.kos-ask-who { min-width: 0; color: var(--warn); font-size: var(--text-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kos-ask-who { min-width: 0; color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kos-ask-title { margin: 0; color: var(--text); font-size: var(--text-md); font-weight: 600; line-height: 1.35; overflow-wrap: break-word; }
 .kos-ask-place { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.35; min-width: 0; }
 .kos-ask-place > span { overflow-wrap: anywhere; }
@@ -760,15 +760,27 @@ p.list-loading { padding: 4px 0; }
 @keyframes kos-ask-held { from { opacity: 0; } to { opacity: 1; } }
 .kos-ask-tip { display: block; max-width: 18rem; text-align: left; font-size: var(--text-sm); font-weight: 400; line-height: 1.45; }
 /* Deny, the remembered yes, Approve: in the order of the markup, so the eye and Tab read them alike, at the right. */
-.kos-ask-actions { display: flex; flex-flow: row wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+/* The card's one sentence of why: a rounded box, never a capsule, however many lines it takes; quiet unless it warns (.kos-ask-detached). */
+.kos-ask-notice { overflow-wrap: break-word; }
+.kos-ask-notice:not(.kos-ask-detached) { margin: 0; padding: 6px 8px; border-radius: var(--r-xs); background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
+.kos-ask-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .kos-ask-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-h-sm, 1.875rem); padding-block: 0; white-space: nowrap; }
+/* The remembered yes, demoted: words that press, at the left of the row, under the eye only of whoever reads that far. */
+.kos-ask-always { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-right: auto; padding: 4px 2px; border: 0; border-radius: var(--r-xs); background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); text-align: left; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.kos-ask-always:hover:not(:disabled) { color: var(--text); text-decoration-color: currentColor; }
+.kos-ask-always:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kos-ask-always:disabled { cursor: default; opacity: 0.6; }
+.kos-ask-always .spinner { flex: none; }
 .kos-ask-actions .spinner { animation: ask-spin 0.8s linear infinite; }
 @keyframes ask-spin { to { transform: rotate(360deg); } }
-/* Narrow, the buttons stand one to a row under the words, Deny then Approve, as on a wide card. */
+/* Narrow, Deny and Approve share the last row half and half, full height; whatever else the row holds (the remembered yes, a note, a button of the surface's) stands on a line of its own above them. */
 @container (max-width: 420px) {
-  .kos-ask-actions { flex-direction: column; }
+  .kos-ask-actions > * { flex: 1 0 100%; }
+  .kos-ask-actions > .kos-ask-no,
+  .kos-ask-actions > .kos-ask-yes { flex: 1 1 0; min-width: 0; height: var(--control-h, 2.25rem); }
+  .kos-ask-actions > .btn:not(.kos-ask-no, .kos-ask-yes) { height: var(--control-h, 2.25rem); }
   .kos-ask-note { margin-right: 0; }
-  .kos-ask-actions .btn { width: 100%; height: var(--control-h, 2.25rem); }
+  .kos-ask-always { margin-right: 0; }
 }
 .ask-details { display: flex; flex-direction: column; }
 .ask-details-toggle { display: inline-flex; align-items: center; align-self: flex-start; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
@@ -778,6 +790,8 @@ p.list-loading { padding: 4px 0; }
 .ask-details .collapse-body { padding-top: 6px; }
 .ask-details-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); }
 .ask-details-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ask-details-why { display: flex; flex-direction: column; gap: 2px; margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: break-word; }
+.ask-details-why > span { color: var(--faint); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.02em; }
 .ask-details-copy { display: inline-flex; align-items: center; gap: 5px; }
 .ask-details-scroll { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
 .ask-fields { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: var(--text-sm); line-height: 1.45; }

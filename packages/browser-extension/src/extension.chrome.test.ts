@@ -1003,12 +1003,12 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await text()).not.toContain("Not here");
     // Nor does it move the panel: the page beside it is still read only for the chat it shows.
     expect((await call("page.read", { conversation: "cm1:owner" }))["error"]).toMatchObject({ code: "no_panel" });
-    // Held on an approval, the turn is the owner's to move: it says so, with no dots and no clock, and Approve comes first on screen (the narrow card stands Deny, then Approve, reversed).
+    // Held on an approval, the turn is the owner's to move: it says so, with no dots and no clock; the narrow card puts Deny and Approve side by side, Approve last, and says why it asks in a note, never a tag.
     expect(await call("chat.ask", { approval: { id: "a1", tool: "shell.run", reason: "runs a program", expiresAt: Date.now() + 60_000 } })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && (await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)); i++) await until(() => false, 100);
     expect(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)).toBe("Waiting on you");
     expect(await devtools.evaluate(panel, "[...document.querySelectorAll('.kos-ask .kos-ask-actions .btn')].map((b) => b.textContent)")).toEqual(["Deny", "Approve"]);
-    expect(await devtools.evaluate(panel, "document.querySelector('.kos-ask .tag--warn')?.textContent")).toBe("Runs a program");
+    expect(await devtools.evaluate(panel, "document.querySelector('.kos-ask-notice')?.textContent")).toBe("Runs a program");
     expect(await devtools.evaluate(panel, "document.querySelector('.kos-ask .countdown')?.textContent")).toMatch(/^expires in (59|60|1m 0)s$/);
     expect(await call("chat.settled", { approval: "a1" })).toMatchObject({ ok: true });
     // The owner holds the chat's session: the foot says so, with Hand back and Stop.

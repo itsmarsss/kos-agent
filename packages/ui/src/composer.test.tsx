@@ -2,8 +2,10 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { grownHeight } from "@kos/kit";
+
 import { useAttachments } from "./Attachments.js";
-import { backInComposer, composerKeyDown, detectSecret, grownHeight, luhn, unsentHome, withoutSecret } from "./composer.js";
+import { backInComposer, composerKeyDown, detectSecret, luhn, unsentHome, withoutSecret } from "./composer.js";
 import { SecretOffer } from "./SecretOffer.js";
 
 describe("a send that failed", () => {

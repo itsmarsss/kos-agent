@@ -965,7 +965,7 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
   const asksAlways = req.asksAlways ?? usesSecret(req.tool ?? "", req.args ?? {});
   const view =
     req.tool && req.args !== undefined
-      ? askView({ tool: req.tool, args: req.args, reason: req.reason ?? null, rule: req.rule ?? null, ...(req.yours ? { yours: true } : {}), asksAlways, ...(req.beyondAuto ? { beyondAuto: true } : {}), ...(req.detached ? { detached: req.detached } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.secret ? { secret: req.secret } : {}), ...(req.names ? { names: req.names } : {}), platform: HOST_KEYS })
+      ? askView({ tool: req.tool, args: req.args, reason: req.reason ?? null, rule: req.rule ?? null, ...(req.yours ? { yours: true } : {}), asksAlways, ...(req.beyondAuto ? { beyondAuto: true } : {}), ...(req.detached ? { detached: req.detached } : {}), ...(req.taint ? { taint: req.taint } : {}), ...(req.heldByTaint ? { heldByTaint: true } : {}), ...(req.targets ? { targets: req.targets } : {}), ...(req.secret ? { secret: req.secret } : {}), ...(req.names ? { names: req.names } : {}), platform: HOST_KEYS })
       : undefined;
   const mechanics = req.tool && req.args !== undefined ? stepMechanics(req.tool, req.args, HOST_KEYS) : undefined;
   const whole = args.length + JSON.stringify(view?.steps ?? []).length + (mechanics?.length ?? 0) > ASK_MAX;
@@ -974,7 +974,7 @@ export function approvalOf(req: ApprovalRequest): Record<string, unknown> {
     id: req.id,
     tool: req.tool ?? "",
     // In words, with its ids named: a phone lists the ask by its summary, and a card leads with its title.
-    ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, undefined, HOST_KEYS) } : {}),
+    ...(req.tool && req.args !== undefined ? { summary: summarizeAction(req.tool, req.args, req.names, undefined, HOST_KEYS, req.targets) } : {}),
     ...rest,
     ...(whole
       ? { tooLong: true, title: middle(view?.title ?? req.tool ?? "An ask", 200), ...(view?.said ? { said: middle(view.said, 400) } : {}) }

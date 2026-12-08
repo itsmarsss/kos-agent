@@ -135,10 +135,17 @@ struct RenderTests {
       let size = try render("ask-\(name)", card, width: ChatView.size.width)
       #expect(size.width <= ChatView.size.width + 0.5)
     }
-    // Details unfolded: fields by name, a list numbered, a long string cut, in a box that scrolls.
-    for (name, ask) in AskCases.all where name == "browser" || name == "email" {
-      let details = AskDetails(tool: ask.tool, args: ask.args ?? "", open: true).padding(12).frame(width: ChatView.size.width).background(Theme.panel)
-      _ = try render("ask-\(name)-details", details, width: ChatView.size.width)
+    // A card wider than the window's: the remembered yes, Deny and Approve on one row, Approve rightmost.
+    for (name, ask) in AskCases.all where name == "browser" || name == "owner" {
+      let card = AskCard(ask: ask) { _, _, _, _ in }.padding(12).frame(width: 640).background(Theme.bg)
+      _ = try render("ask-\(name)-wide", card, width: 640)
+    }
+    // Details unfolded: why it asks, fields by name, a list numbered, a long string cut, in a box that scrolls.
+    for (name, ask) in AskCases.all where name == "browser" || name == "email" || name == "owner" {
+      // At a set height: its scroll's height comes a pass after the first, too late for a fitted size.
+      let details = AskDetails(tool: ask.tool, args: ask.args, detail: ask.detail, open: true).padding(12)
+        .frame(width: ChatView.size.width, height: 400, alignment: .top).background(Theme.panel)
+      _ = try render("ask-\(name)-details", details, height: 400, width: ChatView.size.width)
     }
   }
 

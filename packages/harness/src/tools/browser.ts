@@ -4,6 +4,7 @@ import { ScreenMemory, actionsOf } from "@kos/shared";
 import { caller, onSite, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import type { WatchLook } from "../ops/watches.js";
+import type { ToolOutput } from "../agent/registry.js";
 import { addressesIn } from "../risk/beyondauto.js";
 import { RISKY, SAFE, type ToolRisk } from "../risk/tiers.js";
 import { kosPorts } from "../sandbox/jail.js";
@@ -165,8 +166,10 @@ function urlsOf(input: Record<string, unknown>): string[] {
   return [...(one ? [one] : []), ...many.filter((u) => u !== one)];
 }
 
-function answer(seen: Seen): string | Seen {
-  return seen.images.length ? { text: seen.text, images: seen.images, ...(seen.endUnseen ? { endUnseen: true } : {}) } : seen.text;
+/** A page's result: its words, its pictures, and where it ended with what its look listed, for the asks that follow. */
+function answer(seen: Seen): ToolOutput {
+  const page = { ...(seen.url ? { url: seen.url } : {}), ...(seen.refs ? { refs: seen.refs } : {}), ...(seen.document ? { document: seen.document } : {}) };
+  return { text: seen.text, ...(seen.images.length ? { images: seen.images } : {}), ...(seen.endUnseen ? { endUnseen: true } : {}), ...(Object.keys(page).length ? { page } : {}) };
 }
 
 export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
@@ -189,7 +192,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
   };
   let unsubscribe: (() => void)[] = [];
   /** A result, said to have happened where it did. */
-  const placed = (seen: Seen): string | Seen => {
+  const placed = (seen: Seen): ToolOutput => {
     const where = deps.where?.();
     return answer(where ? { ...seen, text: `In ${where}.\n${seen.text}`.trim() } : seen);
   };

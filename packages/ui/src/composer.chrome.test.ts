@@ -25,7 +25,7 @@ const ENTRY = `
 import { createElement as h, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { HighlightedInput } from "./HighlightedInput.js";
-import { useAutoGrow } from "./composer.js";
+import { useAutoGrow } from "@kos/kit";
 function Composer() {
   const [draft, setDraft] = useState("");
   const ref = useRef(null);

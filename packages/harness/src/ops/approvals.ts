@@ -1,4 +1,4 @@
-import { readSources, type AskSecret, type DecidedVia, type LapseVia, type TaintSource } from "@kos/shared";
+import { readSources, type AskSecret, type AskTargets, type DecidedVia, type LapseVia, type RefTarget, type TaintSource } from "@kos/shared";
 
 import type { ToolRegistry } from "../agent/registry.js";
 import type { GuestOrigin } from "../kernel/caller.js";
@@ -45,6 +45,10 @@ export interface EnqueueInput {
   job?: number;
   /** What the asking turn had read that the owner did not write (risk/taint.ts): said on its card, and carried by the turn a decision resumes. */
   taint?: readonly TaintSource[];
+  /** Only what the turn read kept Auto or a saved yes from covering it: its card says so plainly. */
+  heldByTaint?: boolean;
+  /** The elements a browser call's refs point at, as the turn's looks named them, for its card. */
+  targets?: AskTargets;
 }
 
 export interface PendingAction {
@@ -94,6 +98,10 @@ export interface PendingAction {
   job: number | null;
   /** What the asking turn had read that the owner did not write; null for an untainted turn, and for a row from before. */
   taint: TaintSource[] | null;
+  /** Only that reading kept Auto or a saved yes from covering it. False for a row from before. */
+  heldByTaint: boolean;
+  /** The elements a browser call's refs point at, as the turn's looks named them; null when it names none, and for a row from before. */
+  targets: AskTargets | null;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -155,10 +163,12 @@ interface Row {
   detached_at: number | null;
   job: number | null;
   taint: string | null;
+  held_by_taint: number;
+  targets: string | null;
 }
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -205,7 +215,27 @@ function toAction(row: Row): PendingAction {
     detachedAt: row.detached_at,
     job: row.job,
     taint: taintOf(row.taint),
+    heldByTaint: row.held_by_taint === 1,
+    targets: targetsOf(row.targets),
   };
+}
+
+/** Stored targets, read back: those of their shape, none when none are left. */
+function targetsOf(stored: string | null): AskTargets | null {
+  if (!stored) return null;
+  try {
+    const v = JSON.parse(stored) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const out: Record<string, RefTarget> = {};
+    for (const [ref, t] of Object.entries(v as Record<string, unknown>)) {
+      const { role, name } = (t ?? {}) as { role?: unknown; name?: unknown };
+      if (!/^e\d+$/.test(ref) || typeof role !== "string") continue;
+      out[ref] = typeof name === "string" ? { role, name } : { role };
+    }
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A stored taint, read back: none when there was none or it no longer parses. */
@@ -306,6 +336,12 @@ export class ApprovalQueue {
     if (!columns.some((c) => c.name === "taint")) {
       this.db.exec(`ALTER TABLE pending_actions ADD COLUMN taint TEXT`);
     }
+    if (!columns.some((c) => c.name === "held_by_taint")) {
+      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN held_by_taint INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (!columns.some((c) => c.name === "targets")) {
+      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN targets TEXT`);
+    }
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
     this.db.exec(`CREATE INDEX IF NOT EXISTS pending_actions_status_decided ON pending_actions (status, decided_at, id)`);
@@ -323,8 +359,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -347,6 +383,8 @@ export class ApprovalQueue {
         input.secret ? JSON.stringify(input.secret) : null,
         input.job ?? null,
         input.taint?.length ? (this.secrets ? this.secrets.redact(JSON.stringify(input.taint)) : JSON.stringify(input.taint)) : null,
+        input.heldByTaint === true ? 1 : 0,
+        input.targets ? (this.secrets ? this.secrets.redact(JSON.stringify(input.targets)) : JSON.stringify(input.targets)) : null,
       );
     return this.get(Number(info.lastInsertRowid))!;
   }

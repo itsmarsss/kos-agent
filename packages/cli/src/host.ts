@@ -596,6 +596,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       ...(action.beyondAuto ? { beyondAuto: true } : {}),
       ...(detached ? { detached } : {}),
       ...(action.taint ? { taint: action.taint } : {}),
+      ...(action.heldByTaint ? { heldByTaint: true } : {}),
+      ...(action.targets ? { targets: action.targets } : {}),
     };
   };
   /** What answers the panel's chat, and what it may be changed to: the dashboard picker's choices. */

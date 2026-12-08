@@ -52,6 +52,7 @@ export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announc
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";
 export { openLayer, sheetOpen, type Layer } from "./layers.js";
 export { useSteadyPress } from "./useSteadyPress.js";
+export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export * from "./icons.js";
