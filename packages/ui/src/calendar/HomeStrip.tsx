@@ -15,7 +15,7 @@ const POLL_MS = 60_000;
 
 /**
  * Today on Home, in one band over the panels: what is left of today and the
- * next thing after it, from the calendar's cache (never waiting on Google),
+ * next thing after it, from the calendar's cache (never waiting on an account),
  * schedules' runs left out. Each opens its day on the calendar. Gone while
  * the calendar module is off.
  */
@@ -72,7 +72,7 @@ export function HomeStrip(): ReactElement | null {
             <li key={item.id}>
               <ItemHover item={item} zone={zone}>
                 <a className="cal-strip-item" href={placeHref("day", today)} aria-label={itemLabel(item, zone)}>
-                  <SourceDot source={item.source} />
+                  <SourceDot source={item.source} color={item.color} />
                   <span className="cal-strip-when">{whenWords(item, zone)}</span>
                   <span className="cal-item-title">{item.title}</span>
                 </a>
@@ -92,7 +92,7 @@ export function HomeStrip(): ReactElement | null {
         <ItemHover item={next} zone={zone}>
           <a className="cal-strip-next" href={placeHref("day", daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
             <span className="cal-strip-label">Next</span>
-            <SourceDot source={next.source} />
+            <SourceDot source={next.source} color={next.color} />
             <span className="cal-strip-when">{whenWords(next, zone, true)}</span>
             <span className="cal-item-title">{next.title}</span>
           </a>

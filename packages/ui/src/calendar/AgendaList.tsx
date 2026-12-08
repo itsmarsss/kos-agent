@@ -45,7 +45,7 @@ export function AgendaList({
                 <ItemHover item={item} zone={zone}>
                   <button type="button" className={itemClass(item, "cal-row")} aria-label={itemLabel(item, zone)} onClick={() => onOpen(item)}>
                     <span className="cal-row-when">{whenWords(item, zone)}</span>
-                    <SourceDot source={item.source} />
+                    <SourceDot source={item.source} color={item.color} />
                     <span className="cal-row-words">
                       <span className="cal-item-title">{item.title}</span>
                       <RowDetail item={item} />

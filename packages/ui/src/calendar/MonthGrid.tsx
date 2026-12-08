@@ -145,7 +145,7 @@ export function MonthGrid({
                         onOpen(item);
                       }}
                     >
-                        <SourceDot source={item.source} />
+                        <SourceDot source={item.source} color={item.color} />
                         {!item.allDay && wallOf(Date.parse(item.start), zone).day === day && <span className="cal-chip-when">{clockOf(Date.parse(item.start), zone)}</span>}
                         <span className="cal-item-title">{item.title}</span>
                         {isFold(item) && <span className="cal-count">{foldCount(item)}</span>}

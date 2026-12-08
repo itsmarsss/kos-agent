@@ -4,7 +4,7 @@ import { formatDuration, stateOfRun, STATE_WORDS } from "@kos/shared";
 
 import { api, type CalendarItem, type CalendarItemDetail, type LocalEvent } from "../api.js";
 import { scheduleWords } from "../schedule.js";
-import { kindWords, SOURCES, whenWords } from "./items.js";
+import { kindWords, PROVIDER_CALENDAR, sourceWords, whenWords } from "./items.js";
 import { repeatSummary } from "./repeat.js";
 import { foldWords, isFold } from "./runs.js";
 import { clockOf, dayWords, reminderWords, wallOf } from "./time.js";
@@ -98,7 +98,9 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
       }
       break;
     case "google":
-      add("Calendar", item.calendarId === "primary" ? "Your own" : item.calendarId);
+    case "microsoft":
+      add("Account", item.accountLabel ? `${item.accountLabel}, ${PROVIDER_CALENDAR[item.source]}` : PROVIDER_CALENDAR[item.source]);
+      add("Calendar", item.calendarId === "primary" || item.calendarId === "default" ? "Your own" : item.calendarId);
       add("Where", item.location);
       add("Status", item.cancelled ? "Cancelled" : undefined, "muted");
       break;
@@ -132,15 +134,21 @@ export function itemFacts(item: CalendarItem, zone: string, more: ItemMore, now:
   return facts;
 }
 
-/** What an item is and where from, in a line: "Event · Google", "Scheduled run", "Task · Tasks"; a run says its source already. */
+/** What an item is and where from, in a line: "Event · KOS", "Event · School, Outlook calendar", "Scheduled run"; a run says its source already. */
 export function kindLine(item: CalendarItem): string {
-  const source = SOURCES.find((s) => s.id === item.source)?.label ?? item.source;
-  return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${source}`;
+  return item.source === "cron" ? kindWords(item) : `${kindWords(item)} · ${sourceWords(item)}`;
+}
+
+/** Whose words an item's text may be, said beside it: an account's event is whatever its invite's author wrote. */
+export function outsideWords(item: CalendarItem): string | undefined {
+  if (item.source === "google" || item.source === "microsoft") return `from ${PROVIDER_CALENDAR[item.source]}, may be someone else's invite`;
+  return item.trust === "external" ? "someone else's words" : undefined;
 }
 
 /** Why an item cannot be dragged, for its card: where it is changed instead. */
 export function fixedWords(item: CalendarItem): string | undefined {
   if (item.source === "google") return "Read only here: change it in Google Calendar.";
+  if (item.source === "microsoft") return "Read only here: change it in Outlook.";
   if (item.source === "cron") return "Change the schedule to move this.";
   return undefined;
 }
@@ -163,13 +171,14 @@ export function ItemCard({ item, zone }: { item: CalendarItem; zone: string }): 
   const more = useItemMore(item);
   const facts = itemFacts(item, zone, more, Date.now()).slice(0, 6);
   const fixed = fixedWords(item);
+  const outside = outsideWords(item);
   const error = more.detail?.run?.error ?? item.error;
   return (
     <span className="cal-card">
       <span className="cal-card-title">{item.title}</span>
       <span className="cal-card-kind">
-        {kindLine(item)}
-        {item.trust === "external" ? " · someone else's words" : ""}
+        {item.source === "google" || item.source === "microsoft" ? kindWords(item) : kindLine(item)}
+        {outside ? ` · ${outside}` : ""}
       </span>
       <span className="cal-card-facts">
         {facts.map((f) => (

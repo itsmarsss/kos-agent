@@ -45,7 +45,7 @@ window.fetch = async (path, init = {}) => {
     window.sent.push([url, JSON.parse(init.body ?? "{}")]);
     return json({ item: items[0], event: series });
   }
-  if (url.startsWith("/api/calendar/settings")) return json({ google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, defaultReminders: [10], note: true });
+  if (url.startsWith("/api/calendar/settings")) return json({ google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, accounts: {}, defaultReminders: [10], note: true });
   if (url.startsWith("/api/calendar/events/")) return json({ event: series });
   if (url.startsWith("/api/calendar/items/")) return json({ detail: {} });
   if (url.startsWith("/api/calendar")) return json({ from: at("2026-11-30T00:00"), to: at("2026-12-07T00:00"), timezone: "America/Toronto", items, sources: { local: { ok: true }, google: { ok: true, stale: false, fetchedAt: at("2026-12-03T07:50") }, cron: { ok: true }, task: { ok: true } } });
