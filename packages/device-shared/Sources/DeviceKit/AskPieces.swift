@@ -38,7 +38,10 @@ public struct AskSummary: View {
       if let secret = ask.secret { AskSecretBlock(secret) }
       AskStepList(steps)
       // Why it asks, in a sentence; the technical reason waits under Details.
-      if let warning = ask.warning { WarnNote(warning) }
+      // Why it asks: on the warn's tint when the turn read outside text or a name may mislead, else quietly.
+      if let warning = ask.warning {
+        if ask.warns { WarnNote(warning) } else { QuietNote(warning) }
+      }
       // Before any yes: the turn read what the owner did not write first, which may be what suggested this.
       if let after = ask.after { WarnNote(after) }
       // Before any yes: no turn waits on this one, so its result goes to its chat unread.
@@ -144,15 +147,18 @@ public struct StepWords: View {
   }
 }
 
-/// The remembered yes, quieter than Deny and Approve: words in the accent with no box, underlined under the pointer.
-/// As tall as a button beside it, so a row of them shares a line.
+/// The remembered yes, quieter than Deny and Approve: muted words with no box, as the web kit's `.kos-ask-always`,
+/// underlined under the pointer. As tall as a button beside it, so a row of them shares a line; `oneLine` keeps it
+/// from wrapping, so a row too narrow for it gives way to the stacked layout instead.
 public struct AskAlwaysButton: View {
   private let title: String
+  private let oneLine: Bool
   private let action: () -> Void
   @State private var hovering = false
 
-  public init(_ title: String, action: @escaping () -> Void) {
+  public init(_ title: String, oneLine: Bool = false, action: @escaping () -> Void) {
     self.title = title
+    self.oneLine = oneLine
     self.action = action
   }
 
@@ -160,10 +166,11 @@ public struct AskAlwaysButton: View {
     Button(action: action) {
       Text(title)
         .font(.kos(.detail, .medium))
-        .underline(hovering)
-        .foregroundStyle(Theme.accent)
+        .underline(true, color: hovering ? Theme.text : Theme.muted.opacity(0.35))
+        .foregroundStyle(hovering ? Theme.text : Theme.muted)
         .multilineTextAlignment(.leading)
-        .fixedSize(horizontal: false, vertical: true)
+        .lineLimit(oneLine ? 1 : nil)
+        .fixedSize(horizontal: oneLine, vertical: true)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
     }

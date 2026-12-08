@@ -59,7 +59,7 @@ public enum ChatCalls {
   public static func ask(_ a: ChatApproval, chat: String?) -> ChatModel.Ask {
     .init(
       id: a.id, tool: a.tool, summary: a.summary, title: a.title, args: a.args, mechanics: a.mechanics, steps: a.steps, said: a.said, place: a.place,
-      tooLong: a.tooLong ?? false, risk: a.risk, why: a.why, reason: a.reason, notice: a.notice, detail: a.detail, always: a.always, alwaysTip: a.alwaysTip,
+      tooLong: a.tooLong ?? false, risk: a.risk, why: a.why, reason: a.reason, notice: a.notice, warns: a.warns ?? false, detail: a.detail, always: a.always, alwaysTip: a.alwaysTip,
       alwaysNote: a.alwaysNote, asker: a.asker,
       expires: a.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) }, chat: chat, secret: a.secret, detached: a.detached, after: a.after)
   }

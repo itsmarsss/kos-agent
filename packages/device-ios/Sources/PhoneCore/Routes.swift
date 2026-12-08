@@ -34,6 +34,8 @@ public enum Routes {
     /// Why it asks, as one plain sentence, and the technical reason behind it, shown only under Details.
     public let notice: String?
     public let detail: String?
+    /// The notice warns, on the warn's tint; else it is drawn quietly.
+    public let warns: Bool?
     public let conversationId: String?
     /// The chat asking, by the name the owner knows it by.
     public let asker: String?
@@ -53,7 +55,7 @@ public enum Routes {
     public init(
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
-      notice: String? = nil, detail: String? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
+      notice: String? = nil, detail: String? = nil, warns: Bool? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
       alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil
     ) {
       self.id = id
@@ -73,6 +75,7 @@ public enum Routes {
       self.why = why
       self.notice = notice
       self.detail = detail
+      self.warns = warns
       self.conversationId = conversationId
       self.asker = asker
       self.requestedAt = requestedAt

@@ -186,8 +186,10 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   public let risk: String?
   public let why: String?
   public let reason: String?
-  /// Why it asks, as one plain sentence: "KOS read this page's text first, so it checks with you before clicking."
+  /// Why it asks, as one plain sentence: "KOS read this page's text, so it asks before clicking, even in Auto."
   public let notice: String?
+  /// The notice warns (the turn read outside text, or a control's name may mislead): drawn on the warn's tint, else quietly.
+  public let warns: Bool?
   /// The technical reason behind the notice, shown only under Details.
   public let detail: String?
   /// What a remembered yes covers, as its button says it, when one may be.
@@ -210,7 +212,7 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
   public init(
     id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
     steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool? = nil, risk: String? = nil, why: String? = nil, reason: String? = nil,
-    notice: String? = nil, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expiresAt: Double? = nil,
+    notice: String? = nil, warns: Bool? = nil, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expiresAt: Double? = nil,
     secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil
   ) {
     self.id = id
@@ -227,6 +229,7 @@ public struct ChatApproval: Decodable, Equatable, Sendable {
     self.why = why
     self.reason = reason
     self.notice = notice
+    self.warns = warns
     self.detail = detail
     self.always = always
     self.alwaysTip = alwaysTip

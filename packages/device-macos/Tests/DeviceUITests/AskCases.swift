@@ -60,10 +60,10 @@ enum AskCases {
       id: "108", tool: "computer.act", title: "Use your Mac", said: "Paste the quarterly report", place: "On your Mac", tooLong: true, risk: "Uses your Mac",
       asker: "Numbers", expires: expires)),
     ("owner", .init(
-      id: "111", tool: "browser.act", title: "Click \u{201C}Create key\u{201D} on platform.claude.com",
-      args: #"{"intent":"Create a new API key","actions":[{"click":"@e370"}]}"#, place: "In your Chrome", risk: "Clicks, types or fills on the page",
-      notice: "KOS read this page's text first, so it checks with you before clicking.",
-      detail: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write. After reading: a page on platform.claude.com",
-      asker: "test", expires: Date().addingTimeInterval(30 * 60))),
+      id: "111", tool: "browser.act", title: "Click the button \u{201C}Create key\u{201D}",
+      args: #"{"intent":"Create a new API key","actions":[{"click":"@e370"}]}"#, place: "In your Chrome on platform.claude.com", risk: "Clicks, types or fills on the page",
+      notice: "KOS read this page's text, so it asks before clicking, even in Auto.", warns: true,
+      detail: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write, so no saved yes or Auto covers it.",
+      asker: "test", expires: Date().addingTimeInterval(30 * 60), after: "After reading: a page on platform.claude.com")),
   ]
 }

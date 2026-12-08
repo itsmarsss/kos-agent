@@ -553,13 +553,13 @@ struct AskCard: View {
       // Approve at equal widths.
       ViewThatFits(in: .horizontal) {
         HStack(spacing: 6) {
-          remembered
+          remembered(oneLine: true)
           Spacer(minLength: 8)
           deny(wide: false)
           approve(wide: false)
         }
         VStack(alignment: .leading, spacing: 4) {
-          remembered
+          remembered(oneLine: false)
           HStack(spacing: 6) {
             deny(wide: true)
             approve(wide: true)
@@ -603,9 +603,9 @@ struct AskCard: View {
     }
   }
 
-  @ViewBuilder private var remembered: some View {
+  @ViewBuilder private func remembered(oneLine: Bool) -> some View {
     if let always = ask.always, !ask.tooLong, ask.secret?.asksCode != true {
-      AskAlwaysButton(always) { decide(approved: true, remember: true) }
+      AskAlwaysButton(always, oneLine: oneLine) { decide(approved: true, remember: true) }
         .help(ask.alwaysTip ?? "Approves this, and stops asking for the same again. Undo it in Settings, Permissions.")
     }
   }
