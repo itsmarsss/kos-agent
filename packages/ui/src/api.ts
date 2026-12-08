@@ -339,6 +339,10 @@ export interface CalendarItem {
   list?: string;
   taskId?: number;
   done?: boolean;
+  /** Whose work it is, by id: a schedule's blob and project, or the blob, project or chat whose thread last wrote a KOS event. */
+  blob?: string;
+  project?: string;
+  chat?: string;
 }
 
 /** A schedule's runs on one day, counted by outcome; `more` when there were more than KOS counted. */

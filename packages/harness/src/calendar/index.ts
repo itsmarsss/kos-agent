@@ -49,7 +49,7 @@ export function createCalendar(host: CalendarHost): { calendar: Calendar; module
   const settings = (): ReturnType<Calendar["settings"]> => calendar.settings();
   const zone = (): string => calendar.timezone();
   const calendar: Calendar = new Calendar({
-    local: new LocalCalendar(host.db, { timezone: zone, defaultReminders: () => settings().defaultReminders }),
+    local: new LocalCalendar(host.db, { timezone: zone, defaultReminders: () => settings().defaultReminders, job: (id) => host.jobs().find((j) => j.id === id) }),
     accounts: new AccountCalendars({ db: host.db, host: host.accounts, timing: () => settings().google, calendars: (account, legacy) => calendar.calendarsOf(account, legacy), timezone: zone, report: host.report }),
     runs: new RunsCalendar({ jobs: host.jobs, upcoming: host.upcoming, tally: host.tally, withStatus: host.withStatus, inWindows: host.inWindows, run: host.run, recent: host.recentRuns, timezone: zone }),
     tasks: new TasksCalendar({ db: host.db, lists: host.taskLists, trust: host.tableTrust, timezone: zone, touch: host.touchList }),

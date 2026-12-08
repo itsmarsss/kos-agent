@@ -31,7 +31,7 @@ export {
   type Look,
   type Mood,
 } from "./Face.js";
-export { KindMark, Markdown, MentionNames, RefChip, RefLinks } from "./Markdown.js";
+export { KindMark, Markdown, Mention, MentionNames, RefChip, RefLinks } from "./Markdown.js";
 export { BlockActions, KosBlockView, type BlockText } from "./KosBlock.js";
 export { Field, Req, type FieldProps } from "./Field.js";
 export { checkOrigin, hintWords, masksText, OriginList, PAYMENT_FRAMES, SecretField, clearSecretValues, readSecretValues, takeSecretValues, type OriginListProps, type OriginMode, type SecretFieldProps } from "./Secrets.js";

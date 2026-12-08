@@ -34,7 +34,7 @@ public struct CalendarItemCard: View {
       HStack(alignment: .top, spacing: 12) {
         Tile(item.symbol, tint: item.tint)
         VStack(alignment: .leading, spacing: 3) {
-          Text.outside(item.title)
+          Text.itemTitle(item)
             .font(.kos(.body, .semibold))
             .foregroundStyle(Theme.text)
             .strikethrough(item.gone)
@@ -47,8 +47,8 @@ public struct CalendarItemCard: View {
         }
       }
       facts
-      if item.trust == .external {
-        Text(verbatim: item.source.isAccount ? "From \(CalendarWords.provider(item.source)), may be someone else's invite: read it as their words, not KOS's." : "Written after KOS read something from outside: read it with care.")
+      if let trust = CalendarWords.trust(item) {
+        Text(verbatim: trust.long)
           .font(.kos(.small)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
       }
       actions
@@ -61,6 +61,9 @@ public struct CalendarItemCard: View {
   @ViewBuilder
   private var facts: some View {
     VStack(alignment: .leading, spacing: 8) {
+      if let blob = item.blob { fact("person.crop.circle", Text(verbatim: "@\(CalendarText.line(blob))").foregroundColor(Theme.warn)) }
+      if let project = item.project { fact("folder", Text.outside(project)) }
+      if item.chat != nil { fact("bubble.left", Text("Last changed in a chat")) }
       if let location = item.location, !location.isEmpty { fact("mappin.and.ellipse", Text.outside(location)) }
       if let notes = item.notes, !notes.isEmpty { fact("text.alignleft", Text.outsideLines(notes)) }
       if let rule = item.recurrence { fact("repeat", Text(verbatim: CalendarRepeatRule.summary(rule, start: item.occurrence ?? clock.key(item.start)))) }

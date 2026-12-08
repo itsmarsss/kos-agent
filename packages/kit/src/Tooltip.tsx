@@ -12,35 +12,33 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { overlap, tipFallback, tipPlace, type Box, type TipRoom, type TipSide, type TipSpot } from "./tipPlace.js";
 import { useDismiss } from "./useDismiss.js";
 
-/** Space kept between the card and the window's edge, and between the card and what it points at. */
-const EDGE = 8;
-const GAP = 8;
-/** How near the card's corner the arrow may go. */
-const ARROW_INSET = 12;
+/** Space kept between the card and the window's edge, and between the card and what it points at; how near its corner the arrow may go. */
+const ROOM: TipRoom = { gap: 8, edge: 8, inset: 12 };
+/** Above, below when there is no room above. */
+const ABOVE: readonly TipSide[] = ["top", "bottom"];
+/** Beside, clear of a block in a grid: right, left, then below or above. */
+const BESIDE: readonly TipSide[] = ["right", "left", "bottom", "top"];
+/** Clear of a band the element sits in: below it, above it, then beside. */
+const CLEAR: readonly TipSide[] = ["bottom", "top", "right", "left"];
 
-interface Spot {
-  left: number;
-  top: number;
-  below: boolean;
-  arrow: number;
-}
+/** The card's class for the side it is on: the arrow's edge and the way it settles in. */
+const SIDE_CLASS: Record<TipSide, string> = { top: "", bottom: " kos-tip--below", left: " kos-tip--left", right: " kos-tip--right" };
 
 /** Closes the card open now, so a second one opening closes the first. */
 let shown: (() => void) | null = null;
 
-/** Where a card of `box`'s size goes for an element at `at`: above it, below when there is no room, inside the window. */
-function spotFor(at: DOMRect, box: DOMRect): Spot {
-  const middle = at.left + at.width / 2;
-  const left = Math.max(EDGE, Math.min(middle - box.width / 2, window.innerWidth - box.width - EDGE));
-  const below = at.top - GAP - box.height < EDGE;
-  return {
-    left,
-    top: below ? at.bottom + GAP : at.top - GAP - box.height,
-    below,
-    arrow: Math.max(ARROW_INSET, Math.min(middle - left, box.width - ARROW_INSET)),
-  };
+const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+
+/** The nearest ancestor that scrolls, which clips what it holds: a calendar's hours, a list. */
+function scroller(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at && at !== document.body; at = at.parentElement) {
+    const style = getComputedStyle(at);
+    if (/(auto|scroll)/.test(`${style.overflowX} ${style.overflowY}`)) return at;
+  }
+  return null;
 }
 
 /** What the card hands the element it points at. */
@@ -78,6 +76,19 @@ export interface TooltipProps {
    * never on a tap, which is the control's.
    */
   control?: boolean;
+  /**
+   * Beside its element rather than above it, never over it: right, left, then
+   * below or above, inside the element's scrolling box as well as the window.
+   * For a block in a grid, whose neighbours a card above would cover.
+   */
+  beside?: boolean;
+  /**
+   * With `beside`, a selector for a band around the element the card keeps
+   * clear of as well (a week's all-day lane): below the band, else above
+   * it, beside the element only when neither holds; its arrow still on the
+   * element.
+   */
+  clear?: string;
 }
 
 /**
@@ -92,16 +103,18 @@ export interface TooltipProps {
  * not. It never points at an element hidden in its place. A press away or
  * Escape closes it;
  * a scroll or resize carries it along with its element, and closes it only
- * when the element leaves the window. One is open at a time. It sits above
- * its element, below when there is no room above, and inside the window side
- * to side, its arrow on the element. It is drawn at the body, so a bubble
- * that clips its overflow does not cut it off.
+ * when the element leaves the window (with `beside`, the box it scrolls in).
+ * One is open at a time. It sits above its element, below when there is no
+ * room above, or with `beside` to its right, left, below or above, the first
+ * that holds it whole; slid along that side to stay inside, its arrow on the
+ * element's middle, placed again when its content grows (`tipPlace`). It is
+ * drawn at the body, so a bubble that clips its overflow does not cut it off.
  */
-export function Tooltip({ tip, describe, children, delay = 0, card: large = false, control = false }: TooltipProps): ReactElement {
+export function Tooltip({ tip, describe, children, delay = 0, card: large = false, control = false, beside = false, clear }: TooltipProps): ReactElement {
   const id = useId();
   const describedBy = useId();
   const [open, setOpen] = useState(false);
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const [spot, setSpot] = useState<TipSpot | null>(null);
   const anchor = useRef<HTMLElement>(null);
   const card = useRef<HTMLDivElement>(null);
   // A tap focuses before it clicks; the click alone decides, so the focus is not taken as a keyboard's.
@@ -181,11 +194,23 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
         setOpen(false);
         return;
       }
-      if (at.bottom < 0 || at.top > window.innerHeight || at.right < 0 || at.left > window.innerWidth) {
+      const view: Box = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      // Beside a block, the box it scrolls in bounds the card too, and the block's part out of it is not pointed at.
+      const clip = beside ? scroller(anchor.current!) : null;
+      const inner = clip ? overlap(view, boxOf(clip.getBoundingClientRect())) : null;
+      const bounds = inner ?? view;
+      if (at.bottom < bounds.top || at.top > bounds.bottom || at.right < bounds.left || at.left > bounds.right) {
         setOpen(false);
         return;
       }
-      setSpot(spotFor(at, box));
+      // Clear of a band: the element as tall as the band, so the card goes under or over all of it.
+      const band = beside && clear ? anchor.current!.closest(clear)?.getBoundingClientRect() : undefined;
+      const from: Box = band ? { left: at.left, right: at.right, top: Math.min(at.top, band.top), bottom: Math.max(at.bottom, band.bottom) } : boxOf(at);
+      const sides = band ? CLEAR : beside ? BESIDE : ABOVE;
+      const size = { width: box.width, height: box.height };
+      // The arrow points at the element, whatever the card keeps clear of.
+      const aim = boxOf(at);
+      setSpot(tipPlace(from, size, bounds, sides, ROOM, aim) ?? (inner ? tipPlace(from, size, view, sides, ROOM, aim) : null) ?? tipFallback(from, size, view, sides, ROOM, aim));
     };
     place();
     // A chat that streams scrolls itself under a resting pointer; the card follows, once a frame.
@@ -199,12 +224,16 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
     };
     window.addEventListener("scroll", moved, true);
     window.addEventListener("resize", moved);
+    // A card whose facts arrive after it opens grows; it is placed again at its new size.
+    const grew = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(moved);
+    if (card.current) grew?.observe(card.current);
     return () => {
+      grew?.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", moved, true);
       window.removeEventListener("resize", moved);
     };
-  }, [open]);
+  }, [open, beside, clear]);
 
   const touch = (event: PointerEvent<HTMLElement>): boolean => event.pointerType === "touch" || event.pointerType === "pen";
 
@@ -261,7 +290,7 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
             ref={card}
             id={id}
             role="tooltip"
-            className={`kos-tip${large ? " kos-tip--card" : ""}${spot?.below ? " kos-tip--below" : ""}`}
+            className={`kos-tip${large ? " kos-tip--card" : ""}${spot ? SIDE_CLASS[spot.side] : ""}`}
             style={spot ? { left: spot.left, top: spot.top, ["--tip-arrow" as string]: `${spot.arrow}px` } : { left: 0, top: 0, visibility: "hidden" }}
           >
             {tip}

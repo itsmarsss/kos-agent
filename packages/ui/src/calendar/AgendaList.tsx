@@ -2,7 +2,7 @@ import { useMemo, type ReactElement } from "react";
 import { EmptyState, GroupHead, StatusPill } from "@kos/kit";
 
 import type { CalendarItem } from "../api.js";
-import { itemClass, SourceDot } from "./bits.js";
+import { itemClass, ItemTitle, SourceDot } from "./bits.js";
 import { itemLabel, kindWords, runState, whenWords } from "./items.js";
 import { itemsByDay } from "./layout.js";
 import { ItemHover } from "./facts.js";
@@ -47,7 +47,7 @@ export function AgendaList({
                     <span className="cal-row-when">{whenWords(item, zone)}</span>
                     <SourceDot source={item.source} color={item.color} />
                     <span className="cal-row-words">
-                      <span className="cal-item-title">{item.title}</span>
+                      <ItemTitle item={item} />
                       <RowDetail item={item} />
                     </span>
                   </button>

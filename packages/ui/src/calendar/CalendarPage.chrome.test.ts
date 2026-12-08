@@ -36,6 +36,12 @@ const items = [
   { ...base, trust: "external", id: "google:primary/g1", source: "google", kind: "event", title: "Lunch", start: at("2026-12-01T12:00"), end: at("2026-12-01T13:00"), calendarId: "primary" },
   { ...base, id: "cron:day/5@2026-12-03", source: "cron", kind: "run", title: "Hourly scan", start: at("2026-12-03T00:00"), end: at("2026-12-04T00:00"), allDay: true, date: "2026-12-03", endDate: "2026-12-04", jobId: 5, state: "scheduled", tally: { total: 24, states: { ok: 9, scheduled: 15 } } },
 ];
+// A blob's own schedule, drawn as the blob's mention.
+items.push({ ...base, id: "cron:17@2026-12-04", source: "cron", kind: "run", title: "blob.watch", start: at("2026-12-04T09:00"), end: null, jobId: 17, blob: "watch", state: "scheduled" });
+// One a day on the month's middle and last rows, so a hover card is tried at each edge.
+for (const day of ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]) {
+  items.push({ ...base, editable: true, id: "local:evt_e" + day.replaceAll("-", "").slice(-8), source: "local", kind: "event", title: "Edge " + day, start: at(day + "T10:00"), end: at(day + "T11:00"), eventId: "evt_e" + day.replaceAll("-", "").slice(-8), reminders: [] });
+}
 const series = { id: "evt_000000000002", kind: "event", title: "Standup", notes: null, location: null, allDay: false, start: "2026-11-30T09:30", end: "2026-11-30T09:45", tz: "America/Toronto", recurrence: "FREQ=DAILY", exdates: [], reminders: [], trust: "owner", madeBy: "owner", seriesOf: null, createdAt: at("2026-11-30T08:00"), updatedAt: at("2026-11-30T08:00") };
 window.sent = [];
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -83,6 +89,7 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   const block = (title: string, sel = ".cal-block"): Promise<{ x: number; y: number; top: number }> =>
     value(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(sel)})].find((n) => n.getAttribute("aria-label").startsWith(${JSON.stringify(title)})); b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8, top: r.top }; })()`);
   const mouse = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const hover = (x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0 });
   const drag = async (from: { x: number; y: number }, dx: number, dy: number): Promise<void> => {
     await mouse("mousePressed", from.x, from.y);
     for (let i = 1; i <= 6; i += 1) await mouse("mouseMoved", from.x + (dx * i) / 6, from.y + (dy * i) / 6);
@@ -238,6 +245,67 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     await until("window.sent.length === 1", "the month move");
     expect(await sent()).toEqual([["/api/calendar/tasks/errands/1/due", { due: "2026-12-05T13:00" }]]);
   });
+
+  /** The open hover card against what `anchor` (an expression) finds: inside the window, off the element, its arrow on it; then closed. */
+  const cardBeside = async (anchor: string, width: number, height: number, where: string): Promise<void> => {
+    await until(`(() => { const t = document.querySelector(".kos-tip--card"); return !!t && t.style.visibility !== "hidden" && getComputedStyle(t).opacity === "1"; })()`, `the card at ${where}`);
+    const seen = await value<{ tip: DOMRect; chip: DOMRect; side: string; arrow: number }>(
+      `(() => { const t = document.querySelector(".kos-tip--card"); const c = ${anchor}; const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }); return { tip: box(t.getBoundingClientRect()), chip: box(c.getBoundingClientRect()), side: t.className, arrow: parseFloat(t.style.getPropertyValue("--tip-arrow")) }; })()`,
+    );
+    const said = `${where}: ${seen.side} ${JSON.stringify(seen)}`;
+    expect(seen.tip.left, said).toBeGreaterThanOrEqual(0);
+    expect(seen.tip.top, said).toBeGreaterThanOrEqual(0);
+    expect(seen.tip.right, said).toBeLessThanOrEqual(width);
+    expect(seen.tip.bottom, said).toBeLessThanOrEqual(height);
+    const meets = seen.tip.left < seen.chip.right && seen.chip.left < seen.tip.right && seen.tip.top < seen.chip.bottom && seen.chip.top < seen.tip.bottom;
+    expect(meets, said).toBe(false);
+    // The arrow lands on the element, across the side it is on.
+    const beside = /kos-tip--(left|right)/.test(seen.side);
+    const aim = beside ? seen.tip.top + seen.arrow : seen.tip.left + seen.arrow;
+    const [from, to] = beside ? [seen.chip.top, seen.chip.bottom] : [seen.chip.left, seen.chip.right];
+    expect(aim, said).toBeGreaterThan(from);
+    expect(aim, said).toBeLessThan(to);
+    await hover(2, 2);
+    await until(`!document.querySelector(".kos-tip--card")`, "the card closing");
+  };
+
+  it("sets a month item's hover card beside it, inside the window and off the item, at every edge", async () => {
+    for (const [width, height] of [[1280, 900], [760, 700]] as const) {
+      await open("month", width, height);
+      // The middle row's first and last day, and the last row's first, middle and last.
+      const cells = await value<number>(`document.querySelectorAll(".cal-month-cell").length`);
+      for (const index of [14, 20, cells - 7, cells - 4, cells - 1]) {
+        const chip = await value<{ x: number; y: number } | null>(
+          `(() => { const c = document.querySelectorAll(".cal-month-cell")[${index}]?.querySelector(".cal-chip"); if (!c) return null; c.scrollIntoView({ block: "nearest" }); const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+        );
+        expect(chip, `cell ${index} at ${width}`).not.toBeNull();
+        await hover(chip!.x, chip!.y);
+        await cardBeside(`document.querySelectorAll(".cal-month-cell")[${index}].querySelector(".cal-chip")`, width, height, `cell ${index} at ${width}`);
+      }
+    }
+  }, 60_000);
+
+  it("sets a week block's card beside it, and draws a blob's schedule as the blob's mention", async () => {
+    await open("week", 1280, 900);
+    for (const title of ["Dentist", "watch's schedule"]) {
+      const at = await block(title);
+      await hover(at.x, at.y);
+      await cardBeside(`[...document.querySelectorAll(".cal-block")].find((n) => n.getAttribute("aria-label").startsWith(${JSON.stringify(title)}))`, 1280, 900, title);
+    }
+    // An all-day bar's card goes under the whole all-day lane, into the hours, off the days' heads.
+    const bar = await block("Hourly scan", ".cal-bar");
+    await hover(bar.x, bar.y);
+    await until(`(() => { const t = document.querySelector(".kos-tip--card"); return !!t && t.style.visibility !== "hidden" && getComputedStyle(t).opacity === "1"; })()`, "the bar's card");
+    const under = await value<{ tip: number; lane: number; side: string }>(`({ tip: document.querySelector(".kos-tip--card").getBoundingClientRect().top, lane: document.querySelector(".cal-allday").getBoundingClientRect().bottom, side: document.querySelector(".kos-tip--card").className })`);
+    expect(under.side).toContain("kos-tip--below");
+    expect(under.tip).toBeGreaterThanOrEqual(under.lane);
+    await cardBeside(`[...document.querySelectorAll(".cal-bar")].find((n) => n.getAttribute("aria-label").startsWith("Hourly scan"))`, 1280, 900, "Hourly scan");
+    await open("month", 1280, 900);
+    const chip = await value<{ text: string; face: boolean; fits: boolean; link: boolean }>(
+      `(() => { const c = [...document.querySelectorAll(".cal-chip")].find((n) => n.getAttribute("aria-label").startsWith("watch's schedule")); const m = c.querySelector(".chip-ref--blob"); const cell = c.closest(".cal-month-cell").getBoundingClientRect(); const r = m.getBoundingClientRect(); return { text: c.textContent, face: !!m.querySelector(".blob svg"), fits: r.right <= cell.right && r.bottom <= cell.bottom, link: !!c.querySelector("a") }; })()`,
+    );
+    expect(chip).toEqual({ text: "9:00 AMwatch", face: true, fits: true, link: false });
+  }, 30_000);
 
   it("keeps every part of the page inside a phone's window, not only no sideways scroll", async () => {
     for (const [view, width] of [["agenda", 390], ["week", 390], ["month", 390], ["agenda", 320], ["week", 320]] as const) {

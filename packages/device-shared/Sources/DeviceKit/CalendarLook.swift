@@ -88,6 +88,14 @@ extension Text {
     Text(verbatim: CalendarText.line(text))
   }
 
+  /// An item's title as the dashboard draws it: its blob's name first, in the amber of a blob's mention, then its
+  /// words, unless they only name that blob's schedule ("blob.watch"), which the name says on its own.
+  public static func itemTitle(_ item: CalendarItem) -> Text {
+    guard let blob = item.blob else { return outside(item.title) }
+    let mention = Text(verbatim: "@\(CalendarText.line(blob))").foregroundColor(Theme.warn)
+    return CalendarWords.namesItsBlob(item) ? mention : mention + Text(verbatim: " ") + outside(item.title)
+  }
+
   /// The same, keeping its line breaks: an event's notes.
   public static func outsideLines(_ text: String) -> Text {
     Text(verbatim: CalendarText.lines(text))

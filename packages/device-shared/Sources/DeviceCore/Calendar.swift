@@ -83,6 +83,10 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
   /// One schedule's busy day as one all-day item: its runs counted by outcome, and the first still to come.
   public let tally: CalendarRunTally?
   public let nextRun: Date?
+  /// Whose work it is, by id: a schedule's blob and project, or the blob, project or chat whose thread last wrote a KOS event.
+  public let blob: String?
+  public let project: String?
+  public let chat: String?
 
   public init(
     id: String, source: CalendarSource, kind: CalendarKind, title: String, start: Date, end: Date? = nil, allDay: Bool = false,
@@ -90,7 +94,7 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
     notes: String? = nil, reminders: [Int]? = nil, recurrence: String? = nil, eventId: String? = nil, occurrence: String? = nil,
     account: String? = nil, accountLabel: String? = nil, color: String? = nil, calendarId: String? = nil, link: String? = nil, meeting: String? = nil, cancelled: Bool = false, jobId: Int? = nil, runId: Int? = nil,
     state: String? = nil, error: String? = nil, list: String? = nil, taskId: Int? = nil, done: Bool? = nil, tally: CalendarRunTally? = nil,
-    nextRun: Date? = nil
+    nextRun: Date? = nil, blob: String? = nil, project: String? = nil, chat: String? = nil
   ) {
     self.id = id
     self.source = source
@@ -125,11 +129,15 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
     self.done = done
     self.tally = tally
     self.nextRun = nextRun
+    self.blob = blob
+    self.project = project
+    self.chat = chat
   }
 
   private enum Keys: String, CodingKey {
     case id, source, kind, title, start, end, allDay, date, endDate, trust, editable, location, notes, reminders, recurrence, eventId,
-      occurrence, account, accountLabel, color, calendarId, link, meeting, cancelled, jobId, runId, state, error, list, taskId, done, tally, nextRun
+      occurrence, account, accountLabel, color, calendarId, link, meeting, cancelled, jobId, runId, state, error, list, taskId, done, tally, nextRun,
+      blob, project, chat
   }
 
   public init(from decoder: Decoder) throws {
@@ -177,7 +185,10 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
       taskId: try c.decodeIfPresent(Int.self, forKey: .taskId),
       done: try c.decodeIfPresent(Bool.self, forKey: .done),
       tally: try c.decodeIfPresent(CalendarRunTally.self, forKey: .tally),
-      nextRun: try instant(.nextRun))
+      nextRun: try instant(.nextRun),
+      blob: try c.decodeIfPresent(String.self, forKey: .blob),
+      project: try c.decodeIfPresent(String.self, forKey: .project),
+      chat: try c.decodeIfPresent(String.self, forKey: .chat))
   }
 
   /// The provider's own address for an event, and nothing else, no user, password or port: for Google, https on

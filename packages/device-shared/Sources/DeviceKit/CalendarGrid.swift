@@ -301,14 +301,14 @@ struct CalendarBlock: View {
     .clipShape(shape)
     .help(Text(verbatim: CalendarWords.card(item, clock)))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(verbatim: "\(CalendarText.line(item.title)), \(CalendarWords.when(item, clock)), \(CalendarWords.source(item))"))
+    .accessibilityLabel(Text(verbatim: "\(CalendarWords.title(item)), \(CalendarWords.when(item, clock)), \(CalendarWords.source(item))"))
   }
 
   @ViewBuilder
   private var words: some View {
     HStack(alignment: .firstTextBaseline, spacing: 3) {
       if !item.drawnAsSpan { Image(systemName: item.symbol).font(.kos(.tiny, .semibold)).foregroundStyle(item.tint) }
-      Text.outside(item.title)
+      Text.itemTitle(item)
         .font(.kos(.small, .semibold))
         .foregroundStyle(item.gone ? Theme.muted : Theme.text)
         .strikethrough(item.gone)
@@ -327,7 +327,7 @@ struct AllDayChip: View {
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
-    Text.outside(item.title)
+    Text.itemTitle(item)
       .font(.kos(.tiny, .semibold))
       .foregroundStyle(item.gone ? Theme.muted : Theme.text)
       .strikethrough(item.gone)
@@ -336,6 +336,6 @@ struct AllDayChip: View {
       .padding(.vertical, 2)
       .frame(maxWidth: .infinity, alignment: .leading)
       .background(item.tint.opacity(picked ? 0.3 : 0.18).blended(over: Theme.panel), in: shape)
-      .accessibilityLabel(Text(verbatim: "\(CalendarText.line(item.title)), all day, \(CalendarWords.source(item))"))
+      .accessibilityLabel(Text(verbatim: "\(CalendarWords.title(item)), all day, \(CalendarWords.source(item))"))
   }
 }

@@ -8525,6 +8525,15 @@ img.ov-shape { object-fit: fill; }
 .cal-count { flex: none; margin-left: auto; padding: 0 0.4em; border-radius: 999px; background: color-mix(in srgb, var(--cal-c) 20%, transparent); color: var(--muted); font-size: var(--text-xs); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .cal-bar .cal-count { margin-left: 0.35rem; }
 .cal-item-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* A blob's work: its mention before the title, as a message draws it, a line high; alone when the title only names its schedule. */
+.cal-item-head { display: flex; align-items: center; gap: 0.3em; min-width: 0; max-width: 100%; }
+.cal-item-head > .chip-ref { flex: none; min-width: 0; padding: 0 0.35em; font-size: inherit; line-height: 1.2; }
+.cal-item-head > .chip-ref:only-child { flex: 0 1 auto; }
+/* A day or a block too narrow for the chip: the face, unboxed, then the name cut like a title, never an empty capsule. */
+.cal-month-cell, .cal-block, .cal-bar { container-type: inline-size; }
+@container (max-width: 7.5rem) {
+  .cal-item-head > .chip-ref { flex: 0 1 auto; padding: 0; border: 0; background: none; color: inherit; }
+}
 .cal-item-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cal-now { position: absolute; left: 0; right: 0; z-index: 2; height: 0; border-top: 2px solid var(--danger); pointer-events: none; }
 .cal-now::before { content: ""; position: absolute; left: -5px; top: -6px; width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
@@ -8688,6 +8697,8 @@ img.ov-shape { object-fit: fill; }
 .cal-card-value { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .cal-card-error { padding: 0.3rem 0.45rem; border-radius: var(--r-xs); background: color-mix(in srgb, var(--danger) 8%, transparent); color: var(--danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .cal-card-hint { color: var(--faint); font-size: var(--text-sm); }
+/* Whose work an item is: the words, then each one's mention. */
+.cal-work { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-width: 0; max-width: 100%; }
 .cal-strip-label { flex: none; color: var(--faint); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
 
 @media (max-width: 640px) {
@@ -8713,7 +8724,7 @@ img.ov-shape { object-fit: fill; }
   .cal-month-items { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 3px; }
   .cal-month-items > li { display: flex; }
   .cal-chip { width: auto; padding: 2px; }
-  .cal-chip .cal-item-title, .cal-chip-when, .cal-chip .cal-count { display: none; }
+  .cal-chip .cal-item-title, .cal-chip .cal-item-head, .cal-chip-when, .cal-chip .cal-count { display: none; }
   .cal-more { justify-content: center; padding: 0; font-size: var(--text-xs); }
   .cal-row { grid-template-columns: 5.5rem auto minmax(0, 1fr); gap: 0.5rem; padding-inline: 0.7rem; }
   .cal-row-when { white-space: normal; }

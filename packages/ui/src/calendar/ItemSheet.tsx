@@ -4,8 +4,8 @@ import { SheetFoot, StatusPill } from "@kos/kit";
 import type { CalendarItem } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { CommandLine } from "../kit.js";
-import { fixedWords, itemFacts, kindLine, outsideWords, RecentRuns, useItemMore } from "./facts.js";
-import { accountLink, itemHref, runState } from "./items.js";
+import { FactValue, fixedWords, itemFacts, kindLine, RecentRuns, trustWords, useItemMore } from "./facts.js";
+import { accountLink, itemHref, runState, titleWords } from "./items.js";
 
 /**
  * Something on the calendar KOS does not keep, to read: an account's event, a
@@ -20,7 +20,6 @@ import { accountLink, itemHref, runState } from "./items.js";
 export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarItem | null; zone: string; onClose: () => void; onOpenRun: (runId: number) => void }): ReactElement {
   const more = useItemMore(item);
   const link = item ? accountLink(item) : undefined;
-  const outside = item ? outsideWords(item) : undefined;
   const href = item ? itemHref(item) : undefined;
   const state = item ? runState(item) : undefined;
   // What a schedule does is a paragraph of its own, under the facts.
@@ -32,10 +31,11 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const error = more.detail?.run?.error ?? item?.error;
   const recent = more.detail?.schedule?.recent ?? [];
   const fixed = item ? fixedWords(item) : undefined;
+  const trust = item ? trustWords(item) : undefined;
   return (
     <Drawer
       open={item !== null}
-      title={item?.title ?? ""}
+      title={item ? titleWords(item) : ""}
       subtitle={item ? `${kindLine(item)}${item.cancelled ? " · cancelled" : ""}${item.done ? " · done" : ""}` : undefined}
       onClose={onClose}
       footer={
@@ -77,7 +77,9 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
             {facts.map((f) => (
               <div key={f.label}>
                 <dt>{f.label}</dt>
-                <dd className={f.tone ? `is-${f.tone}` : undefined}>{f.value}</dd>
+                <dd className={f.tone ? `is-${f.tone}` : undefined}>
+                  <FactValue fact={f} />
+                </dd>
               </div>
             ))}
             {recent.length > 0 && (
@@ -112,11 +114,7 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
               <CommandLine command={item.meeting} what="the meeting address" />
             </div>
           )}
-          {outside && (
-            <p className="hint">
-              {item.source === "google" || item.source === "microsoft" ? `${outside[0]!.toUpperCase()}${outside.slice(1)}: it says whatever its author put in it.` : "Someone else's words: it was written after KOS read something from outside."}
-            </p>
-          )}
+          {trust && <p className="hint">{trust.long}</p>}
           {fixed && <p className="hint">{fixed}</p>}
         </div>
       )}
