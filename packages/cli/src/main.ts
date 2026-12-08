@@ -51,10 +51,10 @@ import {
   readWriteKey,
   writeKeyPath,
 } from "@kos/harness";
-import { googleSignInUrl } from "@kos/shared";
+import { deviceLoginUrl, googleSignInUrl } from "@kos/shared";
 
 import { KosClient, probeDaemon } from "@kos/client";
-import { deviceLoginUrl, runConnections } from "./connections.js";
+import { runConnections } from "./connections.js";
 import { OFFLINE_COMMANDS, parseArgs, runCommand, statusLine } from "./commands.js";
 import { runDoctor } from "./doctor.js";
 import { loadEnv, REPO_ROOT } from "./env.js";

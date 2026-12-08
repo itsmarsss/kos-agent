@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { AccountView, ConnectionsView } from "@kos/harness";
 
-import { CONNECTIONS_USAGE, deviceLoginUrl, describe as describeView, runConnections, type ConnectionsHost } from "./connections.js";
+import { deviceLoginUrl } from "@kos/shared";
+import { CONNECTIONS_USAGE, describe as describeView, runConnections, type ConnectionsHost } from "./connections.js";
 
 const ACCOUNT: AccountView = {
   id: "acc_00000000aa",

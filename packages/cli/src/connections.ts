@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { CONNECTIONS_PREFIX, type AccountView, type ConnectionsView } from "@kos/harness";
-import { googleSignInUrl } from "@kos/shared";
+import { signInUrlOf } from "@kos/shared";
 
 /**
  * `kos connections ...`: the owner's accounts from a terminal, through the
@@ -33,14 +33,9 @@ export interface ConnectionsIo {
   waitMs?: number;
 }
 
-/** Microsoft's device login pages, and nothing else, are shown or opened. */
-export function deviceLoginUrl(value: unknown): string | undefined {
-  return typeof value === "string" && /^https:\/\/(www\.)?microsoft\.com\/devicelogin$|^https:\/\/login\.microsoft\.com\/device$/.test(value) ? value : undefined;
-}
-
 /** An account's sign-in address, when it is its provider's own page. */
 function signInUrl(account: AccountView): string | undefined {
-  return account.provider === "google" ? googleSignInUrl(account.signInUrl) : deviceLoginUrl(account.signInUrl);
+  return signInUrlOf(account.provider, account.signInUrl);
 }
 
 /** One account in a line or two. */
