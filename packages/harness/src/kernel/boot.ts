@@ -443,6 +443,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         // Read only while an account is connected and on, with its calendar switched on.
         live: () => connections.live("calendar"),
         legacy: () => connections.registry().legacy,
+        kept: () => connections.cacheable(),
         connected: (id) => mcp.status()[serverName(id)]?.connected === true,
         call: (id, tool, args) => mcp.call(serverName(id), tool, args),
       },

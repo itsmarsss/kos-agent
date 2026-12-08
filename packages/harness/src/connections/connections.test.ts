@@ -7,7 +7,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
-import { placesAt, readAccount, writeSettingsFile, type GooglePlaces } from "../google/account.js";
+import { placesAt, readAccount, writeSettingsFile, type ServerPlaces } from "../google/account.js";
 import { createGoogleProvider, GOOGLE_READ_SCOPES } from "../google/connection.js";
 import { guested } from "../kernel/caller.js";
 import { toolRegistryContext } from "../modules/loader.js";
@@ -31,7 +31,7 @@ const MS_READ = "User.Read Mail.Read Calendars.Read Files.Read openid profile of
 
 let root: string;
 let dir: string;
-let legacy: GooglePlaces;
+let legacy: ServerPlaces;
 let secrets: SecretsRegistry;
 let revoked: string[];
 let installs: InstallRun[];
@@ -101,13 +101,13 @@ const until = async (check: () => boolean): Promise<void> => {
 };
 
 /** The token file Google's server writes once the browser comes back. */
-function googleToken(places: GooglePlaces, email: string, scopes: readonly string[] = GOOGLE_READ_SCOPES): void {
+function googleToken(places: ServerPlaces, email: string, scopes: readonly string[] = GOOGLE_READ_SCOPES): void {
   mkdirSync(places.credentials, { recursive: true });
   writeFileSync(join(places.credentials, `${encodeURIComponent(email)}.json`), JSON.stringify({ token: "ya29.x", refresh_token: "1//r", scopes }), { mode: 0o600 });
 }
 
 /** The token cache Microsoft's server writes: MSAL's cache, encrypted with the key file beside it as the pinned release does. */
-function msCache(places: GooglePlaces, username: string, realm: string, scopes = MS_READ): void {
+function msCache(places: ServerPlaces, username: string, realm: string, scopes = MS_READ): void {
   const files = msFiles(places);
   mkdirSync(places.credentials, { recursive: true });
   const key = randomBytes(32);

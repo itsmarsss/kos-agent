@@ -57,6 +57,12 @@ function count(input: Record<string, unknown>, fallback: number): number {
   return n;
 }
 
+/** The first sender Graph's JSON names (`"from": { "emailAddress": { ..., "address": ... } }`), an address alone. */
+export function graphSender(text: string): string | undefined {
+  const m = /"from"\s*:\s*\{\s*"emailAddress"\s*:\s*\{[^{}]*?"address"\s*:\s*"([^"\s<>@]+@[^"\s<>]+)"/.exec(text);
+  return m?.[1]?.toLowerCase();
+}
+
 /** How an account is named to the model and on a card: its label and provider, never a token or a server's words. */
 export function accountName(account: Pick<AccountRecord, "label" | "provider">): string {
   return `${PROVIDER_NAMES[account.provider]} "${account.label}"`;
@@ -95,7 +101,7 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
         return undefined;
       }
       if (capability === "mail") {
-        const from = senderIn(result.content);
+        const from = senderIn(result.content) ?? graphSender(result.content);
         return { kind: "mail", where: from ?? `${accountName(account)} mail` };
       }
       return { kind: "doc", where: `${accountName(account)} ${capability === "files" ? "files" : "calendar"}` };

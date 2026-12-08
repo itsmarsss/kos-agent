@@ -12,7 +12,7 @@ import { googleKind } from "../connections/registry.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { renderContent, type McpServerConfig } from "../tools/mcp.js";
-import { forget, googlePort, otherAccounts, preparePlaces, readAccount, type GooglePlaces, type RevokeFetch } from "./account.js";
+import { forget, googlePort, otherAccounts, preparePlaces, readAccount, type ServerPlaces, type RevokeFetch } from "./account.js";
 import { hasClient, parseClientJson, readClient, storeClient, vaultProblem } from "./client.js";
 
 /**
@@ -94,18 +94,18 @@ export function installArgs(): string[] {
 }
 
 /** The server's home, profile and temp: the account's folder, so its uv cache is there too. */
-function placeEnv(places: GooglePlaces): Record<string, string> {
+function placeEnv(places: ServerPlaces): Record<string, string> {
   return { HOME: places.home, USERPROFILE: places.home, TMPDIR: places.tmp };
 }
 
 /** uvx as the server's home sees it, and uv beside it. */
-function uvx(places: GooglePlaces): { program: string | undefined; reads: string[] } {
+function uvx(places: ServerPlaces): { program: string | undefined; reads: string[] } {
   const program = findProgram("uvx", childEnv({ home: places.home }).PATH ?? "");
   return { program, reads: program ? [join(dirname(program), "uv")] : [] };
 }
 
 /** The server's command for an account: jailed with every KOS port shut but `port`, or in the container. */
-export function jailed(places: GooglePlaces, accounts: string, port: number | undefined, args: string[], platform: NodeJS.Platform = process.platform, contained?: boolean): ServerRun {
+export function jailed(places: ServerPlaces, accounts: string, port: number | undefined, args: string[], platform: NodeJS.Platform = process.platform, contained?: boolean): ServerRun {
   const uv = uvx(places);
   return jailedServer(places, {
     program: uv.program,

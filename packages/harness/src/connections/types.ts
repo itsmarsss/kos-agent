@@ -66,6 +66,8 @@ export interface Registry {
   primary: string | null;
   /** The account the single Google sign-in of an older KOS became, whose calendar cache it keeps. */
   legacy: string | null;
+  /** A migration under way: written before the older folder is moved, cleared once it has been (registry.ts). */
+  pending: { id: string; from: string } | null;
 }
 
 /** An account's sign-in, as its token folder says: the address and what it granted, never a token. */

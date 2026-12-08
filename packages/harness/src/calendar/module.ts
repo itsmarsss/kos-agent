@@ -142,8 +142,8 @@ export function renderFeed(feed: Feed): string {
   }
   if (!feed.items.length) lines.push("- nothing");
   for (const [id, status] of Object.entries(feed.sources)) {
-    // A provider's accounts say how they stand below, each its own.
-    if (!status || (!status.withheld && Object.values(feed.accounts).some((a) => a.provider === id))) continue;
+    // A provider's accounts say how they stand below, each its own; one with none is not mentioned.
+    if (!status || (fromAccount({ source: id as SourceId }) && !status.withheld)) continue;
     if (status.withheld) lines.push(`${id}: not read in this chat (connected accounts are read only where the owner alone reads the answer).`);
     else if (!status.ok) lines.push(`${id}: ${status.error ?? "unavailable"}`);
     else if (status.stale) lines.push(`${id}: shown from the cache${status.fetchedAt ? ` fetched ${status.fetchedAt}` : ""}, which may be out of date${status.error ? ` (${status.error})` : ""}.`);
