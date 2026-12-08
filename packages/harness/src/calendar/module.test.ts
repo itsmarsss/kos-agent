@@ -108,7 +108,8 @@ describe("the calendar's tools", () => {
     expect(toolScope.run({ allow: undefined, withhold: ["connections"] }, () => mayReadAccounts())).toBe(false);
     const result = await toolScope.run({ allow: ["calendar"] }, () => registry.execute("calendar.range", {}));
     expect(result.content).toContain("google: not read in this chat");
-    expect(result.content).toContain("microsoft: not read in this chat");
+    // A provider with no account connected is not mentioned at all.
+    expect(result.content).not.toContain("microsoft");
     expect(f.google.calls).toEqual([]);
   });
 

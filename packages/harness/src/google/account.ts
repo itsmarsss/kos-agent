@@ -1,6 +1,6 @@
-import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 /**
  * Where a connected account's server keeps its sign-in, and what Google's
@@ -39,10 +39,6 @@ export function googlePort(env: NodeJS.ProcessEnv = process.env): number {
 /** Where an older KOS kept its one Google sign-in: `~/.kos/google`, or KOS_GOOGLE_DIR, which the jail denies as it does ~/.kos (jail.ts, kosSecretFiles). */
 export function googleDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.KOS_GOOGLE_DIR?.trim() || join(homedir(), ".kos", "google");
-}
-
-export function googlePlaces(env: NodeJS.ProcessEnv = process.env): ServerPlaces {
-  return placesAt(googleDir(env));
 }
 
 /** A server's folders under a root of its own: each connected account's (connections/) is one. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { applySettings, CALENDAR_DEFAULTS, parseCalendarSettings } from "./feed.js";
-import { calendarFixture, googleLine, googlePage } from "./calendar.fixture.js";
+import { calendarFixture, GOOGLE_ACCOUNT, googleLine, googlePage } from "./calendar.fixture.js";
 
 const OWNER = { by: "owner", trust: "owner" as const };
 const week = { from: Date.parse("2026-12-03T05:00:00Z"), to: Date.parse("2026-12-10T05:00:00Z") };
@@ -121,5 +121,18 @@ describe("calendar settings", () => {
     expect(() => applySettings(CALENDAR_DEFAULTS, { google: { calendars: ["a b"] } })).toThrow(/calendar ids/);
     expect(applySettings(CALENDAR_DEFAULTS, { defaultReminders: [30, 5, 5], google: { reminders: [10] } })).toMatchObject({ defaultReminders: [5, 30], google: { reminders: [10] } });
     expect(parseCalendarSettings({ note: "yes" })).toEqual(CALENDAR_DEFAULTS);
+  });
+
+  it("forgets an account's cache when the calendars it reads change, the migrated account's older setting included", async () => {
+    const f = calendarFixture();
+    f.google.answer = () => googlePage([googleLine("Standup", "2026-12-04T00:00:00-05:00", "2026-12-04T00:15:00-05:00", "g1")]);
+    await f.calendar.accounts.refresh(f.calendar.accounts.window());
+    const rows = () => f.db.prepare(`SELECT COUNT(*) AS n FROM calendar_account_events WHERE account_id = ?`).get(GOOGLE_ACCOUNT);
+    expect(rows()).toEqual({ n: 1 });
+    f.calendar.setSettings({ google: { calendars: ["primary", "team@group.calendar.google.com"] } });
+    expect(rows()).toEqual({ n: 0 });
+    await f.calendar.accounts.refresh(f.calendar.accounts.window());
+    f.calendar.setSettings({ accounts: { [GOOGLE_ACCOUNT]: { calendars: ["primary"] } } });
+    expect(rows()).toEqual({ n: 0 });
   });
 });
