@@ -81,9 +81,13 @@ describe("the index of a page", () => {
 
   it("caps the list, and says how many there were", () => {
     const many = tree([["1", null, "RootWebArea", "Many"], ...Array.from({ length: 80 }, (_, i) => [`b${i}`, "1", "button", `B${i}`, 100 + i] as [string, string, string, string, number])]);
-    const { lines, total } = indexOf(many, new Refs(), 60);
+    const { lines, total, refs } = indexOf(many, new Refs(), 60);
     expect(lines).toHaveLength(60);
     expect(total).toBe(80);
+    // What each listed ref is, as data beside the lines, for the asks that follow: only those listed.
+    expect(Object.keys(refs)).toHaveLength(60);
+    expect(refs["e1"]).toEqual({ role: "button", name: "B0" });
+    expect(refs["e61"]).toBeUndefined();
   });
 });
 
@@ -102,6 +106,8 @@ describe("the outline of a page", () => {
     expect(treeOf(page, new Refs()).text).toBe(
       ['- main @e1', '  - heading "Install" [level 1] @e2', '  - text "Run the script."', '  - link "Download" @e3'].join("\n"),
     );
+    // The elements it lists, by ref, from the tree: a text line names none.
+    expect(treeOf(page, new Refs()).refs).toEqual({ e1: { role: "main", name: "" }, e2: { role: "heading", name: "Install" }, e3: { role: "link", name: "Download" } });
   });
 
   it("is cut at its size, and says so", () => {

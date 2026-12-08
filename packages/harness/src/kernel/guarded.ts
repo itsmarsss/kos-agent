@@ -16,7 +16,7 @@ import type { RowWrites } from "./rowmarks.js";
 import type { CallPlace } from "../undo/index.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { changed } from "./marks.js";
-import { SeenRefs } from "./seenrefs.js";
+import { LEAVES_PAGE, SeenRefs } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { allowsTool, approvedAs, attendance, caller, guested, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
@@ -376,7 +376,8 @@ export class GuardedTools implements ToolBox {
 
   /** Mark the turn with what a call that ran read, if it read outside text. */
   private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution, changed: readonly string[] = []): void {
-    if (name.startsWith("browser.") && !result.isError) this.seen.note(result.content);
+    // What a look listed, as data from the page's tree; anything else a browser call returns may have moved the tab.
+    if (name.startsWith("browser.") && !LEAVES_PAGE.has(name)) this.seen.note(result.page);
     const given = this.deps.permissionContext?.(name);
     const site = name.startsWith("browser.") ? given?.browser?.site : undefined;
     const home = given?.home;
@@ -567,7 +568,9 @@ export class GuardedTools implements ToolBox {
           journaled?.();
         }
         const changed = !done.isError && rows ? rows() : [];
-        const scrubbed = { ...done, content: secrets.scrub(done.content) };
+        // A page's element names are scrubbed as its words are: a field's label can echo what was filled in.
+        const refs = done.page?.refs;
+        const scrubbed = { ...done, content: secrets.scrub(done.content), ...(refs ? { page: { ...done.page, refs: Object.fromEntries(Object.entries(refs).map(([ref, t]) => [ref, t.name !== undefined ? { ...t, name: secrets.scrub(t.name) } : t])) } } : {}) };
         this.noteRead(n, placed.input, scrubbed, changed);
         watched?.();
         return scrubbed;

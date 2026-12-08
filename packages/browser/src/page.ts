@@ -2,7 +2,7 @@ import { isDataUrl, urlFor } from "./address.js";
 import type { CdpEvent } from "./cdp.js";
 import * as inpage from "./inpage.js";
 import { copyKey, parseKeys, type KeyPress } from "./keys.js";
-import { controlsOf, HIDDEN_VALUE, holdsValue, indexOf, INDEX_MAX, Refs, secretField, treeOf, type AxNode, type Control, type PageIndex } from "./snapshot.js";
+import { controlsOf, HIDDEN_VALUE, holdsValue, indexOf, INDEX_MAX, Refs, secretField, treeOf, type AxNode, type Control, type PageIndex, type RefNames } from "./snapshot.js";
 import { WAIT_FOR_MS, type Step } from "./steps.js";
 import { boxesOf, pixelBoxes, steadyShot, type SecretBoxes } from "./boxes.js";
 import { ownFrames, partDom, type FrameInfo as TabFrame, type Reach } from "./frames.js";
@@ -739,11 +739,11 @@ export class Page {
   }
 
   /** The whole page as an outline, each element with its ref. */
-  async tree(scope?: string): Promise<{ text: string; cut: boolean; unread: string[] }> {
+  async tree(scope?: string): Promise<{ text: string; cut: boolean; refs: RefNames; unread: string[] }> {
     if (scope) this.refsOnly(`looking within ${scope}`);
     const { nodes, unread } = await this.nodes(scope);
     const tree = treeOf(nodes, this.refs);
-    return { ...tree, text: this.clean(tree.text), unread };
+    return { ...tree, text: this.clean(tree.text), refs: this.cleanRefs(tree.refs), unread };
   }
 
   /** The page's words, or the words of what a selector names, with the links among them. */
@@ -1109,8 +1109,14 @@ export class Page {
     return values.length ? unechoed(text, values) : text;
   }
 
+  /** The names a look lists, with what was filled into the page kept out, as its lines are. */
+  private cleanRefs(refs: RefNames): RefNames {
+    if (!this.values().length) return refs;
+    return Object.fromEntries(Object.entries(refs).map(([ref, named]) => [ref, { ...named, name: this.clean(named.name) }]));
+  }
+
   private cleanIndex(index: PageIndex): PageIndex {
-    return this.values().length ? { ...index, lines: index.lines.map((line) => this.clean(line)) } : index;
+    return this.values().length ? { ...index, lines: index.lines.map((line) => this.clean(line)), refs: this.cleanRefs(index.refs) } : index;
   }
 
   /** While the page holds a secret, only a ref names what to act on or read: a selector or a text could find the secret by guessing at it. */
