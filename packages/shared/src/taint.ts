@@ -1,3 +1,4 @@
+import { registrableDomain } from "./domain.js";
 import { BIDI, showInvisible } from "./invisible.js";
 
 /**
@@ -74,6 +75,18 @@ export function taintLine(sources: readonly TaintSource[] | null | undefined): s
   const named = kept.slice(0, SHOWN).map((s) => WORDS[s.kind](s.where));
   const more = kept.length - SHOWN;
   return `After reading: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
+}
+
+/**
+ * What a turn read, as the plain sentence on an ask held by it names it:
+ * "this page's text" when every source is a page of the site the call acts
+ * on, one source in its words, else "text you did not write".
+ */
+export function readWords(sources: readonly TaintSource[] | null | undefined, site?: string): string {
+  const kept = keptSources(sources ?? []);
+  const here = site ? registrableDomain(site.toLowerCase()) : undefined;
+  if (here && kept.length && kept.every((s) => s.kind === "page" && s.where !== undefined && registrableDomain(s.where.toLowerCase()) === here)) return "this page's text";
+  return kept.length === 1 ? WORDS[kept[0]!.kind](kept[0]!.where) : "text you did not write";
 }
 
 /** Sources read back from storage or the wire: anything not of their shape is dropped. */

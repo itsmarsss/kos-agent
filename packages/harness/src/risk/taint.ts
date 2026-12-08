@@ -162,8 +162,10 @@ const MEMORY_CHANGES = new Set(["memory.page", "memory.import_page", "memory.mer
 /** File tools that write, move or remove. */
 const FILE_WRITES = new Set(["files.write", "files.edit", "files.mkdir", "files.cp", "files.mv", "files.rm"]);
 
-/** The words a tainted turn's ask adds to its reason. */
-export const TAINT_REASON = "the turn read text you did not write first, so no saved yes covers it";
+/** What a tainted turn's ask says it did, in its reason: "acts on a page after reading text you did not write". */
+export const READ_OUTSIDE = "after reading text you did not write";
+/** What follows it there: why the ask came though Auto or a saved yes would have covered it. */
+export const TAINT_REASON = "no saved yes or Auto covers it";
 
 function inFamily(tool: string, families: readonly string[]): boolean {
   return families.some((f) => (f.endsWith(".") ? tool.startsWith(f) : tool === f || tool.startsWith(`${f}.`)));

@@ -10,12 +10,13 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
-import { noteFollowed, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
+import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { RowWrites } from "./rowmarks.js";
 import type { CallPlace } from "../undo/index.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { changed } from "./marks.js";
+import { SeenRefs } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { allowsTool, approvedAs, attendance, caller, guested, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
@@ -339,6 +340,8 @@ export class GuardedTools implements ToolBox {
 
   /** What this turn has read that the owner did not write. */
   readonly taint: Taint;
+  /** The elements this turn's looks at a page named, by ref: what its asks call them. */
+  private readonly seen = new SeenRefs();
 
   constructor(private readonly deps: GuardedToolsDeps) {
     this.taint = deps.taint ?? new Taint();
@@ -373,6 +376,7 @@ export class GuardedTools implements ToolBox {
 
   /** Mark the turn with what a call that ran read, if it read outside text. */
   private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution, changed: readonly string[] = []): void {
+    if (name.startsWith("browser.") && !result.isError) this.seen.note(result.content);
     const given = this.deps.permissionContext?.(name);
     const site = name.startsWith("browser.") ? given?.browser?.site : undefined;
     const home = given?.home;
@@ -762,13 +766,16 @@ export class GuardedTools implements ToolBox {
       // Named now, while the caller's situation is known: the rule a yes-
       // and-remember would keep, and a picture of the page a browser action
       // is aimed at, which the arguments alone cannot show.
+      // Said on the card where only the taint kept a saved yes from it: what asks every time, or is beyond Auto, says its own reason.
+      const heldByTaint = bar !== false && !raised && !assessment.held && !always && !beyond;
       // Nor for what only a tainted turn asks about: untainted it runs unasked, so there is nothing to remember.
-      const named = always || beyond || raised || assessment.held ? undefined : this.deps.permissions?.ruleFor?.(name, input, this.deps.projectSlug?.() ?? null, context);
+      // Nor where only what the turn read held it: no saved yes could have covered this ask, so none is offered on it.
+      const named = always || beyond || raised || assessment.held || heldByTaint ? undefined : this.deps.permissions?.ruleFor?.(name, input, this.deps.projectSlug?.() ?? null, context);
       // A scheduled run's Always is kept for its job alone, for what a job may keep: a named shape. One that names the whole
       // tool (a skill run, an MCP tool) is the standing Always it always was, the owner's to press; nothing learned covers it.
       const rule = job === undefined ? named : named && mayLearn && !pays ? (named.scope !== null ? { ...named, job } : named) : undefined;
-      // Said on the card where only the taint kept a saved yes from it: what asks every time, or is beyond Auto, says its own reason.
-      const heldByTaint = bar !== false && !raised && !assessment.held && !always && !beyond;
+      // The elements a browser step's refs point at, as the turn's looks named them, so its card names them.
+      const targets = name.startsWith("browser.") ? this.seen.targetsOf(input) : undefined;
       const picture = await this.deps.pictureFor?.(name, input).catch(() => undefined);
       const site = context?.browser?.site;
       const why = this.deps.whyFor?.(conversationId)?.trim();
@@ -780,7 +787,7 @@ export class GuardedTools implements ToolBox {
         args: input,
         riskTier: "risky",
         // The rule's own words first; the old labels only where a rule has none.
-        reason: `${beyond ? `asked though the chat is in Auto: ${beyond}` : (assessment.reason ?? (assessment.escalated ? "argument escalation" : site ? `on ${site}` : "risky tool"))}${context?.browser?.yours ? ", in your Chrome" : ""}${heldByTaint ? (bar.why !== assessment.reason ? `; ${bar.why}, and ${TAINT_REASON}` : `; ${TAINT_REASON}`) : ""}`,
+        reason: `${beyond ? `asked though the chat is in Auto: ${beyond}` : (assessment.reason ?? (assessment.escalated ? "argument escalation" : site ? `on ${site}` : "risky tool"))}${context?.browser?.yours ? ", in your Chrome" : ""}${heldByTaint ? `; ${bar.why !== assessment.reason ? `${bar.why}${bar.why.includes(READ_OUTSIDE) ? "" : ` ${READ_OUTSIDE}`}` : READ_OUTSIDE}, so ${TAINT_REASON}` : ""}`,
         ...(userId ? { userId } : {}),
         ...(conversationId ? { conversationId } : {}),
         ...(rule ? { rule } : {}),
@@ -790,6 +797,8 @@ export class GuardedTools implements ToolBox {
         ...(why ? { why } : {}),
         ...(placing ? { secret: placing } : {}),
         ...(taint.tainted ? { taint: taint.sources } : {}),
+        ...(heldByTaint ? { heldByTaint: true } : {}),
+        ...(targets ? { targets } : {}),
         owner,
         attended,
         ...(guest ? { guest } : {}),

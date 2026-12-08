@@ -61,11 +61,11 @@ describe("summaries for the browser", () => {
     expect(summarizeAction("chats.handoff", { to: "x", brief: "a".repeat(120) })).toBe(`Hand off to x: ${"a".repeat(89)}…`);
     expect(summarizeAction("browser.handoff", { reason: "log in to your bank" })).toBe("Needs your hands: log in to your bank");
     // A @ref names nothing the owner can see; the words a step types and the text it aims at do.
-    expect(summarizeAction("browser.act", { steps: [{ fill: { selector: "@e2", text: "jane" } }, { click: "@e5" }, { wait: 500 }] })).toBe("Fill in “jane” into element e2, click element e5, wait");
-    expect(summarizeAction("browser.act", { steps: [{ fill: { target: "@e2", text: "jane" } }, { press: "Enter" }] })).toBe("Fill in “jane” into element e2, press ⏎");
+    expect(summarizeAction("browser.act", { steps: [{ fill: { selector: "@e2", text: "jane" } }, { click: "@e5" }, { wait: 500 }] })).toBe("Fill in “jane” into something on the page, click something on the page, wait");
+    expect(summarizeAction("browser.act", { steps: [{ fill: { target: "@e2", text: "jane" } }, { press: "Enter" }] })).toBe("Fill in “jane” into something on the page, press ⏎");
     expect(summarizeAction("browser.act", { steps: [{ click: "button:has-text('Submit')" }, { click: "text=Next" }] })).toBe("Click “Submit”, click “Next”");
     expect(summarizeAction("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Sign in as jane");
-    expect(stepMechanics("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Fill in “jane” into element e2, click element e5");
+    expect(stepMechanics("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Fill in “jane” into something on the page, click something on the page");
     expect(summarizeAction("browser.act", { steps: [{ zoom: 2 }] })).toBe("Zoom");
     expect(summarizeAction("browser.look", {})).toBe("Look at the page");
     expect(summarizeAction("chrome.start", { task: "check the cart" })).toBe("Work in your Chrome: check the cart");
@@ -113,8 +113,8 @@ describe("computer steps", () => {
     // Two clicks read alike in words; they land in two places, so they are two clicks.
     const clicks = { actions: [{ action: "left_click", coordinate: [10, 20] }, { action: "left_click", coordinate: [300, 400] }] };
     expect(summarizeAction("computer.act", clicks)).toBe("Click at 10, 20, click at 300, 400");
-    expect(summarizeAction("browser.act", { steps: [{ click: "@e1" }, { click: "@e2" }] })).toBe("Click element e1, click element e2");
-    expect(summarizeAction("browser.act", { steps: [{ click: "@e1" }, { click: "@e1" }] })).toBe("Click element e1 twice");
+    expect(summarizeAction("browser.act", { steps: [{ click: "@e1" }, { click: "@e2" }] })).toBe("Click something on the page, click something on the page");
+    expect(summarizeAction("browser.act", { steps: [{ click: "@e1" }, { click: "@e1" }] })).toBe("Click something on the page twice");
     // Two fills that read the same once cut are still two different fills.
     const prefix = "p".repeat(200);
     const fills = { steps: [{ fill: { target: "@e1", text: `${prefix}one` } }, { fill: { target: "@e1", text: `${prefix}two` } }] };
@@ -149,9 +149,9 @@ describe("computer steps", () => {
   it("are said by one rule for a computer and a page: `actions` on both, `steps` the page's older name", () => {
     const page = [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }];
     expect(summarizeAction("browser.act", { actions: page })).toBe(summarizeAction("browser.act", { steps: page }));
-    expect(summarizeAction("browser.act", { actions: page })).toBe("Fill in “jane” into element e2, click element e5");
-    expect(stepActions("browser.act", { intent: "sign in", actions: page })).toEqual(["Fill in “jane” into element e2", "Click element e5"]);
-    expect(stepMechanics("browser.act", { intent: "sign in", actions: [...page, { click: "@e5" }, { click: "@e5" }] })).toBe("Fill in “jane” into element e2, click element e5 3 times");
+    expect(summarizeAction("browser.act", { actions: page })).toBe("Fill in “jane” into something on the page, click something on the page");
+    expect(stepActions("browser.act", { intent: "sign in", actions: page })).toEqual(["Fill in “jane” into something on the page", "Click something on the page"]);
+    expect(stepMechanics("browser.act", { intent: "sign in", actions: [...page, { click: "@e5" }, { click: "@e5" }] })).toBe("Fill in “jane” into something on the page, click something on the page 3 times");
     expect(summarizeAction("browser.act", { actions: [] })).toBe("Act on the page");
   });
 });

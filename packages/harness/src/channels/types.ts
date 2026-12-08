@@ -1,4 +1,4 @@
-import type { ActionHome, AskDetached, AskSecret, TaintSource } from "@kos/shared";
+import type { ActionHome, AskDetached, AskSecret, AskTargets, TaintSource } from "@kos/shared";
 
 import type { Attachment } from "../kernel/attachments.js";
 import type { MessageRoom, Quote } from "../models/types.js";
@@ -425,6 +425,10 @@ export interface ApprovalRequest {
   detached?: AskDetached;
   /** What the asking turn read that the owner did not write: the card says so in one line. */
   taint?: readonly TaintSource[];
+  /** Only that reading kept Auto or a saved yes from covering it: the card says so plainly. */
+  heldByTaint?: boolean;
+  /** The elements a browser call's refs point at, as the turn's looks named them. */
+  targets?: AskTargets;
 }
 
 /** Who settled an ask and when, as a settled prompt says it. */

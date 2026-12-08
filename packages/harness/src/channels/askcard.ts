@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { askView, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askView, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
 
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
@@ -70,6 +70,8 @@ function viewOf(req: ApprovalRequest & { tool: string }): AskView {
     ...(req.beyondAuto ? { beyondAuto: true } : {}),
     ...(req.detached ? { detached: req.detached } : {}),
     ...(req.taint ? { taint: req.taint } : {}),
+    ...(req.heldByTaint ? { heldByTaint: true } : {}),
+    ...(req.targets ? { targets: req.targets } : {}),
     ...(req.names ? { names: req.names } : {}),
     ...(req.where ? { where: req.where } : {}),
     platform: HOST_KEYS,
@@ -114,8 +116,9 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
   if (placesSecret(req)) return secretCard(req, view, said, options.dashboardUrl);
   const asks = `**${who ? `${who} needs your OK` : "Needs your OK"}**`;
   // Titled by what the call acts on; a single action's thing goes in a code
-  // block under it, where Discord leaves it alone.
-  const steps = view.steps;
+  // block under it, where Discord leaves it alone. A run of actions, even one
+  // the card titles itself by, is listed as steps, its keys as code.
+  const steps = view.steps ?? actionSteps(tool, args, HOST_KEYS, req.targets);
   const { head, body } = steps ? { head: view.title } : splitSummary(view.title);
   const lead = [
     ...said,
@@ -123,8 +126,9 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // KOS's account of the step, smaller than what the step does.
     ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
     ...(view.place ? [`-# ${literal(view.place)}`] : []),
-    // Said before any yes: content the owner did not write came first, and may be what suggested this.
-    ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
+    // Said before any yes: content the owner did not write came first, and may be what suggested this; where only that
+    // reading held it, the plain sentence says so instead.
+    ...(view.after ? [`⚠ ${literal(view.after)}`] : req.heldByTaint && view.notice ? [`⚠ ${literal(view.notice)}`] : []),
     // Said before any yes: nobody is waiting on this one's result.
     ...(view.detached ? [`⚠ ${literal(view.detached)}`] : []),
   ];

@@ -90,6 +90,25 @@ describe("ApprovalQueue", () => {
     expect(again.deny(fresh.id, "owner", { via: "sms" })).toMatchObject({ status: "denied", decidedVia: "sms", decidedDevice: null });
   });
 
+  it("keeps what held an ask and the elements it names, and adds both to a table from before", () => {
+    const targets = { e370: { role: "button", name: "Create key" } };
+    const held = queue.enqueue({ tool: "browser.act", args: { actions: [{ click: "@e370" }] }, riskTier: "risky", heldByTaint: true, targets });
+    expect(queue.get(held.id)).toMatchObject({ heldByTaint: true, targets });
+    expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" })).toMatchObject({ heldByTaint: false, targets: null });
+    // Stored targets not of their shape are dropped, not trusted.
+    ws.db.prepare(`UPDATE pending_actions SET targets = ? WHERE id = ?`).run(JSON.stringify({ e1: { role: 5 }, x: { role: "button" }, e2: { role: "link", name: "Docs" } }), held.id);
+    expect(queue.get(held.id)?.targets).toEqual({ e2: { role: "link", name: "Docs" } });
+
+    // A table from before the two columns, with a row waiting in it.
+    ws.db.exec(`DROP TABLE pending_actions`);
+    ws.db.exec(`CREATE TABLE pending_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, risk_tier TEXT NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', user_id TEXT, conversation_id TEXT, requested_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT, taint TEXT)`);
+    ws.db.exec(`INSERT INTO pending_actions (tool, args, risk_tier, requested_at) VALUES ('browser.act', '{}', 'risky', 1)`);
+    const older = new ApprovalQueue(ws.db);
+    expect(older.pending()[0]).toMatchObject({ tool: "browser.act", heldByTaint: false, targets: null });
+    // Migrated once: opening it again neither fails nor changes the row.
+    expect(new ApprovalQueue(ws.db).pending()[0]).toMatchObject({ heldByTaint: false, targets: null });
+  });
+
   it("says where every decision came from: a press and its device, Auto, the clock", async () => {
     const pressed = queue.enqueue({ tool: "files.rm", args: {}, riskTier: "risky" });
     expect(queue.approve(pressed.id, "owner", { via: "phone", device: "iphone-1" })).toMatchObject({ decidedVia: "phone", decidedDevice: "iphone-1" });
