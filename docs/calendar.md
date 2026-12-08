@@ -242,8 +242,10 @@ label and colour; `sources.google` and `sources.microsoft` sum their
 provider's accounts for a reader that knows one source per provider (`ok`
 when any answered, `stale` when any is, `fetchedAt` the oldest, the first
 `error`; `{ "ok": false, "error": "Google is not connected" }` when none
-is). KOS for Mac and KOS for iPhone read only `sources` and skip
-`microsoft` items until their source list learns it.
+is). The dashboard, KOS for Mac and KOS for iPhone draw a line per
+account from `accounts` (a feed without it, from an older KOS, as one
+Google account from `sources.google`), and each account's events in its
+colour with its label.
 
 `sources` holds one status per source asked:
 
@@ -500,8 +502,8 @@ the same on each:
   in the same dialog; all of them moved by days moves the weekdays, month
   days and date the rule names with it, and where the rule cannot say the
   move (a month's nth weekday by other than whole weeks, its last day) only
-  this one is offered. Enter on a focused button is that button's. Google's
-  events and schedules' runs are not dragged.
+  this one is offered. Enter on a focused button is that button's. An
+  account's events and schedules' runs are not dragged.
 - **A new event** is swept down empty time (quarter hours), or pressed for
   an hour from the half hour; on the month, a day pressed or days swept
   make an all-day one. Its title is asked beside its block; Enter makes a

@@ -277,7 +277,7 @@ One OAuth client serves every Google account.
    admin has not allowed: the sign-in then shows Google's refusal and never
    finishes.
 3. Credentials: Create OAuth client ID, Desktop app. Download its JSON.
-4. Settings > Connections > Google app: paste the file (or `kos
+4. Settings > Connections > App setup > Google app: paste the file (or `kos
    connections client google <file>`), then delete the file.
 
 ### Microsoft (Azure)
@@ -302,7 +302,7 @@ One app registration serves personal and every work or school account.
    `Mail.Send` and every `ReadWrite` above all. Do not add Application
    permissions.
 6. Overview: copy the **Application (client) ID**. Settings > Connections
-   > Microsoft app: paste it (or `kos connections client microsoft <id>`).
+   > App setup > Microsoft app: paste it (or `kos connections client microsoft <id>`).
 7. Add each account as personal or work or school. A school whose admin
    must approve apps lands in "needs admin approval": forward the address
    shown to the admin, then reconnect.
