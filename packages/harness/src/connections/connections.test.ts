@@ -2,6 +2,8 @@ import { createCipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
@@ -11,7 +13,7 @@ import { guested } from "../kernel/caller.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
-import type { McpStatus } from "../tools/mcp.js";
+import { createMcpModule, type McpStatus } from "../tools/mcp.js";
 import type { InstallRun } from "./adapter.js";
 import { jailedServer, secretsBesides } from "./jail.js";
 import { Connections, serverName } from "./manager.js";
@@ -452,5 +454,66 @@ describe("the connections tools", () => {
     const { registry } = await tools();
     const names = registry.defs().map((d) => d.name).filter((n) => n.startsWith("connections."));
     expect(names.sort()).toEqual(["connections.accounts", "connections.calendars", "connections.file_read", "connections.files_search", "connections.mail_read", "connections.mail_search"]);
+  });
+});
+
+describe("the vault opening after boot", () => {
+  const PASS = "a passphrase long enough to keep";
+
+  it("brings each account's server up once the vault opens, and takes it down when it locks or the account is switched off", async () => {
+    // A host restarted on a passphrase vault: the registration and the sign-in are there, the vault locked until the owner opens it.
+    const vaultDir = join(root, "locked");
+    const first = new Vault({ dir: vaultDir });
+    await first.init({ passphrase: PASS });
+    secrets = new SecretsRegistry();
+    secrets.attachVault(first);
+    const setup = connections();
+    await setup.importClient("google", GOOGLE_CLIENT);
+    const id = (await setup.add({ provider: "google" })).id;
+    await until(() => setup.list()[0]?.signInUrl !== undefined);
+    googleToken(accountPlaces(dir, id), "me@gmail.com");
+    await until(() => setup.list()[0]?.status === "connected");
+    await setup.close();
+
+    const locked = new Vault({ dir: vaultDir });
+    secrets = new SecretsRegistry();
+    secrets.attachVault(locked);
+    const c = connections();
+    let starts = 0;
+    const mcp = createMcpModule({
+      workspaceRoot: root,
+      secrets,
+      config: () => ({ servers: c.servers() }),
+      transportFor: () => {
+        starts++;
+        const server = new McpServer({ name: "stand-in", version: "0.0.0" });
+        server.registerTool("get_events", { description: "events", inputSchema: {} }, async () => ({ content: [{ type: "text", text: "none" }] }));
+        const [client, serverSide] = InMemoryTransport.createLinkedPair();
+        void server.connect(serverSide);
+        return client;
+      },
+      report: () => undefined,
+    });
+    c.onChange(() => mcp.reload());
+    const registry = new ToolRegistry();
+    await mcp.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+    const up = (): boolean => mcp.status()[serverName(id)]?.connected === true;
+    expect(c.vaultProblem()).toMatch(/locked/);
+    expect(up()).toBe(false);
+    await locked.unlock(PASS);
+    await until(up);
+    expect(starts).toBe(1);
+    // Hidden: its own tools are never offered to the model.
+    expect(registry.defs()).toEqual([]);
+    await c.update(id, { on: false });
+    expect(up()).toBe(false);
+    await c.update(id, { on: true });
+    await until(up);
+    // A vault file that no longer opens is a vault locked: the server goes.
+    writeFileSync(join(vaultDir, "vault.kosv"), "not a vault", { mode: 0o600 });
+    locked.status();
+    await until(() => !up());
+    expect(mcp.status()[serverName(id)]).toBeUndefined();
+    await mcp.deactivate!();
   });
 });

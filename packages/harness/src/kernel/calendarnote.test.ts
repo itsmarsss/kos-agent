@@ -37,12 +37,9 @@ describe("the schedule in the owner's turns", () => {
   let root: string;
   let kernel: InstanceType<typeof Kernel>;
   let requests: GenerateRequest[];
-  const googleDir = process.env.KOS_GOOGLE_DIR;
 
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-calendarnote-"));
-    // Never the owner's own Google folder: this host is signed out.
-    process.env.KOS_GOOGLE_DIR = join(root, "google");
     requests = [];
     sdk.asked.length = 0;
     const inference: Inference = {
@@ -60,8 +57,6 @@ describe("the schedule in the owner's turns", () => {
 
   afterEach(() => {
     kernel.close();
-    if (googleDir === undefined) delete process.env.KOS_GOOGLE_DIR;
-    else process.env.KOS_GOOGLE_DIR = googleDir;
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -87,12 +82,12 @@ describe("the schedule in the owner's turns", () => {
     expect(sdk.asked[0]!.tools).toEqual(expect.arrayContaining(["calendar.range", "calendar.add"]));
   });
 
-  it("is told to a project's own thread without Google, and to nobody where others read the answer", async () => {
+  it("is told to a project's own thread without the owner's accounts, and to nobody where others read the answer", async () => {
     const { slug, conversationId } = kernel.standUpProject({ name: "School", type: "tracker" });
     await kernel.handleProjectTurn(slug, "what is on this week");
     let req = requests.at(-1)!;
     expect(lastWords(req)).toContain("Dentist with Dr Lee");
-    expect(lastWords(req)).toContain("Google Calendar is not read in this chat");
+    expect(lastWords(req)).toContain("Connected calendars are not read in this chat");
     expect(offered(req)).toContain("calendar.range");
 
     kernel.settings.set(CHANNEL_AUDIENCE_KEY, { [conversationId]: "guests" });
