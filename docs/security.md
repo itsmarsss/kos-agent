@@ -261,7 +261,8 @@ and what holds:
   be swapped for a link), the vault, the record and the rest of ~/.kos
   denied, every KOS port shut. On a Mac a server that cannot be jailed does
   not start. In the container the container is the jail. On a Linux without
-  bubblewrap it runs unjailed and the owner is told.
+  bubblewrap a server is neither installed nor started: the account says
+  it cannot run there and why.
 - **Cross-account confusion.** Each account pins the address it first
   signed in as; a sign-in as any other address is deleted and the sign-in
   fails saying so; a second account of the same provider and address is

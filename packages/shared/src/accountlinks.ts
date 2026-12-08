@@ -43,17 +43,17 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The address a work or school tenant's admin approves KOS at: Microsoft's
- * own admin-consent page, for this app registration (`clientId`, when
- * known), asking the four read scopes and sending the admin back to the
+ * own admin-consent page, for this app registration (`clientId`), asking
+ * the four read scopes and sending the admin back to the
  * native-client address; any other parameter, scope or client is refused.
  */
-export function adminConsentUrl(value: unknown, clientId?: string): string | undefined {
+export function adminConsentUrl(value: unknown, clientId: string): string | undefined {
   const url = httpsOn(value, ["login.microsoftonline.com"], /^\/[A-Za-z0-9.-]+\/v2\.0\/adminconsent$/);
   if (!url) return undefined;
   const q = url.searchParams;
-  if ([...q.keys()].some((k) => !["client_id", "scope", "redirect_uri", "state"].includes(k)) || q.getAll("client_id").length !== 1 || q.getAll("scope").length !== 1) return undefined;
+  if ([...q.keys()].some((k) => !["client_id", "scope", "redirect_uri"].includes(k)) || q.getAll("client_id").length !== 1 || q.getAll("scope").length !== 1) return undefined;
   const id = q.get("client_id") ?? "";
-  if (!GUID.test(id) || (clientId !== undefined && id.toLowerCase() !== clientId.toLowerCase())) return undefined;
+  if (!GUID.test(id) || id.toLowerCase() !== clientId.toLowerCase()) return undefined;
   const scopes = (q.get("scope") ?? "").split(" ").filter(Boolean);
   if (scopes.length !== ADMIN_CONSENT_SCOPES.length || !ADMIN_CONSENT_SCOPES.every((s) => scopes.includes(s))) return undefined;
   if (q.has("redirect_uri") && q.get("redirect_uri") !== ADMIN_CONSENT_REDIRECT) return undefined;

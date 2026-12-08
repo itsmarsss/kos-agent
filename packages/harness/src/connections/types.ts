@@ -50,8 +50,8 @@ export interface AccountRecord {
   on: boolean;
   /** Microsoft: the directory (tenant) id the account belongs to; "consumers" for a personal one. */
   tenant: string | null;
-  /** Set while a tenant waits for its admin's approval. */
-  admin: { url: string; at: number } | null;
+  /** Set while a tenant waits for its admin's approval: when it was asked. The address is never kept; it is built from the vault each time it is shown. */
+  admin: { at: number } | null;
   /** Why the last sign-in failed, in KOS's words. */
   error: string | null;
   createdAt: number;

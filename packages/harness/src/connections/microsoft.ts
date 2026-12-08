@@ -396,6 +396,29 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
     });
   }
 
+  /** npm's install of the pinned server, jailed, or why it cannot be: no npm, or no jail on this computer. */
+  function installRun(context: AccountContext): { run?: InstallRun; problem?: string } {
+    preparePlaces(context.places);
+    const npm = findProgram("npm", childEnv({ home: context.places.home }).PATH ?? "");
+    let r: ServerRun;
+    try {
+      r = jailedServer(context.places, {
+        program: npm,
+        install: "npm",
+        args: ["install", "--prefix", msInstallDir(context.places), "--ignore-scripts", "--omit=optional", "--omit=dev", "--no-audit", "--no-fund", "--before", MS_BEFORE, `${MS_PACKAGE}@${MS_VERSION}`],
+        accounts: context.accounts,
+        reads: [...(npm ? [installRoot(npm)] : []), ...(node() ? [installRoot(node()!)] : [])],
+        what: "installing the Microsoft server",
+        ...(options.platform ? { platform: options.platform } : {}),
+        ...(options.contained !== undefined ? { contained: options.contained } : {}),
+      });
+    } catch (err) {
+      return { problem: err instanceof Error ? err.message : String(err) };
+    }
+    if (r.jail === "none") return { problem: r.problem ?? "this computer has no jail for it" };
+    return { run: { command: r.command, args: r.args, cwd: context.places.home, env: { HOME: context.places.home, USERPROFILE: context.places.home, TMPDIR: context.places.tmp, npm_config_cache: join(context.places.home, ".npm"), npm_config_update_notifier: "false" } } };
+  }
+
   function clientOrThrow(): string {
     const id = readMicrosoftClient(secrets);
     if (!id) throw new Error(`the Microsoft app registration is not in the vault${vaultProblem(secrets) ? `: ${vaultProblem(secrets)}` : ""}`);
@@ -438,7 +461,11 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
     server(context): ServerSpawn {
       const clientId = clientOrThrow();
       preparePlaces(context.places);
-      if (!msInstalled(context.places)) throw new Error("the Microsoft server is not installed in this account's folder yet");
+      if (!msInstalled(context.places)) {
+        // Installed only in the jail: where there is none, it never will be, and the account says why rather than waiting.
+        const { problem } = installRun(context);
+        throw new Error(problem ? `the Microsoft server cannot run here: KOS installs and runs it only in its jail, and ${problem}` : "the Microsoft server is not installed in this account's folder yet");
+      }
       const r = run(context, [msEntry(context.places), ...serverFlags(context.account.address)]);
       const config: McpServerConfig = {
         command: r.command,
@@ -453,28 +480,11 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
     },
     installed: (context) => msInstalled(context.places),
     install(context) {
-      preparePlaces(context.places);
       if (msInstalled(context.places)) return undefined;
       // Whatever is there is not the pinned release (another version, another tarball, a partial install): started over.
-      rmSync(msInstallDir(context.places), { recursive: true, force: true });
-      const npm = findProgram("npm", childEnv({ home: context.places.home }).PATH ?? "");
-      let r: ServerRun;
-      try {
-        r = jailedServer(context.places, {
-          program: npm,
-          install: "npm",
-          args: ["install", "--prefix", msInstallDir(context.places), "--ignore-scripts", "--omit=optional", "--omit=dev", "--no-audit", "--no-fund", "--before", MS_BEFORE, `${MS_PACKAGE}@${MS_VERSION}`],
-          accounts: context.accounts,
-          reads: [...(npm ? [installRoot(npm)] : []), ...(node() ? [installRoot(node()!)] : [])],
-          what: "installing the Microsoft server",
-          ...(options.platform ? { platform: options.platform } : {}),
-          ...(options.contained !== undefined ? { contained: options.contained } : {}),
-        });
-      } catch {
-        return undefined;
-      }
-      if (r.jail === "none") return undefined;
-      return { command: r.command, args: r.args, cwd: context.places.home, env: { HOME: context.places.home, USERPROFILE: context.places.home, TMPDIR: context.places.tmp, npm_config_cache: join(context.places.home, ".npm"), npm_config_update_notifier: "false" } };
+      const { run: install } = installRun(context);
+      if (install) rmSync(msInstallDir(context.places), { recursive: true, force: true });
+      return install;
     },
     async signIn(context, signal): Promise<SignInSession> {
       const clientId = clientOrThrow();

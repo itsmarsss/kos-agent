@@ -50,7 +50,7 @@ describe("an admin-consent address", () => {
 
   it("is Microsoft's own page for this app, the four read scopes and nothing else, answered as parsed", () => {
     expect(adminConsentUrl(ok, CLIENT)).toBe(new URL(ok).href);
-    expect(adminConsentUrl(ok)).toBe(new URL(ok).href);
+    expect(adminConsentUrl(`${ok}&state=x`, CLIENT)).toBeUndefined();
     // As the host writes it, with the scopes' spaces as they are.
     expect(adminConsentUrl(at(`client_id=${CLIENT}&scope=${scope}`), CLIENT)).toBe(new URL(at(`client_id=${CLIENT}&scope=${scope}`)).href);
     for (const bad of [

@@ -330,6 +330,8 @@ export class Connections {
       .finally(() => {
         this.installs.delete(account.id);
         if (this.stopping.signal.aborted) return;
+        // Removed while it installed: nothing to bring up or try again.
+        if (!this.registry().accounts.some((a) => a.id === account.id)) return this.clearRetry(account.id);
         const done = provider.installed?.(this.context(account)) ?? true;
         if (!done) return this.retryInstall(account.id);
         this.clearRetry(account.id);
@@ -424,7 +426,7 @@ export class Connections {
       wait.session = session;
       void session.ended?.then((end) => {
         if (!this.current(id, wait.attempt) || end.ok) return;
-        if (end.admin) this.edit(id, (a) => (a.admin = { url: this.providerOf(a).adminConsentUrl?.(a) ?? "", at: this.now() }));
+        if (end.admin) this.edit(id, (a) => (a.admin = { at: this.now() }));
         void this.endSignIn(id, wait.attempt, end.message);
       });
       const start = await session.start();
@@ -591,7 +593,12 @@ export class Connections {
     if (before) clearTimeout(before.timer);
     const first = this.options.installRetryMs ?? INSTALL_FIRST_RETRY_MS;
     const wait = before ? Math.min(before.wait * 2, Math.max(first, INSTALL_RETRY_MS)) : first;
-    const timer = setTimeout(() => void this.changed().catch(() => undefined), wait);
+    const timer = setTimeout(() => {
+      // Due now, however early the timer fires against KOS's clock: the reload it starts installs.
+      const due = this.installRetry.get(id);
+      if (due) due.at = 0;
+      void this.changed().catch(() => undefined);
+    }, wait);
     timer.unref?.();
     this.installRetry.set(id, { at: this.now() + wait, wait, timer });
   }

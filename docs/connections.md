@@ -47,7 +47,9 @@ unreadable. On a Mac a server that cannot be jailed does not start. A
 server not installed in its account's folder (Google's uv environment,
 Microsoft's npm install) is not started: it is installed first, and an
 install that fails (the network down at a first start) is tried again on
-its own after a minute, the wait doubling to half an hour. Servers
+its own after a minute, the wait doubling to half an hour. Where there is
+no jail for the install (a Linux without bubblewrap) nothing is installed
+or started, and the account says why. Servers
 start when the vault opens (and on any change below) and stop when it
 locks, the account is switched off, signed out, removed, or has every
 capability off.

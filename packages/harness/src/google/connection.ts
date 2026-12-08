@@ -102,8 +102,14 @@ export function installArgs(): string[] {
  */
 export function googleInstalled(places: ServerPlaces): boolean {
   const envs = join(places.home, ".cache", "uv", "archive-v0");
+  const pinned = WORKSPACE_MCP.split("==")[1]!;
   try {
-    return readdirSync(envs).some((env) => existsSync(join(envs, env, "bin", "workspace-mcp")));
+    return readdirSync(envs).some((env) => {
+      if (!existsSync(join(envs, env, "bin", "workspace-mcp"))) return false;
+      // The pinned release only: its package's record in the environment names its version.
+      const lib = join(envs, env, "lib");
+      return readdirSync(lib).some((py) => existsSync(join(lib, py, "site-packages", `workspace_mcp-${pinned}.dist-info`)));
+    });
   } catch {
     return false;
   }
@@ -249,6 +255,19 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
     return { config, jail: run.jail, ...(run.problem ? { problem: run.problem } : {}) };
   }
 
+  /** The install, jailed, or why it cannot be: no uvx, or no jail on this computer. */
+  function installRun(context: AccountContext): { run?: InstallRun; problem?: string } {
+    preparePlaces(context.places);
+    let run: ServerRun;
+    try {
+      run = jailed(context.places, context.accounts, undefined, installArgs(), options.platform, options.contained);
+    } catch (err) {
+      return { problem: err instanceof Error ? err.message : String(err) };
+    }
+    if (run.jail === "none") return { problem: run.problem ?? "this computer has no jail for it" };
+    return { run: { command: run.command, args: run.args, cwd: context.places.home, env: { ...placeEnv(context.places), BROWSER: "true" } } };
+  }
+
   const call = (c: Call, tool: string, address: string, args: Record<string, unknown>): Promise<string> => c(tool, { ...args, user_google_email: address });
 
   return {
@@ -271,21 +290,15 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
     },
     excess: (scopes) => scopes.filter((s) => !ALLOWED.has(s)),
     server(context) {
-      if (!googleInstalled(context.places)) throw new Error("the Google server is not installed in this account's folder yet");
+      if (!googleInstalled(context.places)) {
+        // Installed only in the jail: where there is none, it never will be, and the account says why rather than waiting.
+        const { problem } = installRun(context);
+        throw new Error(problem ? `the Google server cannot run here: KOS installs and runs it only in its jail, and ${problem}` : "the Google server is not installed in this account's folder yet");
+      }
       return spawnConfig(context, false);
     },
     installed: (context) => googleInstalled(context.places),
-    install(context) {
-      preparePlaces(context.places);
-      let run: ServerRun;
-      try {
-        run = jailed(context.places, context.accounts, undefined, installArgs(), options.platform, options.contained);
-      } catch {
-        return undefined;
-      }
-      if (run.jail === "none") return undefined;
-      return { command: run.command, args: run.args, cwd: context.places.home, env: { ...placeEnv(context.places), BROWSER: "true" } };
-    },
+    install: (context) => installRun(context).run,
     async signIn(context, signal) {
       const { config } = spawnConfig(context, true);
       return (options.authSession ?? spawnAuthSession)(config, signal);

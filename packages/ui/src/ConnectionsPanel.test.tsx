@@ -59,6 +59,7 @@ describe("an account's state", () => {
     expect(standing({ ...PERSONAL, status: "needs_reconnect" })).toEqual({ tone: "danger", word: "Needs reconnect" });
     expect(standing({ ...SCHOOL, status: "needs_admin" })).toEqual({ tone: "warn", word: "Needs admin approval" });
     expect(standing({ ...PERSONAL, status: "off" })).toEqual({ tone: "muted", word: "Off" });
+    expect(standing({ ...PERSONAL, server: null, jail: "none", jailProblem: "the Google server cannot run here" })).toEqual({ tone: "danger", word: "Not started" });
   });
 
   it("is drawn on each card with its label, address, kind, primary mark and colour", async () => {
@@ -121,7 +122,7 @@ describe("an account's state", () => {
 
 describe("adding an account", () => {
   it("signs in with Google: a tab opened on the press goes to the consent page once it arrives, a link too", async () => {
-    const tab = { opener: {} as unknown, location: { replace: vi.fn() }, close: vi.fn() };
+    const tab = { opener: {} as unknown, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
     const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     const waiting = account({ id: "acc_0000000001", address: null, kind: null, label: "Google", status: "signing_in", server: null, connectedAt: null });
     const connections = vi.spyOn(api, "connections").mockResolvedValue(view([]));
@@ -178,7 +179,7 @@ describe("adding an account", () => {
   });
 
   it("shuts the tab it opened when the sign-in ends without Google's page", async () => {
-    const tab = { opener: {} as unknown, location: { replace: vi.fn() }, close: vi.fn() };
+    const tab = { opener: {} as unknown, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     const connections = vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect" }]));
     vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in", server: null }]));
@@ -191,6 +192,25 @@ describe("adding an account", () => {
     });
     await waitFor(() => expect(tab.close).toHaveBeenCalled());
     expect(tab.location.replace).not.toHaveBeenCalled();
+  });
+
+  it("leaves the tab alone while the sign-in is still being asked for, and shuts a blank one when the page goes", async () => {
+    const tab = { opener: {} as unknown, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect" }]));
+    let answer!: (v: ConnectionsView) => void;
+    vi.spyOn(api, "accountSignIn").mockReturnValue(new Promise((r) => (answer = r)));
+    const { unmount } = render(<ConnectionsPanel />);
+    fireEvent.click(within(await waitFor(() => card(/^Personal/))).getByRole("button", { name: "Reconnect" }));
+    // A poll lands first, still saying needs reconnect: the tab is kept for the sign-in on its way.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(tab.close).not.toHaveBeenCalled();
+    await act(async () => answer(view([{ ...PERSONAL, status: "signing_in", server: null }])));
+    expect(tab.close).not.toHaveBeenCalled();
+    unmount();
+    expect(tab.close).toHaveBeenCalled();
   });
 
   it("shows no sign-in page that is not the provider's own", async () => {

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { legacySettingsFile, placesAt, readAccount, type ServerPlaces } from "../google/account.js";
-import { createGoogleProvider, GOOGLE_READ_SCOPES } from "../google/connection.js";
+import { createGoogleProvider, GOOGLE_READ_SCOPES, googleInstalled, WORKSPACE_MCP } from "../google/connection.js";
 import { guested } from "../kernel/caller.js";
 import { toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -106,10 +106,11 @@ const until = async (check: () => boolean): Promise<void> => {
 };
 
 /** The environment uv leaves in the account's cache once the pinned Google server is installed. */
-function googleEnv(places: ServerPlaces): void {
-  const bin = join(places.home, ".cache", "uv", "archive-v0", "env1", "bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "workspace-mcp"), "");
+function googleEnv(places: ServerPlaces, version = WORKSPACE_MCP.split("==")[1]!): void {
+  const env = join(places.home, ".cache", "uv", "archive-v0", `env-${version}`);
+  mkdirSync(join(env, "bin"), { recursive: true });
+  writeFileSync(join(env, "bin", "workspace-mcp"), "");
+  mkdirSync(join(env, "lib", "python3.12", "site-packages", `workspace_mcp-${version}.dist-info`), { recursive: true });
 }
 
 /** The token file Google's server writes once the browser comes back. */
@@ -602,6 +603,32 @@ describe("a first start with the network down", () => {
     offline.servers();
     expect(tries.length).toBe(settled);
     await offline.close();
+  });
+});
+
+describe("where the server cannot be jailed", () => {
+  it("installs nothing, never says it is waiting on an install, and says why", async () => {
+    googleToken(legacy, "me@gmail.com");
+    legacySettings({ email: "me@gmail.com", on: true });
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    // A Linux without bubblewrap, outside the container: no jail for the install or the server.
+    const google = createGoogleProvider({ secrets, platform: "linux", contained: false });
+    const bare = new Connections({ providers: { ...(c as unknown as { providers: Record<string, never> }).providers, google } as never, dir, legacy: legacy.root, install: async (run) => void installs.push(run) });
+    bare.migrate();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(bare.servers()).toEqual({});
+    expect(installs).toEqual([]);
+    expect(bare.list()[0]).toMatchObject({ jail: "none", jailProblem: expect.stringMatching(/^the Google server cannot run here: KOS installs and runs it only in its jail, and /) });
+    expect(bare.list()[0]!.jailProblem).not.toMatch(/not installed/);
+  });
+
+  it("takes an environment of another release for none", () => {
+    const places = accountPlaces(dir, "acc_00000000aa");
+    googleEnv(places, "2.6.0");
+    expect(googleInstalled(places)).toBe(false);
+    googleEnv(places);
+    expect(googleInstalled(places)).toBe(true);
   });
 });
 

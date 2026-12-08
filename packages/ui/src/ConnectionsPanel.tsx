@@ -29,11 +29,15 @@ function revokeWhere(provider: AccountProvider, kind: AccountView["kind"]): stri
   return kind === "work" ? "myapps.microsoft.com" : "account.microsoft.com/privacy/app-access";
 }
 
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** An account's state in a word on its pill, and its tone. */
 export function standing(a: AccountView): { tone: Tone; word: string } {
   switch (a.status) {
     case "connected":
       if (a.server?.error) return { tone: "warn", word: "Not running" };
+      // No jail for its server here: it is never started, and the card says why.
+      if (a.jail === "none" && !a.server?.connected) return { tone: "danger", word: "Not started" };
       return a.server?.connected ? { tone: "ok", word: "Connected" } : { tone: "muted", word: "Starting" };
     case "signing_in":
       return { tone: "accent", word: "Signing in" };
@@ -73,7 +77,7 @@ export function ConnectionsPanel(): ReactElement {
    * goes to Google's page once that arrives, and shuts if the sign-in ends
    * without one. The page's own link stays for a browser that blocked it.
    */
-  const tabs = useRef(new Map<string, Window>());
+  const tabs = useRef(new Map<string, { tab: Window; sent: boolean }>());
 
   const load = useCallback(() => {
     void api.connections().then(
@@ -94,7 +98,13 @@ export function ConnectionsPanel(): ReactElement {
     return () => clearInterval(timer);
   }, [waiting, load]);
   useEffect(() => {
-    for (const [id, tab] of tabs.current) {
+    for (const [id, { tab, sent }] of tabs.current) {
+      // A read that lands before the sign-in was asked for says nothing of it yet.
+      if (!sent) continue;
+      if (tab.closed) {
+        tabs.current.delete(id);
+        continue;
+      }
       const a = view?.accounts.find((x) => x.id === id);
       const url = a?.status === "signing_in" ? googleSignInUrl(a.signInUrl) : undefined;
       if (url) tab.location.replace(url);
@@ -103,6 +113,14 @@ export function ConnectionsPanel(): ReactElement {
       tabs.current.delete(id);
     }
   }, [view]);
+  // A tab still blank when the page goes is shut with it.
+  useEffect(() => {
+    const open = tabs.current;
+    return () => {
+      for (const { tab } of open.values()) if (!tab.closed) tab.close();
+      open.clear();
+    };
+  }, []);
 
   /** A change sent; what comes back is the whole view. What failed may be stale, so the page reads again. */
   const run = <T extends ConnectionsView>(work: Promise<T>, after?: (next: T) => void, failed?: () => void): void => {
@@ -136,17 +154,24 @@ export function ConnectionsPanel(): ReactElement {
   };
   const signIn = (a: AccountView): void => {
     const tab = blankTab(a.provider);
-    if (tab) tabs.current.set(a.id, tab);
-    run(api.accountSignIn(a.id), undefined, () => {
-      tab?.close();
-      tabs.current.delete(a.id);
-    });
+    if (tab) tabs.current.set(a.id, { tab, sent: false });
+    run(
+      api.accountSignIn(a.id),
+      () => {
+        const entry = tabs.current.get(a.id);
+        if (entry) entry.sent = true;
+      },
+      () => {
+        tab?.close();
+        tabs.current.delete(a.id);
+      },
+    );
   };
   const act = {
     patch: (a: AccountView, patch: AccountPatch) => run(api.updateAccount(a.id, patch)),
     signIn,
     cancel: (a: AccountView) => {
-      tabs.current.get(a.id)?.close();
+      tabs.current.get(a.id)?.tab.close();
       tabs.current.delete(a.id);
       run(api.cancelAccountSignIn(a.id));
     },
@@ -186,7 +211,7 @@ export function ConnectionsPanel(): ReactElement {
             run(
               api.addAccount(input),
               (next) => {
-                if (tab) tabs.current.set(next.account.id, tab);
+                if (tab) tabs.current.set(next.account.id, { tab, sent: true });
                 setAdding(false);
               },
               () => tab?.close(),
@@ -340,7 +365,7 @@ function AccountNotes({ account: a, busy, act, msClient }: { account: AccountVie
   if (a.jail === "none")
     notes.push(
       <p key="jail" className="ops-alert ops-alert--err" role="alert">
-        {a.server?.connected ? "Running without the jail" : "Not started: no jail"}: {a.jailProblem ?? "this computer has none"}.
+        {a.server?.connected ? `Running without the jail: ${a.jailProblem ?? "this computer has none"}.` : `Not started. ${capital(a.jailProblem ?? "this computer has no jail for it")}.`}
       </p>,
     );
   return notes.length ? <div className="conn-notes">{notes}</div> : null;

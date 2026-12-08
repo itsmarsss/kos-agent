@@ -87,7 +87,8 @@ function recordOf(raw: unknown): AccountRecord | undefined {
     capabilities: capabilitiesOf(v.capabilities),
     on: bool(v.on, true),
     tenant: typeof v.tenant === "string" && v.tenant ? v.tenant : null,
-    admin: admin && typeof admin.url === "string" && typeof admin.at === "number" ? { url: admin.url, at: admin.at } : null,
+    // An older record's kept address is dropped as it is read.
+    admin: admin && typeof admin.at === "number" ? { at: admin.at } : null,
     error: typeof v.error === "string" && v.error ? v.error : null,
     createdAt: typeof v.createdAt === "number" ? v.createdAt : 0,
     connectedAt: typeof v.connectedAt === "number" ? v.connectedAt : null,
@@ -304,8 +305,9 @@ function undo(step: () => void): void {
 
 /** The older switches go so nothing reads them as current, and uv's environments go for the install to rebuild where they now are. */
 function finish(legacyRoot: string, target: ServerPlaces): void {
-  rmSync(legacySettingsFile(legacyRoot), { force: true });
+  // The environments first: the switches left behind are what marks a move unfinished, so a crash between the two finishes it again.
   for (const sub of UV_DIRS) rmSync(join(target.home, sub), { recursive: true, force: true });
+  rmSync(legacySettingsFile(legacyRoot), { force: true });
 }
 
 /** A move a start left pending: finished when the folder moved, taken back when it did not, left alone (and said) when both or neither are there. */
