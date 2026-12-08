@@ -23,6 +23,28 @@ describe("the feed", () => {
     expect(feed.sources).toMatchObject({ local: { ok: true }, google: { ok: true, stale: false }, cron: { ok: true }, task: { ok: true } });
   });
 
+  it("names whose work an item is: a schedule's blob and project, an event's thread", async () => {
+    const f = calendarFixture();
+    const job = { schedule: "0 8 * * *", type: "self_prompt" as const, query: null, condition: null, actions: null, prompt: "x", task: "reasoning" as const, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 };
+    f.jobs.push({ ...job, id: 7, name: "blob.watch", projectSlug: null, agent: "watch" }, { ...job, id: 8, name: "Digest", projectSlug: "school", agent: null });
+    f.upcoming.set(7, [Date.parse("2026-12-04T13:00:00Z")]);
+    f.upcoming.set(8, [Date.parse("2026-12-04T13:00:00Z")]);
+    f.runs.push({ id: 3, kind: "cron", ref: "7", status: "error", error: "x", startedAt: Date.parse("2026-12-03T13:00:00Z"), finishedAt: Date.parse("2026-12-03T13:01:00Z"), durationMs: 60_000 });
+    for (const by of ["owner", "kos", "agent:watch", "project:school", "discord:thread:1"]) f.calendar.create({ title: by, start: "2026-12-05T19:00" }, { by, trust: "owner" });
+    const feed = await f.calendar.read({ range: week, google: true });
+    const work = (i: (typeof feed.items)[number]): unknown => ({ blob: i.blob, project: i.project, chat: i.chat });
+    expect(Object.fromEntries(feed.items.map((i) => [`${i.title} ${i.state ?? ""}`, work(i)]))).toEqual({
+      "blob.watch error": { blob: "watch" },
+      "blob.watch scheduled": { blob: "watch" },
+      "Digest scheduled": { project: "school" },
+      "owner ": {},
+      "kos ": {},
+      "agent:watch ": { blob: "watch" },
+      "project:school ": { project: "school" },
+      "discord:thread:1 ": { chat: "discord:thread:1" },
+    });
+  });
+
   it("withholds Google where the reader may not see it, without an error and without asking it", async () => {
     const f = calendarFixture();
     const feed = await f.calendar.read({ range: week, google: false });

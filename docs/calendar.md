@@ -86,6 +86,9 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 | `tally` | `{ total, states, more? }` | cron, a busy day | one schedule's runs on one day, counted: `states` by outcome (`{ "ok": 9, "error": 1, "scheduled": 14 }`); `more` when there were more than KOS counted |
 | `nextRun` | instant | cron, a busy day | the first of that day's runs still to come |
 | `list`, `taskId`, `done` | string, number, boolean | task | the list's slug, the task's id, whether it is done |
+| `blob` | string | cron, local, when it is one's | the blob whose work it is: a schedule's role (`agent`), or the blob's own thread (`agent:<name>`) that last wrote a KOS event. Surfaces draw it as the blob's mention, its face and name, linking to the blob; a schedule titled `blob.<name>` is drawn as the mention alone |
+| `project` | string | cron, local, when it is one's | the project's slug: a schedule's project, or a project's thread that last wrote a KOS event; drawn as the project's mention |
+| `chat` | string | local, when a chat wrote it | the chat id of the turn that last wrote a KOS event, when it is no blob's or project's thread; drawn as the chat's mention |
 
 The feed orders items by `start`; on the same start all-day items come
 first, then by title.

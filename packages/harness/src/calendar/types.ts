@@ -81,6 +81,14 @@ export interface CalendarItem {
   list?: string;
   taskId?: number;
   done?: boolean;
+  /**
+   * Whose work it is, by id, for the surfaces to draw as mentions: a cron
+   * item's blob (the role whose schedule it is) and project; a KOS event's
+   * blob, project or chat, by the thread that last wrote it.
+   */
+  blob?: string;
+  project?: string;
+  chat?: string;
 }
 
 /** A schedule as an item's detail says it (GET /api/calendar/items/<id>): KOS's own words and the owner's, masked. */

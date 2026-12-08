@@ -64,11 +64,17 @@ export function own(job: Pick<CronJob, "name">): boolean {
   return !job.name.startsWith("kos.");
 }
 
+/** Whose work a job's runs are: the blob whose schedule it is, and its project. */
+function workOf(job: Pick<CronJob, "agent" | "projectSlug"> | undefined): Pick<CalendarItem, "blob" | "project"> {
+  return { ...(job?.agent ? { blob: job.agent } : {}), ...(job?.projectSlug ? { project: job.projectSlug } : {}) };
+}
+
 /** One schedule's runs on one of the owner's days, counted. */
 interface Day {
   ref: string;
   title: string;
   jobId?: number;
+  work: Pick<CalendarItem, "blob" | "project">;
   day: string;
   states: Partial<Record<RunState, number>>;
   /** The first run still to come that day. */
@@ -108,11 +114,11 @@ export class RunsCalendar implements CalendarSource {
     };
     const truncated: number[] = [];
     const counted = new Map<string, Day>();
-    const count = (ref: string, title: string, jobId: number | undefined, at: number, state: RunState, n = 1): Day => {
+    const count = (ref: string, title: string, job: CronJob | undefined, jobId: number | undefined, at: number, state: RunState, n = 1): Day => {
       const day = dayOf(at);
       const key = `${ref}|${day}`;
       let d = counted.get(key);
-      if (!d) counted.set(key, (d = { ref, title, ...(jobId !== undefined ? { jobId } : {}), day, states: {} }));
+      if (!d) counted.set(key, (d = { ref, title, ...(jobId !== undefined ? { jobId } : {}), work: workOf(job), day, states: {} }));
       d.states[state] = (d.states[state] ?? 0) + n;
       return d;
     };
@@ -120,7 +126,7 @@ export class RunsCalendar implements CalendarSource {
     // Every past run of the whole days, counted where it is kept: no row is read to count it.
     for (const row of this.deps.tally(days.from, days.to, without)) {
       const who = named(row.ref);
-      if (who) count(row.ref ?? "?", who.title, who.jobId, row.at, row.status as RunState, row.n);
+      if (who) count(row.ref ?? "?", who.title, who.job, who.jobId, row.at, row.status as RunState, row.n);
     }
 
     const toCome: { job: CronJob; at: number; day: Day }[] = [];
@@ -133,7 +139,7 @@ export class RunsCalendar implements CalendarSource {
         for (const at of runs) {
           if (at < days.from || at < now) continue;
           if (at >= days.to) break;
-          last = count(String(job.id), job.name, job.id, at, "scheduled");
+          last = count(String(job.id), job.name, job, job.id, at, "scheduled");
           last.next ??= at;
           toCome.push({ job, at, day: last });
         }
@@ -173,6 +179,7 @@ export class RunsCalendar implements CalendarSource {
         trust: "owner",
         editable: false,
         ...(who.jobId !== undefined ? { jobId: who.jobId } : {}),
+        ...workOf(who.job),
         runId: run.id,
         state: run.status as RunState,
         ...(run.error ? { error: errorLine(run.error) } : {}),
@@ -180,7 +187,7 @@ export class RunsCalendar implements CalendarSource {
     }
     for (const { job, at, day } of toCome) {
       if (folded(day) || at < range.from || at >= range.to) continue;
-      items.push({ id: `cron:${job.id}@${isoInstant(at)}`, source: "cron", kind: "run", title: job.name, start: isoInstant(at), end: null, allDay: false, trust: "owner", editable: false, jobId: job.id, state: "scheduled" });
+      items.push({ id: `cron:${job.id}@${isoInstant(at)}`, source: "cron", kind: "run", title: job.name, start: isoInstant(at), end: null, allDay: false, trust: "owner", editable: false, jobId: job.id, ...workOf(job), state: "scheduled" });
     }
     const listedAll = noteworthy.length < LIST_MAX && quiet.length < LIST_MAX;
     return { items, status: { ok: true, ...(truncated.length ? { truncated } : {}), ...(listedAll ? {} : { pastTruncated: true }) } };
@@ -232,6 +239,7 @@ function foldItem(d: Day, zone: string): CalendarItem {
     trust: "owner",
     editable: false,
     ...(d.jobId !== undefined ? { jobId: d.jobId } : {}),
+    ...d.work,
     state: WORST.find((s) => d.states[s]) ?? "scheduled",
     tally: { total: total(d), states: d.states, ...(d.more ? { more: true as const } : {}) },
     ...(d.next !== undefined ? { nextRun: isoInstant(d.next) } : {}),

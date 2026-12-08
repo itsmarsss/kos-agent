@@ -239,6 +239,18 @@ export interface LocalDeps {
   now?: () => number;
 }
 
+/**
+ * Whose work an event is, by the thread that last wrote it: a blob's own
+ * thread is the blob, a project's the project, any other chat the chat.
+ * The owner's own, and KOS outside any thread, are no one's.
+ */
+export function workOf(madeBy: string): Pick<CalendarItem, "blob" | "project" | "chat"> {
+  if (madeBy === "owner" || madeBy === "kos") return {};
+  if (madeBy.startsWith("agent:")) return { blob: madeBy.slice("agent:".length) };
+  if (madeBy.startsWith("project:")) return { project: madeBy.slice("project:".length) };
+  return { chat: madeBy };
+}
+
 /** The id a local item has in the feed. */
 export function localItemId(eventId: string, occurrence?: string): string {
   return occurrence ? `local:${eventId}@${occurrence}` : `local:${eventId}`;
@@ -430,6 +442,7 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
       ...(row.notes ? { notes: row.notes } : {}),
       reminders: JSON.parse(row.reminders) as number[],
       ...(row.rrule ? { recurrence: row.rrule } : {}),
+      ...workOf(row.made_by),
     };
     if (row.all_day === 1) {
       const days = daysBetween(dateIn(row.start_local, "start"), dateIn(row.end_local!, "end"));
