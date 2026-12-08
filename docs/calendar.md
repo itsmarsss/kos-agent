@@ -1,8 +1,9 @@
 # Calendar
 
 One calendar over everything dated in KOS: KOS's own events, deadlines and
-reminders; the owner's Google Calendar (read-only); schedules' runs, to come
-and past; and tasks with a due date. It is the `calendar` module
+reminders; every connected account's calendar (Google and Microsoft,
+personal and work or school, read-only; docs/connections.md); schedules'
+runs, to come and past; and tasks with a due date. It is the `calendar` module
 (`packages/harness/src/calendar/`), a built-in feature the owner can switch
 off in Settings, Modules. This page is the contract the dashboard, KOS for
 Mac and KOS for iPhone build their calendar from.
@@ -17,7 +18,8 @@ from that `409`.
 | Source | `source` | What | Writable here |
 | --- | --- | --- | --- |
 | KOS's own calendar | `local` | events, deadlines, reminders the owner or KOS made | yes |
-| Google Calendar | `google` | the owner's calendars, through KOS's pinned, jailed Google server, `get_events` only | no (read-only for now) |
+| Google accounts | `google` | each connected Google account's calendars, through that account's own pinned, jailed server, `get_events` only | no |
+| Microsoft accounts | `microsoft` | each connected Microsoft account's Outlook calendars, through that account's own pinned, jailed server, the calendar view only | no |
 | Schedules | `cron` | each enabled job's upcoming runs, and every run in the runs log with its outcome | no (Schedule page, cron tools) |
 | Tasks | `task` | items of every tasks list that have a `due` | no (tasks tools) |
 
@@ -25,10 +27,13 @@ Each source answers a range on its own; one that fails says so in its
 status and the rest still answer. KOS's own upkeep jobs (named `kos.*`)
 are left out of `cron`.
 
-A writable Google calendar is planned as a second writable source beside
-`local`: the feed already sends every change to the source its item came
-from, so adding one changes no route or field. No Google write scope or
-write path exists today.
+`google` and `microsoft` are one source per account underneath: each
+connected account whose `calendar` capability is on has its own cache,
+freshness, refresh and status (`accounts` in the feed), keyed by the
+account's id, and carries the owner's label and colour on its items. An
+account that is removed, switched off, signed out or has its calendar
+switched off keeps nothing in the calendar. No account calendar is
+writable, and no account holds a scope that could write.
 
 ## Time
 
@@ -60,8 +65,8 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 
 | Field | Type | Present | Meaning |
 | --- | --- | --- | --- |
-| `id` | string | always | Stable id: `local:evt_<12 hex>`, plus `@YYYY-MM-DD` for one occurrence of a repeating event; `google:<calendarId>/<eventId>`; `cron:<jobId>@<instant>` (upcoming), `cron:run/<runId>` (past) or `cron:day/<jobId>@YYYY-MM-DD` (a busy day); `task:<list>/<taskId>` |
-| `source` | `"local" \| "google" \| "cron" \| "task"` | always | |
+| `id` | string | always | Stable id: `local:evt_<12 hex>`, plus `@YYYY-MM-DD` for one occurrence of a repeating event; `google:<account>/<calendarId>/<eventId>` or `microsoft:<account>/<calendarId>/<eventId>` (opaque); `cron:<jobId>@<instant>` (upcoming), `cron:run/<runId>` (past) or `cron:day/<jobId>@YYYY-MM-DD` (a busy day); `task:<list>/<taskId>` |
+| `source` | `"local" \| "google" \| "microsoft" \| "cron" \| "task"` | always | |
 | `kind` | `"event" \| "deadline" \| "reminder" \| "run" \| "task"` | always | event: has a span or is all-day; deadline: something due; reminder: KOS posts it to the owner at its time; run: a schedule's run; task: a due task |
 | `title` | string | always | One line, at most 300 characters. **Outside text when `trust` is `external`** (see Security) |
 | `start` | instant | always | |
@@ -75,10 +80,12 @@ Every source gives items of one shape (`CalendarItem`, `calendar/types.ts`).
 | `recurrence` | string | local, repeating | the series' rule |
 | `eventId` | string | local | the event the item is (or is an occurrence of) |
 | `occurrence` | `"YYYY-MM-DD"` | local, repeating | which occurrence |
-| `calendarId` | string | google | `primary` is the owner's own |
-| `link` | https URL | google, when Google gave one | the event in Google Calendar (only `https://www.google.com/calendar/event?eid=...` is kept) |
-| `meeting` | https URL | google, when set | a video link the invite carries: outside text |
-| `cancelled` | true | google | a cancelled occurrence |
+| `account` | `acc_<10 hex>` | google, microsoft | the connected account it is from (docs/connections.md) |
+| `accountLabel`, `color` | string | google, microsoft | the owner's label and colour for that account |
+| `calendarId` | string | google, microsoft | Google's `primary` and Microsoft's `default` are the owner's own |
+| `link` | https URL | google, microsoft, when the provider gave one | the event on the provider's own page (only `https://www.google.com/calendar/event?eid=...` or an Outlook web address is kept) |
+| `meeting` | https URL | google, microsoft, when set | a video link the invite carries: outside text |
+| `cancelled` | true | google, microsoft | a cancelled occurrence |
 | `jobId` | number | cron | the schedule (`@schedule:<id>` on the dashboard) |
 | `runId` | number | cron, past | the run in the runs log |
 | `state` | `"scheduled" \| "running" \| "ok" \| "partial" \| "error" \| "skipped" \| "interrupted"` | cron | `scheduled` for one still to come |
@@ -181,8 +188,8 @@ Query (all optional):
 | `from` | `"YYYY-MM-DD"` (midnight starting it, owner's zone) or an instant with an offset. Default: midnight today |
 | `to` | as `from`, exclusive. Default: `from` plus `days` |
 | `days` | 1 to 400, when `to` is not given. Default 7 |
-| `sources` | comma-separated `local,google,cron,task`. Default all |
-| `cached` | `1`: never wait on Google, show its cache as it is |
+| `sources` | comma-separated `local,google,microsoft,cron,task`. Default all |
+| `cached` | `1`: never wait on an account, show its cache as it is |
 
 A range may be at most 400 days. Answer `200`:
 
@@ -196,9 +203,14 @@ A range may be at most 400 days. Answer `200`:
       "start": "2026-12-07T14:00:00Z", "end": "2026-12-07T14:15:00Z", "allDay": false, "trust": "owner",
       "editable": true, "eventId": "evt_0123456789ab", "occurrence": "2026-12-07", "reminders": [10],
       "recurrence": "FREQ=WEEKLY;BYDAY=MO" },
-    { "id": "google:primary/7kq1n0", "source": "google", "kind": "event", "title": "Lunch with Sam",
+    { "id": "google:acc_3f9a0c12de/primary/7kq1n0", "source": "google", "kind": "event", "title": "Lunch with Sam",
       "start": "2026-12-08T17:00:00Z", "end": "2026-12-08T18:00:00Z", "allDay": false, "trust": "external",
-      "editable": false, "calendarId": "primary", "link": "https://www.google.com/calendar/event?eid=..." },
+      "editable": false, "account": "acc_3f9a0c12de", "accountLabel": "Personal", "color": "blue",
+      "calendarId": "primary", "link": "https://www.google.com/calendar/event?eid=..." },
+    { "id": "microsoft:acc_77b2e04a91/default/AAMkAGI2...=", "source": "microsoft", "kind": "event", "title": "Lecture",
+      "start": "2026-12-08T19:00:00Z", "end": "2026-12-08T20:30:00Z", "allDay": false, "trust": "external",
+      "editable": false, "account": "acc_77b2e04a91", "accountLabel": "School", "color": "green",
+      "calendarId": "default", "meeting": "https://teams.microsoft.com/l/meetup-join/..." },
     { "id": "cron:3@2026-12-09T13:00:00Z", "source": "cron", "kind": "run", "title": "Daily digest",
       "start": "2026-12-09T13:00:00Z", "end": null, "allDay": false, "trust": "owner", "editable": false,
       "jobId": 3, "state": "scheduled" }
@@ -206,49 +218,85 @@ A range may be at most 400 days. Answer `200`:
   "sources": {
     "local": { "ok": true },
     "google": { "ok": true, "stale": false, "fetchedAt": "2026-12-03T14:58:12Z" },
+    "microsoft": { "ok": true, "stale": true, "fetchedAt": null, "error": "Microsoft \"School\"'s server is not running" },
     "cron": { "ok": true },
     "task": { "ok": true }
+  },
+  "accounts": {
+    "acc_3f9a0c12de": { "ok": true, "stale": false, "fetchedAt": "2026-12-03T14:58:12Z", "provider": "google", "label": "Personal", "color": "blue" },
+    "acc_77b2e04a91": { "ok": true, "stale": true, "fetchedAt": null, "error": "Microsoft \"School\"'s server is not running", "provider": "microsoft", "label": "School", "color": "green" }
   }
 }
 ```
+
+An account item adds `account` (its id), `accountLabel` and `color` (the
+owner's, from Settings > Connections; a kit calendar colour by name) and
+`calendarId`. Its id is `<provider>:<account>/<calendar>/<event>`; read
+it as opaque. `link` is kept only when it is the provider's own event page
+(`https://www.google.com/calendar/event?eid=...`, or an `outlook.live.com`,
+`outlook.office.com` or `outlook.office365.com` address); `meeting` only
+when https.
+
+`accounts` holds each connected account's own status, with its provider,
+label and colour; `sources.google` and `sources.microsoft` sum their
+provider's accounts for a reader that knows one source per provider (`ok`
+when any answered, `stale` when any is, `fetchedAt` the oldest, the first
+`error`; `{ "ok": false, "error": "Google is not connected" }` when none
+is). KOS for Mac and KOS for iPhone read only `sources` and skip
+`microsoft` items until their source list learns it.
 
 `sources` holds one status per source asked:
 
 | Field | Meaning |
 | --- | --- |
-| `ok` | it answered; false: `error` says why (`"Google is not connected"`: signed out or switched off) |
-| `stale` | Google: the items are the cache and it is older than twice the refresh interval, or a refresh failed after it was read (`error` says why, the window's own refresh on its timer included). Show them, marked as possibly out of date, with the reason |
-| `fetchedAt` | Google: when the range was last fetched whole (the oldest part), or null when some of it never was |
+| `ok` | it answered; false: `error` says why (`"Google is not connected"`: no account of the provider is connected with its calendar on) |
+| `stale` | an account: the items are the cache and it is older than twice the refresh interval, or a refresh failed after it was read (`error` says why, the window's own refresh on its timer included). Show them, marked as possibly out of date, with the reason |
+| `fetchedAt` | an account: when the range was last fetched whole (the oldest part), or null when some of it never was |
 | `error` | why, in KOS's words (never the server's) |
-| `withheld` | Google left out on purpose (a chat that may not read it); never set on these routes |
+| `withheld` | the accounts left out on purpose (a chat that may not read them); never set on these routes |
 | `truncated` | cron: jobs whose upcoming runs were counted only to 10,000 in the range (a job that fires every minute); the last day counted says `more` |
 | `pastTruncated` | cron: more past runs were to be listed one by one than a read lists (2,000 that failed or run, 2,000 of days that are not busy); every run is still counted |
 
 Errors: `400 { "error" }` for a bad range or source; `409` while the
 calendar is switched off.
 
-### Google's cache
+### Each account's cache
 
-A window from `pastDays` before today to `futureDays` after (settings) is
-refreshed every `refreshMinutes` (default 15; after a failure the next try
-waits a minute, doubling up to half an hour, and no read is sent while an
-earlier one has not answered), and a range outside it is fetched the first time it is
-asked for and kept. A read without `cached=1` fetches what is not fresh,
-waiting at most 20 s, then answers with the cache. When Google or its
-server is down the cache is shown, `stale: true`. Signing out or
-switching Google off empties it; so does changing which calendars are read.
-At most 2,500 events per calendar per fetch; past that, only up to the last
-event read counts as fetched. An answer KOS cannot trust (more event lines
-than Google said it returned, which a title with line breaks makes, or one
-event id twice) is not kept: the range stays as it was, `stale` with an
-`error` saying so, until the invite's title is fixed or it is declined.
+Each account keeps its own cache, in the calendar's own tables
+(`calendar_account_events`, `calendar_account_spans`, keyed by account id),
+out of `sql`'s reach. A window from `pastDays` before today to
+`futureDays` after (settings, every account alike) is refreshed every
+`refreshMinutes` (default 15; after a failure that account's next try
+waits a minute, doubling up to half an hour, and no read is sent to a
+server while an earlier one has not answered), and a range outside it is
+fetched the first time it is asked for and kept. A read without
+`cached=1` fetches what is not fresh, waiting at most 20 s, then answers
+with the cache. When an account's provider or server is down its cache is
+shown, `stale: true`; the others are not affected. Removing an account,
+switching it or its calendar off, or its sign-in lapsing empties its
+cache; so does changing which of its calendars are read.
+
+Google: at most 2,500 events per calendar per fetch; past that, only up to
+the last event read counts as fetched. An answer KOS cannot trust (more
+event lines than Google said it returned, which a title with line breaks
+makes, or one event id twice) is not kept: the range stays as it was,
+`stale` with an `error` saying so, until the invite's title is fixed or it
+is declined. Microsoft: Graph answers JSON, times in UTC; each field is
+read by name, an event in any other zone or with an id that is not Graph's
+is skipped, an id twice is dropped, and at most 1,000 events per calendar
+per fetch, past which only up to the last start read counts as fetched.
+
+An older KOS cached its one Google account's events without an account;
+the calendar's tables (version 2) keep them under the account that sign-in
+became (docs/connections.md), with nothing fetched again.
 
 ### Refresh: `POST /api/calendar/refresh`
 
-Body `{}` (the window) or `{ "from", "to" }` (as the feed's). Fetches from
-Google now, without waiting out a failure's backoff. `200 { "google":
-<status> }`; `502 { "error" }` when Google could not be read (the cache is
-kept).
+Body `{}` (the window) or `{ "from", "to" }` (as the feed's). Fetches every
+connected account now, without waiting out a failure's backoff; one
+account's failure is its own status, never the others'. `200 { "google":
+<status>, "microsoft": <status>, "accounts": { "<id>": <status> } }`, as
+the feed's (the cache is kept for an account that could not be read).
 
 ## An item in full: `GET /api/calendar/items/<id>`
 
@@ -261,8 +309,8 @@ What an item's sheet and hover card show beyond the feed, `200 { "detail" }`:
 | `task` | a task | `{ list, listName, due, done, createdAt }` |
 
 `404` for a run or task KOS does not have; `{ "detail": {} }` for anything
-else (a KOS event is `GET /api/calendar/events/<id>`; a Google event has
-nothing more than the feed: `get_events` is read without its details).
+else (a KOS event is `GET /api/calendar/events/<id>`; an account's event
+has nothing more than the feed: it is read without its details).
 
 ## A task's due date: `POST /api/calendar/tasks/<list>/<n>/due`
 
@@ -283,7 +331,7 @@ moved).
 | `POST /api/calendar/events/<id>/delete` | `{ "scope"?, "occurrence"? }` | `200 { "removed": "evt_...", "scope": "this" \| "all", "occurrence"? }` |
 
 `<id>` is the event's id or an item's (`local:evt_...@YYYY-MM-DD`, URL
-encoded). A Google, schedule or task id is refused with `400` and how to
+encoded). An account's, schedule's or task's id is refused with `400` and how to
 change it instead. `400 { "error" }` for a field that does not fit, `404`
 for no such event. Every change from a surface is the owner's (`trust:
 owner`, `madeBy: owner`) and is written to the audit log as
@@ -294,16 +342,24 @@ owner`, `madeBy: owner`) and is written to the audit log as
 ```json
 {
   "google": { "calendars": ["primary"], "refreshMinutes": 15, "pastDays": 7, "futureDays": 60, "reminders": [] },
+  "accounts": { "acc_77b2e04a91": { "calendars": ["default", "AAMkAGI2...="] } },
   "defaultReminders": [10],
   "note": true
 }
 ```
 
 `POST` takes any part of it and answers the whole; one field that does not
-fit refuses the change (`400`). `calendars`: 1 to 10 calendar ids
-(`primary` is the owner's own). `refreshMinutes` 5 to 1440, `pastDays` 0 to 90,
-`futureDays` 1 to 365. `google.reminders`: minutes before each Google
-event KOS reminds the owner (none by default: Google reminds them itself).
+fit refuses the change (`400`). The `google` block (named before there
+were other providers) is every account's: `refreshMinutes` 5 to 1440,
+`pastDays` 0 to 90, `futureDays` 1 to 365, and `reminders`, minutes before
+each account's event KOS reminds the owner (none by default: the provider
+reminds them itself). `accounts`: each account's calendar ids, 1 to 10
+(Google's `primary` and Microsoft's `default` are the owner's own; others
+come from `connections.calendars`); `null` for an account goes back to its
+own. An account without an entry reads its own calendar, except the
+account an older KOS's single Google sign-in became, which reads
+`google.calendars` until it has an entry. Whether an account's calendar
+is read at all is its `calendar` capability (docs/connections.md).
 `defaultReminders`: for a timed KOS event made without `reminders`. `note`:
 whether KOS is told the owner's schedule each turn.
 
@@ -316,13 +372,14 @@ the owner's messages go), from a fixed template no model writes:
 Reminder: “Dentist” at 15:00
 Deadline: “Taxes” today, all day
 Reminder: “Board sync” at 15:00 (Google Calendar)
+Reminder: “Lecture” at 15:00 (Outlook calendar)
 ```
 
 Reminders due together go as one post, one line each, at most 10 lines
 and then `and N more`. A title is put on
 one line, cut to 120 characters and escaped as a job's fixed post is
-(`cron/posttemplate.ts`): no ping, link, markup or invite card. A Google
-event's, or one written after reading outside text, says so in brackets,
+(`cron/posttemplate.ts`): no ping, link, markup or invite card. An
+account's event, or one written after reading outside text, says so in brackets,
 and its post draws no link previews. A reminder goes out at its time or up
 to 5 minutes after; one missed by more (KOS was off) is dropped, never
 sent late, and none is sent for an event already under way (except one at
@@ -342,7 +399,7 @@ calendar is off, and nothing else is posted: no receipt for a reminder set.
 
 | Tool | Does | Risk |
 | --- | --- | --- |
-| `calendar.range` | the feed over a range (`from`, `to`, `days`, `sources`), as lines | safe; a private read; Google's and other outside text fenced, and the turn tainted; runs' errors fenced |
+| `calendar.range` | the feed over a range (`from`, `to`, `days`, `sources`), as lines, each account's event marked with its provider and label | safe; a private read; account events' and other outside text fenced under the accounts it came from, and the turn tainted by them (`doc`, `Google Personal, Microsoft School`); runs' errors fenced |
 | `calendar.add` | makes a KOS event, deadline or reminder | safe, but asks when a turn that read outside text makes it repeat with reminders |
 | `calendar.update` | changes or moves one (`id`, `scope`, `occurrence`, fields) | safe, but asks when a turn that read outside text changes an event the owner made, or makes one repeat with reminders |
 | `calendar.remove` | removes one, an occurrence or a series | asks (a delete); Auto or the owner's Always may cover it, never a burst or a job's consent |
@@ -364,27 +421,29 @@ The owner's turns get a short `## Schedule` beside the clock, on both
 engines (the API loop's message and the SDK engine's prompt), never in the
 system prompt: today's items not yet over (at most 12) and the next five
 in the week after, with the ids KOS acts on, from the cache alone (a turn
-never waits on Google), and a line when Google is shown stale. Schedules'
-runs and done tasks are left out.
+never waits on an account), and a line for each account shown stale.
+Schedules' runs and done tasks are left out.
 
-Text someone else wrote is never in it. A Google event, an event written
+Text someone else wrote is never in it. An account's event (`an event on
+Google "Personal" (title not shown)`), an event written
 after reading outside text, and a task in a list a guest or such a turn
 wrote are shown by their time and where they are from, `(title not
 shown)`. Fencing their titles instead would put outside text in every
 turn, so every turn would have to be tainted, and the owner's every turn
 would lose Auto and saved yeses whenever an invite was on the calendar.
 `calendar.range` reads the titles when the owner asks, fenced and tainting
-as any Google read.
+as any account read.
 
 ### Where
 
-The calendar goes where the owner's Google account goes. Its tools and the
-note are withheld wherever the answer is not the owner's alone (a guest's
-turn, a place others read, a turn carrying a room's talk), as Google's are.
-Google's events in the note and in `calendar.range` follow Google's own
-gate: KOS at the root and the owner's own chats read them; a project's own
-orchestrator, whose scope has no Google, gets the calendar without them
-(the note says so); a chat scoped away from the calendar gets neither.
+The calendar goes where the owner's accounts go. Its tools and the note
+are withheld wherever the answer is not the owner's alone (a guest's turn,
+a place others read, a turn carrying a room's talk), as the `connections`
+tools are. Account events in the note and in `calendar.range` follow the
+`connections` tools' own gate (`connections.calendars`): KOS at the root
+and the owner's own chats read them; a project's own orchestrator, whose
+scope has no `connections`, gets the calendar without them (the note says
+so); a chat scoped away from the calendar gets neither.
 
 ## Drawing runs
 
@@ -453,10 +512,10 @@ the same on each:
 
 - Render every `title`, `location`, `notes` and `meeting` as plain text,
   never as HTML or markdown. Treat `trust: "external"` text as someone
-  else's words: a Google invite's author is anyone.
+  else's words: an invite's author is anyone.
 - Open `link` and `meeting` only on the owner's press; `meeting` is the
   invite author's choice of address.
-- Nothing on these routes writes to Google.
+- Nothing on these routes writes to a connected account.
 
 ## On a phone and a Mac
 
