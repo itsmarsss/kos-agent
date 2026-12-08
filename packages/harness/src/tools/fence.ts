@@ -42,6 +42,8 @@ export const KERNEL_TABLES = new Set([
   "calendar_events",
   "calendar_google_events",
   "calendar_google_spans",
+  "calendar_account_events",
+  "calendar_account_spans",
   "calendar_reminders_sent",
   "calendar_schema",
   "chat_sessions",

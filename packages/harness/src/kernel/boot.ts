@@ -45,7 +45,10 @@ import { Migrator } from "../systems/migrate.js";
 import { PageStore } from "../systems/pages.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
-import { GOOGLE_SERVER, GoogleConnection } from "../google/connection.js";
+import { createGoogleProvider } from "../google/connection.js";
+import { Connections, serverName } from "../connections/manager.js";
+import { createMicrosoftProvider } from "../connections/microsoft.js";
+import { createConnectionsModule } from "../connections/module.js";
 import { createCalendar, ReminderNotSent } from "../calendar/index.js";
 import { retireBrowserEngine } from "../ops/browsersettings.js";
 import { adoptFixes } from "./caretaker.js";
@@ -246,21 +249,29 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const settings = new SettingsStore(workspace.db);
   const retired = retireBrowserEngine(workspace.root, settings, workspace.db);
   if (retired) console.log(`browser: KOS drives Chrome itself now; the ${retired} server is out of mcp.json, its settings and trusted sites kept`);
-  // The owner's Google account, once its client is in the vault and it is signed in (google/connection.ts).
-  const google = new GoogleConnection({ secrets, ...(options.googleWarm ? { warm: options.googleWarm } : {}) });
   /*
-   * Servers from mcp.json, the owner's Google account, and the workspace's
-   * own modules the owner has switched on, each run from its folder in the
-   * jail. A module or Google sharing a name with an mcp.json server loses:
-   * the owner's file wins.
+   * The owner's connected accounts (connections/), each with a server of its
+   * own once its provider's app registration is in the open vault and it is
+   * signed in. An older KOS's single Google sign-in becomes the first account.
+   */
+  const connections = new Connections({
+    providers: { google: createGoogleProvider({ secrets }), microsoft: createMicrosoftProvider({ secrets }) },
+    ...(options.connections ?? {}),
+  });
+  const migrated = connections.migrate();
+  if (migrated) console.log(`connections: the Google sign-in (${migrated.account.address}) is account ${migrated.account.id} now`);
+  /*
+   * Servers from mcp.json, the owner's accounts, and the workspace's own
+   * modules the owner has switched on, each run from its folder in the
+   * jail. A module or an account sharing a name with an mcp.json server
+   * loses: the owner's file wins.
    */
   const mcp = createMcpModule({
     workspaceRoot: workspace.root,
     secrets,
     config: () => {
       const servers = { ...readMcpConfig(workspace.root).servers };
-      const own = google.server();
-      if (own && !(GOOGLE_SERVER in servers)) servers[GOOGLE_SERVER] = own;
+      for (const [name, server] of Object.entries(connections.servers())) if (!(name in servers)) servers[name] = server;
       const instancesOf = (module: string): string[] => manifest.listByModule(module).map((p) => p.slug);
       // A module changed since the owner switched it on waits for them to switch it on again.
       const changed = (name: string): void => console.warn(`modules: ${name} changed since it was switched on; it stays off until the owner switches it on again`);
@@ -270,8 +281,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       return { servers };
     },
   });
-  // A sign-in, a mode switched or a disconnect brings the live set in line, as an edit of mcp.json does.
-  google.onChange(() => mcp.reload().catch((err: unknown) => console.error(`[google] ${err instanceof Error ? err.message : String(err)}`)));
+  // A sign-in, a switch or a removal brings the live set in line, as an edit of mcp.json does.
+  connections.onChange(() => mcp.reload().catch((err: unknown) => console.error(`[connections] ${err instanceof Error ? err.message : String(err)}`)));
   const supervisor = new DaemonSupervisor({
     workspaceRoot: workspace.root,
     // Read before every start, so a restart due after a stop or a removal leaves it down.
@@ -417,8 +428,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   };
 
   /*
-   * The calendar, over KOS's own events, the owner's Google Calendar (read
-   * through KOS's own Google server, outside any turn), schedules and
+   * The calendar, over KOS's own events, the owner's accounts' calendars
+   * (each read through its own server, outside any turn), schedules and
    * tasks. A clash with a project's tables leaves it off and says why; the
    * rest of KOS starts as before.
    */
@@ -428,11 +439,12 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       db: workspace.db,
       settings,
       timezone: () => kernelRef?.profile.timezone ?? profile.timezone,
-      google: {
-        call: (tool, args) => mcp.call(GOOGLE_SERVER, tool, args),
-        // Read only while Google is on and the owner's own address is signed in.
-        email: () => (google.settings().on && google.account() ? google.email() : undefined),
-        connected: () => mcp.status()[GOOGLE_SERVER]?.connected === true,
+      accounts: {
+        // Read only while an account is connected and on, with its calendar switched on.
+        live: () => connections.live("calendar"),
+        legacy: () => connections.registry().legacy,
+        connected: (id) => mcp.status()[serverName(id)]?.connected === true,
+        call: (id, tool, args) => mcp.call(serverName(id), tool, args),
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],
@@ -634,6 +646,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     }),
     tasksModule,
     ...(calendarParts ? [calendarParts.module] : []),
+    // The owner's accounts as KOS's own read tools, over each account's server.
+    createConnectionsModule({ connections, call: (server, tool, args) => mcp.call(server, tool, args), status: () => mcp.status() }),
     exportModule,
     // KOS's own health in counts and names, for chats that cannot read its tables.
     createStatusModule({
@@ -912,7 +926,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     loader,
     bus,
     mcp,
-    google,
+    connections,
     ...(calendarParts ? { calendar: calendarParts.calendar } : {}),
     review,
     roles,

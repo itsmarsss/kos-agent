@@ -11,10 +11,10 @@ import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, throw
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { McpModule } from "../tools/mcp.js";
-import { GOOGLE_SERVER, type GoogleConnection, type Warm } from "../google/connection.js";
-import { GOOGLE_FAMILY, GOOGLE_READ_TOOLS, googleLine } from "../google/reach.js";
+import type { Connections, ConnectionsOptions } from "../connections/manager.js";
+import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
+import { connectionsNote } from "../connections/reach.js";
 import { type Calendar, CALENDAR_FAMILY, CALENDAR_READ_TOOL, reachFilter, scheduleNote } from "../calendar/index.js";
-import { GOOGLE_GATE_TOOL } from "../calendar/module.js";
 import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
@@ -242,8 +242,8 @@ export interface KernelOptions {
   chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
   /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
   undoFree?: () => number;
-  /** How the Google server is fetched ahead of a sign-in; tests record it rather than download it. */
-  googleWarm?: Warm;
+  /** Where connected accounts are kept and how their servers install; tests point them at a folder of their own and record installs. */
+  connections?: Pick<ConnectionsOptions, "dir" | "legacy" | "install">;
 }
 
 export type { CronFireResult } from "./cronservice.js";
@@ -405,18 +405,17 @@ const SURFACE_BRIEF = [
  * the conversation cannot drift it, and it holds for workspaces that predate
  * it. The chats.* tools are restricted and arrive separately as a grant;
  * kos.status is here so KOS at the root can say how KOS itself is doing.
- * Google's read tools are here by name: the root is the owner's own chat,
- * and asked "what is on my calendar" it had no
- * way to look and told the owner Google was not connected. Its writes are
- * not, so they stay with an ordinary chat, where they ask.
+ * The connections tools (the owner's accounts, read-only) are here: the
+ * root is the owner's own chat, and asked "what is on my calendar" it had
+ * no way to look and told the owner Google was not connected.
  */
-const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, CALENDAR_FAMILY, ...GOOGLE_READ_TOOLS];
+const ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, CALENDAR_FAMILY, CONNECTIONS_FAMILY];
 
 /**
- * A project's own orchestrator's reach: the root's without Google. A
- * project's channel may be read by guests, and an owner's turn there would
- * answer what it read into their channel. Its calendar is KOS's own and the
- * owner's schedules and tasks, never Google's events; and like Google, the
+ * A project's own orchestrator's reach: the root's without the owner's
+ * accounts. A project's channel may be read by guests, and an owner's turn
+ * there would answer what it read into their channel. Its calendar is KOS's
+ * own and the owner's schedules and tasks, never an account's events; and like the accounts, the
  * calendar is withheld wherever the place is not the owner's alone.
  */
 const PROJECT_ORCHESTRATOR_SCOPE = ["memory", STATUS_TOOL, CALENDAR_FAMILY];
@@ -588,9 +587,9 @@ export class Kernel {
   readonly bus: EventBus;
   /** The servers behind mcp.* tools, so a module switched on can be brought up without a restart. */
   readonly mcp: McpModule;
-  /** The owner's Google account behind the google server: its client, sign-in and mode. */
-  readonly google: GoogleConnection;
-  /** One calendar over KOS's own events, Google, schedules and tasks; absent when its tables could not be opened. */
+  /** The owner's connected accounts (Google, Microsoft), each behind a server of its own. */
+  readonly connections: Connections;
+  /** One calendar over KOS's own events, connected accounts, schedules and tasks; absent when its tables could not be opened. */
   readonly calendar: Calendar | undefined;
   private readonly recalls = new Map<string, TurnRecall>();
   /** What the dream job left for the owner to decide. */
@@ -787,7 +786,7 @@ export class Kernel {
     loader: ModuleLoader;
     bus: EventBus;
     mcp: McpModule;
-    google: GoogleConnection;
+    connections: Connections;
     /** The calendar, when its tables could be opened (calendar/). */
     calendar?: Calendar;
     review: ReviewQueue;
@@ -945,7 +944,7 @@ export class Kernel {
     this.loader = args.loader;
     this.events = args.events;
     this.mcp = args.mcp;
-    this.google = args.google;
+    this.connections = args.connections;
     this.calendar = args.calendar;
     this.review = args.review;
     this.roles = args.roles;
@@ -1466,15 +1465,15 @@ export class Kernel {
         const allow: string[] | undefined = guest
           ? guestTools(opts.allow ?? conversation?.toolAllow, guest.home !== undefined)
           : (opts.allow ?? conversation?.toolAllow ?? undefined);
-        // The owner's Google account is read only where the owner alone reads
+        // The owner's accounts are read only where the owner alone reads
         // the answer: never a guest's work, a place others read, or a turn
         // carrying what others in the room said.
         const ownersAlone = !guest && !opts.roomTalk?.trim() && this.threadOwnerOnly(sessionId);
         const tools = this.guardedTools({
           userId,
           conversationId: sessionId,
-          // The owner's calendar goes where their Google account goes: nowhere others read the answer.
-          ...(ownersAlone ? {} : { withhold: [GOOGLE_FAMILY, CALENDAR_FAMILY] }),
+          // The owner's calendar goes where their accounts go: nowhere others read the answer.
+          ...(ownersAlone ? {} : { withhold: [CONNECTIONS_FAMILY, CALENDAR_FAMILY] }),
           turnId,
           signal: stop.signal,
           // A schedule's prompt, a blob's own timer, a guest: the owner did not start this one.
@@ -1565,14 +1564,13 @@ export class Kernel {
         // A job with a fixed post, on either engine, learns how to send it.
         const fixedTo = scheduledId !== undefined ? this.crons.get(scheduledId)?.postTemplate?.to : undefined;
         const fixedNote = fixedTo ? fixedPostNote(fixedTo) : null;
-        // How Google stands, for a turn that may read it: only where the owner alone reads, and not when its scope leaves it out.
-        const google = ownersAlone && allowsTool(allow, GOOGLE_READ_TOOLS[0]!) ? this.googleNow() : undefined;
-        const googleNote = google ? `## Connections\n${google}` : null;
-        // The owner's day, from the cache, where the calendar may be read: its Google events only where Google may be.
+        // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
+        const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
+        // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
-        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), google: allowsTool(allow, GOOGLE_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, googleNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -4180,13 +4178,12 @@ export class Kernel {
    * owner's alone, as must its own, wherever the thread now sits.
    */
   /**
-   * The line a turn is told about Google, or none. Read every turn, so from
-   * cheap state (no value decrypted), and never the reason a turn fails.
+   * What a turn is told about the owner's accounts, or nothing. Read every
+   * turn, from KOS's own state, and never the reason a turn fails.
    */
-  private googleNow(): string | undefined {
+  private connectionsNow(): string | undefined {
     try {
-      const live = this.mcp.status()[GOOGLE_SERVER];
-      return googleLine({ ...this.google.standing(), server: live ? { connected: live.connected, ...(live.error ? { error: live.error } : {}) } : null });
+      return connectionsNote(this.connections.list(this.mcp.status()), this.connections.vaultProblem());
     } catch {
       return undefined;
     }
@@ -6560,7 +6557,7 @@ export class Kernel {
     void this.supervisor.stopAll();
     // What modules opened, stdio MCP servers among them, must not outlive the host.
     void this.loader.unload();
-    void this.google.close();
+    void this.connections.close();
     this.pageQueryRunner?.close();
     this.artifactChecker?.close();
     // The turns of this process waiting on the owner end with it: what they asked lapses, or stays to run detached.

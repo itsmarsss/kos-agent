@@ -210,6 +210,17 @@ export class Connections {
     ) as Record<Provider, { id: string } | { problem: string }>;
   }
 
+  /** Why the vault keeps an app registration from being read now (locked, or none made), for a provider some account uses; read without decrypting. */
+  vaultProblem(): string | undefined {
+    const used = new Set(this.registry().accounts.map((a) => a.provider));
+    for (const p of PROVIDERS) {
+      if (!used.has(p) || this.providers[p].hasClient()) continue;
+      const problem = this.providers[p].clientProblem();
+      if (problem && /vault/.test(problem)) return problem;
+    }
+    return undefined;
+  }
+
   /** Keep a provider's app registration in the vault, and bring its accounts up. */
   async importClient(provider: Provider, raw: unknown): Promise<{ id: string }> {
     const done = this.providers[provider].importClient(raw);

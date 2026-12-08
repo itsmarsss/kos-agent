@@ -96,7 +96,7 @@ import {
   type SkillListing,
 } from "../catalog/catalog.js";
 import { DEFAULT_SEARCH } from "@kos/browser";
-import { googleRoute } from "../google/routes.js";
+import { connectionsRoute } from "../connections/routes.js";
 import { calendarRoute } from "../calendar/index.js";
 import { readMcpConfig, removeMcpServer, serversFromJson, setMcpServerEnabled, upsertMcpServers } from "../tools/mcp.js";
 import { RETENTION_DEFAULTS, RETENTION_KEY, cronSessionId, historySize, picturesIn } from "./session.js";
@@ -1276,11 +1276,11 @@ export async function handleApiRequest(
     }
   }
 
-  // The owner's Google account: its client, sign-in, mode and disconnect (google/routes.ts).
-  const googled = await googleRoute(kernel, method, path, body);
-  if (googled) return googled;
+  // The owner's connected accounts: app registrations, adding, switches, sign-ins and removal (connections/routes.ts).
+  const connected = await connectionsRoute(kernel, method, path, body);
+  if (connected) return connected;
 
-  // The calendar: one feed over KOS's own events, Google, schedules and tasks, and KOS's own events changed (calendar/routes.ts).
+  // The calendar: one feed over KOS's own events, connected accounts, schedules and tasks, and KOS's own events changed (calendar/routes.ts).
   if (kernel.calendar) {
     const calendar = kernel.calendar;
     const answered = await calendarRoute(
