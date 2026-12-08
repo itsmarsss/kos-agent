@@ -26,7 +26,7 @@ const CALENDAR_ID = /^[A-Za-z0-9._@#+=/-]{1,400}$/;
 type NumberKey = keyof typeof LIMITS;
 
 /** An account as the calendar's settings show it. */
-export type SettingsAccount = Pick<AccountView, "id" | "provider" | "label" | "color" | "capabilities" | "createdAt">;
+export type SettingsAccount = Pick<AccountView, "id" | "provider" | "label" | "color" | "capabilities" | "createdAt" | "address">;
 
 /** What the form holds: the numbers as typed, and each account's calendars as they are read now. */
 export interface SettingsForm {
@@ -141,7 +141,9 @@ export function useCalendarSettings(open: boolean): CalendarSettingsState {
 }
 
 export function CalendarSettingsFields({ state }: { state: CalendarSettingsState }): ReactElement {
-  const { form, accounts, set, off } = state;
+  const { form, set, off } = state;
+  // One not signed in yet has no calendars to pick from.
+  const accounts = state.accounts.filter((a) => a.address !== null);
   if (off) {
     return (
       <EmptyState variant="inline">

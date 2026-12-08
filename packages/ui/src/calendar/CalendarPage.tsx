@@ -552,9 +552,13 @@ export function AccountsLine({ feed, refreshing, onRefresh }: { feed: CalendarFe
   const fine = accounts.filter(([, a]) => a.ok && !a.stale);
   const oldest = fine.map(([, a]) => (a.fetchedAt ? Date.parse(a.fetchedAt) : null)).reduce<number | null>((m, t) => (t === null ? m : m === null ? t : Math.min(m, t)), null);
   return (
-    <p className="cal-accounts">
+    <div className="cal-accounts">
+      <p className="cal-accounts-lines">
       {fine.length > 0 && (
         <span className="cal-account">
+          {fine.map(([id, a]) => (
+            <SourceDot key={id} source={a.provider} color={a.color} />
+          ))}
           <span className="cal-account-words">
             {listWords(fine.map(([, a]) => a.label))} {oldest ? <>read <When at={oldest} /></> : "connected"}
           </span>
@@ -565,10 +569,11 @@ export function AccountsLine({ feed, refreshing, onRefresh }: { feed: CalendarFe
         .map(([id, a]) => (
           <AccountTrouble key={id} account={a} />
         ))}
+      </p>
       <IconButton label={refreshing ? "Reading your accounts" : "Read your accounts again"} onClick={onRefresh} disabled={refreshing}>
         <RetryIcon size={14} title="" />
       </IconButton>
-    </p>
+    </div>
   );
 }
 

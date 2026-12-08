@@ -300,9 +300,9 @@ function AccountNotes({ account: a, busy, act }: { account: AccountView; busy: b
   const notes: ReactNode[] = [];
   if (a.status === "signing_in") notes.push(<SignInStep key="signin" account={a} busy={busy} onCancel={() => act.cancel(a)} />);
   if (a.status === "needs_admin") notes.push(<AdminStep key="admin" account={a} />);
-  if (a.error && a.status !== "signing_in")
+  if (a.error && a.status !== "signing_in" && a.status !== "needs_admin")
     notes.push(
-      <p key="error" className={`ops-alert ${a.status === "needs_admin" ? "" : "ops-alert--err"}`} role="alert">
+      <p key="error" className="ops-alert ops-alert--err" role="alert">
         {a.error}
       </p>,
     );
@@ -358,17 +358,33 @@ export function SignInStep({ account: a, busy, onCancel }: { account: AccountVie
         , type this code, and sign in as the account you mean to add. This page moves on by itself once you have.
       </p>
       {a.signInCode ? (
-        <span className="conn-code">
-          <span className="device-code" aria-label="Sign-in code">
-            {a.signInCode}
-          </span>
-          <CommandLine command={a.signInCode} what="the sign-in code" />
-        </span>
+        <SignInCode code={a.signInCode} />
       ) : (
         <p className="hint">Waiting for Microsoft's code.</p>
       )}
       {cancel}
     </div>
+  );
+}
+
+/** Microsoft's code, large enough to read across the room, and Copy beside it. */
+function SignInCode({ code }: { code: string }): ReactElement {
+  const [copied, setCopied] = useState(false);
+  const copy = (): void => {
+    void navigator.clipboard.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2_000);
+    });
+  };
+  return (
+    <span className="conn-code">
+      <span className="device-code" aria-label="Sign-in code">
+        {code}
+      </span>
+      <button type="button" className="btn btn--sm command-copy" onClick={copy} aria-label={copied ? "Copied" : "Copy the sign-in code"}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </span>
   );
 }
 
@@ -381,6 +397,7 @@ export function AdminStep({ account: a }: { account: AccountView }): ReactElemen
         Your organization lets only its admin approve apps that read mail, calendars and files. Send this address to your school's or employer's IT admin; it asks them to allow KOS's four read-only permissions and nothing more. Once they have, press Reconnect.
       </p>
       {url ? <CommandLine command={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
+      {a.error && <p className="hint">{a.error}</p>}
     </div>
   );
 }

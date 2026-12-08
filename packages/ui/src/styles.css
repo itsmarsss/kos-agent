@@ -8406,8 +8406,11 @@ img.ov-shape { object-fit: fill; }
 .cal-jump.kos-input { height: var(--control-h-sm); font-size: var(--text-sm); }
 .cal-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-width: 0; }
 /* Each account's calendar, how it stands, and Read again for all of them. */
-.cal-accounts { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.75rem; color: var(--muted); font-size: var(--text-sm); min-width: 0; }
-.cal-account { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.cal-accounts { margin: 0; display: flex; align-items: center; gap: 0.35rem; color: var(--muted); font-size: var(--text-sm); min-width: 0; }
+.cal-accounts-lines { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.75rem; min-width: 0; }
+.cal-account { display: inline-flex; align-items: baseline; gap: 0.35rem; min-width: 0; }
+.cal-account > .cal-dot { align-self: flex-start; margin-top: 0.42em; }
+.cal-account > .cal-dot + .cal-dot { margin-left: -0.15rem; }
 .cal-account--stale, .cal-account--off { color: var(--warn); }
 .cal-account-words { min-width: 0; }
 .cal-trouble { margin: 0; color: var(--warn); font-size: var(--text-sm); }
@@ -8752,7 +8755,7 @@ img.ov-shape { object-fit: fill; }
 .conn-step { display: flex; flex-direction: column; align-items: flex-start; gap: 0.55rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .conn-step .hint { margin: 0; max-width: 46rem; }
 .conn-step .command-line { width: 100%; }
-.conn-code { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; }
+.conn-code { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
 .conn-reads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; font-size: var(--text-base); }
 .conn-reads-label { color: var(--faint); font-size: var(--text-sm); font-weight: 600; }
 .conn-read { display: inline-flex; align-items: center; gap: 0.45rem; }
