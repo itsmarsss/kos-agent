@@ -10,7 +10,8 @@ export const COMPOSER_ROWS = 12;
  * A fixed three-row box means a long message is written through a slot, and a
  * one-word message reserves three rows of a thread that could have used them.
  * The box must take its height from this (`flex: none` in a column), not
- * from its row count.
+ * from its row count. A `max-height` on the box is a ceiling too, so a
+ * short window caps it lower and it scrolls there.
  */
 export function useAutoGrow(
   ref: RefObject<HTMLTextAreaElement | null>,
@@ -33,9 +34,12 @@ export function useAutoGrow(
     // A border-box's height holds its border too, or one line is drawn a little short of a line.
     const edge = style.boxSizing === "border-box" ? (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0) : 0;
     const pad = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0) + edge;
-    const { height, scrolls } = grownHeight(el.scrollHeight, line, pad, maxRows);
-    el.style.height = `${height}px`;
-    el.style.overflowY = scrolls ? "auto" : "hidden";
+    const grown = grownHeight(el.scrollHeight, line, pad, maxRows);
+    // A sheet's own ceiling (a short window's 40vh) holds too: past it the box scrolls rather than clipping unseen.
+    const ceiling = parseFloat(style.maxHeight);
+    const clamped = Number.isFinite(ceiling) && grown.height > ceiling;
+    el.style.height = `${clamped ? ceiling : grown.height}px`;
+    el.style.overflowY = grown.scrolls || clamped ? "auto" : "hidden";
   }, [ref, value, maxRows, drawnFor]);
 }
 

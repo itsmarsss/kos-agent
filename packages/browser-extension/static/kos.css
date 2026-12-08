@@ -343,7 +343,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .composer[data-off] { opacity: 0.6; }
 /* Sized by useAutoGrow: flex: none, or the column takes its height from the one row it was given and never grows. */
-.composer textarea { flex: none; padding: 5px 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; }
+.composer textarea { flex: none; max-height: 40vh; padding: 5px 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .send { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; transition: background 140ms ease; }
 .send:hover:not(:disabled) { background: var(--accent-lit); }
