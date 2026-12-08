@@ -108,11 +108,8 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     return { kind: "page", ...(host ? { where: host } : {}) };
   }
   if (tool === "chrome.page" || tool === "computer.act") return { kind: "page", where: tool === "chrome.page" ? "your Chrome" : "your screen" };
-  const mcp = /^mcp\.([^.]+)\.(.+)$/.exec(tool);
-  if (mcp) {
-    const [, server, name] = mcp as unknown as [string, string, string];
-    return { kind: "server", where: server };
-  }
+  const mcp = /^mcp\.([^.]+)\./.exec(tool);
+  if (mcp) return { kind: "server", where: mcp[1]! };
   if (tool === "files.read") {
     const path = str(input, "path");
     const placed = path ? (context.place?.(path) ?? path) : undefined;
