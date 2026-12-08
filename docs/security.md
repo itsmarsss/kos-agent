@@ -210,7 +210,9 @@ could have triggered.
 | Dec 3 | calendar | L | A project's table named like the calendar's would be adopted. | The calendar refuses to start, saying which table clashes; the rest of KOS starts. |
 | Dec 3 | calendar | M | KOS for Mac's calendar needed the dashboard relay, which only a phone's panel had: opening it widens what a device's line reaches. | A Mac's line asks the calendar's routes alone, with the phone's checks (exact paths, query keys and body fields, four at once, 8 MB) and each action audited as the Mac's; heard only from a device paired and proved on this KOS, by its panel's kind, so a phone, a Chrome, or a removed Mac is not answered. Tested. What a paired device's line can still do is under Gaps. |
 | Dec 3 | #643 | L, injection | get_events' footer was read from its first match anywhere, so a multi-line invite title could write a page token and time ahead of the real footer, on a full page. | The footer counts only after the end of the last event line, and once: a footer line before it, or either line twice, makes the page suspect (not kept, the range stale). |
-| Dec 8 | approval-card | L, injection | An ask now names the element a browser step's ref points at by the accessible name the turn's last look gave it (`kernel/seenrefs.ts`): a page chooses those names, so it could label a Pay button "Cancel". | Quoted as the page's words, cut at 40 characters, invisible characters shown; read only from snapshot lines, never from a page's text; a ref a later look names otherwise drops what earlier looks named (a new document); the arguments stay whole under Details. The same name is what the model chose the ref by. |
+| Dec 8 | #646 | H, injection | An ask named the element a browser step's ref points at by parsing look-shaped lines out of any browser result's text, so a page read, a script's output or a mail body that spelled `button "Archive" @e88` renamed the look's "Delete forever" and the card said Click "Archive". | Names come only as data from the page's accessibility tree (`Seen.refs`, the controls a look or snapshot listed), never from any result's text; the map is dropped on another address, a tab switched or opened, a result that does not say where the tab is (a script, an act that did not look), and a reload that renames a ref (`kernel/seenrefs.ts`). Tested with the forged line. |
+| Dec 8 | #646 | M, injection | A name is still the page's choice: it could close the card's quotes and pass for another site (`x” on yourbank.com` with U+202E), or call a destructive control "Cancel". | The role is said with the name ("the button “Cancel”"); quote marks and control characters are stripped and direction marks shown as code points; the site stays on the place line, never beside the name; a harmless-sounding name on a risky ask is said to be the page's own, on the warn tint; the raw ref stays in Details' arguments. |
+| Dec 8 | #646 | M, injection | The redesigned card moved "After reading: ..." into Details on an ask the taint held, so what the turn read left the card's face (and Discord and iMessage). | It stays on the face beside the notice, naming up to three sources, on every surface. |
 
 ## Prompt injection
 
@@ -331,11 +333,13 @@ the owner's or a clean one of KOS's.
 Reads stay free, and so does a post the owner alone reads, without its
 card's link or pictures and without previews. `memory.remember` runs, but
 its claim is kept as outside text's: external, unpinned, citing nothing.
-Saved yeses are kept, and cover again in a clean turn; but an ask that only
-the taint held offers no Always (`heldByTaint` on the ask, its rule left
-unnamed), since no saved yes could have covered it. Its card says why in one
-sentence ("KOS read this page's text first, so it checks with you before
-clicking.", `askNotice`), the rule's words and what was read under Details.
+Saved yeses are kept, and cover again in a clean turn; but an ask the taint
+holds (`heldByTaint`: the turn read outside text and the call reaches
+outside, whether or not Auto or a saved yes would otherwise have covered it)
+offers no Always, its rule left unnamed. Its card says why in one sentence
+on the warn tint ("KOS read this page's text, so it asks before clicking,
+even in Auto.", `askNotice`), with "After reading: ..." beside it; the
+rule's own words are under Details.
 
 Text the owner pastes into their own message (an email, a page's words)
 is theirs as far as memory can tell: it is logged at owner trust, live and
