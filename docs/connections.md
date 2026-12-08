@@ -17,7 +17,7 @@ that could.
 | Provider | Server | Reads | Sign-in |
 | --- | --- | --- | --- |
 | `google` | `workspace-mcp==2.7.0` (uvx, dependencies frozen to 2026-11-25), `--single-user`, `--permissions gmail:readonly calendar:readonly drive:readonly docs:readonly` | Gmail, Google Calendar, Drive and Docs | the owner's Google OAuth client; Google's consent page, back to `http://localhost:4327/oauth2callback` |
-| `microsoft` | `@softeria/ms-365-mcp-server@0.190.5` (npm, `--ignore-scripts`, no optional dependencies, nothing published after 2026-11-24), `--read-only`, `--allowed-scopes "User.Read Mail.Read Calendars.Read Files.Read"`, `--enabled-tools` anchored to 18 read tools, `--expected-username <address>` | Outlook mail, Outlook calendars and OneDrive | the owner's Azure app registration (public client, no secret); Microsoft's device login |
+| `microsoft` | `@softeria/ms-365-mcp-server@0.190.5` (npm, `--ignore-scripts`, no optional dependencies, nothing published after 2026-11-24; run only when npm's record of the install names the pinned tarball, `sha512-HQSxLcTH…CTA==`), `--read-only`, `--allowed-scopes "User.Read Mail.Read Calendars.Read Files.Read"`, `--enabled-tools` anchored to 18 read tools, `--expected-username <address>` | Outlook mail, Outlook calendars and OneDrive | the owner's Azure app registration (public client, no secret); Microsoft's device login |
 
 Scopes an account may hold, and nothing else:
 
@@ -79,7 +79,7 @@ capability off.
 | --- | --- | --- |
 | `connected` | signed in as its pinned address, read-only, on | nothing; `server` says whether its server is up yet |
 | `signing_in` | a sign-in waits in the browser | opens `signInUrl` (and types `signInCode`) |
-| `needs_reconnect` | not signed in yet, signed out, the sign-in lapsed or was refused, or it holds more than read-only; `error` says which | reconnects |
+| `needs_reconnect` | not signed in yet, signed out, the sign-in lapsed or was refused, or it holds more than read-only; `error` says which | reconnects; for a Microsoft account holding more than read-only, first removes those permissions from the app registration (Microsoft grants everything consented for the app) or has the tenant's consent narrowed |
 | `needs_admin` | a work or school tenant must approve KOS first | forwards `adminConsentUrl` to the tenant's admin, then reconnects |
 | `off` | switched off by the owner; its sign-in kept, its server stopped | switches it on |
 
@@ -98,12 +98,21 @@ does not have.
   "accounts": [AccountView, ...],
   "primary": "acc_3f9a0c12de",
   "clients": { "google": { "id": "123-abc.apps.googleusercontent.com" }, "microsoft": { "problem": "the Microsoft app registration is not added yet" } },
-  "redirectUris": { "google": "http://localhost:4327/oauth2callback", "microsoft": "https://login.microsoftonline.com/common/oauth2/nativeclient" }
+  "redirectUris": { "google": "http://localhost:4327/oauth2callback", "microsoft": "https://login.microsoftonline.com/common/oauth2/nativeclient" },
+  "problem": "…/connections.json cannot be read (…); accounts are shown from …/connections.json.bak, and nothing is saved until the file is fixed or moved aside"
 }
 ```
 
 `clients` names each app registration by its public id, or why it cannot
 be read (none added, the vault locked or missing). Never a secret.
+
+`problem` is there only while the record of accounts cannot be read (cut
+short, not a record, a folder in its place, or gone while its backup is
+there). The accounts are then shown from `connections.json.bak`, written
+whole with the record on every save; every change answers `400` with the
+same words, and no account's tokens, folder or cached calendar is
+deleted, until the owner fixes the file or moves it aside (copying the
+backup over it restores it).
 
 ### `POST /api/connections/clients/google`
 
@@ -222,10 +231,22 @@ An older KOS had one Google account, in `~/.kos/google` with its switches
 beside it. At the first start of this one, a folder holding the owner's
 pinned address signed in is moved whole to the first account's folder (no
 sign-in again), its on switch carried over, made primary; its cached
-calendar events become that account's, and `calendar.google.calendars`
-(the calendar settings' `google.calendars`) stays its list of calendars. Google's write modes are gone: a sign-in that
-held write scopes reads `needs_reconnect` until reconnected, which revokes
-the old grant first. `/api/google` and `kos google` are replaced by these
+calendar events become that account's (reminders already sent stay sent),
+and the calendar settings' `google.calendars` stays its list of
+calendars. uv's environments in the folder name where it was, so they are
+deleted and rebuilt in the background before its server starts.
+
+The move cannot strand the sign-in. The record is written first with the
+move pending, then the folder is moved, then the record finalised; a step
+that fails undoes the ones before it and the next start tries again. A
+start that finds a move pending finishes it if the folder moved and takes
+it back if it did not; one that finds an account folder holding the
+pinned address with no account in the record adopts it. Nothing moves
+while the record cannot be read.
+
+Google's write modes are gone: a sign-in that held write scopes reads
+`needs_reconnect` (its cached calendar kept) until reconnected, which
+revokes the old grant first. `/api/google` and `kos google` are replaced by these
 routes and `kos connections`.
 
 ## `kos connections`

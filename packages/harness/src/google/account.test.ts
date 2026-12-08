@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { forget, LOG_MAX_BYTES, placesAt, preparePlaces, readAccount, REVOKE_URL, type GooglePlaces } from "./account.js";
+import { forget, LOG_MAX_BYTES, placesAt, preparePlaces, readAccount, REVOKE_URL, type ServerPlaces } from "./account.js";
 
 let root: string;
-let places: GooglePlaces;
+let places: ServerPlaces;
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "kos-google-account-")));

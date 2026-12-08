@@ -48,6 +48,8 @@ export interface AccountsHost {
   live: () => CalendarAccount[];
   /** The account an older KOS's single Google sign-in became: its cache rows are adopted. */
   legacy: () => string | null;
+  /** Accounts whose cache is kept though not read now (off, signed out); undefined while the record cannot be read, when nothing is deleted. */
+  kept: () => string[] | undefined;
   /** Whether an account's server is up right now. */
   connected: (id: string) => boolean;
   /** Call a tool of an account's server, outside any turn. */
@@ -169,14 +171,11 @@ export class AccountCalendar {
   async refresh(range: Range, options: { force?: boolean } = {}): Promise<void> {
     const account = this.deps.account();
     if (!account) throw new Error(`${this.name()} is not connected`);
-    if (!this.deps.connected()) {
-      const error = new CalendarFetchError(`${this.name()}'s server is not running`);
-      this.lastError = { at: this.now(), message: error.message };
-      throw error;
-    }
     if (!options.force && this.lastError && this.now() < this.retryAt) throw new Error(this.lastError.message);
     const clipped = { from: range.from, to: Math.min(range.to, range.from + FETCH_DAYS_MAX * DAY_MS) };
     try {
+      // A server down backs off as any failure does: a minute, doubling.
+      if (!this.deps.connected()) throw new CalendarFetchError(`${this.name()}'s server is not running`);
       await Promise.all(this.deps.calendars().map((id) => this.refreshOne(account.address, id, clipped)));
       this.lastError = undefined;
       this.failures = 0;
@@ -327,16 +326,24 @@ export class AccountCalendars {
     const live = host.live();
     const legacy = host.legacy();
     if (!this.adopted && legacy) {
-      db.prepare(`UPDATE OR REPLACE calendar_account_events SET account_id = ? WHERE account_id = ''`).run(legacy);
-      db.prepare(`UPDATE calendar_account_spans SET account_id = ? WHERE account_id = ''`).run(legacy);
+      db.transaction(() => {
+        db.prepare(`UPDATE OR REPLACE calendar_account_events SET account_id = ? WHERE account_id = ''`).run(legacy);
+        db.prepare(`UPDATE calendar_account_spans SET account_id = ? WHERE account_id = ''`).run(legacy);
+        // Reminders already sent keep their keys under the ids items now have (google:<calendar>/... became google:<account>/<calendar>/...).
+        db.prepare(`UPDATE OR IGNORE calendar_reminders_sent SET key = 'google:' || ? || '/' || substr(key, 8) WHERE key LIKE 'google:%' AND key NOT LIKE 'google:acc\\_%' ESCAPE '\\'`).run(legacy);
+      })();
       this.adopted = true;
     }
     const ids = live.map((a) => a.id);
-    for (const id of [...this.sources.keys()]) if (!ids.includes(id)) this.forget(id);
-    const stray = (db.prepare(`SELECT DISTINCT account_id FROM calendar_account_spans UNION SELECT DISTINCT account_id FROM calendar_account_events`).all() as { account_id: string }[])
-      .map((r) => r.account_id)
-      .filter((id) => !ids.includes(id));
-    for (const id of stray) this.forget(id);
+    // Not read now: its source goes, its rows stay until it is removed or its calendar switched off.
+    for (const id of [...this.sources.keys()]) if (!ids.includes(id)) this.sources.delete(id);
+    const kept = host.kept();
+    if (kept) {
+      const stray = (db.prepare(`SELECT DISTINCT account_id FROM calendar_account_spans UNION SELECT DISTINCT account_id FROM calendar_account_events`).all() as { account_id: string }[])
+        .map((r) => r.account_id)
+        .filter((id) => !kept.includes(id) && !(id === "" && !this.adopted));
+      for (const id of stray) this.forget(id);
+    }
     return live.map((account) => {
       let source = this.sources.get(account.id);
       if (!source) {
@@ -383,6 +390,11 @@ export class AccountCalendars {
     this.loop = undefined;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+  }
+
+  /** The account an older KOS's single Google sign-in became, if any. */
+  legacy(): string | null {
+    return this.deps.host.legacy();
   }
 
   /** The window the timer keeps fresh, every account alike. */

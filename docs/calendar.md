@@ -272,9 +272,13 @@ server while an earlier one has not answered), and a range outside it is
 fetched the first time it is asked for and kept. A read without
 `cached=1` fetches what is not fresh, waiting at most 20 s, then answers
 with the cache. When an account's provider or server is down its cache is
-shown, `stale: true`; the others are not affected. Removing an account,
-switching it or its calendar off, or its sign-in lapsing empties its
-cache; so does changing which of its calendars are read.
+shown, `stale: true`; the others are not affected. An account switched
+off, signed out or waiting to reconnect is not shown, and its cache is
+kept for when it is back; removing it or switching its calendar off
+empties it, as does changing which of its calendars are read. While the
+record of accounts cannot be read nothing is emptied. A provider with no
+account connected is left out of `calendar.range` altogether.
+A server that is down backs off as any failure does.
 
 Google: at most 2,500 events per calendar per fetch; past that, only up to
 the last event read counts as fetched. An answer KOS cannot trust (more

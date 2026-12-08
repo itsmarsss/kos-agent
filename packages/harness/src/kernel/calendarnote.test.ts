@@ -87,7 +87,8 @@ describe("the schedule in the owner's turns", () => {
     await kernel.handleProjectTurn(slug, "what is on this week");
     let req = requests.at(-1)!;
     expect(lastWords(req)).toContain("Dentist with Dr Lee");
-    expect(lastWords(req)).toContain("Connected calendars are not read in this chat");
+    // No account is connected here, so there is none to say is withheld.
+    expect(lastWords(req)).not.toContain("Connected calendars");
     expect(offered(req)).toContain("calendar.range");
 
     kernel.settings.set(CHANNEL_AUDIENCE_KEY, { [conversationId]: "guests" });

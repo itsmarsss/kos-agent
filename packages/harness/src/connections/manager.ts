@@ -1,11 +1,11 @@
 import { rmSync } from "node:fs";
 
 import { spawnInstall } from "../google/connection.js";
-import { googlePlaces, type GooglePlaces } from "../google/account.js";
+import { googleDir } from "../google/account.js";
 import type { McpServerConfig, McpStatus } from "../tools/mcp.js";
 import type { AccountContext, InstallRun, ProviderAdapter, SignInSession } from "./adapter.js";
 import type { JailKind } from "./jail.js";
-import { accountPlaces, cleanLabel, connectionsDir, isAccountId, isColor, migrateLegacyGoogle, newAccountId, readRegistry, writeRegistry, type Migrated } from "./registry.js";
+import { accountPlaces, cleanLabel, connectionsDir, isAccountId, isColor, loadRegistry, migrateLegacyGoogle, newAccountId, readRegistry, writeRegistry, type Migrated } from "./registry.js";
 import { CAPABILITIES, PROVIDERS, type AccountColor, type AccountKind, type AccountRecord, type AccountStatus, type AccountView, type Capabilities, type Capability, type Provider, type Registry, type SignIn } from "./types.js";
 
 /**
@@ -37,8 +37,8 @@ export interface ConnectionsOptions {
   providers: Record<Provider, ProviderAdapter>;
   /** The accounts' folder; KOS_CONNECTIONS_DIR or ~/.kos/connections. */
   dir?: string;
-  /** Where an older KOS kept its one Google sign-in, migrated once. */
-  legacy?: GooglePlaces;
+  /** The folder an older KOS kept its one Google sign-in in, migrated once. */
+  legacy?: string;
   install?: Install;
   pollMs?: number;
   waitMs?: number;
@@ -106,7 +106,10 @@ export class Connections {
   /** The single Google sign-in of an older KOS made the first account, once. A failed move is logged and tried at the next start. */
   migrate(): Migrated | undefined {
     try {
-      return migrateLegacyGoogle(this.dir, this.options.legacy ?? googlePlaces(), this.now());
+      const migrated = migrateLegacyGoogle(this.dir, this.options.legacy ?? googleDir(), this.now());
+      // uv's environments named the old folder and were deleted: rebuilt now, its server held back until they are.
+      if (migrated) void this.ensureInstalled(migrated.account);
+      return migrated;
     } catch (err) {
       console.warn(`[connections] the Google sign-in was not moved: ${err instanceof Error ? err.message : String(err)}`);
       return undefined;
@@ -125,6 +128,17 @@ export class Connections {
 
   registry(): Registry {
     return readRegistry(this.dir);
+  }
+
+  /** Why the record cannot be read now, or undefined: while it stands nothing is saved and no account's data deleted. */
+  problem(): string | undefined {
+    return loadRegistry(this.dir).problem;
+  }
+
+  /** Accounts whose cached calendar is kept (any but removed, or with their calendar switched off); undefined while the record cannot be read. */
+  cacheable(): string[] | undefined {
+    const { registry, problem } = loadRegistry(this.dir);
+    return problem ? undefined : registry.accounts.filter((a) => a.capabilities.calendar).map((a) => a.id);
   }
 
   private save(registry: Registry): void {
@@ -167,7 +181,7 @@ export class Connections {
     const signIn = account.address ? this.signInOf(account) : undefined;
     if (!signIn) return { status: "needs_reconnect", signIn, error: account.error ?? (account.connectedAt ? "signed out, or the sign-in lapsed" : "not signed in yet") };
     const excess = this.providerOf(account).excess(signIn.scopes);
-    if (excess.length) return { status: "needs_reconnect", signIn, error: `it holds more than read-only (${excess.join(", ")}); reconnect to sign in for reading alone` };
+    if (excess.length) return { status: "needs_reconnect", signIn, error: tooMuch(account.provider, excess) };
     return { status: "connected", signIn, ...(account.error ? { error: account.error } : {}) };
   }
 
@@ -276,7 +290,8 @@ export class Connections {
     for (const account of this.registry().accounts) {
       if (this.standing(account).status !== "connected" || !CAPABILITIES.some((c) => account.capabilities[c])) continue;
       const provider = this.providerOf(account);
-      if (!provider.clientId()) continue;
+      // An install under way (a migrated account's environments rebuilt) holds its server back: started after, never timed out mid-download.
+      if (!provider.clientId() || this.installs.has(account.id)) continue;
       const context = this.context(account);
       const strangers = provider.strangers(context.places, account.address);
       if (strangers.length) {
@@ -455,7 +470,7 @@ export class Connections {
     if (excess.length) {
       // Granted more than KOS asked for: nothing of it is kept, and Google's grant is ended.
       await this.providerOf(account).forget(accountPlaces(this.dir, id), { only: [address], revoke: true }).catch(() => undefined);
-      return void (await this.endSignIn(id, attempt, `${address} granted more than read-only (${excess.join(", ")}); nothing was kept`));
+      return void (await this.endSignIn(id, attempt, `${address} ${tooMuch(account.provider, excess)}; nothing was kept`));
     }
     this.edit(id, (a, r) => {
       a.address = address;
@@ -543,11 +558,16 @@ export class Connections {
     if (registry.legacy === account.id) registry.legacy = null;
     this.save(registry);
     this.jails.delete(account.id);
-    await this.changed();
     const places = accountPlaces(this.dir, account.id);
-    const done = await this.providerOf(account).forget(places, { revoke: true }).catch(() => ({ accounts: [] as string[], revoked: false }));
-    // rm takes a link away rather than following it, at the top and inside.
-    if (isAccountId(account.id)) rmSync(places.root, { recursive: true, force: true });
+    let done: { accounts: string[]; revoked: boolean | null } = { accounts: [], revoked: false };
+    try {
+      await this.changed();
+    } finally {
+      // Whatever the reload did, the account's tokens are revoked and gone: none is left out of the record.
+      done = await this.providerOf(account).forget(places, { revoke: true }).catch(() => ({ accounts: [] as string[], revoked: false }));
+      // rm takes a link away rather than following it, at the top and inside.
+      if (isAccountId(account.id)) rmSync(places.root, { recursive: true, force: true });
+    }
     return { id: account.id, ...done };
   }
 
@@ -556,6 +576,13 @@ export class Connections {
     this.stopping.abort();
     for (const id of [...this.waiting.keys()]) await this.stopSignIn(id);
   }
+}
+
+/** Why a sign-in holding more than read-only is not used: Google's from the sign-in alone; Microsoft's from everything consented for the app. */
+function tooMuch(provider: Provider, excess: readonly string[]): string {
+  return provider === "microsoft"
+    ? `granted more than read-only (${excess.join(", ")}): Microsoft gives every permission consented for the app, so remove those from the app registration's API permissions in Azure (or the tenant's consent), then reconnect`
+    : `granted more than read-only (${excess.join(", ")}); reconnect to sign in for reading alone`;
 }
 
 /** Capabilities from a request: only the three known, only booleans. */

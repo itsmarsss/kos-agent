@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 
-import { serverDirs, type GooglePlaces } from "../google/account.js";
+import { serverDirs, type ServerPlaces } from "../google/account.js";
 import { isContained, jailedProgram, kosPorts, kosSecretFiles } from "../sandbox/jail.js";
 import { realOf } from "../secrets/vault.js";
 
@@ -83,7 +83,7 @@ export function secretsBesides(root: string, secrets: readonly string[] = kosSec
   return [...new Set(out)];
 }
 
-export function jailedServer(places: GooglePlaces, options: ServerJailOptions): ServerRun {
+export function jailedServer(places: ServerPlaces, options: ServerJailOptions): ServerRun {
   const platform = options.platform ?? process.platform;
   const contained = options.contained ?? isContained();
   const command = options.program ?? options.install;
@@ -95,16 +95,16 @@ export function jailedServer(places: GooglePlaces, options: ServerJailOptions): 
   if (!options.program) return refuse(`${options.install} is not installed`);
   try {
     const cmd = jailedProgram(options.program, options.args, {
-      workspaceRoot: places.root,
+      workspaceRoot: realOf(places.root),
       // Every account's folder is a home of its own: unreadable but this one's, those made later too.
-      homes: [homedir(), options.accounts],
-      writes: serverDirs(places),
+      homes: [homedir(), realOf(options.accounts)],
+      writes: serverDirs(places).map(realOf),
       // Each folder's own entry is not the server's: it may write inside, never remove the folder or put a link in its place.
       unwritable: serverDirs(places).map((d) => `^${regexOf(realOf(d))}$`),
       reads: [...new Set([realpathSync(options.program), ...(options.reads ?? []).filter((r) => existsSync(r)).map((r) => realpathSync(r))])],
       network: true,
       kosPorts: kosPorts().filter((p) => p !== options.port),
-      secretFiles: secretsBesides(places.root),
+      secretFiles: secretsBesides(realOf(places.root)),
       platform,
       contained,
     });

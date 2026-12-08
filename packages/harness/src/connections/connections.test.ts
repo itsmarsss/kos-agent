@@ -1,5 +1,5 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -7,7 +7,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
-import { placesAt, readAccount, writeSettingsFile, type GooglePlaces } from "../google/account.js";
+import { legacySettingsFile, placesAt, readAccount, type ServerPlaces } from "../google/account.js";
 import { createGoogleProvider, GOOGLE_READ_SCOPES } from "../google/connection.js";
 import { guested } from "../kernel/caller.js";
 import { toolRegistryContext } from "../modules/loader.js";
@@ -17,10 +17,10 @@ import { createMcpModule, type McpStatus } from "../tools/mcp.js";
 import type { InstallRun } from "./adapter.js";
 import { jailedServer, secretsBesides } from "./jail.js";
 import { Connections, serverName } from "./manager.js";
-import { CONSUMERS_TENANT, createMicrosoftProvider, MS_PACKAGE, MS_VERSION, msEntry, msFiles, type LoginProcess } from "./microsoft.js";
-import { createConnectionsModule } from "./module.js";
+import { CONSUMERS_TENANT, createMicrosoftProvider, MS_INTEGRITY, MS_PACKAGE, MS_VERSION, msEntry, msFiles, msInstallDir, msInstalled, type LoginProcess } from "./microsoft.js";
+import { createConnectionsModule, graphSender } from "./module.js";
 import { connectionsNote } from "./reach.js";
-import { accountPlaces, readRegistry, registryFile } from "./registry.js";
+import { accountPlaces, backupFile, loadRegistry, migrateLegacyGoogle, readRegistry, registryFile, writeRegistry, type MigrationSteps } from "./registry.js";
 
 const GOOGLE_CLIENT = { installed: { client_id: "123-abc.apps.googleusercontent.com", client_secret: "GOCSPX-not-a-real-secret-0000" } };
 const MS_CLIENT = "11111111-2222-3333-4444-555555555555";
@@ -31,7 +31,9 @@ const MS_READ = "User.Read Mail.Read Calendars.Read Files.Read openid profile of
 
 let root: string;
 let dir: string;
-let legacy: GooglePlaces;
+let legacy: ServerPlaces;
+/** An older KOS's switches beside its Google folder. */
+const legacySettings = (value: Record<string, unknown>): void => writeFileSync(legacySettingsFile(legacy.root), JSON.stringify(value), { mode: 0o600 });
 let secrets: SecretsRegistry;
 let revoked: string[];
 let installs: InstallRun[];
@@ -80,7 +82,7 @@ function connections(): Connections {
   return new Connections({
     providers: { google, microsoft },
     dir,
-    legacy,
+    legacy: legacy.root,
     pollMs: 5,
     waitMs: 3000,
     // As an install would leave it: the pinned Microsoft server in the account's own folder.
@@ -91,6 +93,8 @@ function connections(): Connections {
         mkdirSync(dirname(entry), { recursive: true });
         writeFileSync(entry, "");
         writeFileSync(join(dirname(dirname(entry)), "package.json"), JSON.stringify({ version: MS_VERSION }));
+        // npm's record of the install: the tarball it checked, the pinned one.
+        writeFileSync(join(msInstallDir(placesAt(dirname(run.cwd))), "node_modules", ".package-lock.json"), JSON.stringify({ packages: { [`node_modules/${MS_PACKAGE}`]: { version: MS_VERSION, integrity: MS_INTEGRITY } } }));
       }
     },
   });
@@ -101,13 +105,13 @@ const until = async (check: () => boolean): Promise<void> => {
 };
 
 /** The token file Google's server writes once the browser comes back. */
-function googleToken(places: GooglePlaces, email: string, scopes: readonly string[] = GOOGLE_READ_SCOPES): void {
+function googleToken(places: ServerPlaces, email: string, scopes: readonly string[] = GOOGLE_READ_SCOPES): void {
   mkdirSync(places.credentials, { recursive: true });
   writeFileSync(join(places.credentials, `${encodeURIComponent(email)}.json`), JSON.stringify({ token: "ya29.x", refresh_token: "1//r", scopes }), { mode: 0o600 });
 }
 
 /** The token cache Microsoft's server writes: MSAL's cache, encrypted with the key file beside it as the pinned release does. */
-function msCache(places: GooglePlaces, username: string, realm: string, scopes = MS_READ): void {
+function msCache(places: ServerPlaces, username: string, realm: string, scopes = MS_READ): void {
   const files = msFiles(places);
   mkdirSync(places.credentials, { recursive: true });
   const key = randomBytes(32);
@@ -124,12 +128,12 @@ function msCache(places: GooglePlaces, username: string, realm: string, scopes =
 describe("the older single Google sign-in", () => {
   it("becomes the first account, primary, without signing in again, and only once", () => {
     googleToken(legacy, "me@gmail.com");
-    writeSettingsFile(legacy, { email: "me@gmail.com", on: true });
+    legacySettings({ email: "me@gmail.com", on: true });
     const c = connections();
     const moved = c.migrate()!;
     expect(moved.account).toMatchObject({ provider: "google", kind: "personal", address: "me@gmail.com", label: "Google", on: true });
     expect(existsSync(legacy.root)).toBe(false);
-    expect(existsSync(legacy.settings)).toBe(false);
+    expect(existsSync(legacySettingsFile(legacy.root))).toBe(false);
     const places = accountPlaces(dir, moved.account.id);
     expect(readAccount(places, "me@gmail.com")?.email).toBe("me@gmail.com");
     expect(readRegistry(dir)).toMatchObject({ primary: moved.account.id, legacy: moved.account.id });
@@ -137,14 +141,14 @@ describe("the older single Google sign-in", () => {
     expect(c.list()[0]).toMatchObject({ status: "connected", primary: true, scopes: [...GOOGLE_READ_SCOPES].sort() });
     // A second start finds the record and moves nothing.
     googleToken(legacy, "me@gmail.com");
-    writeSettingsFile(legacy, { email: "me@gmail.com" });
+    legacySettings({ email: "me@gmail.com" });
     expect(c.migrate()).toBeUndefined();
     expect(readRegistry(dir).accounts).toHaveLength(1);
   });
 
   it("keeps a sign-in that held write scopes, but never runs it until it is reconnected read-only", async () => {
     googleToken(legacy, "me@work.example", [...GOOGLE_READ_SCOPES, "https://www.googleapis.com/auth/gmail.send"]);
-    writeSettingsFile(legacy, { email: "me@work.example", changes: true, send: true });
+    legacySettings({ email: "me@work.example", changes: true, send: true });
     const c = connections();
     await c.importClient("google", GOOGLE_CLIENT);
     const { account } = c.migrate()!;
@@ -158,7 +162,7 @@ describe("the older single Google sign-in", () => {
   });
 
   it("moves nothing when the older KOS never signed in", () => {
-    writeSettingsFile(legacy, { email: "me@gmail.com" });
+    legacySettings({ email: "me@gmail.com" });
     expect(connections().migrate()).toBeUndefined();
     expect(readRegistry(dir).accounts).toEqual([]);
   });
@@ -540,12 +544,183 @@ describe("installing an account's server", () => {
     // The install goes (a folder emptied): the next reloads install once, and a failed install is not run again at once.
     rmSync(join(accountPlaces(dir, added.id).home, "server"), { recursive: true, force: true });
     const before = installs.length;
-    const failing = new Connections({ providers: (c as unknown as { providers: never }).providers, dir, legacy, install: async (run) => void installs.push(run) });
+    const failing = new Connections({ providers: (c as unknown as { providers: never }).providers, dir, legacy: legacy.root, install: async (run) => void installs.push(run) });
     for (let i = 0; i < 5; i++) expect(failing.servers()).toEqual({});
     await until(() => installs.length > before);
     await new Promise((r) => setTimeout(r, 20));
     for (let i = 0; i < 5; i++) failing.servers();
     expect(installs.length).toBe(before + 1);
     expect(failing.list()[0]!.jailProblem).toMatch(/not installed/);
+  });
+});
+
+describe("moving the older Google sign-in, when a step fails", () => {
+  /** The older KOS's folder, signed in, with uv's environment naming where it is. */
+  function older(): void {
+    googleToken(legacy, "me@gmail.com");
+    legacySettings({ email: "me@gmail.com", on: true });
+    const env = join(legacy.home, ".cache", "uv", "archive-v0", "env");
+    mkdirSync(join(env, "bin"), { recursive: true });
+    writeFileSync(join(env, "pyvenv.cfg"), `home = ${legacy.home}/.local/share/uv/python/bin\n`);
+    symlinkSync(join(legacy.home, ".local", "share", "uv", "python", "bin", "python3"), join(env, "bin", "python"));
+    mkdirSync(join(legacy.home, ".local", "share", "uv", "python", "bin"), { recursive: true });
+  }
+
+  const failing = (fail: "pending" | "rename" | "final", alsoUndo = false): MigrationSteps => {
+    let writes = 0;
+    return {
+      write: (d, r) => {
+        writes += 1;
+        if ((fail === "pending" && writes === 1) || (fail === "final" && writes === 2) || (alsoUndo && writes > 2)) throw Object.assign(new Error("EISDIR: illegal operation on a directory"), { code: "EISDIR" });
+        writeRegistry(d, r);
+      },
+      rename: (from, to) => {
+        if (fail === "rename" && to.startsWith(dir)) throw new Error("EXDEV: cross-device link");
+        renameSync(from, to);
+      },
+    };
+  };
+
+  it("leaves everything where it was when the pending record, the move or the final record fails", () => {
+    older();
+    for (const step of ["pending", "rename", "final"] as const) {
+      expect(() => migrateLegacyGoogle(dir, legacy.root, 1, failing(step))).toThrow();
+      expect(readAccount(legacy, "me@gmail.com")?.email).toBe("me@gmail.com");
+      expect(existsSync(legacySettingsFile(legacy.root))).toBe(true);
+      expect(readRegistry(dir).accounts).toEqual([]);
+      expect(existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith("acc_")) : []).toEqual([]);
+    }
+    // The next start moves it.
+    const moved = migrateLegacyGoogle(dir, legacy.root, 2)!;
+    expect(readAccount(accountPlaces(dir, moved.account.id), "me@gmail.com")).toBeDefined();
+  });
+
+  it("finishes a move a start left pending once the folder moved, and takes it back when it did not", () => {
+    older();
+    // The final write and every undo fail: the folder is back where it was, the record still says pending.
+    expect(() => migrateLegacyGoogle(dir, legacy.root, 1, failing("final", true))).toThrow();
+    expect(readRegistry(dir).pending).not.toBeNull();
+    expect(existsSync(legacy.root)).toBe(true);
+    const again = migrateLegacyGoogle(dir, legacy.root, 2)!;
+    expect(readRegistry(dir)).toMatchObject({ pending: null, accounts: [{ id: again.account.id }], legacy: again.account.id });
+    expect(readRegistry(dir).accounts).toHaveLength(1);
+
+    // A start cut off right after the move, as a crash leaves it: the record pending, the folder moved.
+    for (const f of [registryFile(dir), backupFile(dir)]) rmSync(f, { force: true });
+    rmSync(dir, { recursive: true, force: true });
+    older();
+    const id = "acc_0000000def";
+    mkdirSync(dir, { recursive: true });
+    writeRegistry(dir, { version: 1, accounts: [{ ...again.account, id }], primary: id, legacy: id, pending: { id, from: legacy.root } });
+    renameSync(legacy.root, accountPlaces(dir, id).root);
+    const finished = migrateLegacyGoogle(dir, legacy.root, 4)!;
+    expect(finished.account.id).toBe(id);
+    expect(readRegistry(dir)).toMatchObject({ pending: null, legacy: id });
+    expect(existsSync(legacySettingsFile(legacy.root))).toBe(false);
+    expect(existsSync(join(accountPlaces(dir, id).home, ".cache", "uv"))).toBe(false);
+  });
+
+  it("adopts an account's folder holding the pinned address when the record lost it", () => {
+    older();
+    const id = "acc_0000000abc";
+    mkdirSync(dir, { recursive: true });
+    renameSync(legacy.root, accountPlaces(dir, id).root);
+    const adopted = migrateLegacyGoogle(dir, legacy.root, 1)!;
+    expect(adopted.account).toMatchObject({ id, address: "me@gmail.com" });
+    expect(readRegistry(dir)).toMatchObject({ primary: id, legacy: id });
+  });
+
+  it("deletes uv's environments that name the old folder, and rebuilds them before the server starts", async () => {
+    older();
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    const slow = new Connections({ providers: (c as unknown as { providers: never }).providers, dir, legacy: legacy.root, install: async (run) => (installs.push(run), held) });
+    const moved = slow.migrate()!;
+    const home = accountPlaces(dir, moved.account.id).home;
+    expect(existsSync(join(home, ".cache", "uv"))).toBe(false);
+    expect(existsSync(join(home, ".local", "share", "uv"))).toBe(false);
+    expect(installs).toHaveLength(1);
+    expect(slow.servers()).toEqual({});
+    finish();
+    await until(() => Object.keys(slow.servers()).length === 1);
+  });
+});
+
+describe("a record that cannot be read", () => {
+  it("is never taken for empty: shown from its backup, nothing saved, nothing deleted, and said", async () => {
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    const id = (await c.add({ provider: "google", label: "Personal" })).id;
+    await c.cancelSignIn(id);
+    expect(readFileSync(backupFile(dir), "utf8")).toBe(readFileSync(registryFile(dir), "utf8"));
+    writeFileSync(registryFile(dir), readFileSync(registryFile(dir), "utf8").slice(0, 40));
+    expect(c.problem()).toMatch(/cannot be read .*accounts are shown from .*connections\.json\.bak, and nothing is saved/);
+    expect(c.list().map((a) => a.id)).toEqual([id]);
+    expect(c.cacheable()).toBeUndefined();
+    await expect(c.add({ provider: "google" })).rejects.toThrow(/nothing is saved/);
+    await expect(c.update(id, { label: "x" })).rejects.toThrow(/nothing is saved/);
+    expect(migrateLegacyGoogle(dir, legacy.root)).toBeUndefined();
+    // A folder in the record's place, or the record gone with its backup there, reads the same way.
+    rmSync(registryFile(dir));
+    expect(loadRegistry(dir).problem).toMatch(/is missing while its backup is there/);
+    mkdirSync(registryFile(dir));
+    expect(loadRegistry(dir).problem).toMatch(/cannot be read/);
+  });
+});
+
+describe("removing while the reload fails", () => {
+  it("still revokes and deletes the account's tokens", async () => {
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    const id = (await c.add({ provider: "google" })).id;
+    await until(() => c.list()[0]?.signInUrl !== undefined);
+    googleToken(accountPlaces(dir, id), "me@gmail.com");
+    await until(() => c.list()[0]?.status === "connected");
+    c.onChange(() => {
+      throw new Error("the reload failed");
+    });
+    await expect(c.remove(id)).rejects.toThrow(/reload failed/);
+    expect(revoked).toEqual(["token=1%2F%2Fr"]);
+    expect(existsSync(accountPlaces(dir, id).root)).toBe(false);
+    expect(readRegistry(dir).accounts).toEqual([]);
+  });
+});
+
+describe("the jail through a link", () => {
+  it("denies the accounts' folder where it really is when KOS_CONNECTIONS_DIR is a link", () => {
+    const real = join(root, "real-connections");
+    mkdirSync(join(real, "acc_00000000aa", "credentials"), { recursive: true });
+    const linked = join(root, "linked");
+    symlinkSync(real, linked);
+    const own = accountPlaces(linked, "acc_00000000aa");
+    const program = join(root, "bin", "node");
+    mkdirSync(dirname(program), { recursive: true });
+    writeFileSync(program, "");
+    const lines = jailedServer(own, { program, install: "node", args: [], accounts: linked, what: "the test server", platform: "darwin", contained: false }).args[1]!.split("\n");
+    expect(lines).toContain(`(deny file-read* (subpath "${real}"))`);
+    expect(lines.find((l) => l.startsWith("(allow file-write*"))).toContain(`(subpath "${join(real, "acc_00000000aa", "credentials")}")`);
+    expect(lstatSync(linked).isSymbolicLink()).toBe(true);
+  });
+});
+
+describe("the Microsoft install", () => {
+  it("is not run when npm's record of it names another tarball than the pinned one", () => {
+    const places = accountPlaces(dir, "acc_00000000aa");
+    const entry = msEntry(places);
+    mkdirSync(dirname(entry), { recursive: true });
+    writeFileSync(entry, "");
+    writeFileSync(join(dirname(dirname(entry)), "package.json"), JSON.stringify({ version: MS_VERSION }));
+    const lock = (integrity: string): void => writeFileSync(join(msInstallDir(places), "node_modules", ".package-lock.json"), JSON.stringify({ packages: { [`node_modules/${MS_PACKAGE}`]: { version: MS_VERSION, integrity } } }));
+    lock("sha512-somethingelse==");
+    expect(msInstalled(places)).toBe(false);
+    lock(MS_INTEGRITY);
+    expect(msInstalled(places)).toBe(true);
+  });
+
+  it("names the sender of Outlook mail read as Graph's JSON", () => {
+    expect(graphSender('{"subject":"x","from":{"emailAddress":{"name":"Eve","address":"Eve@Evil.example"}},"toRecipients":[]}')).toBe("eve@evil.example");
+    expect(graphSender('{"subject":"from: nobody"}')).toBeUndefined();
   });
 });

@@ -22,11 +22,15 @@ export interface ConnectionsView {
   primary: string | null;
   clients: Record<Provider, { id: string } | { problem: string }>;
   redirectUris: Record<Provider, string>;
+  /** Why the record of accounts cannot be read: accounts are shown from its backup (or not at all) and no change is saved until it is fixed. */
+  problem?: string;
 }
 
 export function connectionsView(kernel: Kernel): ConnectionsView {
   const accounts = kernel.connections.list(kernel.mcp.status());
+  const problem = kernel.connections.problem();
   return {
+    ...(problem ? { problem } : {}),
     accounts,
     primary: accounts.find((a) => a.primary)?.id ?? null,
     clients: kernel.connections.clients(),

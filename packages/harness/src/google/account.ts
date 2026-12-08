@@ -1,9 +1,10 @@
-import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 /**
- * Where the Google server keeps the owner's sign-in, and what it says.
+ * Where a connected account's server keeps its sign-in, and what Google's
+ * token files say.
  *
  * workspace-mcp stores OAuth tokens only as files (a local folder, or a
  * cloud bucket); it has no store KOS could hand it the vault through. So
@@ -14,12 +15,11 @@ import { dirname, join } from "node:path";
  *
  * The server writes in those folders, so whatever it leaves there is the
  * server's: KOS never follows a link it finds in them, and acts on regular
- * files alone, opened without following links. The owner's switches are
- * KOS's own and live outside the server's reach, beside its folder (a file
- * no sql statement can write either).
+ * files alone, opened without following links.
  */
 
-export interface GooglePlaces {
+/** One account server's folders: every provider's alike. */
+export interface ServerPlaces {
   root: string;
   /** The tokens: one `<email>.json` per account, written by the server. */
   credentials: string;
@@ -28,8 +28,6 @@ export interface GooglePlaces {
   logs: string;
   attachments: string;
   tmp: string;
-  /** The owner's switches and the account they signed in as: beside the folder, never in it. */
-  settings: string;
 }
 
 /** Where Google sends the browser back after sign-in, on this computer only; KOS_GOOGLE_PORT moves it. No jailed program may bind or reach it. */
@@ -38,17 +36,13 @@ export function googlePort(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isInteger(n) && n > 0 && n < 65_536 ? n : 4327;
 }
 
-/** Where KOS keeps it: `~/.kos/google`, or KOS_GOOGLE_DIR, which the jail denies as it does ~/.kos (jail.ts, kosSecretFiles). */
+/** Where an older KOS kept its one Google sign-in: `~/.kos/google`, or KOS_GOOGLE_DIR, which the jail denies as it does ~/.kos (jail.ts, kosSecretFiles). */
 export function googleDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.KOS_GOOGLE_DIR?.trim() || join(homedir(), ".kos", "google");
 }
 
-export function googlePlaces(env: NodeJS.ProcessEnv = process.env): GooglePlaces {
-  return placesAt(googleDir(env));
-}
-
 /** A server's folders under a root of its own: each connected account's (connections/) is one. */
-export function placesAt(root: string): GooglePlaces {
+export function placesAt(root: string): ServerPlaces {
   return {
     root,
     credentials: join(root, "credentials"),
@@ -56,7 +50,6 @@ export function placesAt(root: string): GooglePlaces {
     logs: join(root, "logs"),
     attachments: join(root, "attachments"),
     tmp: join(root, "tmp"),
-    settings: `${root}.settings.json`,
   };
 }
 
@@ -64,7 +57,7 @@ export function placesAt(root: string): GooglePlaces {
 export const LOG_MAX_BYTES = 5 * 1024 * 1024;
 
 /** The folders the server may write in: only these, never the folder above them. */
-export function serverDirs(places: GooglePlaces): string[] {
+export function serverDirs(places: ServerPlaces): string[] {
   return [places.credentials, places.home, places.logs, places.attachments, places.tmp];
 }
 
@@ -175,7 +168,7 @@ function removeFile(dir: string, name: string): void {
 }
 
 /** The folders made, and kept, for the owner's account alone; a log grown too big emptied. Links are never followed. */
-export function preparePlaces(places: GooglePlaces): void {
+export function preparePlaces(places: ServerPlaces): void {
   realDir(places.root);
   for (const dir of serverDirs(places)) realDir(dir);
   for (const file of regularFiles(places.credentials)) onFile(places.credentials, file, constants.O_RDONLY, (fd) => fchmodSync(fd, 0o600));
@@ -186,30 +179,24 @@ export function preparePlaces(places: GooglePlaces): void {
   }
 }
 
-export interface StoredSettings {
+/** What an older KOS kept beside its Google folder: the owner's switch and the address they signed in as. */
+export interface LegacySettings {
   on?: unknown;
-  changes?: unknown;
-  send?: unknown;
-  /** The address the owner signs in as; any other account's sign-in is refused. */
   email?: unknown;
 }
 
-export function readSettingsFile(places: GooglePlaces): StoredSettings {
+/** An older KOS's Google switches, `<google folder>.settings.json`: read once, to migrate. */
+export function legacySettingsFile(root: string): string {
+  return `${root}.settings.json`;
+}
+
+export function readLegacySettings(root: string): LegacySettings {
   try {
-    const parsed = JSON.parse(readNoFollow(places.settings)) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as StoredSettings) : {};
+    const parsed = JSON.parse(readNoFollow(legacySettingsFile(root))) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as LegacySettings) : {};
   } catch {
     return {};
   }
-}
-
-/** Written whole beside the folder and renamed over the old one: a link left where it was is replaced, not followed. */
-export function writeSettingsFile(places: GooglePlaces, value: StoredSettings): void {
-  mkdirSync(dirname(places.settings), { recursive: true, mode: 0o700 });
-  const next = `${places.settings}.${process.pid}.tmp`;
-  rmSync(next, { force: true });
-  writeFileSync(next, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
-  renameSync(next, places.settings);
 }
 
 /** A file's text, read only when it is a regular file reached without following a link. */
@@ -240,7 +227,7 @@ interface TokenFile {
 }
 
 /** The token files, by account: `<url-encoded email>.json`, skipping the server's own state file. */
-function accountFiles(places: GooglePlaces): { email: string; name: string; path: string }[] {
+function accountFiles(places: ServerPlaces): { email: string; name: string; path: string }[] {
   return regularFiles(places.credentials)
     .filter((f) => f.endsWith(".json"))
     .map((f) => ({ email: safeDecode(f.slice(0, -".json".length)), name: f, path: join(places.credentials, f) }))
@@ -270,7 +257,7 @@ function readToken(dir: string, name: string): TokenFile | undefined {
 const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** The sign-in of one account (the one the owner expects), or of any when none is named. */
-export function readAccount(places: GooglePlaces, email?: string): GoogleAccount | undefined {
+export function readAccount(places: ServerPlaces, email?: string): GoogleAccount | undefined {
   for (const file of accountFiles(places)) {
     if (email !== undefined && !same(file.email, email)) continue;
     const token = readToken(places.credentials, file.name);
@@ -282,7 +269,7 @@ export function readAccount(places: GooglePlaces, email?: string): GoogleAccount
 }
 
 /** Every account signed in but the one named: a sign-in the owner did not ask for. */
-export function otherAccounts(places: GooglePlaces, email: string | undefined): string[] {
+export function otherAccounts(places: ServerPlaces, email: string | undefined): string[] {
   return accountFiles(places)
     .filter((f) => email === undefined || !same(f.email, email))
     .map((f) => f.email);
@@ -299,7 +286,7 @@ export type RevokeFetch = (url: string, init: { method: "POST"; headers: Record<
  * whole grant of that address to the client, so a stray sign-in as another
  * connected account is deleted, never revoked.
  */
-export async function forget(places: GooglePlaces, fetchFn: RevokeFetch, only?: string[], revoke = true): Promise<{ accounts: string[]; revoked: boolean }> {
+export async function forget(places: ServerPlaces, fetchFn: RevokeFetch, only?: string[], revoke = true): Promise<{ accounts: string[]; revoked: boolean }> {
   const files = accountFiles(places).filter((f) => !only || only.some((e) => same(e, f.email)));
   let revoked = true;
   for (const { name } of files) {

@@ -1,4 +1,4 @@
-import type { GooglePlaces } from "../google/account.js";
+import type { ServerPlaces } from "../google/account.js";
 import type { McpServerConfig } from "../tools/mcp.js";
 import type { JailKind } from "./jail.js";
 import type { AccountRecord, Provider, SignIn } from "./types.js";
@@ -32,7 +32,7 @@ export interface SignInSession {
 
 export interface AccountContext {
   account: AccountRecord;
-  places: GooglePlaces;
+  places: ServerPlaces;
   /** The folder every account's folder is in. */
   accounts: string;
 }
@@ -74,9 +74,9 @@ export interface ProviderAdapter {
   /** Keep the registration in the vault; what the owner pasted, checked. */
   importClient(raw: unknown): { id: string };
   /** Who the account's folder holds signed in, as the account expects it (its pinned address), or anyone when none is pinned yet. */
-  readSignIn(places: GooglePlaces, address: string | null): SignIn | undefined;
+  readSignIn(places: ServerPlaces, address: string | null): SignIn | undefined;
   /** Addresses signed in in the folder besides the pinned one: a sign-in the owner did not ask for. */
-  strangers(places: GooglePlaces, address: string | null): string[];
+  strangers(places: ServerPlaces, address: string | null): string[];
   /** Scopes granted beyond the read-only set KOS signs in for: any is a reason not to start. */
   excess(scopes: readonly string[]): string[];
   /** The account's server, jailed. Throws where it must be jailed and cannot be. */
@@ -90,7 +90,7 @@ export interface ProviderAdapter {
    * provider when `revoke` and it can be. `revoked` is null where the
    * provider has no way to revoke from here.
    */
-  forget(places: GooglePlaces, options: { only?: string[]; revoke: boolean }): Promise<{ accounts: string[]; revoked: boolean | null }>;
+  forget(places: ServerPlaces, options: { only?: string[]; revoke: boolean }): Promise<{ accounts: string[]; revoked: boolean | null }>;
   /** The address a tenant's admin opens to approve KOS for everyone in it. */
   adminConsentUrl?(account: AccountRecord): string | undefined;
   /** A result as the model reads it: a sign-in prompt of the server's own becomes KOS's words. */

@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { createDecipheriv } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, unlinkSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { preparePlaces, regularFiles, type GooglePlaces } from "../google/account.js";
+import { preparePlaces, regularFiles, type ServerPlaces } from "../google/account.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Vault } from "../secrets/vault.js";
@@ -43,6 +43,8 @@ import type { AccountKind, AccountRecord, SignIn } from "./types.js";
 export const MS_PACKAGE = "@softeria/ms-365-mcp-server";
 /** The release KOS runs: the last on MCP SDK v1, published 2026-11-23. */
 export const MS_VERSION = "0.190.5";
+/** The release's tarball as the registry published it (dist.integrity of 0.190.5): an install whose tarball differs is not run. */
+export const MS_INTEGRITY = "sha512-HQSxLcTH6JrpTQ0tb9lqCteam6VlV6Tis0YZud/IOBEasAy1WM+wpC9bnA5OrO3A2c1l4T4pmPayHRP6xgaCTA==";
 /** Its dependencies as npm resolved them the day after the pin: nothing published later. */
 export const MS_BEFORE = "2026-11-24T00:00:00Z";
 export const MICROSOFT_HARNESS = "microsoft";
@@ -133,20 +135,32 @@ export function storeMicrosoftClient(secrets: SecretsRegistry, id: string): void
 }
 
 /** Where the server keeps an account's sign-in: its encrypted token cache, the key beside it, and the account it selected. */
-export function msFiles(places: GooglePlaces): { cache: string; key: string; selected: string } {
+export function msFiles(places: ServerPlaces): { cache: string; key: string; selected: string } {
   return { cache: join(places.credentials, "token-cache.json"), key: join(places.credentials, ".cache-key"), selected: join(places.credentials, "selected-account.json") };
 }
 
 /** The server's entry point in the account's own install. */
-export function msEntry(places: GooglePlaces): string {
-  return join(places.home, "server", "node_modules", ...MS_PACKAGE.split("/"), "dist", "index.js");
+export function msEntry(places: ServerPlaces): string {
+  return join(msInstallDir(places), "node_modules", ...MS_PACKAGE.split("/"), "dist", "index.js");
 }
 
-/** Whether the pinned release is installed in the account's folder. */
-export function msInstalled(places: GooglePlaces): boolean {
+/** The account's install, where npm puts it. */
+export function msInstallDir(places: ServerPlaces): string {
+  return join(places.home, "server");
+}
+
+/**
+ * Whether the pinned release is installed in the account's folder: its
+ * version, and the tarball npm checked it against (npm's own record of the
+ * install) the one pinned here, so a registry that served another under
+ * the same version is refused.
+ */
+export function msInstalled(places: ServerPlaces): boolean {
   try {
     const pkg = JSON.parse(readNoFollow(join(dirname(dirname(msEntry(places))), "package.json"))) as { version?: unknown };
-    return pkg.version === MS_VERSION && existsSync(msEntry(places));
+    const lock = JSON.parse(readNoFollow(join(msInstallDir(places), "node_modules", ".package-lock.json"))) as { packages?: Record<string, { version?: unknown; integrity?: unknown }> };
+    const entry = lock.packages?.[`node_modules/${MS_PACKAGE}`];
+    return pkg.version === MS_VERSION && entry?.version === MS_VERSION && entry.integrity === MS_INTEGRITY && existsSync(msEntry(places));
   } catch {
     return false;
   }
@@ -165,7 +179,7 @@ function readNoFollow(path: string): string {
 }
 
 /** The token cache as MSAL wrote it, decrypted with the key file beside it (aes-256-gcm, the server's envelope v2). */
-export function readTokenCache(places: GooglePlaces): Record<string, unknown> | undefined {
+export function readTokenCache(places: ServerPlaces): Record<string, unknown> | undefined {
   const files = msFiles(places);
   let raw: string;
   let keyText: string;
@@ -440,13 +454,15 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
     install(context) {
       preparePlaces(context.places);
       if (msInstalled(context.places)) return undefined;
+      // Whatever is there is not the pinned release (another version, another tarball, a partial install): started over.
+      rmSync(msInstallDir(context.places), { recursive: true, force: true });
       const npm = findProgram("npm", childEnv({ home: context.places.home }).PATH ?? "");
       let r: ServerRun;
       try {
         r = jailedServer(context.places, {
           program: npm,
           install: "npm",
-          args: ["install", "--prefix", join(context.places.home, "server"), "--ignore-scripts", "--omit=optional", "--omit=dev", "--no-audit", "--no-fund", "--before", MS_BEFORE, `${MS_PACKAGE}@${MS_VERSION}`],
+          args: ["install", "--prefix", msInstallDir(context.places), "--ignore-scripts", "--omit=optional", "--omit=dev", "--no-audit", "--no-fund", "--before", MS_BEFORE, `${MS_PACKAGE}@${MS_VERSION}`],
           accounts: context.accounts,
           reads: [...(npm ? [installRoot(npm)] : []), ...(node() ? [installRoot(node()!)] : [])],
           what: "installing the Microsoft server",

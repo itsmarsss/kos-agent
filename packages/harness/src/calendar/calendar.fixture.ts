@@ -71,6 +71,7 @@ export function calendarFixture(now = Date.parse("2026-12-03T15:00:00Z")): Calen
       host: {
         live: () => [...accounts].filter(([, a]) => a.email !== undefined).map(([id, a]) => ({ id, provider: a.provider, address: a.email!, label: a.label, color: a.color })),
         legacy: () => legacy.id,
+        kept: () => [...accounts.keys()],
         connected: (id) => accounts.get(id)?.up === true,
         call: async (id, tool, args) => {
           const account = accounts.get(id)!;

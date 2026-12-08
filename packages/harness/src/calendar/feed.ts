@@ -186,7 +186,8 @@ export class Calendar {
     return settings.accounts[account.id]?.calendars ?? (account.provider === "google" && account.id === legacy ? settings.google.calendars : defaultCalendars(account.provider));
   }
 
-  setSettings(patch: Record<string, unknown>, legacy: string | null = null): CalendarSettings {
+  setSettings(patch: Record<string, unknown>): CalendarSettings {
+    const legacy = this.accounts.legacy();
     const before = this.settings();
     const next = applySettings(before, patch);
     this.deps.settings.set(CALENDAR_SETTINGS_KEY, next);
@@ -218,7 +219,11 @@ export class Calendar {
       providers.length && query.accounts ? this.accounts.read(range, { ...options, providers }) : Promise.resolve({ items: [], accounts: {} }),
     ]);
     const sources: Partial<Record<SourceId, SourceStatus>> = Object.fromEntries(results.map(([id, , status]) => [id, status]));
-    for (const provider of providers) sources[provider] = query.accounts ? providerStatus(provider, Object.values(accounts.accounts).filter((a) => a.provider === provider)) : { ok: true, withheld: true };
+    // Withheld only where there is an account to withhold: a provider with none is not connected, here or not.
+    const connected = query.accounts ? undefined : new Set(this.accounts.sync().map(({ account }) => account.provider));
+    for (const provider of providers) {
+      sources[provider] = connected?.has(provider) ? { ok: true, withheld: true } : providerStatus(provider, Object.values(accounts.accounts).filter((a) => a.provider === provider));
+    }
     return {
       from: isoInstant(range.from),
       to: isoInstant(range.to),

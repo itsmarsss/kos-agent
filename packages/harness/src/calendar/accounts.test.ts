@@ -245,6 +245,7 @@ describe("every account's calendar", () => {
   let live: CalendarAccount[];
   let up: Record<string, boolean>;
   let legacy: string | null;
+  let kept: string[] | undefined;
   let calls: { id: string; tool: string; args: Record<string, unknown> }[];
   let calendars: AccountCalendars;
   const now = Date.parse("2026-12-03T15:00:00Z");
@@ -261,12 +262,14 @@ describe("every account's calendar", () => {
     ];
     up = { [ACC]: true, [SCHOOL]: true };
     legacy = null;
+    kept = [ACC, SCHOOL];
     calls = [];
     calendars = new AccountCalendars({
       db,
       host: {
         live: () => live,
         legacy: () => legacy,
+        kept: () => kept,
         connected: (id) => up[id] === true,
         call: async (id, tool, args) => {
           calls.push({ id, tool, args });
@@ -300,9 +303,21 @@ describe("every account's calendar", () => {
     expect(Object.keys(google.accounts)).toEqual([ACC]);
   });
 
-  it("keeps nothing of an account no longer read: removed, switched off or signed out", async () => {
+  it("shows nothing of an account not read now, keeps its cache until it is removed, and deletes nothing while the record cannot be read", async () => {
     await calendars.read(day);
+    const school = live.find((a) => a.id === SCHOOL)!;
+    // Switched off or signed out: not shown, its cache kept for when it is back.
     live = live.filter((a) => a.id !== SCHOOL);
+    expect((await calendars.read(day, { cachedOnly: true })).items.map((i) => i.account)).toEqual([ACC]);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM calendar_account_events WHERE account_id = ?`).get(SCHOOL)).toEqual({ n: 1 });
+    live = [...live, school];
+    expect((await calendars.read(day, { cachedOnly: true })).items.map((i) => i.account).sort()).toEqual([ACC, SCHOOL]);
+    live = live.filter((a) => a.id !== SCHOOL);
+    kept = undefined;
+    await calendars.read(day, { cachedOnly: true });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM calendar_account_events WHERE account_id = ?`).get(SCHOOL)).toEqual({ n: 1 });
+    // Removed: gone.
+    kept = [ACC];
     const { items, accounts } = await calendars.read(day, { cachedOnly: true });
     expect(items.map((i) => i.account)).toEqual([ACC]);
     expect(accounts[SCHOOL]).toBeUndefined();
@@ -317,12 +332,15 @@ describe("every account's calendar", () => {
     old.prepare(`INSERT INTO calendar_google_spans (calendar_id, from_ms, to_ms, fetched_at) VALUES ('primary', ?, ?, ?)`).run(day.from, day.to, now);
     expect(migrateCalendar(old)).toBe(2);
     expect(old.prepare(`SELECT account_id, title FROM calendar_account_events`).all()).toEqual([{ account_id: "", title: "Dentist" }]);
+    // A reminder an older KOS already sent for it, under the id items had then.
+    const start = "2026-12-03T21:00:00Z";
+    old.prepare(`INSERT INTO calendar_reminders_sent (key, sent_at) VALUES (?, 1), ('local:evt_000000000000|x|0', 1)`).run(`google:primary/dent1|${start}|10`);
     db = old;
     legacy = ACC;
     live = [live[0]!];
     calendars = new AccountCalendars({
       db,
-      host: { live: () => live, legacy: () => legacy, connected: () => true, call: async (id, tool, args) => (calls.push({ id, tool, args }), googleAnswer) },
+      host: { live: () => live, legacy: () => legacy, kept: () => [ACC], connected: () => true, call: async (id, tool, args) => (calls.push({ id, tool, args }), googleAnswer) },
       timing: () => ({ refreshMinutes: 15, pastDays: 1, futureDays: 7 }),
       calendars: () => ["primary"],
       timezone: () => ZONE,
@@ -332,5 +350,22 @@ describe("every account's calendar", () => {
     expect(calls).toEqual([]);
     expect(items).toEqual([expect.objectContaining({ id: `google:${ACC}/primary/dent1`, title: "Dentist" })]);
     expect(accounts[ACC]).toMatchObject({ ok: true, stale: false });
+    expect((old.prepare(`SELECT key FROM calendar_reminders_sent ORDER BY key`).all() as { key: string }[]).map((r) => r.key)).toEqual([`google:${ACC}/primary/dent1|${start}|10`, "local:evt_000000000000|x|0"]);
+    expect(items[0]!.id).toBe(`google:${ACC}/primary/dent1`);
+  });
+
+  it("keeps an older KOS's cache under no account while there is none to adopt it", async () => {
+    db.prepare(`INSERT INTO calendar_account_events (account_id, calendar_id, event_id, title, start_ms, end_ms, all_day, cancelled, fetched_at) VALUES ('', 'primary', 'e', 'x', 0, 1, 0, 0, 0)`).run();
+    await calendars.read(day, { cachedOnly: true });
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM calendar_account_events WHERE account_id = ''`).get()).toEqual({ n: 1 });
+  });
+
+  it("backs off a server that is down as any failure, a minute doubling", async () => {
+    up[SCHOOL] = false;
+    const source = calendars.sync().find((s) => s.account.id === SCHOOL)!.source;
+    await expect(source.refresh(day)).rejects.toThrow(/not running/);
+    up[SCHOOL] = true;
+    await expect(source.refresh(day)).rejects.toThrow(/not running/);
+    expect(calls.filter((c) => c.id === SCHOOL)).toEqual([]);
   });
 });
