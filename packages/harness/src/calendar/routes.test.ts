@@ -74,10 +74,12 @@ describe("the calendar routes", () => {
     expect((await call("POST", "/api/calendar/tasks/Errands/1/due", { due: "2026-12-05" })).status).toBe(404);
   });
 
-  it("says Google is not connected, and refuses a refresh it cannot make", async () => {
+  it("says no account is connected, per provider, and a refresh reads nothing", async () => {
     const feed = (await call("GET", "/api/calendar")).body as Feed;
     expect(feed.sources.google).toEqual({ ok: false, error: "Google is not connected" });
-    expect((await call("POST", "/api/calendar/refresh", {})).status).toBe(502);
+    expect(feed.sources.microsoft).toEqual({ ok: false, error: "Microsoft is not connected" });
+    expect(feed.accounts).toEqual({});
+    expect((await call("POST", "/api/calendar/refresh", {})).body).toEqual({ google: { ok: false, error: "Google is not connected" }, microsoft: { ok: false, error: "Microsoft is not connected" }, accounts: {} });
   });
 
   it("keeps settings checked, and is off while the module is", async () => {

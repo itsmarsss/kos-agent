@@ -157,8 +157,8 @@ describe("what a chat reaches of tasks and schedules", () => {
 });
 
 describe("the calendar's tables read through sql", () => {
-  it("taint the turn, as Google's cache and outside text's events are", () => {
-    expect(readFrom("sql", { sql: "SELECT title FROM calendar_google_events" }, "")).toEqual({ kind: "doc", where: "your Google Calendar" });
+  it("taint the turn, as the accounts' cache and outside text's events are", () => {
+    expect(readFrom("sql", { sql: "SELECT title FROM calendar_account_events" }, "")).toEqual({ kind: "doc", where: "your connected calendars" });
     expect(readFrom("sql", { sql: 'select * from "CALENDAR_EVENTS" where trust = \'external\'' }, "")).toEqual({ kind: "stored", where: "the calendar" });
     expect(readFrom("sql", { sql: "SELECT * FROM school_items" }, "")).toBeUndefined();
   });

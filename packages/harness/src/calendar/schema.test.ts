@@ -10,7 +10,9 @@ describe("the calendar's tables", () => {
   it("are made on a fresh database at the latest version, and opening again changes nothing", () => {
     const db = new Database(":memory:");
     expect(migrateCalendar(db)).toBe(CALENDAR_MIGRATIONS.at(-1)!.version);
-    for (const t of CALENDAR_TABLES) expect(tables(db)).toContain(t);
+    // Google's single cache of version 1 is gone, its rows moved to the accounts' (accounts.test.ts).
+    for (const t of CALENDAR_TABLES.filter((t) => !t.startsWith("calendar_google_"))) expect(tables(db)).toContain(t);
+    expect(tables(db)).not.toContain("calendar_google_events");
     db.prepare(`INSERT INTO calendar_reminders_sent (key, sent_at) VALUES ('k', 1)`).run();
     expect(migrateCalendar(db)).toBe(CALENDAR_MIGRATIONS.at(-1)!.version);
     expect(db.prepare(`SELECT COUNT(*) AS n FROM calendar_reminders_sent`).get()).toEqual({ n: 1 });
@@ -29,9 +31,10 @@ describe("the calendar's tables", () => {
   it("leave the database as it was when a step fails", () => {
     const db = new Database(":memory:");
     migrateCalendar(db);
-    const broken = [...CALENDAR_MIGRATIONS, { version: 2, sql: `CREATE TABLE calendar_extra (x); SELECT nope FROM nowhere;` }];
+    const latest = CALENDAR_MIGRATIONS.at(-1)!.version;
+    const broken = [...CALENDAR_MIGRATIONS, { version: latest + 1, sql: `CREATE TABLE calendar_extra (x); SELECT nope FROM nowhere;` }];
     expect(() => migrateCalendar(db, broken)).toThrow();
-    expect(calendarVersion(db)).toBe(1);
+    expect(calendarVersion(db)).toBe(latest);
     expect(tables(db)).not.toContain("calendar_extra");
   });
 
