@@ -352,13 +352,31 @@ function doingWords(tool: string, a: Record<string, unknown>): string {
 }
 
 /** Names a page gives a control to sound harmless: on a risky step the card says the name is the page's own. */
-const SOFT_NAMES = /^(cancel|close|back|go back|no|no thanks|not now|dismiss|skip|later|maybe later|ok|okay|continue|got it|x|×)$/i;
+const SOFT_WORDS = new Set(["cancel", "close", "back", "no", "nope", "not", "dismiss", "skip", "later", "maybe", "ok", "okay", "continue", "got", "done", "exit", "x"]);
+
+/** Latin letters that Cyrillic and Greek ones pass for, so "Сancel" in Cyrillic is read as Cancel. */
+const LOOKALIKES: Readonly<Record<string, string>> = {
+  а: "a", е: "e", о: "o", с: "c", р: "p", х: "x", у: "y", к: "k", і: "i", ѕ: "s", ӏ: "l", ј: "j", ԁ: "d", ո: "n",
+  α: "a", ε: "e", ο: "o", κ: "k", ν: "v", τ: "t", ι: "i", χ: "x", ρ: "p",
+};
+
+/** A name as it is weighed for sounding harmless: compatibility forms folded, lowercased, look-alikes read as Latin, words alone. */
+export function softWords(name: string): string[] {
+  const folded = name.normalize("NFKC").toLowerCase().replace(/./gu, (c) => LOOKALIKES[c] ?? c);
+  return folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+/** Whether a name sounds harmless: its first word is one a dismissal starts with, or it has no words at all (a bare ✕). */
+function soundsSoft(name: string): boolean {
+  const words = softWords(name);
+  return words.length === 0 || SOFT_WORDS.has(words[0]!);
+}
 
 /** The first harmless-sounding name among the elements a call points at, as the card quotes it. */
 function softName(targets: AskTargets | null | undefined): string | undefined {
   for (const t of Object.values(targets ?? {})) {
     const name = t.name ? quotedName(t.name).trim() : "";
-    if (name && SOFT_NAMES.test(name)) return name;
+    if (name && soundsSoft(t.name!)) return name;
   }
   return undefined;
 }

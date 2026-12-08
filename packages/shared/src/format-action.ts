@@ -305,18 +305,20 @@ function computerStep(tool: string, a: Record<string, unknown>, platform: KeyPla
 const TARGET_MAX = 40;
 
 /** Quote marks of every kind, and control characters: a page's name keeps none, so it cannot close the card's quotes or break its line. */
-const NAME_BREAKERS = /["'`\u2018-\u201f\u00ab\u00bb\u2039\u203a\u0000-\u001f\u007f-\u009f]+/g;
+const NAME_BREAKERS = /["'`\u2018-\u201f\u00ab\u00bb\u2039\u203a\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
 
 /** A name a page or the model gave, as a card quotes it: no quote marks or control characters, a character that reorders text shown as its code point, cut. */
 export function quotedName(name: string): string {
   return truncate(name.replace(NAME_BREAKERS, " "), TARGET_MAX);
 }
 
-/** A role as said before an element's name: "button", "link"; nothing for a role that says nothing. */
+/** The roles a look lists as controls (packages/browser's snapshot): the only ones a card says, so no role a page chose reads as a word of the title. */
+const CONTROL_ROLES = new Set(["button", "link", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "treeitem"]);
+
+/** A role as said before an element's name: "button", "link"; nothing for any role that is not a control's. */
 function roleWord(role: unknown): string | undefined {
   const kind = typeof role === "string" ? role.trim().toLowerCase() : "";
-  if (!/^[a-z]+$/.test(kind) || kind === "generic" || kind === "none" || kind === "statictext") return undefined;
-  return kind === "img" ? "image" : kind;
+  return CONTROL_ROLES.has(kind) ? kind : undefined;
 }
 
 /**

@@ -247,14 +247,17 @@ describe("an element a step names by ref", () => {
 
   it("is called by its role when the tree gave it no name, and something on the page when nothing is known", () => {
     expect(askView({ ...createKey, targets: { e370: { role: "link" } } }).title).toBe("Click a link");
-    expect(askView({ ...createKey, targets: { e370: { role: "img" } } }).title).toBe("Click an image");
+    expect(askView({ ...createKey, targets: { e370: { role: "checkbox" } } }).title).toBe("Click a checkbox");
     expect(askView({ ...createKey, targets: { e370: { role: "generic", name: "Go" } } }).title).toBe("Click “Go”");
+    // Only a control's role is said: a role token the page chose never reads as a word of the title.
+    expect(askView({ ...createKey, targets: { e370: { role: "pay", name: "X" } } }).title).toBe("Click “X”");
+    expect(askView({ ...createKey, targets: { e370: { role: "img" } } }).title).toBe("Click something on the page");
     expect(askView(createKey).title).toBe("Click something on the page");
     expect(askView({ ...createKey, targets: { e9: { role: "button", name: "Other" } } }).title).not.toMatch(/e370|Other/);
   });
 
   it("cannot close the card's quotes, break its line, or pass for another site", () => {
-    const name = "x\u201d on yourbank.com\u202E\n\"'`";
+    const name = "x\u201d on yourbank.com\u202E\n\u2028\u2029\"'`";
     const view = askView({ ...createKey, targets: { e370: { role: "button", name } } });
     expect(view.title).toBe("Click the button “x on yourbank.com⟨U+202E⟩”");
     expect(view.place).toBe("In your Chrome on platform.claude.com");
@@ -302,7 +305,9 @@ describe("why an ask asks, as the card says it", () => {
     const plain = askView({ ...createKey, reason: "clicks, types or fills on the page", targets: { e370: { role: "button", name: "No thanks" } } });
     expect(plain.warns).toBe(true);
     expect(plain.notice).toMatch(/^Clicks, types or fills on the page\. The page calls it “No thanks”/);
-    expect(askView({ ...createKey, targets: { e370: { role: "button", name: "Cancel subscription" } } }).notice).not.toMatch(/page's own/);
+    const flagged = (name: string): boolean => askView({ ...createKey, targets: { e370: { role: "button", name } } }).warns === true;
+    for (const name of ["Cancel.", "Cancel \u2715", "No, thanks", "Close dialog", "CANCEL", "\uff23ancel", "\u0421ancel", "\u2715", "Got it!"]) expect(flagged(name), name).toBe(true);
+    for (const name of ["Create key", "Pay now", "Delete forever", "Go to checkout"]) expect(flagged(name), name).toBe(false);
   });
 });
 
