@@ -834,6 +834,16 @@ describe("GuardedTools", () => {
       await tools.execute("browser.eval", { code: "1" });
       expect(await asked(tools)).toBeNull();
     });
+
+    it("forgets what a look listed once the turn is on another tab, even at the same address", async () => {
+      look();
+      act();
+      registry.register({ name: "browser.use_tab", description: "u", inputSchema: { type: "object" } }, () => ({ text: "Now on tab t2.", page: { url: page } }));
+      const tools = guarded({ conversationId: "c1" });
+      await tools.execute("browser.look", {});
+      await tools.execute("browser.use_tab", { tab: "t2" });
+      expect(await asked(tools)).toBeNull();
+    });
   });
 
   describe("a tainted turn", () => {

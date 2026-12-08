@@ -752,8 +752,9 @@ p.list-loading { padding: 4px 0; }
 @keyframes kos-ask-held { from { opacity: 0; } to { opacity: 1; } }
 .kos-ask-tip { display: block; max-width: 18rem; text-align: left; font-size: var(--text-sm); font-weight: 400; line-height: 1.45; }
 /* Deny, the remembered yes, Approve: in the order of the markup, so the eye and Tab read them alike, at the right. */
-/* The card's one sentence of why: a rounded box on the warn's tint, never a capsule, however many lines it takes. */
+/* The card's one sentence of why: a rounded box, never a capsule, however many lines it takes; quiet unless it warns (.kos-ask-detached). */
 .kos-ask-notice { overflow-wrap: break-word; }
+.kos-ask-notice:not(.kos-ask-detached) { margin: 0; padding: 6px 8px; border-radius: var(--r-xs); background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
 .kos-ask-actions { display: flex; flex-flow: row wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .kos-ask-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--control-h-sm, 1.875rem); padding-block: 0; white-space: nowrap; }
 /* The remembered yes, demoted: words that press, at the left of the row, under the eye only of whoever reads that far. */

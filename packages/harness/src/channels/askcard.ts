@@ -126,9 +126,10 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // KOS's account of the step, smaller than what the step does.
     ...(view.said ? [`-# KOS says: “${words(view.said)}”`] : []),
     ...(view.place ? [`-# ${literal(view.place)}`] : []),
-    // Said before any yes: content the owner did not write came first, and may be what suggested this; where only that
-    // reading held it, the plain sentence says so instead.
-    ...(view.after ? [`⚠ ${literal(view.after)}`] : req.heldByTaint && view.notice ? [`⚠ ${literal(view.notice)}`] : []),
+    // Said before any yes: why it asks though the chat may be in Auto, then what the owner did not write that came first,
+    // which may be what suggested this.
+    ...(req.heldByTaint && view.notice ? [`⚠ ${literal(view.notice)}`] : []),
+    ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
     // Said before any yes: nobody is waiting on this one's result.
     ...(view.detached ? [`⚠ ${literal(view.detached)}`] : []),
   ];

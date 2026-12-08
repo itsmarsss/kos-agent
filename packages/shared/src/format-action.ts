@@ -304,18 +304,33 @@ function computerStep(tool: string, a: Record<string, unknown>, platform: KeyPla
 /** The longest an element's name reads in a step. */
 const TARGET_MAX = 40;
 
+/** Quote marks of every kind, and control characters: a page's name keeps none, so it cannot close the card's quotes or break its line. */
+const NAME_BREAKERS = /["'`\u2018-\u201f\u00ab\u00bb\u2039\u203a\u0000-\u001f\u007f-\u009f]+/g;
+
+/** A name a page or the model gave, as a card quotes it: no quote marks or control characters, a character that reorders text shown as its code point, cut. */
+export function quotedName(name: string): string {
+  return truncate(name.replace(NAME_BREAKERS, " "), TARGET_MAX);
+}
+
+/** A role as said before an element's name: "button", "link"; nothing for a role that says nothing. */
+function roleWord(role: unknown): string | undefined {
+  const kind = typeof role === "string" ? role.trim().toLowerCase() : "";
+  if (!/^[a-z]+$/.test(kind) || kind === "generic" || kind === "none" || kind === "statictext") return undefined;
+  return kind === "img" ? "image" : kind;
+}
+
 /**
- * An element named by its ref, as a person would name it: its accessible
- * name from the page's last look ("“Create key”"), else its role ("a
- * button"), else something on the page. Never the ref, which means nothing
- * to the owner.
+ * An element named by its ref, as a person would name it: its role and the
+ * accessible name the page's tree gave it ("the button “Create key”"), else
+ * its role ("a button"), else something on the page. Never the ref, which
+ * means nothing to the owner; the name is the page's own, quoted.
  */
 function refWords(ref: string, role: unknown, targets: AskTargets | undefined): string {
   const seen = Object.hasOwn(targets ?? {}, ref) ? targets![ref] : undefined;
-  const name = seen?.name?.trim();
-  if (name) return ` “${truncate(name, TARGET_MAX)}”`;
-  const kind = (seen?.role ?? (typeof role === "string" ? role : "")).trim().toLowerCase();
-  if (!/^[a-z]+$/.test(kind) || kind === "generic" || kind === "none") return " something on the page";
+  const kind = roleWord(seen?.role ?? role);
+  const name = seen?.name ? quotedName(seen.name) : "";
+  if (name) return kind ? ` the ${kind} “${name}”` : ` “${name}”`;
+  if (!kind) return " something on the page";
   return ` ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`;
 }
 
@@ -326,7 +341,7 @@ function refWords(ref: string, role: unknown, targets: AskTargets | undefined): 
 function targetWords(v: unknown, targets?: AskTargets): string {
   const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
   const label = typeof o?.["label"] === "string" ? o["label"] : typeof o?.["name"] === "string" ? o["name"] : undefined;
-  if (label) return ` “${truncate(label, TARGET_MAX)}”`;
+  if (label) return ` “${quotedName(label)}”`;
   const t = o ? (o["target"] ?? o["selector"]) : v;
   if (typeof t !== "string" || !t) return "";
   if (t.startsWith("@")) return refWords(t.slice(1), o?.["role"], targets);

@@ -66,3 +66,6 @@ const REF_ARG = /^@(e\d+)$/;
 
 /** Browser tools that only list tabs: they leave the page where it was. */
 export const LEAVES_PAGE = new Set(["browser.tabs"]);
+
+/** Browser tools that put the turn on another tab. */
+export const SWITCHES_TAB = new Set(["browser.use_tab", "browser.new_tab"]);

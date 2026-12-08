@@ -228,9 +228,9 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       {view.secret && <AskSecretBlock secret={view.secret} />}
       {why && <p className="kos-ask-why">{why}</p>}
       {view.steps && <AskStepList steps={view.steps} />}
-      {/* Why it asks, in one plain sentence; the rule's own words are under Details. */}
+      {/* Why it asks, in one plain sentence, on the warn's tint when the turn read outside text; the rule's own words are under Details. */}
       {(view.notice ?? view.risk) && (
-        <p className="kos-ask-detached kos-ask-notice" role="note">
+        <p className={`kos-ask-notice${view.warns ? " kos-ask-detached" : ""}`} role="note">
           {view.notice ?? view.risk}
         </p>
       )}

@@ -16,7 +16,7 @@ import type { RowWrites } from "./rowmarks.js";
 import type { CallPlace } from "../undo/index.js";
 import { fileTainted, readFrom, readsPrivate } from "../risk/untrusted.js";
 import { changed } from "./marks.js";
-import { LEAVES_PAGE, SeenRefs } from "./seenrefs.js";
+import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { allowsTool, approvedAs, attendance, caller, guested, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
@@ -377,6 +377,8 @@ export class GuardedTools implements ToolBox {
   /** Mark the turn with what a call that ran read, if it read outside text. */
   private noteRead(name: string, input: Record<string, unknown>, result: ToolExecution, changed: readonly string[] = []): void {
     // What a look listed, as data from the page's tree; anything else a browser call returns may have moved the tab.
+    // Another tab is another document, whatever its address: what the last one listed is dropped first.
+    if (SWITCHES_TAB.has(name)) this.seen.clear();
     if (name.startsWith("browser.") && !LEAVES_PAGE.has(name)) this.seen.note(result.page);
     const given = this.deps.permissionContext?.(name);
     const site = name.startsWith("browser.") ? given?.browser?.site : undefined;

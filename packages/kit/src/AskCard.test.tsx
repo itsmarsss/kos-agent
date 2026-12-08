@@ -46,15 +46,16 @@ describe("the approval card", () => {
     const { container } = card();
     expect(container.querySelector(".kos-ask-who")?.textContent).toBe("Docs asks");
     // Titled quietly by what it acts on; the steps lead; the model's words are KOS's, apart.
-    expect(container.querySelector(".kos-ask-title--quiet")?.textContent).toBe("Act on docs.google.com");
+    expect(container.querySelector(".kos-ask-title--quiet")?.textContent).toBe("Act on the page");
     expect(container.querySelector(".kos-ask-said")?.textContent).toBe("KOS says: “Zoom the browser out so more of the document fits per screen”");
-    expect(container.querySelector(".kos-ask-place")?.textContent).toBe("In your Chrome");
+    expect(container.querySelector(".kos-ask-place")?.textContent).toBe("In your Chrome on docs.google.com");
     // Never a site's own icon: nothing is fetched from where the agent points.
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector(".kos-ask-steps")?.textContent).toBe("Press ⌘− 4 times, then ⌘Home");
     expect([...container.querySelectorAll(".keycap")].map((k) => k.textContent)).toEqual(["⌘−", "⌘Home"]);
-    // Why, as a sentence in a rounded note, never a capsule tag.
+    // Why, as a sentence in a quiet rounded note, never a capsule tag: it warns only when the turn read outside text.
     expect(container.querySelector(".kos-ask-notice")?.textContent).toBe("Clicks, types or fills on the page.");
+    expect(container.querySelector(".kos-ask-notice")?.classList.contains("kos-ask-detached")).toBe(false);
     expect(container.querySelector(".kos-ask .tag")).toBeNull();
   });
 
@@ -70,14 +71,18 @@ describe("the approval card", () => {
       targets: { e370: { role: "button", name: "Create key" } },
     });
     const { container } = render(<AskCard view={held} tool="browser.act" args={{ actions: [{ click: "@e370" }] }} asker="test" onDecide={vi.fn()} />);
-    expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Click “Create key” on platform.claude.com");
-    expect(container.querySelector(".kos-ask-place")?.textContent).toBe("In your Chrome");
+    expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Click the button “Create key”");
+    expect(container.querySelector(".kos-ask-place")?.textContent).toBe("In your Chrome on platform.claude.com");
     expect(container.querySelector(".kos-ask-steps")).toBeNull();
-    expect(container.querySelector(".kos-ask-notice")?.textContent).toBe("KOS read this page's text first, so it checks with you before clicking.");
+    const notice = container.querySelector(".kos-ask-notice");
+    expect(notice?.textContent).toBe("KOS read this page's text, so it asks before clicking, even in Auto.");
+    expect(notice?.classList.contains("kos-ask-detached")).toBe(true);
+    // What it read stays on the face, beside the notice.
+    expect(container.querySelector(".kos-ask-after")?.textContent).toBe("After reading: a page on platform.claude.com");
     expect(container.textContent).not.toMatch(/e370|no saved yes/);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Details", "Deny", "Approve"]);
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(container.querySelector(".ask-details-why")?.textContent).toMatch(/^Why it asksClicks, types or fills on the page, in your Chrome; .* no saved yes or Auto covers it\. After reading: a page on platform\.claude\.com\.$/);
+    expect(container.querySelector(".ask-details-why")?.textContent).toMatch(/^Why it asksClicks, types or fills on the page, in your Chrome; .* no saved yes or Auto covers it\.$/);
   });
 
   it("names what the turn read before any yes, and nothing for an untainted ask", () => {

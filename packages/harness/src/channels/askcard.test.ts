@@ -26,12 +26,21 @@ const browserAsk: ApprovalRequest = {
 };
 
 describe("an approval card drawn from the ask view", () => {
+  it("says why a held ask asks even in Auto, and what the turn read, on Discord and iMessage alike", () => {
+    const held: ApprovalRequest = { id: "50", text: "x", tool: "browser.act", args: { actions: [{ click: "@e370" }] }, reason: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write, so no saved yes or Auto covers it", yours: true, heldByTaint: true, taint: [{ kind: "page", where: "platform.claude.com" }, { kind: "mail", where: "x@evil.example" }], targets: { e370: { role: "button", name: "Create key" } } };
+    const lines = approvalCard(held).content.split("\n");
+    expect(lines).toContain("\u26a0 KOS read text you did not write, so it asks before clicking, even in Auto.");
+    expect(lines).toContain("\u26a0 After reading: a page on platform.claude.com, an email from x\\@evil.example");
+    expect(approvalLines(held).join("\n")).toContain("After reading: a page on platform.claude.com, an email from x@evil.example");
+    expect(approvalLines(held).join("\n")).toContain("so it asks before clicking, even in Auto.");
+  });
+
   it("is titled by what it acts on, with KOS's words small, the place, numbered steps and the risk", () => {
     const lines = approvalCard(browserAsk).content.split("\n");
     expect(lines).toEqual([
-      "**Needs your OK** · Act on docs.google.com",
+      "**Needs your OK** · Act on the page",
       "-# KOS says: “submit the form”",
-      "-# In KOS's browser",
+      "-# In KOS's browser on docs.google.com",
       "1. Click something on the page",
       "2. Press `⏎`",
       "-# ⚠ Clicks, types or fills on the page · browser.act · #40",
