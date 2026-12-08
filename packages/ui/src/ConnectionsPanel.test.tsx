@@ -182,6 +182,19 @@ describe("adding an account", () => {
   });
 });
 
+describe("a record KOS cannot read", () => {
+  it("says so over the page and leaves every change off", async () => {
+    vi.spyOn(api, "connections").mockResolvedValue(view([PERSONAL], { problem: "connections.json is not valid JSON" }));
+    render(<ConnectionsPanel />);
+    const banner = await screen.findByText(/KOS cannot read its record of your accounts: connections\.json is not valid JSON\. These are from its backup\. Nothing here can be changed/);
+    expect(banner.getAttribute("role")).toBe("alert");
+    const personal = card(/^Personal/);
+    for (const control of within(personal).getAllByRole("switch")) expect((control as HTMLButtonElement).disabled).toBe(true);
+    expect((within(personal).getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Add account" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("removing an account", () => {
   it("says what it deletes, and for Microsoft where to take KOS's access away too", async () => {
     expect(removeWords(PERSONAL)).toMatch(/KOS revokes its access at Google and deletes its sign-in, downloads and cached calendar/);

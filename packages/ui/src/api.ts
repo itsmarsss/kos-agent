@@ -252,6 +252,8 @@ export interface ConnectionsView {
   primary: string | null;
   clients: Record<AccountProvider, { id: string } | { problem: string }>;
   redirectUris: Record<AccountProvider, string>;
+  /** Why the record of accounts cannot be read: the accounts are shown from its backup, or not at all, and every change is refused until it is fixed. */
+  problem?: string;
 }
 
 /** What a remove did: `revoked` false when Google did not confirm, null for Microsoft, which has no revoke a public client can call. */

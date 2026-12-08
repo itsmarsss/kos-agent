@@ -117,6 +117,8 @@ export function ConnectionsPanel(): ReactElement {
 
   if (!view) return error ? <p className="ops-alert ops-alert--err" role="alert">{error}</p> : <EmptyState loading variant="inline" />;
 
+  /** While the record cannot be read every change is refused: the controls say so by being off. */
+  const held = busy || Boolean(view.problem);
   const signIn = (a: AccountView): void => {
     if (a.provider === "google") openWhenReady.current.add(a.id);
     run(api.accountSignIn(a.id));
@@ -137,7 +139,12 @@ export function ConnectionsPanel(): ReactElement {
       <p className="set-note">
         Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it: no account is given a permission that could. You sign in on Google's or Microsoft's own page; KOS never sees your password.
       </p>
-      {error && (
+      {view.problem && (
+        <p className="ops-alert ops-alert--err" role="alert">
+          KOS cannot read its record of your accounts: {view.problem}. {view.accounts.length ? "These are from its backup. " : ""}Nothing here can be changed until it is fixed.
+        </p>
+      )}
+      {error && error !== view.problem && (
         <p className="ops-alert ops-alert--err" role="alert">
           {error}
         </p>
@@ -145,13 +152,13 @@ export function ConnectionsPanel(): ReactElement {
       {view.accounts.length === 0 && !adding && <EmptyState variant="inline">No accounts yet. Add your personal and school or work accounts, Google or Microsoft.</EmptyState>}
       <div className="conn-list" data-field="Accounts">
         {view.accounts.map((a) => (
-          <AccountCard key={a.id} account={a} busy={busy} act={act} />
+          <AccountCard key={a.id} account={a} busy={held} act={act} />
         ))}
       </div>
       {adding ? (
         <AddAccount
           view={view}
-          busy={busy}
+          busy={held}
           onCancel={() => setAdding(false)}
           onSetup={(p) => setSetup((s) => ({ ...s, [p]: true }))}
           onAdd={(input) =>
@@ -163,7 +170,7 @@ export function ConnectionsPanel(): ReactElement {
         />
       ) : (
         <div className="set-inline" data-field="Add account">
-          <button type="button" className="btn btn--sm" onClick={() => setAdding(true)}>
+          <button type="button" className="btn btn--sm" disabled={held} onClick={() => setAdding(true)}>
             Add account
           </button>
         </div>
@@ -171,7 +178,7 @@ export function ConnectionsPanel(): ReactElement {
       <div className="conn-setup" data-field="App setup">
         <span className="label">App setup</span>
         {(["google", "microsoft"] as const).map((p) => (
-          <AppSetup key={p} provider={p} view={view} busy={busy} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
+          <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
         ))}
       </div>
     </div>
