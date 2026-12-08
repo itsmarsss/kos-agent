@@ -3,7 +3,7 @@ import type { RunRecord, RunTallyRow, RunWindow } from "../ops/runs.js";
 import type { Db } from "../store/db.js";
 import type { SettingsStore } from "../store/settings.js";
 import { Calendar } from "./feed.js";
-import { GoogleCalendar } from "./google.js";
+import { AccountCalendars, type AccountsHost } from "./accounts.js";
 import { LocalCalendar } from "./local.js";
 import { createCalendarModule } from "./module.js";
 import { type ReminderPost, Reminders } from "./reminders.js";
@@ -19,16 +19,12 @@ export { ReminderNotSent, type ReminderPost } from "./reminders.js";
 export { calendarRoute } from "./routes.js";
 export { CALENDAR_TABLES } from "./schema.js";
 
-/** What the calendar is built from: KOS's own stores, the Google server, and the owner's zone. */
+/** What the calendar is built from: KOS's own stores, the connected accounts' servers, and the owner's zone. */
 export interface CalendarHost {
   db: Db;
   settings: SettingsStore;
   timezone: () => string;
-  google: {
-    call: (tool: string, args: Record<string, unknown>) => Promise<string>;
-    email: () => string | undefined;
-    connected: () => boolean;
-  };
+  accounts: AccountsHost;
   jobs: () => CronJob[];
   upcoming: (jobId: number, count: number) => number[];
   tally: (from: number, to: number, without: readonly string[]) => RunTallyRow[];
@@ -54,7 +50,7 @@ export function createCalendar(host: CalendarHost): { calendar: Calendar; module
   const zone = (): string => calendar.timezone();
   const calendar: Calendar = new Calendar({
     local: new LocalCalendar(host.db, { timezone: zone, defaultReminders: () => settings().defaultReminders }),
-    google: new GoogleCalendar({ db: host.db, ...host.google, settings: () => settings().google, timezone: zone, report: host.report }),
+    accounts: new AccountCalendars({ db: host.db, host: host.accounts, timing: () => settings().google, calendars: (account, legacy) => calendar.calendarsOf(account, legacy), timezone: zone, report: host.report }),
     runs: new RunsCalendar({ jobs: host.jobs, upcoming: host.upcoming, tally: host.tally, withStatus: host.withStatus, inWindows: host.inWindows, run: host.run, recent: host.recentRuns, timezone: zone }),
     tasks: new TasksCalendar({ db: host.db, lists: host.taskLists, trust: host.tableTrust, timezone: zone, touch: host.touchList }),
     settings: host.settings,

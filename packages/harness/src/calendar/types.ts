@@ -4,10 +4,18 @@
  * is the contract; keep the two in step.
  */
 
-/** Where an item comes from. */
-export type SourceId = "local" | "google" | "cron" | "task";
+/** Where an item comes from: KOS's own calendar, a connected account's provider, a schedule, a task list. */
+export type SourceId = "local" | "google" | "microsoft" | "cron" | "task";
 
-export const SOURCE_IDS: readonly SourceId[] = ["local", "google", "cron", "task"];
+export const SOURCE_IDS: readonly SourceId[] = ["local", "google", "microsoft", "cron", "task"];
+
+/** The sources that are the owner's connected accounts, one source per account under each. */
+export const ACCOUNT_SOURCES = ["google", "microsoft"] as const;
+
+/** Whether an item is a connected account's: someone else's words, read-only here. */
+export function fromAccount(item: Pick<CalendarItem, "source">): boolean {
+  return (ACCOUNT_SOURCES as readonly string[]).includes(item.source);
+}
 
 /**
  * What an item is.
@@ -20,7 +28,7 @@ export type ItemKind = "event" | "deadline" | "reminder" | "run" | "task";
 /**
  * Whose words an item's text is. "owner": the owner's, or KOS's in a turn
  * that read nothing from outside. "external": anyone else's (a Google
- * invite, a turn that read outside text, a row a guest or a tainted turn
+ * or Outlook invite, a turn that read outside text, a row a guest or a tainted turn
  * wrote). External text is never shown to the model as instructions and
  * taints the turn that reads it.
  */
@@ -64,7 +72,10 @@ export interface CalendarItem {
   /** Local items: the event's own id, and for a repeat the occurrence's date, "YYYY-MM-DD" (a series has at most one a day; the key is the date whatever the event's time). */
   eventId?: string;
   occurrence?: string;
-  /** Google items. */
+  /** Account items (Google, Microsoft): the account's id, its owner-given label and colour, and the calendar within it. */
+  account?: string;
+  accountLabel?: string;
+  color?: string;
   calendarId?: string;
   link?: string;
   meeting?: string;
@@ -124,12 +135,12 @@ export interface ItemDetail {
 export interface SourceStatus {
   /** It answered (false: it failed or is switched off; `error` says why). */
   ok: boolean;
-  /** Google: what is shown is the cache, and it is older than the refresh interval allows or the last refresh failed. */
+  /** An account: what is shown is the cache, and it is older than the refresh interval allows or the last refresh failed. */
   stale?: boolean;
-  /** Google: when what is shown was fetched, RFC 3339. */
+  /** An account: when what is shown was fetched, RFC 3339. */
   fetchedAt?: string | null;
   error?: string;
-  /** Left out on purpose here (Google outside the owner's own chats): no error, nothing shown. */
+  /** Left out on purpose here (connected accounts outside the owner's own chats): no error, nothing shown. */
   withheld?: boolean;
   /** Cron: jobs whose upcoming runs were counted only to the per-job cap (10,000); the last day counted says `more`. */
   truncated?: number[];
@@ -161,7 +172,7 @@ export interface Reach {
 
 /** What a read asks of the sources beyond the range. */
 export interface ReadOptions {
-  /** Only what is cached: never waits on Google. The per-turn note and reminders read this way. */
+  /** Only what is cached: never waits on a connected account. The per-turn note and reminders read this way. */
   cachedOnly?: boolean;
   reach?: Reach;
 }

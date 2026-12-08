@@ -2,7 +2,7 @@ import { escapeValue, type PostDialect } from "../cron/posttemplate.js";
 import type { Db } from "../store/db.js";
 import type { Calendar } from "./feed.js";
 import { REMINDER_LEAD_MAX } from "./local.js";
-import type { CalendarItem } from "./types.js";
+import { type CalendarItem, fromAccount } from "./types.js";
 import { dateAt, daysBetween, wallAt } from "./zone.js";
 
 /**
@@ -10,7 +10,7 @@ import { dateAt, daysBetween, wallAt } from "./zone.js";
  *
  * Each post is a fixed template KOS fills itself: no model writes it, and
  * nothing but the reminder is posted (no receipt, no "reminder set"). A
- * title is someone else's words whenever the item is (a Google invite, an
+ * title is someone else's words whenever the item is (an account's invite, an
  * event written after reading outside text), so every title is put on one
  * line, cut, stripped of control characters and escaped as a job's fixed
  * post is (cron/posttemplate.ts): it cannot ping, link, format or pass for
@@ -83,7 +83,7 @@ function whenWords(item: CalendarItem, now: number, zone: string): string {
 
 /** Where an outside text's item came from, said by KOS. */
 function provenance(item: CalendarItem): string {
-  if (item.source === "google") return " (Google Calendar)";
+  if (fromAccount(item)) return item.source === "google" ? " (Google Calendar)" : " (Outlook calendar)";
   return item.trust === "external" ? " (written after reading outside text)" : "";
 }
 
@@ -112,16 +112,16 @@ export function reminderPost(due: readonly DueReminder[], now: number, zone: str
 /** A reminder line with no outside text: where the item is from, and when. */
 function withheldLine(item: CalendarItem, now: number, zone: string): string {
   const what = item.kind === "deadline" ? "Deadline" : "Reminder";
-  const from = item.source === "google" ? "an event on Google Calendar" : "an event written after reading outside text";
+  const from = fromAccount(item) ? (item.source === "google" ? "an event on Google Calendar" : "an event on an Outlook calendar") : "an event written after reading outside text";
   return `${what}: ${from} ${whenWords(item, now, zone)} (its title is shown in the calendar)`;
 }
 
-/** The reminders due at `now` among items, by each item's own leads (Google's from the settings). */
-export function dueReminders(items: readonly CalendarItem[], now: number, googleLeads: readonly number[]): DueReminder[] {
+/** The reminders due at `now` among items, by each item's own leads (an account's from the settings). */
+export function dueReminders(items: readonly CalendarItem[], now: number, accountLeads: readonly number[]): DueReminder[] {
   const due: DueReminder[] = [];
   for (const item of items) {
     if (item.cancelled || item.done) continue;
-    const leads = item.source === "google" ? googleLeads : (item.reminders ?? []);
+    const leads = fromAccount(item) ? accountLeads : (item.reminders ?? []);
     const start = Date.parse(item.start);
     for (const minutes of leads) {
       const at = start - minutes * 60_000;
@@ -161,7 +161,7 @@ export class Reminders {
     this.running = true;
     try {
       const now = this.now();
-      const feed = await calendar.read({ range: { from: now - GRACE_MS, to: now + REMINDER_LEAD_MAX * 60_000 + GRACE_MS }, sources: ["local", "google"], cachedOnly: true, google: true });
+      const feed = await calendar.read({ range: { from: now - GRACE_MS, to: now + REMINDER_LEAD_MAX * 60_000 + GRACE_MS }, sources: ["local", "google", "microsoft"], cachedOnly: true, accounts: true });
       const sent = db.prepare(`SELECT 1 FROM calendar_reminders_sent WHERE key = ?`);
       const due = dueReminders(feed.items, now, calendar.settings().google.reminders).filter((d) => !sent.get(d.key));
       if (!due.length) return [];
