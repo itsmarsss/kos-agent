@@ -64,11 +64,11 @@ extension CalendarItem {
 }
 
 /// A connected account's colour by the name KOS gives it (docs/connections.md), as the dashboard draws it
-/// (`cal-tone--*` in styles.css: the chart's blue, green, orange and yellow, the violet, the danger, a teal, the muted).
+/// (`cal-tone--*` in styles.css: a sky blue apart from KOS's accent, the chart's green, orange and yellow, the violet, the danger, a teal, the muted).
 public enum AccountTint {
   public static func color(_ name: String?) -> Color? {
     switch name {
-    case "blue": Color(dark: Color(hex: 0x3987E5), light: Color(hex: 0x2A78D6))
+    case "blue": Color(dark: Color(hex: 0x2EA6E8), light: Color(hex: 0x0A78C2))
     case "green": Color(dark: Color(hex: 0x199E70), light: Color(hex: 0x1BAF7A))
     case "orange": Color(dark: Color(hex: 0xD95926), light: Color(hex: 0xEB6834))
     case "purple": Theme.violet

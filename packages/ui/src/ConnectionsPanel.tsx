@@ -3,6 +3,7 @@ import { Chips, EmptyState, Field, Pill, Switch, Tag, type Tone } from "@kos/kit
 import { adminConsentUrl, errorWords, googleSignInUrl, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
+import { FitName } from "./finder/names.js";
 import { CommandLine, ConfirmButton } from "./kit.js";
 import { toast } from "./Toast.js";
 
@@ -367,24 +368,50 @@ export function SignInStep({ account: a, busy, onCancel }: { account: AccountVie
   );
 }
 
-/** Microsoft's code, large enough to read across the room, and Copy beside it. */
-function SignInCode({ code }: { code: string }): ReactElement {
+/** Copy, saying Copied for a moment. */
+function CopyButton({ text, what }: { text: string; what: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   const copy = (): void => {
-    void navigator.clipboard.writeText(code).then(() => {
+    void navigator.clipboard.writeText(text).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2_000);
     });
   };
   return (
+    <button type="button" className="btn btn--sm command-copy" onClick={copy} aria-label={copied ? "Copied" : `Copy ${what}`}>
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+/** Microsoft's code, large enough to read across the room, and Copy beside it. */
+function SignInCode({ code }: { code: string }): ReactElement {
+  return (
     <span className="conn-code">
       <span className="device-code" aria-label="Sign-in code">
         {code}
       </span>
-      <button type="button" className="btn btn--sm command-copy" onClick={copy} aria-label={copied ? "Copied" : "Copy the sign-in code"}>
-        {copied ? "Copied" : "Copy"}
-      </button>
+      <CopyButton text={code} what="the sign-in code" />
     </span>
+  );
+}
+
+/** A long address on one line, cut in the middle to fit, with Open and Copy; the whole of it folded under, to read. */
+function AddressLine({ url, what }: { url: string; what: string }): ReactElement {
+  return (
+    <div className="conn-address">
+      <div className="command-line conn-address-line">
+        <FitName name={url} isFile={false} className="conn-address-text" />
+        <a className="btn btn--sm" href={url} target="_blank" rel="noopener noreferrer">
+          Open
+        </a>
+        <CopyButton text={url} what={what} />
+      </div>
+      <details className="settings-more conn-address-whole">
+        <summary>Show the whole address</summary>
+        <code>{url}</code>
+      </details>
+    </div>
   );
 }
 
@@ -396,7 +423,7 @@ export function AdminStep({ account: a }: { account: AccountView }): ReactElemen
       <p className="hint">
         Your organization lets only its admin approve apps that read mail, calendars and files. Send this address to your school's or employer's IT admin; it asks them to allow KOS's four read-only permissions and nothing more. Once they have, press Reconnect.
       </p>
-      {url ? <CommandLine command={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
+      {url ? <AddressLine url={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
       {a.error && <p className="hint">{a.error}</p>}
     </div>
   );

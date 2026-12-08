@@ -94,7 +94,12 @@ describe("an account's state", () => {
     const school = await waitFor(() => card(/^School/));
     expect(within(school).getByText("Needs admin approval")).toBeTruthy();
     expect(within(school).getByText(/Send this address to your school's or employer's IT admin/)).toBeTruthy();
-    expect(within(school).getByText(ADMIN_URL).closest("a")).toBeNull();
+    // One line to see, cut to fit; the whole address folded under it; Open goes to Microsoft's own page.
+    expect(school.querySelector(".conn-address-text")?.getAttribute("title")).toBe(ADMIN_URL);
+    expect(school.querySelector(".conn-address-whole code")?.textContent).toBe(ADMIN_URL);
+    const open = within(school).getByRole("link", { name: "Open" });
+    expect(open.getAttribute("href")).toBe(ADMIN_URL);
+    expect(open.getAttribute("rel")).toBe("noopener noreferrer");
     fireEvent.click(within(school).getByRole("button", { name: "Copy the approval address" }));
     await waitFor(() => expect(write).toHaveBeenCalledWith(ADMIN_URL));
     cleanup();

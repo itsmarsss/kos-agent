@@ -8380,11 +8380,12 @@ img.ov-shape { object-fit: fill; }
 .cal-dot--google, .cal-item--google, .cal-chip--google, .cal-row--google { --cal-c: var(--chart-3); }
 .cal-dot--cron, .cal-item--cron, .cal-chip--cron, .cal-row--cron { --cal-c: var(--violet); }
 .cal-dot--task, .cal-item--task, .cal-chip--task, .cal-row--task { --cal-c: var(--chart-5); }
-.cal-dot--microsoft, .cal-item--microsoft, .cal-chip--microsoft, .cal-row--microsoft { --cal-c: var(--chart-1); }
+.cal-dot--microsoft, .cal-item--microsoft, .cal-chip--microsoft, .cal-row--microsoft { --cal-c: var(--cal-blue); }
 /* A connected account's own colour (Settings > Connections), by name, over its provider's. */
-:root { --cal-teal: #1a9bb0; }
-:root[data-theme="light"] { --cal-teal: #0f7f92; }
-.cal-tone--blue { --cal-c: var(--chart-1); }
+:root { --cal-blue: #2ea6e8; --cal-teal: #1a9bb0; }
+:root[data-theme="light"] { --cal-blue: #0a78c2; --cal-teal: #0f7f92; }
+/* An account's blue is a sky blue: KOS's own accent is the periwinkle, and the two must not be read as one. */
+.cal-tone--blue { --cal-c: var(--cal-blue); }
 .cal-tone--green { --cal-c: var(--chart-3); }
 .cal-tone--orange { --cal-c: var(--chart-2); }
 .cal-tone--purple { --cal-c: var(--violet); }
@@ -8755,6 +8756,11 @@ img.ov-shape { object-fit: fill; }
 .conn-step { display: flex; flex-direction: column; align-items: flex-start; gap: 0.55rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .conn-step .hint { margin: 0; max-width: 46rem; }
 .conn-step .command-line { width: 100%; }
+.conn-address { display: flex; flex-direction: column; gap: 0.25rem; width: 100%; min-width: 0; }
+.conn-address-line { max-width: none; }
+.conn-address-text { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; font-family: var(--mono); }
+.conn-address-whole > summary { padding: 2px 0; }
+.conn-address-whole code { display: block; font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; user-select: all; }
 .conn-code { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
 .conn-reads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; font-size: var(--text-base); }
 .conn-reads-label { color: var(--faint); font-size: var(--text-sm); font-weight: 600; }
@@ -8774,6 +8780,19 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .conn-card { padding: 0.75rem; }
   .conn-card-head { flex-wrap: wrap; }
+  /* The state and the switch on one line under the name. */
   .conn-card-state { width: 100%; justify-content: space-between; padding-left: calc(32px + 0.7rem); }
   .conn-colours { padding-left: 0; }
+  /* What it reads: the word over three even columns, never one left on a row. */
+  .conn-reads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem 0.4rem; font-size: var(--text-sm); }
+  .conn-reads-label { grid-column: 1 / -1; }
+  .conn-read { gap: 0.35rem; min-width: 0; }
+  /* Actions as even pairs: a lone first one (the main action) takes the row, so Remove always has a partner. */
+  .conn-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .conn-acts > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  .conn-acts .btn, .conn-acts .confirm-wrap { width: 100%; justify-content: center; }
+  .conn-acts .btn--ghost { border: 1px solid var(--line); }
+  /* The address gets the whole line; Open and Copy go under it. */
+  .conn-address-line { flex-wrap: wrap; }
+  .conn-address-text { flex-basis: 100%; padding: 0.25rem 0; }
 }
