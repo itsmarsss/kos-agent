@@ -25,7 +25,7 @@ struct MoreScreen: View {
   private var pages: [(place: Place, symbol: String, tint: Color, title: String, detail: String)] {
     [
       (.overview, "waveform.path.ecg", glance.alarming ? Theme.danger : Theme.accent, "Overview", glance.summary),
-      (.calendar, "calendar", Theme.accent, "Calendar", "Your events, Google Calendar, runs and tasks due"),
+      (.calendar, "calendar", Theme.accent, "Calendar", "Your events, your accounts' calendars, runs and tasks due"),
       (.runs, "clock.arrow.circlepath", Theme.violet, "Runs", "Schedules, to run now or pause, and every run"),
       (.blobs, "circle.hexagongrid.fill", Theme.violet, "Blobs", "The helpers that keep things up for you"),
       (.files, "folder", Theme.accent, "Files", "Your workspace, read only"),

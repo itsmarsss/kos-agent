@@ -25,9 +25,14 @@ struct CalendarTests {
           "start": "2026-12-07T14:00:00Z", "end": "2026-12-07T14:15:00Z", "allDay": false, "trust": "owner",
           "editable": true, "eventId": "evt_0123456789ab", "occurrence": "2026-12-07", "reminders": [10],
           "recurrence": "FREQ=WEEKLY;BYDAY=MO" },
-        { "id": "google:primary/7kq1n0", "source": "google", "kind": "event", "title": "Lunch with Sam",
+        { "id": "google:acc_3f9a0c12de/primary/7kq1n0", "source": "google", "kind": "event", "title": "Lunch with Sam",
           "start": "2026-12-08T17:00:00Z", "end": "2026-12-08T18:00:00Z", "allDay": false, "trust": "external",
-          "editable": false, "calendarId": "primary", "link": "https://www.google.com/calendar/event?eid=..." },
+          "editable": false, "account": "acc_3f9a0c12de", "accountLabel": "Personal", "color": "blue",
+          "calendarId": "primary", "link": "https://www.google.com/calendar/event?eid=..." },
+        { "id": "microsoft:acc_77b2e04a91/default/AAMkAGI2...=", "source": "microsoft", "kind": "event", "title": "Lecture",
+          "start": "2026-12-08T19:00:00Z", "end": "2026-12-08T20:30:00Z", "allDay": false, "trust": "external",
+          "editable": false, "account": "acc_77b2e04a91", "accountLabel": "School", "color": "green",
+          "calendarId": "default", "meeting": "https://teams.microsoft.com/l/meetup-join/..." },
         { "id": "cron:3@2026-12-09T13:00:00Z", "source": "cron", "kind": "run", "title": "Daily digest",
           "start": "2026-12-09T13:00:00Z", "end": null, "allDay": false, "trust": "owner", "editable": false,
           "jobId": 3, "state": "scheduled" }
@@ -35,8 +40,13 @@ struct CalendarTests {
       "sources": {
         "local": { "ok": true },
         "google": { "ok": true, "stale": false, "fetchedAt": "2026-12-03T14:58:12Z" },
+        "microsoft": { "ok": true, "stale": true, "fetchedAt": null, "error": "Microsoft \"School\"'s server is not running" },
         "cron": { "ok": true },
         "task": { "ok": true }
+      },
+      "accounts": {
+        "acc_3f9a0c12de": { "ok": true, "stale": false, "fetchedAt": "2026-12-03T14:58:12Z", "provider": "google", "label": "Personal", "color": "blue" },
+        "acc_77b2e04a91": { "ok": true, "stale": true, "fetchedAt": null, "error": "Microsoft \"School\"'s server is not running", "provider": "microsoft", "label": "School", "color": "green" }
       }
     }
     """#
@@ -47,18 +57,55 @@ struct CalendarTests {
     let feed = try decode(CalendarFeed.self, Self.documented)
     #expect(feed.zone.identifier == "America/Toronto")
     #expect(feed.from == at("2026-12-03T05:00:00Z"))
-    #expect(feed.items.map(\.source) == [.local, .google, .cron])
+    #expect(feed.items.map(\.source) == [.local, .google, .microsoft, .cron])
     let standup = feed.items[0]
     #expect(standup.editable && standup.trust == .owner && standup.repeats)
     #expect(standup.eventId == "evt_0123456789ab" && standup.occurrence == "2026-12-07" && standup.reminders == [10])
     #expect(standup.end == at("2026-12-07T14:15:00Z") && standup.isSpan)
     let lunch = feed.items[1]
     #expect(lunch.trust == .external && !lunch.editable)
+    #expect(lunch.account == "acc_3f9a0c12de" && lunch.accountLabel == "Personal" && lunch.color == "blue")
     #expect(lunch.link?.absoluteString == "https://www.google.com/calendar/event?eid=...")
-    let digest = feed.items[2]
+    let lecture = feed.items[2]
+    #expect(lecture.source.isAccount && lecture.account == "acc_77b2e04a91" && lecture.accountLabel == "School" && lecture.color == "green")
+    #expect(lecture.calendarId == "default" && lecture.link == nil && lecture.meeting?.hasPrefix("https://teams.microsoft.com/") == true)
+    let digest = feed.items[3]
     #expect(digest.end == nil && !digest.isSpan && digest.jobId == 3 && digest.state == "scheduled")
     #expect(feed.sources[.google] == CalendarSourceStatus(ok: true, stale: false, fetchedAt: at("2026-12-03T14:58:12Z")))
-    #expect(feed.sources.count == 4)
+    #expect(feed.sources[.microsoft]?.stale == true)
+    #expect(feed.sources.count == 5)
+    #expect(feed.accounts.map(\.id) == ["acc_3f9a0c12de", "acc_77b2e04a91"])
+    #expect(feed.accounts.map(\.label) == ["Personal", "School"] && feed.accounts.map(\.source) == [.google, .microsoft])
+    #expect(feed.accounts[1].color == "green" && feed.accounts[1].status.stale && feed.accounts[1].status.fetchedAt == nil)
+    #expect(feed.accounts[1].status.error == "Microsoft \"School\"'s server is not running")
+  }
+
+  @Test func readsAFeedFromBeforeAccounts() throws {
+    let feed = try decode(
+      CalendarFeed.self,
+      #"""
+      {"from":"2026-12-03T05:00:00Z","to":"2026-12-04T05:00:00Z","timezone":"America/Toronto",
+       "items":[{"id":"google:primary/x","source":"google","kind":"event","title":"Lunch","start":"2026-12-03T17:00:00Z","end":"2026-12-03T18:00:00Z","allDay":false,"trust":"external","editable":false,"calendarId":"primary"}],
+       "sources":{"google":{"ok":true,"stale":false,"fetchedAt":"2026-12-03T14:58:12Z"}}}
+      """#)
+    #expect(feed.accounts.isEmpty && feed.items[0].account == nil && feed.items[0].accountLabel == nil)
+    guard case .accounts(let accounts) = CalendarStanding(feed) else {
+      Issue.record("a feed from before accounts reads as one Google account")
+      return
+    }
+    #expect(accounts.map(\.label) == ["Google Calendar"])
+  }
+
+  @Test func leavesOutAnAccountItCannotRead() throws {
+    let feed = try decode(
+      CalendarFeed.self,
+      #"""
+      {"from":"2026-12-03T05:00:00Z","to":"2026-12-04T05:00:00Z","timezone":"America/Toronto","items":[],"sources":{},
+       "accounts":{"acc_0000000001":{"ok":true,"provider":"yahoo","label":"Yahoo","color":"red"},
+                   "acc_0000000002":{"ok":true,"label":"No provider"},
+                   "acc_0000000003":{"ok":false,"error":"why","provider":"microsoft","label":"Work","color":"teal"}}}
+      """#)
+    #expect(feed.accounts.map(\.id) == ["acc_0000000003"])
   }
 
   @Test func leavesOutAnItemOrSourceItCannotReadAndKeepsTheRest() throws {
@@ -104,21 +151,57 @@ struct CalendarTests {
     }
   }
 
-  @Test func saysWhereGoogleStands() {
-    let now = at("2026-12-03T15:00:00Z")
-    #expect(GoogleStanding(nil) == nil)
-    #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google is not connected")) == .signedOut)
-    #expect(GoogleStanding(CalendarSourceStatus(ok: true, withheld: true)) == .withheld)
-    let stale = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T12:00:00Z")))
-    #expect(stale == .stale(since: at("2026-12-03T12:00:00Z"), why: nil))
-    #expect(stale?.words(now: now) == "Google Calendar may be out of date: last read 3 h ago")
-    // The reason KOS gives is said, not only that it is old: a locked vault stops Google's server.
-    let down = GoogleStanding(CalendarSourceStatus(ok: true, stale: true, fetchedAt: at("2026-12-03T14:59:30Z"), error: "Google's server is not running"))
-    #expect(down?.words(now: now) == "Google Calendar may be out of date: Google's server is not running; last read just now")
-    #expect(stale?.refreshable == true && GoogleStanding.signedOut.refreshable == false)
-    #expect(GoogleStanding(CalendarSourceStatus(ok: false, error: "Google did not answer")) == .failed("Google did not answer"))
+  @Test func keepsOnlyOutlooksOwnAddressForAMicrosoftEvent() {
+    for ok in ["https://outlook.live.com/calendar/item/AAMk", "https://outlook.office.com/calendar/item/AAMk", "https://outlook.office365.com/owa/?itemid=AAMk"] {
+      #expect(CalendarItem.validLink(ok, source: .microsoft)?.absoluteString == ok)
+    }
+    for bad in [
+      "http://outlook.live.com/calendar", "https://outlook.live.com.evil.example/calendar", "https://evil.example/?u=https://outlook.live.com",
+      "https://user@outlook.office.com/calendar", "https://outlook.office.com:8443/calendar", "https://teams.microsoft.com/l/meetup-join/x",
+      "https://outlook.office.com/calendar#x", "javascript:alert(1)",
+    ] {
+      #expect(CalendarItem.validLink(bad, source: .microsoft) == nil, "\(bad)")
+    }
+    // Each provider's own address only: Google's for a Google event, Outlook's for a Microsoft one, none for KOS's.
+    #expect(CalendarItem.validLink("https://outlook.live.com/calendar/item/AAMk", source: .google) == nil)
+    #expect(CalendarItem.validLink("https://www.google.com/calendar/event?eid=abc", source: .microsoft) == nil)
+    #expect(CalendarItem.validLink("https://www.google.com/calendar/event?eid=abc", source: .local) == nil)
   }
 
+  @Test func namesAMicrosoftAccountsEventByItsAccountAndOutlook() throws {
+    let item = try decode(
+      CalendarItem.self,
+      #"{"id":"microsoft:acc_77b2e04a91/default/AAMk","source":"microsoft","kind":"event","title":"Lecture","start":"2026-12-08T19:00:00Z","end":"2026-12-08T20:30:00Z","allDay":false,"trust":"external","editable":false,"account":"acc_77b2e04a91","accountLabel":"School","color":"green","calendarId":"default","link":"https://outlook.office.com/calendar/item/AAMk"}"#)
+    #expect(item.link?.absoluteString == "https://outlook.office.com/calendar/item/AAMk")
+    #expect(CalendarWords.source(item) == "School, Outlook calendar")
+    let card = CalendarWords.card(item, toronto)
+    #expect(card.contains("From Outlook calendar, may be someone else's invite."))
+    #expect(card.hasSuffix("Read only here: change it in Outlook."))
+    // A label is the owner's, but drawn on one line all the same.
+    let odd = CalendarItem(id: "microsoft:x", source: .microsoft, kind: .event, title: "T", start: item.start, accountLabel: "School\nWork", link: "https://outlook.live.com.evil.example/x")
+    #expect(CalendarWords.source(odd) == "School Work, Outlook calendar" && odd.link == nil)
+  }
+
+  @Test func saysWhereEachAccountStands() throws {
+    let now = at("2026-12-03T15:00:00Z")
+    #expect(CalendarStanding(nil) == nil)
+    let documented = try decode(CalendarFeed.self, Self.documented)
+    guard case .accounts(let accounts) = CalendarStanding(documented) else {
+      Issue.record("the documented feed lists its accounts")
+      return
+    }
+    #expect(accounts.map(\.label) == ["Personal", "School"])
+    #expect(accounts[0].words(now: now) == "Personal read 1 min ago" && !accounts[0].warns)
+    // The reason KOS gives is said, not only that it is old: a locked vault stops an account's server.
+    #expect(accounts[1].words(now: now) == "School may be out of date: Microsoft \"School\"'s server is not running; not all of it has been read yet")
+    #expect(accounts[1].warns && accounts[1].color == "green" && accounts[1].source == .microsoft)
+    let failed = AccountStanding(CalendarAccountStatus(id: "acc_0000000001", source: .google, label: "Work", color: "teal", status: CalendarSourceStatus(ok: false, error: "Google \"Work\" needs reconnecting")))
+    #expect(failed.words(now: now) == "Work couldn't be read: Google \"Work\" needs reconnecting" && failed.warns)
+    let none = CalendarFeed(from: now, to: now, timezone: "UTC", items: [], sources: [.google: CalendarSourceStatus(ok: false, error: "Google is not connected"), .microsoft: CalendarSourceStatus(ok: false, error: "Microsoft is not connected")])
+    #expect(CalendarStanding(none) == CalendarStanding.none && CalendarStanding.none.refreshable == false)
+    let withheld = CalendarFeed(from: now, to: now, timezone: "UTC", items: [], sources: [.google: CalendarSourceStatus(ok: true, withheld: true)])
+    #expect(CalendarStanding(withheld) == .withheld && CalendarStanding.withheld.words == "Your accounts' calendars aren't shown here.")
+  }
   // MARK: Days on the owner's clock
 
   @Test func putsEachItemOnTheOwnersDayNotUTCs() {

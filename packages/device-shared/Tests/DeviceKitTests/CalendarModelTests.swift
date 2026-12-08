@@ -50,7 +50,9 @@ struct CalendarModelTests {
     #expect(last.query == ["from": "2026-12-04", "to": "2026-12-18"])
     #expect(model.clock.zone.identifier == "Asia/Tokyo")
     #expect(model.feed != nil && model.error == nil)
-    #expect(model.google == .fresh(at: at("2026-12-03T14:58:12Z")))
+    // A feed from before accounts: its one Google source reads as one account.
+    let google = CalendarAccountStatus(id: "google", source: .google, label: "Google Calendar", color: "", status: CalendarSourceStatus(ok: true, stale: false, fetchedAt: at("2026-12-03T14:58:12Z")))
+    #expect(model.standing == .accounts([AccountStanding(google)]))
   }
 
   @Test func saysWhyAReadFailedAndKeepsWhatItHad() async {
@@ -225,7 +227,7 @@ struct CalendarModelTests {
     let dashboard = macRelay(line)
     let model = CalendarModel(dashboard: dashboard, span: .week)
     await model.load()
-    await model.refreshGoogle()
+    await model.refreshAccounts()
     #expect(line.asked.allSatisfy { CalendarModel.isCalendarPath($0.path) })
     #expect(line.asked.map(\.path).contains("/api/calendar/refresh"))
     // Anything else is refused here, before it goes on the line.

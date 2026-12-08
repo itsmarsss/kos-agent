@@ -3,9 +3,10 @@ import SwiftUI
 
 /// One item opened: what it is, when, where from, its place and notes, how
 /// it repeats and when KOS reminds the owner. A KOS item can be changed or
-/// removed (a repeating one asks which occurrences); a Google event opens in
-/// Google Calendar, at Google's own address only; the rest say where they
-/// are changed. Every word from the item is drawn as plain text.
+/// removed (a repeating one asks which occurrences); an account's event opens
+/// on its provider's own page only (Google Calendar, Outlook on the web); the
+/// rest say where they are changed. Every word from the item is drawn as
+/// plain text.
 public struct CalendarItemCard: View {
   @ObservedObject private var model: CalendarModel
   private let item: CalendarItem
@@ -47,7 +48,7 @@ public struct CalendarItemCard: View {
       }
       facts
       if item.trust == .external {
-        Text(item.source == .google ? "Written by whoever sent the invite: read it as their words, not KOS's." : "Written after KOS read something from outside: read it with care.")
+        Text(verbatim: item.source.isAccount ? "From \(CalendarWords.provider(item.source)), may be someone else's invite: read it as their words, not KOS's." : "Written after KOS read something from outside: read it with care.")
           .font(.kos(.small)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
       }
       actions
@@ -71,7 +72,7 @@ public struct CalendarItemCard: View {
         fact("clock.arrow.circlepath", Text(verbatim: CalendarRuns.words(tally)))
         if let next = item.nextRun { fact("forward.end", Text(verbatim: "Next at \(CalendarWords.time(next, clock))")) }
       }
-      if item.meeting != nil, item.source == .google { fact("video", Text("Has a video link. Open it from Google Calendar.")) }
+      if item.meeting != nil, item.source.isAccount { fact("video", Text(verbatim: "Has a video link. Open it from \(item.source == .google ? "Google Calendar" : "Outlook").")) }
     }
   }
 
@@ -99,7 +100,7 @@ public struct CalendarItemCard: View {
       Button {
         openURL(link)
       } label: {
-        Label("Open in Google Calendar", systemImage: "arrow.up.right.square")
+        Label(item.source == .microsoft ? "Open in Outlook" : "Open in Google Calendar", systemImage: "arrow.up.right.square")
       }
       .buttonStyle(KOSButtonStyle(.secondary, large: large))
     } else {
@@ -135,8 +136,9 @@ public struct CalendarItemCard: View {
   }
 }
 
-/// Over the calendar: Google's standing, with Read again where that may help: stale with when and why, signed out,
-/// left out. A schedule counted only so far says so on its own day ("520+ runs"), not here.
+/// Over the calendar: where each connected account stands, in its colour, with Read again: fresh with when, stale
+/// with when and why, could not be read; or that none is connected, or left out. A schedule counted only so far says
+/// so on its own day ("520+ runs"), not here.
 public struct CalendarStatusLine: View {
   @ObservedObject private var model: CalendarModel
 
@@ -145,14 +147,22 @@ public struct CalendarStatusLine: View {
   }
 
   public var body: some View {
-    if let google = model.google {
-      HStack(spacing: 8) {
-        Dot(google.warns ? Theme.warn : Theme.ok)
-        Text(verbatim: google.words(now: model.now())).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+    if let standing = model.standing {
+      HStack(alignment: .top, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+          if let words = standing.words {
+            line(Theme.muted, words)
+          }
+          if case .accounts(let accounts) = standing {
+            ForEach(accounts) { account in
+              line(account.warns ? Theme.warn : AccountTint.color(account.color) ?? account.source.tint, account.words(now: model.now()))
+            }
+          }
+        }
         Spacer(minLength: 0)
-        if google.refreshable {
+        if standing.refreshable {
           Button {
-            Task { await model.refreshGoogle() }
+            Task { await model.refreshAccounts() }
           } label: {
             Label(model.busy ? "Reading" : "Read again", systemImage: "arrow.clockwise")
           }
@@ -161,6 +171,14 @@ public struct CalendarStatusLine: View {
         }
       }
       .accessibilityElement(children: .combine)
+    }
+  }
+
+  private func line(_ tint: Color, _ words: String) -> some View {
+    // The dot beside the first line, however many the words take.
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Dot(tint).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+      Text(verbatim: words).font(.kos(.detail)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
     }
   }
 }

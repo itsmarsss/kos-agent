@@ -1,13 +1,16 @@
 import Foundation
 
 /// The calendar as KOS answers it (docs/calendar.md): one feed of everything
-/// dated, from KOS's own events, the owner's Google Calendar, schedules' runs
-/// and tasks with a due date. These mirror the contract's JSON field for
+/// dated, from KOS's own events, each connected account's calendars (Google
+/// and Microsoft, read only), schedules' runs and tasks with a due date. These mirror the contract's JSON field for
 /// field, so a server in any language that keeps to it is read the same.
 
 /// Where an item comes from.
 public enum CalendarSource: String, Codable, CaseIterable, Sendable {
-  case local, google, cron, task
+  case local, google, microsoft, cron, task
+
+  /// A connected account's calendar (docs/connections.md): someone else's invites, read only here.
+  public var isAccount: Bool { self == .google || self == .microsoft }
 }
 
 /// What an item is.
@@ -15,7 +18,7 @@ public enum CalendarKind: String, Codable, CaseIterable, Sendable {
   case event, deadline, reminder, run, task
 }
 
-/// Whose words an item's text is: the owner's, or someone else's (a Google invite's author is anyone).
+/// Whose words an item's text is: the owner's, or someone else's (an invite's author is anyone).
 public enum CalendarTrust: String, Codable, Sendable {
   case owner, external
 }
@@ -60,8 +63,12 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
   public let recurrence: String?
   public let eventId: String?
   public let occurrence: String?
+  /// A connected account's event: the account's id, and the owner's label and colour for it (Settings > Connections).
+  public let account: String?
+  public let accountLabel: String?
+  public let color: String?
   public let calendarId: String?
-  /// The event in Google Calendar, only when it is Google's own address (`validLink`); anything else is dropped.
+  /// The event on its provider's own page, only when it is that (`validLink`); anything else is dropped.
   public let link: URL?
   /// A video link the invite carries: the invite author's choice, never opened from here.
   public let meeting: String?
@@ -81,7 +88,7 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
     id: String, source: CalendarSource, kind: CalendarKind, title: String, start: Date, end: Date? = nil, allDay: Bool = false,
     date: String? = nil, endDate: String? = nil, trust: CalendarTrust = .owner, editable: Bool = false, location: String? = nil,
     notes: String? = nil, reminders: [Int]? = nil, recurrence: String? = nil, eventId: String? = nil, occurrence: String? = nil,
-    calendarId: String? = nil, link: String? = nil, meeting: String? = nil, cancelled: Bool = false, jobId: Int? = nil, runId: Int? = nil,
+    account: String? = nil, accountLabel: String? = nil, color: String? = nil, calendarId: String? = nil, link: String? = nil, meeting: String? = nil, cancelled: Bool = false, jobId: Int? = nil, runId: Int? = nil,
     state: String? = nil, error: String? = nil, list: String? = nil, taskId: Int? = nil, done: Bool? = nil, tally: CalendarRunTally? = nil,
     nextRun: Date? = nil
   ) {
@@ -102,8 +109,11 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
     self.recurrence = recurrence
     self.eventId = eventId
     self.occurrence = occurrence
+    self.account = account
+    self.accountLabel = accountLabel
+    self.color = color
     self.calendarId = calendarId
-    self.link = Self.validLink(link)
+    self.link = Self.validLink(link, source: source)
     self.meeting = meeting
     self.cancelled = cancelled
     self.jobId = jobId
@@ -119,7 +129,7 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
 
   private enum Keys: String, CodingKey {
     case id, source, kind, title, start, end, allDay, date, endDate, trust, editable, location, notes, reminders, recurrence, eventId,
-      occurrence, calendarId, link, meeting, cancelled, jobId, runId, state, error, list, taskId, done, tally, nextRun
+      occurrence, account, accountLabel, color, calendarId, link, meeting, cancelled, jobId, runId, state, error, list, taskId, done, tally, nextRun
   }
 
   public init(from decoder: Decoder) throws {
@@ -152,6 +162,9 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
       recurrence: try c.decodeIfPresent(String.self, forKey: .recurrence),
       eventId: try c.decodeIfPresent(String.self, forKey: .eventId),
       occurrence: try c.decodeIfPresent(String.self, forKey: .occurrence),
+      account: try c.decodeIfPresent(String.self, forKey: .account),
+      accountLabel: try c.decodeIfPresent(String.self, forKey: .accountLabel),
+      color: try c.decodeIfPresent(String.self, forKey: .color),
       calendarId: try c.decodeIfPresent(String.self, forKey: .calendarId),
       link: try c.decodeIfPresent(String.self, forKey: .link),
       meeting: try c.decodeIfPresent(String.self, forKey: .meeting),
@@ -167,14 +180,23 @@ public struct CalendarItem: Decodable, Equatable, Identifiable, Sendable {
       nextRun: try instant(.nextRun))
   }
 
-  /// Google Calendar's own address for an event, and nothing else: https, www.google.com, /calendar/event, an `eid`,
-  /// no user, password or port. KOS keeps only these; the app checks again, since it is the one that opens it.
-  public static func validLink(_ text: String?) -> URL? {
+  /// The provider's own address for an event, and nothing else, no user, password or port: for Google, https on
+  /// www.google.com's /calendar/event with an `eid`; for Microsoft, https on Outlook on the web (outlook.live.com,
+  /// outlook.office.com, outlook.office365.com). KOS keeps only these; the app checks again, since it is the one
+  /// that opens it.
+  public static func validLink(_ text: String?, source: CalendarSource = .google) -> URL? {
     guard let text, text.count <= 2048, let parts = URLComponents(string: text) else { return nil }
-    guard parts.scheme == "https", parts.host == "www.google.com", parts.path == "/calendar/event",
-      parts.user == nil, parts.password == nil, parts.port == nil, parts.fragment == nil,
-      let eid = parts.queryItems?.first(where: { $0.name == "eid" })?.value, !eid.isEmpty
-    else { return nil }
+    guard parts.scheme == "https", parts.user == nil, parts.password == nil, parts.port == nil, parts.fragment == nil else { return nil }
+    switch source {
+    case .google:
+      guard parts.host == "www.google.com", parts.path == "/calendar/event",
+        let eid = parts.queryItems?.first(where: { $0.name == "eid" })?.value, !eid.isEmpty
+      else { return nil }
+    case .microsoft:
+      guard let host = parts.host, ["outlook.live.com", "outlook.office.com", "outlook.office365.com"].contains(host) else { return nil }
+    default:
+      return nil
+    }
     return parts.url
   }
 
@@ -213,6 +235,24 @@ public struct CalendarRunTally: Decodable, Equatable, Sendable {
     self.init(
       total: try c.decode(Int.self, forKey: .total), states: try c.decodeIfPresent([String: Int].self, forKey: .states) ?? [:],
       more: try c.decodeIfPresent(Bool.self, forKey: .more) ?? false)
+  }
+}
+
+/// One connected account's calendar as the feed says it stands (`accounts`), with the owner's label and colour.
+public struct CalendarAccountStatus: Equatable, Identifiable, Sendable {
+  /// The account's id, `acc_` and ten hex characters.
+  public let id: String
+  public let source: CalendarSource
+  public let label: String
+  public let color: String
+  public let status: CalendarSourceStatus
+
+  public init(id: String, source: CalendarSource, label: String, color: String, status: CalendarSourceStatus) {
+    self.id = id
+    self.source = source
+    self.label = label
+    self.color = color
+    self.status = status
   }
 }
 
@@ -267,16 +307,28 @@ public struct CalendarFeed: Decodable, Equatable, Sendable {
   public let timezone: String
   public let items: [CalendarItem]
   public let sources: [CalendarSource: CalendarSourceStatus]
+  /// Each connected account's calendar, by provider then label; none from a KOS before connected accounts.
+  public let accounts: [CalendarAccountStatus]
 
-  public init(from: Date, to: Date, timezone: String, items: [CalendarItem], sources: [CalendarSource: CalendarSourceStatus] = [:]) {
+  public init(
+    from: Date, to: Date, timezone: String, items: [CalendarItem], sources: [CalendarSource: CalendarSourceStatus] = [:], accounts: [CalendarAccountStatus] = []
+  ) {
     self.from = from
     self.to = to
     self.timezone = timezone
     self.items = items
     self.sources = sources
+    self.accounts = accounts
   }
 
-  private enum Keys: String, CodingKey { case from, to, timezone, items, sources }
+  private enum Keys: String, CodingKey { case from, to, timezone, items, sources, accounts }
+
+  /// An account's own fields beside its status.
+  private struct AccountFields: Decodable {
+    let provider: CalendarSource
+    let label: String
+    let color: String?
+  }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: Keys.self)
@@ -288,6 +340,12 @@ public struct CalendarFeed: Decodable, Equatable, Sendable {
     }
     // An item or a status that does not read is left out, so the rest still show.
     let statuses = try c.decodeIfPresent([String: Lenient<CalendarSourceStatus>].self, forKey: .sources) ?? [:]
+    let fields = try c.decodeIfPresent([String: Lenient<AccountFields>].self, forKey: .accounts) ?? [:]
+    let states = try c.decodeIfPresent([String: Lenient<CalendarSourceStatus>].self, forKey: .accounts) ?? [:]
+    let accounts = fields.compactMap { id, each -> CalendarAccountStatus? in
+      guard let f = each.value, f.provider.isAccount, let status = states[id]?.value else { return nil }
+      return CalendarAccountStatus(id: id, source: f.provider, label: f.label, color: f.color ?? "", status: status)
+    }
     self.init(
       from: try instant(.from),
       to: try instant(.to),
@@ -295,7 +353,8 @@ public struct CalendarFeed: Decodable, Equatable, Sendable {
       items: (try c.decodeIfPresent([Lenient<CalendarItem>].self, forKey: .items) ?? []).compactMap(\.value),
       sources: Dictionary(uniqueKeysWithValues: statuses.compactMap { key, status in
         CalendarSource(rawValue: key).flatMap { source in status.value.map { (source, $0) } }
-      }))
+      }),
+      accounts: accounts.sorted { ($0.source.rawValue, $0.label, $0.id) < ($1.source.rawValue, $1.label, $1.id) })
   }
 
   /// The owner's zone; this device's own when KOS named one it does not know.

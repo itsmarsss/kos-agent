@@ -1,7 +1,7 @@
 import Foundation
 
 /// The calendar in words, on the owner's clock: an item's time, a day's
-/// name, a reminder's offset, and where Google stands.
+/// name, a reminder's offset, and where each connected account stands.
 public enum CalendarWords {
   /// A clock time in the owner's zone, the locale's way: "09:00", "9:00 AM".
   public static func time(_ date: Date, _ clock: CalendarClock) -> String {
@@ -62,7 +62,7 @@ public enum CalendarWords {
     }
   }
 
-  /// What an item is and where it is from: "KOS event", "Google Calendar", "Schedule run, failed", "Task, done".
+  /// What an item is and where it is from: "KOS event", "School, Outlook calendar", "Schedule run, failed", "Task, done".
   public static func source(_ item: CalendarItem) -> String {
     switch item.source {
     case .local:
@@ -71,7 +71,9 @@ public enum CalendarWords {
       case .reminder: return "KOS reminder"
       default: return "KOS event"
       }
-    case .google: return item.cancelled ? "Google Calendar, cancelled" : "Google Calendar"
+    case .google, .microsoft:
+      let from = item.accountLabel.map { "\(CalendarText.line($0)), \(provider(item.source))" } ?? provider(item.source)
+      return item.cancelled ? "\(from), cancelled" : from
     case .cron:
       if let tally = item.tally { return "Schedule, \(CalendarRuns.words(tally))" }
       return item.state == nil || item.state == "scheduled" ? "Schedule run" : "Schedule run, \(outcome(item).lowercased())"
@@ -89,10 +91,17 @@ public enum CalendarWords {
     if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
     switch item.source {
     case .cron: lines.append("Change the schedule to move this.")
-    case .google: lines.append("Read only here: change it in Google Calendar.")
+    case .google, .microsoft:
+      lines.append("From \(provider(item.source)), may be someone else's invite.")
+      lines.append("Read only here: change it in \(item.source == .google ? "Google Calendar" : "Outlook").")
     default: break
     }
     return lines.joined(separator: "\n")
+  }
+
+  /// A connected account's calendar by the name the owner knows it by.
+  public static func provider(_ source: CalendarSource) -> String {
+    source == .microsoft ? "Outlook calendar" : "Google Calendar"
   }
 
   /// How a run went, or that it is still to come: "Done", "Failed", "To come".
@@ -134,61 +143,91 @@ public enum CalendarWords {
   }
 }
 
-/// Where Google Calendar stands in a feed, as the calendar says it over its
-/// items. KOS's words for why are its own (never Google's server's).
-public enum GoogleStanding: Equatable, Sendable {
-  /// Read and fresh.
-  case fresh(at: Date?)
-  /// The cache, possibly out of date: since when, if it was ever read whole.
-  case stale(since: Date?, why: String?)
-  /// Signed out or switched off.
-  case signedOut
-  /// Left out here on purpose.
-  case withheld
-  /// It failed, KOS says why.
-  case failed(String)
-
-  /// None when the feed did not ask Google.
-  public init?(_ status: CalendarSourceStatus?) {
-    guard let status else { return nil }
-    if status.withheld {
-      self = .withheld
-    } else if !status.ok {
-      let why = status.error ?? ""
-      self = why == "Google is not connected" || why.isEmpty ? .signedOut : .failed(why)
-    } else if status.stale {
-      self = .stale(since: status.fetchedAt, why: status.error)
-    } else {
-      self = .fresh(at: status.fetchedAt)
-    }
+/// Where one connected account's calendar stands in a feed, as the calendar
+/// says it over its items. KOS's words for why are its own (never a server's).
+public struct AccountStanding: Equatable, Identifiable, Sendable {
+  public enum State: Equatable, Sendable {
+    /// Read and fresh.
+    case fresh(at: Date?)
+    /// The cache, possibly out of date: since when, if it was ever read whole.
+    case stale(since: Date?, why: String?)
+    /// It could not be read, KOS says why.
+    case failed(String)
   }
 
-  /// The line over the calendar.
+  public let id: String
+  public let label: String
+  public let color: String
+  public let source: CalendarSource
+  public let state: State
+
+  public init(_ account: CalendarAccountStatus) {
+    id = account.id
+    label = CalendarText.line(account.label)
+    color = account.color
+    source = account.source
+    let status = account.status
+    state = !status.ok ? .failed(status.error ?? "no reason given") : status.stale ? .stale(since: status.fetchedAt, why: status.error) : .fresh(at: status.fetchedAt)
+  }
+
+  /// Its line over the calendar: "School read 3 min ago", "School may be out of date: why; last read 2 h ago".
   public func words(now: Date) -> String {
-    switch self {
-    case .fresh(let at): return at.map { "Google Calendar read \(CalendarWords.ago($0, now: now))" } ?? "Google Calendar"
+    switch state {
+    case .fresh(let at): return at.map { "\(label) read \(CalendarWords.ago($0, now: now))" } ?? "\(label) connected"
     case .stale(let since, let why):
       let read = since.map { "last read \(CalendarWords.ago($0, now: now))" } ?? "not all of it has been read yet"
-      return why.map { "Google Calendar may be out of date: \($0); \(read)" } ?? "Google Calendar may be out of date: \(read)"
-    case .signedOut: return "Google Calendar is signed out. Connect it on the dashboard, in Settings."
-    case .withheld: return "Google Calendar isn't shown here."
-    case .failed(let why): return "Google Calendar couldn't be read: \(why)"
+      return why.map { "\(label) may be out of date: \($0); \(read)" } ?? "\(label) may be out of date: \(read)"
+    case .failed(let why): return "\(label) couldn't be read: \(why)"
     }
   }
 
   /// Worth a mark in the warn's tone.
   public var warns: Bool {
-    switch self {
-    case .fresh, .withheld: false
-    default: true
+    if case .fresh = state { return false }
+    return true
+  }
+}
+
+/// Where the owner's connected accounts' calendars stand in a feed: each
+/// account's own standing, none connected, or left out here on purpose.
+public enum CalendarStanding: Equatable, Sendable {
+  case accounts([AccountStanding])
+  /// No account's calendar is connected.
+  case none
+  /// Left out here on purpose.
+  case withheld
+
+  /// None when the feed did not ask any account. A KOS from before connected accounts names its one Google
+  /// account by its source alone: it reads as one account called Google Calendar.
+  public init?(_ feed: CalendarFeed?) {
+    guard let feed else { return nil }
+    let summed = [feed.sources[.google], feed.sources[.microsoft]].compactMap { $0 }
+    if summed.isEmpty && feed.accounts.isEmpty { return nil }
+    if summed.contains(where: \.withheld) {
+      self = .withheld
+    } else if !feed.accounts.isEmpty {
+      self = .accounts(feed.accounts.map(AccountStanding.init))
+    } else if let google = feed.sources[.google], google.ok {
+      self = .accounts([AccountStanding(CalendarAccountStatus(id: "google", source: .google, label: "Google Calendar", color: "", status: google))])
+    } else if let failed = summed.first(where: { !$0.ok && !($0.error ?? "").hasSuffix("is not connected") }), let why = failed.error {
+      self = .accounts([AccountStanding(CalendarAccountStatus(id: "google", source: .google, label: "Google Calendar", color: "", status: CalendarSourceStatus(ok: false, error: why)))])
+    } else {
+      self = .none
     }
   }
 
-  /// A refresh may put it right: not when it is signed out or left out.
-  public var refreshable: Bool {
+  /// The line said when there is no account to list.
+  public var words: String? {
     switch self {
-    case .signedOut, .withheld: false
-    default: true
+    case .accounts: nil
+    case .none: "No account's calendar is connected. Add one on the dashboard, in Settings, Connections."
+    case .withheld: "Your accounts' calendars aren't shown here."
     }
+  }
+
+  /// A read now may put something right: not when nothing is connected or it is left out.
+  public var refreshable: Bool {
+    if case .accounts = self { return true }
+    return false
   }
 }
