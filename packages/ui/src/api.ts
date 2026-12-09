@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskSecret, AskTargets, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -918,6 +918,8 @@ export interface Conversation {
   mode?: ChatMode;
   /** Its history holds text the owner did not write, as the host's line says it: its turns start tainted. */
   tainted?: string;
+  /** A browsing grant is live: browser steps on its sites run unasked until it ends. */
+  browsing?: BrowsingGrant;
 }
 
 export interface ChatTurn {
@@ -2164,6 +2166,7 @@ export const api = {
   /** Set a chat's mode: Ask, or Auto with its bounds. */
   setChatMode: (id: string, mode: ChatMode) => post<{ id: string; mode: ChatMode }>("/api/conversations/mode", { id, mode }),
   trustChat: (id: string) => post<{ id: string; trusted: boolean }>("/api/conversations/trust", { id }),
+  endBrowsing: (id: string) => post<{ id: string; ended: boolean }>("/api/conversations/browsing/end", { id }),
   renameConversation: (id: string, title: string) =>
     post<Conversation>("/api/conversations/rename", { id, title }),
   archiveConversation: (id: string, archived = true) =>

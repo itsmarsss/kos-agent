@@ -1,7 +1,7 @@
 import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
-import { ScreenMemory, actionsOf } from "@kos/shared";
+import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSite } from "@kos/shared";
 
-import { caller, onSite, turnStop } from "../kernel/caller.js";
+import { caller, guestOrigin, isOwnerTurn, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import type { WatchLook } from "../ops/watches.js";
 import type { ToolOutput } from "../agent/registry.js";
@@ -99,6 +99,41 @@ export interface BrowserToolsDeps {
   watch?: (input: { url: string; name?: string; selector?: string }) => Promise<WatchLook>;
   /** Which browser the caller's tab is in, in words: KOS's own, or the owner's Chrome. */
   where?: () => string;
+  /** Give the calling chat a browsing grant, once the owner approved it; the words the model is told. */
+  grant?: (grant: { sites: string[]; purpose: string; minutes: number }) => string;
+}
+
+/** A grant's sites as the model wrote them, each its registrable domain, or why one cannot be granted. */
+function grantSitesOf(input: Record<string, unknown>): { sites: string[] } | { refused: string } {
+  const raw = Array.isArray(input["sites"]) ? input["sites"].filter((s): s is string => typeof s === "string" && s.trim() !== "") : [];
+  if (raw.length === 0) return { refused: "name the sites the task will browse, as domains" };
+  const sites: string[] = [];
+  for (const one of raw) {
+    const got = grantSite(one);
+    if ("refused" in got) return { refused: got.refused };
+    if (!sites.includes(got.site)) sites.push(got.site);
+  }
+  return sites.length > GRANT_SITES_MAX ? { refused: `a grant names at most ${GRANT_SITES_MAX} sites` } : { sites };
+}
+
+/** The task as the card shows it: one line, whole. */
+function grantPurposeOf(input: Record<string, unknown>): string {
+  return typeof input["purpose"] === "string" ? input["purpose"].replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * A browsing grant is the owner's for a task they are in: asked in their own
+ * turn, never a guest's, a schedule's or work passed on from elsewhere, and
+ * named in words the card shows whole.
+ */
+function grantRefusal(input: Record<string, unknown>): string | false {
+  if (!isOwnerTurn() || guestOrigin() !== undefined || scheduledJob() !== undefined) return "A browsing grant is asked for only in a chat the owner is in, in their own turn.";
+  const sites = grantSitesOf(input);
+  if ("refused" in sites) return `Not asked: ${sites.refused}.`;
+  const purpose = grantPurposeOf(input);
+  if (!purpose) return "Not asked: say the task's purpose in one line.";
+  if (purpose.length > GRANT_PURPOSE_MAX) return `Not asked: the purpose is one line the owner reads whole, at most ${GRANT_PURPOSE_MAX} characters.`;
+  return false;
 }
 
 /** Said to a step that would open KOS's own dashboard or API in a browser. */
@@ -214,6 +249,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         { kind: "tool", name: "browser.use_tab", version: "1.0.0" },
         { kind: "tool", name: "browser.new_tab", version: "1.0.0" },
         { kind: "tool", name: "browser.watch", version: "1.0.0" },
+        ...(deps.grant ? [{ kind: "tool" as const, name: BROWSE_GRANT_TOOL, version: "1.0.0" }] : []),
       ],
     },
     deactivate() {
@@ -303,6 +339,55 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         // seconds for a table to render was asking the owner every six hours.
         { floor: "safe", escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: notKos },
       );
+
+      if (deps.grant) {
+        const give = deps.grant;
+        /*
+         * One yes for a browsing task. The owner is asked every time (no
+         * remembered yes, no Auto: `held`), sees the sites, the time and the
+         * purpose in the model's words, and the grant covers that chat alone
+         * until it ends (risk/browsegrant.ts).
+         */
+        ctx.registerTool(
+          {
+            name: BROWSE_GRANT_TOOL,
+            description:
+              "Ask the owner once for a browsing task that will visit several pages or sites (research, comparing prices, finding something): " +
+              "name the sites as domains, the task's purpose in one line (the owner reads it as your words), and the minutes it needs (20 by default, " +
+              "at most 60). Approved, your browser steps in this chat on those sites run without asking until it ends, in Ask and in Auto: visits, " +
+              "their searches and pages, following their links, clicking links, search buttons, pages and filters, and typing a search drawn from " +
+              "the owner's words, the purpose or the sites' own pages. It never covers typing anything else, signing in, a checkout or any other form, " +
+              "downloads, uploads, script in the page, or another site (a step to one asks, and the owner's yes adds it). Call it before the first " +
+              "visit of such a task; one live grant a chat, a new one replacing it.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                sites: { type: "array", items: { type: "string" }, minItems: 1, maxItems: GRANT_SITES_MAX, description: "the sites, as domains: indigo.ca, bookcity.ca" },
+                purpose: { type: "string", description: "what the browsing is for, in one line the owner reads" },
+                minutes: { type: "number", description: "how long it lasts, 20 by default, at most 60" },
+              },
+              required: ["sites", "purpose"],
+            },
+          },
+          (input) => {
+            const sites = grantSitesOf(input);
+            if ("refused" in sites) throw new Error(sites.refused);
+            return give({ sites: sites.sites, purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]) });
+          },
+          {
+            floor: "risky",
+            why: "lets KOS browse these sites in this chat without asking each step",
+            held: () => "a browsing grant is the owner's to give for each task",
+            detached: "never",
+            refuse: grantRefusal,
+            // What the owner says yes to is what is kept: the sites as granted, the minutes as bounded.
+            stamp: (input) => {
+              const sites = grantSitesOf(input);
+              return { ...input, ...("sites" in sites ? { sites: sites.sites } : {}), purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]) };
+            },
+          },
+        );
+      }
 
       ctx.registerTool(
         {

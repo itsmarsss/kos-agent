@@ -153,6 +153,9 @@ const MAX_TOKENS = 12;
  * and very short words dropped, deduped, capped so one long message cannot
  * match everything.
  */
+/** What a claim must score to be recalled by words: one key hit, a phrase, or two words of its value; a single value word is retrieval, not relevance. */
+export const RECALL_MIN_SCORE = 2;
+
 /**
  * A token reduced to what a related word shares with it.
  *

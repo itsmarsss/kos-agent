@@ -62,9 +62,12 @@ import {
   type Then,
 } from "@kos/browser";
 import { hostOf } from "../risk/rules.js";
+import { BrowseGrants } from "./browsegrants.js";
 import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
+import { readsPrivate } from "../risk/untrusted.js";
+import { tokensOf } from "../risk/words.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
 /** What a checkout check reads of a page: the first checkout phrase anywhere in its words, a card field, a payment provider's frame. */
@@ -99,7 +102,7 @@ import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
 import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
-import { GLOBAL_SCOPE, projectScope } from "../memory/facts.js";
+import { GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
 import { MATCHED_LIMIT, STANDING_LIMIT, withStanding } from "../memory/retriever.js";
 import { SCREEN_SUGGESTION, type Route, type Task } from "../models/router.js";
 import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
@@ -121,7 +124,7 @@ import {
   type EmbeddingProvider,
   type Recall,
 } from "../memory/index.js";
-import type { ContentBlock, ModelMessage } from "../models/types.js";
+import type { ContentBlock, ModelMessage, ToolUseBlock } from "../models/types.js";
 import type { MessageFrom, MessageRoom, Quote } from "../models/types.js";
 import { saidText, textOf } from "../models/types.js";
 import { type RouteSummary } from "../models/router.js";
@@ -150,7 +153,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -192,7 +195,7 @@ import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -623,6 +626,8 @@ export class Kernel {
   readonly modes: ChatModes;
   /** What each chat's history holds that the owner did not write (chattaint.ts). */
   private readonly chatTaints: ChatTaints;
+  /** The browsing grants the owner gave, one live a chat (risk/browsegrant.ts). */
+  private readonly browseGrants: BrowseGrants;
   /** Whether each chat's latest turn began under Auto, for a surface to say so with its answer. */
   private readonly underAuto = new Map<string, boolean>();
   readonly memoryWriter: MemoryWriter;
@@ -1062,6 +1067,7 @@ export class Kernel {
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
     this.chatTaints = new ChatTaints(args.workspace.db);
+    this.browseGrants = new BrowseGrants(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
     if (this.modes.migrated.length) {
       const named = this.modes.migrated.map((id) => this.conversations.get(id)?.title ?? id).join(", ");
@@ -1512,7 +1518,7 @@ export class Kernel {
           ...(guest?.home !== undefined ? { sources: [guest.chat] } : {}),
           // A single matching word is retrieval, not relevance: one key hit,
           // a phrase, or two words in the value before a claim is injected.
-          minScore: 2,
+          minScore: RECALL_MIN_SCORE,
         });
         // Pinned entries and the owner's standing preferences are what every
         // conversation should know without having to match them, so they
@@ -1526,6 +1532,12 @@ export class Kernel {
         // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
         if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
+        // What memory put in front of the turn is the owner's data: its words are what a browsing grant's steps may not carry out.
+        // Only its words: recall does not count as reading private data (taint.markPrivate) the way a tool's read does.
+        tools.notePrivate([...recall.facts.map((f) => `${f.key} ${f.value}`), ...recall.events.map((e) => e.text)].join("\n"));
+        // The owner's own words in a chat with a live grant are words its steps may carry.
+        const grant = owner && ownWords && !guest ? this.browseGrants.live(sessionId) : undefined;
+        if (grant) this.browseGrants.addWords(grant.id, text);
         // A mention is a promise that the thing named is to hand. Resolved
         // here so the agent gets the file's contents or the page's spec
         // rather than a string it has to go and look up, and so a name that
@@ -1533,6 +1545,7 @@ export class Kernel {
         // Scrubbed as a tool's result is: a file or a page named here would otherwise show the model a secret files.read masks.
         const named = this.resolveMentions(text, conversation?.id, { ...(guest ? { guest } : {}), owner });
         const mentioned = named === null ? null : this.secrets.scrub(named);
+        if (mentioned) tools.notePrivate(mentioned);
         // Where this message's files now live, so the model refers to them
         // by path and anything else can open them later.
         const keptNote = opts.kept?.length
@@ -3782,6 +3795,19 @@ export class Kernel {
         return { reply: `Trusted again: ${read ? read.replace(/^After reading: /, "what it read (") + ") " : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
       }
 
+      case "browsing": {
+        // Ending narrows what runs unasked, so any surface may; the grant is told as it stands.
+        if (!owner) return { reply: "Only the owner ends a browsing grant." };
+        const live = this.browsing(conversationId);
+        if (!live) return { reply: "This chat has no browsing grant." };
+        if (command.end) {
+          this.endBrowsing(conversationId, "owner");
+          return { reply: `Ended: browser steps on ${live.sites.join(", ")} ask again.` };
+        }
+        const minutes = Math.max(1, Math.round((live.until - Date.now()) / 60_000));
+        return { reply: `Browsing ${live.sites.join(", ")} for about ${minutes} more minute${minutes === 1 ? "" : "s"}, for: ${live.purpose}. \`/browsing end\` ends it.` };
+      }
+
       case "fork": {
         if (!current) return { reply: "Nothing to fork." };
         const fork = this.forkOf(current, command.title ?? `${current.title} (fork)`, channel);
@@ -3982,6 +4008,50 @@ export class Kernel {
   /** What this chat's history holds that the owner did not write: its turns start tainted with it. */
   chatTaint(conversationId: string): TaintSource[] {
     return this.chatTaints.of(conversationId);
+  }
+
+  /** A chat's live browsing grant, as every surface shows it. */
+  browsing(conversationId: string): BrowsingGrant | undefined {
+    const live = this.browseGrants.live(conversationId);
+    return live ? { id: live.id, sites: live.sites, purpose: live.purpose, until: live.until } : undefined;
+  }
+
+  /**
+   * Give the calling chat a browsing grant: the owner approved browser.grant.
+   * The grant starts held to the owner's private data the chat already read:
+   * this turn's, and each earlier private read in its history, as hashes.
+   */
+  giveBrowseGrant(grant: { sites: string[]; purpose: string; minutes: number }): string {
+    const conversationId = this.callerConversationId;
+    if (!conversationId) throw new Error("a browsing grant is for a chat");
+    const turn = turnTaint();
+    const given = this.browseGrants.create({ conversationId, ...grant, ...(turnOrigin()?.said ? { words: turnOrigin()!.said } : {}) });
+    if (turn) this.browseGrants.addPrivate(given.id, turn.privateTokens());
+    const uses = new Map<string, ToolUseBlock>();
+    for (const message of this.sessions.historyForPrompt(conversationId)) {
+      if (typeof message.content === "string") continue;
+      for (const block of message.content) {
+        if (block.type === "tool_use") uses.set(block.id, block);
+        else if (block.type === "tool_result") {
+          const use = uses.get(block.toolUseId);
+          if (use && readsPrivate(use.name, use.input)) this.browseGrants.addPrivate(given.id, tokensOf(block.content));
+        }
+      }
+    }
+    const until = new Date(given.until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: this.profile.timezone });
+    return [
+      `Granted until ${until}: ${given.sites.join(", ")} and their subdomains, in this chat.`,
+      "Browser steps there now run without asking: visits, searches, following links, clicking links, search buttons, pages and filters, and typing a search drawn from the owner's words, the purpose or the sites' pages.",
+      "Anything else still asks: another site (the owner's yes adds it), typing anything else, signing in, a checkout or another form, downloads and uploads, script in the page.",
+    ].join(" ");
+  }
+
+  /** End a chat's browsing grant early, recorded in the audit log. True when one was live. */
+  endBrowsing(conversationId: string, by: string): boolean {
+    const ended = this.browseGrants.end(conversationId, by);
+    if (!ended) return false;
+    this.audit.record({ tool: "browser.grant_end", args: { grant: ended.id, by }, result: `Ended the browsing grant #${ended.id} (${ended.sites.join(", ")}) early.`, isError: false, conversationId });
+    return true;
   }
 
   /** The owner trusts the chat again: its history is theirs, and its turns start clean. True when it was tainted. */
@@ -4434,6 +4504,11 @@ export class Kernel {
     return hash !== undefined && parseSkillSettings(this.settings.get(SKILLS_KEY)).promoted[name] === hash;
   }
 
+  /** Files that came from outside or a tainted turn wrote, from the workspace's root, for a search to leave out. */
+  outsideFiles(): string[] {
+    return this.taintedFiles();
+  }
+
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
   private taintedFiles(): string[] {
     const kept = this.settings.get(TAINTED_FILES_KEY);
@@ -4804,6 +4879,7 @@ export class Kernel {
       ...(opts.turnId ? { turnId: opts.turnId } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
       permissions: this.permissions,
+      browseGrants: this.browseGrants,
       permissionContext: (tool) => this.permissionContextFor(tool, opts.conversationId),
       prepare: (tool) => this.readyBrowser(tool, opts.conversationId, opts.signal),
       ...(opts.heard ? { heard: opts.heard } : {}),

@@ -78,7 +78,7 @@ export { formatDuration, waitWords } from "./duration.js";
 export { decidedWords, typedVia, type DecidedFacts, type DecidedVia, type LapseVia } from "./decided.js";
 
 export { hasSecretRef, usesSecret } from "./secretref.js";
-export { registrableDomain } from "./domain.js";
+export { isPublicSuffix, registrableDomain } from "./domain.js";
 export { cleanWhere, keptSources, readSources, readWords, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
 export {
   SECRET_FIELDS,
@@ -371,3 +371,18 @@ export { errorWords } from "./errorwords.js";
 export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
 export type { UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";
+export {
+  BROWSE_GRANT_TOOL,
+  GRANT_COVERS,
+  GRANT_MINUTES_DEFAULT,
+  GRANT_MINUTES_MAX,
+  GRANT_NEVER,
+  GRANT_PURPOSE_MAX,
+  GRANT_SITES_MAX,
+  grantMinutes,
+  grantSite,
+  grantTitle,
+  listWords,
+  onGrantSite,
+  type BrowsingGrant,
+} from "./browsegrant.js";

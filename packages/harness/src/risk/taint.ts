@@ -4,6 +4,7 @@ import { codeOf, isKernelTable } from "../tools/fence.js";
 import { addressesIn, beyondAutoByName } from "./beyondauto.js";
 import { hostOf, writtenTables } from "./rules.js";
 import type { RiskAssessment } from "./tiers.js";
+import { tokensOf } from "./words.js";
 
 /**
  * Taint the turn.
@@ -32,6 +33,10 @@ export class Taint {
   private readonly read: TaintSource[] = [];
   private readonly links = new Set<string>();
   private privateRead = false;
+  /** The words of the owner's own data in front of the turn: what a browsing grant never lets a call carry out. */
+  private readonly privateWords = new Set<string>();
+  /** Past the cap every word counts as private: a page's words then carry nothing out. */
+  private privateFull = false;
   /** Linked addresses gone to after the owner's data was read: which of fifty links a turn picks can spell out what it read. */
   private readonly followed = new Set<string>();
   private readonly listeners: ((source: TaintSource) => void)[] = [];
@@ -83,6 +88,32 @@ export class Taint {
     this.privateRead = true;
   }
 
+  /**
+   * Keep the words of the owner's own data the turn has in front of it: a
+   * private read's result, or memory and files put into its context. Only
+   * the words, for a browsing grant's check of what a call carries; it does
+   * not mark the turn as having read private data (markPrivate does).
+   */
+  notePrivate(text: string): void {
+    for (const token of tokensOf(text)) {
+      if (this.privateWords.size >= PRIVATE_WORDS_MAX) {
+        this.privateFull = true;
+        return;
+      }
+      this.privateWords.add(token);
+    }
+  }
+
+  /** The words of the owner's own data the turn has in front of it, for a grant made in it. */
+  privateTokens(): string[] {
+    return [...this.privateWords];
+  }
+
+  /** Whether a word is in the owner's own data the turn has in front of it. */
+  privateWord(token: string): boolean {
+    return this.privateFull || this.privateWords.has(token);
+  }
+
   /** Whether the turn has read the owner's own data, before or after its outside text. */
   get private(): boolean {
     return this.privateRead;
@@ -102,6 +133,9 @@ export class Taint {
     return this.read.flatMap((s) => (s.kind === "page" && s.where && /^[a-z0-9.-]+$/i.test(s.where) ? [registrableDomain(s.where.toLowerCase())] : []));
   }
 }
+
+/** The most distinct words of the owner's data a turn keeps. */
+const PRIVATE_WORDS_MAX = 200_000;
 
 /** The most addresses a turn keeps from what it read. */
 const LINKS_MAX = 2000;

@@ -1,4 +1,4 @@
-import { APPROVED_PREFIX, AUTO_DECIDER, DENIED_PREFIX, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode } from "@kos/shared";
+import { APPROVED_PREFIX, AUTO_DECIDER, DENIED_PREFIX, grantSite, LAPSED_PREFIX, onGrantSite, placePath, summarizeAction, type ChatMode } from "@kos/shared";
 
 export { isUndone } from "@kos/shared";
 
@@ -10,7 +10,10 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
-import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
+import { grantCovers, type GrantWords } from "../risk/browsegrant.js";
+import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, urlsIn, type TaintBar } from "../risk/taint.js";
+import { ownerTokens, tokensOf } from "../risk/words.js";
+import type { BrowseGrants } from "./browsegrants.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { RowWrites } from "./rowmarks.js";
 import type { CallPlace } from "../undo/index.js";
@@ -116,6 +119,11 @@ export interface GuardedToolsDeps {
    * starts.
    */
   signal?: AbortSignal;
+  /**
+   * The chat's browsing grants (risk/browsegrant.ts): a live one covers the
+   * owner's own browser steps on its sites, read at each call.
+   */
+  browseGrants?: Pick<BrowseGrants, "live" | "words" | "isPrivate" | "addPrivate" | "addSites">;
   /** Decisions the owner has made before. A match runs without asking. */
   permissions?: {
     allows(tool: string, input: Record<string, unknown>, project?: string, context?: PermissionContext): boolean;
@@ -232,6 +240,12 @@ export function approvedResult(result: ToolExecution): ToolExecution {
 /** Who the audit says let a call run that a tool's own grant covered (a secret's yes kept for a site or a turn). */
 export const GRANT_DECIDER = "grant";
 
+/** Where the audit says a call's yes came from when a browsing grant covered it. */
+export const BROWSE_GRANT_VIA = "browse-grant";
+
+/** Said to the model beside a browser step the owner approved one by one, when no grant is asked for. */
+export const GRANT_HINT = "If this task visits more pages, ask once for the whole of it with browser.grant (the sites, the purpose, the minutes) rather than one ask per step.";
+
 /**
  * The reason a turn's stop carries when the kill switch stopped it, so the
  * asks it waited on say so. An AbortError still, for whatever the signal
@@ -327,6 +341,14 @@ export function parseQueuedApproval(result: string): string | null {
 /** File tools that write, copy or move: where a file came from goes with it. */
 const FILE_WRITES = new Set(["files.write", "files.edit", "files.cp", "files.mv"]);
 
+/** The most distinct words a turn keeps from granted sites' pages. */
+const PAGE_WORDS_MAX = 200_000;
+
+/** An address as the owner's typed one is compared: no trailing slash or punctuation. */
+function sameAddress(url: string): string {
+  return url.replace(/[.,;:!?]+$/, "").replace(/\/+$/, "").toLowerCase();
+}
+
 export class GuardedTools implements ToolBox {
   /** Identical calls made this turn, keyed by tool name and arguments. */
   private readonly repeats = new Map<string, number>();
@@ -342,6 +364,8 @@ export class GuardedTools implements ToolBox {
   readonly taint: Taint;
   /** The elements this turn's looks at a page named, by ref: what its asks call them. */
   private readonly seen = new SeenRefs();
+  /** The words pages on a browsing grant's sites showed this turn: what a step under the grant may carry besides the owner's. */
+  private readonly pageWords = new Set<string>();
 
   constructor(private readonly deps: GuardedToolsDeps) {
     this.taint = deps.taint ?? new Taint();
@@ -399,7 +423,14 @@ export class GuardedTools implements ToolBox {
       this.taint.mark(source);
       this.taint.saw(result.content);
     }
-    if (readsPrivate(name, input)) this.taint.markPrivate();
+    if (readsPrivate(name, input)) {
+      this.taint.markPrivate();
+      this.notePrivate(result.content);
+    }
+    // A granted site's page: its words are the page's, which a step under the grant may carry back to the sites.
+    const grant = name.startsWith("browser.") && this.deps.conversationId ? this.deps.browseGrants?.live(this.deps.conversationId) : undefined;
+    const after = name.startsWith("browser.") ? this.deps.permissionContext?.(name)?.browser?.site : undefined;
+    if (grant && after && onGrantSite(after, grant.sites)) for (const token of tokensOf(result.content)) if (this.pageWords.size < PAGE_WORDS_MAX) this.pageWords.add(token);
     noteFollowed(name, input, this.taint);
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back: the tables whose cells it changed, as SQLite told them.
     if (this.taint.tainted && changed.length) this.deps.taintedTables?.add(changed);
@@ -409,6 +440,32 @@ export class GuardedTools implements ToolBox {
       const targets = ["to", "path"].flatMap((k) => (typeof input[k] === "string" ? [place(input[k] as string)] : []));
       if ((this.taint.tainted || from) && targets.length) this.deps.taintedFiles?.add(targets);
     }
+  }
+
+  /**
+   * Keep the words of the owner's own data in front of the turn, for what a
+   * browsing grant lets a step carry: on the turn, and on the chat's live
+   * grant so a later turn is held to them too.
+   */
+  notePrivate(text: string): void {
+    this.taint.notePrivate(text);
+    const id = this.deps.conversationId;
+    const grant = id ? this.deps.browseGrants?.live(id) : undefined;
+    if (grant) this.deps.browseGrants!.addPrivate(grant.id, tokensOf(text));
+  }
+
+  /** The words a step under this grant may carry: the owner's, the grant's, and a granted page's that are not private. */
+  private grantWords(grant: { id: number; sites: readonly string[]; purpose: string }, said: string | undefined): GrantWords {
+    const browsing = this.deps.browseGrants!;
+    const owner = ownerTokens([browsing.words(grant.id), grant.purpose, grant.sites.join(" "), said ?? ""].join("\n"));
+    const typed = said ? urlsIn(said).map(sameAddress) : [];
+    return {
+      owners: (token) => owner.has(token),
+      onPage: (token) => this.pageWords.has(token),
+      isPrivate: (token) => this.taint.privateWord(token) || browsing.isPrivate(grant.id, token),
+      linked: (url) => this.taint.linked(url),
+      ownerTyped: (url) => typed.includes(sameAddress(url)),
+    };
   }
 
   /** Does this tool survive the conversation's allow-list? */
@@ -688,6 +745,32 @@ export class GuardedTools implements ToolBox {
 
     if (assessment.tier === "risky") {
       /*
+       * A browsing grant the owner gave this chat (risk/browsegrant.ts):
+       * a step on its sites that only navigates, carrying nothing but the
+       * owner's words and the sites' own, runs as the grant's, in Ask and in
+       * Auto, tainted or not. Never what asks every time, what Auto never
+       * covers, a strict tool, a secret, or a page that is a checkout.
+       */
+      const grant =
+        name.startsWith("browser.") && conversationId && owner && !guest && !secret && !strict && !assessment.asksAlways && !assessment.beyondAuto && !assessment.held && !this.deps.halted?.()
+          ? this.deps.browseGrants?.live(conversationId)
+          : undefined;
+      const verdict = grant ? grantCovers({ tool: name, input, ...(tabSite ? { site: tabSite } : {}), ...(this.seen.targetsOf(input) ? { targets: this.seen.targetsOf(input)! } : {}) }, grant.sites, this.grantWords(grant, said)) : undefined;
+      const grantPays = verdict?.covers ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined;
+      if (grant && verdict?.covers && !grantPays) {
+        const unready = await readyNow();
+        if (unready) return unready;
+        const granted = await run(name, input);
+        audit.record({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
+        this.deps.onExecuted?.(name, granted);
+        return granted;
+      }
+      // Off the grant's sites and nothing else: the owner's yes adds them, one tap.
+      const grantAdd = grant && verdict && !verdict.covers && verdict.add ? { id: grant.id, sites: verdict.add.flatMap((h) => { const g = grantSite(h); return "site" in g ? [g.site] : []; }) } : undefined;
+      const adds = grantAdd && grantAdd.sites.length ? grantAdd : undefined;
+      // Why the grant did not cover it, said on the card beside the rule's own reason.
+      const grantWhy = grantPays ? `the browsing grant never covers a checkout: ${grantPays}` : verdict && !verdict.covers ? (adds ? `${verdict.why}; approving adds ${[...new Set(adds.sites)].join(", ")} to it` : `not under this chat's browsing grant: ${verdict.why}`) : undefined;
+      /*
        * Already decided.
        *
        * Measured on a real workspace, 96 of 97 approvals were granted. A
@@ -772,10 +855,10 @@ export class GuardedTools implements ToolBox {
       // and-remember would keep, and a picture of the page a browser action
       // is aimed at, which the arguments alone cannot show.
       // Said on the card where only the taint kept a saved yes from it: what asks every time, or is beyond Auto, says its own reason.
-      const heldByTaint = bar !== false && !raised && !assessment.held && !always && !beyond;
+      const heldByTaint = !adds && bar !== false && !raised && !assessment.held && !always && !beyond;
       // Nor for what only a tainted turn asks about: untainted it runs unasked, so there is nothing to remember.
       // Nor where only what the turn read held it: no saved yes could have covered this ask, so none is offered on it.
-      const named = always || beyond || raised || assessment.held || heldByTaint ? undefined : this.deps.permissions?.ruleFor?.(name, input, this.deps.projectSlug?.() ?? null, context);
+      const named = always || beyond || raised || assessment.held || heldByTaint || adds ? undefined : this.deps.permissions?.ruleFor?.(name, input, this.deps.projectSlug?.() ?? null, context);
       // A scheduled run's Always is kept for its job alone, for what a job may keep: a named shape. One that names the whole
       // tool (a skill run, an MCP tool) is the standing Always it always was, the owner's to press; nothing learned covers it.
       const rule = job === undefined ? named : named && mayLearn && !pays ? (named.scope !== null ? { ...named, job } : named) : undefined;
@@ -792,7 +875,9 @@ export class GuardedTools implements ToolBox {
         args: input,
         riskTier: "risky",
         // The rule's own words first; the old labels only where a rule has none.
-        reason: `${beyond ? `asked though the chat is in Auto: ${beyond}` : (assessment.reason ?? (assessment.escalated ? "argument escalation" : site ? `on ${site}` : "risky tool"))}${context?.browser?.yours ? ", in your Chrome" : ""}${heldByTaint ? `; ${bar.why !== assessment.reason ? `${bar.why}${bar.why.includes(READ_OUTSIDE) ? "" : ` ${READ_OUTSIDE}`}` : READ_OUTSIDE}, so ${TAINT_REASON}` : ""}`,
+        reason: adds
+          ? `${grantWhy}${context?.browser?.yours ? ", in your Chrome" : ""}`
+          : `${beyond ? `asked though the chat is in Auto: ${beyond}` : (assessment.reason ?? (assessment.escalated ? "argument escalation" : site ? `on ${site}` : "risky tool"))}${context?.browser?.yours ? ", in your Chrome" : ""}${heldByTaint ? `; ${bar.why !== assessment.reason ? `${bar.why}${bar.why.includes(READ_OUTSIDE) ? "" : ` ${READ_OUTSIDE}`}` : READ_OUTSIDE}, so ${TAINT_REASON}` : ""}${grantWhy ? `; ${grantWhy}` : ""}`,
         ...(userId ? { userId } : {}),
         ...(conversationId ? { conversationId } : {}),
         ...(rule ? { rule } : {}),
@@ -865,6 +950,8 @@ export class GuardedTools implements ToolBox {
       // The owner's yes holds for the same step in this chat a short while: a burst of one kind of work asks once.
       // Not in a run nobody started (a schedule's): there Approve is for this run alone, and Always is the job's.
       if (attended && conversationId && mayLearn && !assessment.reached && !bar) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
+      // The owner's yes to a step off the grant's sites adds them to it.
+      if (adds) this.deps.browseGrants?.addSites(adds.id, adds.sites);
       const unready = await readyNow();
       if (unready) return unready;
       const decided = approvals.get(action.id);
@@ -880,7 +967,10 @@ export class GuardedTools implements ToolBox {
         ...(conversationId ? { conversationId } : {}),
       });
       this.deps.onExecuted?.(name, approvedRun);
-      return approvedResult(approvedRun);
+      // A browser step approved one by one, with no grant in this chat: the model is told a grant asks once.
+      const hint = name.startsWith("browser.") && owner && !guest && conversationId && this.deps.browseGrants && !this.deps.browseGrants.live(conversationId);
+      const shown = approvedResult(approvedRun);
+      return hint ? { ...shown, content: `${shown.content}\n${GRANT_HINT}` } : shown;
     }
 
     // Safe: run (secrets placed as it starts) and audit.

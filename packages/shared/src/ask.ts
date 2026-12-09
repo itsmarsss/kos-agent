@@ -5,6 +5,7 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
+import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
 import { placePath } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
@@ -406,10 +407,33 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
 /** The longest single action a card is titled by; a longer one (a paragraph typed) is listed whole under its title. */
 const TITLE_STEP_MAX = 90;
 
+/**
+ * A browsing grant's ask: the sites and the time in the title, the task in
+ * the model's words as KOS's, what it covers as its lines and what it never
+ * covers as its note. No remembered yes: a grant is given for one task.
+ */
+function grantView(a: Record<string, unknown>, input: AskInput): AskView {
+  const sites = Array.isArray(a.sites) ? a.sites.filter((s): s is string => typeof s === "string") : [];
+  const minutes = grantMinutes(a.minutes);
+  const purpose = typeof a.purpose === "string" ? a.purpose.replace(/\s+/g, " ").trim() : "";
+  const after = taintLine(input.taint);
+  return {
+    title: grantTitle(sites, minutes),
+    ...(purpose ? { said: showInvisible(purpose) } : {}),
+    place: "In this chat, in KOS's browser or your Chrome",
+    steps: GRANT_COVERS.map((text) => [{ text }]),
+    notice: GRANT_NEVER,
+    ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
+    ...(after ? { after } : {}),
+    alwaysNote: `Ends in ${minutes} minute${minutes === 1 ? "" : "s"}, or when you end it in the chat`,
+  };
+}
+
 /** An ask, as every card lays it out. */
 export function askView(input: AskInput): AskView {
   const { tool, args, reason, rule, names, where, platform } = input;
   const a = argsOf(args);
+  if (tool === BROWSE_GRANT_TOOL) return grantView(a, input);
   const risk = askRisk(reason);
   const acting = actionSteps(tool, args, platform, input.targets ?? undefined);
   // The model's account of a step is its words, said apart and quieter: the

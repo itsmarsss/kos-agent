@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
+import { kindWord, listWords, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
@@ -2398,6 +2398,15 @@ export function ChatsPage({
                       Read outside text
                       <button type="button" className="link" onClick={() => void api.trustChat(active.id).then(() => onChanged())}>
                         Trust this chat again
+                      </button>
+                    </p>
+                  )}
+                  {/* A browsing grant is live: its sites' steps run unasked until it ends, or until the owner ends it here. */}
+                  {active.browsing && (
+                    <p className="chats-browsing" role="note" title={`For: ${active.browsing.purpose}`}>
+                      Browsing {listWords(active.browsing.sites)} until {new Date(active.browsing.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                      <button type="button" className="link" onClick={() => void api.endBrowsing(active.id).then(() => onChanged())}>
+                        End
                       </button>
                     </p>
                   )}
