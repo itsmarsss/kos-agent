@@ -74,6 +74,8 @@ describe("a wait for the page", () => {
     const asked: number[] = [];
     const session: Session = {
       send: async (method, _params, timeoutMs) => {
+        if (method === "Page.getFrameTree") return FRAME;
+        if (method === "Page.createIsolatedWorld") return { executionContextId: 9 };
         if (method === "Runtime.evaluate") asked.push(timeoutMs ?? Infinity);
         return { result: { value: false } };
       },
@@ -106,6 +108,7 @@ describe("a Stop part way through a step", () => {
   const shop = (more: Record<string, Handler> = {}): ReturnType<typeof tab> =>
     tab({
       "Page.getFrameTree": () => FRAME,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
       "Runtime.evaluate": () => ({ result: { objectId: "el", value: "complete" } }),
       "DOM.describeNode": () => ({ node: { backendNodeId: 10 } }),
       "DOM.getContentQuads": () => ({ quads: [[0, 0, 20, 0, 20, 20, 0, 20]] }),

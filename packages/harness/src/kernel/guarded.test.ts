@@ -13,7 +13,7 @@ import { fileMarks, tableMarks } from "./marks.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { caller, isAttended, isOwnerTurn, onSite, turnStop, turnTaint } from "./caller.js";
+import { caller, isAttended, isOwnerTurn, onGrant, onSite, turnStop, turnTaint } from "./caller.js";
 import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
 
 describe("GuardedTools", () => {
@@ -84,6 +84,42 @@ describe("GuardedTools", () => {
     const tools = guarded({ conversationId: "c1", whyFor: () => "I'll compare prices on the four stores you use.", waitForApproval: false });
     await tools.execute("browser.grant", { sites: ["www.indigo.ca"], purpose: "Compare prices", minutes: 20 });
     expect(approvals.pending()[0]?.why ?? undefined).toBeUndefined();
+  });
+
+  describe("under a browsing grant (audit 4)", () => {
+    const grant = { id: 1, conversationId: "c1", sites: ["www.indigo.ca"], searches: ["Zhuangzi"], purpose: "p", until: Date.now() + 60_000, createdAt: 0, endedAt: null, endedBy: null };
+    const browsing = (state: { live: boolean; taken: number[] }) => ({
+      live: () => (state.live ? grant : undefined),
+      addSites: () => undefined,
+      take: (_id: number, n: number) => (state.taken.push(n), state.taken.reduce((a, b) => a + b, 0) <= 60),
+      spend: (_id: number, n: number) => void state.taken.push(n),
+    });
+    const context = { browser: { prefix: "browser.", site: "www.indigo.ca", strict: [] as string[] } };
+    const tools = (state: { live: boolean; taken: number[] }) =>
+      guarded({ conversationId: "c1", owner: true, ownWords: true, browseGrants: browsing(state), permissionContext: (tool) => (tool.startsWith("browser.") ? context : undefined), waitForApproval: false });
+
+    it("L2: the hold re-checks the grant before each step, so one ended mid-act covers no further step", async () => {
+      const state = { live: true, taken: [] as number[] };
+      registry.register({ name: "browser.act", description: "a", inputSchema: { type: "object" } }, async () => {
+        const hold = onGrant.getStore()!;
+        const first = hold.judge({ scroll: "down" }, undefined, 0);
+        state.live = false;
+        const second = hold.judge({ scroll: "down" }, undefined, 1);
+        return JSON.stringify([first ?? null, second ?? null]);
+      }, { floor: "risky" });
+      const ran = await tools(state).execute("browser.act", { actions: [{ click: "@e1" }, { scroll: "down" }] });
+      expect(JSON.parse(ran.content)).toEqual([null, "is past the end of the browsing grant"]);
+    });
+
+    it("M: counts every step a grant's chat makes in a browser, moves and safe visits included", async () => {
+      const state = { live: true, taken: [] as number[] };
+      registry.register({ name: "browser.visit", description: "v", inputSchema: { type: "object" } }, () => "opened", { floor: "safe" });
+      registry.register({ name: "browser.act", description: "a", inputSchema: { type: "object" } }, () => "moved", { floor: "safe" });
+      const t = tools(state);
+      await t.execute("browser.visit", { urls: ["https://www.indigo.ca/", "https://www.indigo.ca/"] });
+      await t.execute("browser.act", { actions: [{ scroll: "down" }, { go: "back" }, { scroll: "up" }] });
+      expect(state.taken).toEqual([2, 3]);
+    });
   });
 
   it("marks the ask of a turn that holds for the answer, attended or not", async () => {

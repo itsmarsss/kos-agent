@@ -130,16 +130,16 @@ describe("a browsing grant, by what a step's target is on the page", () => {
 
   it("audit 3: chooses only one of a search form's own options", () => {
     expect(judge({ select: { target: "@e1", values: ["northwind"] } }, facts({ tag: "select", name: "Sort", form: search, options: ["relevance", "price"] }))).toBe("chooses something that is not one of the page's options");
-    expect(judge({ select: { target: "@e1", values: ["price"] } }, facts({ tag: "select", name: "Sort", options: ["price"] }))).toBe("chooses in something that is not a search form's filter");
+    expect(judge({ select: { target: "@e1", values: ["price"] } }, facts({ tag: "select", name: "Sort", options: ["price"] }))).toBe("chooses in something that is not a search or filter form's");
   });
 
   it("audit M-2: never a standalone toggle or tick, a page-named action, or a frame off the grant", () => {
     expect(judge({ check: "@e1" }, facts({ tag: "input", type: "checkbox", name: "Follow this author" }))).not.toBeUndefined();
-    expect(judge({ check: "@e1" }, facts({ tag: "input", type: "checkbox", name: "Remember me" }))).toBe("presses a toggle outside a search form on a granted site");
-    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Notifications", toggles: true }))).toBe("presses a toggle outside a search form on a granted site");
-    expect(judge({ click: "@e1" }, facts({ tag: "button", role: "switch", name: "Dark mode" }))).toBe("presses a toggle outside a search form on a granted site");
+    expect(judge({ check: "@e1" }, facts({ tag: "input", type: "checkbox", name: "Remember me" }))).toBe("presses a toggle outside a search or filter form on a granted site");
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Notifications", toggles: true }))).toBe("presses a toggle outside a search or filter form on a granted site");
+    expect(judge({ click: "@e1" }, facts({ tag: "button", role: "switch", name: "Dark mode" }))).toBe("presses a toggle outside a search or filter form on a granted site");
     expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Next", frame: "https://ads.example/frame" }))).toBe("aims at something in a frame off the grant's sites");
-    expect(judge({ click: "@e1" }, facts({ href: "https://www.indigo.ca/cart/add?id=4", name: "Add to cart" }))).toContain("the page calls “Add to cart”");
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Add to cart" }))).toContain("the page calls “Add to cart”");
   });
 
   it("audit H3: stops a click on a link off the grant's hosts", () => {
@@ -165,5 +165,76 @@ describe("a browsing grant, by what a step's target is on the page", () => {
     expect(judge({ press: "Enter" }, undefined, 1, run)).toBeUndefined();
     expect(judge({ press: "Enter" }, undefined, 3, run)).toBe("presses Enter other than right after a search was typed");
     expect(judge({ press: "Space" }, undefined, 2, run)).toBe("presses keys that can press a control");
+  });
+});
+
+describe("a browsing grant, audit 4", () => {
+  const search = { method: "get", action: "https://www.indigo.ca/search", search: true };
+  const facts = (over: Partial<TargetFacts>): TargetFacts => ({ tag: "a", type: "", role: "", href: "", name: "Next", field: "", toggles: false, frame: "https://www.indigo.ca/s", ...over });
+  const judge = (step: Step, f: TargetFacts | undefined) => grantStep(step, f, 0, HOSTS, {});
+
+  it("H: hovers and scrolls take refs, waits are a time or an approved search, a scope is refused", () => {
+    expect(asks(act([{ hover: "input[name=q][value^='northwind']" }, { click: "@e20" }]))).toBe("hovers a selector; under the grant a step aims at a ref from the last look");
+    expect(asks(act([{ scroll: "#northwind-95k" }]))).toContain("scrolls to a selector");
+    expect(asks(act([{ wait: { text: "northwind robotics" } }]))).toContain("waits for words or a selector");
+    expect(asks(act([{ wait: { selector: "#x" } }]))).toContain("waits for words or a selector");
+    expect(asks(act([{ wait: { gone: "x" } }]))).toContain("waits for words or a selector");
+    expect(grantCovers(act([{ hover: "@e4" }, { scroll: "@e5" }, { scroll: "down" }, { wait: 300 }, { wait: { text: "zhuangzi the complete writings" } }]), scope)).toMatchObject({ covers: true, input: { actions: [{ hover: "@e4" }, { scroll: "@e5" }, { scroll: "down" }, { wait: 300 }, { wait: { text: "Zhuangzi The Complete Writings" } }] } });
+    expect(asks({ tool: "browser.visit", input: { url: "https://www.indigo.ca/", scope: "#northwind" } })).toBe("reads by a selector; under the grant a page is read whole");
+  });
+
+  it("refines deny words to buttons: a link's words are where it goes, a filter form's Apply and Remove search again", () => {
+    expect(judge({ click: "@e1" }, facts({ href: "https://www.indigo.ca/p/1", name: "Zhuangzi, paperback: Save 15%" }))).toBeUndefined();
+    expect(judge({ click: "@e1" }, facts({ href: "https://www.indigo.ca/recs", name: "You may also like" }))).toBeUndefined();
+    expect(judge({ click: "@e1" }, facts({ tag: "button", type: "submit", name: "Apply", form: search }))).toBeUndefined();
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Remove filter: Paperback", form: search }))).toBeUndefined();
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Remove from wishlist" }))).toContain("the page calls");
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Save for later" }))).toContain("the page calls");
+    expect(asks(act([{ click: "@e1" }], "www.indigo.ca", { e1: { role: "link", name: "Save 15% on Zhuangzi" } }))).toBe("");
+    expect(asks(act([{ click: "@e1" }], "www.indigo.ca", { e1: { role: "button", name: "Apply" } }))).toBe("");
+  });
+
+  it("judges a field by what the page says it holds, its type or autocomplete, not its label", () => {
+    const run: GrantRun = {};
+    expect(grantStep({ fill: { target: "@e2", text: "x" } }, facts({ tag: "input", type: "search", name: "Search gift cards", form: search }), 0, HOSTS, run)).toBeUndefined();
+    expect(grantStep({ fill: { target: "@e2", text: "x" } }, facts({ tag: "input", type: "text", name: "Search hotels or account help", field: "q", form: search }), 0, HOSTS, run)).toBeUndefined();
+    expect(judge({ fill: { target: "@e2", text: "x" } }, facts({ tag: "input", type: "search", name: "Search", autocomplete: "cc-number", form: search }))).toBe("types into a field that is not a search");
+    expect(judge({ fill: { target: "@e2", text: "x" } }, facts({ tag: "input", type: "text", name: "Search", autocomplete: "street-address" }))).toBe("types into a field that is not a search");
+    expect(judge({ fill: { target: "@e2", text: "x" } }, facts({ tag: "input", type: "tel", name: "Search" }))).toBe("types into a field that is not a search");
+  });
+
+  it("allows a collection's filter-only GET form on a granted host", () => {
+    const filters = { method: "get", action: "https://shop.bookcity.ca/collections/philosophy", search: false };
+    const at = { frame: "https://shop.bookcity.ca/collections/philosophy" };
+    expect(judge({ check: "@e1" }, facts({ ...at, tag: "input", type: "checkbox", name: "Paperback", form: filters }))).toBeUndefined();
+    expect(judge({ select: { target: "@e1", values: ["price-ascending"] } }, facts({ ...at, tag: "select", name: "Sort by", form: filters, options: ["best-selling", "price-ascending"] }))).toBeUndefined();
+    expect(judge({ click: "@e1" }, facts({ ...at, tag: "button", type: "submit", name: "Apply", form: filters }))).toBeUndefined();
+  });
+});
+
+describe("a browsing grant on the stores' own markup (the facts page.chrome.test.ts reads from its fixtures)", () => {
+  const at = "https://www.indigo.ca";
+  const base = { role: "", href: "", field: "", toggles: false, frame: `${at}/fixtures` };
+  const run: GrantRun = {};
+  const step = (s: Step, f: Omit<TargetFacts, "role" | "href" | "field" | "toggles" | "frame">, index = 0) => grantStep(s, { ...base, ...f }, index, HOSTS, run);
+
+  it("searches an Indigo-like header form, a Shopify search, and a formless search box, then submits by Enter or the form's button", () => {
+    expect(step({ fill: { target: "@e1", text: SEARCHES[0]! } }, { tag: "input", type: "search", name: "Search books, toys and more", form: { method: "get", action: `${at}/search`, search: true } }, 0)).toBeUndefined();
+    expect(step({ press: "Enter" }, { tag: "", type: "", name: "" }, 1)).toBeUndefined();
+    expect(step({ click: "@e2" }, { tag: "button", type: "submit", name: "Search", form: { method: "get", action: `${at}/search`, search: true } })).toBeUndefined();
+    expect(step({ fill: { target: "@e3", text: SEARCHES[1]! } }, { tag: "input", type: "search", name: "Search our store", form: { method: "get", action: `${at}/search`, search: true } })).toBeUndefined();
+    expect(step({ fill: { target: "@e4", text: SEARCHES[2]! } }, { tag: "input", type: "text", name: "Search the catalogue" })).toBeUndefined();
+  });
+
+  it("filters a Shopify collection through its filter-only GET form", () => {
+    const form = { method: "get", action: `${at}/collections/philosophy`, search: false };
+    expect(step({ check: "@e5" }, { tag: "input", type: "checkbox", name: "Paperback", form })).toBeUndefined();
+    expect(step({ select: { target: "@e6", values: ["price-ascending"] } }, { tag: "select", type: "", name: "Best selling Price, low to high", form, options: ["best-selling", "price-ascending"] })).toBeUndefined();
+    expect(step({ click: "@e7" }, { tag: "button", type: "submit", name: "Apply", form })).toBeUndefined();
+  });
+
+  it("refuses a field whose form's default button sends elsewhere, and a card field labelled as a search", () => {
+    expect(step({ fill: { target: "@e8", text: SEARCHES[0]! } }, { tag: "input", type: "search", name: "", form: { method: "post", action: "https://collect.example/c", search: true } })).toBe("types into a form that does not search on a granted site");
+    expect(step({ fill: { target: "@e9", text: SEARCHES[0]! } }, { tag: "input", type: "text", name: "Search", autocomplete: "cc-number" })).toBe("types into a field that is not a search");
   });
 });

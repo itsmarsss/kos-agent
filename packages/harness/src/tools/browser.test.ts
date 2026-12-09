@@ -28,6 +28,9 @@ class ScriptedPage implements Session {
     switch (method) {
       case "Page.getFrameTree":
         return { frameTree: { frame: { id: "F", loaderId: `L${this.loader}` } } };
+      // KOS's own world, where the page's reading and every probe run.
+      case "Page.createIsolatedWorld":
+        return { executionContextId: 9 };
       case "Page.navigate": {
         const url = String(params["url"]);
         if (url.includes("nowhere")) return { errorText: "net::ERR_NAME_NOT_RESOLVED" };

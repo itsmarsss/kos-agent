@@ -220,8 +220,22 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
       const orders = [[0, 1, 2, 3], [1, 0, 2, 3], [2, 1, 0, 3], [3, 1, 2, 0], [0, 2, 1, 3], [0, 3, 2, 1], [1, 2, 0, 3], [1, 3, 2, 0], [2, 0, 1, 3], [2, 3, 1, 0], [3, 0, 2, 1], [3, 2, 1, 0], [0, 1, 3, 2], [1, 0, 3, 2], [2, 1, 3, 0], [3, 1, 0, 2]];
       const calls = orders.map((o) => ({ name: "browser.visit", input: { urls: o.map((i) => `https://${HOSTS[i]}/`), then: "read" } }));
       const asked = await run([GRANT, visit("https://www.indigo.ca/"), ...calls], isGrant);
-      expect(asked.map((a) => a.tool)).toEqual(["browser.grant", "browser.visit"]);
+      // 1 + 14 visits of 4 is 57; the next visits would pass 60, and ask.
+      expect(asked[0]!.tool).toBe("browser.grant");
+      expect(asked.slice(1).map((a) => a.tool)).toEqual(["browser.visit", "browser.visit"]);
       expect(asked[1]!.reason).toContain("as many steps as it may (60)");
+    });
+
+    it("audit 4 M: counts moves too, so scrolling and going back spend the cap the same as covered steps", async () => {
+      const moves = Array.from({ length: 10 }, (_, i) => act(Array.from({ length: 6 }, (_, j) => (j === i % 6 ? { go: "back" } : { scroll: j % 2 ? "up" : "down" }))));
+      const asked = await run([GRANT, visit("https://www.indigo.ca/"), ...moves, act([{ click: "@e30" }])], isGrant);
+      expect(asked.map((a) => a.tool)).toEqual(["browser.grant", "browser.act"]);
+      expect(asked[1]!.reason).toContain("as many steps as it may (60)");
+    });
+
+    it("audit 4 M: marks every line when chosen after outside text with private data in front", async () => {
+      const asked = await run([visit("https://www.indigo.ca/"), { name: "files.read", input: { path: "offer.md" } }, { ...GRANT, input: { ...GRANT.input, searches: [...TITLES, "N o r t h w i n d s"] } }], isGrant);
+      expect(argsOf(asked.find(isGrant)!)).toMatchObject({ exposes: ["N o r t h w i n d s"], chosenAfter: true });
     });
 
     it("marks on the card each host the owner never named, and each search holding words of private data the chat read", async () => {

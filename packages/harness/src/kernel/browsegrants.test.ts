@@ -69,6 +69,12 @@ describe("browsing grants, kept", () => {
     expect(grants.take(grant.id, 1)).toBe(false);
   });
 
+  it("spends the cap on steps that ran without needing the grant, past it if they must", () => {
+    const grant = give("c1");
+    grants.spend(grant.id, 70);
+    expect(grants.take(grant.id, 1)).toBe(false);
+  });
+
   it("is KOS's own trust table, out of sql's reach", () => {
     give("c1");
     expect(isKernelTable("browse_grants")).toBe(true);

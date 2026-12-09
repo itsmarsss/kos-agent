@@ -11,8 +11,13 @@ describe("a browsing grant's sites", () => {
     expect(grantSite("alice.github.io")).toEqual({ site: "alice.github.io" });
   });
 
-  it("keeps books and research sites, which name no account place", () => {
-    for (const raw of ["www.indigo.ca", "shop.bookcity.ca", "www.google.com", "en.wikipedia.org", "www.reddit.com"]) expect("site" in grantSite(raw), raw).toBe(true);
+  it("keeps books and research sites, which name no account place (audit 4's false refusals)", () => {
+    for (const raw of [
+      "www.indigo.ca", "shop.bookcity.ca", "www.google.com", "en.wikipedia.org", "www.reddit.com",
+      "plato.stanford.edu", "iep.utm.edu", "www.press.uchicago.edu", "library.utoronto.ca", "id.wikipedia.org", "id.loc.gov", "learn.microsoft.com", "data.worldbank.org", "bankstreetbooks.com",
+    ]) {
+      expect("site" in grantSite(raw), raw).toBe(true);
+    }
   });
 
   it("refuses a host where the owner signs in, reads mail or pays (audit M7)", () => {
@@ -20,7 +25,7 @@ describe("a browsing grant's sites", () => {
       "mail.google.com", "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "console.aws.amazon.com", "outlook.live.com", "www.paypal.com", "checkout.shopify.com",
       // Audit M-1: www. in front, a label past the first, workspace apps, banks and account-only sites.
       "www.mail.google.com", "www.accounts.google.com", "drive.google.com", "docs.google.com", "calendar.google.com", "messages.google.com", "app.slack.com", "github.com", "www.github.com",
-      "chase.com", "secure.chase.com", "onlinebanking.examplecu.ca", "www.rbcroyalbank.com", "x.com", "www.notion.so", "chatgpt.com", "www.dropbox.com", "web.whatsapp.com", "examplebank.co.uk",
+      "chase.com", "secure.chase.com", "onlinebanking.examplecu.ca", "www.rbcroyalbank.com", "x.com", "www.notion.so", "chatgpt.com", "www.dropbox.com", "web.whatsapp.com", "outlook.com", "monportail.example.ca", "q.utoronto.ca", "acorn.utoronto.ca", "id.me",
     ]) {
       expect(grantSite(raw), raw).toMatchObject({ refused: expect.stringContaining("where you sign in, read mail or pay") });
     }
@@ -96,7 +101,14 @@ describe("a browsing grant's card", () => {
   it("warns on a search that holds words of private data the chat read, so the owner sees what it sends", () => {
     const view = askView({ ...ask, args: { ...ask.args, searches: ["Northwind Robotics salary"], exposes: ["Northwind Robotics salary"] } });
     expect(lines(view)).toContain("Search “Northwind Robotics salary” (holds words from your data)");
-    expect(view.notice).toMatch(/^A search holds words from your own data the chat read; approving sends it to these sites\. /);
+    expect(view.notice).toMatch(/^A line holds words from your own data the chat read; approving sends it out\. /);
+    expect(view.warns).toBe(true);
+  });
+
+  it("audit 4: marks a host holding private words, and every line when KOS chose them after outside text with private data in front of it", () => {
+    const view = askView({ ...ask, args: { ...ask.args, exposes: ["shop.bookcity.ca"], chosenAfter: true } });
+    expect(lines(view)).toContain("Site shop.bookcity.ca (holds words from your data)");
+    expect(view.notice).toMatch(/^KOS chose these sites and searches after reading text you did not write, with your private data in front of it: read each line before approving\. /);
     expect(view.warns).toBe(true);
   });
 
