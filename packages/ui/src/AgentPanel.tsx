@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
-import { Card, Face, lookOf, moodOf, NotFound, PaneHead, StatusPill, Tag, When } from "@kos/kit";
+import { Card, ChatFlags, Face, lookOf, moodOf, NotFound, PaneHead, StatusPill, Tag, When } from "@kos/kit";
 import { errorWords, momentWords, timeWords, type State } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -196,14 +196,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
               </button>
             </div>
             {/* Its history is its memory, so its taint stays with it until you trust it again. */}
-            {agent.thread?.tainted && (
-              <p className="chats-tainted" role="note" title={agent.thread.tainted}>
-                Read outside text
-                <button type="button" className="link" disabled={busy} onClick={() => void run(() => api.trustChat(agent.conversationId).then(() => undefined), `${title} is trusted again`)}>
-                  Trust this chat again
-                </button>
-              </p>
-            )}
+            <ChatFlags key={agent.conversationId} tainted={agent.thread?.tainted} onTrust={() => run(() => api.trustChat(agent.conversationId).then(() => undefined), `${title} is trusted again`)} />
           </>
         ) : (
           <>

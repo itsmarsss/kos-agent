@@ -93,3 +93,28 @@ export function grantMinutes(asked: unknown): number {
   const n = typeof asked === "number" && Number.isFinite(asked) ? Math.round(asked) : GRANT_MINUTES_DEFAULT;
   return Math.min(GRANT_MINUTES_MAX, Math.max(1, n));
 }
+
+/** A grant's flag, short: "Browsing indigo.ca and 3 more until 1:50 AM". `until` is its end as the surface says a time. */
+export function browsingLabel(sites: readonly string[], until: string): string {
+  const named = sites.length <= 2 ? listWords(sites) : `${sites[0]} and ${sites.length - 1} more`;
+  return `Browsing ${named} until ${until}`;
+}
+
+/** A grant's flag, said whole on its tooltip. */
+export function browsingTip(grant: Pick<BrowsingGrant, "sites" | "purpose">, until: string): string {
+  return `KOS may browse ${listWords(grant.sites)} in this chat without asking each step until ${until}, for: ${grant.purpose}. Any other site, typing beyond a search, signing in, checkout, downloads and uploads still ask.`;
+}
+
+/**
+ * The "Read outside text" flag, said whole: what the chat read, from the
+ * host's "After reading: ..." line (up to three sources), and what that
+ * changes; with a live grant, what still runs.
+ */
+export function outsideTextTip(line: string, browsing?: { sites: readonly string[]; until: string }): string {
+  const read = line.replace(/^After reading:\s*/, "").trim();
+  const grant = browsing ? ` Browsing steps on ${listWords(browsing.sites)} still run under the browsing grant until ${browsing.until}.` : "";
+  return `This chat read text KOS did not write${read ? ` (${read})` : ""}, so risky actions here check with you even in Auto, and saved yeses do not cover them.${grant}`;
+}
+
+/** Said once the owner trusts a chat again. */
+export const TRUSTED_AGAIN = "Trusted again. Auto and saved yeses apply here until this chat reads outside text again.";
