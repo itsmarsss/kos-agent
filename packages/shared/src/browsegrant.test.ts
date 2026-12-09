@@ -11,8 +11,17 @@ describe("a browsing grant's sites", () => {
     expect(grantSite("alice.github.io")).toEqual({ site: "alice.github.io" });
   });
 
+  it("keeps books and research sites, which name no account place", () => {
+    for (const raw of ["www.indigo.ca", "shop.bookcity.ca", "www.google.com", "en.wikipedia.org", "www.reddit.com"]) expect("site" in grantSite(raw), raw).toBe(true);
+  });
+
   it("refuses a host where the owner signs in, reads mail or pays (audit M7)", () => {
-    for (const raw of ["mail.google.com", "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "console.aws.amazon.com", "outlook.live.com", "www.paypal.com", "checkout.shopify.com"]) {
+    for (const raw of [
+      "mail.google.com", "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "console.aws.amazon.com", "outlook.live.com", "www.paypal.com", "checkout.shopify.com",
+      // Audit M-1: www. in front, a label past the first, workspace apps, banks and account-only sites.
+      "www.mail.google.com", "www.accounts.google.com", "drive.google.com", "docs.google.com", "calendar.google.com", "messages.google.com", "app.slack.com", "github.com", "www.github.com",
+      "chase.com", "secure.chase.com", "onlinebanking.examplecu.ca", "www.rbcroyalbank.com", "x.com", "www.notion.so", "chatgpt.com", "www.dropbox.com", "web.whatsapp.com", "examplebank.co.uk",
+    ]) {
       expect(grantSite(raw), raw).toMatchObject({ refused: expect.stringContaining("where you sign in, read mail or pay") });
     }
   });

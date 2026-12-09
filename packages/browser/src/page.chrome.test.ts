@@ -24,7 +24,11 @@ const GRANT_FACTS = page(
   `<a id="next" href="/next?page=2">Next page</a>
    <form id="find" method="get" action="/search"><input id="q" type="search" name="q" aria-label="Search books"><button id="go">Go</button></form>
    <form method="post" action="https://pay.example/charge"><button id="pay" type="submit">Continue</button></form>
-   <textarea id="note" class="search"></textarea>`,
+   <textarea id="note" class="search"></textarea>
+   <a href="https://pay.example/charge"><button id="inlink">Next</button></a>
+   <form id="get" method="get" action="/search"><input type="search" name="q"><button id="sneaky" formmethod="post" formaction="https://pay.example/charge">Go</button></form>
+   <button id="outside" form="get">Search</button>
+   <script>HTMLElement.prototype.getAttribute = function () { return "search"; }; Object.defineProperty(HTMLAnchorElement.prototype, "href", { get: () => "/fine" });</script>`,
 );
 
 /** A click whose answer is fetched, and shown when it lands. */
@@ -301,6 +305,13 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     expect(await tab.page.targetFacts("#q")).toMatchObject({ tag: "input", type: "search", name: "Search books", form: { method: "get", action: `${base}/search`, search: true } });
     expect(await tab.page.targetFacts("#pay")).toMatchObject({ tag: "button", type: "submit", form: { method: "post", action: "https://pay.example/charge", search: false } });
     expect(await tab.page.targetFacts("textarea.search")).toMatchObject({ tag: "textarea" });
+    // Audit M-2: a button inside a link is the button; a submitter's own formmethod and formaction win; form= is followed.
+    expect((await tab.page.targetFacts("#inlink")).href).toBe("");
+    expect(await tab.page.targetFacts("#sneaky")).toMatchObject({ form: { method: "post", action: "https://pay.example/charge" } });
+    expect(await tab.page.targetFacts("#outside")).toMatchObject({ form: { method: "get", action: `${base}/search`, search: true } });
+    // Audit L-1: read in KOS's own world, so the page's patched getters do not answer; and the frame says where it is.
+    expect(next.frame).toBe(`${base}/grantfacts`);
+    expect(next.type).toBe("");
     await expect(tab.page.targetFacts("#nothing")).rejects.toThrow(/nothing on the page matches/);
   });
 

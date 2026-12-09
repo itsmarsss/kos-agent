@@ -11,7 +11,7 @@ const PRIVATE = "Offer: Platform Intern at Northwind Robotics, 12 Front St, $95k
 const SAID = ["can you explain to me what zhuang zi's book collection is", "find all 3 books on indigo"];
 
 /** The words a call is held to: the owner's messages, the purpose, each host's phrases, and private data the chat read. */
-function words(over: { said?: string[]; phrases?: Record<string, string[]>; private?: string; holds?: boolean; linked?: string[]; hosts?: string[] } = {}): GrantWords {
+function words(over: { said?: string[]; phrases?: Record<string, string[]>; segments?: Record<string, string[]>; private?: string; holds?: boolean; linked?: string[]; hosts?: string[] } = {}): GrantWords {
   const messages = (over.said ?? SAID).map((m) => runIndex(tokensOf(m)));
   const purpose = runIndex(tokensOf(PURPOSE));
   const phrases = new Map(Object.entries(over.phrases ?? {}).map(([h, list]) => [h.replace(/^www\./, ""), new Set(list.map((p) => tokensOf(p).join(" ")))]));
@@ -20,6 +20,7 @@ function words(over: { said?: string[]; phrases?: Record<string, string[]>; priv
     ownerRun: (t) => messages.some((m) => inRun(m, t)),
     purposeRun: (t) => inRun(purpose, t),
     phrase: (host, t) => phrases.get(host.replace(/^www\./, ""))?.has(t.join(" ")) === true,
+    segment: (host, text) => (over.segments ?? STRUCTURE)[host]?.includes(text) === true,
     isPrivate: (t) => secret.has(t),
     holdsPrivate: over.holds ?? false,
     knownHost: (h) => (over.hosts ?? []).includes(h),
@@ -30,7 +31,9 @@ function words(over: { said?: string[]; phrases?: Record<string, string[]>; priv
 
 const visit = (url: string, site?: string) => ({ tool: "browser.visit", input: { url }, ...(site ? { site } : {}) });
 const act = (actions: Record<string, unknown>[], site = "www.indigo.ca", targets?: Record<string, { role: string; name?: string }>) => ({ tool: "browser.act", input: { actions }, site, ...(targets ? { targets } : {}) });
-const INDIGO = { "www.indigo.ca": ["search", "products", "Brook Ziporyn", "Hackett Publishing", "The Essential Writings"] };
+const INDIGO = { "www.indigo.ca": ["Brook Ziporyn", "Hackett Publishing", "The Essential Writings"] };
+/** The site's own structure, as its links gave it. */
+const STRUCTURE: Record<string, string[]> = { "www.indigo.ca": ["search", "products", "en-ca", "q", "page"], "indigo.ca": ["search"] };
 
 describe("a browsing grant, by host", () => {
   const w = words({ phrases: INDIGO, hosts: ["books.indigo.ca", "typebooks.ca"] });
