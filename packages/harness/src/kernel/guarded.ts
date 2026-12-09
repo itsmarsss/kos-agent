@@ -1,5 +1,5 @@
 import { STEPS_MAX, stepsOf, type GrantHold } from "@kos/browser";
-import { actionsOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, onGrantSite, placePath, summarizeAction, type ChatMode } from "@kos/shared";
+import { actionsOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode } from "@kos/shared";
 
 export { isUndone } from "@kos/shared";
 
@@ -11,9 +11,8 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
-import { callAddresses as callAddressesOf, grantAllows, grantCovers, grantStep, inRun, runIndex, type GrantRun, type GrantWords } from "../risk/browsegrant.js";
-import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, urlsIn, type TaintBar } from "../risk/taint.js";
-import { tokensOf } from "../risk/words.js";
+import { grantAllows, grantCovers, grantStep, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
+import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { BrowseGrants } from "./browsegrants.js";
 import type { RiskAssessment } from "../risk/tiers.js";
 import type { RowWrites } from "./rowmarks.js";
@@ -124,7 +123,7 @@ export interface GuardedToolsDeps {
    * The chat's browsing grants (risk/browsegrant.ts): a live one covers the
    * owner's own browser steps on its sites, read at each call.
    */
-  browseGrants?: Pick<BrowseGrants, "live" | "words" | "isPrivate" | "addPrivate" | "addSites" | "markRead" | "holdsPrivate" | "take">;
+  browseGrants?: Pick<BrowseGrants, "live" | "addSites" | "take">;
   /** The owner's yes added hosts to a grant: kept, and recorded in the audit log. */
   grantAdded?: (grantId: number, hosts: readonly string[]) => void;
   /** Decisions the owner has made before. A match runs without asking. */
@@ -353,67 +352,6 @@ function refusedBefore(input: Record<string, unknown>, refused: ReadonlySet<stri
   }
 }
 
-/** The most distinct phrases a turn keeps from granted hosts' pages. */
-const PHRASES_MAX = 50_000;
-
-/** Browser calls whose answer is a page: what a grant's phrases come from. A tab list or a script's answer is not. */
-const PAGE_READS = new Set(["browser.visit", "browser.act", "browser.look", "browser.new_tab"]);
-
-/** A host as phrases are kept by: with or without www. is one host. */
-function hostKey(host: string): string {
-  const h = host.toLowerCase().replace(/\.$/, "");
-  return h.startsWith("www.") ? h.slice(4) : h;
-}
-
-/** A page in the owner's Chrome whose address looks like their own account: its words are theirs, never a page's phrases. */
-const ACCOUNT_AREA = /(^|[/._-])(account|accounts|my-?account|orders?|order-history|profile|settings|preferences|inbox|messages|mail|documents|wallet|billing|address(es|-book)?|payment(s|-methods)?)([/._?#-]|$)/i;
-
-/**
- * A page's text as the whole phrases a grant lets a step carry back to its
- * host: each piece between line breaks and separators (a title, an author,
- * a price, a link's words), and each path segment and query key of a link
- * it gives. The links' hosts are kept apart, for a one-tap add.
- */
-function phrasesOf(text: string): { phrases: string[]; hosts: string[]; segments: string[] } {
-  const out = new Set<string>();
-  const hosts = new Set<string>();
-  const segments = new Set<string>();
-  const add = (piece: string): void => {
-    const tokens = tokensOf(piece);
-    if (tokens.length && tokens.length <= 12) out.add(tokens.join(" "));
-  };
-  for (const url of urlsIn(text)) {
-    try {
-      const u = new URL(url);
-      hosts.add(u.hostname.toLowerCase());
-      for (const segment of u.pathname.split("/")) {
-        if (!segment) continue;
-        add(segment.replace(/[-_+]/g, " "));
-        segments.add(decodeSegment(segment));
-      }
-      for (const key of u.searchParams.keys()) segments.add(key);
-    } catch {
-      // Not an address after all: its words are read as text.
-    }
-  }
-  for (const piece of text.replace(/https?:\/\/\S+/g, "\n").split(/[\n\r|•·;:,()[\]{}"“”<>]+|\s[-–—]\s/)) add(piece);
-  return { phrases: [...out], hosts: [...hosts], segments: [...segments] };
-}
-
-/** A path segment as an address decodes it. */
-function decodeSegment(s: string): string {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
-  }
-}
-
-/** An address as the owner's typed one is compared: no trailing slash or punctuation. */
-function sameAddress(url: string): string {
-  return url.replace(/[.,;:!?]+$/, "").replace(/\/+$/, "").toLowerCase();
-}
-
 export class GuardedTools implements ToolBox {
   /** Identical calls made this turn, keyed by tool name and arguments. */
   private readonly repeats = new Map<string, number>();
@@ -429,17 +367,8 @@ export class GuardedTools implements ToolBox {
   readonly taint: Taint;
   /** The elements this turn's looks at a page named, by ref: what its asks call them. */
   private readonly seen = new SeenRefs();
-  /** The words pages on a browsing grant's sites showed this turn: what a step under the grant may carry besides the owner's. */
-  /** Whole phrases each granted host's pages showed this turn, by host: a phrase goes back only to the host that showed it. */
-  private readonly phrases = new Map<string, Set<string>>();
-  /** Hosts a granted page linked this turn: one tap may add one. */
-  private readonly linkHosts = new Set<string>();
-  /** Path segments and query keys each granted host's links gave this turn, by host: its own structure. */
-  private readonly segments = new Map<string, Set<string>>();
   /** Steps a covered run stopped before on the page: asked about, not tried under the grant again, this turn. */
   private readonly grantRefused = new Set<string>();
-  /** Linked addresses followed under the grant once the chat holds private data: which link it picks can spell it out. */
-  private readonly grantFollowed = new Set<string>();
 
   constructor(private readonly deps: GuardedToolsDeps) {
     this.taint = deps.taint ?? new Taint();
@@ -499,23 +428,7 @@ export class GuardedTools implements ToolBox {
     }
     if (readsPrivate(name, input)) {
       this.taint.markPrivate();
-      this.notePrivate(result.content, true);
-    }
-    // A granted host's page, read by a call that reads pages: its phrases are the page's, which a step under the grant may carry back.
-    const grant = PAGE_READS.has(name) && this.deps.conversationId ? this.deps.browseGrants?.live(this.deps.conversationId) : undefined;
-    const browser = grant ? this.deps.permissionContext?.(name)?.browser : undefined;
-    const after = browser?.site;
-    // In the owner's Chrome, where they are signed in, a page of their own account is theirs, not a page's words.
-    const own = browser?.yours === true && ACCOUNT_AREA.test(result.page?.url ? new URL(result.page.url, "https://x/").pathname : "");
-    if (grant && after && onGrantSite(after, grant.sites) && !own) {
-      const read = phrasesOf(result.content);
-      const kept = this.phrases.get(hostKey(after)) ?? new Set<string>();
-      for (const phrase of read.phrases) if (kept.size < PHRASES_MAX) kept.add(phrase);
-      this.phrases.set(hostKey(after), kept);
-      for (const host of read.hosts) this.linkHosts.add(hostKey(host));
-      const structure = this.segments.get(hostKey(after)) ?? new Set<string>();
-      for (const segment of read.segments) if (structure.size < PHRASES_MAX) structure.add(segment);
-      this.segments.set(hostKey(after), structure);
+      this.notePrivate(result.content);
     }
     noteFollowed(name, input, this.taint);
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back: the tables whose cells it changed, as SQLite told them.
@@ -529,38 +442,20 @@ export class GuardedTools implements ToolBox {
   }
 
   /**
-   * Keep the words of the owner's own data in front of the turn, for what a
-   * browsing grant lets a step carry: on the turn, and on the chat's live
-   * grant so a later turn is held to them too.
+   * Keep the words of the owner's own data in front of the turn: a browsing
+   * grant's card marks a search that holds one, so the owner sees it.
    */
-  notePrivate(text: string, read = false): void {
+  notePrivate(text: string): void {
     this.taint.notePrivate(text);
-    const id = this.deps.conversationId;
-    const grant = id ? this.deps.browseGrants?.live(id) : undefined;
-    if (!grant) return;
-    this.deps.browseGrants!.addPrivate(grant.id, tokensOf(text));
-    if (read) this.deps.browseGrants!.markRead(grant.id);
   }
 
-  /** The words a step under this grant may carry: the owner's, the grant's, and a granted page's that are not private. */
-  private grantWords(grant: { id: number; sites: readonly string[]; purpose: string }, said: string | undefined): GrantWords {
-    const browsing = this.deps.browseGrants!;
-    const messages = [...browsing.words(grant.id), ...(said ? [said] : [])].map((m) => runIndex(tokensOf(m)));
-    const purpose = runIndex(tokensOf(grant.purpose));
-    const typed = said ? urlsIn(said).map(sameAddress) : [];
-    const holdsPrivate = this.taint.private || browsing.holdsPrivate(grant.id);
-    const named = [...browsing.words(grant.id), said ?? "", grant.purpose].join("\n").toLowerCase();
+  /** What a call under this grant is judged against: its hosts and searches, and the hosts a tap may add. */
+  private grantScope(grant: { sites: readonly string[]; searches: readonly string[] }, said: string | undefined): GrantScope {
+    const named = (said ?? "").toLowerCase();
     return {
-      ownerRun: (tokens) => messages.some((m) => inRun(m, tokens)),
-      purposeRun: (tokens) => inRun(purpose, tokens),
-      phrase: (host, tokens) => this.phrases.get(hostKey(host))?.has(tokens.join(" ")) === true,
-      segment: (host, text) => this.segments.get(hostKey(host))?.has(text) === true,
-      knownHost: (host) => this.linkHosts.has(hostKey(host)) || named.includes(hostKey(host)),
-      isPrivate: (token) => this.taint.privateWord(token) || browsing.isPrivate(grant.id, token),
-      holdsPrivate,
-      // A page's link is the page's words; once the chat holds private data, only the one link first followed is (which it picks can spell it out).
-      linked: (url) => this.taint.linked(url) && !(holdsPrivate && this.grantFollowed.size > 0 && !this.grantFollowed.has(sameAddress(url))),
-      ownerTyped: (url) => typed.includes(sameAddress(url)),
+      hosts: grant.sites,
+      searches: grant.searches,
+      knownHost: (host) => this.taint.linksHost(host) || named.includes(host.toLowerCase().replace(/^www\./, "")),
     };
   }
 
@@ -778,8 +673,9 @@ export class GuardedTools implements ToolBox {
     // what runs, and the call can check it still holds.
     const input = await within(async () => registry.stamp(name, called));
     /** The audit's record of the call once it ran: as much of it as its tool keeps. */
-    const audited = (ran: ToolExecution): { args: Record<string, unknown>; result: string; isError: boolean } => {
-      const kept = registry.audited(name, input, ran);
+    /** `args` as it ran, when KOS rewrote the call (a grant's search typed as approved). */
+    const audited = (ran: ToolExecution, args: Record<string, unknown> = input): { args: Record<string, unknown>; result: string; isError: boolean } => {
+      const kept = registry.audited(name, args, ran);
       return { args: kept.args, result: kept.result, isError: ran.isError };
     };
 
@@ -843,22 +739,21 @@ export class GuardedTools implements ToolBox {
     if (assessment.tier === "risky") {
       /*
        * A browsing grant the owner gave this chat (risk/browsegrant.ts):
-       * a step on its sites that only navigates, carrying nothing but the
-       * owner's words and the sites' own, runs as the grant's, in Ask and in
-       * Auto, tainted or not. Never what asks every time, what Auto never
-       * covers, a strict tool, a secret, or a page that is a checkout.
+       * a step on its hosts that only navigates, typing nothing but one of
+       * the searches the owner approved, runs as the grant's, in Ask and in
+       * Auto, tainted or not, up to its cap. Never what asks every time,
+       * what Auto never covers, a strict tool, a secret, or a checkout.
        */
       const grant =
         name.startsWith("browser.") && conversationId && owner && this.deps.ownWords === true && !guest && !secret && !strict && !assessment.asksAlways && !assessment.beyondAuto && !assessment.held && !this.deps.halted?.()
           ? this.deps.browseGrants?.live(conversationId)
           : undefined;
-      const words = grant ? this.grantWords(grant, said) : undefined;
       const stopped = grant !== undefined && name === "browser.act" && this.grantRefused.size > 0 && refusedBefore(input, this.grantRefused);
-      const verdict = grant && words ? (stopped ? { covers: false as const, why: "repeats a step the grant stopped before on the page" } : grantCovers({ tool: name, input, ...(tabSite ? { site: tabSite } : {}), ...(this.seen.targetsOf(input) ? { targets: this.seen.targetsOf(input)! } : {}) }, grant.sites, words)) : undefined;
-      const grantPays = verdict?.covers ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined;
-      // Past the grant's caps on steps, a step asks: what a choice among allowed values can spell is held to them.
-      const capped = grant && verdict?.covers && !grantPays ? !this.deps.browseGrants!.take(grant.id) : false;
-      if (grant && verdict?.covers && !grantPays && !capped) {
+      const verdict = grant ? (stopped ? { covers: false as const, why: "repeats a step the grant stopped before on the page" } : grantCovers({ tool: name, input, ...(tabSite ? { site: tabSite } : {}), ...(this.seen.targetsOf(input) ? { targets: this.seen.targetsOf(input)! } : {}) }, this.grantScope(grant, said))) : undefined;
+      const grantPays = verdict?.covers ? await this.deps.beyondAutoNow?.(name, verdict.input).catch(() => "could not check the page for a checkout") : undefined;
+      // Past the grant's cap on steps, a step asks: what a choice among the page's links can spell is held to it.
+      const capped = grant && verdict?.covers && !grantPays ? !this.deps.browseGrants!.take(grant.id, verdict.steps) : false;
+      if (grant && verdict?.covers === true && !grantPays && !capped) {
         const unready = await readyNow();
         if (unready) return unready;
         // Held to the grant as it runs: each step on a granted host, each target what navigation is (risk/browsegrant.ts).
@@ -871,11 +766,9 @@ export class GuardedTools implements ToolBox {
             return why;
           },
         };
-        // Which of the call's addresses a page had linked, judged before the call: its own answer names where it went.
-        const following = words?.holdsPrivate ? callAddressesOf(input).filter((url) => this.taint.linked(url)) : [];
-        const granted = await run(name, input, undefined, undefined, hold);
-        for (const url of following) this.grantFollowed.add(sameAddress(url));
-        audit.record({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
+        // Run as the grant wrote it: each search typed as the owner approved it.
+        const granted = await run(name, verdict.input, undefined, undefined, hold);
+        audit.record({ tool: name, ...audited(granted, verdict.input), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
         this.deps.onExecuted?.(name, granted);
         return granted;
       }
@@ -883,7 +776,7 @@ export class GuardedTools implements ToolBox {
       const grantAdd = grant && verdict && !verdict.covers && verdict.add ? { id: grant.id, sites: verdict.add.flatMap((h) => { const g = grantSite(h); return "site" in g ? [g.site] : []; }) } : undefined;
       const adds = grantAdd && grantAdd.sites.length ? grantAdd : undefined;
       // Why the grant did not cover it, said on the card beside the rule's own reason.
-      const grantWhy = capped ? "the browsing grant has run as many steps as it may (60 in all, 10 a minute)" : grantPays ? `the browsing grant never covers a checkout: ${grantPays}` : verdict && !verdict.covers ? (adds ? `${verdict.why}; approving adds ${[...new Set(adds.sites)].join(", ")} to it` : `not under this chat's browsing grant: ${verdict.why}`) : undefined;
+      const grantWhy = capped ? "the browsing grant has run as many steps as it may (60)" : grantPays ? `the browsing grant never covers a checkout: ${grantPays}` : verdict && !verdict.covers ? (adds ? `${verdict.why}; approving adds ${[...new Set(adds.sites)].join(", ")} to it` : `not under this chat's browsing grant: ${verdict.why}`) : undefined;
       /*
        * Already decided.
        *

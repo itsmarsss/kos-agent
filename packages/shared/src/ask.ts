@@ -408,25 +408,34 @@ export function askNotice(input: Pick<AskInput, "tool" | "args" | "reason" | "ru
 const TITLE_STEP_MAX = 90;
 
 /**
- * A browsing grant's ask: the sites and the time in the title, the task in
- * the model's words as KOS's, what it covers as its lines and what it never
- * covers as its note. No remembered yes: a grant is given for one task.
+ * A browsing grant's ask: its hosts and its searches listed, each exactly as
+ * it will be used, the purpose as KOS's label, what it covers and what it
+ * never does. A host the owner never named, and a search holding words of
+ * the owner's private data, say so on their line, and the card warns. No
+ * remembered yes: a grant is given for one task.
  */
 function grantView(a: Record<string, unknown>, input: AskInput): AskView {
-  const sites = Array.isArray(a.sites) ? a.sites.filter((s): s is string => typeof s === "string") : [];
+  const list = (key: string): string[] => (Array.isArray(a[key]) ? (a[key] as unknown[]).filter((s): s is string => typeof s === "string") : []);
+  const sites = list("sites");
+  const searches = list("searches");
   const minutes = grantMinutes(a.minutes);
   const purpose = typeof a.purpose === "string" ? a.purpose.replace(/\s+/g, " ").trim() : "";
   const after = taintLine(input.taint);
-  // Sites the owner never named in this chat, stamped by KOS: KOS chose them, and a tainted turn may have been told to.
-  const unnamed = Array.isArray(a.unnamed) ? a.unnamed.filter((s): s is string => typeof s === "string" && sites.includes(s)) : [];
+  // Stamped by KOS, never the model's: hosts the owner never named in the chat, searches holding words of private data the chat read.
+  const unnamed = list("unnamed").filter((h) => sites.includes(h));
+  const exposed = list("exposes").filter((q) => searches.includes(q));
   const chose = unnamed.length ? `You did not name ${listWords(unnamed)} in this chat; KOS chose ${unnamed.length === 1 ? "it" : "them"}${after ? " after reading text you did not write" : ""}. ` : "";
+  const shows = exposed.length ? `${exposed.length === 1 ? "A search holds" : `${exposed.length} searches hold`} words from your own data the chat read; approving sends ${exposed.length === 1 ? "it" : "them"} to these sites. ` : "";
   return {
     title: grantTitle(sites, minutes),
     ...(purpose ? { said: showInvisible(purpose) } : {}),
     place: "In this chat, in KOS's browser or in your Chrome, where you may be signed in",
-    steps: GRANT_COVERS.map((text) => [{ text }]),
-    notice: `${chose}${GRANT_NEVER}`,
-    ...(unnamed.length && after ? { warns: true } : {}),
+    steps: [
+      ...sites.map((site) => [{ text: `Site ${site}${unnamed.includes(site) ? " (you did not name it)" : ""}` }]),
+      ...searches.map((q) => [{ text: `Search “${showInvisible(q)}”${exposed.includes(q) ? " (holds words from your data)" : ""}` }]),
+    ],
+    notice: `${shows}${chose}${GRANT_COVERS} ${GRANT_NEVER}`,
+    ...(exposed.length || (unnamed.length && after) ? { warns: true } : {}),
     ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
     ...(after ? { after } : {}),
     alwaysNote: `Ends in ${minutes} minute${minutes === 1 ? "" : "s"}, or when you end it in the chat`,

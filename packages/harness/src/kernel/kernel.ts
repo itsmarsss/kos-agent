@@ -545,6 +545,9 @@ export interface TurnRecall {
 
 const RECALLS_KEPT = 200;
 
+/** Words too common to mark a search as holding private data. */
+const COMMON_WORDS = new Set("a an and or the of in on at to for from by with is are be it this that as not no all any new old best how what which who".split(" "));
+
 /** The owner's own words in a message of a chat's history: a user message they wrote (no origin, or their own words passed on), never a summary or anyone else's. */
 function ownerWordsOf(message: ModelMessage): string[] {
   if (message.role !== "user") return [];
@@ -1545,9 +1548,6 @@ export class Kernel {
         // What memory put in front of the turn is the owner's data: its words are what a browsing grant's steps may not carry out.
         // Only its words: recall does not count as reading private data (taint.markPrivate) the way a tool's read does.
         tools.notePrivate([...recall.facts.map((f) => `${f.key} ${f.value}`), ...recall.events.map((e) => e.text)].join("\n"));
-        // The owner's own words in a chat with a live grant are words its steps may carry.
-        const grant = owner && ownWords && !guest ? this.browseGrants.live(sessionId) : undefined;
-        if (grant) this.browseGrants.addWords(grant.id, text);
         // A mention is a promise that the thing named is to hand. Resolved
         // here so the agent gets the file's contents or the page's spec
         // rather than a string it has to go and look up, and so a name that
@@ -1555,7 +1555,7 @@ export class Kernel {
         // Scrubbed as a tool's result is: a file or a page named here would otherwise show the model a secret files.read masks.
         const named = this.resolveMentions(text, conversation?.id, { ...(guest ? { guest } : {}), owner });
         const mentioned = named === null ? null : this.secrets.scrub(named);
-        if (mentioned) tools.notePrivate(mentioned, true);
+        if (mentioned) tools.notePrivate(mentioned);
         // Where this message's files now live, so the model refers to them
         // by path and anything else can open them later.
         const keptNote = opts.kept?.length
@@ -4023,44 +4023,46 @@ export class Kernel {
   /** A chat's live browsing grant, as every surface shows it. */
   browsing(conversationId: string): BrowsingGrant | undefined {
     const live = this.browseGrants.live(conversationId);
-    return live ? { id: live.id, sites: live.sites, purpose: live.purpose, until: live.until } : undefined;
+    return live ? { id: live.id, sites: live.sites, searches: live.searches, purpose: live.purpose, until: live.until } : undefined;
   }
 
-  /**
-   * Give the calling chat a browsing grant: the owner approved browser.grant.
-   * The grant starts held to the owner's private data the chat already read:
-   * this turn's, and each earlier private read in its history, as hashes.
-   */
-  giveBrowseGrant(grant: { sites: string[]; purpose: string; minutes: number }): string {
+  /** Give the calling chat a browsing grant: the owner approved browser.grant, its hosts and its searches as the card showed them. */
+  giveBrowseGrant(grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }): string {
     // The chat of the call itself, never a fallback: a grant made for whichever chat ran last would be another chat's.
     const conversationId = caller.getStore();
     if (!conversationId) throw new Error("a browsing grant is for a chat");
+    const given = this.browseGrants.create({ conversationId, ...grant });
+    const until = new Date(given.until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: this.profile.timezone });
+    return [
+      `Granted until ${until}: ${given.sites.join(", ")}, those hosts alone (another subdomain is another host), in this chat, at most 60 steps.`,
+      `Unasked now: opening their front pages; clicking their links, tabs, pages of results and search filters by ref; typing one of these searches, exactly, into their search box by ref and pressing Enter: ${given.searches.map((q) => `"${q}"`).join(", ") || "none"}.`,
+      "Anything else asks: any other text or address (follow links by clicking them), another host (the owner's yes adds it), other buttons, signing in, a checkout or another form, downloads and uploads, script in the page.",
+    ].join(" ");
+  }
+
+  /**
+   * Of these searches, those holding words of the owner's private data the
+   * chat has in front of it (this turn's, and each private read in its
+   * history): the card marks them, so the owner sees what they would send.
+   */
+  exposingSearches(searches: readonly string[]): string[] {
+    const conversationId = caller.getStore();
     const turn = turnTaint();
-    const given = this.browseGrants.create({ conversationId, ...grant, ...(isOwnerTurn() && turnOrigin()?.said ? { words: [turnOrigin()!.said] } : {}) });
-    if (turn) {
-      this.browseGrants.addPrivate(given.id, turn.privateTokens());
-      if (turn.private) this.browseGrants.markRead(given.id);
-    }
-    const uses = new Map<string, ToolUseBlock>();
-    for (const message of this.sessions.historyForPrompt(conversationId)) {
-      if (typeof message.content === "string") continue;
-      for (const block of message.content) {
-        if (block.type === "tool_use") uses.set(block.id, block);
-        else if (block.type === "tool_result") {
-          const use = uses.get(block.toolUseId);
-          if (use && readsPrivate(use.name, use.input)) {
-            this.browseGrants.addPrivate(given.id, tokensOf(block.content));
-            this.browseGrants.markRead(given.id);
+    const read = new Set<string>();
+    if (conversationId) {
+      const uses = new Map<string, ToolUseBlock>();
+      for (const message of this.sessions.historyForPrompt(conversationId)) {
+        if (typeof message.content === "string") continue;
+        for (const block of message.content) {
+          if (block.type === "tool_use") uses.set(block.id, block);
+          else if (block.type === "tool_result") {
+            const use = uses.get(block.toolUseId);
+            if (use && readsPrivate(use.name, use.input)) for (const t of tokensOf(block.content)) read.add(t);
           }
         }
       }
     }
-    const until = new Date(given.until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: this.profile.timezone });
-    return [
-      `Granted until ${until}: ${given.sites.join(", ")}, those hosts alone (another subdomain is another host), in this chat.`,
-      "Browser steps there now run without asking, at most 60 and 10 a minute: visits, following their links as given, clicking links, tabs, pages of results, a search form's filters and its button by ref, and a search or query value that is one run of the owner's words, one run of the purpose, or one whole phrase that host's page showed. Open each host's front page first.",
-      "Anything else still asks: another host (the owner's yes adds it), typing anything else, other buttons, signing in, a checkout or another form, downloads and uploads, script in the page.",
-    ].join(" ");
+    return searches.filter((q) => tokensOf(q).some((t) => !COMMON_WORDS.has(t) && (read.has(t) || turn?.privateWord(t) === true)));
   }
 
   /**

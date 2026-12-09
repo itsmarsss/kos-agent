@@ -33,7 +33,7 @@ export class Taint {
   private readonly read: TaintSource[] = [];
   private readonly links = new Set<string>();
   private privateRead = false;
-  /** The words of the owner's own data in front of the turn: what a browsing grant never lets a call carry out. */
+  /** The words of the owner's own data in front of the turn: a grant's card marks a search holding one. */
   private readonly privateWords = new Set<string>();
   /** Past the cap every word counts as private: a page's words then carry nothing out. */
   private privateFull = false;
@@ -68,6 +68,19 @@ export class Taint {
     }
   }
 
+  /** Whether outside text this turn linked anything on this host. */
+  linksHost(host: string): boolean {
+    const want = host.toLowerCase().replace(/^www\./, "");
+    for (const link of this.links) {
+      try {
+        if (new URL(link).hostname.toLowerCase().replace(/^www\./, "") === want) return true;
+      } catch {
+        // A link kept as written that does not parse names no host.
+      }
+    }
+    return false;
+  }
+
   /** Whether outside text this turn named this address, exactly. */
   linked(url: string): boolean {
     return this.links.has(sameUrl(url));
@@ -91,8 +104,8 @@ export class Taint {
   /**
    * Keep the words of the owner's own data the turn has in front of it: a
    * private read's result, or memory and files put into its context. Only
-   * the words, for a browsing grant's check of what a call carries; it does
-   * not mark the turn as having read private data (markPrivate does).
+   * the words, so a browsing grant's card can mark a search holding one; it
+   * does not mark the turn as having read private data (markPrivate does).
    */
   notePrivate(text: string): void {
     for (const token of tokensOf(text)) {
@@ -102,11 +115,6 @@ export class Taint {
       }
       this.privateWords.add(token);
     }
-  }
-
-  /** The words of the owner's own data the turn has in front of it, for a grant made in it. */
-  privateTokens(): string[] {
-    return [...this.privateWords];
   }
 
   /** Whether a word is in the owner's own data the turn has in front of it. */

@@ -372,6 +372,7 @@ export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLo
 
 export type { UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";
 export {
+  approvedSearch,
   BROWSE_GRANT_TOOL,
   browsingLabel,
   browsingTip,
@@ -380,6 +381,9 @@ export {
   GRANT_MINUTES_MAX,
   GRANT_NEVER,
   GRANT_PURPOSE_MAX,
+  GRANT_SEARCH_MAX,
+  GRANT_SEARCHES_MAX,
+  grantSearch,
   GRANT_SITES_MAX,
   grantMinutes,
   grantSite,

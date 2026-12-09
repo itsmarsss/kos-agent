@@ -1,5 +1,5 @@
 import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
-import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSite } from "@kos/shared";
+import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite } from "@kos/shared";
 
 import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -100,9 +100,11 @@ export interface BrowserToolsDeps {
   /** Which browser the caller's tab is in, in words: KOS's own, or the owner's Chrome. */
   where?: () => string;
   /** Give the calling chat a browsing grant, once the owner approved it; the words the model is told. */
-  grant?: (grant: { sites: string[]; purpose: string; minutes: number }) => string;
+  grant?: (grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }) => string;
   /** Of these hosts, those the owner never named in the calling chat: the card marks them as KOS's choice. */
   unnamed?: (sites: readonly string[]) => string[];
+  /** Of these searches, those holding words of private data the chat read: the card marks them. */
+  exposes?: (searches: readonly string[]) => string[];
 }
 
 /** A grant's sites as the model wrote them, each its registrable domain, or why one cannot be granted. */
@@ -116,6 +118,19 @@ function grantSitesOf(input: Record<string, unknown>): { sites: string[] } | { r
     if (!sites.includes(got.site)) sites.push(got.site);
   }
   return sites.length > GRANT_SITES_MAX ? { refused: `a grant names at most ${GRANT_SITES_MAX} sites` } : { sites };
+}
+
+/** A grant's searches as the model wrote them, each as KOS keeps it, or why they cannot be granted. */
+function grantSearchesOf(input: Record<string, unknown>): { searches: string[] } | { refused: string } {
+  const raw = Array.isArray(input["searches"]) ? input["searches"] : [];
+  if (raw.some((q) => typeof q !== "string")) return { refused: "each search is a string" };
+  const searches: string[] = [];
+  for (const q of (raw as string[]).map(grantSearch)) {
+    if (!q) return { refused: "a search is empty" };
+    if (q.length > GRANT_SEARCH_MAX) return { refused: `a search is at most ${GRANT_SEARCH_MAX} characters` };
+    if (!searches.some((s) => s.toLowerCase() === q.toLowerCase())) searches.push(q);
+  }
+  return searches.length > GRANT_SEARCHES_MAX ? { refused: `a grant names at most ${GRANT_SEARCHES_MAX} searches` } : { searches };
 }
 
 /** The task as the card shows it: one line, whole. */
@@ -132,6 +147,8 @@ function grantRefusal(input: Record<string, unknown>): string | false {
   if (!isOwnerTurn() || guestOrigin() !== undefined || scheduledJob() !== undefined) return "A browsing grant is asked for only in a chat the owner is in, in their own turn.";
   const sites = grantSitesOf(input);
   if ("refused" in sites) return `Not asked: ${sites.refused}.`;
+  const searches = grantSearchesOf(input);
+  if ("refused" in searches) return `Not asked: ${searches.refused}.`;
   const purpose = grantPurposeOf(input);
   if (!purpose) return "Not asked: say the task's purpose in one line.";
   if (purpose.length > GRANT_PURPOSE_MAX) return `Not asked: the purpose is one line the owner reads whole, at most ${GRANT_PURPOSE_MAX} characters.`;
@@ -347,37 +364,39 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         const give = deps.grant;
         /*
          * One yes for a browsing task. The owner is asked every time (no
-         * remembered yes, no Auto: `held`), sees the sites, the time and the
-         * purpose in the model's words, and the grant covers that chat alone
-         * until it ends (risk/browsegrant.ts).
+         * remembered yes, no Auto: `held`), sees the hosts, the exact
+         * searches, the time and the purpose in the model's words, and the
+         * grant covers that chat alone until it ends (risk/browsegrant.ts).
          */
         ctx.registerTool(
           {
             name: BROWSE_GRANT_TOOL,
             description:
-              "Ask the owner once for a browsing task that will visit several pages or sites (research, comparing prices, finding something): " +
-              "name the sites as domains, the task's purpose in one line (the owner reads it as your words), and the minutes it needs (20 by default, " +
-              "at most 60). Approved, your browser steps in this chat on those sites run without asking until it ends, in Ask and in Auto: visits, " +
-              "their searches and pages, following their links, clicking links, search buttons, pages and filters, and typing a search drawn from " +
-              "the owner's words, the purpose or the sites' own pages. It never covers typing anything else, signing in, a checkout or any other form, " +
-              "downloads, uploads, script in the page, or another site (a step to one asks, and the owner's yes adds it). Name exact hosts " +
-              "(www.indigo.ca, shop.bookcity.ca); each covers itself with or without www. Each value a step carries must be one run of the " +
-              "owner's words, one run of the purpose, or one whole phrase that host's page showed, so open a site's front page first and " +
-              "follow its links and search form as they are, aiming at refs from a look, never selectors. At most 60 steps run under it, 10 a minute. Call it before the first visit of such a task; one live grant a chat, a new one replacing it.",
+              "Ask the owner once for a browsing task that visits a few sites (research, comparing prices, finding something). Name the exact " +
+              "hosts (www.indigo.ca, shop.bookcity.ca; each covers itself with or without www), the exact searches the task will type, at most " +
+              `${GRANT_SEARCHES_MAX} (the owner reads each one), the purpose in one line (a label, shown as your words), and the minutes (20 by ` +
+              "default, at most 60). Approved, in this chat, in Ask and in Auto, these run without asking, at most 60 steps: opening a host's front " +
+              "page (its bare address); clicking its links, tabs, pages of results and search filters by @ref from a look; typing one of the approved " +
+              "searches, exactly, into its search box by @ref and pressing Enter. Nothing else: no other text, no address you build or copy (follow " +
+              "links by clicking them), no selectors, no other host (a step to one asks, and the owner's yes adds it), no signing in, checkout, " +
+              "other form or button, download, upload or script. Call it before the first visit of such a task; one live grant a chat, a new one replacing it.",
             inputSchema: {
               type: "object",
               properties: {
-                sites: { type: "array", items: { type: "string" }, minItems: 1, maxItems: GRANT_SITES_MAX, description: "the sites, as domains: indigo.ca, bookcity.ca" },
+                sites: { type: "array", items: { type: "string" }, minItems: 1, maxItems: GRANT_SITES_MAX, description: "the exact hosts: www.indigo.ca, shop.bookcity.ca" },
+                searches: { type: "array", items: { type: "string" }, maxItems: GRANT_SEARCHES_MAX, description: "the exact searches the task will type, each as the owner will read it" },
                 purpose: { type: "string", description: "what the browsing is for, in one line the owner reads" },
                 minutes: { type: "number", description: "how long it lasts, 20 by default, at most 60" },
               },
-              required: ["sites", "purpose"],
+              required: ["sites", "searches", "purpose"],
             },
           },
           (input) => {
             const sites = grantSitesOf(input);
+            const searches = grantSearchesOf(input);
             if ("refused" in sites) throw new Error(sites.refused);
-            return give({ sites: sites.sites, purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]) });
+            if ("refused" in searches) throw new Error(searches.refused);
+            return give({ sites: sites.sites, searches: searches.searches, purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]) });
           },
           {
             floor: "risky",
@@ -385,12 +404,22 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             held: () => "a browsing grant is the owner's to give for each task",
             detached: "never",
             refuse: grantRefusal,
-            // What the owner says yes to is what is kept: the sites as granted, the minutes as bounded.
-            // `unnamed` is KOS's, never the model's: always set here, from what the owner said in the chat.
+            // What the owner says yes to is what is kept: the hosts and searches as granted, the minutes as bounded.
+            // `unnamed` and `exposes` are KOS's, never the model's: always set here.
             stamp: (input) => {
               const sites = grantSitesOf(input);
-              const named = "sites" in sites ? sites.sites : [];
-              return { ...input, ...("sites" in sites ? { sites: named } : {}), purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]), unnamed: deps.unnamed ? deps.unnamed(named) : named };
+              const searches = grantSearchesOf(input);
+              const hosts = "sites" in sites ? sites.sites : [];
+              const qs = "searches" in searches ? searches.searches : [];
+              return {
+                ...input,
+                ...("sites" in sites ? { sites: hosts } : {}),
+                ...("searches" in searches ? { searches: qs } : {}),
+                purpose: grantPurposeOf(input),
+                minutes: grantMinutes(input["minutes"]),
+                unnamed: deps.unnamed ? deps.unnamed(hosts) : hosts,
+                exposes: deps.exposes ? deps.exposes(qs) : [],
+              };
             },
           },
         );

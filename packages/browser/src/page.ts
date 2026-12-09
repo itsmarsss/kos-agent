@@ -369,6 +369,8 @@ export interface TargetFacts {
   form?: { method: string; action: string; search: boolean };
   /** The address of the frame the element is in. */
   frame: string;
+  /** A select's option values, for a step that chooses among them. */
+  options?: string[];
 }
 
 export interface Look {
@@ -872,6 +874,7 @@ export class Page {
         toggles: el.hasAttribute("aria-expanded") || el.tagName === "SUMMARY",
         ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)) } } : {}),
         frame: location.href,
+        ...(el instanceof HTMLSelectElement ? { options: Array.from(el.options).map((o) => o.value) } : {}),
       };
     });
   }

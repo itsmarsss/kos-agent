@@ -5,13 +5,13 @@ import { isPublicSuffix } from "./domain.js";
  *
  * A research or shopping task visits a handful of sites, searches them and
  * follows their links; asked step by step, it asked fourteen times in six
- * minutes. The model names the sites and the task's purpose once, the owner
- * approves once, and for that chat and that window the grant covers visits
- * to those sites (paths and search queries included), following links on
- * them, and steps that only navigate. It never covers typing anything but a
- * search, signing in, a checkout or a form that is not a search, downloads
- * or uploads, another site, or a value that carries what the owner did not
- * write and the sites did not show (risk/browsegrant.ts judges each call).
+ * minutes. The model names the hosts and the exact searches once, the owner
+ * reads both lists and approves once, and for that chat and that window the
+ * grant covers going to those hosts' front pages, following their links by
+ * the page's own refs, and typing one of those searches, exactly, into a
+ * host's own search form. No other text goes anywhere under it: free text
+ * could not be judged soundly (three audits), so none is free. The purpose
+ * is a label for the owner and authorises nothing (risk/browsegrant.ts).
  */
 
 /** The tool that asks for a grant. */
@@ -25,47 +25,65 @@ export const GRANT_MINUTES_MAX = 60;
 export const GRANT_SITES_MAX = 10;
 /** The longest purpose a card shows whole. */
 export const GRANT_PURPOSE_MAX = 200;
+/** The most searches one grant names. */
+export const GRANT_SEARCHES_MAX = 10;
+/** The longest search one grant names. */
+export const GRANT_SEARCH_MAX = 120;
 
 /** A chat's live grant, as every surface shows it. */
 export interface BrowsingGrant {
   id: number;
   /** Exact hosts: each covers itself with or without "www.". */
   sites: string[];
-  /** The task, in the model's words, as the owner approved it. */
+  /** The task, in the model's words: a label, authorising nothing. */
   purpose: string;
+  /** The exact searches the owner approved: the only text a step may carry. */
+  searches: string[];
   /** When it ends, in ms. */
   until: number;
 }
 
 /**
  * Hosts a grant never names: where the owner signs in, reads mail or files,
- * talks to people, pays or banks, or runs things. Kept as patterns rather
- * than a long list: any label of the host (www. aside) that names such a
- * place; a workspace app's label on a few providers' domains; a bank in the
- * site's own name; and a few sites that are an account through and through.
- * A host not caught here is still held to navigation only; this keeps the
- * obvious ones off the card altogether.
+ * studies, talks to people, pays, banks or runs things. Patterns first: any
+ * label (www. aside) naming such a place; a bank in a name; a learning
+ * system's label or host; a university's or .edu site other than its public
+ * front page. Then sites and hosts by name, each covering its subdomains,
+ * for what the patterns miss (Canadian banks, government and school portals
+ * among them). A host not caught here is still held to navigation and the
+ * approved searches alone; this keeps the obvious ones off the card.
  */
-const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|auth|sso|id|identity|mail|webmail|inbox|console|admin|dashboard|billing|pay|payments?|checkout|wallet|bank|banking|onlinebanking|online-banking|ebanking|netbanking|secure|portal)$/;
+const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|auth|sso|id|identity|mail|webmail|inbox|console|admin|dashboard|billing|pay|payments?|checkout|wallet|bank|banking|onlinebanking|online-banking|ebanking|netbanking|easyweb|secure|portal|d2l|lms|moodle|canvas|brightspace|blackboard|learn|quest|quercus|acorn|onq|myworkday|workday|classroom|teams|messenger|chat|gemini)$/;
 /** Providers whose subdomains are the owner's workspace apps: drive, docs, calendar and so on. */
-const WORKSPACE = /^(drive|docs|sheets|slides|calendar|messages|meet|chat|contacts|photos|keep|app|web|teams|outlook|onedrive|files)\.(google|microsoft|live|office|office365|slack|whatsapp|zoom|icloud|dropbox)\.com$/;
-/** Sites that are an account through and through, by their own name. */
-const ACCOUNT_SITES = new Set([
-  "github.com", "gitlab.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "notion.so", "chatgpt.com", "claude.ai",
-  "dropbox.com", "whatsapp.com", "slack.com", "icloud.com", "paypal.com", "venmo.com", "wise.com", "stripe.com", "chase.com",
-  "outlook.live.com", "outlook.office.com", "outlook.office365.com", "appleid.apple.com", "portal.azure.com",
-]);
+const WORKSPACE = /^(drive|docs|sheets|slides|calendar|messages|meet|chat|contacts|photos|keep|app|web|teams|outlook|onedrive|files|classroom|gemini)\.(google|microsoft|live|office|office365|slack|whatsapp|zoom|icloud|dropbox|openai)\.com$/;
+/** Sites and hosts that are an account through and through; each covers its subdomains. */
+const ACCOUNT_SITES = [
+  "github.com", "gitlab.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "notion.so", "chatgpt.com", "chat.openai.com", "claude.ai",
+  "dropbox.com", "whatsapp.com", "slack.com", "icloud.com", "paypal.com", "paypal.me", "venmo.com", "wise.com", "stripe.com", "chase.com", "messenger.com", "discord.com",
+  "outlook.live.com", "outlook.office.com", "outlook.office365.com", "teams.live.com", "appleid.apple.com", "portal.azure.com", "gemini.google.com", "classroom.google.com",
+  "td.com", "rbc.com", "bmo.com", "cibc.com", "scotiabank.com", "tangerine.ca", "simplii.com", "interac.ca", "wealthsimple.com", "questrade.com", "sunlife.ca", "manulife.ca",
+  "canada.ca", "osap.gov.on.ca", "brightspace.com", "instructure.com", "myworkday.com", "piazza.com", "mylaurier.ca",
+];
+/** Universities' sites known here beside .edu and .ac.*: their front page is public, the rest is a portal. */
+const UNIVERSITIES = ["uwaterloo.ca", "utoronto.ca", "wlu.ca", "queensu.ca", "mcmaster.ca", "yorku.ca", "uottawa.ca", "ubc.ca", "mcgill.ca", "ualberta.ca", "westernu.ca", "uwo.ca", "torontomu.ca", "ryerson.ca", "carleton.ca", "concordia.ca", "dal.ca", "usask.ca", "umanitoba.ca", "uvic.ca", "sfu.ca", "ucalgary.ca", "uoguelph.ca", "brocku.ca", "trentu.ca", "lakeheadu.ca", "laurentian.ca", "nipissingu.ca", "ontariotechu.ca", "uwindsor.ca"];
 
-/** Whether a host is one where the owner signs in, reads mail, pays or works: refused as a grant's host. */
+/** Whether a host is under a site: the site itself or one of its subdomains. */
+function under(host: string, site: string): boolean {
+  return host === site || host.endsWith(`.${site}`);
+}
+
+/** Whether a host is one where the owner signs in, reads mail, studies, pays or works: refused as a grant's host. */
 function accountHost(host: string): boolean {
   const bare = host.startsWith("www.") ? host.slice(4) : host;
   const labels = bare.split(".");
-  const site = labels.slice(-2).join(".");
-  if (ACCOUNT_SITES.has(bare) || ACCOUNT_SITES.has(site) || WORKSPACE.test(bare)) return true;
-  // Every label below the top level, the site's own name included: secure.chase.com, onlinebanking.examplebank.ca.
+  if (WORKSPACE.test(bare) || ACCOUNT_SITES.some((site) => under(bare, site))) return true;
+  // Every label below the top level, the site's own name included: secure.chase.com, onlinebanking.examplebank.ca, d2l.example.ca.
   if (labels.slice(0, -1).some((l) => ACCOUNT_LABELS.test(l))) return true;
   // A bank in a name: rbcroyalbank.com, bankofamerica.com, examplebank.co.uk.
-  return labels.slice(0, -1).some((l) => /bank/.test(l));
+  if (labels.slice(0, -1).some((l) => /bank/.test(l))) return true;
+  // A university or a school: only its public front, www. or bare.
+  const school = UNIVERSITIES.find((site) => under(bare, site)) ?? (/\.(edu|edu\.[a-z]{2}|ac\.[a-z]{2})$/.test(bare) ? bare.split(".").slice(/\.edu$/.test(bare) ? -2 : -3).join(".") : undefined);
+  return school !== undefined && bare !== school;
 }
 
 /**
@@ -111,16 +129,24 @@ export function grantTitle(sites: readonly string[], minutes: number): string {
   return `Browse ${listWords(sites)} for ${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
-/** What a grant covers, as every card lists it. */
-export const GRANT_COVERS = [
-  "Visits to these sites, their searches and pages, and following their links",
-  "Clicking their links, tabs, pages of results and filters, and their search buttons",
-  "Typing a search in your words, the task's, or a phrase their pages show",
-];
+/** What a grant covers, as every card says it. */
+export const GRANT_COVERS =
+  "Covers their front pages, clicking their own links, tabs, pages of results and search filters, and typing one of these searches, exactly, into their search box. It types nothing else.";
 
 /** What a grant never covers, as every card says it. */
 export const GRANT_NEVER =
-  "Still asks for any other site or subdomain, typing anything else, signing in, checkout or any other form, other buttons, downloads and uploads, and words from your private data.";
+  "Still asks for any other site or subdomain, any other text, an address KOS did not get from the page, signing in, checkout or any other form, other buttons, downloads and uploads.";
+
+/** A search as a grant keeps and compares it: NFC, trimmed, whitespace one space. */
+export function grantSearch(raw: string): string {
+  return raw.normalize("NFC").replace(/\s+/g, " ").trim();
+}
+
+/** The approved search a text is, compared without case, as KOS writes it; undefined when it is none of them. */
+export function approvedSearch(text: string, searches: readonly string[]): string | undefined {
+  const want = grantSearch(text).toLowerCase();
+  return want ? searches.find((s) => grantSearch(s).toLowerCase() === want) : undefined;
+}
 
 /** The minutes a grant asked for, held to its bounds. */
 export function grantMinutes(asked: unknown): number {
@@ -136,7 +162,7 @@ export function browsingLabel(sites: readonly string[], until: string): string {
 
 /** A grant's flag, said whole on its tooltip. */
 export function browsingTip(grant: Pick<BrowsingGrant, "sites" | "purpose">, until: string): string {
-  return `KOS may browse ${listWords(grant.sites)} in this chat without asking each step until ${until}, for: ${grant.purpose}. Any other site, typing beyond a search, signing in, checkout, downloads and uploads still ask.`;
+  return `KOS may browse ${listWords(grant.sites)} in this chat without asking each step until ${until}, for: ${grant.purpose}. It types only the searches you approved; any other site or text, signing in, checkout, downloads and uploads still ask.`;
 }
 
 /**
