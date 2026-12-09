@@ -53,8 +53,10 @@ export function withholdOutside(output: string, outside: readonly string[]): str
   const files = new Set<string>();
   let left = 0;
   for (const line of output.split("\n")) {
-    const path = /^(.*?):\d+:/.exec(line)?.[1]?.replace(/^(\.\/)+/, "");
-    if (path !== undefined && (INBOUND_PATH.test(path) || outside.includes(path))) {
+    // A path may hold ":3:" itself, and so may the line's text: every place the line could split is tried, and any that names outside text holds it.
+    const paths = [...line.matchAll(/:\d+:/g)].map((m) => line.slice(0, m.index).replace(/^(\.\/)+/, ""));
+    const path = paths.find((p) => INBOUND_PATH.test(p) || outside.includes(p));
+    if (path !== undefined) {
       left++;
       files.add(path);
     } else kept.push(line);
