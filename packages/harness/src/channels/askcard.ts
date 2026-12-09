@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
-import { actionSteps, askView, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
+import { actionSteps, askView, BROWSE_GRANT_TOOL, detailLines, secretFieldWords, summarizeAction, usesSecret, type AskView, type StepLine } from "@kos/shared";
 
 import { cut, discordTime, noPreviews, reachableUrl, splitSummary } from "./discordtext.js";
 import { HOST_KEYS } from "./hostkeys.js";
@@ -129,6 +129,8 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // Said before any yes: why it asks though the chat may be in Auto, then what the owner did not write that came first,
     // which may be what suggested this.
     ...(req.heldByTaint && view.notice ? [`⚠ ${literal(view.notice)}`] : []),
+    // A browsing grant's card says what it never covers, before any yes.
+    ...(tool === BROWSE_GRANT_TOOL && view.notice ? [`-# ${literal(view.notice)}`] : []),
     ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
     // Said before any yes: nobody is waiting on this one's result.
     ...(view.detached ? [`⚠ ${literal(view.detached)}`] : []),

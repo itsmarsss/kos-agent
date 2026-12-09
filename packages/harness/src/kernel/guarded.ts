@@ -752,7 +752,7 @@ export class GuardedTools implements ToolBox {
        * covers, a strict tool, a secret, or a page that is a checkout.
        */
       const grant =
-        name.startsWith("browser.") && conversationId && owner && !guest && !secret && !strict && !assessment.asksAlways && !assessment.beyondAuto && !assessment.held && !this.deps.halted?.()
+        name.startsWith("browser.") && conversationId && owner && this.deps.ownWords === true && !guest && !secret && !strict && !assessment.asksAlways && !assessment.beyondAuto && !assessment.held && !this.deps.halted?.()
           ? this.deps.browseGrants?.live(conversationId)
           : undefined;
       const verdict = grant ? grantCovers({ tool: name, input, ...(tabSite ? { site: tabSite } : {}), ...(this.seen.targetsOf(input) ? { targets: this.seen.targetsOf(input)! } : {}) }, grant.sites, this.grantWords(grant, said)) : undefined;

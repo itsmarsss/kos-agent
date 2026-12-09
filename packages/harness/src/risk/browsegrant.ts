@@ -185,10 +185,8 @@ export function grantCovers(call: { tool: string; input: Record<string, unknown>
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") return { covers: false, why: `opens a ${url.protocol} address` };
     if (url.username || url.password) return { covers: false, why: "opens an address with a sign-in in it" };
-    if (!onGrantSite(url.hostname, sites)) {
-      off.add(url.hostname.toLowerCase());
-      continue;
-    }
+    // Off the list, it is asked about; its words are judged all the same, so a step carrying data is never offered as one tap to add a site.
+    if (!onGrantSite(url.hostname, sites)) off.add(url.hostname.toLowerCase());
     if (carries || words.linked(raw) || words.ownerTyped(raw)) continue;
     const why = wordsAsk(addressWords(url), words);
     if (why) carries = `opens an address on ${url.hostname} that ${why}`;

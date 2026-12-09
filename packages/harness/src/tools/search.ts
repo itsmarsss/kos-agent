@@ -40,7 +40,7 @@ const INBOUND_PATH = /(^|\/)(uploads|downloads)\//i;
  * Hits in files that came from outside, left out of a search that did not
  * ask for them.
  *
- * A search across the workspace for a word the owner used ("shopify") hit a
+ * A search across the workspace for a word the owner used hit a
  * line of a file a tainted turn had written, and that one line tainted a
  * book-shopping turn as having read it. Outside text a search was not looking
  * for is not brought into the turn: it is counted, and `outside: true` (or a

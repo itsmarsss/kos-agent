@@ -42,8 +42,8 @@ function folderHolds(folder: string, context: ReadContext): boolean {
 /** Memory tools whose answer may hold a claim or an event from outside text, marked as such. */
 const MEMORY_READS = new Set(["memory.recall", "memory.unread", "memory.review", "memory.trace", "memory.page", "memory.pages"]);
 
-/** Browser tools whose answer is KOS's own or the owner's, not a page's. */
-const BROWSER_OWN = new Set(["browser.new_tab", "browser.handoff"]);
+/** Browser tools whose answer is KOS's own or the owner's, not a page's: a fresh tab, a handoff, a grant the owner gave. */
+const BROWSER_OWN = new Set(["browser.new_tab", "browser.handoff", "browser.grant"]);
 
 /** Workspace folders whose files came from outside: what the owner was sent, and what a browser downloaded. */
 const INBOUND = /(^|[\/:\s"'])(uploads|downloads)\//im;
