@@ -28,6 +28,7 @@ const GRANT_FACTS = page(
    <a href="https://pay.example/charge"><button id="inlink">Next</button></a>
    <form id="get" method="get" action="/search"><input type="search" name="q"><button id="sneaky" formmethod="post" formaction="https://pay.example/charge">Go</button></form>
    <button id="outside" form="get">Search</button>
+   <form method="get" action="/search"><input type="search" name="q"><select id="sort" name="sort"><option value="relevance">Best</option><option value="price">Price</option></select></form>
    <script>HTMLElement.prototype.getAttribute = function () { return "search"; }; Object.defineProperty(HTMLAnchorElement.prototype, "href", { get: () => "/fine" });</script>`,
 );
 
@@ -312,6 +313,8 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     // Audit L-1: read in KOS's own world, so the page's patched getters do not answer; and the frame says where it is.
     expect(next.frame).toBe(`${base}/grantfacts`);
     expect(next.type).toBe("");
+    // A select says its options, for a step that chooses among them.
+    expect((await tab.page.targetFacts("#sort")).options).toEqual(["relevance", "price"]);
     await expect(tab.page.targetFacts("#nothing")).rejects.toThrow(/nothing on the page matches/);
   });
 

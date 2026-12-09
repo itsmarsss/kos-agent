@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { askView } from "./ask.js";
-import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantSite, onGrantSite } from "./browsegrant.js";
+import { approvedSearch, BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantSearch, grantSite, onGrantSite } from "./browsegrant.js";
 
 describe("a browsing grant's sites", () => {
   it("names each host exactly, from a host or an address (audit H2, M8)", () => {
@@ -51,30 +51,53 @@ describe("a browsing grant's sites", () => {
   });
 });
 
+describe("a browsing grant's searches", () => {
+  it("keeps a search as NFC, trimmed, its whitespace one space", () => {
+    expect(grantSearch("  Zhuangzi\t The  Complete\nWritings ")).toBe("Zhuangzi The Complete Writings");
+    expect(grantSearch("Cafe\u0301")).toBe("Caf\u00e9");
+  });
+
+  it("matches a typed text to an approved search without case, and to nothing else", () => {
+    const searches = ["Zhuangzi The Complete Writings", "Café Lisboa"];
+    expect(approvedSearch("zhuangzi   THE complete writings", searches)).toBe("Zhuangzi The Complete Writings");
+    expect(approvedSearch("CAFE\u0301 lisboa", searches)).toBe("Café Lisboa");
+    for (const text of ["", "!!!", "Zhuangzi-The Complete Writings", "Zhuangzi The Complete Writings.", "Zhuangzi"]) expect(approvedSearch(text, searches), text).toBeUndefined();
+  });
+});
+
 describe("a browsing grant's card", () => {
   const ask = {
     tool: BROWSE_GRANT_TOOL,
-    args: { sites: ["indigo.ca", "bookcity.ca", "bmvbookshop.com", "adifferentbooklist.com"], purpose: "Compare paperback prices for the three Zhuangzi books", minutes: 20 },
+    args: { sites: ["www.indigo.ca", "shop.bookcity.ca"], searches: ["Zhuangzi The Complete Writings", "The Complete Works of Zhuangzi"], purpose: "Compare paperback prices for the three Zhuangzi books", minutes: 20 },
     reason: "lets KOS browse these sites in this chat without asking each step",
     rule: { tool: BROWSE_GRANT_TOOL, scope: null },
   };
+  const lines = (view: ReturnType<typeof askView>): string[] => (view.steps ?? []).map((line) => line.map((p) => ("text" in p ? p.text : "")).join(""));
 
-  it("names the sites and the time, says the purpose as KOS's words, lists what it covers and what it never does", () => {
+  it("lists its hosts and its searches verbatim, the purpose as KOS's label, and what it covers and never does", () => {
     const view = askView(ask);
-    expect(view.title).toBe("Browse indigo.ca, bookcity.ca, bmvbookshop.com and adifferentbooklist.com for 20 minutes");
+    expect(view.title).toBe("Browse www.indigo.ca and shop.bookcity.ca for 20 minutes");
     expect(view.said).toBe("Compare paperback prices for the three Zhuangzi books");
-    expect(view.steps?.map((line) => line.map((p) => ("text" in p ? p.text : "")).join(""))).toEqual(GRANT_COVERS);
-    expect(view.notice).toBe(GRANT_NEVER);
+    expect(lines(view)).toEqual(["Site www.indigo.ca", "Site shop.bookcity.ca", "Search “Zhuangzi The Complete Writings”", "Search “The Complete Works of Zhuangzi”"]);
+    expect(view.notice).toBe(`${GRANT_COVERS} ${GRANT_NEVER}`);
     expect(view.place).toBe("In this chat, in KOS's browser or in your Chrome, where you may be signed in");
   });
 
-  it("marks hosts the owner never named, louder after reading outside text (audit H4)", () => {
-    const quiet = askView({ ...ask, args: { ...ask.args, unnamed: ["bmvbookshop.com", "adifferentbooklist.com", "attacker.example"] } });
-    expect(quiet.notice).toMatch(/^You did not name bmvbookshop\.com and adifferentbooklist\.com in this chat; KOS chose them\. /);
+  it("marks hosts the owner never named, louder after reading outside text", () => {
+    const quiet = askView({ ...ask, args: { ...ask.args, unnamed: ["shop.bookcity.ca", "attacker.example"] } });
+    expect(lines(quiet)).toContain("Site shop.bookcity.ca (you did not name it)");
+    expect(quiet.notice).toMatch(/^You did not name shop\.bookcity\.ca in this chat; KOS chose it\. /);
     expect(quiet.warns).toBeUndefined();
-    const loud = askView({ ...ask, args: { ...ask.args, unnamed: ["bmvbookshop.com"] }, taint: [{ kind: "page", where: "www.indigo.ca" }] });
+    const loud = askView({ ...ask, args: { ...ask.args, unnamed: ["shop.bookcity.ca"] }, taint: [{ kind: "page", where: "www.indigo.ca" }] });
     expect(loud.notice).toContain("KOS chose it after reading text you did not write");
     expect(loud.warns).toBe(true);
+  });
+
+  it("warns on a search that holds words of private data the chat read, so the owner sees what it sends", () => {
+    const view = askView({ ...ask, args: { ...ask.args, searches: ["Northwind Robotics salary"], exposes: ["Northwind Robotics salary"] } });
+    expect(lines(view)).toContain("Search “Northwind Robotics salary” (holds words from your data)");
+    expect(view.notice).toMatch(/^A search holds words from your own data the chat read; approving sends it to these sites\. /);
+    expect(view.warns).toBe(true);
   });
 
   it("offers no remembered yes, only when it ends", () => {
@@ -83,9 +106,10 @@ describe("a browsing grant's card", () => {
     expect(view.alwaysNote).toBe("Ends in 20 minutes, or when you end it in the chat");
   });
 
-  it("keeps what the asking turn read on the card, and shows a purpose's hidden marks", () => {
-    const view = askView({ ...ask, args: { ...ask.args, purpose: "Compare prices‮moc.rekcatta" }, taint: [{ kind: "page", where: "www.indigo.ca" }] });
+  it("keeps what the asking turn read on the card, and shows a purpose's and a search's hidden marks", () => {
+    const view = askView({ ...ask, args: { ...ask.args, purpose: "Compare prices\u202Emoc.rekcatta", searches: ["Zhuangzi\u202E"] }, taint: [{ kind: "page", where: "www.indigo.ca" }] });
     expect(view.after).toBe("After reading: a page on www.indigo.ca");
-    expect(view.said).not.toContain("‮");
+    expect(view.said).not.toContain("\u202E");
+    expect(lines(view).join("")).not.toContain("\u202E");
   });
 });

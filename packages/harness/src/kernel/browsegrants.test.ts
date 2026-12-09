@@ -25,7 +25,7 @@ describe("browsing grants, kept", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const give = (conversationId = "c1", minutes = 20) => grants.create({ conversationId, sites: ["indigo.ca", "bookcity.ca"], purpose: "Compare prices", minutes });
+  const give = (conversationId = "c1", minutes = 20) => grants.create({ conversationId, sites: ["indigo.ca", "bookcity.ca"], searches: ["Zhuangzi The Complete Writings"], purpose: "Compare prices", minutes });
 
   it("is the chat's own: another chat has none", () => {
     give("c1");
@@ -60,17 +60,13 @@ describe("browsing grants, kept", () => {
     expect(grants.get(grant.id)?.sites).not.toContain("attacker.example");
   });
 
-  it("keeps the owner's words, and private words only as hashes", () => {
+  it("keeps the searches the owner approved, and counts covered steps against the cap of 60", () => {
     const grant = give("c1");
-    grants.addWords(grant.id, "find zhuang zi");
-    expect(grants.words(grant.id)).toContain("find zhuang zi");
-    grants.addPrivate(grant.id, ["northwind", "95k"]);
-    expect(grants.isPrivate(grant.id, "northwind")).toBe(true);
-    expect(grants.isPrivate(grant.id, "zhuangzi")).toBe(false);
-    const row = ws.db.prepare("SELECT private FROM browse_grants WHERE id = ?").get(grant.id) as { private: string };
-    expect(row.private).not.toContain("northwind");
-    // Read again from the row, as a restart would.
-    expect(new BrowseGrants(ws.db, () => now).isPrivate(grant.id, "95k")).toBe(true);
+    expect(grants.live("c1")?.searches).toEqual(["Zhuangzi The Complete Writings"]);
+    expect(grants.take(grant.id, 58)).toBe(true);
+    expect(grants.take(grant.id, 3)).toBe(false);
+    expect(grants.take(grant.id, 2)).toBe(true);
+    expect(grants.take(grant.id, 1)).toBe(false);
   });
 
   it("is KOS's own trust table, out of sql's reach", () => {

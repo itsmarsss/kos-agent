@@ -9,7 +9,7 @@ import { ChatFlags } from "./ChatFlags.js";
 afterEach(cleanup);
 
 const READ = "After reading: a page on www.indigo.ca, an email from x@evil.example, a file offer-letter.md";
-const GRANT: BrowsingGrant = { id: 3, sites: ["indigo.ca", "bookcity.ca", "bmvbookshop.com", "adifferentbooklist.com"], purpose: "Compare paperback prices", until: Date.UTC(2026, 11, 9, 6, 50) };
+const GRANT: BrowsingGrant = { id: 3, sites: ["indigo.ca", "bookcity.ca", "bmvbookshop.com", "adifferentbooklist.com"], purpose: "Compare paperback prices", searches: ["Zhuangzi The Complete Writings"], until: Date.UTC(2026, 11, 9, 6, 50) };
 
 /** The flags as a chat header holds them: the host's state, cleared when the owner trusts it. */
 function Header({ trust }: { trust: () => Promise<void> }): ReactElement {
