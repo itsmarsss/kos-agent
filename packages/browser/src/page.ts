@@ -207,6 +207,8 @@ const DATA = new Set(["XHR", "Fetch"]);
 const STILL_LOADING = "The page may still be loading; look again before relying on what it shows.";
 /** The world KOS's own page-side scripts run in, apart from the page's. */
 const WORLD = "kos-hands";
+/** KOS's world for what the model asks of a page (a selector, a waited-for text, a scope): apart from the hands' own, made where the browser can. */
+const PROBE_WORLD = "kos-probe";
 const EVAL_MS = 10_000;
 /** Moves between a drag's press and its release, as a hand would make them. */
 const DRAG_STEPS = 8;
@@ -393,6 +395,8 @@ export class Page {
   /** The document the refs belong to. */
   private documentId = "";
   private mainFrame = "";
+  /** KOS's probe world in the main frame, made once a document (forgotten with the frame's worlds). */
+  private probeWorld: { frame: string; context: Promise<number | undefined> } | undefined;
   /** The site the main frame is on: its requests are the ones an action's answer waits on. */
   private site = "";
   /** When the main frame last began to load. */
@@ -636,6 +640,7 @@ export class Page {
   private forgetWorld(frame: string): void {
     this.worlds.delete(frame);
     this.partWorlds.delete(frame);
+    if (frame === this.mainFrame) this.probeWorld = undefined;
   }
 
   /** A frame gone from the page: which part it was in, and what it was attached under, with it. */
@@ -1698,8 +1703,17 @@ export class Page {
       const tree = (await this.send("Page.getFrameTree"))["frameTree"] as { frame?: { id?: string } } | undefined;
       this.mainFrame = tree?.frame?.id ?? "";
     }
-    const context = this.mainFrame ? await this.world(this.mainFrame, "") : undefined;
-    if (context === undefined) throw new Error("KOS cannot look into the page yet; try again");
+    if (!this.mainFrame) throw new Error("KOS cannot look into the page yet; try again");
+    if (this.probeWorld?.frame !== this.mainFrame) {
+      const frame = this.mainFrame;
+      this.probeWorld = { frame, context: this.send("Page.createIsolatedWorld", { frameId: frame, worldName: PROBE_WORLD }).then((r) => (typeof r["executionContextId"] === "number" ? r["executionContextId"] : undefined)) };
+    }
+    const context = await this.probeWorld.context.catch(() => undefined);
+    // Never the page's own world: a browser that will not make KOS one is not probed at all.
+    if (context === undefined) {
+      this.probeWorld = undefined;
+      throw new Error("KOS cannot look into the page with its own world here, so it does not look by a selector or for words; use refs from a look");
+    }
     return context;
   }
 
