@@ -246,6 +246,23 @@ describe("memory tools: reading the log and citing it", () => {
     expect((older["turns"] as { text: string }[]).map((t) => t.text).join("\n")).toContain("Owner, while you worked: skip the ebooks");
   });
 
+  it("recalls by a query of several words only what more than one value word, a key or the phrase picks out", async () => {
+    // The book chat's recall: seventeen claims came back for "larkspur approved vendors bookstore list", two kept from outside text.
+    facts.upsert("owner", { key: "interview_prep_active_applications", value: "a list of the applications in progress", kind: "fact", trust: "external" });
+    facts.upsert("owner", { key: "reading_list", value: "books to buy next", kind: "fact" });
+    facts.upsert("owner", { key: "bookstores", value: "approved vendors: Book City, BMV, Type Books", kind: "fact" });
+    const keys = async (query: string) => {
+      const json = (await call("memory.recall", { query })).json as unknown;
+      return ((Array.isArray(json) ? json : (json as { found: unknown[] }).found) as { key: string }[]).map((f) => f.key);
+    };
+    const found = await keys("larkspur approved vendors bookstore list");
+    expect(found).toContain("bookstores");
+    // A value that holds the one word "list" is not what was asked for; a key that names it still is.
+    expect(found).not.toContain("interview_prep_active_applications");
+    // One word is still a search for that word.
+    expect((await keys("list")).sort()).toEqual(["interview_prep_active_applications", "reading_list"]);
+  });
+
   it("counts recall with history as having shown those events", async () => {
     const [vec] = await embedder.embed(["the pantry app uses sqlite"]);
     const a = events.append({ userId: "owner", role: "owner", text: "the pantry app uses sqlite" }, vec);

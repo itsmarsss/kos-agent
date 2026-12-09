@@ -25,6 +25,30 @@ const browserAsk: ApprovalRequest = {
   rule: { tool: "browser.act", scope: "site:docs.google.com", project: null },
 };
 
+describe("a browsing grant's card on Discord and iMessage", () => {
+  const grant: ApprovalRequest = {
+    id: "60",
+    text: "x",
+    tool: "browser.grant",
+    args: { sites: ["indigo.ca", "bookcity.ca"], purpose: "Compare paperback prices for the Zhuangzi books", minutes: 20 },
+    reason: "lets KOS browse these sites in this chat without asking each step",
+  };
+
+  it("names the sites and the time, says the purpose as KOS's, what it covers and what it never does, and offers no Always", () => {
+    const card = approvalCard(grant).content;
+    expect(card).toContain("Browse indigo.ca and bookcity.ca for 20 minutes");
+    expect(card).toContain("KOS says: “Compare paperback prices for the Zhuangzi books”");
+    expect(card).toContain("Clicking links, search buttons, pages and filters");
+    expect(card).toContain("Still asks for any other site");
+    expect(card).toContain("Ends in 20 minutes, or when you end it in the chat");
+    expect(buttons(grant).map((b) => b.label)).not.toContain("Always");
+    const text = approvalLines(grant).join("\n");
+    expect(text).toContain("Browse indigo.ca and bookcity.ca for 20 minutes");
+    expect(text).toContain('KOS says: "Compare paperback prices for the Zhuangzi books"');
+    expect(text).toContain("Still asks for any other site");
+  });
+});
+
 describe("an approval card drawn from the ask view", () => {
   it("says why a held ask asks even in Auto, and what the turn read, on Discord and iMessage alike", () => {
     const held: ApprovalRequest = { id: "50", text: "x", tool: "browser.act", args: { actions: [{ click: "@e370" }] }, reason: "Clicks, types or fills on the page, in your Chrome; acts on a page after reading text you did not write, so no saved yes or Auto covers it", yours: true, heldByTaint: true, taint: [{ kind: "page", where: "platform.claude.com" }, { kind: "mail", where: "x@evil.example" }], targets: { e370: { role: "button", name: "Create key" } } };
