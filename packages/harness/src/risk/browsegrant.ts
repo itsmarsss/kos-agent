@@ -1,4 +1,4 @@
-import { onGrantSite, registrableDomain, type AskTargets } from "@kos/shared";
+import { onGrantSite, type AskTargets } from "@kos/shared";
 import type { Step, TargetFacts } from "@kos/browser";
 
 import { addressesIn } from "./beyondauto.js";
@@ -8,22 +8,27 @@ import { tokensOf } from "./words.js";
 /**
  * What a browsing grant covers, call by call (see @kos/shared browsegrant).
  *
- * A grant names hosts; the owner approved it once for a task in one chat. A
- * browser call it covers runs without asking, in Ask and in Auto, though the
- * turn has read pages (it has: that is what browsing is). What it may not do
- * is carry what the owner did not mean to send. A word test bounds which
- * words a step may carry; it cannot bound the information in which of them
- * it picks, so the test is strict where that matters:
+ * A grant names hosts; the owner approved it once for a task in one chat.
+ * A browser call it covers runs without asking, in Ask and in Auto, though
+ * the turn has read pages (it has: that is what browsing is). What it may
+ * not do is carry what the owner did not mean to send. A test of which
+ * words a step uses bounds its vocabulary, not the information in how it
+ * strings them, so the test is of shape: each value a step carries (a query
+ * value, a path segment, a fragment, a typed search, a chosen option) must
+ * be exactly one of
  *
- * - The owner's words in the chat, the grant's purpose and hosts, and a few
- *   words addresses are built from are free.
- * - A granted page's words count only as whole phrases the page shows
- *   together (a title, an author, a link's text, a link's path segment),
- *   never recombined, and never once the chat has read the owner's private
- *   data by a tool: then a step carries the owner's words or none.
- * - A bare number or a single character is free only as the owner's.
- * - A word of private data the chat read always asks.
- * - An address inside a model-built address asks (an open redirector).
+ * - one contiguous run of one of the owner's own messages in the chat,
+ * - one contiguous run of the purpose the owner approved, or
+ * - one whole phrase the same host's page showed this turn (a piece of its
+ *   text between separators, a path segment or query key of a link it gave),
+ *
+ * never two put together. A word of the owner's private data asks even when
+ * the owner said it (the purpose aside, which the owner read on the card).
+ * After a tool has read private data, page phrases are out too. Query keys
+ * and a few fixed sort values are the only words KOS supplies itself; page
+ * numbers and the rest come by links the page gave, followed as written.
+ * What that leaves is a choice among allowed values, about log2 of the
+ * choices per step, held to a cap of steps per grant and per minute.
  *
  * The static judge here runs before a call; `grantStep` judges each step of
  * a covered run on the page itself, just before it runs, against an
@@ -32,18 +37,45 @@ import { tokensOf } from "./words.js";
 
 /** The words a call is held to. */
 export interface GrantWords {
-  /** The owner's words while the grant lives, its purpose and its hosts, as tokens (joined runs of two or three included). */
-  owners(token: string): boolean;
-  /** Whether these tokens, exactly, are one whole phrase a granted page showed this turn. */
-  phrase(tokens: readonly string[]): boolean;
+  /** Whether these tokens are one contiguous run of one of the owner's own messages in the chat (joined words allowed: "zhuang zi" is "zhuangzi"). */
+  ownerRun(tokens: readonly string[]): boolean;
+  /** Whether these tokens are one contiguous run of the purpose the owner approved. */
+  purposeRun(tokens: readonly string[]): boolean;
+  /** Whether these tokens, exactly, are one whole phrase this host's page showed this turn. */
+  phrase(host: string, tokens: readonly string[]): boolean;
   /** In the owner's private data the chat has in front of it: memory, files, tables, other chats. */
   isPrivate(token: string): boolean;
-  /** The chat read the owner's private data by a tool: a page's words then carry nothing out. */
+  /** The chat read the owner's private data by a tool: a page's phrases then carry nothing out. */
   holdsPrivate: boolean;
+  /** A host the owner or the purpose named, or a granted page linked: one tap may add it. */
+  knownHost(host: string): boolean;
   /** An address outside text gave as written, still free to follow: following it carries nothing of the turn's. */
   linked(url: string): boolean;
   /** An address the owner wrote, whole. */
   ownerTyped(url: string): boolean;
+}
+
+/** Tokens joined as one string with where each token ends, to find a run that may join words. */
+export function runIndex(tokens: readonly string[]): { joined: string; ends: Set<number>; starts: Set<number> } {
+  let joined = "";
+  const ends = new Set<number>();
+  const starts = new Set<number>();
+  for (const t of tokens) {
+    starts.add(joined.length);
+    joined += t;
+    ends.add(joined.length);
+  }
+  return { joined, ends, starts };
+}
+
+/** Whether `tokens`, joined, sit in `index` starting and ending on its token boundaries: one contiguous run of it. */
+export function inRun(index: { joined: string; ends: Set<number>; starts: Set<number> }, tokens: readonly string[]): boolean {
+  const want = tokens.join("");
+  if (!want) return false;
+  for (let at = index.joined.indexOf(want); at !== -1; at = index.joined.indexOf(want, at + 1)) {
+    if (index.starts.has(at) && index.ends.has(at + want.length)) return true;
+  }
+  return false;
 }
 
 /** What the grant says of one call. */
@@ -83,13 +115,20 @@ const SEARCH_FIELD = /search|keyword|query|\bfind\b|^q\b|\bq$|^s\b|^term/i;
 /** A button that pages through results, by its words. */
 const PAGER = /^(next|previous|prev|more|load more|show more|see more|page \d{1,3}|\d{1,3}|[›»‹«]|next page|previous page)$/i;
 
-/** Roles a filter or a sort shows its options as. */
-const OPTION_ROLES = new Set(["tab", "option", "radio", "checkbox", "switch", "menuitemradio", "menuitemcheckbox"]);
+/** Roles a page's tabs and a list's options take: navigation on their own. */
+const STANDALONE_ROLES = new Set(["tab", "option", "menuitemradio"]);
 
-/** Words KOS writes into addresses itself: the shape of a search or a listing, never anything read. Multi-letter words only. */
-const ADDRESS_WORDS = new Set(
-  "search query keyword keywords term terms find results result page sort order by asc desc filter filters browse catalog catalogue category categories collection collections product products item items shop store books book title author isbn format type lang language en fr us ca uk gb view list grid all new used paperback hardcover price relevance".split(" "),
+/** Roles a filter's ticks take: navigation only inside a search form on a granted host. */
+const FILTER_ROLES = new Set(["radio", "checkbox", "switch", "menuitemcheckbox"]);
+
+/** Query keys KOS may write itself: the shape of a search or a listing. Keys only, never values. */
+const KEY_WORDS = new Set(
+  "q s k p t query search keyword keywords term terms find page sort order sortby sort_by orderby order_by filter filters category categories format type lang language view".split(" "),
 );
+
+/** Sort keys, and the few values KOS may give one: a fixed set, so a value says nothing. */
+const SORT_KEYS = new Set(["sort", "order", "sortby", "sort_by", "orderby", "order_by"]);
+const SORT_VALUES = new Set(["asc", "desc", "price", "price_asc", "price_desc", "newest", "relevance", "rating", "popular", "popularity"]);
 
 /** Words too common to say anything of the owner: private data or not, a page's use of one is the page's. */
 const COMMON = new Set(
@@ -101,39 +140,20 @@ function slight(token: string): boolean {
   return token.length < 2 || /^\d+$/.test(token);
 }
 
-/** The longest page phrase a step may carry whole. */
-const PHRASE_MAX = 12;
-
 /**
- * Why a value a call carries asks under the grant, or false. Its tokens are
- * read in order: an owner's word or an address word is free; anything else
- * must start a whole page phrase that the next tokens spell exactly.
+ * Why one value a step carries to `host` asks under the grant, or false: it
+ * must be exactly one run of one owner message, one run of the purpose, or
+ * one whole phrase that host showed; private words ask even as the owner's.
  */
-export function wordsAsk(text: string, words: GrantWords): string | false {
+export function valueAsks(text: string, host: string, words: GrantWords): string | false {
   const tokens = tokensOf(text);
-  for (let i = 0; i < tokens.length; ) {
-    const token = tokens[i]!;
-    // A whole page phrase first, so "the essential writings" is read as the title it is, not as "the" and then a fragment.
-    let matched = 0;
-    if (!words.holdsPrivate) {
-      for (let n = Math.min(PHRASE_MAX, tokens.length - i); n >= 1 && !matched; n--) {
-        const run = tokens.slice(i, i + n);
-        if (words.phrase(run) && !run.every(slight) && !run.some((t) => words.isPrivate(t) && !COMMON.has(t))) matched = n;
-      }
-    }
-    if (matched) {
-      i += matched;
-      continue;
-    }
-    if (words.owners(token) || (ADDRESS_WORDS.has(token) && !slight(token))) {
-      i++;
-      continue;
-    }
-    if (words.isPrivate(token) && !COMMON.has(token)) return "carries words from your own data the chat has read";
-    if (words.holdsPrivate) return "carries words you did not write, after the chat read your data";
-    return "carries words that are neither yours nor a phrase on the sites' pages";
-  }
-  return false;
+  if (!tokens.length) return false;
+  const purpose = words.purposeRun(tokens);
+  if (!purpose && tokens.some((t) => words.isPrivate(t) && !COMMON.has(t))) return "carries words from your own data the chat has read";
+  if (purpose || words.ownerRun(tokens)) return false;
+  if (words.holdsPrivate) return "carries words you did not write, after the chat read your data";
+  if (!tokens.every(slight) && words.phrase(host, tokens)) return false;
+  return `carries words that are not one run of yours, of the task's, or one whole phrase ${host} showed`;
 }
 
 /** Decoded, as a component of an address is read. */
@@ -154,16 +174,10 @@ function innerAddress(part: string): boolean {
 /** What a path segment's last dot names when it is a file, not a host. */
 const FILE_ENDINGS = new Set(["html", "htm", "php", "asp", "aspx", "jsp", "cfm", "json", "xml", "pdf", "jpg", "jpeg", "png", "gif", "webp", "svg", "txt"]);
 
-/** One-letter query keys a search is built with: free as a key, never as a value. */
-const KEY_LETTERS = new Set(["q", "s", "k", "p", "t"]);
-
-/** The parts of an address past its host, decoded: each path segment, each query key and value, the fragment. */
-function addressParts(url: URL): { text: string; key?: true }[] {
-  return [
-    ...url.pathname.split("/").filter(Boolean).map((p) => ({ text: decoded(p) })),
-    ...[...url.searchParams].flatMap(([k, v]) => [{ text: k, key: true as const }, { text: v }]),
-    ...(url.hash ? [{ text: decoded(url.hash.slice(1)) }] : []),
-  ];
+/** Whether any part of an address past its host carries another address. */
+function innerAddresses(url: URL): boolean {
+  const parts = [...url.pathname.split("/").filter(Boolean).map(decoded), ...[...url.searchParams].flatMap(([k, v]) => [k, v]), ...(url.hash ? [decoded(url.hash.slice(1))] : [])];
+  return parts.some(innerAddress);
 }
 
 /** Every address a browser call names: under its address keys, its urls, and written anywhere in it (a script, text typed). */
@@ -202,22 +216,25 @@ function addressAsks(raw: string, hosts: readonly string[], words: GrantWords, o
   if (url.port !== "") return "opens an address on another port";
   const host = url.hostname.toLowerCase();
   if (!onGrantSite(host, hosts)) {
-    // The host's own labels below its site are words the model chose: judged like any.
-    const site = registrableDomain(host);
-    const labels = host === site ? "" : host.slice(0, -site.length - 1).split(".").filter((l) => l !== "www").join(" ");
-    const why = labels ? wordsAsk(labels, words) : false;
-    if (why) return `opens ${host}, whose name ${why}`;
+    // A host's name, its site's own label included, is words the model chose: one tap adds it only when the owner, the purpose or a granted page named it.
+    if (!words.knownHost(host)) return `opens ${host}, a host nobody here named`;
     off.add(host);
   }
   if (words.linked(raw) || words.ownerTyped(raw)) return false;
-  const parts = addressParts(url);
-  if (parts.some((p) => innerAddress(p.text))) return `opens an address on ${host} that carries another address`;
-  for (const part of parts) {
-    if (part.key && KEY_LETTERS.has(part.text.toLowerCase())) continue;
-    const why = wordsAsk(part.text, words);
-    if (why) return `opens an address on ${host} that ${why}`;
+  if (innerAddresses(url)) return `opens an address on ${host} that carries another address`;
+  for (const segment of url.pathname.split("/").filter(Boolean)) {
+    const why = valueAsks(decoded(segment), host, words);
+    if (why) return `opens an address on ${host} whose path ${why}`;
   }
-  return false;
+  for (const [key, value] of url.searchParams) {
+    const k = key.toLowerCase();
+    if (!KEY_WORDS.has(k) && !words.phrase(host, tokensOf(key))) return `opens an address on ${host} with a query key nobody gave`;
+    if (SORT_KEYS.has(k) && SORT_VALUES.has(value.toLowerCase())) continue;
+    const why = valueAsks(value, host, words);
+    if (why) return `opens an address on ${host} whose query ${why}`;
+  }
+  const fragment = url.hash ? valueAsks(decoded(url.hash.slice(1)), host, words) : false;
+  return fragment ? `opens an address on ${host} whose fragment ${fragment}` : false;
 }
 
 /** The page's name for a ref target, when a look listed it. */
@@ -227,7 +244,7 @@ function seenName(target: unknown, targets: AskTargets | undefined): string | un
 }
 
 /** Why a step, as the model wrote it, is more than a grant runs, or false. The page judges the rest as it runs (grantStep). */
-function stepAsks(step: Record<string, unknown>, previous: string | undefined, targets: AskTargets | undefined, words: GrantWords): string | false {
+function stepAsks(step: Record<string, unknown>, previous: string | undefined, host: string, targets: AskTargets | undefined, words: GrantWords): string | false {
   const kind = Object.keys(step)[0] ?? "";
   const value = step[kind];
   if (MOVES.has(kind) || kind === "open") return false;
@@ -240,6 +257,8 @@ function stepAsks(step: Record<string, unknown>, previous: string | undefined, t
   }
   if (!TARGETED.has(kind)) return "does more than navigate";
   const target = kind === "fill" || kind === "type" || kind === "select" ? (value as { target?: unknown } | undefined)?.target : value;
+  // Under a grant a step aims at a ref a look listed, never a selector, whose match nobody saw.
+  if (typeof target !== "string" || !/^@e\d+$/.test(target)) return "aims by a selector; under the grant a step aims at a ref from the last look";
   const name = seenName(target, targets);
   if (name !== undefined && !name.trim()) return "presses a control the page left unnamed";
   const written = typeof target === "string" ? target : JSON.stringify(target ?? "");
@@ -250,13 +269,16 @@ function stepAsks(step: Record<string, unknown>, previous: string | undefined, t
   if (kind === "select") {
     const o = value as { values?: unknown };
     const values = Array.isArray(o.values) ? o.values.filter((v): v is string => typeof v === "string") : typeof o.values === "string" ? [o.values] : [];
-    const why = wordsAsk(values.join(" "), words);
-    return why ? `chooses an option that ${why}` : false;
+    for (const v of values) {
+      const why = valueAsks(v, host, words);
+      if (why) return `chooses an option that ${why}`;
+    }
+    return false;
   }
   if (PRIVATE_FIELD.test(name ?? "") || PRIVATE_FIELD.test(written)) return "types into a field that is not a search";
   const text = typeof (value as { text?: unknown }).text === "string" ? (value as { text: string }).text : "";
   if (callAddresses({ text }).length || innerAddress(text)) return "types an address";
-  const why = wordsAsk(text, words);
+  const why = valueAsks(text, host, words);
   return why ? `types a search that ${why}` : false;
 }
 
@@ -287,7 +309,7 @@ export function grantCovers(call: { tool: string; input: Record<string, unknown>
         why = "does more than navigate";
         break;
       }
-      why = stepAsks(step as Record<string, unknown>, previous, call.targets, words);
+      why = stepAsks(step as Record<string, unknown>, previous, call.site!, call.targets, words);
       if (why) break;
       previous = Object.keys(step)[0];
     }
@@ -320,6 +342,8 @@ export function grantStep(step: Step, facts: TargetFacts | undefined, index: num
   if ("press" in step) return step.press === "Enter" ? (run.searched === index - 1 ? undefined : "presses Enter other than right after a search was typed") : step.press === "Escape" ? undefined : "presses keys that can press a control";
   if (!("click" in step || "check" in step || "uncheck" in step || "fill" in step || "type" in step || "select" in step)) return undefined;
   if (!facts) return "aims at something the page could not show";
+  // The frame the target is in is the grant's too: a frame of another site inside a granted page is not.
+  if (!grantAllows(facts.frame, hosts)) return "aims at something in a frame off the grant's sites";
   const name = facts.name.trim();
   if ("fill" in step || "type" in step) {
     const words = `${name} ${facts.field}`;
@@ -331,12 +355,16 @@ export function grantStep(step: Step, facts: TargetFacts | undefined, index: num
   }
   if ("select" in step) return facts.tag === "select" && searchForm(facts.form, hosts) ? undefined : "chooses in something that is not a filter";
   if (facts.form && facts.form.method !== "get") return "presses a control of a form that sends, not searches";
+  // The page's own name for it, read on the page: a control that says it pays, signs in or sends is never navigation.
+  if (NOT_NAVIGATION.test(name)) return `presses something the page calls “${name.slice(0, 40)}”`;
   if (facts.href) return grantAllows(facts.href, hosts) && name ? undefined : grantAllows(facts.href, hosts) ? "presses a link the page left unnamed" : "follows a link off the grant's sites";
   if (!name) return "presses a control the page left unnamed";
-  if (OPTION_ROLES.has(facts.role) || facts.type === "checkbox" || facts.type === "radio") return undefined;
-  if (facts.toggles) return undefined;
+  // A filter's tick or toggle only inside a search form on a granted host; a tab or a list's option on its own.
+  const filter = facts.form !== undefined && facts.form.search && searchForm(facts.form, hosts);
+  if (STANDALONE_ROLES.has(facts.role)) return undefined;
+  if (FILTER_ROLES.has(facts.role) || facts.type === "checkbox" || facts.type === "radio" || facts.toggles) return filter ? undefined : "presses a toggle outside a search form on a granted site";
   if (PAGER.test(name)) return undefined;
   const submits = (facts.tag === "button" && (facts.type === "" || facts.type === "submit")) || (facts.tag === "input" && (facts.type === "submit" || facts.type === "image"));
-  if (submits && facts.form?.search && searchForm(facts.form, hosts)) return undefined;
+  if (submits && filter) return undefined;
   return "presses a control that is not a link, a tab, a page of results, a filter or a search's own button";
 }

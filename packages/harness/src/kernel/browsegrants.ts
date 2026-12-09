@@ -26,6 +26,13 @@ export interface GrantRow extends BrowsingGrant {
   endedBy: string | null;
 }
 
+/** The most covered steps one grant runs, and in any one minute: past either, steps ask. */
+export const GRANT_STEPS_MAX = 60;
+export const GRANT_STEPS_PER_MINUTE = 10;
+
+/** The most messages of the owner's a grant keeps. */
+const MESSAGES_MAX = 200;
+
 /** The most of the owner's words a grant keeps. */
 const WORDS_MAX = 40_000;
 /** The most private word hashes a grant keeps; past it, every word counts as private. */
@@ -34,6 +41,13 @@ const PRIVATE_MAX = 50_000;
 /** A word as a grant keeps it: a short hash, so the row holds nothing readable of what the chat read. */
 function hashWord(token: string): string {
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+/** The owner's messages as a grant keeps them: the latest, within its caps. */
+function kept(messages: readonly string[]): string[] {
+  const out = messages.filter((m) => m.trim()).slice(-MESSAGES_MAX);
+  while (out.join("").length > WORDS_MAX && out.length > 1) out.shift();
+  return out;
 }
 
 interface Row {
@@ -60,7 +74,8 @@ export class BrowseGrants {
       conversation_id TEXT NOT NULL,
       sites TEXT NOT NULL,
       purpose TEXT NOT NULL,
-      words TEXT NOT NULL DEFAULT '',
+      words TEXT NOT NULL DEFAULT '[]',
+      steps TEXT NOT NULL DEFAULT '[]',
       private TEXT NOT NULL DEFAULT '[]',
       private_full INTEGER NOT NULL DEFAULT 0,
       private_read INTEGER NOT NULL DEFAULT 0,
@@ -84,13 +99,13 @@ export class BrowseGrants {
   }
 
   /** Give a grant for a chat, ending the one it had. */
-  create(input: { conversationId: string; sites: readonly string[]; purpose: string; minutes: number; words?: string }): GrantRow {
+  create(input: { conversationId: string; sites: readonly string[]; purpose: string; minutes: number; words?: readonly string[] }): GrantRow {
     const at = this.now();
     this.end(input.conversationId, "replaced");
     const id = Number(
       this.db
         .prepare(`INSERT INTO browse_grants (conversation_id, sites, purpose, words, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(input.conversationId, JSON.stringify([...new Set(input.sites)]), input.purpose, (input.words ?? "").slice(-WORDS_MAX), at, at + input.minutes * 60_000).lastInsertRowid,
+        .run(input.conversationId, JSON.stringify([...new Set(input.sites)]), input.purpose, JSON.stringify(kept(input.words ?? [])), at, at + input.minutes * 60_000).lastInsertRowid,
     );
     return this.get(id)!;
   }
@@ -124,17 +139,42 @@ export class BrowseGrants {
     this.db.prepare(`UPDATE browse_grants SET sites = ? WHERE id = ?`).run(JSON.stringify([...new Set([...grant.sites, ...sites])]), id);
   }
 
-  /** Keep the owner's own words said in the chat while the grant lives. */
+  /** Keep one of the owner's own messages said in the chat while the grant lives: its runs are words a step may carry. */
   addWords(id: number, text: string): void {
     if (!text.trim()) return;
-    const r = this.db.prepare(`SELECT words FROM browse_grants WHERE id = ?`).get(id) as { words: string } | undefined;
-    if (!r) return;
-    this.db.prepare(`UPDATE browse_grants SET words = ? WHERE id = ?`).run(`${r.words}\n${text}`.slice(-WORDS_MAX), id);
+    this.db.prepare(`UPDATE browse_grants SET words = ? WHERE id = ?`).run(JSON.stringify(kept([...this.words(id), text])), id);
   }
 
-  /** The owner's words the grant kept. */
-  words(id: number): string {
-    return (this.db.prepare(`SELECT words FROM browse_grants WHERE id = ?`).get(id) as { words: string } | undefined)?.words ?? "";
+  /** The owner's messages the grant kept, each whole: a step's value is one run of one of them. */
+  words(id: number): string[] {
+    const r = this.db.prepare(`SELECT words FROM browse_grants WHERE id = ?`).get(id) as { words: string } | undefined;
+    try {
+      const v = JSON.parse(r?.words ?? "[]") as unknown;
+      return Array.isArray(v) ? v.filter((m): m is string => typeof m === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Count a covered step against the grant's caps, or say it is past them:
+   * at most GRANT_STEPS_MAX in all and GRANT_STEPS_PER_MINUTE in any minute.
+   * A step past a cap asks, so what a choice among allowed values can spell
+   * is bounded by the steps a grant runs.
+   */
+  take(id: number): boolean {
+    const r = this.db.prepare(`SELECT steps FROM browse_grants WHERE id = ?`).get(id) as { steps: string } | undefined;
+    let steps: number[] = [];
+    try {
+      const v = JSON.parse(r?.steps ?? "[]") as unknown;
+      if (Array.isArray(v)) steps = v.filter((n): n is number => typeof n === "number");
+    } catch {
+      return false;
+    }
+    const at = this.now();
+    if (steps.length >= GRANT_STEPS_MAX || steps.filter((t) => t > at - 60_000).length >= GRANT_STEPS_PER_MINUTE) return false;
+    this.db.prepare(`UPDATE browse_grants SET steps = ? WHERE id = ?`).run(JSON.stringify([...steps, at]), id);
+    return true;
   }
 
   private privateOf(id: number): { set: Set<string>; full: boolean } {

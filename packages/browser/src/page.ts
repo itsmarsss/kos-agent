@@ -347,8 +347,10 @@ const CHECKED_ORIGIN = /^https?:\/\/[^/\s]+$/;
 /**
  * What an element a step aims at is, read from the page just before the step
  * runs, for a browsing grant's allow-list (harness risk/browsegrant.ts). Read
- * in the page's own world: a hostile page can lie about its own elements, and
- * can navigate on its own, but carries only what it already knows.
+ * in KOS's own isolated world in the element's frame, so markup injected into
+ * a page (a review, a listing) cannot dress a control up as another by
+ * patching what scripts see; the site's own code still decides what its
+ * elements do, and can navigate on its own.
  */
 export interface TargetFacts {
   tag: string;
@@ -363,8 +365,10 @@ export interface TargetFacts {
   field: string;
   /** A disclosure: aria-expanded, or a summary. */
   toggles: boolean;
-  /** The form it submits, when in one: its method and absolute action, and whether it holds a search field. */
+  /** The form it submits, when in one: its method and absolute action (a submitter's own formmethod and formaction first), and whether it holds a search field. */
   form?: { method: string; action: string; search: boolean };
+  /** The address of the frame the element is in. */
+  frame: string;
 }
 
 export interface Look {
@@ -835,9 +839,11 @@ export class Page {
 
   // Acting.
 
-  /** What the element a step aims at is, for a grant's allow-list; throws as a step would for a target that is not there. */
+  /** What the element a step aims at is, for a grant's allow-list, read in KOS's isolated world of its frame; throws as a step would for a target that is not there. */
   async targetFacts(target: string): Promise<TargetFacts> {
-    return this.call<TargetFacts>(await this.element(target), function (this: Element) {
+    const spot = await this.element(target);
+    const { frame } = await this.spotOf(spot);
+    return this.callIn<TargetFacts>(frame, spot.node, function (this: Element) {
       const el = this as HTMLElement & { form?: HTMLFormElement | null; labels?: NodeListOf<HTMLLabelElement> | null; value?: string };
       const line = (v: string | null | undefined): string => (v ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
       const absolute = (v: string | null): string => {
@@ -848,10 +854,14 @@ export class Page {
           return "";
         }
       };
-      const link = el.closest("a[href], area[href]");
-      const form = el.closest("form");
+      // The element itself is the link, or it is not one: a button inside a link is the button.
+      const link = el.matches("a[href], area[href]") ? el : null;
+      // Its form as the browser submits it: el.form follows form=, and a submitter's own formmethod and formaction win.
+      const form = (el.form !== undefined ? el.form : el.closest("form")) ?? null;
       const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] ? el.labels[0].textContent : "") || el.getAttribute("placeholder") || el.getAttribute("title") || el.textContent || (typeof el.value === "string" ? el.value : "");
       const search = 'input[type=search i], [role=searchbox], input[name=q], input[name=s], input[name=query], input[name=keyword], input[name=keywords], input[name=search], input[name=term]';
+      const method = (el.getAttribute("formmethod") ?? form?.getAttribute("method") ?? "get").toLowerCase();
+      const action = el.hasAttribute("formaction") ? absolute(el.getAttribute("formaction")) : absolute(form?.getAttribute("action") ?? "");
       return {
         tag: el.tagName.toLowerCase(),
         type: (el.getAttribute("type") ?? "").toLowerCase(),
@@ -860,7 +870,8 @@ export class Page {
         name: line(label),
         field: line(`${el.getAttribute("name") ?? ""} ${el.id ?? ""}`),
         toggles: el.hasAttribute("aria-expanded") || el.tagName === "SUMMARY",
-        ...(form ? { form: { method: (form.getAttribute("method") ?? "get").toLowerCase(), action: absolute(form.getAttribute("action") ?? ""), search: form.querySelector(search) !== null } } : {}),
+        ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)) } } : {}),
+        frame: location.href,
       };
     });
   }

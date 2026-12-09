@@ -38,17 +38,35 @@ export interface BrowsingGrant {
 }
 
 /**
- * Hosts a grant never names: where the owner signs in, reads mail, pays or
- * runs things, which a browsing task has no business going through. Kept
- * small on purpose: label prefixes such hosts use, and a few hosts by name.
- * A host not here is still held to navigation only; this keeps the obvious
- * ones off the card altogether.
+ * Hosts a grant never names: where the owner signs in, reads mail or files,
+ * talks to people, pays or banks, or runs things. Kept as patterns rather
+ * than a long list: any label of the host (www. aside) that names such a
+ * place; a workspace app's label on a few providers' domains; a bank in the
+ * site's own name; and a few sites that are an account through and through.
+ * A host not caught here is still held to navigation only; this keeps the
+ * obvious ones off the card altogether.
  */
-const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|auth|sso|id|identity|mail|webmail|inbox|console|admin|dashboard|billing|pay|payments?|checkout|wallet|bank|banking)$/;
-const ACCOUNT_HOSTS = new Set([
-  "outlook.live.com", "outlook.office.com", "outlook.office365.com", "appleid.apple.com", "icloud.com", "www.icloud.com",
-  "paypal.com", "www.paypal.com", "venmo.com", "wise.com", "stripe.com", "dashboard.stripe.com", "portal.azure.com",
+const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|auth|sso|id|identity|mail|webmail|inbox|console|admin|dashboard|billing|pay|payments?|checkout|wallet|bank|banking|onlinebanking|online-banking|ebanking|netbanking|secure|portal)$/;
+/** Providers whose subdomains are the owner's workspace apps: drive, docs, calendar and so on. */
+const WORKSPACE = /^(drive|docs|sheets|slides|calendar|messages|meet|chat|contacts|photos|keep|app|web|teams|outlook|onedrive|files)\.(google|microsoft|live|office|office365|slack|whatsapp|zoom|icloud|dropbox)\.com$/;
+/** Sites that are an account through and through, by their own name. */
+const ACCOUNT_SITES = new Set([
+  "github.com", "gitlab.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "notion.so", "chatgpt.com", "claude.ai",
+  "dropbox.com", "whatsapp.com", "slack.com", "icloud.com", "paypal.com", "venmo.com", "wise.com", "stripe.com", "chase.com",
+  "outlook.live.com", "outlook.office.com", "outlook.office365.com", "appleid.apple.com", "portal.azure.com",
 ]);
+
+/** Whether a host is one where the owner signs in, reads mail, pays or works: refused as a grant's host. */
+function accountHost(host: string): boolean {
+  const bare = host.startsWith("www.") ? host.slice(4) : host;
+  const labels = bare.split(".");
+  const site = labels.slice(-2).join(".");
+  if (ACCOUNT_SITES.has(bare) || ACCOUNT_SITES.has(site) || WORKSPACE.test(bare)) return true;
+  // Every label below the top level, the site's own name included: secure.chase.com, onlinebanking.examplebank.ca.
+  if (labels.slice(0, -1).some((l) => ACCOUNT_LABELS.test(l))) return true;
+  // A bank in a name: rbcroyalbank.com, bankofamerica.com, examplebank.co.uk.
+  return labels.slice(0, -1).some((l) => /bank/.test(l));
+}
 
 /**
  * The host a grant names for what the model wrote, exactly, or why it cannot
@@ -70,7 +88,7 @@ export function grantSite(raw: string): { site: string } | { refused: string } {
     return { refused: `${host || raw.slice(0, 60)} is not a public site` };
   }
   if (isPublicSuffix(host)) return { refused: `${host} is a suffix anyone registers under, not one site` };
-  if (ACCOUNT_HOSTS.has(host) || ACCOUNT_LABELS.test(host.split(".")[0]!)) return { refused: `${host} is where you sign in, read mail or pay, which a browsing grant never covers` };
+  if (accountHost(host)) return { refused: `${host} is where you sign in, read mail or pay, which a browsing grant never covers` };
   return { site: host };
 }
 

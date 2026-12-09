@@ -210,7 +210,7 @@ import {
   type ChatCommand,
   type CommandResult,
 } from "./chatcommands.js";
-import { compactHistory } from "./compact.js";
+import { COMPACTED_PREFIX, compactHistory } from "./compact.js";
 
 export interface KernelOptions {
   rootDir: string;
@@ -544,6 +544,16 @@ export interface TurnRecall {
 }
 
 const RECALLS_KEPT = 200;
+
+/** The owner's own words in a message of a chat's history: a user message they wrote (no origin, or their own words passed on), never a summary or anyone else's. */
+function ownerWordsOf(message: ModelMessage): string[] {
+  if (message.role !== "user") return [];
+  const from = message.origin?.from;
+  if (from && from.owner !== true) return [];
+  if (message.origin?.room) return [];
+  const words = (typeof message.content === "string" ? [message.content] : message.content.flatMap((b) => (b.type === "text" ? [b.text] : []))).filter((t) => !t.startsWith(COMPACTED_PREFIX));
+  return words;
+}
 
 export class Kernel {
   readonly workspace: Workspace;
@@ -4026,7 +4036,7 @@ export class Kernel {
     const conversationId = caller.getStore();
     if (!conversationId) throw new Error("a browsing grant is for a chat");
     const turn = turnTaint();
-    const given = this.browseGrants.create({ conversationId, ...grant, ...(turnOrigin()?.said ? { words: turnOrigin()!.said } : {}) });
+    const given = this.browseGrants.create({ conversationId, ...grant, ...(isOwnerTurn() && turnOrigin()?.said ? { words: [turnOrigin()!.said] } : {}) });
     if (turn) {
       this.browseGrants.addPrivate(given.id, turn.privateTokens());
       if (turn.private) this.browseGrants.markRead(given.id);
@@ -4053,17 +4063,15 @@ export class Kernel {
     ].join(" ");
   }
 
-  /** Of these hosts, those the owner never wrote in this chat: their words this turn and their messages in its history. */
+  /**
+   * Of these hosts, those the owner never wrote in this chat: their words
+   * this turn and their own messages in its history, never a summary of it,
+   * a guest's or a room's, or another chat's passed on.
+   */
   unnamedHosts(sites: readonly string[]): string[] {
     const conversationId = caller.getStore();
     const said = [isOwnerTurn() ? (turnOrigin()?.said ?? "") : ""];
-    if (conversationId) {
-      for (const message of this.sessions.historyForPrompt(conversationId)) {
-        if (message.role !== "user") continue;
-        if (typeof message.content === "string") said.push(message.content);
-        else for (const block of message.content) if (block.type === "text") said.push(block.text);
-      }
-    }
+    if (conversationId) for (const message of this.sessions.historyForPrompt(conversationId)) said.push(...ownerWordsOf(message));
     const text = said.join("\n").toLowerCase();
     const written = (host: string): boolean => new RegExp(`(^|[^a-z0-9.-])${host.replace(/\./g, "\\.")}($|[^a-z0-9-])`).test(text);
     return sites.filter((site) => !written(site) && !written(site.replace(/^www\./, "")));
