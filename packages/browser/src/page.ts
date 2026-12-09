@@ -365,12 +365,19 @@ export interface TargetFacts {
   field: string;
   /** A disclosure: aria-expanded, or a summary. */
   toggles: boolean;
-  /** The form it submits, when in one: its method and absolute action (a submitter's own formmethod and formaction first), and whether it holds a search field. */
+  /**
+   * The form it submits, when in one: its method and absolute action, and
+   * whether it holds a search field. A submit button's own formmethod and
+   * formaction first; for a field, which Enter submits through the form's
+   * default button, that button's.
+   */
   form?: { method: string; action: string; search: boolean };
   /** The address of the frame the element is in. */
   frame: string;
   /** A select's option values, for a step that chooses among them. */
   options?: string[];
+  /** Its autocomplete attribute, lowercased: what the page says a field holds. */
+  autocomplete?: string;
 }
 
 export interface Look {
@@ -779,7 +786,7 @@ export class Page {
   /** The page's words, or the words of what a selector names, with the links among them. */
   async read(selector?: string): Promise<string> {
     if (selector) this.refsOnly(`reading ${selector}`);
-    const got = await this.value<{ text: string; links: { text: string; href: string }[]; matched: number } | null>(
+    const got = await this.probe<{ text: string; links: { text: string; href: string }[]; matched: number } | null>(
       `(${inpage.readPage.toString()})(${JSON.stringify(selector ?? null)})`,
     );
     if (!got) throw new Error(selector ? `nothing on the page matches ${selector}` : "the page has nothing to read");
@@ -862,8 +869,11 @@ export class Page {
       const form = (el.form !== undefined ? el.form : el.closest("form")) ?? null;
       const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] ? el.labels[0].textContent : "") || el.getAttribute("placeholder") || el.getAttribute("title") || el.textContent || (typeof el.value === "string" ? el.value : "");
       const search = 'input[type=search i], [role=searchbox], input[name=q], input[name=s], input[name=query], input[name=keyword], input[name=keywords], input[name=search], input[name=term]';
-      const method = (el.getAttribute("formmethod") ?? form?.getAttribute("method") ?? "get").toLowerCase();
-      const action = el.hasAttribute("formaction") ? absolute(el.getAttribute("formaction")) : absolute(form?.getAttribute("action") ?? "");
+      // What submits: the element if it is a submit button, else (Enter in a field) the form's default button, its first submit button, form= ones outside it included.
+      const submits = (e: Element): boolean => (e.tagName === "BUTTON" && ((e.getAttribute("type") ?? "submit").toLowerCase() === "submit")) || (e.tagName === "INPUT" && ["submit", "image"].includes((e.getAttribute("type") ?? "").toLowerCase()));
+      const submitter = submits(el) ? el : form ? (Array.from(form.elements).find(submits) ?? null) : null;
+      const method = (submitter?.getAttribute("formmethod") ?? form?.getAttribute("method") ?? "get").toLowerCase();
+      const action = submitter?.hasAttribute("formaction") ? absolute(submitter.getAttribute("formaction")) : absolute(form?.getAttribute("action") ?? "");
       return {
         tag: el.tagName.toLowerCase(),
         type: (el.getAttribute("type") ?? "").toLowerCase(),
@@ -875,6 +885,7 @@ export class Page {
         ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)) } } : {}),
         frame: location.href,
         ...(el instanceof HTMLSelectElement ? { options: Array.from(el.options).map((o) => o.value) } : {}),
+        ...(el.hasAttribute("autocomplete") ? { autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase() } : {}),
       };
     });
   }
@@ -1610,7 +1621,7 @@ export class Page {
     const end = this.now() + limit;
     while (this.now() < end) {
       // Each probe bounded by what is left, so a page slow to answer does not carry the wait past its grant.
-      if (await this.value<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch(() => false)) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
+      if (await this.probe<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch(() => false)) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
       await this.pause(200);
     }
     throw new Error(`waited ${limit / 1000}s and ${JSON.stringify(value)} ${kind === "gone" ? "is still there" : "never appeared"}`);
@@ -1629,7 +1640,7 @@ export class Page {
     this.refsOnly(`aiming at ${target}`);
     const byText = textSelector(target);
     const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)})` : `document.querySelector(${JSON.stringify(target)})`;
-    const found = await this.send("Runtime.evaluate", { expression, objectGroup: GROUP }, EVAL_MS);
+    const found = await this.send("Runtime.evaluate", { expression, objectGroup: GROUP, contextId: await this.isolated() }, EVAL_MS);
     if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${target}`);
@@ -1674,6 +1685,29 @@ export class Page {
     const answer = await this.sendVia(spot.via, "Runtime.callFunctionOn", { objectId, functionDeclaration: fn.toString(), objectGroup: GROUP }, EVAL_MS);
     const other = (answer["result"] as { objectId?: string } | undefined)?.objectId;
     return other ? this.backendOf(other, spot.via) : undefined;
+  }
+
+  /**
+   * KOS's own isolated world in the tab's main frame: where a selector, a
+   * text probe or a scope the model wrote is evaluated, so the page's own
+   * scripts (a hooked querySelector or String.prototype.includes) never see
+   * what the model looks for. The page's DOM is shared; its JavaScript is not.
+   */
+  private async isolated(): Promise<number> {
+    if (!this.mainFrame) {
+      const tree = (await this.send("Page.getFrameTree"))["frameTree"] as { frame?: { id?: string } } | undefined;
+      this.mainFrame = tree?.frame?.id ?? "";
+    }
+    const context = this.mainFrame ? await this.world(this.mainFrame, "") : undefined;
+    if (context === undefined) throw new Error("KOS cannot look into the page yet; try again");
+    return context;
+  }
+
+  /** An expression in KOS's isolated world of the main frame, its answer by value: a probe the page's scripts never see. */
+  private async probe<T>(expression: string, timeoutMs = EVAL_MS): Promise<T> {
+    const answer = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, contextId: await this.isolated() }, timeoutMs);
+    if (answer["exceptionDetails"]) throw new Error(this.thrown(answer["exceptionDetails"]));
+    return (answer["result"] as { value?: T } | undefined)?.value as T;
   }
 
   /** An expression in the page, its answer by value. */
@@ -2072,7 +2106,7 @@ export class Page {
 
   /** Every node inside what a selector names, through shadow roots and frames. */
   private async scopeNodes(scope: string): Promise<Set<number>> {
-    const found = await this.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(scope)})`, objectGroup: GROUP }, EVAL_MS);
+    const found = await this.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(scope)})`, objectGroup: GROUP, contextId: await this.isolated() }, EVAL_MS);
     if (found["exceptionDetails"]) throw new Error(`${scope} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${scope}`);
