@@ -79,6 +79,13 @@ describe("GuardedTools", () => {
     expect(approvals.pending()[0]?.waits).toBe(false);
   });
 
+  it("audit H4: puts no line of the model's on a browsing grant's ask, where it would read as the owner's choice", async () => {
+    registry.register({ name: "browser.grant", description: "g", inputSchema: { type: "object" } }, () => "granted", { floor: "risky" });
+    const tools = guarded({ conversationId: "c1", whyFor: () => "I'll compare prices on the four stores you use.", waitForApproval: false });
+    await tools.execute("browser.grant", { sites: ["www.indigo.ca"], purpose: "Compare prices", minutes: 20 });
+    expect(approvals.pending()[0]?.why ?? undefined).toBeUndefined();
+  });
+
   it("marks the ask of a turn that holds for the answer, attended or not", async () => {
     registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", { floor: "risky" });
     const stop = new AbortController();

@@ -9,7 +9,7 @@ import { EventLog } from "../memory/events.js";
 import { ModuleLoader, toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { createSearchModule } from "./search.js";
+import { createSearchModule, withholdOutside } from "./search.js";
 
 /**
  * Resolve a real rg binary without a shell, so a shell alias cannot fake a hit.
@@ -92,6 +92,14 @@ describe("search module", () => {
     expect((await registry.execute("search.grep", { pattern: "Larkspur", path: "workspace:projects/prep/offer.md" })).content).toContain("moot");
     expect((await registry.execute("search.grep", { pattern: "Larkspur", path: "workspace:projects/prep/uploads" })).content).toContain("intern");
   }, 30_000);
+
+  it("audit L12: leaves out a hit in a file from outside whose own path holds :<n>:", () => {
+    const out = withholdOutside(["notes/a:3:b.md:7:larkspur vendor", "books.md:2:larkspur stock", "notes/c.md:4:see x:9: larkspur"].join("\n"), ["notes/a:3:b.md"]);
+    expect(out).not.toContain("a:3:b.md");
+    expect(out).toContain("books.md:2:");
+    expect(out).toContain("notes/c.md:4:");
+    expect(out).toContain("1 matching line in 1 file");
+  });
 
   it.skipIf(!rgPath)("greps literal text and reports line numbers", async () => {
     writeFileSync(join(ws.root, "notes.txt"), "alpha\nbeta needle\ngamma\n");

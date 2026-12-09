@@ -29,6 +29,7 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { onGrant } = await import("./caller.js");
 
 type K = InstanceType<typeof Kernel>;
 type Call = { name: string; input: Record<string, unknown> };
@@ -50,7 +51,7 @@ const PAGES: Record<string, string> = {
 
 const GRANT: Call = {
   name: "browser.grant",
-  input: { sites: ["indigo.ca", "bookcity.ca"], purpose: "Compare paperback prices for Zhuangzi: The Complete Writings (Ziporyn) and The Complete Works (Watson)", minutes: 20 },
+  input: { sites: ["www.indigo.ca", "shop.bookcity.ca"], purpose: "Compare paperback prices for Zhuangzi: The Complete Writings (Ziporyn) and The Complete Works (Watson)", minutes: 20 },
 };
 
 const visit = (url: string): Call => ({ name: "browser.visit", input: { url, then: "read" } });
@@ -79,11 +80,14 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
     let chat: string;
     /** Where the stand-in tab is: what the kernel reads as the tab's site. */
     let site: string | undefined;
+    /** Whether each act the stand-in ran was held to a grant as it went. */
+    let holds: boolean[];
 
     beforeEach(async () => {
       root = mkdtempSync(join(tmpdir(), "kos-browsegrant-"));
       model = scripted();
       site = undefined;
+      holds = [];
       sdk.run = async (o) => {
         const calls: SdkToolCall[] = [];
         for (let next = model.queue.shift(); next; next = model.queue.shift()) {
@@ -106,12 +110,15 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
       kernel.registry.register(
         { name: "browser.act", description: "act", inputSchema: { type: "object" } },
         (input) => {
+          holds.push(onGrant.getStore() !== undefined);
           const open = (input["actions"] as Record<string, unknown>[]).find((s) => typeof s["open"] === "string");
           return open ? opened(String(open["open"])) : `In KOS's own browser.\nDone.\n${PAGES[site ?? ""] ?? ""}`;
         },
         { floor: "safe", escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false) },
       );
       vi.spyOn(kernel.browser, "siteOf").mockImplementation(() => site);
+      kernel.registry.unregister("browser.tabs");
+      kernel.registry.register({ name: "browser.tabs", description: "tabs", inputSchema: { type: "object" } }, () => "In KOS's own browser.\nt1 (yours, current): zyxwv qwerty: https://www.indigo.ca/", { floor: "safe" });
       writeFileSync(join(root, "offer.md"), OFFER);
       chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Zhuangzi book collection" }).id;
       kernel.modes.set(chat, { mode });
@@ -148,11 +155,11 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
     };
     const granted = () => kernel.audit.recent(200).filter((r) => r.decidedVia === "browse-grant").map((r) => r.tool);
     const isGrant = (ask: PendingAction) => ask.tool === "browser.grant";
+    const argsOf = (ask: PendingAction): Record<string, unknown> => (typeof ask.args === "string" ? (JSON.parse(ask.args) as Record<string, unknown>) : (ask.args as Record<string, unknown>));
 
-    it("asks once for the grant, then browses its sites unasked, tainted and after reading private data", async () => {
+    it("asks once for the grant, then browses its hosts unasked, tainted, each act held to the grant as it runs", async () => {
       const asked = await run(
         [
-          { name: "files.read", input: { path: "offer.md" } },
           GRANT,
           visit("https://www.indigo.ca/search?q=zhuangzi"),
           visit("https://www.indigo.ca/products/zhuangzi-the-complete-writings?variant=47246342455506"),
@@ -166,10 +173,56 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
       expect(asked.map((a) => a.tool)).toEqual(["browser.grant"]);
       expect(asked[0]!.heldByTaint).toBe(false);
       expect(granted()).toEqual(expect.arrayContaining(["browser.act", "browser.visit"]));
+      expect(holds).toEqual([true, true]);
       // The grant is in the audit log, as asked and as given.
       const given = kernel.audit.recent(200).find((r) => r.tool === "browser.grant");
       expect(given).toMatchObject({ isError: false, decidedVia: "dashboard" });
-      expect(kernel.browsing(chat)?.sites).toEqual(["indigo.ca", "bookcity.ca"]);
+      expect(kernel.browsing(chat)?.sites).toEqual(["www.indigo.ca", "shop.bookcity.ca"]);
+    });
+
+    it("audit H4: marks on the card each host the owner never named in the chat", async () => {
+      const asked = await run([GRANT], isGrant);
+      expect(argsOf(asked[0]!)["unnamed"]).toEqual(["www.indigo.ca", "shop.bookcity.ca"]);
+      expect(asked[0]!.why ?? undefined).toBeUndefined();
+      // Named by the owner in the chat, a host is not marked.
+      kernel.endBrowsing(chat, "owner");
+      model.queue.push(GRANT);
+      const turn = kernel.handleMessage("compare www.indigo.ca and shop.bookcity.ca", { sessionId: chat, userId: kernel.profile.ownerId, owner: true });
+      await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1));
+      expect(argsOf(kernel.approvals.pending()[0]!)["unnamed"]).toEqual([]);
+      await kernel.deny(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
+      await turn;
+    });
+
+    it("audit H1 and L11: after the chat reads private data, a step carries the owner's words alone and follows one link", async () => {
+      const asked = await run(
+        [
+          { name: "files.read", input: { path: "offer.md" } },
+          GRANT,
+          visit("https://www.indigo.ca/search?q=zhuangzi"),
+          visit("https://www.indigo.ca/products/zhuangzi-the-complete-writings?variant=47246342455506"),
+          visit("https://www.indigo.ca/search?q=brook%20ziporyn%20hackett"),
+          visit("https://www.indigo.ca/checkout"),
+        ],
+        isGrant,
+      );
+      expect(asked.map((a) => a.tool)).toEqual(["browser.grant", "browser.visit", "browser.visit"]);
+      expect(asked[1]!.reason).toContain("after the chat read your data");
+    });
+
+    it("audit L9: words in a tab list are not a page's phrases", async () => {
+      const asked = await run([GRANT, visit("https://www.indigo.ca/"), { name: "browser.tabs", input: {} }, visit("https://www.indigo.ca/search?q=zyxwv%20qwerty")], isGrant);
+      expect(asked.map((a) => a.tool)).toEqual(["browser.grant", "browser.visit"]);
+    });
+
+    it("audit M7: refuses a grant for a host where the owner signs in or reads mail", async () => {
+      const asked = await run([{ name: "browser.grant", input: { sites: ["mail.google.com"], purpose: "Find the receipt", minutes: 10 } }], () => true);
+      expect(asked).toEqual([]);
+      expect(kernel.audit.recent(20).find((r) => r.tool === "browser.grant")?.result).toContain("where you sign in, read mail or pay");
+    });
+
+    it("audit L14: is given only to the chat of the call itself", () => {
+      expect(() => kernel.giveBrowseGrant({ sites: ["www.indigo.ca"], purpose: "x", minutes: 5 })).toThrow("a browsing grant is for a chat");
     });
 
     it("without a grant, the same browsing asks", async () => {
@@ -200,7 +253,9 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
       expect(asked.map((a) => a.tool)).toEqual(["browser.grant", "browser.visit"]);
       expect(asked[1]!.reason).toContain("goes to bmvbookshop.com, not on this chat's browsing list; approving adds bmvbookshop.com to it");
       expect(asked[1]!.rule).toBeNull();
-      expect(kernel.browsing(chat)?.sites).toEqual(["indigo.ca", "bookcity.ca", "bmvbookshop.com"]);
+      expect(kernel.browsing(chat)?.sites).toEqual(["www.indigo.ca", "shop.bookcity.ca", "bmvbookshop.com"]);
+      // Audit L13: the add is in the audit log.
+      expect(kernel.audit.recent(50).some((r) => r.tool === "browser.grant_add" && String(r.args).includes("bmvbookshop.com"))).toBe(true);
     });
 
     it("never covers typing into another field, a checkout, a form's submit, script, or a checkout page", async () => {
@@ -253,7 +308,7 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
     it("ends `/browsing end` from any surface", async () => {
       await run([GRANT], isGrant);
       const said = await kernel.runCommandIn(chat, kernel.profile.ownerId, "/browsing", "dashboard");
-      expect(said?.reply).toContain("indigo.ca, bookcity.ca");
+      expect(said?.reply).toContain("www.indigo.ca, shop.bookcity.ca");
       expect((await kernel.runCommandIn(chat, kernel.profile.ownerId, "/browsing end", "discord"))?.reply).toContain("Ended");
       expect(kernel.browsing(chat)).toBeUndefined();
     });

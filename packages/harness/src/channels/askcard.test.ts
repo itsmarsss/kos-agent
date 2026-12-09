@@ -38,7 +38,7 @@ describe("a browsing grant's card on Discord and iMessage", () => {
     const card = approvalCard(grant).content;
     expect(card).toContain("Browse indigo.ca and bookcity.ca for 20 minutes");
     expect(card).toContain("KOS says: “Compare paperback prices for the Zhuangzi books”");
-    expect(card).toContain("Clicking links, search buttons, pages and filters");
+    expect(card).toContain("Clicking their links, tabs, pages of results and filters, and their search buttons");
     expect(card).toContain("Still asks for any other site");
     expect(card).toContain("Ends in 20 minutes, or when you end it in the chat");
     expect(buttons(grant).map((b) => b.label)).not.toContain("Always");

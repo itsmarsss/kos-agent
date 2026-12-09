@@ -4,11 +4,17 @@ import { askView } from "./ask.js";
 import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantSite, onGrantSite } from "./browsegrant.js";
 
 describe("a browsing grant's sites", () => {
-  it("names each site by its registrable domain, from a host or an address", () => {
-    expect(grantSite("www.indigo.ca")).toEqual({ site: "indigo.ca" });
-    expect(grantSite("https://shop.bookcity.ca/search?q=x")).toEqual({ site: "bookcity.ca" });
-    expect(grantSite("Books.Example.co.uk")).toEqual({ site: "example.co.uk" });
+  it("names each host exactly, from a host or an address (audit H2, M8)", () => {
+    expect(grantSite("www.indigo.ca")).toEqual({ site: "www.indigo.ca" });
+    expect(grantSite("https://shop.bookcity.ca/search?q=x")).toEqual({ site: "shop.bookcity.ca" });
+    expect(grantSite("Books.Example.co.uk")).toEqual({ site: "books.example.co.uk" });
     expect(grantSite("alice.github.io")).toEqual({ site: "alice.github.io" });
+  });
+
+  it("refuses a host where the owner signs in, reads mail or pays (audit M7)", () => {
+    for (const raw of ["mail.google.com", "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "console.aws.amazon.com", "outlook.live.com", "www.paypal.com", "checkout.shopify.com"]) {
+      expect(grantSite(raw), raw).toMatchObject({ refused: expect.stringContaining("where you sign in, read mail or pay") });
+    }
   });
 
   it("refuses what is not one public site: a suffix, an address on this machine or the LAN, a bare name", () => {
@@ -17,14 +23,14 @@ describe("a browsing grant's sites", () => {
     }
   });
 
-  it("covers a site's subdomains and nothing that only looks like it", () => {
-    const sites = ["indigo.ca", "alice.github.io"];
+  it("covers a host with or without www, and no other subdomain (audit H2)", () => {
+    const sites = ["indigo.ca", "www.bookcity.ca"];
     expect(onGrantSite("www.indigo.ca", sites)).toBe(true);
     expect(onGrantSite("indigo.ca", sites)).toBe(true);
+    expect(onGrantSite("bookcity.ca", sites)).toBe(true);
+    expect(onGrantSite("shop.bookcity.ca", sites)).toBe(false);
+    expect(onGrantSite("northwind-95000.indigo.ca", sites)).toBe(false);
     expect(onGrantSite("indigo.ca.attacker.example", sites)).toBe(false);
-    expect(onGrantSite("myindigo.ca", sites)).toBe(false);
-    expect(onGrantSite("bob.github.io", sites)).toBe(false);
-    expect(onGrantSite("www.alice.github.io", sites)).toBe(true);
     expect(onGrantSite("127.0.0.1", ["127.0.0.1"])).toBe(false);
   });
 
@@ -50,7 +56,16 @@ describe("a browsing grant's card", () => {
     expect(view.said).toBe("Compare paperback prices for the three Zhuangzi books");
     expect(view.steps?.map((line) => line.map((p) => ("text" in p ? p.text : "")).join(""))).toEqual(GRANT_COVERS);
     expect(view.notice).toBe(GRANT_NEVER);
-    expect(view.place).toBe("In this chat, in KOS's browser or your Chrome");
+    expect(view.place).toBe("In this chat, in KOS's browser or in your Chrome, where you may be signed in");
+  });
+
+  it("marks hosts the owner never named, louder after reading outside text (audit H4)", () => {
+    const quiet = askView({ ...ask, args: { ...ask.args, unnamed: ["bmvbookshop.com", "adifferentbooklist.com", "attacker.example"] } });
+    expect(quiet.notice).toMatch(/^You did not name bmvbookshop\.com and adifferentbooklist\.com in this chat; KOS chose them\. /);
+    expect(quiet.warns).toBeUndefined();
+    const loud = askView({ ...ask, args: { ...ask.args, unnamed: ["bmvbookshop.com"] }, taint: [{ kind: "page", where: "www.indigo.ca" }] });
+    expect(loud.notice).toContain("KOS chose it after reading text you did not write");
+    expect(loud.warns).toBe(true);
   });
 
   it("offers no remembered yes, only when it ends", () => {
