@@ -2,7 +2,7 @@ export { CdpClient, type CdpEvent, type CdpListener, type CdpSocket } from "./cd
 export { BLACK_HOLE, ChromeHost, chromeArgs, findChrome, sealedArgs, type ChromeLaunch, type ChromeOptions, type ChromeState } from "./chrome.js";
 export { KEEP_DAYS, keptSessionCookies, type CdpCookie } from "./cookies.js";
 export { downloadsFolder, safeName, settleDownload, uniquePath } from "./downloads.js";
-export { PICTURE, STEPS_MAX, VISIT_MAX, act, evaluate, fenced, fieldSpots, fillSecrets, leftSite, look, opensElsewhere, readAt, seeAfter, stepsOf, visit, whereOrNowhere, type ActOptions, type SecretFill, type SeeOptions, type Seen, type Tab, type Then } from "./hands.js";
+export { PICTURE, STEPS_MAX, VISIT_MAX, act, evaluate, fenced, fieldSpots, fillSecrets, grantStopped, leftSite, look, opensElsewhere, readAt, seeAfter, stepsOf, visit, whereOrNowhere, type ActOptions, type GrantHold, type SecretFill, type SeeOptions, type Seen, type Tab, type Then } from "./hands.js";
 export { urlFor } from "./address.js";
 export { parseKeys, type KeyPress } from "./keys.js";
 export {
@@ -25,7 +25,7 @@ export {
 } from "./live.js";
 export { tabMap, webOrigin, type FrameInfo, type Reach, type TabMap } from "./frames.js";
 export { sweepProfiles, type SweepOptions, type SweepResult } from "./profiles.js";
-export { Page, SecretRefused, TAINTED, sendEach, type Call, type FieldSpot, type FillExpect, type HeldElsewhere, type Look, type PageLimits, type PageOptions, type SecretPut, type Session } from "./page.js";
+export { Page, SecretRefused, TAINTED, sendEach, type Call, type FieldSpot, type FillExpect, type HeldElsewhere, type Look, type TargetFacts, type PageLimits, type PageOptions, type SecretPut, type Session } from "./page.js";
 export { echoPatterns, isDigitSlot, isSecretSlot, keepFilled, type FilledValue, type Kin, type SecretSlot } from "./taint.js";
 export { INDEX_MAX, Refs, TREE_MAX, indexOf, treeOf, type AxNode, type PageIndex, type RefName, type RefNames } from "./snapshot.js";
 export { STEP_KEYS, WAIT_MAX_MS, parseStep, touchesPage, type Step } from "./steps.js";

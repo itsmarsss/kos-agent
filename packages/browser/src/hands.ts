@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { UNCHANGED, WAIT_BUDGET_MS, doneText, pause, runActions, type ActThen, type RunAdapter } from "@kos/shared";
 
 import { urlFor } from "./address.js";
-import type { FieldSpot, FillExpect, Page } from "./page.js";
+import type { FieldSpot, FillExpect, Page, TargetFacts } from "./page.js";
 import type { RefNames } from "./snapshot.js";
 import { WAIT_FOR_MS, parseStep, type Step } from "./steps.js";
 
@@ -246,6 +246,39 @@ export interface ActOptions extends SeeOptions {
    * there, so what is left is asked about on the next call.
    */
   site?: string;
+  /**
+   * A browsing grant's hold on the run (harness risk/browsegrant.ts): before
+   * each step the tab must be on one of its hosts, and `judge` hears the step
+   * with what its target is on the page, saying why it must not run, or
+   * nothing. A run stopped there says so; nothing after it runs.
+   */
+  grant?: GrantHold;
+}
+
+/** What a browsing grant holds a run to. */
+export interface GrantHold {
+  /** Whether the tab may be at this address: https, the default port, a granted host. */
+  allows: (url: string) => boolean;
+  /** Why this step must not run, given what its target is; undefined lets it run. */
+  judge: (step: Step, facts: TargetFacts | undefined, index: number) => string | undefined;
+}
+
+/** The element a step aims at, for a grant's judge. */
+function targetOf(step: Step): string | undefined {
+  if ("click" in step) return step.click;
+  if ("dblclick" in step) return step.dblclick;
+  if ("rightclick" in step) return step.rightclick;
+  if ("check" in step) return step.check;
+  if ("uncheck" in step) return step.uncheck;
+  if ("fill" in step) return step.fill.target;
+  if ("type" in step) return step.type.target;
+  if ("select" in step) return step.select.target;
+  return undefined;
+}
+
+/** Why a run held to a grant stopped before the step at `index`. */
+export function grantStopped(why: string, index: number): string {
+  return `Step ${index + 1} ${why}, which the browsing grant does not cover, so it and the steps after it were not run. Call again for them and the owner is asked.`;
 }
 
 /** Why a run allowed on `site` alone stopped before the step at `index`, on `here`. */
@@ -262,11 +295,19 @@ export function leftSite(site: string, here: string, index: number): string {
  */
 export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSignal, options: ActOptions = {}): Promise<Seen> {
   const page = tab.page;
-  const { site, ...see } = options;
-  const before = site
+  const { site, grant, ...see } = options;
+  const before = site || grant
     ? async (index: number): Promise<string | undefined> => {
-        const here = hostOf((await whereOrNowhere(page)).url);
-        return here === site ? undefined : leftSite(site, here, index);
+        const url = (await whereOrNowhere(page)).url;
+        const here = hostOf(url);
+        if (site && here !== site) return leftSite(site, here, index);
+        if (!grant) return undefined;
+        if (!grant.allows(url)) return grantStopped(`would run on ${here || "a page whose address is not known"}, off the grant's sites`, index);
+        const step = steps[index]!;
+        const target = targetOf(step);
+        const facts = target !== undefined ? await page.targetFacts(target).catch(() => undefined) : undefined;
+        const why = grant.judge(step, facts, index);
+        return why ? grantStopped(why, index) : undefined;
       }
     : undefined;
   return page.run(async () => {

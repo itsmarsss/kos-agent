@@ -344,6 +344,29 @@ export const TAINTED =
 /** A frame's origin as KOS checks it: http or https and a host. A blank, sandboxed or data frame has none. */
 const CHECKED_ORIGIN = /^https?:\/\/[^/\s]+$/;
 
+/**
+ * What an element a step aims at is, read from the page just before the step
+ * runs, for a browsing grant's allow-list (harness risk/browsegrant.ts). Read
+ * in the page's own world: a hostile page can lie about its own elements, and
+ * can navigate on its own, but carries only what it already knows.
+ */
+export interface TargetFacts {
+  tag: string;
+  /** The type attribute, lowercased: "search", "submit", "checkbox". */
+  type: string;
+  role: string;
+  /** The address the element or the link around it goes to, absolute; "" when none. */
+  href: string;
+  /** Its accessible words: aria-label, its label, placeholder, title, text or value, one line. */
+  name: string;
+  /** Its name attribute and id, for a search field named q. */
+  field: string;
+  /** A disclosure: aria-expanded, or a summary. */
+  toggles: boolean;
+  /** The form it submits, when in one: its method and absolute action, and whether it holds a search field. */
+  form?: { method: string; action: string; search: boolean };
+}
+
 export interface Look {
   index: PageIndex;
   /** Embedded frames that could not be read, by host. */
@@ -811,6 +834,36 @@ export class Page {
   }
 
   // Acting.
+
+  /** What the element a step aims at is, for a grant's allow-list; throws as a step would for a target that is not there. */
+  async targetFacts(target: string): Promise<TargetFacts> {
+    return this.call<TargetFacts>(await this.element(target), function (this: Element) {
+      const el = this as HTMLElement & { form?: HTMLFormElement | null; labels?: NodeListOf<HTMLLabelElement> | null; value?: string };
+      const line = (v: string | null | undefined): string => (v ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+      const absolute = (v: string | null): string => {
+        if (v === null) return "";
+        try {
+          return new URL(v, document.baseURI).href;
+        } catch {
+          return "";
+        }
+      };
+      const link = el.closest("a[href], area[href]");
+      const form = el.closest("form");
+      const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] ? el.labels[0].textContent : "") || el.getAttribute("placeholder") || el.getAttribute("title") || el.textContent || (typeof el.value === "string" ? el.value : "");
+      const search = 'input[type=search i], [role=searchbox], input[name=q], input[name=s], input[name=query], input[name=keyword], input[name=keywords], input[name=search], input[name=term]';
+      return {
+        tag: el.tagName.toLowerCase(),
+        type: (el.getAttribute("type") ?? "").toLowerCase(),
+        role: (el.getAttribute("role") ?? "").toLowerCase(),
+        href: link ? absolute(link.getAttribute("href")) : "",
+        name: line(label),
+        field: line(`${el.getAttribute("name") ?? ""} ${el.id ?? ""}`),
+        toggles: el.hasAttribute("aria-expanded") || el.tagName === "SUMMARY",
+        ...(form ? { form: { method: (form.getAttribute("method") ?? "get").toLowerCase(), action: absolute(form.getAttribute("action") ?? ""), search: form.querySelector(search) !== null } } : {}),
+      };
+    });
+  }
 
   /**
    * One step on the page; what was done, in words. Once `signal` aborts, the

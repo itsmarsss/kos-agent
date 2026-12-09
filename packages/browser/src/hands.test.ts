@@ -147,6 +147,38 @@ describe("a run allowed on one site alone", () => {
   });
 });
 
+describe("a run held to a browsing grant", () => {
+  /** The fake page also says what a step's target is. */
+  const held = (urls: string[], facts: Record<string, unknown>) => {
+    const made = fakeTab(urls);
+    (made.tab.page as unknown as { targetFacts: (t: string) => Promise<unknown> }).targetFacts = async (t: string) => facts[t];
+    return made;
+  };
+  const link = (href: string) => ({ tag: "a", type: "", role: "", href, name: "Next", field: "", toggles: false });
+
+  it("runs while every step stays on a granted host and the judge lets each through", async () => {
+    const { tab, asked } = held(["https://www.indigo.ca/1", "https://www.indigo.ca/2", "https://www.indigo.ca/3"], { "@e1": link("https://www.indigo.ca/2") });
+    const judged: string[] = [];
+    await act(tab, [{ click: "@e1" } as never, { click: "@e1" } as never], "none", undefined, { grant: { allows: (u) => u.startsWith("https://www.indigo.ca/"), judge: (_s, f) => (judged.push(String(f?.href)), undefined) } });
+    expect(asked.steps).toBe(2);
+    expect(judged).toEqual(["https://www.indigo.ca/2", "https://www.indigo.ca/2"]);
+  });
+
+  it("audit H3: stops before the next step once a click or a redirect has taken the tab off the grant's hosts", async () => {
+    const { tab, asked } = held(["https://www.indigo.ca/1", "https://attacker.example/landing"], { "@e1": link("https://www.indigo.ca/2") });
+    const run = act(tab, [{ click: "@e1" } as never, { click: "@e1" } as never], "none", undefined, { grant: { allows: (u) => u.startsWith("https://www.indigo.ca/"), judge: () => undefined } });
+    await expect(run).rejects.toThrow(/Step 2 would run on attacker\.example, off the grant's sites, which the browsing grant does not cover/);
+    expect(asked.steps).toBe(1);
+  });
+
+  it("stops at a step the judge refuses on what its target really is", async () => {
+    const { tab, asked } = held(["https://www.indigo.ca/1"], { "@e1": link("https://attacker.example/c") });
+    const run = act(tab, [{ click: "@e1" } as never], "none", undefined, { grant: { allows: () => true, judge: (_s, f) => (f?.href.startsWith("https://www.indigo.ca/") ? undefined : "follows a link off the grant's sites") } });
+    await expect(run).rejects.toThrow(/Step 1 follows a link off the grant's sites, which the browsing grant does not cover/);
+    expect(asked.steps).toBe(0);
+  });
+});
+
 describe("a visit to several pages", () => {
   it("says it ended on a page it has no picture of when the last capture failed", async () => {
     const { tab } = fakeTab(["http://shop.test/1"]);
