@@ -581,6 +581,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         if (!kernelRef) throw new Error("not booted");
         return kernelRef.giveBrowseGrant(grant);
       },
+      unnamed: (sites) => kernelRef?.unnamedHosts(sites) ?? [...sites],
       useTab: (tab) => (kernelRef ? kernelRef.useBrowserTab(tab) : Promise.reject(new Error("not booted"))),
       newTab: () => (kernelRef ? kernelRef.newBrowserTab() : Promise.reject(new Error("not booted"))),
       watch: (input) => (kernelRef ? kernelRef.watchPage(input) : Promise.reject(new Error("not booted"))),

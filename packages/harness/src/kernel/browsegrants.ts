@@ -63,6 +63,7 @@ export class BrowseGrants {
       words TEXT NOT NULL DEFAULT '',
       private TEXT NOT NULL DEFAULT '[]',
       private_full INTEGER NOT NULL DEFAULT 0,
+      private_read INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
       ended_at INTEGER,
@@ -151,6 +152,16 @@ export class BrowseGrants {
     const kept = { set: new Set(list), full: r?.private_full === 1 };
     this.hashes.set(id, kept);
     return kept;
+  }
+
+  /** Note that the chat read the owner's private data by a tool while the grant lives: a page's words then carry nothing. */
+  markRead(id: number): void {
+    this.db.prepare(`UPDATE browse_grants SET private_read = 1 WHERE id = ?`).run(id);
+  }
+
+  /** Whether the chat read the owner's private data by a tool while the grant lived, or before it was given. */
+  holdsPrivate(id: number): boolean {
+    return (this.db.prepare(`SELECT private_read FROM browse_grants WHERE id = ?`).get(id) as { private_read: number } | undefined)?.private_read === 1;
   }
 
   /** Keep the words of private data the chat read while the grant lives. */

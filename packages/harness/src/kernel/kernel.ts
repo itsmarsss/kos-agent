@@ -1545,7 +1545,7 @@ export class Kernel {
         // Scrubbed as a tool's result is: a file or a page named here would otherwise show the model a secret files.read masks.
         const named = this.resolveMentions(text, conversation?.id, { ...(guest ? { guest } : {}), owner });
         const mentioned = named === null ? null : this.secrets.scrub(named);
-        if (mentioned) tools.notePrivate(mentioned);
+        if (mentioned) tools.notePrivate(mentioned, true);
         // Where this message's files now live, so the model refers to them
         // by path and anything else can open them later.
         const keptNote = opts.kept?.length
@@ -4022,11 +4022,15 @@ export class Kernel {
    * this turn's, and each earlier private read in its history, as hashes.
    */
   giveBrowseGrant(grant: { sites: string[]; purpose: string; minutes: number }): string {
-    const conversationId = this.callerConversationId;
+    // The chat of the call itself, never a fallback: a grant made for whichever chat ran last would be another chat's.
+    const conversationId = caller.getStore();
     if (!conversationId) throw new Error("a browsing grant is for a chat");
     const turn = turnTaint();
     const given = this.browseGrants.create({ conversationId, ...grant, ...(turnOrigin()?.said ? { words: turnOrigin()!.said } : {}) });
-    if (turn) this.browseGrants.addPrivate(given.id, turn.privateTokens());
+    if (turn) {
+      this.browseGrants.addPrivate(given.id, turn.privateTokens());
+      if (turn.private) this.browseGrants.markRead(given.id);
+    }
     const uses = new Map<string, ToolUseBlock>();
     for (const message of this.sessions.historyForPrompt(conversationId)) {
       if (typeof message.content === "string") continue;
@@ -4034,16 +4038,41 @@ export class Kernel {
         if (block.type === "tool_use") uses.set(block.id, block);
         else if (block.type === "tool_result") {
           const use = uses.get(block.toolUseId);
-          if (use && readsPrivate(use.name, use.input)) this.browseGrants.addPrivate(given.id, tokensOf(block.content));
+          if (use && readsPrivate(use.name, use.input)) {
+            this.browseGrants.addPrivate(given.id, tokensOf(block.content));
+            this.browseGrants.markRead(given.id);
+          }
         }
       }
     }
     const until = new Date(given.until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: this.profile.timezone });
     return [
-      `Granted until ${until}: ${given.sites.join(", ")} and their subdomains, in this chat.`,
-      "Browser steps there now run without asking: visits, searches, following links, clicking links, search buttons, pages and filters, and typing a search drawn from the owner's words, the purpose or the sites' pages.",
-      "Anything else still asks: another site (the owner's yes adds it), typing anything else, signing in, a checkout or another form, downloads and uploads, script in the page.",
+      `Granted until ${until}: ${given.sites.join(", ")}, those hosts alone (another subdomain is another host), in this chat.`,
+      "Browser steps there now run without asking: visits, searches, following their links, clicking links, tabs, pages of results, filters and a search's own button, and typing a search in the owner's words, the purpose, or a phrase their pages show.",
+      "Anything else still asks: another host (the owner's yes adds it), typing anything else, other buttons, signing in, a checkout or another form, downloads and uploads, script in the page.",
     ].join(" ");
+  }
+
+  /** Of these hosts, those the owner never wrote in this chat: their words this turn and their messages in its history. */
+  unnamedHosts(sites: readonly string[]): string[] {
+    const conversationId = caller.getStore();
+    const said = [isOwnerTurn() ? (turnOrigin()?.said ?? "") : ""];
+    if (conversationId) {
+      for (const message of this.sessions.historyForPrompt(conversationId)) {
+        if (message.role !== "user") continue;
+        if (typeof message.content === "string") said.push(message.content);
+        else for (const block of message.content) if (block.type === "text") said.push(block.text);
+      }
+    }
+    const text = said.join("\n").toLowerCase();
+    const written = (host: string): boolean => new RegExp(`(^|[^a-z0-9.-])${host.replace(/\./g, "\\.")}($|[^a-z0-9-])`).test(text);
+    return sites.filter((site) => !written(site) && !written(site.replace(/^www\./, "")));
+  }
+
+  /** Add hosts to a chat's grant on the owner's yes, recorded in the audit log. */
+  addToBrowsing(grantId: number, hosts: readonly string[], conversationId: string): void {
+    this.browseGrants.addSites(grantId, hosts);
+    this.audit.record({ tool: "browser.grant_add", args: { grant: grantId, hosts }, result: `Added ${hosts.join(", ")} to the browsing grant #${grantId} on the owner's yes.`, isError: false, conversationId });
   }
 
   /** End a chat's browsing grant early, recorded in the audit log. True when one was live. */
@@ -4880,6 +4909,7 @@ export class Kernel {
       ...(opts.signal ? { signal: opts.signal } : {}),
       permissions: this.permissions,
       browseGrants: this.browseGrants,
+      ...(opts.conversationId ? { grantAdded: (id: number, hosts: readonly string[]) => this.addToBrowsing(id, hosts, opts.conversationId!) } : {}),
       permissionContext: (tool) => this.permissionContextFor(tool, opts.conversationId),
       prepare: (tool) => this.readyBrowser(tool, opts.conversationId, opts.signal),
       ...(opts.heard ? { heard: opts.heard } : {}),

@@ -5,7 +5,7 @@
  * KOS for Chrome, KOS for Mac and KOS for iPhone, which cannot.
  */
 
-import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle } from "./browsegrant.js";
+import { BROWSE_GRANT_TOOL, GRANT_COVERS, GRANT_NEVER, grantMinutes, grantTitle, listWords } from "./browsegrant.js";
 import { actionSteps, quotedName, stepText, summarizeAction, type ActionHome, type ActionNames, type AskTargets, type StepLine } from "./format-action.js";
 import { placePath } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
@@ -417,12 +417,16 @@ function grantView(a: Record<string, unknown>, input: AskInput): AskView {
   const minutes = grantMinutes(a.minutes);
   const purpose = typeof a.purpose === "string" ? a.purpose.replace(/\s+/g, " ").trim() : "";
   const after = taintLine(input.taint);
+  // Sites the owner never named in this chat, stamped by KOS: KOS chose them, and a tainted turn may have been told to.
+  const unnamed = Array.isArray(a.unnamed) ? a.unnamed.filter((s): s is string => typeof s === "string" && sites.includes(s)) : [];
+  const chose = unnamed.length ? `You did not name ${listWords(unnamed)} in this chat; KOS chose ${unnamed.length === 1 ? "it" : "them"}${after ? " after reading text you did not write" : ""}. ` : "";
   return {
     title: grantTitle(sites, minutes),
     ...(purpose ? { said: showInvisible(purpose) } : {}),
-    place: "In this chat, in KOS's browser or your Chrome",
+    place: "In this chat, in KOS's browser or in your Chrome, where you may be signed in",
     steps: GRANT_COVERS.map((text) => [{ text }]),
-    notice: GRANT_NEVER,
+    notice: `${chose}${GRANT_NEVER}`,
+    ...(unnamed.length && after ? { warns: true } : {}),
     ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
     ...(after ? { after } : {}),
     alwaysNote: `Ends in ${minutes} minute${minutes === 1 ? "" : "s"}, or when you end it in the chat`,

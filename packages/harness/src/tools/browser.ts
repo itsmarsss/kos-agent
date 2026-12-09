@@ -1,7 +1,7 @@
 import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
 import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSite } from "@kos/shared";
 
-import { caller, guestOrigin, isOwnerTurn, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
+import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import type { WatchLook } from "../ops/watches.js";
 import type { ToolOutput } from "../agent/registry.js";
@@ -101,6 +101,8 @@ export interface BrowserToolsDeps {
   where?: () => string;
   /** Give the calling chat a browsing grant, once the owner approved it; the words the model is told. */
   grant?: (grant: { sites: string[]; purpose: string; minutes: number }) => string;
+  /** Of these hosts, those the owner never named in the calling chat: the card marks them as KOS's choice. */
+  unnamed?: (sites: readonly string[]) => string[];
 }
 
 /** A grant's sites as the model wrote them, each its registrable domain, or why one cannot be granted. */
@@ -330,7 +332,8 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           const tab = await awayFromKos(await deps.tab());
           const before = new Set(deps.mine?.() ?? []);
           const site = onSite.getStore();
-          const seen = await leaveKos(tab, await act(tab, steps, thenOf(input, "look"), turnStop.getStore(), { ...ifChanged(), ...(site ? { site } : {}) }));
+          const grant = onGrant.getStore();
+          const seen = await leaveKos(tab, await act(tab, steps, thenOf(input, "look"), turnStop.getStore(), { ...ifChanged(), ...(site ? { site } : {}), ...(grant ? { grant } : {}) }));
           const opened = (deps.mine?.() ?? []).filter((t) => !before.has(t));
           const note = opened.length ? `\nIt opened ${opened.length === 1 ? `a tab, ${opened[0]}` : `tabs ${opened.join(", ")}`}; browser.use_tab works there.` : "";
           return placed({ ...seen, text: `${seen.text}${note}` });
@@ -381,9 +384,11 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             detached: "never",
             refuse: grantRefusal,
             // What the owner says yes to is what is kept: the sites as granted, the minutes as bounded.
+            // `unnamed` is KOS's, never the model's: always set here, from what the owner said in the chat.
             stamp: (input) => {
               const sites = grantSitesOf(input);
-              return { ...input, ...("sites" in sites ? { sites: sites.sites } : {}), purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]) };
+              const named = "sites" in sites ? sites.sites : [];
+              return { ...input, ...("sites" in sites ? { sites: named } : {}), purpose: grantPurposeOf(input), minutes: grantMinutes(input["minutes"]), unnamed: deps.unnamed ? deps.unnamed(named) : named };
             },
           },
         );

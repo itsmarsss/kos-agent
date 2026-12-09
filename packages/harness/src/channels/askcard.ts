@@ -130,7 +130,7 @@ export function approvalCard(req: ApprovalRequest, options: { dashboardUrl?: str
     // which may be what suggested this.
     ...(req.heldByTaint && view.notice ? [`⚠ ${literal(view.notice)}`] : []),
     // A browsing grant's card says what it never covers, before any yes.
-    ...(tool === BROWSE_GRANT_TOOL && view.notice ? [`-# ${literal(view.notice)}`] : []),
+    ...(tool === BROWSE_GRANT_TOOL && view.notice ? [view.warns ? `⚠ ${literal(view.notice)}` : `-# ${literal(view.notice)}`] : []),
     ...(view.after ? [`⚠ ${literal(view.after)}`] : []),
     // Said before any yes: nobody is waiting on this one's result.
     ...(view.detached ? [`⚠ ${literal(view.detached)}`] : []),

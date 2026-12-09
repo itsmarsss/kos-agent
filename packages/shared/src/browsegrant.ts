@@ -1,4 +1,4 @@
-import { isPublicSuffix, registrableDomain } from "./domain.js";
+import { isPublicSuffix } from "./domain.js";
 
 /**
  * A browsing grant: the owner's one yes for a browsing task in one chat.
@@ -29,7 +29,7 @@ export const GRANT_PURPOSE_MAX = 200;
 /** A chat's live grant, as every surface shows it. */
 export interface BrowsingGrant {
   id: number;
-  /** Registrable domains: each covers its subdomains. */
+  /** Exact hosts: each covers itself with or without "www.". */
   sites: string[];
   /** The task, in the model's words, as the owner approved it. */
   purpose: string;
@@ -38,9 +38,24 @@ export interface BrowsingGrant {
 }
 
 /**
- * The site a grant names for what the model wrote: the registrable domain of
- * a host or an address, or why it cannot be one (an address on this machine
- * or the LAN, a bare suffix anyone registers under, not a name at all).
+ * Hosts a grant never names: where the owner signs in, reads mail, pays or
+ * runs things, which a browsing task has no business going through. Kept
+ * small on purpose: label prefixes such hosts use, and a few hosts by name.
+ * A host not here is still held to navigation only; this keeps the obvious
+ * ones off the card altogether.
+ */
+const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|auth|sso|id|identity|mail|webmail|inbox|console|admin|dashboard|billing|pay|payments?|checkout|wallet|bank|banking)$/;
+const ACCOUNT_HOSTS = new Set([
+  "outlook.live.com", "outlook.office.com", "outlook.office365.com", "appleid.apple.com", "icloud.com", "www.icloud.com",
+  "paypal.com", "www.paypal.com", "venmo.com", "wise.com", "stripe.com", "dashboard.stripe.com", "portal.azure.com",
+]);
+
+/**
+ * The host a grant names for what the model wrote, exactly, or why it cannot
+ * be one: an address on this machine or the LAN, a bare suffix anyone
+ * registers under, a place where the owner signs in or reads mail. A grant
+ * for indigo.ca covers indigo.ca and www.indigo.ca, nothing else of the site:
+ * shop.indigo.ca is another host, asked about and added on its own.
  */
 export function grantSite(raw: string): { site: string } | { refused: string } {
   const text = raw.trim().toLowerCase();
@@ -54,16 +69,17 @@ export function grantSite(raw: string): { site: string } | { refused: string } {
   if (!/^[a-z0-9.-]+$/.test(host) || !host.includes(".") || /^[\d.]+$/.test(host) || host.endsWith(".local") || host.endsWith(".localhost") || host.endsWith(".internal")) {
     return { refused: `${host || raw.slice(0, 60)} is not a public site` };
   }
-  const site = registrableDomain(host);
-  if (isPublicSuffix(site) || isPublicSuffix(host)) return { refused: `${host} is a suffix anyone registers under, not one site` };
-  return { site };
+  if (isPublicSuffix(host)) return { refused: `${host} is a suffix anyone registers under, not one site` };
+  if (ACCOUNT_HOSTS.has(host) || ACCOUNT_LABELS.test(host.split(".")[0]!)) return { refused: `${host} is where you sign in, read mail or pay, which a browsing grant never covers` };
+  return { site: host };
 }
 
-/** Whether a host is on a grant's sites: the site itself or a subdomain of it, by registrable domain. */
+/** Whether a host is one a grant names: the host itself, or it with or without "www.". */
 export function onGrantSite(host: string, sites: readonly string[]): boolean {
   const name = host.toLowerCase().replace(/\.$/, "");
   if (!name || /^[\d.]+$/.test(name) || name.includes(":")) return false;
-  return sites.includes(registrableDomain(name));
+  const bare = name.startsWith("www.") ? name.slice(4) : name;
+  return sites.includes(name) || sites.includes(bare) || sites.includes(`www.${bare}`);
 }
 
 /** A list of names as a sentence: "a, b and c". */
@@ -80,13 +96,13 @@ export function grantTitle(sites: readonly string[], minutes: number): string {
 /** What a grant covers, as every card lists it. */
 export const GRANT_COVERS = [
   "Visits to these sites, their searches and pages, and following their links",
-  "Clicking links, search buttons, pages and filters",
-  "Typing a search drawn from your words, the task or the sites' own pages",
+  "Clicking their links, tabs, pages of results and filters, and their search buttons",
+  "Typing a search in your words, the task's, or a phrase their pages show",
 ];
 
 /** What a grant never covers, as every card says it. */
 export const GRANT_NEVER =
-  "Still asks for any other site, typing anything else, signing in, checkout or any other form, downloads and uploads, and words from your private data.";
+  "Still asks for any other site or subdomain, typing anything else, signing in, checkout or any other form, other buttons, downloads and uploads, and words from your private data.";
 
 /** The minutes a grant asked for, held to its bounds. */
 export function grantMinutes(asked: unknown): number {
