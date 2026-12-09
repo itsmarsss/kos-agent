@@ -118,6 +118,7 @@ export {
   alwaysWords,
   askPlace,
   askRisk,
+  folded,
   askView,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,

@@ -103,8 +103,8 @@ export interface BrowserToolsDeps {
   grant?: (grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }) => string;
   /** Of these hosts, those the owner never named in the calling chat: the card marks them as KOS's choice. */
   unnamed?: (sites: readonly string[]) => string[];
-  /** Of these searches, those holding words of private data the chat read: the card marks them. */
-  exposes?: (searches: readonly string[]) => string[];
+  /** Of these searches and hosts, those holding words of private data the chat read, and whether all were chosen after reading outside text with it: the card marks them. */
+  exposing?: (texts: readonly string[]) => { exposes: string[]; chosenAfter: boolean };
 }
 
 /** A grant's sites as the model wrote them, each its registrable domain, or why one cannot be granted. */
@@ -405,7 +405,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             detached: "never",
             refuse: grantRefusal,
             // What the owner says yes to is what is kept: the hosts and searches as granted, the minutes as bounded.
-            // `unnamed` and `exposes` are KOS's, never the model's: always set here.
+            // `unnamed`, `exposes` and `chosenAfter` are KOS's, never the model's: always set here.
             stamp: (input) => {
               const sites = grantSitesOf(input);
               const searches = grantSearchesOf(input);
@@ -418,7 +418,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
                 purpose: grantPurposeOf(input),
                 minutes: grantMinutes(input["minutes"]),
                 unnamed: deps.unnamed ? deps.unnamed(hosts) : hosts,
-                exposes: deps.exposes ? deps.exposes(qs) : [],
+                ...(deps.exposing ? deps.exposing([...qs, ...hosts]) : { exposes: [], chosenAfter: false }),
               };
             },
           },

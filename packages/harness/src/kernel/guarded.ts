@@ -11,7 +11,7 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
-import { grantAllows, grantCovers, grantStep, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
+import { grantAllows, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
 import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { BrowseGrants } from "./browsegrants.js";
 import type { RiskAssessment } from "../risk/tiers.js";
@@ -123,7 +123,7 @@ export interface GuardedToolsDeps {
    * The chat's browsing grants (risk/browsegrant.ts): a live one covers the
    * owner's own browser steps on its sites, read at each call.
    */
-  browseGrants?: Pick<BrowseGrants, "live" | "addSites" | "take">;
+  browseGrants?: Pick<BrowseGrants, "live" | "addSites" | "take" | "spend">;
   /** The owner's yes added hosts to a grant: kept, and recorded in the audit log. */
   grantAdded?: (grantId: number, hosts: readonly string[]) => void;
   /** Decisions the owner has made before. A match runs without asking. */
@@ -455,7 +455,11 @@ export class GuardedTools implements ToolBox {
     return {
       hosts: grant.sites,
       searches: grant.searches,
-      knownHost: (host) => this.taint.linksHost(host) || named.includes(host.toLowerCase().replace(/^www\./, "")),
+      // A host the owner wrote whole, on its own: "indigo.ca" in "find it on indigo.ca", never inside "notindigo.ca" or "indigo.ca.evil".
+      knownHost: (host) => {
+        const bare = host.toLowerCase().replace(/^www\./, "");
+        return this.taint.linksHost(host) || new RegExp(`(^|[^a-z0-9.-])(www\\.)?${bare.replace(/\./g, "\\.")}($|[^a-z0-9-]|\\.(?![a-z0-9]))`).test(named);
+      },
     };
   }
 
@@ -761,7 +765,8 @@ export class GuardedTools implements ToolBox {
         const hold: GrantHold = {
           allows: (url) => grantAllows(url, grant.sites),
           judge: (step, facts, index) => {
-            const why = grantStep(step, facts, index, grant.sites, state);
+            // Ended or run out while the act ran: no further step is the grant's.
+            const why = this.deps.browseGrants?.live(conversationId!)?.id !== grant.id ? "is past the end of the browsing grant" : grantStep(step, facts, index, grant.sites, state);
             if (why) this.grantRefused.add(JSON.stringify(step));
             return why;
           },
@@ -980,6 +985,10 @@ export class GuardedTools implements ToolBox {
       const shown = approvedResult(approvedRun);
       return hint ? { ...shown, content: `${shown.content}\n${GRANT_HINT}` } : shown;
     }
+
+    // A step a grant's chat makes in a browser counts against its cap whether or not it needed the grant: moving about is a choice too.
+    const counting = name.startsWith("browser.") && conversationId && owner && !guest ? this.deps.browseGrants?.live(conversationId) : undefined;
+    if (counting) this.deps.browseGrants!.spend(counting.id, grantSteps(name, input));
 
     // Safe: run (secrets placed as it starts) and audit.
     const result = await run(name, input);

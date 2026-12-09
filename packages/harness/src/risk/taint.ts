@@ -35,7 +35,7 @@ export class Taint {
   private privateRead = false;
   /** The words of the owner's own data in front of the turn: a grant's card marks a search holding one. */
   private readonly privateWords = new Set<string>();
-  /** Past the cap every word counts as private: a page's words then carry nothing out. */
+  /** Past the cap every word counts as private, so nothing that holds one goes unmarked. */
   private privateFull = false;
   /** Linked addresses gone to after the owner's data was read: which of fifty links a turn picks can spell out what it read. */
   private readonly followed = new Set<string>();
@@ -115,6 +115,11 @@ export class Taint {
       }
       this.privateWords.add(token);
     }
+  }
+
+  /** The words of the owner's own data the turn has in front of it, for a grant's card to mark what holds one. */
+  privateWordList(): string[] {
+    return [...this.privateWords];
   }
 
   /** Whether a word is in the owner's own data the turn has in front of it. */

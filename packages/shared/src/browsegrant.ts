@@ -45,26 +45,31 @@ export interface BrowsingGrant {
 
 /**
  * Hosts a grant never names: where the owner signs in, reads mail or files,
- * studies, talks to people, pays, banks or runs things. Patterns first: any
- * label (www. aside) naming such a place; a bank in a name; a learning
- * system's label or host; a university's or .edu site other than its public
- * front page. Then sites and hosts by name, each covering its subdomains,
- * for what the patterns miss (Canadian banks, government and school portals
- * among them). A host not caught here is still held to navigation and the
- * approved searches alone; this keeps the obvious ones off the card.
+ * studies, talks to people, pays, banks or runs things. Kept narrow, since a
+ * research task reaches many hosts (plato.stanford.edu, learn.microsoft.com,
+ * data.worldbank.org): any label (www. aside) naming a sign-in, mail, admin,
+ * billing, payment or online-banking place or a portal; on a university's or
+ * .edu host, a learning system's label too; workspace apps on a few
+ * providers; and sites and hosts by name, each covering its subdomains, for
+ * banks, identity providers, messaging, government and school portals. A host
+ * not caught here is still held to front pages, links and approved searches.
  */
-const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|auth|sso|id|identity|mail|webmail|inbox|console|admin|dashboard|billing|pay|payments?|checkout|wallet|bank|banking|onlinebanking|online-banking|ebanking|netbanking|easyweb|secure|portal|d2l|lms|moodle|canvas|brightspace|blackboard|learn|quest|quercus|acorn|onq|myworkday|workday|classroom|teams|messenger|chat|gemini)$/;
+const ACCOUNT_LABELS = /^(accounts?|myaccount|login|signin|sign-in|logon|auth|sso|identity|mail|webmail|inbox|console|admin|billing|payments?|checkout|wallet|banking|onlinebanking|online-banking|ebanking|netbanking|easyweb|secure|portal|monportail|myportal|d2l|myworkday)$/;
+/** A learning system's or a student portal's label, refused on a university's or .edu host. */
+const SCHOOL_LABELS = /^(learn|lms|moodle|canvas|brightspace|blackboard|quest|quercus|acorn|q|onq|my|mylearn|mylearningspace|student|students|registrar|webadvisor|sis|ole|courses)$/;
 /** Providers whose subdomains are the owner's workspace apps: drive, docs, calendar and so on. */
 const WORKSPACE = /^(drive|docs|sheets|slides|calendar|messages|meet|chat|contacts|photos|keep|app|web|teams|outlook|onedrive|files|classroom|gemini)\.(google|microsoft|live|office|office365|slack|whatsapp|zoom|icloud|dropbox|openai)\.com$/;
 /** Sites and hosts that are an account through and through; each covers its subdomains. */
 const ACCOUNT_SITES = [
   "github.com", "gitlab.com", "x.com", "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "notion.so", "chatgpt.com", "chat.openai.com", "claude.ai",
-  "dropbox.com", "whatsapp.com", "slack.com", "icloud.com", "paypal.com", "paypal.me", "venmo.com", "wise.com", "stripe.com", "chase.com", "messenger.com", "discord.com",
-  "outlook.live.com", "outlook.office.com", "outlook.office365.com", "teams.live.com", "appleid.apple.com", "portal.azure.com", "gemini.google.com", "classroom.google.com",
-  "td.com", "rbc.com", "bmo.com", "cibc.com", "scotiabank.com", "tangerine.ca", "simplii.com", "interac.ca", "wealthsimple.com", "questrade.com", "sunlife.ca", "manulife.ca",
+  "dropbox.com", "whatsapp.com", "slack.com", "icloud.com", "paypal.com", "paypal.me", "venmo.com", "wise.com", "stripe.com", "messenger.com", "discord.com",
+  "outlook.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "teams.live.com", "appleid.apple.com", "id.apple.com", "login.gov", "id.me", "okta.com", "auth0.com",
+  "portal.azure.com", "gemini.google.com", "classroom.google.com",
+  "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "capitalone.com", "americanexpress.com", "hsbc.com", "barclays.co.uk",
+  "td.com", "rbc.com", "rbcroyalbank.com", "bmo.com", "cibc.com", "scotiabank.com", "tangerine.ca", "simplii.com", "desjardins.com", "nbc.ca", "interac.ca", "wealthsimple.com", "questrade.com", "sunlife.ca", "manulife.ca",
   "canada.ca", "osap.gov.on.ca", "brightspace.com", "instructure.com", "myworkday.com", "piazza.com", "mylaurier.ca",
 ];
-/** Universities' sites known here beside .edu and .ac.*: their front page is public, the rest is a portal. */
+/** Universities' sites known here beside .edu and .ac.*: a learning system's label on them is a portal. */
 const UNIVERSITIES = ["uwaterloo.ca", "utoronto.ca", "wlu.ca", "queensu.ca", "mcmaster.ca", "yorku.ca", "uottawa.ca", "ubc.ca", "mcgill.ca", "ualberta.ca", "westernu.ca", "uwo.ca", "torontomu.ca", "ryerson.ca", "carleton.ca", "concordia.ca", "dal.ca", "usask.ca", "umanitoba.ca", "uvic.ca", "sfu.ca", "ucalgary.ca", "uoguelph.ca", "brocku.ca", "trentu.ca", "lakeheadu.ca", "laurentian.ca", "nipissingu.ca", "ontariotechu.ca", "uwindsor.ca"];
 
 /** Whether a host is under a site: the site itself or one of its subdomains. */
@@ -75,15 +80,13 @@ function under(host: string, site: string): boolean {
 /** Whether a host is one where the owner signs in, reads mail, studies, pays or works: refused as a grant's host. */
 function accountHost(host: string): boolean {
   const bare = host.startsWith("www.") ? host.slice(4) : host;
-  const labels = bare.split(".");
+  const labels = bare.split(".").slice(0, -1);
   if (WORKSPACE.test(bare) || ACCOUNT_SITES.some((site) => under(bare, site))) return true;
-  // Every label below the top level, the site's own name included: secure.chase.com, onlinebanking.examplebank.ca, d2l.example.ca.
-  if (labels.slice(0, -1).some((l) => ACCOUNT_LABELS.test(l))) return true;
-  // A bank in a name: rbcroyalbank.com, bankofamerica.com, examplebank.co.uk.
-  if (labels.slice(0, -1).some((l) => /bank/.test(l))) return true;
-  // A university or a school: only its public front, www. or bare.
-  const school = UNIVERSITIES.find((site) => under(bare, site)) ?? (/\.(edu|edu\.[a-z]{2}|ac\.[a-z]{2})$/.test(bare) ? bare.split(".").slice(/\.edu$/.test(bare) ? -2 : -3).join(".") : undefined);
-  return school !== undefined && bare !== school;
+  // Every label below the top level: secure.example.com, onlinebanking.examplecu.ca, d2l.example.ca, monportail.example.ca.
+  if (labels.some((l) => ACCOUNT_LABELS.test(l))) return true;
+  // On a university's or .edu host, a learning system or a student portal: learn.uwaterloo.ca, q.utoronto.ca.
+  const school = UNIVERSITIES.some((site) => under(bare, site)) || /\.(edu|edu\.[a-z]{2}|ac\.[a-z]{2})$/.test(bare);
+  return school && labels.some((l) => SCHOOL_LABELS.test(l));
 }
 
 /**

@@ -52,18 +52,28 @@ export interface GrantScope {
 /** Browser tools a grant can cover. Scripts, handoffs, watches and the rest ask as ever. */
 const COVERED_TOOLS = new Set(["browser.visit", "browser.act", "browser.new_tab"]);
 
-/** Steps that only move about or wait: they carry nothing. */
-const MOVES = new Set(["hover", "scroll", "wait", "go"]);
+/** Steps that only move about: they carry nothing the model wrote. */
+const MOVES = new Set(["go"]);
 
 /**
- * A control whose words say it does more than navigate, read from the page's
- * name for it, before the run and on the page.
+ * A button whose words begin with an action beyond navigating, read from the
+ * page's name for it, before the run and on the page. Buttons only: a link's
+ * text ("Save 15%", "You may also like") is where it goes, not what it does.
  */
 const NOT_NAVIGATION =
-  /\b(buy|purchase|checkout|check\s*out|pay|payment|place\s+(your\s+)?order|order\s+now|add\s+to|cart|basket|bag|bid|sign\s*in|sign\s*up|log\s*in|log\s*out|login|logout|register|create\s+account|subscribe|unsubscribe|submit|send|post|publish|share|comment|reply|delete|remove|archive|cancel|download|upload|attach|install|book\s+now|reserve|donate|confirm|agree|accept|allow|password|account|settings|billing|star|fork|follow|join|like|vote|save|apply)\b/i;
+  /^(buy|purchase|checkout|check\s*out|pay|place\s+(your\s+)?order|order\s+now|add\s+to|bid|place\s+bid|sign\s*in|sign\s*up|log\s*in|log\s*out|register|create\s+account|subscribe|unsubscribe|submit|send|post|publish|share|comment|reply|delete|remove|archive|cancel|download|upload|attach|install|book\s+now|reserve|donate|confirm|agree|accept|allow|star|fork|follow|join|like|vote|save|apply|redeem|claim|enroll|transfer)\b/i;
 
-/** A field that holds what a search is not: credentials, personal data, payment. */
-const PRIVATE_FIELD = /password|passwd|e-?mail|card|cvc|cvv|expir|phone|tel\b|address|street|postal|zip|first.?name|last.?name|full.?name|birth|ssn|iban|account|login|username/i;
+/** A filter form's own buttons: inside a GET form on a granted host they search again, nothing more. */
+const FILTER_OK = /^(apply|remove|clear|reset|update|filter|search|go|show|see)\b/i;
+
+/** A field the page marks as holding what a search is not, by its type or its autocomplete: credentials, contact, address, payment. */
+const PRIVATE_TYPES = new Set(["password", "email", "tel"]);
+const PRIVATE_AUTOCOMPLETE = /(^|\s)(username|current-password|new-password|one-time-code|email|tel|name|given-name|family-name|street-address|address-line\d|address-level\d|postal-code|country|cc-[a-z-]+|bday[a-z-]*)(\s|$)/;
+
+/** Whether a field's own type or autocomplete says it holds private data, whatever its label says. */
+function privateField(facts: TargetFacts): boolean {
+  return PRIVATE_TYPES.has(facts.type) || PRIVATE_AUTOCOMPLETE.test(facts.autocomplete ?? "");
+}
 
 /** A field's own words that say it is a search. */
 const SEARCH_FIELD = /search|keyword|query|\bfind\b|^q\b|\bq$|^s\b|^term/i;
@@ -118,6 +128,15 @@ function openAsks(raw: unknown, scope: GrantScope, off: Set<string>): string | f
   return false;
 }
 
+/** How many steps a browser call counts against a grant's cap: each step of an act, each address of a visit, one for anything else. */
+export function grantSteps(tool: string, input: Record<string, unknown>): number {
+  if (tool === "browser.act") {
+    const list = Array.isArray(input["actions"]) ? input["actions"] : Array.isArray(input["steps"]) ? input["steps"] : [];
+    return Math.max(1, list.length);
+  }
+  return Math.max(1, opens(tool, input).length);
+}
+
 /** The ref a step aims at, or undefined when it aims by a selector or at nothing. */
 function refOf(target: unknown): string | undefined {
   return typeof target === "string" && /^@e\d+$/.test(target) ? target : undefined;
@@ -138,6 +157,15 @@ function stepUnder(step: Record<string, unknown>, previous: string | undefined, 
   const value = step[kind];
   if (Object.keys(step).length !== 1) return { why: "does more than one thing in a step" };
   if (MOVES.has(kind) || kind === "open") return { step };
+  // Moving about carries nothing only when it aims at what a look listed, or at no element at all.
+  if (kind === "scroll") return value === "up" || value === "down" || refOf(value) ? { step } : { why: "scrolls to a selector; under the grant a step aims at a ref from the last look" };
+  if (kind === "hover") return refOf(value) ? { step } : { why: "hovers a selector; under the grant a step aims at a ref from the last look" };
+  if (kind === "wait") {
+    if (typeof value === "number") return { step };
+    const text = value && typeof value === "object" && typeof (value as { text?: unknown }).text === "string" ? (value as { text: string }).text : undefined;
+    const search = text !== undefined ? approvedSearch(text, scope.searches) : undefined;
+    return search ? { step: { wait: { text: search } } } : { why: "waits for words or a selector; under the grant only a time, or one of the searches you approved" };
+  }
   if (kind === "dialog") return value === "dismiss" || (value && typeof value === "object" && (value as { accept?: unknown }).accept === false) ? { step } : { why: "answers a page's dialog" };
   if (kind === "press") {
     const key = typeof value === "string" ? value.trim() : "";
@@ -151,9 +179,9 @@ function stepUnder(step: Record<string, unknown>, previous: string | undefined, 
   if (!ref) return { why: "aims by a selector; under the grant a step aims at a ref from the last look" };
   const name = seenName(ref, targets);
   if (name !== undefined && !name.trim()) return { why: "presses a control the page left unnamed" };
-  if (name && NOT_NAVIGATION.test(name)) return { why: `presses something the page calls “${name.slice(0, 40)}”` };
+  const role = targets?.[ref.slice(1)]?.role;
+  if (name && role !== "link" && NOT_NAVIGATION.test(name.trim()) && !FILTER_OK.test(name.trim())) return { why: `presses something the page calls “${name.slice(0, 40)}”` };
   if (kind === "fill" || kind === "type") {
-    if (name && PRIVATE_FIELD.test(name)) return { why: "types into a field that is not a search" };
     const text = typeof o["text"] === "string" ? o["text"] : "";
     const search = approvedSearch(text, scope.searches);
     if (!search) return { why: "types text that is not one of the searches you approved" };
@@ -184,6 +212,8 @@ export function grantCovers(call: { tool: string; input: Record<string, unknown>
     const why = openAsks(raw, scope, off);
     if (why) return { covers: false, why };
   }
+  // A scope is a selector the model wrote, evaluated on the page: under the grant, none.
+  if (input["scope"] !== undefined) return { covers: false, why: "reads by a selector; under the grant a page is read whole" };
   if (tool !== "browser.act") {
     if (tool === "browser.visit" && !addresses.length) return { covers: false, why: "opens nothing" };
     if (off.size) return { covers: false, why: `goes to ${[...off].join(", ")}, not on this chat's browsing list`, add: [...off] };
@@ -215,9 +245,9 @@ export interface GrantRun {
   searched?: number;
 }
 
-/** Whether a form is a search that stays on the grant: GET, to an https granted host, holding a search field. */
-function searchForm(form: TargetFacts["form"], hosts: readonly string[]): boolean {
-  return form !== undefined && form.method === "get" && form.search && grantAllows(form.action, hosts);
+/** Whether a form only reads: GET, to an https granted host (a search, or a collection's filters). */
+function readForm(form: TargetFacts["form"], hosts: readonly string[]): boolean {
+  return form !== undefined && form.method === "get" && grantAllows(form.action, hosts);
 }
 
 /**
@@ -238,23 +268,23 @@ export function grantStep(step: Step, facts: TargetFacts | undefined, index: num
   if ("fill" in step || "type" in step) {
     const words = `${name} ${facts.field}`;
     const field = (facts.tag === "input" && facts.type === "search") || facts.role === "searchbox" || ((facts.tag === "input" && (facts.type === "" || facts.type === "text")) || facts.role === "combobox") && SEARCH_FIELD.test(words.trim());
-    if (!field || PRIVATE_FIELD.test(words) || facts.type === "password") return "types into a field that is not a search";
-    if (facts.form !== undefined && !searchForm(facts.form, hosts)) return "types into a form that does not search on a granted site";
+    if (!field || privateField(facts)) return "types into a field that is not a search";
+    if (facts.form !== undefined && !readForm(facts.form, hosts)) return "types into a form that does not search on a granted site";
     run.searched = index;
     return undefined;
   }
   if ("select" in step) {
-    if (facts.tag !== "select" || !searchForm(facts.form, hosts)) return "chooses in something that is not a search form's filter";
+    if (facts.tag !== "select" || !readForm(facts.form, hosts)) return "chooses in something that is not a search or filter form's";
     return step.select.values.every((v) => (facts.options ?? []).includes(v)) ? undefined : "chooses something that is not one of the page's options";
   }
   if (facts.form && facts.form.method !== "get") return "presses a control of a form that sends, not searches";
-  // The page's own name for it, read on the page: a control that says it pays, signs in or sends is never navigation.
-  if (NOT_NAVIGATION.test(name)) return `presses something the page calls “${name.slice(0, 40)}”`;
+  const filter = readForm(facts.form, hosts);
+  // The page's own name for a button, read on the page: one that says it pays, signs in or sends is never navigation; a filter form's own buttons are.
+  if (!facts.href && NOT_NAVIGATION.test(name) && !(filter && FILTER_OK.test(name))) return `presses something the page calls “${name.slice(0, 40)}”`;
   if (facts.href) return grantAllows(facts.href, hosts) && name ? undefined : grantAllows(facts.href, hosts) ? "presses a link the page left unnamed" : "follows a link off the grant's sites";
   if (!name) return "presses a control the page left unnamed";
-  const filter = searchForm(facts.form, hosts);
   if (STANDALONE_ROLES.has(facts.role)) return undefined;
-  if (FILTER_ROLES.has(facts.role) || facts.type === "checkbox" || facts.type === "radio" || facts.toggles) return filter ? undefined : "presses a toggle outside a search form on a granted site";
+  if (FILTER_ROLES.has(facts.role) || facts.type === "checkbox" || facts.type === "radio" || facts.toggles) return filter ? undefined : "presses a toggle outside a search or filter form on a granted site";
   if (PAGER.test(name)) return undefined;
   const submits = (facts.tag === "button" && (facts.type === "" || facts.type === "submit")) || (facts.tag === "input" && (facts.type === "submit" || facts.type === "image"));
   if (submits && filter) return undefined;

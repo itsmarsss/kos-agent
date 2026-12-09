@@ -66,6 +66,7 @@ import { BrowseGrants } from "./browsegrants.js";
 import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
+import { holdsPrivate } from "../risk/exposes.js";
 import { readsPrivate } from "../risk/untrusted.js";
 import { tokensOf } from "../risk/words.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
@@ -544,9 +545,6 @@ export interface TurnRecall {
 }
 
 const RECALLS_KEPT = 200;
-
-/** Words too common to mark a search as holding private data. */
-const COMMON_WORDS = new Set("a an and or the of in on at to for from by with is are be it this that as not no all any new old best how what which who".split(" "));
 
 /** The owner's own words in a message of a chat's history: a user message they wrote (no origin, or their own words passed on), never a summary or anyone else's. */
 function ownerWordsOf(message: ModelMessage): string[] {
@@ -1545,7 +1543,7 @@ export class Kernel {
         // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
         if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
-        // What memory put in front of the turn is the owner's data: its words are what a browsing grant's steps may not carry out.
+        // What memory put in front of the turn is the owner's data: a browsing grant's card marks a search or host holding its words.
         // Only its words: recall does not count as reading private data (taint.markPrivate) the way a tool's read does.
         tools.notePrivate([...recall.facts.map((f) => `${f.key} ${f.value}`), ...recall.events.map((e) => e.text)].join("\n"));
         // A mention is a promise that the thing named is to hand. Resolved
@@ -4041,14 +4039,16 @@ export class Kernel {
   }
 
   /**
-   * Of these searches, those holding words of the owner's private data the
-   * chat has in front of it (this turn's, and each private read in its
-   * history): the card marks them, so the owner sees what they would send.
+   * Of these searches and hosts, those holding words of the owner's private
+   * data the chat has in front of it (this turn's, and each private read in
+   * its history), read loosely (risk/exposes.ts): the card marks them. And
+   * whether the turn chose them after reading outside text with private
+   * data in front of it, when the card marks every line as the model's.
    */
-  exposingSearches(searches: readonly string[]): string[] {
+  exposing(texts: readonly string[]): { exposes: string[]; chosenAfter: boolean } {
     const conversationId = caller.getStore();
     const turn = turnTaint();
-    const read = new Set<string>();
+    const words = new Set<string>(turn?.privateWordList() ?? []);
     if (conversationId) {
       const uses = new Map<string, ToolUseBlock>();
       for (const message of this.sessions.historyForPrompt(conversationId)) {
@@ -4057,12 +4057,13 @@ export class Kernel {
           if (block.type === "tool_use") uses.set(block.id, block);
           else if (block.type === "tool_result") {
             const use = uses.get(block.toolUseId);
-            if (use && readsPrivate(use.name, use.input)) for (const t of tokensOf(block.content)) read.add(t);
+            if (use && readsPrivate(use.name, use.input)) for (const t of tokensOf(block.content)) words.add(t);
           }
         }
       }
     }
-    return searches.filter((q) => tokensOf(q).some((t) => !COMMON_WORDS.has(t) && (read.has(t) || turn?.privateWord(t) === true)));
+    const exposes = texts.filter((t) => holdsPrivate(t.replace(/\.[a-z]{2,63}$/i, ""), words));
+    return { exposes, chosenAfter: turn !== undefined && turn.tainted && words.size > 0 };
   }
 
   /**

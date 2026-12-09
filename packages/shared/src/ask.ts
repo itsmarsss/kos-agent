@@ -363,8 +363,12 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
 
 /** A name as it is weighed for sounding harmless: compatibility forms folded, lowercased, look-alikes read as Latin, words alone. */
 export function softWords(name: string): string[] {
-  const folded = name.normalize("NFKC").toLowerCase().replace(/./gu, (c) => LOOKALIKES[c] ?? c);
-  return folded.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return folded(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+
+/** A text with compatibility forms folded, lowercased, and Cyrillic and Greek look-alikes read as Latin. */
+export function folded(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/./gu, (c) => LOOKALIKES[c] ?? c);
 }
 
 /** Whether a name sounds harmless: its first word is one a dismissal starts with, or it has no words at all (a bare ✕). */
@@ -423,19 +427,23 @@ function grantView(a: Record<string, unknown>, input: AskInput): AskView {
   const after = taintLine(input.taint);
   // Stamped by KOS, never the model's: hosts the owner never named in the chat, searches holding words of private data the chat read.
   const unnamed = list("unnamed").filter((h) => sites.includes(h));
-  const exposed = list("exposes").filter((q) => searches.includes(q));
+  // Hosts and searches holding words of the owner's private data (folded, spacing and punctuation aside), and whether KOS chose them
+  // all after reading outside text with that data in front of it: then every line is the model's choice under a page's sway.
+  const exposed = list("exposes").filter((q) => searches.includes(q) || sites.includes(q));
+  const swayed = a.chosenAfter === true;
   const chose = unnamed.length ? `You did not name ${listWords(unnamed)} in this chat; KOS chose ${unnamed.length === 1 ? "it" : "them"}${after ? " after reading text you did not write" : ""}. ` : "";
-  const shows = exposed.length ? `${exposed.length === 1 ? "A search holds" : `${exposed.length} searches hold`} words from your own data the chat read; approving sends ${exposed.length === 1 ? "it" : "them"} to these sites. ` : "";
+  const shows = exposed.length ? `${exposed.length === 1 ? "A line holds" : `${exposed.length} lines hold`} words from your own data the chat read; approving sends ${exposed.length === 1 ? "it" : "them"} out. ` : "";
+  const sway = swayed ? "KOS chose these sites and searches after reading text you did not write, with your private data in front of it: read each line before approving. " : "";
   return {
     title: grantTitle(sites, minutes),
     ...(purpose ? { said: showInvisible(purpose) } : {}),
     place: "In this chat, in KOS's browser or in your Chrome, where you may be signed in",
     steps: [
-      ...sites.map((site) => [{ text: `Site ${site}${unnamed.includes(site) ? " (you did not name it)" : ""}` }]),
+      ...sites.map((site) => [{ text: `Site ${site}${unnamed.includes(site) ? " (you did not name it)" : ""}${exposed.includes(site) ? " (holds words from your data)" : ""}` }]),
       ...searches.map((q) => [{ text: `Search “${showInvisible(q)}”${exposed.includes(q) ? " (holds words from your data)" : ""}` }]),
     ],
-    notice: `${shows}${chose}${GRANT_COVERS} ${GRANT_NEVER}`,
-    ...(exposed.length || (unnamed.length && after) ? { warns: true } : {}),
+    notice: `${sway}${shows}${chose}${GRANT_COVERS} ${GRANT_NEVER}`,
+    ...(swayed || exposed.length || (unnamed.length && after) ? { warns: true } : {}),
     ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
     ...(after ? { after } : {}),
     alwaysNote: `Ends in ${minutes} minute${minutes === 1 ? "" : "s"}, or when you end it in the chat`,
