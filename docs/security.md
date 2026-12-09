@@ -271,6 +271,14 @@ could have triggered.
 | Dec 9 | #648 audit 3 | M, injection | A visit of several addresses filed one host's text under another's. | No page text is kept for a grant; each address of a visit is judged and counted on its own. Tested. |
 | Dec 9 | #648 audit 3 | M | The account-host refusal missed most Canadian banks and university portals. | Canadian banks, government and school portals by name; learning-system labels and hosts; any university or .edu host but its public front page. Tested. |
 | Dec 9 | #648 audit 3 | M, injection | Free text under a grant could not be judged soundly after three rounds. | The grant names its searches; the purpose is a label; the word, shape, phrase, owner-run and address-word machinery is removed. The bound left is the choice of link, filter or search a step makes, about log2(n) a step times 60 steps. Tested. |
+| Dec 9 | #648 audit 4 | H, injection | A selector, a waited-for text or a scope was evaluated in the page's own world (present on main): a page hooking querySelector or String.prototype.includes read model-chosen free text, and under a grant a hover by selector was covered. | Every selector, text probe and scope runs in KOS's isolated world, for every call; under a grant hovers and scrolls take refs, waits are times or approved searches, scope is refused. Tested in Chrome. |
+| Dec 9 | #648 audit 4 | M, injection | Only covered risky steps counted against the cap: back, scroll, hover, waits and front-page visits cost nothing. | Every browser step and address the chat makes while a grant lives counts; once spent, steps that need the grant ask. Tested. |
+| Dec 9 | #648 audit 4 | M, injection | Searches and hosts are the model's text; the private-word mark was token-exact and missed plurals, spacing, glued words, base64 and look-alikes. | Marked loosely (folded look-alikes, spacing and punctuation dropped, substrings of four letters or more, base64 decoded), hosts' labels too; after outside text with private data in front, every line is marked as chosen so. Tested. |
+| Dec 9 | #648 audit 4 | L | Enter submits through the form's default button, whose formaction and formmethod were not read. | A field's form is judged by its default button, form= buttons included. Tested in Chrome. |
+| Dec 9 | #648 audit 4 | L | A grant ended or run out mid-act still covered the rest of the act. | The hold re-checks the grant before each step. Tested. |
+| Dec 9 | #648 audit 4 | L | A host was known when its name was any substring of the owner's words. | Whole hosts on word boundaries. Tested. |
+| Dec 9 | #648 audit 4 | L | Third-party scripts, pings and redirects see the grant's choices. | Said in the bound. |
+| Dec 9 | #648 audit 4 | L | False refusals hurt research: university non-front hosts, an id label, a bank anywhere in a name, link text and filter buttons as deny words, search boxes labelled with private-sounding words, filter-only forms. | Learning labels only on university or .edu hosts; identity providers and banks by name; deny words on buttons only, a filter form's Apply and Remove allowed; private fields by type and autocomplete; any GET form to a granted host reads. Tested. |
 
 ## Connected accounts
 
@@ -667,18 +675,41 @@ fragment or an option; any address the model built or copied (follow links
 by clicking them); a selector instead of a ref; another host (a front page
 of a host the owner named or a page linked is one tap to add); any other
 button or key; signing in, checkout, a form that sends, downloads,
-uploads, script. A grant covers at most 60 steps, each step of an act and
-each address of a visit counted. A link a page gave, copied whole, opens
-as it does without a grant (a tainted turn may follow a link as written);
-the grant does not cover it.
+uploads, script. Moving about takes a ref too: a hover or a scroll aims at
+what a look listed, a wait is a time or an approved search, and a visit or
+a look under the grant reads the page whole, never by a selector. A grant
+counts at most 60 steps: every step of an act and every address of a visit
+its chat makes in a browser while it lives, moves and front pages included,
+whether or not that step needed the grant; once spent, a step that needs
+the grant asks. A step the grant covers re-checks before it runs that the
+grant still lives. A link a page gave, copied whole, opens as it does
+without a grant (a tainted turn may follow a link as written); the grant
+does not cover it.
 
-**The bound.** The only choice left to a model following a hostile granted
-site is which link, tab, page, filter, option or approved search it picks:
-about log2(n) bits a step for n choices on the page, times 60 steps a grant.
-A page of a thousand links allows about 600 bits a grant, enough for a short
-secret, and only through the hosts the owner approved, recorded step by step
-in the audit log. The text it may type carries nothing: it is a search the
-owner read on the card.
+Every selector, text probe and scope the model writes, in any call, grant
+or not, is evaluated in KOS's own isolated world of the page, so a page's
+scripts (a hooked `querySelector` or `String.prototype.includes`) never see
+what the model looks for.
+
+**The bound.** No text the model writes leaves under a grant but a search
+the owner read on the card. What is left is choice: which link, tab, page,
+filter, option, approved search, scroll, hover, back or forward each step
+picks, and when. That is about log2(n) bits a step for n choices on the
+page, and every step counts, so at most 60 times log2(n) bits a grant: a
+page of a thousand links allows about 600 bits, enough for a short secret,
+only through the hosts the owner approved, each step in the audit log. The
+sites see those choices, and so does whatever they let watch: their own and
+third-party scripts, analytics and ad pings, and every redirect a link goes
+through. Timing between steps is a choice too and is not bounded beyond the
+grant's minutes.
+
+The card marks a host or a search holding words of the owner's private data
+the chat read, read loosely (look-alike letters folded, spacing and
+punctuation dropped, a private word of four or more letters anywhere
+inside, base64 runs decoded; `risk/exposes.ts`), and when the turn chose
+them after reading outside text with private data in front of it, it marks
+every line as chosen so and warns. A host or search the owner reads on the
+card is theirs to refuse.
 
 The threat model, each tested (`risk/browsegrant.test.ts`,
 `browser/src/hands.test.ts`, `browser/src/page.chrome.test.ts`, and on both
@@ -695,6 +726,12 @@ chat: four stores, the three titles as searches, one ask in all):
 - **A page renames a checkout button "Next".** On the page the button is
   not a link, a tab, a page of results, a filter or a search's own button;
   a checkout page asks too.
+- **A page reads what the model looks for.** A hostile page hooking
+  `querySelector`, `querySelectorAll` or `String.prototype.includes` saw a
+  selector, a waited-for text or a scope in the page's own world; all of
+  them now run in KOS's isolated world, and under a grant hovers and
+  scrolls take refs, waits are times or approved searches, and scope is
+  refused.
 - **A site inside the grant is itself malicious.** It can name its controls,
   plant text and navigate by its own script; it cannot get a further step
   once the tab leaves the granted hosts, any text beyond the approved
@@ -726,9 +763,8 @@ outside text. Now:
   recall is (one key hit, the phrase, or two words of a value): a claim
   holding "list" once is not a match for a five-word question.
 - Recalled memory still taints a turn when a recalled claim is external,
-  and does not set the private-read bit; its words are kept for the
-  browsing grant's word test instead, so a recall makes a step ask only
-  when the step would carry what was recalled.
+  and does not set the private-read bit; its words are kept so a browsing
+  grant's card can mark a search or a host that holds one.
 
 ### Gaps
 
