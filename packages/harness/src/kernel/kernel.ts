@@ -4058,7 +4058,7 @@ export class Kernel {
     const until = new Date(given.until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: this.profile.timezone });
     return [
       `Granted until ${until}: ${given.sites.join(", ")}, those hosts alone (another subdomain is another host), in this chat.`,
-      "Browser steps there now run without asking: visits, searches, following their links, clicking links, tabs, pages of results, filters and a search's own button, and typing a search in the owner's words, the purpose, or a phrase their pages show.",
+      "Browser steps there now run without asking, at most 60 and 10 a minute: visits, following their links as given, clicking links, tabs, pages of results, a search form's filters and its button by ref, and a search or query value that is one run of the owner's words, one run of the purpose, or one whole phrase that host's page showed. Open each host's front page first.",
       "Anything else still asks: another host (the owner's yes adds it), typing anything else, other buttons, signing in, a checkout or another form, downloads and uploads, script in the page.",
     ].join(" ");
   }

@@ -374,9 +374,10 @@ const ACCOUNT_AREA = /(^|[/._-])(account|accounts|my-?account|orders?|order-hist
  * a price, a link's words), and each path segment and query key of a link
  * it gives. The links' hosts are kept apart, for a one-tap add.
  */
-function phrasesOf(text: string): { phrases: string[]; hosts: string[] } {
+function phrasesOf(text: string): { phrases: string[]; hosts: string[]; segments: string[] } {
   const out = new Set<string>();
   const hosts = new Set<string>();
+  const segments = new Set<string>();
   const add = (piece: string): void => {
     const tokens = tokensOf(piece);
     if (tokens.length && tokens.length <= 12) out.add(tokens.join(" "));
@@ -385,14 +386,27 @@ function phrasesOf(text: string): { phrases: string[]; hosts: string[] } {
     try {
       const u = new URL(url);
       hosts.add(u.hostname.toLowerCase());
-      for (const segment of u.pathname.split("/")) if (segment) add(segment.replace(/[-_+]/g, " "));
-      for (const key of u.searchParams.keys()) add(key);
+      for (const segment of u.pathname.split("/")) {
+        if (!segment) continue;
+        add(segment.replace(/[-_+]/g, " "));
+        segments.add(decodeSegment(segment));
+      }
+      for (const key of u.searchParams.keys()) segments.add(key);
     } catch {
       // Not an address after all: its words are read as text.
     }
   }
   for (const piece of text.replace(/https?:\/\/\S+/g, "\n").split(/[\n\r|•·;:,()[\]{}"“”<>]+|\s[-–—]\s/)) add(piece);
-  return { phrases: [...out], hosts: [...hosts] };
+  return { phrases: [...out], hosts: [...hosts], segments: [...segments] };
+}
+
+/** A path segment as an address decodes it. */
+function decodeSegment(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 }
 
 /** An address as the owner's typed one is compared: no trailing slash or punctuation. */
@@ -420,6 +434,8 @@ export class GuardedTools implements ToolBox {
   private readonly phrases = new Map<string, Set<string>>();
   /** Hosts a granted page linked this turn: one tap may add one. */
   private readonly linkHosts = new Set<string>();
+  /** Path segments and query keys each granted host's links gave this turn, by host: its own structure. */
+  private readonly segments = new Map<string, Set<string>>();
   /** Steps a covered run stopped before on the page: asked about, not tried under the grant again, this turn. */
   private readonly grantRefused = new Set<string>();
   /** Linked addresses followed under the grant once the chat holds private data: which link it picks can spell it out. */
@@ -497,6 +513,9 @@ export class GuardedTools implements ToolBox {
       for (const phrase of read.phrases) if (kept.size < PHRASES_MAX) kept.add(phrase);
       this.phrases.set(hostKey(after), kept);
       for (const host of read.hosts) this.linkHosts.add(hostKey(host));
+      const structure = this.segments.get(hostKey(after)) ?? new Set<string>();
+      for (const segment of read.segments) if (structure.size < PHRASES_MAX) structure.add(segment);
+      this.segments.set(hostKey(after), structure);
     }
     noteFollowed(name, input, this.taint);
     // What a tainted turn stores is as untrusted as what it read, for whoever reads it back: the tables whose cells it changed, as SQLite told them.
@@ -535,6 +554,7 @@ export class GuardedTools implements ToolBox {
       ownerRun: (tokens) => messages.some((m) => inRun(m, tokens)),
       purposeRun: (tokens) => inRun(purpose, tokens),
       phrase: (host, tokens) => this.phrases.get(hostKey(host))?.has(tokens.join(" ")) === true,
+      segment: (host, text) => this.segments.get(hostKey(host))?.has(text) === true,
       knownHost: (host) => this.linkHosts.has(hostKey(host)) || named.includes(hostKey(host)),
       isPrivate: (token) => this.taint.privateWord(token) || browsing.isPrivate(grant.id, token),
       holdsPrivate,
@@ -851,8 +871,10 @@ export class GuardedTools implements ToolBox {
             return why;
           },
         };
+        // Which of the call's addresses a page had linked, judged before the call: its own answer names where it went.
+        const following = words?.holdsPrivate ? callAddressesOf(input).filter((url) => this.taint.linked(url)) : [];
         const granted = await run(name, input, undefined, undefined, hold);
-        if (words?.holdsPrivate) for (const url of callAddressesOf(input)) if (this.taint.linked(url)) this.grantFollowed.add(sameAddress(url));
+        for (const url of following) this.grantFollowed.add(sameAddress(url));
         audit.record({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: `browse grant #${grant.id}`, decidedVia: BROWSE_GRANT_VIA, ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
         this.deps.onExecuted?.(name, granted);
         return granted;

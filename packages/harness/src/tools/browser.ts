@@ -360,8 +360,10 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
               "at most 60). Approved, your browser steps in this chat on those sites run without asking until it ends, in Ask and in Auto: visits, " +
               "their searches and pages, following their links, clicking links, search buttons, pages and filters, and typing a search drawn from " +
               "the owner's words, the purpose or the sites' own pages. It never covers typing anything else, signing in, a checkout or any other form, " +
-              "downloads, uploads, script in the page, or another site (a step to one asks, and the owner's yes adds it). Call it before the first " +
-              "visit of such a task; one live grant a chat, a new one replacing it.",
+              "downloads, uploads, script in the page, or another site (a step to one asks, and the owner's yes adds it). Name exact hosts " +
+              "(www.indigo.ca, shop.bookcity.ca); each covers itself with or without www. Each value a step carries must be one run of the " +
+              "owner's words, one run of the purpose, or one whole phrase that host's page showed, so open a site's front page first and " +
+              "follow its links and search form as they are, aiming at refs from a look, never selectors. At most 60 steps run under it, 10 a minute. Call it before the first visit of such a task; one live grant a chat, a new one replacing it.",
             inputSchema: {
               type: "object",
               properties: {

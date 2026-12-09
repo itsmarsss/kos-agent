@@ -41,6 +41,8 @@ export interface GrantWords {
   ownerRun(tokens: readonly string[]): boolean;
   /** Whether these tokens are one contiguous run of the purpose the owner approved. */
   purposeRun(tokens: readonly string[]): boolean;
+  /** Whether this is a path segment or query key, exactly as a link this host's page gave had it: the site's own structure. */
+  segment(host: string, text: string): boolean;
   /** Whether these tokens, exactly, are one whole phrase this host's page showed this turn. */
   phrase(host: string, tokens: readonly string[]): boolean;
   /** In the owner's private data the chat has in front of it: memory, files, tables, other chats. */
@@ -223,12 +225,14 @@ function addressAsks(raw: string, hosts: readonly string[], words: GrantWords, o
   if (words.linked(raw) || words.ownerTyped(raw)) return false;
   if (innerAddresses(url)) return `opens an address on ${host} that carries another address`;
   for (const segment of url.pathname.split("/").filter(Boolean)) {
+    // The site's own structure, as its links gave it, is no one's words; a number or a letter among it is a page's choice, so it comes by a link.
+    if (words.segment(host, decoded(segment)) && !tokensOf(decoded(segment)).every(slight)) continue;
     const why = valueAsks(decoded(segment), host, words);
     if (why) return `opens an address on ${host} whose path ${why}`;
   }
   for (const [key, value] of url.searchParams) {
     const k = key.toLowerCase();
-    if (!KEY_WORDS.has(k) && !words.phrase(host, tokensOf(key))) return `opens an address on ${host} with a query key nobody gave`;
+    if (!KEY_WORDS.has(k) && !words.segment(host, key)) return `opens an address on ${host} with a query key nobody gave`;
     if (SORT_KEYS.has(k) && SORT_VALUES.has(value.toLowerCase())) continue;
     const why = valueAsks(value, host, words);
     if (why) return `opens an address on ${host} whose query ${why}`;
