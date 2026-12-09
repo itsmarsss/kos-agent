@@ -56,7 +56,7 @@ export function ChatFlags({ tainted, browsing, onTrust, onEndBrowsing }: ChatFla
           <Tooltip tip={<span className="kos-chat-flag-tip">{outside}</span>} describe={outside} control>
             <span className="kos-chat-flag kos-chat-flag--warn" tabIndex={0}>
               <span className="kos-chat-flag-mark" aria-hidden="true" />
-              Read outside text
+              <span className="kos-chat-flag-text">Read outside text</span>
             </span>
           </Tooltip>
           {onTrust && (
@@ -71,7 +71,7 @@ export function ChatFlags({ tainted, browsing, onTrust, onEndBrowsing }: ChatFla
           <Tooltip tip={<span className="kos-chat-flag-tip">{grant}</span>} describe={grant} control>
             <span className="kos-chat-flag kos-chat-flag--accent" tabIndex={0}>
               <span className="kos-chat-flag-mark" aria-hidden="true" />
-              {browsingLabel(browsing.sites, until)}
+              <span className="kos-chat-flag-text">{browsingLabel(browsing.sites, until)}</span>
             </span>
           </Tooltip>
           {onEndBrowsing && (

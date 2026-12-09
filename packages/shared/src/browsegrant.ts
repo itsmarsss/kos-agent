@@ -94,9 +94,9 @@ export function grantMinutes(asked: unknown): number {
   return Math.min(GRANT_MINUTES_MAX, Math.max(1, n));
 }
 
-/** A grant's flag, short: "Browsing indigo.ca and 3 more until 1:50 AM". `until` is its end as the surface says a time. */
+/** A grant's flag, short enough for a side panel: "Browsing indigo.ca +3 until 1:50 AM". `until` is its end as the surface says a time. */
 export function browsingLabel(sites: readonly string[], until: string): string {
-  const named = sites.length <= 2 ? listWords(sites) : `${sites[0]} and ${sites.length - 1} more`;
+  const named = sites.length <= 2 ? listWords(sites) : `${sites[0]} +${sites.length - 1}`;
   return `Browsing ${named} until ${until}`;
 }
 

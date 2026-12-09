@@ -886,8 +886,10 @@ p.list-loading { padding: 4px 0; }
 
 /* —— a chat's flags under its title: read outside text, a browsing grant (ChatFlags) —— */
 .kos-chat-flags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0.35rem 0 0; }
-.kos-chat-flag-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.kos-chat-flag { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: var(--control-h-sm, 26px); padding: 0 10px; border: 1px solid; border-radius: 999px; font-size: var(--text-sm); font-weight: 500; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.kos-chat-flag-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.kos-chat-flag-row > .btn { flex: none; }
+.kos-chat-flag { display: inline-flex; flex: 0 1 auto; min-width: 0; align-items: center; gap: 6px; max-width: 100%; height: var(--control-h-sm, 26px); padding: 0 10px; border: 1px solid; border-radius: 999px; font-size: var(--text-sm); font-weight: 500; line-height: 1; white-space: nowrap; cursor: default; }
+.kos-chat-flag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kos-chat-flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kos-chat-flag--warn { color: var(--warn); background: var(--warn-dim); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
 .kos-chat-flag--accent { color: var(--accent); background: var(--accent-dim); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }

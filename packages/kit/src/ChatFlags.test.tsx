@@ -25,7 +25,7 @@ describe("ChatFlags", () => {
 
   it("flags outside text with what it read and what that changes, as its description and on hover", () => {
     render(<ChatFlags tainted={READ} onTrust={async () => undefined} />);
-    const flag = screen.getByText("Read outside text");
+    const flag = screen.getByText("Read outside text").closest<HTMLElement>(".kos-chat-flag")!;
     const said = "This chat read text KOS did not write (a page on www.indigo.ca, an email from x@evil.example, a file offer-letter.md), so risky actions here check with you even in Auto, and saved yeses do not cover them.";
     const describedBy = flag.getAttribute("aria-describedby");
     expect(describedBy && document.getElementById(describedBy)?.textContent).toBe(said);
@@ -51,11 +51,11 @@ describe("ChatFlags", () => {
     const end = vi.fn(async () => undefined);
     render(<ChatFlags tainted={READ} browsing={GRANT} onEndBrowsing={end} />);
     const until = new Date(GRANT.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const flag = screen.getByText(`Browsing indigo.ca and 3 more until ${until}`);
+    const flag = screen.getByText(`Browsing indigo.ca +3 until ${until}`).closest<HTMLElement>(".kos-chat-flag")!;
     fireEvent.pointerEnter(flag, { pointerType: "mouse" });
     expect(screen.getByRole("tooltip").textContent).toContain("indigo.ca, bookcity.ca, bmvbookshop.com and adifferentbooklist.com");
     // The outside-text flag says what the grant still lets run.
-    const outside = screen.getByText("Read outside text").getAttribute("aria-describedby")!;
+    const outside = screen.getByText("Read outside text").closest(".kos-chat-flag")!.getAttribute("aria-describedby")!;
     expect(document.getElementById(outside)?.textContent).toContain(`still run under the browsing grant until ${until}`);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "End browsing" }));
