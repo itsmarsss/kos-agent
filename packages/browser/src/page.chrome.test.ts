@@ -18,6 +18,15 @@ import { BrowserLive, DEFAULT_CONFIG } from "./live.js";
 
 const page = (title: string, body: string): string => `<!doctype html><meta charset=utf-8><title>${title}</title>${body}`;
 
+/** Controls a browsing grant reads before each step: a link, a GET search form, a POST form, a textarea. */
+const GRANT_FACTS = page(
+  "Grant facts",
+  `<a id="next" href="/next?page=2">Next page</a>
+   <form id="find" method="get" action="/search"><input id="q" type="search" name="q" aria-label="Search books"><button id="go">Go</button></form>
+   <form method="post" action="https://pay.example/charge"><button id="pay" type="submit">Continue</button></form>
+   <textarea id="note" class="search"></textarea>`,
+);
+
 /** A click whose answer is fetched, and shown when it lands. */
 const FETCHED = page(
   "Fetched",
@@ -158,7 +167,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed() };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -282,6 +291,17 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const add = /button "Add 3" @(e\d+)/.exec(seen.text)![1]!;
     await act(tab, stepsOf([{ click: `@${add}` }]), "none");
     expect(await tab.page.evaluate("document.title")).toBe("added 3");
+  });
+
+  it("says what a step's target is, for a browsing grant: its link, its form and its field", async () => {
+    await visit(tab, [`${base}/grantfacts`], { then: "none" });
+    const next = await tab.page.targetFacts("#next");
+    expect(next).toMatchObject({ tag: "a", name: "Next page" });
+    expect(next.href).toBe(`${base}/next?page=2`);
+    expect(await tab.page.targetFacts("#q")).toMatchObject({ tag: "input", type: "search", name: "Search books", form: { method: "get", action: `${base}/search`, search: true } });
+    expect(await tab.page.targetFacts("#pay")).toMatchObject({ tag: "button", type: "submit", form: { method: "post", action: "https://pay.example/charge", search: false } });
+    expect(await tab.page.targetFacts("textarea.search")).toMatchObject({ tag: "textarea" });
+    await expect(tab.page.targetFacts("#nothing")).rejects.toThrow(/nothing on the page matches/);
   });
 
   it("reads a page with an SVG link as its words and its HTML links", async () => {
