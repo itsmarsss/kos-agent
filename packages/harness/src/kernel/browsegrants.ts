@@ -111,16 +111,22 @@ export class BrowseGrants {
     this.db.prepare(`UPDATE browse_grants SET sites = ? WHERE id = ?`).run(JSON.stringify([...new Set([...grant.sites, ...sites])]), id);
   }
 
-  /**
-   * Count `steps` covered steps against the grant's cap, or say they are past
-   * it: what a choice among the page's links can spell is bounded by the
-   * steps a grant runs.
-   */
   /** Count steps that ran whether or not the grant covered them (moving about): they spend the cap all the same. */
   spend(id: number, steps: number): void {
     this.db.prepare(`UPDATE browse_grants SET steps = steps + ? WHERE id = ?`).run(steps, id);
   }
 
+  /** How many steps the grant has left before its cap: none or fewer once spent. */
+  left(id: number): number {
+    const r = this.db.prepare(`SELECT steps FROM browse_grants WHERE id = ?`).get(id) as { steps: number } | undefined;
+    return r ? GRANT_STEPS_MAX - r.steps : 0;
+  }
+
+  /**
+   * Count `steps` covered steps against the grant's cap, or say they are past
+   * it: what a choice among the page's links can spell is bounded by the
+   * steps a grant runs.
+   */
   take(id: number, steps: number): boolean {
     const r = this.db.prepare(`SELECT steps FROM browse_grants WHERE id = ?`).get(id) as { steps: number } | undefined;
     if (!r || r.steps + steps > GRANT_STEPS_MAX) return false;

@@ -4063,7 +4063,8 @@ export class Kernel {
       }
     }
     const exposes = texts.filter((t) => holdsPrivate(t.replace(/\.[a-z]{2,63}$/i, ""), words));
-    return { exposes, chosenAfter: turn !== undefined && turn.tainted && words.size > 0 };
+    // Marked as chosen under a page's sway only when a private word really is in a search or a host.
+    return { exposes, chosenAfter: turn !== undefined && turn.tainted && exposes.length > 0 };
   }
 
   /**

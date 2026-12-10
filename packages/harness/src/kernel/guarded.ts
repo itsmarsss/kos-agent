@@ -11,7 +11,7 @@ import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
-import { grantAllows, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
+import { GRANT_COUNTED, grantAllows, grantChooses, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
 import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
 import type { BrowseGrants } from "./browsegrants.js";
 import type { RiskAssessment } from "../risk/tiers.js";
@@ -123,7 +123,7 @@ export interface GuardedToolsDeps {
    * The chat's browsing grants (risk/browsegrant.ts): a live one covers the
    * owner's own browser steps on its sites, read at each call.
    */
-  browseGrants?: Pick<BrowseGrants, "live" | "addSites" | "take" | "spend">;
+  browseGrants?: Pick<BrowseGrants, "live" | "addSites" | "take" | "spend" | "left">;
   /** The owner's yes added hosts to a grant: kept, and recorded in the audit log. */
   grantAdded?: (grantId: number, hosts: readonly string[]) => void;
   /** Decisions the owner has made before. A match runs without asking. */
@@ -244,6 +244,9 @@ export const GRANT_DECIDER = "grant";
 
 /** Where the audit says a call's yes came from when a browsing grant covered it. */
 export const BROWSE_GRANT_VIA = "browse-grant";
+
+/** Why a browser step asks once a grant's cap is spent: which steps a page sees is a choice, and the cap bounds them. */
+export const CAP_SPENT = "the browsing grant has run its 60 steps, so each step that chooses something on the page asks until it ends";
 
 /** Said to the model beside a browser step the owner approved one by one, when no grant is asked for. */
 export const GRANT_HINT = "If this task visits more pages, ask once for the whole of it with browser.grant (the sites, the purpose, the minutes) rather than one ask per step.";
@@ -709,7 +712,14 @@ export class GuardedTools implements ToolBox {
     const said = owner && this.deps.ownWords === true ? this.deps.said : undefined;
     const judged = { tool: name, input, secret, ...(tabSite ? { site: tabSite } : {}), ...(said ? { said } : {}), ...(home !== undefined ? { home } : {}), ...(this.deps.upkeep ? { upkeep: true } : {}) };
     const raised = classified.tier === "safe" ? taintRaises(judged, taint) : false;
-    const lifted: RiskAssessment = raised ? { tier: "risky", escalated: true, reason: raised, neverLearned: true } : classified;
+    // A grant whose cap is spent: every browser step that chooses something the page sees asks, safe or not, until the grant ends.
+    const capped = name.startsWith("browser.") && conversationId && owner && !guest && grantChooses(name, input) ? this.deps.browseGrants?.live(conversationId) : undefined;
+    const spent = capped !== undefined && this.deps.browseGrants!.left(capped.id) <= 0;
+    const lifted: RiskAssessment = spent
+      ? { tier: "risky", escalated: true, reason: CAP_SPENT, held: CAP_SPENT, neverLearned: true }
+      : raised
+        ? { tier: "risky", escalated: true, reason: raised, neverLearned: true }
+        : classified;
     // What KOS's own rules put beyond a chat's Auto, beside what the tool's own says.
     const assessment = withBeyondAuto(lifted, name, input);
     // Held by the tool's own rule, as a tainted turn's call is: nothing saved covers it.
@@ -756,8 +766,8 @@ export class GuardedTools implements ToolBox {
       const verdict = grant ? (stopped ? { covers: false as const, why: "repeats a step the grant stopped before on the page" } : grantCovers({ tool: name, input, ...(tabSite ? { site: tabSite } : {}), ...(this.seen.targetsOf(input) ? { targets: this.seen.targetsOf(input)! } : {}) }, this.grantScope(grant, said))) : undefined;
       const grantPays = verdict?.covers ? await this.deps.beyondAutoNow?.(name, verdict.input).catch(() => "could not check the page for a checkout") : undefined;
       // Past the grant's cap on steps, a step asks: what a choice among the page's links can spell is held to it.
-      const capped = grant && verdict?.covers && !grantPays ? !this.deps.browseGrants!.take(grant.id, verdict.steps) : false;
-      if (grant && verdict?.covers === true && !grantPays && !capped) {
+      const full = grant && verdict?.covers && !grantPays ? !this.deps.browseGrants!.take(grant.id, verdict.steps) : false;
+      if (grant && verdict?.covers === true && !grantPays && !full) {
         const unready = await readyNow();
         if (unready) return unready;
         // Held to the grant as it runs: each step on a granted host, each target what navigation is (risk/browsegrant.ts).
@@ -781,7 +791,7 @@ export class GuardedTools implements ToolBox {
       const grantAdd = grant && verdict && !verdict.covers && verdict.add ? { id: grant.id, sites: verdict.add.flatMap((h) => { const g = grantSite(h); return "site" in g ? [g.site] : []; }) } : undefined;
       const adds = grantAdd && grantAdd.sites.length ? grantAdd : undefined;
       // Why the grant did not cover it, said on the card beside the rule's own reason.
-      const grantWhy = capped ? "the browsing grant has run as many steps as it may (60)" : grantPays ? `the browsing grant never covers a checkout: ${grantPays}` : verdict && !verdict.covers ? (adds ? `${verdict.why}; approving adds ${[...new Set(adds.sites)].join(", ")} to it` : `not under this chat's browsing grant: ${verdict.why}`) : undefined;
+      const grantWhy = full ? "the browsing grant has run as many steps as it may (60)" : grantPays ? `the browsing grant never covers a checkout: ${grantPays}` : verdict && !verdict.covers ? (adds ? `${verdict.why}; approving adds ${[...new Set(adds.sites)].join(", ")} to it` : `not under this chat's browsing grant: ${verdict.why}`) : undefined;
       /*
        * Already decided.
        *
@@ -987,7 +997,7 @@ export class GuardedTools implements ToolBox {
     }
 
     // A step a grant's chat makes in a browser counts against its cap whether or not it needed the grant: moving about is a choice too.
-    const counting = name.startsWith("browser.") && conversationId && owner && !guest ? this.deps.browseGrants?.live(conversationId) : undefined;
+    const counting = GRANT_COUNTED.has(name) && conversationId && owner && !guest ? this.deps.browseGrants?.live(conversationId) : undefined;
     if (counting) this.deps.browseGrants!.spend(counting.id, grantSteps(name, input));
 
     // Safe: run (secrets placed as it starts) and audit.

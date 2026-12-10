@@ -65,12 +65,20 @@ const ACCOUNT_SITES = [
   "dropbox.com", "whatsapp.com", "slack.com", "icloud.com", "paypal.com", "paypal.me", "venmo.com", "wise.com", "stripe.com", "messenger.com", "discord.com",
   "outlook.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "teams.live.com", "appleid.apple.com", "id.apple.com", "login.gov", "id.me", "okta.com", "auth0.com",
   "portal.azure.com", "gemini.google.com", "classroom.google.com",
-  "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "capitalone.com", "americanexpress.com", "hsbc.com", "barclays.co.uk",
+  "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "citibank.com", "capitalone.com", "americanexpress.com", "hsbc.com", "hsbc.ca", "hsbc.co.uk", "barclays.co.uk", "barclays.com",
+  "tdbank.com", "usbank.com", "pnc.com", "ally.com", "schwab.com", "fidelity.com", "vanguard.com", "navyfederal.org", "discover.com", "sofi.com", "chime.com", "coinbase.com", "robinhood.com",
+  "eqbank.ca", "koho.ca", "pcfinancial.ca", "mbna.ca", "atb.com", "laurentianbank.ca", "pay.google.com", "id.atlassian.com",
   "td.com", "rbc.com", "rbcroyalbank.com", "bmo.com", "cibc.com", "scotiabank.com", "tangerine.ca", "simplii.com", "desjardins.com", "nbc.ca", "interac.ca", "wealthsimple.com", "questrade.com", "sunlife.ca", "manulife.ca",
   "canada.ca", "osap.gov.on.ca", "brightspace.com", "instructure.com", "myworkday.com", "piazza.com", "mylaurier.ca",
 ];
 /** Universities' sites known here beside .edu and .ac.*: a learning system's label on them is a portal. */
 const UNIVERSITIES = ["uwaterloo.ca", "utoronto.ca", "wlu.ca", "queensu.ca", "mcmaster.ca", "yorku.ca", "uottawa.ca", "ubc.ca", "mcgill.ca", "ualberta.ca", "westernu.ca", "uwo.ca", "torontomu.ca", "ryerson.ca", "carleton.ca", "concordia.ca", "dal.ca", "usask.ca", "umanitoba.ca", "uvic.ca", "sfu.ca", "ucalgary.ca", "uoguelph.ca", "brocku.ca", "trentu.ca", "lakeheadu.ca", "laurentian.ca", "nipissingu.ca", "ontariotechu.ca", "uwindsor.ca"];
+
+/** Research sites whose names hold "bank" or begin with "id" or "pay": public pages, never an account. */
+const RESEARCH = ["worldbank.org", "data.worldbank.org", "bankstreetbooks.com", "id.wikipedia.org", "id.loc.gov"];
+
+/** A host's first label that names an identity or a payment place: id.example.com, pay.example.com. */
+const LEADING = /^(id|pay)$/;
 
 /** Whether a host is under a site: the site itself or one of its subdomains. */
 function under(host: string, site: string): boolean {
@@ -81,7 +89,11 @@ function under(host: string, site: string): boolean {
 function accountHost(host: string): boolean {
   const bare = host.startsWith("www.") ? host.slice(4) : host;
   const labels = bare.split(".").slice(0, -1);
+  if (RESEARCH.some((site) => under(bare, site))) return false;
   if (WORKSPACE.test(bare) || ACCOUNT_SITES.some((site) => under(bare, site))) return true;
+  if (LEADING.test(labels[0] ?? "")) return true;
+  // A bank in a name: rbcroyalbank.com, examplebank.co.uk, bank.example.ca.
+  if (labels.some((l) => /bank/.test(l))) return true;
   // Every label below the top level: secure.example.com, onlinebanking.examplecu.ca, d2l.example.ca, monportail.example.ca.
   if (labels.some((l) => ACCOUNT_LABELS.test(l))) return true;
   // On a university's or .edu host, a learning system or a student portal: learn.uwaterloo.ca, q.utoronto.ca.
@@ -138,7 +150,7 @@ export const GRANT_COVERS =
 
 /** What a grant never covers, as every card says it. */
 export const GRANT_NEVER =
-  "Still asks for any other site or subdomain, any other text, an address KOS did not get from the page, signing in, checkout or any other form, other buttons, downloads and uploads.";
+  "Still asks for any other site or subdomain, any other text, an address KOS did not get from the page, a link that changes something (a cart, a sign-out, an unsubscribe), signing in, checkout, any form but a search or filter form that says it reads, other buttons, downloads and uploads; once it has run 60 steps, every step asks.";
 
 /** A search as a grant keeps and compares it: NFC, trimmed, whitespace one space. */
 export function grantSearch(raw: string): string {

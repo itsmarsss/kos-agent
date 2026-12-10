@@ -2,23 +2,37 @@ import { folded } from "@kos/shared";
 
 /**
  * Whether a text the owner is asked to approve (a grant's search or host)
- * holds words of their private data, read loosely, so a word dressed up to
- * pass still shows on the card: look-alike letters read as Latin, spacing
- * and punctuation dropped ("N o r t h-wind"), a private word of four or more
- * letters found anywhere inside ("Northwinds", "northwindrobotics"), and a
- * run that reads as base64 decoded and looked at the same way.
+ * holds words of their private data, read loosely enough that a word dressed
+ * up to pass still shows on the card, and not so loosely that every title
+ * does: common words never count; a private word of four or five letters
+ * counts as a whole word (look-alike letters read as Latin); one of six or
+ * more counts anywhere, spacing and punctuation dropped ("N o r t h-wind",
+ * "Northwinds", "northwindrobotics"); and a run that reads as base64 is
+ * decoded and read the same way.
  */
 export function holdsPrivate(text: string, privateWords: Iterable<string>): boolean {
-  const words = [...new Set([...privateWords].map(squash).filter((w) => w.length >= 4))];
+  const words = [...new Set([...privateWords].map((w) => squash(w)))].filter((w) => w.length >= 4 && !COMMON.has(w));
   if (!words.length) return false;
-  const seen = [squash(text), ...decodedRuns(text).map(squash)];
-  return seen.some((s) => words.some((w) => s.includes(w)));
+  return [text, ...decodedRuns(text)].some((t) => {
+    const tokens = new Set(folded(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+    const whole = squash(t);
+    return words.some((w) => (w.length >= 6 ? whole.includes(w) : tokens.has(w)));
+  });
 }
 
 /** A text as it is compared: folded, letters and digits alone. */
 function squash(text: string): string {
   return folded(text).replace(/[^\p{L}\p{N}]+/gu, "");
 }
+
+/** Words too common to say anything of the owner, whatever their memory holds. */
+const COMMON = new Set(
+  (
+    "about after again also back because before being between book books both came come could does down each even every find first from going good great have here home house into just know last like little long look made make many more most much must name never next only other over part people place project right same says should show since some still such take than that their them then there these they thing think this those three through time under very want well were what when where which while will with without work world would year your " +
+    "about after against along among around away before behind below beside between beyond during except inside instead near outside since through toward until upon within without " +
+    "wind fire water earth light dark night house name home life love story world book series volume edition complete works writings collected selected chapter chapters guide history theory reader inner outer essential translation translated"
+  ).split(" "),
+);
 
 /** Runs of a text that read as base64, decoded. */
 function decodedRuns(text: string): string[] {

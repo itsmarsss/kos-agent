@@ -375,7 +375,11 @@ export interface TargetFacts {
    * formaction first; for a field, which Enter submits through the form's
    * default button, that button's.
    */
-  form?: { method: string; action: string; search: boolean };
+  form?: { method: string; action: string; search: boolean; filters: boolean };
+  /** A link that stays on this document (an empty href, a fragment, javascript:) and so acts by script. */
+  inPage?: boolean;
+  /** A control a script acts for: an onclick, a data-method, role=button on a link. */
+  scripted?: boolean;
   /** The address of the frame the element is in. */
   frame: string;
   /** A select's option values, for a step that chooses among them. */
@@ -872,6 +876,20 @@ export class Page {
       };
       // The element itself is the link, or it is not one: a button inside a link is the button.
       const link = el.matches("a[href], area[href]") ? el : null;
+      // A link to this very document (empty, a fragment, javascript:) does what its script does.
+      const inPage = (href: string): boolean => {
+        const h = href.trim();
+        if (!h || h.startsWith("#") || /^javascript:/i.test(h)) return true;
+        const to = absolute(h);
+        return to !== "" && to.split("#")[0] === location.href.split("#")[0] && to.includes("#");
+      };
+      // A filter form: its controls are ticks, choices, ranges and a submit, and its own words say it filters or sorts.
+      const filterForm = (f: HTMLFormElement): boolean => {
+        const controls = Array.from(f.elements).filter((e) => !(e instanceof HTMLInputElement && e.type === "hidden") && !(e instanceof HTMLFieldSetElement));
+        const choices = controls.length > 0 && controls.every((e) => e instanceof HTMLSelectElement || (e instanceof HTMLInputElement && ["checkbox", "radio", "range", "submit", "image"].includes(e.type)) || (e instanceof HTMLButtonElement && e.type !== "reset"));
+        const words = [f.id, f.getAttribute("class"), f.getAttribute("name"), f.getAttribute("aria-label"), f.getAttribute("action")].join(" ");
+        return choices && /filter|sort|refine|facet/i.test(words);
+      };
       // Its form as the browser submits it: el.form follows form=, and a submitter's own formmethod and formaction win.
       const form = (el.form !== undefined ? el.form : el.closest("form")) ?? null;
       const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] ? el.labels[0].textContent : "") || el.getAttribute("placeholder") || el.getAttribute("title") || el.textContent || (typeof el.value === "string" ? el.value : "");
@@ -879,7 +897,8 @@ export class Page {
       // What submits: the element if it is a submit button, else (Enter in a field) the form's default button, its first submit button, form= ones outside it included.
       const submits = (e: Element): boolean => (e.tagName === "BUTTON" && ((e.getAttribute("type") ?? "submit").toLowerCase() === "submit")) || (e.tagName === "INPUT" && ["submit", "image"].includes((e.getAttribute("type") ?? "").toLowerCase()));
       const submitter = submits(el) ? el : form ? (Array.from(form.elements).find(submits) ?? null) : null;
-      const method = (submitter?.getAttribute("formmethod") ?? form?.getAttribute("method") ?? "get").toLowerCase();
+      // Only a method the page wrote: a form with none may be a script's, sending whatever it likes.
+      const method = (submitter?.getAttribute("formmethod") ?? form?.getAttribute("method") ?? "").toLowerCase();
       const action = submitter?.hasAttribute("formaction") ? absolute(submitter.getAttribute("formaction")) : absolute(form?.getAttribute("action") ?? "");
       return {
         tag: el.tagName.toLowerCase(),
@@ -889,7 +908,9 @@ export class Page {
         name: line(label),
         field: line(`${el.getAttribute("name") ?? ""} ${el.id ?? ""}`),
         toggles: el.hasAttribute("aria-expanded") || el.tagName === "SUMMARY",
-        ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)) } } : {}),
+        ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)), filters: filterForm(form) } } : {}),
+        ...(link ? { inPage: inPage(link.getAttribute("href") ?? "") } : {}),
+        ...(el.hasAttribute("onclick") || el.hasAttribute("data-method") || el.hasAttribute("data-remote") || (link !== null && el.getAttribute("role") === "button") ? { scripted: true } : {}),
         frame: location.href,
         ...(el instanceof HTMLSelectElement ? { options: Array.from(el.options).map((o) => o.value) } : {}),
         ...(el.hasAttribute("autocomplete") ? { autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase() } : {}),
