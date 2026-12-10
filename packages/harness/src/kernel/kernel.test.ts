@@ -1241,12 +1241,13 @@ describe("Kernel", () => {
 
     it("is told in the owner's DM as well when they asked on Discord, where the chat's notes are not shown", async () => {
       const { told } = await ask("chats.dispatch", { id: "shelf", message: "count the shelves" }, { channel: "discord", owner: true });
-      expect(told).toEqual(["Shelf answered: Twelve shelves."]);
+      expect(told).toEqual(["Shelf answered (@chat:[shelf]):\n\nTwelve shelves."]);
     });
 
-    it("is told in the owner's DM as well when the turn that asked was not the owner's own words", async () => {
+    it("is waited on, and told to nobody else, when the turn that asked was not the owner's own words", async () => {
+      // Nobody waits on the caller, so the answer comes back as its tool's result, and the caller reports it.
       const { told } = await ask("chats.dispatch", { id: "shelf", message: "count the shelves" }, {});
-      expect(told).toEqual(["Shelf answered: Twelve shelves."]);
+      expect(told).toEqual([]);
     });
   });
 
@@ -1267,9 +1268,10 @@ describe("Kernel", () => {
     const source = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Main" });
     const done = await kernel.handoff({ from: source.id, to: "@project:books", brief: "Seventeen books restored.", ask: "check the lending table", by: "owner" });
     expect(done).toMatchObject({ conversationId: books.conversationId, title: "Books" });
-    await vi.waitFor(() => expect(notes).toEqual([`${source.id}: Books answered: Got it.`]));
-    // The answer is in the source chat's transcript too, not only on screen at the time.
-    expect(JSON.stringify(kernel.sessions.get(source.id))).toContain("Books answered: Got it.");
+    const answer = `Books answered (@chat:[${books.conversationId}]):\n\nGot it.`;
+    await vi.waitFor(() => expect(notes).toEqual([`${source.id}: ${answer}`]));
+    // The answer is in the source chat's transcript too, not only on screen at the time, kept as the other chat's words.
+    expect(kernel.sessions.get(source.id).find((m) => m.origin?.via === "answer")?.content).toEqual([{ type: "text", text: answer }]);
     const delivered = seen.find((t) => t.includes("Handed off from"))!;
     expect(delivered).toContain(`Handed off from "Main" (@chat:[${source.id}]) at the owner's request.`);
     expect(delivered).toContain("Seventeen books restored.");

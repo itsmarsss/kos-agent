@@ -15,6 +15,7 @@ import { fenced, isShelved } from "../context/shelf.js";
 import { heardWith, ownerLines, resultText, splitOwnerWords, type HeardWords } from "../models/heard.js";
 import type { Effort } from "../models/provider.js";
 import type { ModelMessage } from "../models/types.js";
+import { ANSWER_VIA } from "../kernel/answers.js";
 import { toolUse } from "../kernel/caller.js";
 import { STOPPED_RESULT } from "../kernel/guarded.js";
 import { beforeReply } from "../kernel/voice.js";
@@ -268,7 +269,7 @@ export function screenSplit(names: string[], screen: SdkChatOptions["screen"]): 
  * two mistakes.
  */
 export function priorForSdk(
-  history: { role: string; content: unknown }[],
+  history: { role: string; content: unknown; origin?: { via: string } }[],
   text: string,
   /** Big results carried in words, whole or as stubs: only when setting them aside is on. */
   opts: { kept?: boolean } = {},
@@ -313,7 +314,9 @@ export function priorForSdk(
         .join("\n")
         .trim();
       const fromTool = blocks.length > 0 && blocks.every((b) => (b as { type?: string }).type === "tool_result");
-      return [...(said ? [`${fromTool ? "A tool you called" : m.role === "user" ? "Owner" : "You"}: ${said}`] : []), ...heard];
+      // Another chat's answer, landed here, is that chat's words (quoted by the kernel), never this chat's own.
+      const who = fromTool ? "A tool you called" : m.origin?.via === ANSWER_VIA ? "Another chat" : m.role === "user" ? "Owner" : "You";
+      return [...(said ? [`${who}: ${said}`] : []), ...heard];
     })
     .filter(Boolean);
 

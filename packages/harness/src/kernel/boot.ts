@@ -72,7 +72,8 @@ import { join } from "node:path";
 import { createSkillsModule } from "../tools/skills.js";
 import { SKILLS_KEY, parseSkillSettings, withSkillPromoted } from "../skills/settings.js";
 import { migratePromoted } from "../skills/migrate.js";
-import { createChatsModule, readsAnswerIn } from "../tools/chats.js";
+import { answerCard } from "../tools/blobnotes.js";
+import { createChatsModule } from "../tools/chats.js";
 import { createMemoryModule } from "../tools/memory.js";
 import { EXTRACTOR_KEY } from "../memory/extractor.js";
 import { ensureDefaultDreamCron, ensureDefaultMemoryCron, ensureDefaultObserveCron } from "../memory/job.js";
@@ -715,13 +716,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         const id = kernelRef?.callerConversationId;
         return (id && conversations.get(id)?.projectSlug) || undefined;
       },
-      // The answer lands as a line in the chat that delegated, and is told
-      // to the owner as well unless they are reading that chat.
-      onDispatchDone: (id, title, reply, asker) => {
-        const summary = `${title} answered: ${reply.slice(0, 600)}`;
-        if (asker) kernelRef?.noteIn(asker.conversationId, summary);
-        if (!readsAnswerIn(asker, (id) => conversations.get(id))) kernelRef?.caretaker.tell(summary);
-      },
+      // Handed over only while the owner waits on the caller; the answer lands in the chat that asked (Kernel.handOver).
+      ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
+      handOver: (to, text, asker) => kernelRef!.handOver(to, text, asker),
       // The roster of a fan-out, shown in the chat that asked while it waits.
       onCongregation: (from, members) => {
         kernelRef?.progress.emit({ kind: "congregation", conversationId: from, members });
@@ -756,10 +753,9 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       jobOf: (name) => kernelRef!.agentJob(name),
       setJobEnabled: (name, enabled) => kernelRef!.setAgentJobEnabled(name, enabled),
       dispatch: (id, text) => kernelRef!.dispatchTo(id, text),
-      // The chat that asked gets its line and card from the tool; the owner is told here unless they are reading that chat.
-      onDispatchDone: (_id, title, reply, asker) => {
-        if (!readsAnswerIn(asker, (id) => conversations.get(id))) kernelRef?.caretaker.tell(`${title} answered: ${reply.slice(0, 600)}`);
-      },
+      ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
+      // The blob's answer lands as its card in the chat that asked, as every handed-over answer lands.
+      handOver: (to, text, asker, task) => kernelRef!.handOver(to, text, asker, { card: (outcome) => answerCard(to.title, to.id, task, outcome) }),
       // The card quotes the blob's reply, so a secret in it is scrubbed before it is kept.
       note: (id, text) => kernelRef?.noteIn(id, kernelRef.secrets.scrub(text)),
     }),

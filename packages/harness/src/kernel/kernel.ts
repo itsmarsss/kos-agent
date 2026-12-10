@@ -122,7 +122,7 @@ import {
   type Recall,
 } from "../memory/index.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
-import type { MessageFrom, MessageRoom, Quote } from "../models/types.js";
+import type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "../models/types.js";
 import { saidText, textOf } from "../models/types.js";
 import { type RouteSummary } from "../models/router.js";
 import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
@@ -166,7 +166,8 @@ import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
 import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
-import { CHAT_TOOLS } from "../tools/chats.js";
+import { CHAT_TOOLS, handOver, readsAnswerIn, type Dispatch, type DispatchAsker, type HandedTo, type HandOverOutcome } from "../tools/chats.js";
+import { answerNote, ANSWER_VIA, quoteAnswers, restartLine } from "./answers.js";
 import { STATUS_TOOL } from "../tools/status.js";
 import { ARTIFACT_TOOLS } from "../tools/systems.js";
 import { BLOB_TOOLS, type BlobJob } from "../tools/agents.js";
@@ -331,6 +332,14 @@ const GONE_CHATS_MAX = 500;
 const OPEN_TURNS_KEY = "turns.open";
 /** Lines held for a chat while a turn there writes its transcript, kept so a restart or a crash does not lose them. */
 const HELD_NOTES_KEY = "notes.held";
+/** Handed-over tasks whose answer has not landed, by a key of their own, so a restart can tell the chat that asked. */
+const HANDED_KEY = "handovers.open";
+
+/** One handed-over task waiting on its answer. */
+interface OpenHandOver {
+  to: HandedTo;
+  asker: string;
+}
 
 /** The face the Discord bot wears, as a hash of the PNG, so it is set again only when the look changes. */
 export const WORN_FACE_KEY = "discord.face";
@@ -1692,7 +1701,7 @@ export class Kernel {
           // earlier asides, but nothing is recorded anywhere. The main thread
           // never learns the question was asked.
           input = [
-            ...this.sessions.historyForPrompt(opts.contextFrom),
+            ...quoteAnswers(this.sessions.historyForPrompt(opts.contextFrom)),
             ...(opts.priorTurns ?? []),
             { role: "user", content: sentContent },
           ];
@@ -2450,8 +2459,10 @@ export class Kernel {
    * event is not worth a throw.
    */
   /** The history as it is sent: big results older than the last turn set aside, when that is on. */
+  /** History as a prompt carries it, on either engine: big old results set aside, other chats' answers quoted. */
   private async shelved(history: ModelMessage[]): Promise<ModelMessage[]> {
-    return this.shelf && this.behaviour().smartContext ? shelveHistory(history, this.shelf) : history;
+    const quoted = quoteAnswers(history);
+    return this.shelf && this.behaviour().smartContext ? shelveHistory(quoted, this.shelf) : quoted;
   }
 
   /**
@@ -2626,6 +2637,10 @@ export class Kernel {
     );
     this.settings.set(HELD_NOTES_KEY, unwritten);
     for (const id of open) this.noteIn(id, `${STOPPED_BEFORE} ${RESTARTED}`);
+    // A task handed on whose answer never came: the chat that asked hears it was cut short, once.
+    const handed = this.settings.get<Record<string, OpenHandOver>>(HANDED_KEY) ?? {};
+    this.settings.set(HANDED_KEY, {});
+    for (const { to, asker } of Object.values(handed)) this.noteIn(asker, restartLine(to));
     // No turn outlives its process: what they waited on lapses, or stays to run detached.
     this.releaseOrphans(this.approvals.orphaned(), "restart");
     return open;
@@ -2705,9 +2720,74 @@ export class Kernel {
    * owner looks later and the chat's next turn knows. A chat mid-turn has its
    * transcript being written, so the line waits for that turn to end.
    */
-  noteIn(conversationId: string, text: string): void {
+  noteIn(conversationId: string, text: string, origin?: MessageOrigin): void {
     this.progress.emit({ kind: "note", conversationId, text });
-    this.keepIn(conversationId, [{ role: "assistant", content: [{ type: "text", text }] }]);
+    this.keepIn(conversationId, [{ role: "assistant", content: [{ type: "text", text }], ...(origin ? { origin } : {}) }]);
+  }
+
+  /**
+   * Whether the calling turn is the owner's own words, live: they are
+   * waiting on this chat, so work it gives another chat is handed over
+   * rather than waited on. Not a schedule's run, a resumed approval, a
+   * guest's words or work another chat passed on, which wait for it.
+   */
+  ownerWaiting(): boolean {
+    const id = this.callerConversationId;
+    return id !== undefined && isOwnerTurn() && isAttended() && this.ownerSaid.has(id);
+  }
+
+  /**
+   * Start a task in another chat and land its answer in the one that asked
+   * when it comes: once, or as a wait on the owner and then the answer.
+   * Kept open in settings until then, so a restart that cuts it short is
+   * said in the asking chat rather than left as silence.
+   */
+  handOver(
+    to: HandedTo,
+    text: string,
+    asker: DispatchAsker | undefined,
+    opts: { dispatch?: Dispatch; card?: (outcome: { reply: string } | { error: string }) => string; tell?: boolean } = {},
+  ): void {
+    const key = asker ? this.openHandOver({ to, asker: asker.conversationId }) : undefined;
+    handOver(opts.dispatch ?? ((id, words) => this.dispatchTo(id, words)), to.id, text, (outcome) => this.reportAnswer(to, outcome, asker, { ...opts, ...(key ? { key } : {}) }));
+  }
+
+  /**
+   * A handed-over answer, told: a note in the chat that asked, quoted as
+   * that chat's words and carrying what it read, and the owner told only
+   * when they will not read it there, once, for its final answer.
+   */
+  private reportAnswer(
+    to: HandedTo,
+    outcome: HandOverOutcome,
+    asker: DispatchAsker | undefined,
+    opts: { card?: (outcome: { reply: string } | { error: string }) => string; tell?: boolean; key?: string },
+  ): void {
+    // Stopped by this process ending: the next boot says so in the asking chat.
+    if (this.closed) return;
+    const final = !("waiting" in outcome);
+    const settled = "reply" in outcome ? outcome : "error" in outcome ? outcome : "stopped" in outcome ? { error: `stopped: ${outcome.stopped}` } : undefined;
+    const note = this.secrets.scrub(opts.card && settled ? opts.card(settled) : answerNote(to, outcome));
+    if (asker) {
+      // What the other chat read is in its answer, so it taints the chat that keeps it.
+      this.chatTaints.add(asker.conversationId, this.chatTaints.of(to.id));
+      this.noteIn(asker.conversationId, note, { via: ANSWER_VIA, from: { kind: "chat", id: to.id, name: to.title } });
+    }
+    if (!final) return;
+    if (opts.key) this.closeHandOver(opts.key);
+    const readThere = asker !== undefined && (asker.conversationId === orchestratorId(this.profile.ownerId) || readsAnswerIn(asker, (id) => this.conversations.get(id)));
+    if (opts.tell !== false && !readThere) this.caretaker.tell(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)));
+  }
+
+  private openHandOver(open: OpenHandOver): string {
+    const key = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    this.settings.set(HANDED_KEY, { ...(this.settings.get<Record<string, OpenHandOver>>(HANDED_KEY) ?? {}), [key]: open });
+    return key;
+  }
+
+  private closeHandOver(key: string): void {
+    const { [key]: _done, ...rest } = this.settings.get<Record<string, OpenHandOver>>(HANDED_KEY) ?? {};
+    this.settings.set(HANDED_KEY, rest);
   }
 
   /** Messages for a chat's transcript, held while a turn there is writing it. */
@@ -2842,13 +2922,11 @@ export class Kernel {
         : "Nothing is asked of you now. Keep this for when the owner picks it up here, and say in one line that you have it.",
     ].join("\n");
     // The owner's own hand-off, from the dashboard, is theirs; an agent's is its turn's, read from the call making it.
-    void this.dispatchTo(target.id, text, input.from, input.by === "owner" ? { attended: true, owner: true } : undefined)
-      .then((res) => {
-        if (input.from) this.noteIn(input.from, `${target.title} answered: ${res.reply.slice(0, 600)}`);
-      })
-      .catch((err: unknown) => {
-        if (input.from) this.noteIn(input.from, `${target.title} could not take the handoff: ${err instanceof Error ? err.message : String(err)}`);
-      });
+    // Its answer lands in the chat that handed it on, as every handed-over answer does; the owner asked there, so nobody else is told.
+    this.handOver({ id: target.id, title: target.title }, text, input.from ? { conversationId: input.from, onDashboard: false } : undefined, {
+      dispatch: (id, words) => this.dispatchTo(id, words, input.from, input.by === "owner" ? { attended: true, owner: true } : undefined),
+      tell: false,
+    });
     return { conversationId: target.id, title: target.title, chars: text.length };
   }
 
@@ -3575,7 +3653,7 @@ export class Kernel {
      * waiting on its reply too.
      */
     as: { attended: boolean; owner: boolean; guest?: GuestOrigin; taint?: Taint } = { attended: isAttended(), owner: isOwnerTurn(), guest: guestOrigin(), taint: turnTaint() },
-  ): Promise<{ reply: string; conversationId: string }> {
+  ): Promise<{ reply: string; conversationId: string; ended?: Promise<TurnEnd> }> {
     const conversation = this.conversations.get(conversationId);
     if (!conversation) throw new Error(`no such conversation: ${conversationId}`);
     // Read now, not in the lane: by the time the turn runs, the caller's tool is long over.
@@ -3615,7 +3693,7 @@ export class Kernel {
      * chat's scope excludes project chats.
      */
     const res = await this.queue.enqueue(turn, conversation.id);
-    return { reply: res.reply, conversationId: conversation.id };
+    return { reply: res.reply, conversationId: conversation.id, ...(res.ended ? { ended: res.ended } : {}) };
   }
 
   /**
