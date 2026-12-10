@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Page, type Session } from "@kos/browser";
 import { KOS_SEED, drawingOf, lookOf, outline, smoothPath } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -377,6 +378,29 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const sideBySide = (await call("cdp.batch", { session: "s1", tab, calls, parallel: true }))["result"] as { results: Record<string, unknown>[] };
     expect(sideBySide.results).toHaveLength(3);
     expect(sideBySide.results[2]).toMatchObject({ result: { result: { value: "Shop" } } });
+  }, 30_000);
+
+  it("reads, waits for words and aims by a selector through the relay, in KOS's own world (audit 5)", async () => {
+    // Its own tab at its own address, closed after, so the tests after it find the tabs they expect.
+    const opened = await call("tabs.open", { session: "s1", url: `${base}/shop?probe=1` });
+    const tab = (opened["result"] as { tab: string }).tab;
+    // KOS's hands over this Chrome, as the host drives them: each command through the relay, its refusals as errors.
+    const session: Session = {
+      send: async (method, params = {}) => {
+        const answer = await call("cdp.send", { session: "s1", tab, method, params });
+        if (answer["error"]) throw new Error(`${method}: ${JSON.stringify(answer["error"])}`);
+        return answer["result"] as Record<string, unknown>;
+      },
+    };
+    await call("cdp.send", { session: "s1", tab, method: "Page.enable", params: {} });
+    await until(() => false, 500);
+    const page = new Page(session);
+    expect(await page.read()).toContain("Buy");
+    expect(await page.step({ wait: { text: "Buy", ms: 5_000 } })).toBe('"Buy" appeared');
+    expect(await page.targetFacts("#buy")).toMatchObject({ tag: "button", name: "Buy" });
+    // A probe that cannot run says so: a selector that does not parse is not waited out as one that never matched.
+    await expect(page.step({ wait: { selector: "#[", ms: 3_000 } })).rejects.toThrow(/not a valid selector|SyntaxError/);
+    expect(await call("tabs.close", { session: "s1", tab })).toMatchObject({ ok: true });
   }, 30_000);
 
   it("lets no command reach the overlay's world, by any name for it or an object in it", async () => {
