@@ -2037,8 +2037,8 @@ describe("KOS end-to-end flows", () => {
     expect(orch?.id).toBe(`project:${project!.slug}`);
     expect(orch?.projectSlug).toBe(project!.slug);
     expect(orch?.brief).toContain("orchestrator for the project");
-    // The goal was delivered to the orchestrator as a message to act on.
-    expect(JSON.stringify(kernel.sessions.get(orch!.id))).toContain("pantry stock tracker");
+    // The goal was delivered to the orchestrator as a message to act on, handed over rather than waited on.
+    await vi.waitFor(() => expect(JSON.stringify(kernel.sessions.get(orch!.id))).toContain("pantry stock tracker"));
   });
 
   it("a project orchestrator cannot start another project", async () => {
@@ -2229,6 +2229,42 @@ describe("KOS end-to-end flows", () => {
     expect(wire).toContain("chats.project");
   });
 
+  it("keeps the orchestrator free while a chat it started runs, and tells it once when that chat answers", async () => {
+    // The owner's report: KOS spinning up a chat fully blocked, because the
+    // root's turn, and its lane, waited out the new chat's whole turn.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const root = [
+      toolCall("c1", "chats.create", { title: "Cram Sheet", brief: "You build exam cram sheets.", task: "Build the BU252 cram sheet." }),
+      text("Started Cram Sheet."),
+      text("Still here."),
+    ];
+    const inference: Inference = {
+      async generate(task, req) {
+        if (task === "cheap") return text('{"facts":[]}');
+        if ((req.system ?? "").includes("You build exam cram sheets.")) {
+          await gate;
+          return text("Cram sheet done.");
+        }
+        return root.shift() ?? text("done");
+      },
+    };
+    kernel = await boot(inference);
+
+    expect((await kernel.handleOrchestratorTurn("make me a cram sheet")).reply).toBe("Started Cram Sheet.");
+    const made = kernel.conversations.list("owner").find((c) => c.title === "Cram Sheet")!;
+    await vi.waitFor(() => expect(kernel.busyConversations()).toContain(made.id));
+    // The root takes the owner's next message while the chat it started is still working.
+    expect((await kernel.handleOrchestratorTurn("anything else?")).reply).toBe("Still here.");
+    expect(kernel.busyConversations()).toContain(made.id);
+
+    release();
+    const answered = (): number => kernel.sessions.get("orchestrator:owner").filter((m) => JSON.stringify(m.content).includes("Cram Sheet answered: Cram sheet done.")).length;
+    await vi.waitFor(() => expect(answered()).toBe(1));
+    await vi.waitFor(() => expect(kernel.busyConversations()).not.toContain(made.id));
+    expect(answered()).toBe(1);
+  });
+
   it("orchestrator creates a scoped agent and hands it back", async () => {
     const model = scripted([
       toolCall("c1", "chats.create", {
@@ -2248,7 +2284,8 @@ describe("KOS end-to-end flows", () => {
       .find((c) => c.title === "App build");
     expect(made?.brief).toContain("Ask before scaffolding");
     expect(made?.toolAllow).toEqual(["files", "search"]);
-    // The task lands as the owner asking, so the agent has something to act on.
+    // The task lands as the owner asking, so the agent has something to act on. It runs after the root's turn returns.
+    await vi.waitFor(() => expect(kernel.sessions.get(made!.id).length).toBeGreaterThan(1));
     const first = kernel.sessions.get(made!.id)[0];
     expect(first?.role).toBe("user");
     expect(JSON.stringify(first)).toContain("Postgres and Next");
@@ -2344,6 +2381,8 @@ describe("KOS end-to-end flows", () => {
     await kernel.handleOrchestratorTurn("make me a notes agent that writes a file");
 
     const made = kernel.conversations.list("owner").find((c) => c.title === "Notes")!;
+    // Handed over, so it runs after the root's turn has returned.
+    await vi.waitFor(() => expect(kernel.sessions.get(made.id).some((m) => m.role === "assistant")).toBe(true));
     const transcript = kernel.sessions.get(made.id);
 
     // The task arrives as the owner asking, so the agent has something to act
