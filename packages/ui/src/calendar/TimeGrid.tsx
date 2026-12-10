@@ -133,6 +133,11 @@ export function TimeGrid({
     dragging.current = next;
     setDrag(next);
   };
+  // A cancel (a touch that scrolls, say) has no place to end at: nothing moves.
+  const cancel = (): void => {
+    dragging.current = null;
+    setDrag(null);
+  };
   // Ended where it is let go, not only where the last move said.
   const end = (e: ReactPointerEvent<HTMLElement>): void => {
     move(e);
@@ -230,7 +235,7 @@ export function TimeGrid({
                   onPointerDown={(e) => barStart(e, bar.item)}
                   onPointerMove={barMove}
                   onPointerUp={barEnd}
-                  onPointerCancel={barEnd}
+                  onPointerCancel={() => setBarDrag(null)}
                   onClick={() => {
                     if (dragged.current) {
                       dragged.current = false;
@@ -299,7 +304,7 @@ export function TimeGrid({
                         onPointerDown={(e) => start(e, piece, "move")}
                         onPointerMove={move}
                         onPointerUp={end}
-                        onPointerCancel={end}
+                        onPointerCancel={cancel}
                         onClick={() => {
                           if (dragged.current) {
                             dragged.current = false;
