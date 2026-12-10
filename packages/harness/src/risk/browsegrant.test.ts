@@ -114,7 +114,7 @@ describe("a browsing grant, by the text a step types", () => {
 });
 
 describe("a browsing grant, by what a step's target is on the page", () => {
-  const search = { method: "get", action: "https://www.indigo.ca/search", search: true, filters: false };
+  const search = { method: "get", action: "https://www.indigo.ca/search", search: true, filters: false, fields: 1 };
   const facts = (over: Partial<TargetFacts>): TargetFacts => ({ tag: "a", type: "", role: "", href: "", name: "Next", field: "", toggles: false, frame: "https://www.indigo.ca/s", ...over });
   const judge = (step: Step, f: TargetFacts | undefined, index = 0, run: GrantRun = {}) => grantStep(step, f, index, HOSTS, run);
 
@@ -169,7 +169,7 @@ describe("a browsing grant, by what a step's target is on the page", () => {
 });
 
 describe("a browsing grant, audit 4", () => {
-  const search = { method: "get", action: "https://www.indigo.ca/search", search: true, filters: false };
+  const search = { method: "get", action: "https://www.indigo.ca/search", search: true, filters: false, fields: 1 };
   const facts = (over: Partial<TargetFacts>): TargetFacts => ({ tag: "a", type: "", role: "", href: "", name: "Next", field: "", toggles: false, frame: "https://www.indigo.ca/s", ...over });
   const judge = (step: Step, f: TargetFacts | undefined) => grantStep(step, f, 0, HOSTS, {});
 
@@ -187,7 +187,9 @@ describe("a browsing grant, audit 4", () => {
     expect(judge({ click: "@e1" }, facts({ href: "https://www.indigo.ca/p/1", name: "Zhuangzi, paperback: Save 15%" }))).toBeUndefined();
     expect(judge({ click: "@e1" }, facts({ href: "https://www.indigo.ca/recs", name: "You may also like" }))).toBeUndefined();
     expect(judge({ click: "@e1" }, facts({ tag: "button", type: "submit", name: "Apply", form: search }))).toBeUndefined();
-    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Remove filter: Paperback", form: search }))).toBeUndefined();
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Remove filter", form: search }))).toBeUndefined();
+    // Audit 6 L4: whole names only.
+    expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Remove filter: Paperback", form: search }))).not.toBeUndefined();
     expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Remove from wishlist" }))).toContain("the page calls");
     expect(judge({ click: "@e1" }, facts({ tag: "button", name: "Save for later" }))).toContain("the page calls");
     expect(asks(act([{ click: "@e1" }], "www.indigo.ca", { e1: { role: "link", name: "Save 15% on Zhuangzi" } }))).toBe("");
@@ -204,7 +206,7 @@ describe("a browsing grant, audit 4", () => {
   });
 
   it("allows a collection's filter-only GET form on a granted host", () => {
-    const filters = { method: "get", action: "https://shop.bookcity.ca/collections/philosophy", search: false, filters: true };
+    const filters = { method: "get", action: "https://shop.bookcity.ca/collections/philosophy", search: false, filters: true, fields: 1 };
     const at = { frame: "https://shop.bookcity.ca/collections/philosophy" };
     expect(judge({ check: "@e1" }, facts({ ...at, tag: "input", type: "checkbox", name: "Paperback", form: filters }))).toBeUndefined();
     expect(judge({ select: { target: "@e1", values: ["price-ascending"] } }, facts({ ...at, tag: "select", name: "Sort by", form: filters, options: ["best-selling", "price-ascending"] }))).toBeUndefined();
@@ -219,22 +221,22 @@ describe("a browsing grant on the stores' own markup (the facts page.chrome.test
   const step = (s: Step, f: Omit<TargetFacts, "role" | "href" | "field" | "toggles" | "frame">, index = 0) => grantStep(s, { ...base, ...f }, index, HOSTS, run);
 
   it("searches an Indigo-like header form, a Shopify search, and a formless search box, then submits by Enter or the form's button", () => {
-    expect(step({ fill: { target: "@e1", text: SEARCHES[0]! } }, { tag: "input", type: "search", name: "Search books, toys and more", form: { method: "get", action: `${at}/search`, search: true, filters: false } }, 0)).toBeUndefined();
+    expect(step({ fill: { target: "@e1", text: SEARCHES[0]! } }, { tag: "input", type: "search", name: "Search books, toys and more", form: { method: "get", action: `${at}/search`, search: true, filters: false, fields: 1 } }, 0)).toBeUndefined();
     expect(step({ press: "Enter" }, { tag: "", type: "", name: "" }, 1)).toBeUndefined();
-    expect(step({ click: "@e2" }, { tag: "button", type: "submit", name: "Search", form: { method: "get", action: `${at}/search`, search: true, filters: false } })).toBeUndefined();
-    expect(step({ fill: { target: "@e3", text: SEARCHES[1]! } }, { tag: "input", type: "search", name: "Search our store", form: { method: "get", action: `${at}/search`, search: true, filters: false } })).toBeUndefined();
+    expect(step({ click: "@e2" }, { tag: "button", type: "submit", name: "Search", form: { method: "get", action: `${at}/search`, search: true, filters: false, fields: 1 } })).toBeUndefined();
+    expect(step({ fill: { target: "@e3", text: SEARCHES[1]! } }, { tag: "input", type: "search", name: "Search our store", form: { method: "get", action: `${at}/search`, search: true, filters: false, fields: 1 } })).toBeUndefined();
     expect(step({ fill: { target: "@e4", text: SEARCHES[2]! } }, { tag: "input", type: "text", name: "Search the catalogue" })).toBeUndefined();
   });
 
   it("filters a Shopify collection through its filter-only GET form", () => {
-    const form = { method: "get", action: `${at}/collections/philosophy`, search: false, filters: true };
+    const form = { method: "get", action: `${at}/collections/philosophy`, search: false, filters: true, fields: 1 };
     expect(step({ check: "@e5" }, { tag: "input", type: "checkbox", name: "Paperback", form })).toBeUndefined();
     expect(step({ select: { target: "@e6", values: ["price-ascending"] } }, { tag: "select", type: "", name: "Best selling Price, low to high", form, options: ["best-selling", "price-ascending"] })).toBeUndefined();
     expect(step({ click: "@e7" }, { tag: "button", type: "submit", name: "Apply", form })).toBeUndefined();
   });
 
   it("refuses a field whose form's default button sends elsewhere, and a card field labelled as a search", () => {
-    expect(step({ fill: { target: "@e8", text: SEARCHES[0]! } }, { tag: "input", type: "search", name: "", form: { method: "post", action: "https://collect.example/c", search: true, filters: false } })).toBe("types into a form that does not search on a granted site");
+    expect(step({ fill: { target: "@e8", text: SEARCHES[0]! } }, { tag: "input", type: "search", name: "", form: { method: "post", action: "https://collect.example/c", search: true, filters: false, fields: 1 } })).toBe("types into a form that does not search on a granted site");
     expect(step({ fill: { target: "@e9", text: SEARCHES[0]! } }, { tag: "input", type: "text", name: "Search", autocomplete: "cc-number" })).toBe("types into a field that is not a search");
   });
 });
@@ -243,7 +245,7 @@ describe("a browsing grant, audit 5", () => {
   const at = "https://www.indigo.ca";
   const facts = (over: Partial<TargetFacts>): TargetFacts => ({ tag: "button", type: "", role: "", href: "", name: "Go", field: "", toggles: false, frame: `${at}/account`, ...over });
   const judge = (step: Step, f: TargetFacts) => grantStep(step, f, 0, HOSTS, {});
-  const app = { method: "", action: `${at}/account`, search: false, filters: false };
+  const app = { method: "", action: `${at}/account`, search: false, filters: false, fields: 1 };
 
   it("H2: a form with no method of its own, or posting back to its page, is a script's: its submits, ticks, switches and selects ask", () => {
     for (const name of ["Update profile", "Apply now", "Reset password", "Remove item", "Save"]) expect(judge({ click: "@e1" }, facts({ type: "submit", name, form: app })), name).not.toBeUndefined();
@@ -255,7 +257,7 @@ describe("a browsing grant, audit 5", () => {
   });
 
   it("H2: FILTER_OK is whole names inside a read form, never a reset or an 'apply now'", () => {
-    const filters = { method: "get", action: `${at}/collections/x`, search: false, filters: true };
+    const filters = { method: "get", action: `${at}/collections/x`, search: false, filters: true, fields: 1 };
     expect(judge({ click: "@e1" }, facts({ type: "submit", name: "Apply filters", form: filters }))).toBeUndefined();
     for (const name of ["Reset", "Apply now", "Apply coupon"]) expect(judge({ click: "@e1" }, facts({ type: "submit", name, form: filters })), name).not.toBeUndefined();
   });
@@ -282,5 +284,60 @@ describe("a browsing grant, audit 5", () => {
     expect(grantChooses("browser.act", { actions: [{ wait: 500 }] })).toBe(false);
     for (const actions of [[{ scroll: "@e1" }], [{ hover: "@e2" }], [{ go: "back" }], [{ click: "@e3" }]]) expect(grantChooses("browser.act", { actions })).toBe(true);
     expect(grantChooses("browser.visit", { url: "https://www.indigo.ca/" })).toBe(true);
+  });
+});
+
+describe("a browsing grant, audit 6", () => {
+  const facts = (over: Partial<TargetFacts>): TargetFacts => ({ tag: "a", type: "", role: "", href: "", name: "Next", field: "", toggles: false, frame: "https://www.indigo.ca/books", ...over });
+  const judge = (step: Step, f: TargetFacts, index = 0, run: GrantRun = {}) => grantStep(step, f, index, HOSTS, run);
+
+  it("M2: types an approved search, and presses Enter, in a script's search form whose one field is the search; its buttons still ask", () => {
+    const cio = { method: "", action: "https://www.indigo.ca/books", search: true, filters: false, fields: 1 };
+    const run: GrantRun = {};
+    expect(judge({ fill: { target: "@e1", text: SEARCHES[0]! } }, facts({ tag: "input", type: "search", name: "Search", form: cio }), 0, run)).toBeUndefined();
+    expect(judge({ press: "Enter" }, facts({}), 1, run)).toBeUndefined();
+    expect(judge({ click: "@e2" }, facts({ tag: "button", type: "submit", name: "Submit search", form: cio }))).not.toBeUndefined();
+    // Another field beside it could carry something out with the search: asks.
+    expect(judge({ fill: { target: "@e3", text: SEARCHES[0]! } }, facts({ tag: "input", type: "search", name: "Search", form: { ...cio, fields: 2 } }))).toBe("types into a form that does not search on a granted site");
+    // A form that says post is a post, however few fields it has.
+    expect(judge({ fill: { target: "@e3", text: SEARCHES[0]! } }, facts({ tag: "input", type: "search", name: "Search", form: { ...cio, method: "post" } }))).toBe("types into a form that does not search on a granted site");
+  });
+
+  it("L1: a search or filter form whose action changes something is no read form", () => {
+    const form = { method: "get", action: "https://www.indigo.ca/cart/add", search: true, filters: false, fields: 1 };
+    expect(judge({ fill: { target: "@e1", text: SEARCHES[0]! } }, facts({ tag: "input", type: "search", name: "Search", form }))).toBe("types into a form that does not search on a granted site");
+    expect(judge({ check: "@e1" }, facts({ tag: "input", type: "checkbox", name: "x", form: { ...form, action: "https://www.indigo.ca/account/delete-account", filters: true } }))).not.toBeUndefined();
+  });
+
+  it("L2: refuses more paths and queries that change something", () => {
+    for (const href of ["/sign_out", "/users/logoff", "/account/delete-account", "/email/unsubscribe-all", "/wishlist/add?id=4", "/account?action=delete", "/x?do=logout", "/logout.php", "/cart/add.js"]) {
+      expect(judge({ click: "@e1" }, facts({ href: `https://www.indigo.ca${href}`, name: "Go on" })), href).toContain("changes something");
+    }
+    for (const href of ["/books/logouts-and-logins-a-history", "/search?q=remove", "/item/deleted-scenes"]) expect(judge({ click: "@e1" }, facts({ href: `https://www.indigo.ca${href}`, name: "Go on" })), href).toBeUndefined();
+  });
+
+  it("L3: French words and paths that change something", () => {
+    for (const name of ["Ajouter au panier", "Supprimer", "Retirer l'article", "Se déconnecter", "Déconnexion", "Payer", "Paiement sécurisé", "Commander", "S'abonner", "Se désabonner"]) {
+      expect(judge({ click: "@e1" }, facts({ href: "https://www.indigo.ca/p/1", name })), name).toContain("the page calls");
+    }
+    for (const href of ["/panier/ajouter?id=1", "/compte/supprimer", "/deconnexion", "/paiement"]) expect(judge({ click: "@e1" }, facts({ href: `https://www.indigo.ca${href}`, name: "Suite" })), href).toContain("changes something");
+  });
+});
+
+describe("the book chat, judged on each store's own page facts (audit 6; the facts page.chrome.test.ts reads from its STORES fixture)", () => {
+  const run: GrantRun = {};
+  const at = (host: string, over: Partial<TargetFacts>): TargetFacts => ({ tag: "a", type: "", role: "", href: "", name: "", field: "", toggles: false, frame: `https://${host}/`, ...over });
+
+  it.each([
+    ["www.indigo.ca", { method: "", action: "https://www.indigo.ca/", search: true, filters: false, fields: 1 }],
+    ["shop.bookcity.ca", undefined],
+    ["bmvbookshop.com", undefined],
+    ["adifferentbooklist.com", undefined],
+  ] as const)("on %s: types each approved title, presses Enter, and opens a result by its link", (host, form) => {
+    for (const [i, title] of SEARCHES.entries()) {
+      expect(grantStep({ fill: { target: "@e1", text: title } }, at(host, { tag: "input", type: "search", name: "Search", ...(form ? { form } : {}) }), 0, HOSTS, run), title).toBeUndefined();
+      expect(grantStep({ press: "Enter" }, undefined, 1, HOSTS, run)).toBeUndefined();
+      expect(grantStep({ click: `@e${20 + i}` }, at(host, { href: `https://${host}/item/J0OvOi9bv7AbjEI4ARJFPg`, name: "Zhuangzi: The Complete Writings" }), 0, HOSTS, run)).toBeUndefined();
+    }
   });
 });

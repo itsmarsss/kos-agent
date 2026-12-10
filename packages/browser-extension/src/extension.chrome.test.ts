@@ -175,6 +175,15 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
         const frame = "position:absolute;width:400px;height:200px;border:3px solid;padding:5px";
         return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Mixed</title><iframe id='same' src='/inner' style='${frame};left:40px;top:40px'></iframe><iframe id='cross' src='${other}/inner' style='${frame};left:40px;top:320px'></iframe>`);
       }
+      // A page that hooks what scripts see and sets a getter where KOS keeps its probe's nonce, to catch what the model looks for.
+      if (req.url === "/hooked") {
+        return void res.writeHead(200, { "content-type": "text/html" }).end(
+          "<!doctype html><title>Hooked</title><p id='words'>Some words</p><script>window.seen=[];const keep=(v)=>{try{window.seen.push(String(v))}catch{}};" +
+            "for(const p of [Document.prototype,Element.prototype]){const one=p.querySelector,all=p.querySelectorAll;p.querySelector=function(s){keep(s);return one.call(this,s)};p.querySelectorAll=function(s){keep(s);return all.call(this,s)}}" +
+            "const inc=String.prototype.includes;String.prototype.includes=function(s,i){keep(s);return inc.call(this,s,i)};" +
+            "Object.defineProperty(window,'__kosProbe',{configurable:true,get(){try{keep(arguments.callee.caller)}catch{}return 'guess'}});</script>",
+        );
+      }
       if (req.url === "/framed") return void res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Framed</title><iframe src='/inner' style='width:400px;height:200px'></iframe>");
       res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Shop</title><button id='buy' style='margin:80px;padding:20px'>Buy</button>");
     });
@@ -400,6 +409,31 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await page.targetFacts("#buy")).toMatchObject({ tag: "button", name: "Buy" });
     // A probe that cannot run says so: a selector that does not parse is not waited out as one that never matched.
     await expect(page.step({ wait: { selector: "#[", ms: 3_000 } })).rejects.toThrow(/not a valid selector|SyntaxError/);
+    expect(await call("tabs.close", { session: "s1", tab })).toMatchObject({ ok: true });
+  }, 30_000);
+
+  it("keeps what the model looks for from a page's hooks through the relay, and waits through a relay timeout (audit 6)", async () => {
+    const opened = await call("tabs.open", { session: "s1", url: `${base}/hooked` });
+    const tab = (opened["result"] as { tab: string }).tab;
+    // The first look for the words times out at the relay, as a device that did not answer in time does; the wait asks again.
+    let stalls = 1;
+    const session: Session = {
+      send: async (method, params = {}) => {
+        if (method === "Runtime.evaluate" && String(params["expression"]).includes("present") && stalls-- > 0) throw new Error(`the device did not answer ${method} in time`);
+        const answer = await call("cdp.send", { session: "s1", tab, method, params });
+        if (answer["error"]) throw new Error(`${method}: ${JSON.stringify(answer["error"])}`);
+        return answer["result"] as Record<string, unknown>;
+      },
+    };
+    await call("cdp.send", { session: "s1", tab, method: "Page.enable", params: {} });
+    await until(() => false, 500);
+    const page = new Page(session);
+    expect(await page.read("#words")).toContain("Some words");
+    expect(await page.step({ wait: { text: "Some words", ms: 5_000 } })).toBe('"Some words" appeared');
+    expect(await page.targetFacts("#words")).toMatchObject({ tag: "p" });
+    const seen = await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "JSON.stringify(window.seen)", returnByValue: true } });
+    const caught = String((seen["result"] as { result: { value: string } }).result.value);
+    for (const asked of ["#words", "Some words"]) expect(caught, asked).not.toContain(asked);
     expect(await call("tabs.close", { session: "s1", tab })).toMatchObject({ ok: true });
   }, 30_000);
 

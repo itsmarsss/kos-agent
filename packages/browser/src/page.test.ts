@@ -482,3 +482,23 @@ describe("a probe of what the model asked (audit 5)", () => {
     expect(calls.some((c) => c.method === "Page.createIsolatedWorld" && c.params["worldName"] !== "kos-hands")).toBe(false);
   });
 });
+
+describe("a probe that meets a slow or changing page (audit 6)", () => {
+  it.each(["the device did not answer Runtime.evaluate in time", "Cannot find context with specified id"])("asks again after %s, rather than failing the wait", async (message) => {
+    let first = true;
+    const { session } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
+      "Runtime.evaluate": (p) => {
+        if (!String(p["expression"]).includes("present")) return { result: { value: true } };
+        if (first) {
+          first = false;
+          throw new Error(message);
+        }
+        return { result: { value: true } };
+      },
+    });
+    const page = new Page(session);
+    expect(await page.step({ wait: { text: "Some words", ms: 3000 } })).toBe('"Some words" appeared');
+  });
+});

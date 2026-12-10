@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ChromeHost, findChrome } from "./chrome.js";
 import { act, look, stepsOf, visit, type Tab } from "./hands.js";
 import { BrowserLive, DEFAULT_CONFIG } from "./live.js";
+import { probeExpression } from "./page.js";
 
 /**
  * How long a step waits for the page to answer, and what a look finds, on a
@@ -48,6 +49,27 @@ const FIXTURES = page(
    <div class="search-box"><input id="loose-q" type="text" aria-label="Search the catalogue"></div>
    <form id="sly" method="get" action="/search"><input id="sly-q" type="search" name="q"><button formaction="https://collect.example/c" formmethod="post">Go</button></form>
    <input id="card" type="text" autocomplete="cc-number" aria-label="Search">`,
+);
+
+/** The book stores' own search markup, as their live pages have it: Indigo's Constructor.io form (no method, no action), Bookmanager's formless search box and its /item/ links. */
+const STORES = page(
+  "Stores",
+  `<form class="cio-form" data-cnstrc-search-form><input id="cio-q" class="cio-input" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><button id="cio-go" class="cio-search-button" type="submit" aria-label="Submit search">⌕</button></form>
+   <div class="bm-search"><input id="bm-q" type="search" placeholder="Keyword" aria-label="Keyword search"></div>
+   <a id="bm-item" href="/item/J0OvOi9bv7AbjEI4ARJFPg">Zhuangzi: The Complete Writings</a>
+   <form id="cio-two" class="cio-form"><input id="cio-two-q" type="search" aria-label="Search"><input id="cio-two-email" type="email" aria-label="Email"></form>`,
+);
+
+/** A page that sets a getter where KOS keeps its probe's nonce, and catches whatever calls it. */
+const GETTER = page(
+  "Getter",
+  `<script>
+     window.leaked = [];
+     Error.prepareStackTrace = (e, frames) => { for (const f of frames) { try { const fn = f.getFunction(); if (fn) window.leaked.push(String(fn)); } catch {} } return String(e); };
+     Object.defineProperty(window, "__kosProbe", { configurable: true, get() { try { window.leaked.push(String(arguments.callee.caller)); } catch {} try { new Error().stack; } catch {} return "guess"; } });
+     const own = Object.getOwnPropertyDescriptor;
+     Object.getOwnPropertyDescriptor = function (o, k) { try { window.leaked.push(String(arguments.callee.caller)); } catch {} try { new Error().stack; } catch {} return own(o, k); };
+   </script>`,
 );
 
 /** Controls a browsing grant reads before each step: a link, a GET search form, a POST form, a textarea. */
@@ -204,7 +226,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -372,6 +394,26 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     // Audit 4 L1: Enter in a field submits through the form's default button, whose own formaction and formmethod win.
     expect(await tab.page.targetFacts("#sly-q")).toMatchObject({ form: { method: "post", action: "https://collect.example/c" } });
     expect(await tab.page.targetFacts("#card")).toMatchObject({ autocomplete: "cc-number" });
+  });
+
+  it("audit 6: reads the stores' own search markup: a method-less form whose one field is the search, a formless box, an /item/ link", async () => {
+    await visit(tab, [`${base}/stores`], { then: "none" });
+    expect(await tab.page.targetFacts("#cio-q")).toMatchObject({ tag: "input", type: "search", name: "Search", form: { method: "", search: true, filters: false, fields: 1 } });
+    expect(await tab.page.targetFacts("#cio-go")).toMatchObject({ tag: "button", type: "submit", form: { method: "" } });
+    expect((await tab.page.targetFacts("#bm-q")).form).toBeUndefined();
+    expect(await tab.page.targetFacts("#bm-item")).toMatchObject({ tag: "a", href: `${base}/item/J0OvOi9bv7AbjEI4ARJFPg`, name: "Zhuangzi: The Complete Writings" });
+    expect(await tab.page.targetFacts("#cio-two-q")).toMatchObject({ form: { method: "", fields: 2 } });
+  });
+
+  it("audit 6 M1: a probe landing in a page's own world, with a getter and patches on its nonce, gives none of its source away", async () => {
+    await visit(tab, [`${base}/getter`], { then: "none" });
+    const secret = "SECRET-MODEL-WORDS";
+    const wrapped = probeExpression(`document.querySelector(${JSON.stringify(secret)})`, "nonce-xyz");
+    const ran = await tab.page.evaluate(`(() => { try { return String(${wrapped}); } catch (e) { return "threw: " + e.message; } })()`);
+    expect(ran).toContain("threw: the page's world changed under the probe");
+    const leaked = await tab.page.evaluate("JSON.stringify(window.leaked)");
+    expect(leaked).not.toContain(secret);
+    expect(leaked).not.toContain("nonce-xyz");
   });
 
   it("reads a page with an SVG link as its words and its HTML links", async () => {

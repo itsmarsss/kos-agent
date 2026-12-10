@@ -112,6 +112,15 @@ describe("GuardedTools", () => {
       expect(JSON.parse(ran.content)).toEqual([null, "is past the end of the browsing grant"]);
     });
 
+    it("audit 6 L6: spends the cap on a step Auto or the owner's yes ran, as on one it covered", async () => {
+      const state = { live: true, taken: [] as number[] };
+      registry.register({ name: "browser.act", description: "a", inputSchema: { type: "object" } }, () => "done", { floor: "risky" });
+      // A selector is no grant's step, so Auto runs it: still a step the page sees.
+      const auto = guarded({ conversationId: "c1", owner: true, ownWords: true, browseGrants: browsing(state), chatMode: () => ({ mode: "auto" }), permissionContext: (tool) => (tool.startsWith("browser.") ? context : undefined) });
+      await auto.execute("browser.act", { actions: [{ click: "button.next" }, { scroll: "down" }] });
+      expect(state.taken).toEqual([2]);
+    });
+
     it("M: counts every step a grant's chat makes in a browser, moves and safe visits included", async () => {
       const state = { live: true, taken: [] as number[] };
       registry.register({ name: "browser.visit", description: "v", inputSchema: { type: "object" } }, () => "opened", { floor: "safe" });

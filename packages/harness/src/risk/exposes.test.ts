@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { holdsPrivate } from "./exposes.js";
+import { privateMatcher } from "./exposes.js";
+
+const holdsPrivate = (text: string, words: string[]): boolean => privateMatcher(words)(text);
 
 /** What a chat's memory and files hold: the owner's offer, and the everyday words any memory has. */
 const PRIVATE = ["offer", "platform", "intern", "northwind", "robotics", "95k", "priya", "project", "name", "house", "wind", "hail", "cerulean", "internship"];
