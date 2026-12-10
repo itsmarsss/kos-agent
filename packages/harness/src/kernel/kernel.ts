@@ -62,9 +62,13 @@ import {
   type Then,
 } from "@kos/browser";
 import { hostOf } from "../risk/rules.js";
+import { BrowseGrants } from "./browsegrants.js";
 import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
+import { privateMatcher } from "../risk/exposes.js";
+import { readsPrivate } from "../risk/untrusted.js";
+import { tokensOf } from "../risk/words.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
 /** What a checkout check reads of a page: the first checkout phrase anywhere in its words, a card field, a payment provider's frame. */
@@ -99,7 +103,7 @@ import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
 import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
-import { GLOBAL_SCOPE, projectScope } from "../memory/facts.js";
+import { GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
 import { MATCHED_LIMIT, STANDING_LIMIT, withStanding } from "../memory/retriever.js";
 import { SCREEN_SUGGESTION, type Route, type Task } from "../models/router.js";
 import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
@@ -121,7 +125,7 @@ import {
   type EmbeddingProvider,
   type Recall,
 } from "../memory/index.js";
-import type { ContentBlock, ModelMessage } from "../models/types.js";
+import type { ContentBlock, ModelMessage, ToolUseBlock } from "../models/types.js";
 import type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "../models/types.js";
 import { saidText, textOf } from "../models/types.js";
 import { type RouteSummary } from "../models/router.js";
@@ -150,7 +154,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -193,7 +197,7 @@ import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -208,7 +212,7 @@ import {
   type ChatCommand,
   type CommandResult,
 } from "./chatcommands.js";
-import { compactHistory } from "./compact.js";
+import { COMPACTED_PREFIX, compactHistory } from "./compact.js";
 
 export interface KernelOptions {
   rootDir: string;
@@ -557,6 +561,16 @@ export interface TurnRecall {
 
 const RECALLS_KEPT = 200;
 
+/** The owner's own words in a message of a chat's history: a user message they wrote (no origin, or their own words passed on), never a summary or anyone else's. */
+function ownerWordsOf(message: ModelMessage): string[] {
+  if (message.role !== "user") return [];
+  const from = message.origin?.from;
+  if (from && from.owner !== true) return [];
+  if (message.origin?.room) return [];
+  const words = (typeof message.content === "string" ? [message.content] : message.content.flatMap((b) => (b.type === "text" ? [b.text] : []))).filter((t) => !t.startsWith(COMPACTED_PREFIX));
+  return words;
+}
+
 export class Kernel {
   readonly workspace: Workspace;
   readonly secrets: SecretsRegistry;
@@ -638,6 +652,8 @@ export class Kernel {
   readonly modes: ChatModes;
   /** What each chat's history holds that the owner did not write (chattaint.ts). */
   private readonly chatTaints: ChatTaints;
+  /** The browsing grants the owner gave, one live a chat (risk/browsegrant.ts). */
+  private readonly browseGrants: BrowseGrants;
   /** Whether each chat's latest turn began under Auto, for a surface to say so with its answer. */
   private readonly underAuto = new Map<string, boolean>();
   readonly memoryWriter: MemoryWriter;
@@ -1077,6 +1093,7 @@ export class Kernel {
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
     this.chatTaints = new ChatTaints(args.workspace.db);
+    this.browseGrants = new BrowseGrants(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
     if (this.modes.migrated.length) {
       const named = this.modes.migrated.map((id) => this.conversations.get(id)?.title ?? id).join(", ");
@@ -1527,7 +1544,7 @@ export class Kernel {
           ...(guest?.home !== undefined ? { sources: [guest.chat] } : {}),
           // A single matching word is retrieval, not relevance: one key hit,
           // a phrase, or two words in the value before a claim is injected.
-          minScore: 2,
+          minScore: RECALL_MIN_SCORE,
         });
         // Pinned entries and the owner's standing preferences are what every
         // conversation should know without having to match them, so they
@@ -1541,6 +1558,9 @@ export class Kernel {
         // A claim kept from outside text steers this turn as that text would: recalled into it, it taints it.
         if (recall.facts.some((f) => f.trust === "external")) taint.mark({ kind: "stored", where: "memory" });
         this.noteRecall(sessionId, conversation?.projectSlug ?? null, recall);
+        // What memory put in front of the turn is the owner's data: a browsing grant's card marks a search or host holding its words.
+        // Only its words: recall does not count as reading private data (taint.markPrivate) the way a tool's read does.
+        tools.notePrivate([...recall.facts.map((f) => `${f.key} ${f.value}`), ...recall.events.map((e) => e.text)].join("\n"));
         // A mention is a promise that the thing named is to hand. Resolved
         // here so the agent gets the file's contents or the page's spec
         // rather than a string it has to go and look up, and so a name that
@@ -1548,6 +1568,7 @@ export class Kernel {
         // Scrubbed as a tool's result is: a file or a page named here would otherwise show the model a secret files.read masks.
         const named = this.resolveMentions(text, conversation?.id, { ...(guest ? { guest } : {}), owner });
         const mentioned = named === null ? null : this.secrets.scrub(named);
+        if (mentioned) tools.notePrivate(mentioned);
         // Where this message's files now live, so the model refers to them
         // by path and anything else can open them later.
         const keptNote = opts.kept?.length
@@ -3874,6 +3895,19 @@ export class Kernel {
         return { reply: `Trusted again: ${read ? read.replace(/^After reading: /, "what it read (") + ") " : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
       }
 
+      case "browsing": {
+        // Ending narrows what runs unasked, so any surface may; the grant is told as it stands.
+        if (!owner) return { reply: "Only the owner ends a browsing grant." };
+        const live = this.browsing(conversationId);
+        if (!live) return { reply: "This chat has no browsing grant." };
+        if (command.end) {
+          this.endBrowsing(conversationId, "owner");
+          return { reply: `Ended: browser steps on ${live.sites.join(", ")} ask again.` };
+        }
+        const minutes = Math.max(1, Math.round((live.until - Date.now()) / 60_000));
+        return { reply: `Browsing ${live.sites.join(", ")} for about ${minutes} more minute${minutes === 1 ? "" : "s"}, for: ${live.purpose}. \`/browsing end\` ends it.` };
+      }
+
       case "fork": {
         if (!current) return { reply: "Nothing to fork." };
         const fork = this.forkOf(current, command.title ?? `${current.title} (fork)`, channel);
@@ -4074,6 +4108,84 @@ export class Kernel {
   /** What this chat's history holds that the owner did not write: its turns start tainted with it. */
   chatTaint(conversationId: string): TaintSource[] {
     return this.chatTaints.of(conversationId);
+  }
+
+  /** A chat's live browsing grant, as every surface shows it. */
+  browsing(conversationId: string): BrowsingGrant | undefined {
+    const live = this.browseGrants.live(conversationId);
+    return live ? { id: live.id, sites: live.sites, searches: live.searches, purpose: live.purpose, until: live.until } : undefined;
+  }
+
+  /** Give the calling chat a browsing grant: the owner approved browser.grant, its hosts and its searches as the card showed them. */
+  giveBrowseGrant(grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }): string {
+    // The chat of the call itself, never a fallback: a grant made for whichever chat ran last would be another chat's.
+    const conversationId = caller.getStore();
+    if (!conversationId) throw new Error("a browsing grant is for a chat");
+    const given = this.browseGrants.create({ conversationId, ...grant });
+    const until = new Date(given.until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: this.profile.timezone });
+    return [
+      `Granted until ${until}: ${given.sites.join(", ")}, those hosts alone (another subdomain is another host), in this chat, at most 60 steps.`,
+      `Unasked now: opening their front pages; clicking their links, tabs, pages of results and search filters by ref; typing one of these searches, exactly, into their search box by ref and pressing Enter: ${given.searches.map((q) => `"${q}"`).join(", ") || "none"}.`,
+      "Anything else asks: any other text or address (follow links by clicking them), another host (the owner's yes adds it), other buttons, signing in, a checkout or another form, downloads and uploads, script in the page.",
+    ].join(" ");
+  }
+
+  /**
+   * Of these searches and hosts, those holding words of the owner's private
+   * data the chat has in front of it (this turn's, and each private read in
+   * its history), read loosely (risk/exposes.ts): the card marks them. And
+   * whether the turn chose them after reading outside text with private
+   * data in front of it, when the card marks every line as the model's.
+   */
+  exposing(texts: readonly string[]): { exposes: string[]; chosenAfter: boolean } {
+    const conversationId = caller.getStore();
+    const turn = turnTaint();
+    const words = new Set<string>(turn?.privateWordList() ?? []);
+    if (conversationId) {
+      const uses = new Map<string, ToolUseBlock>();
+      for (const message of this.sessions.historyForPrompt(conversationId)) {
+        if (typeof message.content === "string") continue;
+        for (const block of message.content) {
+          if (block.type === "tool_use") uses.set(block.id, block);
+          else if (block.type === "tool_result") {
+            const use = uses.get(block.toolUseId);
+            if (use && readsPrivate(use.name, use.input)) for (const t of tokensOf(block.content)) words.add(t);
+          }
+        }
+      }
+    }
+    const holds = privateMatcher(words);
+    const exposes = texts.filter((t) => holds(t.replace(/\.[a-z]{2,63}$/i, "")));
+    // Marked as chosen under a page's sway only when a private word really is in a search or a host.
+    return { exposes, chosenAfter: turn !== undefined && turn.tainted && exposes.length > 0 };
+  }
+
+  /**
+   * Of these hosts, those the owner never wrote in this chat: their words
+   * this turn and their own messages in its history, never a summary of it,
+   * a guest's or a room's, or another chat's passed on.
+   */
+  unnamedHosts(sites: readonly string[]): string[] {
+    const conversationId = caller.getStore();
+    const said = [isOwnerTurn() ? (turnOrigin()?.said ?? "") : ""];
+    if (conversationId) for (const message of this.sessions.historyForPrompt(conversationId)) said.push(...ownerWordsOf(message));
+    const text = said.join("\n").toLowerCase();
+    const written = (host: string): boolean => new RegExp(`(^|[^a-z0-9.-])${host.replace(/\./g, "\\.")}($|[^a-z0-9-])`).test(text);
+    return sites.filter((site) => !written(site) && !written(site.replace(/^www\./, "")));
+  }
+
+  /** Add hosts to a chat's grant on the owner's yes, recorded in the audit log. */
+  addToBrowsing(grantId: number, hosts: readonly string[], conversationId: string): void {
+    this.browseGrants.addSites(grantId, hosts);
+    this.audit.record({ tool: "browser.grant_add", args: { grant: grantId, hosts }, result: `Added ${hosts.join(", ")} to the browsing grant #${grantId} on the owner's yes.`, isError: false, conversationId });
+  }
+
+  /** End a chat's browsing grant early, recorded in the audit log. True when one was live. */
+  endBrowsing(conversationId: string, by: string): boolean {
+    const ended = this.browseGrants.end(conversationId, by);
+    if (!ended) return false;
+    this.audit.record({ tool: "browser.grant_end", args: { grant: ended.id, by }, result: `Ended the browsing grant #${ended.id} (${ended.sites.join(", ")}) early.`, isError: false, conversationId });
+    return true;
   }
 
   /** The owner trusts the chat again: its history is theirs, and its turns start clean. True when it was tainted. */
@@ -4526,6 +4638,11 @@ export class Kernel {
     return hash !== undefined && parseSkillSettings(this.settings.get(SKILLS_KEY)).promoted[name] === hash;
   }
 
+  /** Files that came from outside or a tainted turn wrote, from the workspace's root, for a search to leave out. */
+  outsideFiles(): string[] {
+    return this.taintedFiles();
+  }
+
   /** Files that came from outside or a tainted turn wrote, from the workspace's root: kept as tables are, and not cleared by trusting a chat. */
   private taintedFiles(): string[] {
     const kept = this.settings.get(TAINTED_FILES_KEY);
@@ -4896,6 +5013,8 @@ export class Kernel {
       ...(opts.turnId ? { turnId: opts.turnId } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
       permissions: this.permissions,
+      browseGrants: this.browseGrants,
+      ...(opts.conversationId ? { grantAdded: (id: number, hosts: readonly string[]) => this.addToBrowsing(id, hosts, opts.conversationId!) } : {}),
       permissionContext: (tool) => this.permissionContextFor(tool, opts.conversationId),
       prepare: (tool) => this.readyBrowser(tool, opts.conversationId, opts.signal),
       ...(opts.heard ? { heard: opts.heard } : {}),

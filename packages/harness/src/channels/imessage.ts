@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { askView, blocksToText, showInvisible, stepText, timesInWords } from "@kos/shared";
+import { askView, blocksToText, BROWSE_GRANT_TOOL, showInvisible, stepText, timesInWords } from "@kos/shared";
 
 import { HOST_KEYS } from "./hostkeys.js";
 import { offersAlways } from "./offers.js";
@@ -196,7 +196,7 @@ export function approvalLines(req: ApprovalRequest): string[] {
     ...(req.asker ? [`${who} needs your OK.`] : []),
     ...(req.why?.trim() ? [`${who}: ${req.why.trim()}`] : []),
     req.text,
-    ...(view ? [view.title, ...(view.said ? [`KOS says: "${view.said}"`] : []), ...(view.place ? [view.place] : []), ...(req.heldByTaint && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
+    ...(view ? [view.title, ...(view.said ? [`KOS says: "${view.said}"`] : []), ...(view.place ? [view.place] : []), ...((req.heldByTaint || req.tool === BROWSE_GRANT_TOOL) && view.notice ? [view.notice] : []), ...(view.after ? [view.after] : []), ...(view.detached ? [view.detached] : [])] : []),
     ...body,
     ...(req.reason ? [req.reason] : []),
   ];

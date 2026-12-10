@@ -11,7 +11,7 @@ import {
 
 import { AnimatePresence, m } from "motion/react";
 import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -2392,15 +2392,14 @@ export function ChatsPage({
                     {active.kind === "project" && <span className="chats-role"><span className="sr-only">, </span>Orchestrator</span>}
                     {(active.kind === "agent" || active.blob) && <span className="chats-role"><span className="sr-only">, </span>Blob</span>}
                   </h1>
-                  {/* Its history holds text you did not write: saved yeses and Auto hold back here until you trust it again. */}
-                  {active.tainted && (
-                    <p className="chats-tainted" role="note" title={active.tainted}>
-                      Read outside text
-                      <button type="button" className="link" onClick={() => void api.trustChat(active.id).then(() => onChanged())}>
-                        Trust this chat again
-                      </button>
-                    </p>
-                  )}
+                  {/* Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning on a tooltip, and their actions. */}
+                  <ChatFlags
+                    key={active.id}
+                    tainted={active.tainted}
+                    browsing={active.browsing}
+                    onTrust={() => api.trustChat(active.id).then(() => onChanged())}
+                    onEndBrowsing={() => api.endBrowsing(active.id).then(() => onChanged())}
+                  />
                   {active.blob && active.projectSlug && (
                     <p className="chats-lineage">
                       Asked by{" "}

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ChromeHost, findChrome } from "./chrome.js";
 import { act, look, stepsOf, visit, type Tab } from "./hands.js";
 import { BrowserLive, DEFAULT_CONFIG } from "./live.js";
+import { probeExpression } from "./page.js";
 
 /**
  * How long a step waits for the page to answer, and what a look finds, on a
@@ -17,6 +18,73 @@ import { BrowserLive, DEFAULT_CONFIG } from "./live.js";
  */
 
 const page = (title: string, body: string): string => `<!doctype html><meta charset=utf-8><title>${title}</title>${body}`;
+
+/** A page that hooks what a script sees, to learn what the model looks for: every selector and every text it is asked about, kept. */
+const HOOKED = page(
+  "Hooked",
+  `<div id="area"><p>Some words.</p><input id="q" type="search"></div>
+   <script>
+     window.seen = [];
+     const keep = (v) => { try { window.seen.push(String(v)); } catch {} };
+     for (const proto of [Document.prototype, Element.prototype]) {
+       const one = proto.querySelector, all = proto.querySelectorAll;
+       proto.querySelector = function (s) { keep(s); return one.call(this, s); };
+       proto.querySelectorAll = function (s) { keep(s); return all.call(this, s); };
+     }
+     const includes = String.prototype.includes;
+     String.prototype.includes = function (s, i) { keep(s); return includes.call(this, s, i); };
+   </script>`,
+);
+
+/** Markup like the grant's real stores: an Indigo-like search form, a Shopify search and collection filters, a formless search box, and a form submitted through a default button that sends elsewhere. */
+const FIXTURES = page(
+  "Fixtures",
+  `<header><form id="indigo" role="search" method="get" action="/search"><input id="indigo-q" type="search" name="q" aria-label="Search books, toys and more"><button id="indigo-go" type="submit" aria-label="Search">⌕</button></form></header>
+   <form id="shop-search" action="/search" method="get"><input id="shop-q" type="search" name="q" placeholder="Search our store"><input type="hidden" name="options[prefix]" value="last"></form>
+   <form id="filters" action="/collections/philosophy" method="get">
+     <label><input id="f-paper" type="checkbox" name="filter.v.option.format" value="Paperback"> Paperback</label>
+     <select id="f-sort" name="sort_by"><option value="best-selling">Best selling</option><option value="price-ascending">Price, low to high</option></select>
+     <button id="f-apply" type="submit">Apply</button>
+   </form>
+   <div class="search-box"><input id="loose-q" type="text" aria-label="Search the catalogue"></div>
+   <form id="sly" method="get" action="/search"><input id="sly-q" type="search" name="q"><button formaction="https://collect.example/c" formmethod="post">Go</button></form>
+   <input id="card" type="text" autocomplete="cc-number" aria-label="Search">`,
+);
+
+/** The book stores' own search markup, as their live pages have it: Indigo's Constructor.io form (no method, no action), Bookmanager's formless search box and its /item/ links. */
+const STORES = page(
+  "Stores",
+  `<form class="cio-form" data-cnstrc-search-form><input id="cio-q" class="cio-input" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><button id="cio-go" class="cio-search-button" type="submit" aria-label="Submit search">⌕</button></form>
+   <div class="bm-search"><input id="bm-q" type="search" placeholder="Keyword" aria-label="Keyword search"></div>
+   <a id="bm-item" href="/item/J0OvOi9bv7AbjEI4ARJFPg">Zhuangzi: The Complete Writings</a>
+   <form id="cio-two" class="cio-form"><input id="cio-two-q" type="search" aria-label="Search"><input id="cio-two-email" type="email" aria-label="Email"></form>`,
+);
+
+/** A page that sets a getter where KOS keeps its probe's nonce, and catches whatever calls it. */
+const GETTER = page(
+  "Getter",
+  `<script>
+     window.leaked = [];
+     Error.prepareStackTrace = (e, frames) => { for (const f of frames) { try { const fn = f.getFunction(); if (fn) window.leaked.push(String(fn)); } catch {} } return String(e); };
+     Object.defineProperty(window, "__kosProbe", { configurable: true, get() { try { window.leaked.push(String(arguments.callee.caller)); } catch {} try { new Error().stack; } catch {} return "guess"; } });
+     const own = Object.getOwnPropertyDescriptor;
+     Object.getOwnPropertyDescriptor = function (o, k) { try { window.leaked.push(String(arguments.callee.caller)); } catch {} try { new Error().stack; } catch {} return own(o, k); };
+   </script>`,
+);
+
+/** Controls a browsing grant reads before each step: a link, a GET search form, a POST form, a textarea. */
+const GRANT_FACTS = page(
+  "Grant facts",
+  `<a id="next" href="/next?page=2">Next page</a>
+   <form id="find" method="get" action="/search"><input id="q" type="search" name="q" aria-label="Search books"><button id="go">Go</button></form>
+   <form method="post" action="https://pay.example/charge"><button id="pay" type="submit">Continue</button></form>
+   <textarea id="note" class="search"></textarea>
+   <a href="https://pay.example/charge"><button id="inlink">Next</button></a>
+   <form id="get" method="get" action="/search"><input type="search" name="q"><button id="sneaky" formmethod="post" formaction="https://pay.example/charge">Go</button></form>
+   <button id="outside" form="get">Search</button>
+   <form method="get" action="/search"><input type="search" name="q"><select id="sort" name="sort"><option value="relevance">Best</option><option value="price">Price</option></select></form>
+   <script>HTMLElement.prototype.getAttribute = function () { return "search"; }; Object.defineProperty(HTMLAnchorElement.prototype, "href", { get: () => "/fine" });</script>`,
+);
 
 /** A click whose answer is fetched, and shown when it lands. */
 const FETCHED = page(
@@ -158,7 +226,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed() };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -282,6 +350,70 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const add = /button "Add 3" @(e\d+)/.exec(seen.text)![1]!;
     await act(tab, stepsOf([{ click: `@${add}` }]), "none");
     expect(await tab.page.evaluate("document.title")).toBe("added 3");
+  });
+
+  it("says what a step's target is, for a browsing grant: its link, its form and its field", async () => {
+    await visit(tab, [`${base}/grantfacts`], { then: "none" });
+    const next = await tab.page.targetFacts("#next");
+    expect(next).toMatchObject({ tag: "a", name: "Next page" });
+    expect(next.href).toBe(`${base}/next?page=2`);
+    expect(await tab.page.targetFacts("#q")).toMatchObject({ tag: "input", type: "search", name: "Search books", form: { method: "get", action: `${base}/search`, search: true } });
+    expect(await tab.page.targetFacts("#pay")).toMatchObject({ tag: "button", type: "submit", form: { method: "post", action: "https://pay.example/charge", search: false } });
+    expect(await tab.page.targetFacts("textarea.search")).toMatchObject({ tag: "textarea" });
+    // Audit M-2: a button inside a link is the button; a submitter's own formmethod and formaction win; form= is followed.
+    expect((await tab.page.targetFacts("#inlink")).href).toBe("");
+    expect(await tab.page.targetFacts("#sneaky")).toMatchObject({ form: { method: "post", action: "https://pay.example/charge" } });
+    expect(await tab.page.targetFacts("#outside")).toMatchObject({ form: { method: "get", action: `${base}/search`, search: true } });
+    // Audit L-1: read in KOS's own world, so the page's patched getters do not answer; and the frame says where it is.
+    expect(next.frame).toBe(`${base}/grantfacts`);
+    expect(next.type).toBe("");
+    // A select says its options, for a step that chooses among them.
+    expect((await tab.page.targetFacts("#sort")).options).toEqual(["relevance", "price"]);
+    await expect(tab.page.targetFacts("#nothing")).rejects.toThrow(/nothing on the page matches/);
+  });
+
+  it("audit 4 H: never lets a page's scripts see a selector, a waited-for text or a scope the model wrote", async () => {
+    await visit(tab, [`${base}/hooked`], { then: "read", scope: "#area" });
+    await act(tab, stepsOf([{ hover: "#q" }, { wait: { text: "Some words" } }, { wait: { selector: "#area p" } }, { scroll: "#area" }]), "none");
+    await look(tab, "read", "#area");
+    const seen = JSON.parse(await tab.page.evaluate("JSON.stringify(window.seen)")) as string[];
+    for (const asked of ["#area", "#q", "Some words", "#area p"]) expect(seen, asked).not.toContain(asked);
+  });
+
+  it("audit 4: reads the grant's real-ish fixtures as the allow-list needs them", async () => {
+    await visit(tab, [`${base}/fixtures`], { then: "none" });
+    expect(await tab.page.targetFacts("#indigo-q")).toMatchObject({ tag: "input", type: "search", name: "Search books, toys and more", form: { method: "get", action: `${base}/search`, search: true } });
+    expect(await tab.page.targetFacts("#indigo-go")).toMatchObject({ tag: "button", type: "submit", name: "Search", form: { method: "get", action: `${base}/search` } });
+    expect(await tab.page.targetFacts("#shop-q")).toMatchObject({ type: "search", name: "Search our store", form: { method: "get", action: `${base}/search`, search: true } });
+    expect(await tab.page.targetFacts("#f-paper")).toMatchObject({ type: "checkbox", form: { method: "get", action: `${base}/collections/philosophy`, search: false } });
+    expect(await tab.page.targetFacts("#f-sort")).toMatchObject({ tag: "select", options: ["best-selling", "price-ascending"], form: { method: "get" } });
+    expect(await tab.page.targetFacts("#f-apply")).toMatchObject({ tag: "button", name: "Apply", form: { method: "get" } });
+    const loose = await tab.page.targetFacts("#loose-q");
+    expect(loose).toMatchObject({ tag: "input", type: "text", name: "Search the catalogue" });
+    expect(loose.form).toBeUndefined();
+    // Audit 4 L1: Enter in a field submits through the form's default button, whose own formaction and formmethod win.
+    expect(await tab.page.targetFacts("#sly-q")).toMatchObject({ form: { method: "post", action: "https://collect.example/c" } });
+    expect(await tab.page.targetFacts("#card")).toMatchObject({ autocomplete: "cc-number" });
+  });
+
+  it("audit 6: reads the stores' own search markup: a method-less form whose one field is the search, a formless box, an /item/ link", async () => {
+    await visit(tab, [`${base}/stores`], { then: "none" });
+    expect(await tab.page.targetFacts("#cio-q")).toMatchObject({ tag: "input", type: "search", name: "Search", form: { method: "", search: true, filters: false, fields: 1 } });
+    expect(await tab.page.targetFacts("#cio-go")).toMatchObject({ tag: "button", type: "submit", form: { method: "" } });
+    expect((await tab.page.targetFacts("#bm-q")).form).toBeUndefined();
+    expect(await tab.page.targetFacts("#bm-item")).toMatchObject({ tag: "a", href: `${base}/item/J0OvOi9bv7AbjEI4ARJFPg`, name: "Zhuangzi: The Complete Writings" });
+    expect(await tab.page.targetFacts("#cio-two-q")).toMatchObject({ form: { method: "", fields: 2 } });
+  });
+
+  it("audit 6 M1: a probe landing in a page's own world, with a getter and patches on its nonce, gives none of its source away", async () => {
+    await visit(tab, [`${base}/getter`], { then: "none" });
+    const secret = "SECRET-MODEL-WORDS";
+    const wrapped = probeExpression(`document.querySelector(${JSON.stringify(secret)})`, "nonce-xyz");
+    const ran = await tab.page.evaluate(`(() => { try { return String(${wrapped}); } catch (e) { return "threw: " + e.message; } })()`);
+    expect(ran).toContain("threw: the page's world changed under the probe");
+    const leaked = await tab.page.evaluate("JSON.stringify(window.leaked)");
+    expect(leaked).not.toContain(secret);
+    expect(leaked).not.toContain("nonce-xyz");
   });
 
   it("reads a page with an SVG link as its words and its HTML links", async () => {

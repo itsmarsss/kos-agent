@@ -545,7 +545,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       // The owner's own network, place by place, read at each call so a change in .env needs no restart.
       lan: () => process.env.KOS_FETCH_LAN,
     }),
-    createSearchModule({ events, embedder }),
+    createSearchModule({ events, embedder, outside: () => kernelRef?.outsideFiles() ?? [] }),
     createShellModule(),
     createPythonModule(),
     createTexModule(),
@@ -578,6 +578,12 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       tabs: () => kernelRef?.browserTabs() ?? [],
       mine: () => kernelRef?.browserTabsOfCaller() ?? [],
       where: () => kernelRef?.browserWhere() ?? "KOS's own browser",
+      grant: (grant) => {
+        if (!kernelRef) throw new Error("not booted");
+        return kernelRef.giveBrowseGrant(grant);
+      },
+      unnamed: (sites) => kernelRef?.unnamedHosts(sites) ?? [...sites],
+      exposing: (texts) => kernelRef?.exposing(texts) ?? { exposes: [], chosenAfter: false },
       useTab: (tab) => (kernelRef ? kernelRef.useBrowserTab(tab) : Promise.reject(new Error("not booted"))),
       newTab: () => (kernelRef ? kernelRef.newBrowserTab() : Promise.reject(new Error("not booted"))),
       watch: (input) => (kernelRef ? kernelRef.watchPage(input) : Promise.reject(new Error("not booted"))),

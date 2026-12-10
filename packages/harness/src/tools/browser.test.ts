@@ -28,6 +28,19 @@ class ScriptedPage implements Session {
     switch (method) {
       case "Page.getFrameTree":
         return { frameTree: { frame: { id: "F", loaderId: `L${this.loader}` } } };
+      // KOS's own world, where the page's reading, every probe and its index run.
+      case "Page.createIsolatedWorld":
+        return { executionContextId: 9 };
+      // The index, read in KOS's world from the tree as the page script would: each control with its role and name.
+      case "Runtime.getProperties": {
+        const controls = this.tree.filter((n) => n.backendDOMNodeId !== undefined);
+        const items = controls.map((n) => ({ role: n.role?.value ?? "", name: n.name?.value ?? "", states: [] }));
+        return { result: [{ name: "kos", value: { value: JSON.stringify({ items, total: items.length }) } }, ...controls.map((n, i) => ({ name: String(i), value: { objectId: `node-${n.backendDOMNodeId}` } }))] };
+      }
+      case "DOM.describeNode": {
+        const id = Number(String(params["objectId"] ?? "").replace("node-", ""));
+        return Number.isFinite(id) && id > 0 ? { node: { backendNodeId: id } } : {};
+      }
       case "Page.navigate": {
         const url = String(params["url"]);
         if (url.includes("nowhere")) return { errorText: "net::ERR_NAME_NOT_RESOLVED" };
@@ -42,6 +55,8 @@ class ScriptedPage implements Session {
         const expression = String(params["expression"]);
         if (expression === "document.readyState") return { result: { value: "complete" } };
         if (expression.includes("readPage")) return { result: { value: { text: this.text, links: [], matched: 1 } } };
+        if (expression.includes("__kosProbe")) return { result: { value: true } };
+        if (params["contextId"] === 9) return { result: { objectId: "index" } };
         if (params["replMode"]) return { result: { type: "number", value: 42 } };
         return { result: {} };
       }

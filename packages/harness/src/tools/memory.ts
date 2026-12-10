@@ -1,7 +1,7 @@
 import type { EmbeddingProvider } from "../memory/embeddings.js";
 import type { EventLog } from "../memory/events.js";
 import { BATCH_CHARS, relatedClaims, takeBatch, trustOf } from "../memory/extractor.js";
-import { GLOBAL_SCOPE, projectScope, type FactsStore } from "../memory/facts.js";
+import { GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE, tokenize, type FactsStore } from "../memory/facts.js";
 import { groundedIn } from "../memory/grounded.js";
 import { importPage, listPages, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
@@ -330,8 +330,11 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
           : 20;
       const tags = stringList(input, "tags");
       const query = typeof input.query === "string" ? input.query : "";
+      // A query of several words is held to what per-turn recall is held to: one key hit, the phrase, or two words of a value.
+      // One common word ("list") brought seventeen claims into a book search, two of them kept from outside text.
       const hits = facts.search(ownerId, query, limit, {
         ...(tags.length ? { tags } : {}),
+        ...(tokenize(query).length > 1 ? { minScore: RECALL_MIN_SCORE } : {}),
       });
       const found = hits.map((f) => ({
         key: f.key,

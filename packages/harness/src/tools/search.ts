@@ -29,6 +29,41 @@ export interface SearchModuleOptions {
   embedder?: EmbeddingProvider;
   /** ripgrep binary; injectable for tests. */
   rgPath?: string;
+  /** Files kept as from outside or written after reading outside text, from the workspace's root (taint.files). */
+  outside?: () => readonly string[];
+}
+
+/** A path in a folder of what came from outside: what the owner was sent, what a browser downloaded. */
+const INBOUND_PATH = /(^|\/)(uploads|downloads)\//i;
+
+/**
+ * Hits in files that came from outside, left out of a search that did not
+ * ask for them.
+ *
+ * A search across the workspace for a word the owner used hit a
+ * line of a file a tainted turn had written, and that one line tainted a
+ * book-shopping turn as having read it. Outside text a search was not looking
+ * for is not brought into the turn: it is counted, and `outside: true` (or a
+ * path that is itself such a file or folder) brings it in, tainting the turn
+ * as reading it does.
+ */
+export function withholdOutside(output: string, outside: readonly string[]): string {
+  if (output === "(no matches)") return output;
+  const kept: string[] = [];
+  const files = new Set<string>();
+  let left = 0;
+  for (const line of output.split("\n")) {
+    // A path may hold ":3:" itself, and so may the line's text: every place the line could split is tried, and any that names outside text holds it.
+    const paths = [...line.matchAll(/:\d+:/g)].map((m) => line.slice(0, m.index).replace(/^(\.\/)+/, ""));
+    const path = paths.find((p) => INBOUND_PATH.test(p) || outside.includes(p));
+    if (path !== undefined) {
+      left++;
+      files.add(path);
+    } else kept.push(line);
+  }
+  if (!left) return output;
+  const note = `(${left} matching line${left === 1 ? "" : "s"} in ${files.size} file${files.size === 1 ? "" : "s"} that came from outside, or were written after reading outside text, left out: reading them taints this turn. Search again with outside: true if the task needs them.)`;
+  return [...(kept.length ? kept : ["(no other matches)"]), note].join("\n");
 }
 
 function str(input: Record<string, unknown>, key: string): string {
@@ -64,6 +99,21 @@ function grepProgram(ws: Workspace, rgPath: string, args: string[], hidden: stri
  * With no ripgrep on the child's PATH the search runs in Node instead.
  */
 async function grep(
+  ws: Workspace,
+  ctx: ModuleContext,
+  rgPath: string,
+  input: Record<string, unknown>,
+  opts: SearchModuleOptions,
+): Promise<string> {
+  const found = await grepAll(ws, ctx, rgPath, input);
+  const outside = opts.outside?.() ?? [];
+  const asked = typeof input.path === "string" ? placeFor(ws, ctx, input.path).rel : "";
+  // Asked for outside text by name, or by its folder: given whole.
+  const named = input.outside === true || INBOUND_PATH.test(`${asked}/`) || outside.includes(asked);
+  return named ? found : withholdOutside(found, outside);
+}
+
+async function grepAll(
   ws: Workspace,
   ctx: ModuleContext,
   rgPath: string,
@@ -129,14 +179,15 @@ export function defineSearchTools(
     {
       name: "search.grep",
       description:
-        "Exact/literal text search via ripgrep, in your own folder (your project's, or the whole workspace at the root) unless path says where: a relative path is inside your folder, workspace:<path> is from the workspace root, and workspace: alone searches everything.",
+        "Exact/literal text search via ripgrep, in your own folder (your project's, or the whole workspace at the root) unless path says where: a relative path is inside your folder, workspace:<path> is from the workspace root, and workspace: alone searches everything. " +
+        "Hits in files that came from outside (uploads, downloads, what was written after reading a page or a mail) are counted, not shown, unless `outside: true` or the path names them.",
       inputSchema: {
         type: "object",
-        properties: { pattern: { type: "string" }, path: { type: "string" } },
+        properties: { pattern: { type: "string" }, path: { type: "string" }, outside: { type: "boolean", description: "also show hits in files that came from outside" } },
         required: ["pattern"],
       },
     },
-    (input) => grep(ws, ctx, rgPath, input),
+    (input) => grep(ws, ctx, rgPath, input, opts),
     { floor: "safe" },
   );
 

@@ -1,3 +1,4 @@
+import type { GrantHold } from "@kos/browser";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { Taint } from "../risk/taint.js";
@@ -106,6 +107,9 @@ export const turnStop = new AsyncLocalStorage<AbortSignal>();
  * to another site part way.
  */
 export const onSite = new AsyncLocalStorage<string>();
+
+/** A browsing grant's hold on the browser step running now: its hosts and each step's judge (risk/browsegrant.ts). */
+export const onGrant = new AsyncLocalStorage<GrantHold>();
 
 /**
  * Whether the current call is one a chat's Auto let run without asking. A
