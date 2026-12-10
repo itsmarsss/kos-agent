@@ -33,6 +33,7 @@ const items = [
   item("one", "1:1", "2026-12-03T14:30", "2026-12-03T15:00", false),
   item("dentist", "Dentist", "2026-12-03T15:00", "2026-12-03T16:00"),
   item("gym", "Gym", "2026-12-01T07:00", "2026-12-01T08:00"),
+  { ...item("trip", "Trip", "2026-12-02T00:00", "2026-12-04T00:00"), allDay: true, date: "2026-12-02", endDate: "2026-12-04" },
 ];
 window.changes = [];
 window.opened = [];
@@ -173,6 +174,36 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
       ["2026-12-05", 840, 900],
     ]);
     // Nothing moved: a sweep is not a drag of what is near it.
+    expect(await value("window.changes")).toEqual([]);
+  });
+
+  it("ends a sweep where it is let go, not at the last move drawn", async () => {
+    // Under load Chrome sends a move and the release together, before React draws the move: the release's own place is the end.
+    await value("window.made = []");
+    const col = await value<{ x: number; y: number }>(`(() => { const c = document.querySelectorAll(".cal-col")[5]; document.querySelector(".cal-grid-scroll").scrollTop = 9 * 48; const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 10 * 48 + 2 }; })()`);
+    await mouse("mousePressed", col.x, col.y);
+    await mouse("mouseMoved", col.x, col.y + 60);
+    await mouse("mouseReleased", col.x, col.y + 72);
+    await pause(50);
+    expect(await value("window.made")).toEqual([["2026-12-05", 600, 690]]);
+  });
+
+  it("moves nothing when a touch on a block or a bar becomes a scroll", async () => {
+    await value("window.changes = []");
+    const swipe = async (at: { x: number; y: number }, dx: number, dy: number): Promise<void> => {
+      const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+      await touch("touchStart", at.x, at.y);
+      for (let i = 1; i <= 8; i += 1) await touch("touchMove", at.x + (dx * i) / 8, at.y + (dy * i) / 8);
+      await touch("touchEnd", at.x + dx, at.y + dy);
+      await pause(100);
+    };
+    // The browser takes each touch as a scroll and cancels the pointer the block or bar was given.
+    await value(`window.cancels = []; document.addEventListener("pointercancel", (e) => window.cancels.push(e.target.className.split(" ").includes("cal-bar") ? "bar" : "block"), { capture: true })`);
+    await value(`document.querySelector(".cal-grid-scroll").scrollTop = 2 * 48`);
+    await swipe(await block("Gym"), 0, -120);
+    const bar = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".cal-bar").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await swipe(bar, -300, 0);
+    expect(await value("window.cancels")).toEqual(["block", "bar"]);
     expect(await value("window.changes")).toEqual([]);
   });
 

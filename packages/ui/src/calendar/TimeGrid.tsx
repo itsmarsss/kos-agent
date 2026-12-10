@@ -133,7 +133,14 @@ export function TimeGrid({
     dragging.current = next;
     setDrag(next);
   };
-  const end = (): void => {
+  // A cancel (a touch that scrolls, say) has no place to end at: nothing moves.
+  const cancel = (): void => {
+    dragging.current = null;
+    setDrag(null);
+  };
+  // Ended where it is let go, not only where the last move said.
+  const end = (e: ReactPointerEvent<HTMLElement>): void => {
+    move(e);
     const d = dragging.current;
     dragging.current = null;
     setDrag(null);
@@ -153,17 +160,18 @@ export function TimeGrid({
     const at = minuteAt(e);
     setSweep({ day, pressed: at, now: at, y0: e.clientY, moved: false });
   };
+  const sweptTo = (s: Sweep, e: ReactPointerEvent<HTMLDivElement>): Sweep => ({ ...s, now: minuteAt(e), moved: s.moved || Math.abs(e.clientY - s.y0) >= SLOP_PX });
   const sweepMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!sweep) return;
-    const moved = sweep.moved || Math.abs(e.clientY - sweep.y0) >= SLOP_PX;
-    setSweep({ ...sweep, now: minuteAt(e), moved });
+    if (sweep) setSweep(sweptTo(sweep, e));
   };
+  // Ended where it is let go: a move React has not drawn yet when the release comes is not lost.
   const sweepEnd = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!sweep) return;
-    const { from, to } = sweep.moved ? sweepRange(sweep.pressed, sweep.now) : clickRange(sweep.pressed);
+    const last = sweptTo(sweep, e);
+    const { from, to } = last.moved ? sweepRange(last.pressed, last.now) : clickRange(last.pressed);
     setSweep(null);
     const col = e.currentTarget.getBoundingClientRect();
-    onCreate(sweep.day, from, to, { left: col.left, right: col.right, top: col.top + from * PX_PER_MINUTE, bottom: col.top + to * PX_PER_MINUTE });
+    onCreate(last.day, from, to, { left: col.left, right: col.right, top: col.top + from * PX_PER_MINUTE, bottom: col.top + to * PX_PER_MINUTE });
   };
   // A touch has no sweep: a tap on empty time is the press that makes an hour's block.
   const tap = (e: ReactMouseEvent<HTMLDivElement>, day: Day): void => {
@@ -181,15 +189,18 @@ export function TimeGrid({
     e.currentTarget.setPointerCapture(e.pointerId);
     setBarDrag({ item, x0: e.clientX, days: 0, moved: false });
   };
-  const barMove = (e: ReactPointerEvent<HTMLElement>): void => {
+  const barTo = (d: BarDrag, e: ReactPointerEvent<HTMLElement>): BarDrag => {
     const width = (lane.current?.getBoundingClientRect().width ?? 0) / days.length;
-    if (!barDrag || !width) return;
-    const dx = e.clientX - barDrag.x0;
-    if (!barDrag.moved && Math.abs(dx) < SLOP_PX) return;
-    setBarDrag({ ...barDrag, days: Math.round(dx / width), moved: true });
+    const dx = e.clientX - d.x0;
+    if (!width || (!d.moved && Math.abs(dx) < SLOP_PX)) return d;
+    return { ...d, days: Math.round(dx / width), moved: true };
   };
-  const barEnd = (): void => {
-    const d = barDrag;
+  const barMove = (e: ReactPointerEvent<HTMLElement>): void => {
+    if (barDrag) setBarDrag(barTo(barDrag, e));
+  };
+  // Ended where it is let go, as a sweep is.
+  const barEnd = (e: ReactPointerEvent<HTMLElement>): void => {
+    const d = barDrag && barTo(barDrag, e);
     setBarDrag(null);
     if (!d?.moved) return;
     dragged.current = true;
@@ -224,7 +235,7 @@ export function TimeGrid({
                   onPointerDown={(e) => barStart(e, bar.item)}
                   onPointerMove={barMove}
                   onPointerUp={barEnd}
-                  onPointerCancel={barEnd}
+                  onPointerCancel={() => setBarDrag(null)}
                   onClick={() => {
                     if (dragged.current) {
                       dragged.current = false;
@@ -293,7 +304,7 @@ export function TimeGrid({
                         onPointerDown={(e) => start(e, piece, "move")}
                         onPointerMove={move}
                         onPointerUp={end}
-                        onPointerCancel={end}
+                        onPointerCancel={cancel}
                         onClick={() => {
                           if (dragged.current) {
                             dragged.current = false;
