@@ -30,12 +30,13 @@ interface Harness {
   bound: Array<{ name: string; schedule: string | undefined }>;
   /** The jobs the scripted scheduler holds, by blob. */
   jobs: Map<string, BlobJob>;
+  /** Tasks handed over, as `<asking chat> <- <thread> (<title>): <task>`. */
   done: string[];
   /** Lines kept in chats, as `<chat>: <text>`. */
   notes: string[];
 }
 
-async function harness(ws: Workspace, options: { scope?: string } = {}): Promise<Harness> {
+async function harness(ws: Workspace, options: { scope?: string; ownerWaiting?: boolean } = {}): Promise<Harness> {
   const roles = new RoleStore(ws);
   const conversations = new ConversationStore(ws.db);
   const registry = new ToolRegistry();
@@ -75,7 +76,8 @@ async function harness(ws: Workspace, options: { scope?: string } = {}): Promise
         asked.push({ id, text });
         return { reply: "done", conversationId: id };
       },
-      onDispatchDone: (id, title, reply, asker) => done.push(`${asker?.conversationId} <- ${id} (${title}): ${reply}`),
+      ownerWaiting: () => options.ownerWaiting === true,
+      handOver: (to, _text, asker, task) => void done.push(`${asker?.conversationId} <- ${to.id} (${to.title}): ${task}`),
       note: (id, text) => notes.push(`${id}: ${text}`),
     }),
   ]);
@@ -215,11 +217,12 @@ describe("blobs tools", () => {
   it("dispatches to the standing thread at the root, and into the project from a project", async () => {
     const h = await harness(ws);
     await h.call("blobs.create", { name: "research", description: "Looks things up", brief: "You look." });
+    // Nobody waiting on the caller (a schedule, work passed on): it waits, and the blob's reply is the result.
     const sent = (await h.call("blobs.dispatch", { agent: "research", task: "Find the best kettle." })).json!;
-    expect(sent).toMatchObject({ conversationId: "agent:research", started: true });
-    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toMatchObject({ conversationId: "agent:research", started: true, reply: "done" });
     expect(h.asked).toEqual([{ id: "agent:research", text: "Find the best kettle." }]);
-    expect(h.done).toEqual(["orchestrator:owner <- agent:research (research): done"]);
+    expect(h.done).toEqual([]);
+    expect(h.notes).toEqual([]);
     expect((await h.call("blobs.dispatch", { agent: "nobody", task: "x" })).content).toMatch(/no blob called nobody/);
 
     // A project orchestrator gets the agent as a chat of its own project.
@@ -231,18 +234,18 @@ describe("blobs tools", () => {
     expect((await inside.call("blobs.dispatch", { agent: "research", task: "x", project: "other" })).content).toMatch(/only be sent into trip/);
   });
 
-  it("leaves the chat that asked a line linking to the blob's thread, then a short card of its answer", async () => {
-    const h = await harness(ws, { scope: "interview_prep" });
+  it("hands over while the owner waits, leaving the chat that asked a line linking to the blob's thread", async () => {
+    const h = await harness(ws, { scope: "interview_prep", ownerWaiting: true });
     await h.call("blobs.create", { name: "follow-ups", description: "Writes follow-ups", brief: "You write follow-ups." });
-    const sent = (await h.call("blobs.dispatch", { agent: "follow-ups", task: "Draft thank-you notes for Acme and Globex. Keep them short." })).json!;
+    const task = "Draft thank-you notes for Acme and Globex. Keep them short.";
+    const sent = (await h.call("blobs.dispatch", { agent: "follow-ups", task })).json!;
     const thread = sent["conversationId"] as string;
-    await new Promise((r) => setTimeout(r, 0));
-    expect(h.notes[0]).toBe(`${DISPATCHER}: Asked follow-ups to draft thank-you notes for Acme and Globex · Open @chat:[${thread}]`);
-    expect(h.notes[1]).toBe(
-      [`${DISPATCHER}: \`\`\`kos:card`, "title: follow-ups answered", "asked: draft thank-you notes for Acme and Globex", `thread: @chat:[${thread}]`, "---", "> done", "\`\`\`"].join("\n"),
-    );
-    // The owner is still told, wherever they are.
-    expect(h.done).toEqual([`${DISPATCHER} <- ${thread} (follow-ups): done`]);
+    expect(sent["reply"]).toBeUndefined();
+    expect(sent["note"]).toMatch(/Handed over/);
+    expect(h.notes).toEqual([`${DISPATCHER}: Asked follow-ups to draft thank-you notes for Acme and Globex · Open @chat:[${thread}]`]);
+    // The kernel runs it and lands its card here (kernel tests).
+    expect(h.done).toEqual([`${DISPATCHER} <- ${thread} (follow-ups): ${task}`]);
+    expect(h.asked).toEqual([]);
   });
 
   it("removes the file and the schedule, and leaves the thread; only that one asks", async () => {

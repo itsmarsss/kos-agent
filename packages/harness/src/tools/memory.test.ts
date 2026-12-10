@@ -190,7 +190,9 @@ describe("memory tools: reading the log and citing it", () => {
       { role: "user", content: [{ type: "text", text: `question ${n} ${"x".repeat(80)}` }] },
       { role: "assistant", content: [{ type: "text", text: `answer ${n}` }] },
     ];
-    const history = Array.from({ length: 8 }, (_, i) => say(i + 1)).flat();
+    const history: ModelMessage[] = Array.from({ length: 8 }, (_, i) => say(i + 1)).flat();
+    // The first answer is another chat's, landed here: read back quoted as that chat's.
+    history[1] = { ...history[1]!, origin: { via: "answer", from: { kind: "chat", id: "c9", name: "Helper" } } };
     // Each said a minute after the one before, so the summary's time can be told from now.
     sessions.set("chat:long", history.map((m, i) => ({ ...m, at: 60_000 * (i + 1) })));
     sessions.set("chat:short", say(1));
@@ -205,7 +207,9 @@ describe("memory tools: reading the log and citing it", () => {
     busy = [];
     const older = (await call("memory.thread", { id: "chat:long" })).json!;
     expect(older).toMatchObject({ covering: 4, keeping: 4 });
-    expect((older["turns"] as { text: string }[]).map((t) => t.text.slice(0, 10))).toEqual(["question 1", "answer 1", "question 2", "answer 2", "question 3", "answer 3", "question 4", "answer 4"]);
+    const turns = older["turns"] as { who: string; text: string }[];
+    expect(turns[1]).toMatchObject({ who: "another chat", text: expect.stringMatching(/^Another chat's answer, quoted[\s\S]*<<<tool_result untrusted result[\s\S]*answer 1/) });
+    expect(turns.map((t) => t.text.slice(0, 10))).toEqual(["question 1", "Another ch", "question 2", "answer 2", "question 3", "answer 3", "question 4", "answer 4"]);
     const done = (await call("memory.observe", { id: "chat:long", note: "The owner asked four questions; all answered." })).json!;
     expect(done).toMatchObject({ observed: "chat:long", seq: 1, covered: 8, kept: 8 });
     const after = sessions.get("chat:long");

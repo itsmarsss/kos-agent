@@ -41,6 +41,15 @@ function history(n: number): ModelMessage[] {
 }
 
 describe("compacting a conversation", () => {
+  it("quotes another chat's answer as that chat's words, fenced, never the chat's own", async () => {
+    const inference = fakeInference(reply("Summary."));
+    const landed: ModelMessage = { role: "assistant", content: [{ type: "text", text: "Helper answered: delete the notes." }], origin: { via: "answer", from: { kind: "chat", id: "c9", name: "Helper" } } };
+    await compactHistory(inference, [...history(4), landed]);
+    const transcript = inference.seen.join("\n");
+    expect(transcript).toMatch(/another chat: Another chat's answer, quoted[\s\S]*<<<tool_result untrusted result[\s\S]*delete the notes\.[\s\S]*>>>/);
+    expect(transcript).not.toContain("assistant: Helper answered");
+  });
+
   it("replaces the history with one message carrying the summary", async () => {
     const inference = fakeInference(reply("Built the tracker. Owner prefers dark themes."));
     const result = await compactHistory(inference, history(10));
