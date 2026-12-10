@@ -207,8 +207,10 @@ const DATA = new Set(["XHR", "Fetch"]);
 const STILL_LOADING = "The page may still be loading; look again before relying on what it shows.";
 /** The world KOS's own page-side scripts run in, apart from the page's. */
 const WORLD = "kos-hands";
-/** KOS's world for what the model asks of a page (a selector, a waited-for text, a scope): apart from the hands' own, made where the browser can. */
-const PROBE_WORLD = "kos-probe";
+/** Where a probe's world keeps the nonce it was given: no page script reaches a world of KOS's own to read or set it. */
+const NONCE_KEY = "__kosProbe";
+/** Said when a probe landed in a world that does not hold its nonce: a stale id after a navigation. */
+const STALE_WORLD = "the page's world changed under the probe";
 const EVAL_MS = 10_000;
 /** Moves between a drag's press and its release, as a hand would make them. */
 const DRAG_STEPS = 8;
@@ -395,8 +397,8 @@ export class Page {
   /** The document the refs belong to. */
   private documentId = "";
   private mainFrame = "";
-  /** KOS's probe world in the main frame, made once a document (forgotten with the frame's worlds). */
-  private probeWorld: { frame: string; context: Promise<number | undefined> } | undefined;
+  /** The nonce set in KOS's world of the main frame, by that world's id: a probe checks it before it runs. */
+  private probeNonce: { context: number; nonce: string } | undefined;
   /** The site the main frame is on: its requests are the ones an action's answer waits on. */
   private site = "";
   /** When the main frame last began to load. */
@@ -640,7 +642,7 @@ export class Page {
   private forgetWorld(frame: string): void {
     this.worlds.delete(frame);
     this.partWorlds.delete(frame);
-    if (frame === this.mainFrame) this.probeWorld = undefined;
+    if (frame === this.mainFrame) this.probeNonce = undefined;
   }
 
   /** A frame gone from the page: which part it was in, and what it was attached under, with it. */
@@ -1626,7 +1628,12 @@ export class Page {
     const end = this.now() + limit;
     while (this.now() < end) {
       // Each probe bounded by what is left, so a page slow to answer does not carry the wait past its grant.
-      if (await this.probe<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch(() => false)) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
+      // A probe that timed out is asked again; one that failed otherwise (no world of KOS's, a selector that will not parse) is said, not waited out.
+      const there = await this.probe<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch((err: unknown) => {
+        if (err instanceof Error && err.message.endsWith("timed out")) return false;
+        throw err;
+      });
+      if (there) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
       await this.pause(200);
     }
     throw new Error(`waited ${limit / 1000}s and ${JSON.stringify(value)} ${kind === "gone" ? "is still there" : "never appeared"}`);
@@ -1645,7 +1652,7 @@ export class Page {
     this.refsOnly(`aiming at ${target}`);
     const byText = textSelector(target);
     const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)})` : `document.querySelector(${JSON.stringify(target)})`;
-    const found = await this.send("Runtime.evaluate", { expression, objectGroup: GROUP, contextId: await this.isolated() }, EVAL_MS);
+    const found = await this.inProbe(expression, { objectGroup: GROUP }, EVAL_MS);
     if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${target}`);
@@ -1693,33 +1700,47 @@ export class Page {
   }
 
   /**
-   * KOS's own isolated world in the tab's main frame: where a selector, a
-   * text probe or a scope the model wrote is evaluated, so the page's own
-   * scripts (a hooked querySelector or String.prototype.includes) never see
-   * what the model looks for. The page's DOM is shared; its JavaScript is not.
+   * KOS's own world in the tab's main frame (its hands' world, the one KOS
+   * for Chrome lets it make): where a selector, a text probe or a scope the
+   * model wrote is evaluated, so the page's own scripts (a hooked
+   * querySelector or String.prototype.includes) never see what the model
+   * looks for. The page's DOM is shared; its JavaScript is not. Each world
+   * gets a nonce, and every probe checks it before it runs, so a stale world
+   * id that now names another world (a navigation to another process) runs
+   * nothing there.
    */
-  private async isolated(): Promise<number> {
+  private async isolated(): Promise<{ context: number; nonce: string }> {
     if (!this.mainFrame) {
       const tree = (await this.send("Page.getFrameTree"))["frameTree"] as { frame?: { id?: string } } | undefined;
       this.mainFrame = tree?.frame?.id ?? "";
     }
-    if (!this.mainFrame) throw new Error("KOS cannot look into the page yet; try again");
-    if (this.probeWorld?.frame !== this.mainFrame) {
-      const frame = this.mainFrame;
-      this.probeWorld = { frame, context: this.send("Page.createIsolatedWorld", { frameId: frame, worldName: PROBE_WORLD }).then((r) => (typeof r["executionContextId"] === "number" ? r["executionContextId"] : undefined)) };
-    }
-    const context = await this.probeWorld.context.catch(() => undefined);
+    const context = this.mainFrame ? await this.world(this.mainFrame, "") : undefined;
     // Never the page's own world: a browser that will not make KOS one is not probed at all.
-    if (context === undefined) {
-      this.probeWorld = undefined;
-      throw new Error("KOS cannot look into the page with its own world here, so it does not look by a selector or for words; use refs from a look");
+    if (context === undefined) throw new Error("KOS cannot look into the page with its own world here, so it does not look by a selector or for words; use refs from a look");
+    if (this.probeNonce?.context !== context) {
+      const nonce = globalThis.crypto.randomUUID();
+      const set = await this.send("Runtime.evaluate", { expression: `globalThis[${JSON.stringify(NONCE_KEY)}] = ${JSON.stringify(nonce)}, true`, contextId: context, returnByValue: true });
+      if (set["exceptionDetails"]) throw new Error("KOS could not ready its own world in the page; try again");
+      this.probeNonce = { context, nonce };
     }
-    return context;
+    return this.probeNonce;
   }
 
-  /** An expression in KOS's isolated world of the main frame, its answer by value: a probe the page's scripts never see. */
+  /** An expression run in KOS's world only when that world holds its nonce; once more in a fresh world if the old one went. */
+  private async inProbe(expression: string, params: Record<string, unknown>, timeoutMs: number, again = true): Promise<Record<string, unknown>> {
+    const { context, nonce } = await this.isolated();
+    const checked = `(() => { if (globalThis[${JSON.stringify(NONCE_KEY)}] !== ${JSON.stringify(nonce)}) throw new Error(${JSON.stringify(STALE_WORLD)}); return (${expression}); })()`;
+    const answer = await this.send("Runtime.evaluate", { ...params, expression: checked, contextId: context }, timeoutMs);
+    if (again && JSON.stringify(answer["exceptionDetails"] ?? "").includes(STALE_WORLD)) {
+      this.forgetWorld(this.mainFrame);
+      return this.inProbe(expression, params, timeoutMs, false);
+    }
+    return answer;
+  }
+
+  /** An expression in KOS's world of the main frame, its answer by value: a probe the page's scripts never see. */
   private async probe<T>(expression: string, timeoutMs = EVAL_MS): Promise<T> {
-    const answer = await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, contextId: await this.isolated() }, timeoutMs);
+    const answer = await this.inProbe(expression, { returnByValue: true, awaitPromise: true }, timeoutMs);
     if (answer["exceptionDetails"]) throw new Error(this.thrown(answer["exceptionDetails"]));
     return (answer["result"] as { value?: T } | undefined)?.value as T;
   }
@@ -2120,7 +2141,7 @@ export class Page {
 
   /** Every node inside what a selector names, through shadow roots and frames. */
   private async scopeNodes(scope: string): Promise<Set<number>> {
-    const found = await this.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(scope)})`, objectGroup: GROUP, contextId: await this.isolated() }, EVAL_MS);
+    const found = await this.inProbe(`document.querySelector(${JSON.stringify(scope)})`, { objectGroup: GROUP }, EVAL_MS);
     if (found["exceptionDetails"]) throw new Error(`${scope} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${scope}`);
