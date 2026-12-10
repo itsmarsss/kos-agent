@@ -154,10 +154,14 @@ does, so a blob cannot spawn more of itself:
   run's answer stays in its thread and you hear only what the brief says
   to tell you. Work you dispatch to a blob is always reported back when it
   answers.
-- `blobs.dispatch`: a task to a blob, handed over rather than waited on.
-  The chat that sent it gets a line linking to the blob's thread at once,
-  and a short card of the answer when it answers (after its turn, if it is
-  mid-turn), and you are told.
+- `blobs.dispatch`: a task to a blob. Sent from your own turn, while you
+  wait on that chat, it is handed over: the chat gets a line linking to the
+  blob's thread at once, and a short card of the answer when it answers
+  (after its turn, if it is mid-turn). You are told as well only when you
+  asked where that chat's notes are not shown (Discord, iMessage). Sent
+  from anything else (a schedule's run, work another chat passed on), it
+  waits for the blob's answer and returns it; if the blob stopped to ask
+  you something, its card lands once you decide.
 - `blobs.pause` and `blobs.resume`: the Pause button on the blob's page,
   for when you say it in a chat instead ("pause the recap", "wake watch
   back up"). A paused blob still takes dispatches; one with no schedule
