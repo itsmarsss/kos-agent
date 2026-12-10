@@ -279,6 +279,14 @@ could have triggered.
 | Dec 9 | #648 audit 4 | L | A host was known when its name was any substring of the owner's words. | Whole hosts on word boundaries. Tested. |
 | Dec 9 | #648 audit 4 | L | Third-party scripts, pings and redirects see the grant's choices. | Said in the bound. |
 | Dec 9 | #648 audit 4 | L | False refusals hurt research: university non-front hosts, an id label, a bank anywhere in a name, link text and filter buttons as deny words, search boxes labelled with private-sounding words, filter-only forms. | Learning labels only on university or .edu hosts; identity providers and banks by name; deny words on buttons only, a filter form's Apply and Remove allowed; private fields by type and autocomplete; any GET form to a granted host reads. Tested. |
+| Dec 9 | #648 audit 5 | H | KOS for Chrome's relay lets KOS make only its hands' world, so the separate probe world failed every read, text wait, selector and scope in the owner's Chrome, and a wait hid it as words that never came. | Probes run in the hands' world; a probe that cannot run is said. Tested through the relay in a real Chrome. |
+| Dec 9 | #648 audit 5 | H, injection | A form with no method or action read as a GET to the page, so a script's form ran under the grant: "Update profile", "Apply now", "Reset password", "Remove item", "Email me offers", "Public profile". | A read form needs its own method="get", an action on a granted host that is not the page's own unless a search's or a filter form's, and a search field or filter-only controls; its buttons by whole names, never Reset or Apply now. Tested. |
+| Dec 9 | #648 audit 5 | M, injection | Links skipped the deny words: "Delete" on href="#" with a script or data-method, /logout, an unsubscribe, /cart/add, Shopify's /cart/change?quantity=0. | Destructive words apply to links; links that stay on the page, that a script acts for, or that go to an address a GET changes something at, ask. Tested. |
+| Dec 9 | #648 audit 5 | M | Deny words matched only as a name's first word. | Destructive words anywhere in a name; leading-only for words a link's text also starts with. Tested. |
+| Dec 9 | #648 audit 5 | M, injection | Moves past the cap still ran, so the cap did not bound the choices a page sees. | Once spent, every choosing browser step in the chat asks; looks and time waits do not count or ask. Tested on both engines. |
+| Dec 9 | #648 audit 5 | L, injection | A stale numeric world id could land a probe in another world after a cross-process navigation. | Each probe checks a nonce its world holds and runs nothing elsewhere; a fresh world is made once. Tested. |
+| Dec 9 | #648 audit 5 | L | Private-word marking loosened in audit 4 marked ordinary titles ("The Name of the Wind", "Project Hail Mary"). | Common words never count; short private words only as whole words; the chosen-after mark only when a private word is in a line. Tested. |
+| Dec 9 | #648 audit 5 | L | Banks, identity and payment hosts slipped once "bank", "id" and "pay" were narrowed. | Bank in any label and id and pay as a first label again, with a short research allow-list; more banks and identity hosts by name. Tested. |
 
 ## Connected accounts
 
@@ -659,56 +667,89 @@ when it is one of (`risk/browsegrant.ts`):
 - opening a granted host's front page (exact host, with or without www.,
   https, the default port, no path, query or fragment): the only address
   the model writes;
-- clicking a page's own link by its ref, the address read from the page in
-  KOS's isolated world just before the click, on a granted host;
+- clicking a page's own link by its ref, the address read from the page
+  just before the click, on a granted host, named, not a link that stays
+  on the page (empty, a fragment, javascript:) or that a script acts for
+  (onclick, data-method, role=button), and not to an address that changes
+  something by a GET (/cart/add, /cart/change, /cart/clear, /logout,
+  /signout, /unsubscribe, /delete, /remove);
 - typing one of the approved searches into the host's own search field by
   ref, compared after NFC, trimming and collapsing whitespace, without
   case; KOS writes the approved string itself, as approved, and the browser
-  builds the search address from the host's own GET form; Enter right after
+  builds the search address from the host's own form; Enter right after
   it, or the form's own button;
-- a tab, a page of results, a filter's tick, toggle or option inside that
-  search form (an option chosen only from the select's own values), moving
-  about, back and forward, Escape, dismissing a dialog.
+- a tab, a page of results, and, inside a read form only, a filter's tick,
+  toggle or option (chosen from the select's own values) and its own
+  button; moving about by ref, back and forward, Escape, dismissing a
+  dialog.
+
+A read form is one the page wrote `method="get"` on (a form with no method
+may be a script's), whose action is on a granted host over https, which
+holds a search field or is a filter form (only ticks, choices, ranges and
+a submit, its own name saying filter, sort, refine or facet), and whose
+action is not the page's own address unless it is a search's results or
+it is a filter form. Its own buttons are covered only by whole names such
+as "Apply", "Apply filters", "Search", "Show results", "Clear filters" or
+"Remove filter"; never "Reset", "Apply now" or "Apply coupon".
+
+A control's own name is read on the page too: words that change something
+(add to cart, bag or basket; delete; remove from; unsubscribe; log out;
+sign out; buy; subscribe; place order; checkout; pay now) ask wherever
+they stand in a link's or a button's name; words that also start what a
+link merely names (save, like, follow, apply and the like) ask only as a
+button's leading verb.
 
 Every other step asks: any other text in a field, a query, a path, a
 fragment or an option; any address the model built or copied (follow links
 by clicking them); a selector instead of a ref; another host (a front page
 of a host the owner named or a page linked is one tap to add); any other
-button or key; signing in, checkout, a form that sends, downloads,
-uploads, script. Moving about takes a ref too: a hover or a scroll aims at
-what a look listed, a wait is a time or an approved search, and a visit or
-a look under the grant reads the page whole, never by a selector. A grant
-counts at most 60 steps: every step of an act and every address of a visit
-its chat makes in a browser while it lives, moves and front pages included,
-whether or not that step needed the grant; once spent, a step that needs
-the grant asks. A step the grant covers re-checks before it runs that the
-grant still lives. A link a page gave, copied whole, opens as it does
-without a grant (a tainted turn may follow a link as written); the grant
-does not cover it.
+button or key; signing in, checkout, a form that is not a read form,
+downloads, uploads, script. Moving about takes a ref too: a hover or a
+scroll aims at what a look listed, a wait is a time or an approved search,
+and a visit under the grant reads the page whole, never by a selector. A
+step the grant covers re-checks before it runs that the grant still lives.
+A link a page gave, copied whole, opens as it does without a grant (a
+tainted turn may follow a link as written); the grant does not cover it.
+
+**The cap.** A grant counts at most 60 steps the page sees: every step of
+an act and every address of a visit or a new tab its chat makes while it
+lives, moves and front pages included, whether or not the step needed the
+grant (a look, a read, a tab list, a handoff, a time wait does not count).
+Once it is spent, every browser step in that chat that chooses something
+on the page (a click, a hover or scroll to a ref, back or forward, a visit,
+a linked one included) asks until the grant ends; a look and a wait of
+time alone do not.
 
 Every selector, text probe and scope the model writes, in any call, grant
-or not, is evaluated in KOS's own isolated world of the page, so a page's
-scripts (a hooked `querySelector` or `String.prototype.includes`) never see
-what the model looks for.
+or not, is evaluated in KOS's own world of the page (its hands' world, the
+one KOS for Chrome lets it make), checked by a nonce that world holds, so a
+page's scripts (a hooked `querySelector` or `String.prototype.includes`)
+never see what the model looks for, and a stale world id that now names
+another world after a navigation runs nothing. A probe that cannot run is
+said, not waited out.
 
 **The bound.** No text the model writes leaves under a grant but a search
 the owner read on the card. What is left is choice: which link, tab, page,
 filter, option, approved search, scroll, hover, back or forward each step
 picks, and when. That is about log2(n) bits a step for n choices on the
-page, and every step counts, so at most 60 times log2(n) bits a grant: a
-page of a thousand links allows about 600 bits, enough for a short secret,
-only through the hosts the owner approved, each step in the audit log. The
-sites see those choices, and so does whatever they let watch: their own and
-third-party scripts, analytics and ad pings, and every redirect a link goes
-through. Timing between steps is a choice too and is not bounded beyond the
-grant's minutes.
+page; the page sees at most 60 such steps a grant before each asks, so at
+most 60 times log2(n) bits a grant, unasked: a page of a thousand links
+allows about 600 bits, enough for a short secret, only through the hosts
+the owner approved, each step in the audit log. The sites see those
+choices, and so does whatever they let watch: their own and third-party
+scripts, analytics and ad pings, and every redirect a link goes through.
+Timing between steps is a choice too and is not bounded beyond the grant's
+minutes. A GET a site wires to change something at an address not on the
+list above, or a link its own script answers without saying so, still
+runs: a site can change its own state on a click, as it can for anyone.
 
 The card marks a host or a search holding words of the owner's private data
-the chat read, read loosely (look-alike letters folded, spacing and
-punctuation dropped, a private word of four or more letters anywhere
-inside, base64 runs decoded; `risk/exposes.ts`), and when the turn chose
-them after reading outside text with private data in front of it, it marks
-every line as chosen so and warns. A host or search the owner reads on the
+the chat read (`risk/exposes.ts`): common words never count; a private
+word of four or five letters counts as a whole word, look-alike letters
+read as Latin; one of six or more counts anywhere, spacing and punctuation
+dropped; base64 runs are decoded and read the same way. When the turn read
+outside text and such a word is in a search or a host, every line is marked
+as chosen so and the card warns. A host or search the owner reads on the
 card is theirs to refuse.
 
 The threat model, each tested (`risk/browsegrant.test.ts`,
