@@ -176,6 +176,17 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     expect(await value("window.changes")).toEqual([]);
   });
 
+  it("ends a sweep where it is let go, not at the last move drawn", async () => {
+    // Under load Chrome sends a move and the release together, before React draws the move: the release's own place is the end.
+    await value("window.made = []");
+    const col = await value<{ x: number; y: number }>(`(() => { const c = document.querySelectorAll(".cal-col")[5]; document.querySelector(".cal-grid-scroll").scrollTop = 9 * 48; const r = c.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 10 * 48 + 2 }; })()`);
+    await mouse("mousePressed", col.x, col.y);
+    await mouse("mouseMoved", col.x, col.y + 60);
+    await mouse("mouseReleased", col.x, col.y + 72);
+    await pause(50);
+    expect(await value("window.made")).toEqual([["2026-12-05", 600, 690]]);
+  });
+
   it("fits a phone's width with every part inside the window, not only no sideways scroll", async () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await pause(100);

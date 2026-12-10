@@ -17,6 +17,20 @@ function dayAt(x: number, y: number): Day | null {
   return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-day]")?.dataset["day"] ?? null;
 }
 
+/** A sweep across days, from the day pressed to the day the pointer is over. */
+interface Sweep {
+  from: Day;
+  to: Day;
+  x0: number;
+  y0: number;
+  moved: boolean;
+}
+
+/** An item carried from its day to the day the pointer is over. */
+interface Carry extends Sweep {
+  item: CalendarItem;
+}
+
 /** How many items a day's cell lists before "+3 more". */
 const SHOWN = 3;
 
@@ -56,11 +70,14 @@ export function MonthGrid({
   ghost?: { first: Day; last: Day } | null;
 }): ReactElement {
   const byDay = useMemo(() => itemsByDay(items, days, zone), [items, days, zone]);
-  const [sweep, setSweep] = useState<{ from: Day; to: Day; x0: number; y0: number; moved: boolean } | null>(null);
-  const [carry, setCarry] = useState<{ item: CalendarItem; from: Day; to: Day; x0: number; y0: number; moved: boolean } | null>(null);
+  const [sweep, setSweep] = useState<Sweep | null>(null);
+  const [carry, setCarry] = useState<Carry | null>(null);
   // A press that ended a drag is not also a click that opens the item.
   const dragged = useRef(false);
   const far = (e: ReactPointerEvent, x0: number, y0: number): boolean => Math.abs(e.clientX - x0) >= SLOP_PX || Math.abs(e.clientY - y0) >= SLOP_PX;
+  // Each is ended where it is let go, so a move React has not drawn yet when the release comes is not lost.
+  const sweptTo = (s: Sweep, e: ReactPointerEvent): Sweep => ({ ...s, to: dayAt(e.clientX, e.clientY) ?? s.to, moved: s.moved || far(e, s.x0, s.y0) });
+  const carriedTo = (c: Carry, e: ReactPointerEvent): Carry => (c.moved || far(e, c.x0, c.y0) ? { ...c, to: dayAt(e.clientX, e.clientY) ?? c.to, moved: true } : c);
   const shown = sweep ? daySpan(sweep.from, sweep.to) : ghost;
   const within = (day: Day): boolean => !!shown && daysBetween(shown.first, day) >= 0 && daysBetween(day, shown.last) >= 0;
   const cellAt = (day: Day): DOMRect | undefined => document.querySelector(`.cal-month-cell[data-day="${day}"]`)?.getBoundingClientRect();
@@ -89,13 +106,12 @@ export function MonthGrid({
                 setSweep({ from: day, to: day, x0: e.clientX, y0: e.clientY, moved: false });
               }}
               onPointerMove={(e) => {
-                if (!sweep) return;
-                const to = dayAt(e.clientX, e.clientY) ?? sweep.to;
-                setSweep({ ...sweep, to, moved: sweep.moved || far(e, sweep.x0, sweep.y0) });
+                if (sweep) setSweep(sweptTo(sweep, e));
               }}
-              onPointerUp={() => {
+              onPointerUp={(e) => {
                 if (!sweep) return;
-                const { first, last } = daySpan(sweep.from, sweep.to);
+                const swept = sweptTo(sweep, e);
+                const { first, last } = daySpan(swept.from, swept.to);
                 setSweep(null);
                 const box = cellAt(first);
                 if (box) onCreate(first, last, box);
@@ -124,12 +140,10 @@ export function MonthGrid({
                         setCarry({ item, from: day, to: day, x0: e.clientX, y0: e.clientY, moved: false });
                       }}
                       onPointerMove={(e) => {
-                        if (!carry) return;
-                        if (!carry.moved && !far(e, carry.x0, carry.y0)) return;
-                        setCarry({ ...carry, to: dayAt(e.clientX, e.clientY) ?? carry.to, moved: true });
+                        if (carry) setCarry(carriedTo(carry, e));
                       }}
-                      onPointerUp={() => {
-                        const c = carry;
+                      onPointerUp={(e) => {
+                        const c = carry && carriedTo(carry, e);
                         setCarry(null);
                         if (!c?.moved) return;
                         dragged.current = true;
