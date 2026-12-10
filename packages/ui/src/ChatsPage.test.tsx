@@ -2,8 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { timeWords } from "@kos/shared";
-
 import { api, type ChatEvent, type Conversation } from "./api.js";
 import { chatRowWords, ChatsPage } from "./ChatsPage.js";
 import { ToastHost } from "./Toast.js";
@@ -171,8 +169,8 @@ describe("a chat row, heard", () => {
   it("leads with the title, says its state once, then when", () => {
     const now = Date.now();
     expect(chatRowWords("Fetch the status page", { activity: "needs-you", updatedAt: now - 60_000 })).toBe("Fetch the status page, needs you, 1m ago");
-    expect(chatRowWords("Main", { activity: "idle", unread: false, updatedAt: now })).toBe(`Main, ${timeWords(now)}`);
-    expect(chatRowWords("Lisbon", { activity: "idle", unread: true, updatedAt: now }, { queued: 2 })).toBe(`Lisbon, unread, 2 queued, ${timeWords(now)}`);
+    expect(chatRowWords("Main", { activity: "idle", unread: false, updatedAt: now - 5_000 })).toBe("Main, just now");
+    expect(chatRowWords("Lisbon", { activity: "idle", unread: true, updatedAt: now - 5_000 }, { queued: 2 })).toBe("Lisbon, unread, 2 queued, just now");
   });
 
   it("names the landing's question as the page's heading", async () => {
