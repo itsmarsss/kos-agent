@@ -8,7 +8,7 @@ import type { Conversation } from "../kernel/conversations.js";
 import { whenWords } from "../kernel/when.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { answerCard, askedLine } from "./blobnotes.js";
-import { dispatchAsker, type DispatchAsker } from "./chats.js";
+import { answerOf, dispatchAsker, handOver, type DispatchAsker, type HandOverOutcome } from "./chats.js";
 
 /**
  * The `blobs` tool module: the standing helpers KOS makes from a sentence.
@@ -284,17 +284,14 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
       // Read now, not when the answer lands: by then another chat may be calling.
       const asking = from();
       const asker = dispatchAsker(asking);
-      const tell = (outcome: { reply: string } | { error: string }): void => {
+      const tell = (outcome: HandOverOutcome): void => {
         if (asking) deps.note?.(asking, answerCard(target.title, target.id, task, outcome));
-        deps.onDispatchDone?.(target.id, target.title, "error" in outcome ? `It failed: ${outcome.error}` : outcome.reply, asker);
+        deps.onDispatchDone?.(target.id, target.title, answerOf(outcome), asker);
       };
       if (asking) deps.note?.(asking, askedLine(target.title, target.id, task));
       // Handed over, not waited on, as chats.dispatch does: the agent's turn
       // may be minutes of work, and the answer comes back as its own note.
-      void deps
-        .dispatch(target.id, task)
-        .then((res) => tell({ reply: res.reply }))
-        .catch((err: unknown) => tell({ error: err instanceof Error ? err.message : String(err) }));
+      handOver(deps.dispatch, target.id, task, tell);
       return JSON.stringify({
         conversationId: target.id,
         title: target.title,

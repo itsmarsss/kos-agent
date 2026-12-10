@@ -19,7 +19,8 @@ import type { SessionStore } from "../kernel/session.js";
  * The set reads, creates, and dispatches. Dispatch is what makes this an
  * orchestrator rather than a filing clerk: it hands a task to the conversation
  * that owns it and reports back what actually happened, instead of announcing
- * that a thread now exists.
+ * that a thread now exists. Create, project and dispatch hand the task over
+ * and return; the answer comes back as a note when it lands.
  *
  * Congregate is dispatch to several at once, waited on. Each member runs in
  * its own lane, so they run in parallel, and every reply comes back in one
@@ -110,6 +111,41 @@ export function readsAnswerIn(asker: DispatchAsker | undefined, chatOf: (id: str
   if (!asker?.onDashboard || asker.conversationId.startsWith("cron:")) return false;
   const chat = chatOf(asker.conversationId);
   return chat !== undefined && !chat.archived;
+}
+
+/** What a handed-over turn came to: its reply, or why it failed. */
+export type HandOverOutcome = { reply: string } | { error: string };
+
+/** What the caller is told when its task is handed over rather than waited on. */
+export const HANDED_OVER =
+  "Handed over. Do not wait for it: say it is running and end your turn. The owner is told when it answers.";
+
+/**
+ * Start a turn in another conversation and return before it runs.
+ *
+ * Awaiting the other turn held the caller's own turn, and with it the
+ * caller's lane, for as long as that work took: minutes, with the chat
+ * shown working and the owner's next message queued behind it. The outcome
+ * is settled exactly once: a report that throws is logged, never reported
+ * again as the task's failure.
+ */
+export function handOver(
+  dispatch: ChatToolDeps["dispatch"],
+  conversationId: string,
+  text: string,
+  settle: (outcome: HandOverOutcome) => void,
+): void {
+  void dispatch(conversationId, text)
+    .then(
+      (res) => settle({ reply: res.reply }),
+      (err: unknown) => settle({ error: err instanceof Error ? err.message : String(err) }),
+    )
+    .catch((err: unknown) => console.error(`[chats] reporting ${conversationId}'s answer failed: ${String(err)}`));
+}
+
+/** The answer as onDispatchDone takes it: the reply, or the failure said as one. */
+export function answerOf(outcome: HandOverOutcome): string {
+  return "error" in outcome ? `It failed: ${outcome.error}` : outcome.reply;
 }
 
 export interface ChatToolDeps {
@@ -342,7 +378,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.create",
       description:
-        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately, so its answer comes back to you. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
+        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. It returns as soon as the work is handed over, not when it is done: say what you started and end your turn. Its answer comes back to this chat as a note when it lands, and the owner is told. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
       inputSchema: {
         type: "object",
         properties: {
@@ -371,6 +407,8 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       },
     },
     async (input) => {
+      // Read now, not when the answer lands: by then another chat may be calling.
+      const asker = dispatchAsker(deps.currentConversationId?.());
       const toolAllow = Array.isArray(input.toolAllow)
         ? (input.toolAllow as unknown[]).filter((x): x is string => typeof x === "string")
         : undefined;
@@ -397,13 +435,8 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       // Asked as the owner, then actually run. Seeding a note from KOS instead
       // left a conversation holding a message nobody had asked anything of, so
       // it sat there looking created and doing nothing.
-      const res = await deps.dispatch(created.id, task);
-      return JSON.stringify({
-        id: created.id,
-        title: created.title,
-        started: true,
-        reply: res.reply,
-      });
+      handOver(deps.dispatch, created.id, task, (outcome) => deps.onDispatchDone?.(created.id, created.title, answerOf(outcome), asker));
+      return JSON.stringify({ id: created.id, title: created.title, started: true, note: HANDED_OVER });
     },
     { floor: "safe" },
     { restricted: true },
@@ -479,7 +512,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.project",
       description:
-        "Stand up a project and hand its orchestrator the goal. Use this for a distinct, ongoing piece of the owner's life or work that deserves its own space: a tracker, an app, a plan, a trip, anything the owner will come back to. A project may be mostly conversation and have no tables or pages at all; its orchestrator decides what the work needs. It creates the project and a project orchestrator conversation, then delegates the goal to that orchestrator, which runs its own agents. For a quick one-off, use chats.create instead; for work a project already covers, use chats.dispatch to its orchestrator. Only KOS at the root can start a project.",
+        "Stand up a project and hand its orchestrator the goal. Use this for a distinct, ongoing piece of the owner's life or work that deserves its own space: a tracker, an app, a plan, a trip, anything the owner will come back to. A project may be mostly conversation and have no tables or pages at all; its orchestrator decides what the work needs. It creates the project and a project orchestrator conversation, then hands the goal to that orchestrator, which runs its own agents. It returns as soon as the goal is handed over; the orchestrator's answer comes back as a note. For a quick one-off, use chats.create instead; for work a project already covers, use chats.dispatch to its orchestrator. Only KOS at the root can start a project.",
       inputSchema: {
         type: "object",
         properties: {
@@ -495,9 +528,10 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
         throw new Error("only KOS at the root can start a project; a project orchestrator runs its own project with chats.create");
       }
       if (!deps.standUpProject) throw new Error("projects are not available here");
+      const asker = dispatchAsker(deps.currentConversationId?.());
       const { slug, conversationId, name } = deps.standUpProject({ name: str(input, "name"), type: str(input, "type") });
-      const res = await deps.dispatch(conversationId, str(input, "goal"));
-      return JSON.stringify({ project: slug, title: name, conversationId, started: true, reply: res.reply });
+      handOver(deps.dispatch, conversationId, str(input, "goal"), (outcome) => deps.onDispatchDone?.(conversationId, name, answerOf(outcome), asker));
+      return JSON.stringify({ project: slug, title: name, conversationId, started: true, note: HANDED_OVER });
     },
     { floor: "safe" },
     { restricted: true },
@@ -545,26 +579,8 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
        * KOS looked hung while something it had already delegated got on with
        * it. The answer comes back as its own note when it lands.
        */
-      void deps
-        .dispatch(id, str(input, "message"))
-        .then((res) =>
-          deps.onDispatchDone?.(id, target.title, res.reply, asker),
-        )
-        .catch((err: unknown) =>
-          deps.onDispatchDone?.(
-            id,
-            target.title,
-            `It failed: ${err instanceof Error ? err.message : String(err)}`,
-            asker,
-          ),
-        );
-
-      return JSON.stringify({
-        conversationId: id,
-        title: target.title,
-        started: true,
-        note: "Handed over. Do not wait for it: say it is running and end your turn. The owner is told when it answers.",
-      });
+      handOver(deps.dispatch, id, str(input, "message"), (outcome) => deps.onDispatchDone?.(id, target.title, answerOf(outcome), asker));
+      return JSON.stringify({ conversationId: id, title: target.title, started: true, note: HANDED_OVER });
     },
     // The dispatched turn is governed by its own conversation's risk tiers, so
     // anything dangerous it tries still queues for approval there.
