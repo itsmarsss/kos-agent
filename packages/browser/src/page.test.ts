@@ -73,10 +73,11 @@ describe("a wait for the page", () => {
   it("bounds each look for it by what is left of its grant", async () => {
     const asked: number[] = [];
     const session: Session = {
-      send: async (method, _params, timeoutMs) => {
+      send: async (method, params = {}, timeoutMs) => {
         if (method === "Page.getFrameTree") return FRAME;
         if (method === "Page.createIsolatedWorld") return { executionContextId: 9 };
-        if (method === "Runtime.evaluate") asked.push(timeoutMs ?? Infinity);
+        // Each look for the words, not the world's nonce being set once before them.
+        if (method === "Runtime.evaluate" && String(params["expression"]).includes("present")) asked.push(timeoutMs ?? Infinity);
         return { result: { value: false } };
       },
     };
@@ -447,5 +448,37 @@ describe("a key on a page holding a secret in a frame", () => {
     gone.page.handle({ method: "Page.frameDetached", params: { frameId: "C" } });
     await expect(gone.page.step({ press: "Meta+c" })).rejects.toThrow(/is refused/);
     await gone.page.step({ press: "Backspace" });
+  });
+});
+
+describe("a probe of what the model asked (audit 5)", () => {
+  it("says a probe that cannot run, rather than waiting it out as words that never came", async () => {
+    const { session } = tab({ "Page.getFrameTree": () => FRAME, "Runtime.evaluate": () => ({ result: { value: false } }) });
+    const page = new Page(session);
+    await expect(page.step({ wait: { text: "Some words", ms: 2000 } })).rejects.toThrow(/cannot look into the page with its own world/);
+  });
+
+  it("runs only in KOS's own world holding its nonce, and makes the world again when an old id names another", async () => {
+    let worlds = 0;
+    let stale = true;
+    const { session, calls } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 10 + ++worlds }),
+      "Runtime.evaluate": (p) => {
+        const expression = String(p["expression"]);
+        if (!expression.includes("readPage")) return { result: { value: true } };
+        if (stale) {
+          stale = false;
+          return { exceptionDetails: { exception: { description: "Error: the page's world changed under the probe" } } };
+        }
+        return { result: { value: { text: "Words.", links: [], matched: 1 } } };
+      },
+    });
+    const page = new Page(session);
+    expect(await page.read()).toBe("Words.");
+    expect(worlds).toBe(2);
+    // Every probe went to a world of KOS's, never the page's own (no contextId).
+    expect(calls.filter((c) => c.method === "Runtime.evaluate").every((c) => typeof c.params["contextId"] === "number")).toBe(true);
+    expect(calls.some((c) => c.method === "Page.createIsolatedWorld" && c.params["worldName"] !== "kos-hands")).toBe(false);
   });
 });
