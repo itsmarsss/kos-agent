@@ -719,6 +719,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       // Handed over only while the owner waits on the caller; the answer lands in the chat that asked (Kernel.handOver).
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
       handOver: (to, text, asker) => kernelRef!.handOver(to, text, asker),
+      followUp: (to, ended, asker) => kernelRef!.followUp(to, ended, asker),
       // The roster of a fan-out, shown in the chat that asked while it waits.
       onCongregation: (from, members) => {
         kernelRef?.progress.emit({ kind: "congregation", conversationId: from, members });
@@ -756,6 +757,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       ownerWaiting: () => kernelRef?.ownerWaiting() ?? false,
       // The blob's answer lands as its card in the chat that asked, as every handed-over answer lands.
       handOver: (to, text, asker, task) => kernelRef!.handOver(to, text, asker, { card: (outcome) => answerCard(to.title, to.id, task, outcome) }),
+      followUp: (to, ended, asker, task) => kernelRef!.followUp(to, ended, asker, { card: (outcome) => answerCard(to.title, to.id, task, outcome) }),
       // The card quotes the blob's reply, so a secret in it is scrubbed before it is kept.
       note: (id, text) => kernelRef?.noteIn(id, kernelRef.secrets.scrub(text)),
     }),

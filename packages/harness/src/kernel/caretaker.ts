@@ -1,5 +1,5 @@
 import type { Sender } from "../channels/types.js";
-import type { MessageFrom, ModelMessage } from "../models/types.js";
+import type { MessageFrom, MessageOrigin, ModelMessage } from "../models/types.js";
 import type { NotifyPayload, NotifySent } from "../tools/notify.js";
 import type { HealthNotice } from "../ops/health.js";
 import { guestOrigin, type GuestOrigin } from "./caller.js";
@@ -201,24 +201,37 @@ export class Caretaker {
    * Tell the owner on the surface they use, or leave a note where they will
    * look. With a place, it is said there instead (a job's thread), where
    * the surface has one, pinging the owner when asked to. Silent, it makes
-   * no sound and pings nobody.
+   * no sound and pings nobody. On a surface, it goes there; without
+   * previews, nothing in it is fetched. Kept with an origin when it falls
+   * back to a note, so another chat's words stay theirs.
    */
-  tell(text: string, opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string } = {}): void {
-    const { from, place, ping, silent, notice } = opts;
+  tell(
+    text: string,
+    opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string; surface?: string; noPreviews?: boolean; origin?: MessageOrigin } = {},
+  ): void {
+    const { from, place, ping, silent, notice, surface, noPreviews, origin } = opts;
     if (this.deps.notify) {
       void this.deps
-        .notify({ text, target: { kind: "owner" }, ...(from ? { from } : {}), ...(place ? { place } : {}), ...(silent ? { silent: true } : place && ping ? { ping: true } : {}), ...(notice ? { notice } : {}) })
-        .catch(() => this.record(text));
+        .notify({
+          text,
+          target: { kind: "owner", ...(surface ? { surface } : {}) },
+          ...(from ? { from } : {}),
+          ...(place ? { place } : {}),
+          ...(silent ? { silent: true } : place && ping ? { ping: true } : {}),
+          ...(notice ? { notice } : {}),
+          ...(noPreviews ? { noPreviews: true } : {}),
+        })
+        .catch(() => this.record(text, origin));
       return;
     }
-    this.record(text);
+    this.record(text, origin);
   }
 
   /** Leave a note in the primary chat, where the owner will look. */
-  record(text: string): void {
+  record(text: string, origin?: MessageOrigin): void {
     if (this.deps.isClosed()) return;
     const sessionId = primarySessionId(this.deps.ownerId);
-    this.deps.sessions.record(sessionId, [...this.deps.sessions.get(sessionId), { role: "assistant", content: [{ type: "text", text }] }]);
+    this.deps.sessions.record(sessionId, [...this.deps.sessions.get(sessionId), { role: "assistant", content: [{ type: "text", text }], ...(origin ? { origin } : {}) }]);
     this.deps.conversations.touch(sessionId);
   }
 

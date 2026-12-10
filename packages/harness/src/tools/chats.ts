@@ -3,6 +3,7 @@ import { requireServices } from "../modules/loader.js";
 import { tokenize } from "../memory/facts.js";
 import { heardWith } from "../models/heard.js";
 import { saidText, toolUsesOf } from "../models/types.js";
+import { isAnswer, quoteAnswer } from "../kernel/answers.js";
 import { guestOrigin, isOwnerTurn, turnOrigin } from "../kernel/caller.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { blobOf, standingKind, type Conversation, type ConversationStore, type Standing } from "../kernel/conversations.js";
@@ -84,22 +85,32 @@ function listedFor(deps: ChatToolDeps): (c: { role: string | null }) => boolean 
   return (c) => blobOf(c, deps.standing()) === null || reachesAll(deps.scope?.());
 }
 
-/** The chat that handed work on, and whether the owner asked there from the dashboard, where its notes are read. */
+/**
+ * The chat that handed work on: whether the owner's own words asked there,
+ * whether they asked where its notes are shown, and the surface they asked
+ * on, where the answer is told when they will not read it in the chat.
+ */
 export interface DispatchAsker {
   conversationId: string;
-  onDashboard: boolean;
+  owner: boolean;
+  readsThere: boolean;
+  surface?: string;
 }
 
+/** The surfaces that show a chat's notes as they land: the dashboard, and KOS for Mac and for Chrome, which show the same chat. */
+const SHOWS_NOTES: ReadonlySet<string> = new Set(["dashboard", "mac", "chrome"]);
+
 /**
- * Who is handing work on, read in the call: the calling chat, and whether
- * the turn is the owner's own words on the dashboard (or a device showing
- * the same chat), not a schedule, a dispatch, or a message on Discord or
- * iMessage, whose sender is not looking at the chat.
+ * Who is handing work on, read in the call: the calling chat, whether the
+ * turn is the owner's own words on a surface that shows its notes, not a
+ * schedule, a dispatch, or a message on Discord or iMessage, whose sender
+ * is not looking at the chat, and that surface.
  */
 export function dispatchAsker(conversationId: string | undefined): DispatchAsker | undefined {
   if (!conversationId) return undefined;
   const surface = turnOrigin()?.surface;
-  return { conversationId, onDashboard: isOwnerTurn() && (surface === undefined || surface === "dashboard") };
+  const owner = isOwnerTurn();
+  return { conversationId, owner, readsThere: owner && (surface === undefined || SHOWS_NOTES.has(surface)), ...(surface ? { surface } : {}) };
 }
 
 /**
@@ -109,7 +120,7 @@ export function dispatchAsker(conversationId: string | undefined): DispatchAsker
  * would reach nobody.
  */
 export function readsAnswerIn(asker: DispatchAsker | undefined, chatOf: (id: string) => Pick<Conversation, "archived"> | undefined): boolean {
-  if (!asker?.onDashboard || asker.conversationId.startsWith("cron:")) return false;
+  if (!asker?.readsThere || asker.conversationId.startsWith("cron:")) return false;
   const chat = chatOf(asker.conversationId);
   return chat !== undefined && !chat.archived;
 }
@@ -156,24 +167,35 @@ export const HANDED_OVER =
  * task's failure.
  */
 export function handOver(dispatch: Dispatch, conversationId: string, text: string, settle: (outcome: HandOverOutcome) => void): void {
-  const told = (outcome: HandOverOutcome): void => {
+  const told = safely(conversationId, settle);
+  void dispatch(conversationId, text).then(
+    (res) => {
+      if (!res.ended) return told({ reply: res.reply });
+      told({ waiting: res.reply });
+      followEnd(conversationId, res.ended, settle);
+    },
+    (err: unknown) => told({ error: err instanceof Error ? err.message : String(err) }),
+  );
+}
+
+/** Settle what a turn held on an approval ends with, once it does: its answer, or why it stopped. */
+export function followEnd(conversationId: string, ended: Promise<DispatchEnd>, settle: (outcome: HandOverOutcome) => void): void {
+  const told = safely(conversationId, settle);
+  void ended.then(
+    (end) => told("reply" in end ? { reply: end.reply } : { stopped: end.stopped }),
+    (err: unknown) => told({ stopped: err instanceof Error ? err.message : String(err) }),
+  );
+}
+
+/** A report that throws is logged, never settled again. */
+function safely(conversationId: string, settle: (outcome: HandOverOutcome) => void): (outcome: HandOverOutcome) => void {
+  return (outcome) => {
     try {
       settle(outcome);
     } catch (err) {
       console.error(`[chats] reporting ${conversationId}'s answer failed: ${String(err)}`);
     }
   };
-  void dispatch(conversationId, text).then(
-    (res) => {
-      if (!res.ended) return told({ reply: res.reply });
-      told({ waiting: res.reply });
-      void res.ended.then(
-        (end) => told("reply" in end ? { reply: end.reply } : { stopped: end.stopped }),
-        (err: unknown) => told({ stopped: err instanceof Error ? err.message : String(err) }),
-      );
-    },
-    (err: unknown) => told({ error: err instanceof Error ? err.message : String(err) }),
-  );
 }
 
 /**
@@ -185,22 +207,34 @@ export function handOver(dispatch: Dispatch, conversationId: string, text: strin
  * schedule's run, the caretaker) waits for the answer, so it can chain work
  * that depends on it and report what was done rather than that it started.
  */
-export async function delegate(
-  deps: { dispatch: Dispatch; ownerWaiting?: () => boolean; handOver?: (to: HandedTo, text: string) => void },
-  to: HandedTo,
-  text: string,
-): Promise<{ reply: string } | { note: string }> {
+export async function delegate(deps: Delegation, to: HandedTo, text: string): Promise<{ reply: string } | { note: string }> {
   if (deps.handOver && deps.ownerWaiting?.()) {
     deps.handOver(to, text);
     return { note: HANDED_OVER };
   }
-  return { reply: (await deps.dispatch(to.id, text)).reply };
+  const res = await deps.dispatch(to.id, text);
+  // Held on an approval: the reply says so, and what it ends with lands in the asking chat once the owner decides.
+  if (res.ended) deps.followUp?.(to, res.ended);
+  return { reply: res.reply };
+}
+
+/** How a chat gives another a task, as the kernel supplies it with the asking chat bound. */
+export interface Delegation {
+  dispatch: Dispatch;
+  ownerWaiting?: () => boolean;
+  handOver?: (to: HandedTo, text: string) => void;
+  followUp?: (to: HandedTo, ended: Promise<DispatchEnd>) => void;
 }
 
 /** The kernel's delegation, with the asking chat bound for the answer's way back. */
-function delegation(deps: ChatToolDeps, asker: DispatchAsker | undefined): Parameters<typeof delegate>[0] {
-  const { handOver: hand, ownerWaiting } = deps;
-  return { dispatch: deps.dispatch, ...(ownerWaiting ? { ownerWaiting } : {}), ...(hand ? { handOver: (to: HandedTo, text: string) => hand(to, text, asker) } : {}) };
+function delegation(deps: ChatToolDeps, asker: DispatchAsker | undefined): Delegation {
+  const { handOver: hand, followUp, ownerWaiting } = deps;
+  return {
+    dispatch: deps.dispatch,
+    ...(ownerWaiting ? { ownerWaiting } : {}),
+    ...(hand ? { handOver: (to: HandedTo, text: string) => hand(to, text, asker) } : {}),
+    ...(followUp ? { followUp: (to: HandedTo, ended: Promise<DispatchEnd>) => followUp(to, ended, asker) } : {}),
+  };
 }
 
 export interface ChatToolDeps {
@@ -231,6 +265,8 @@ export interface ChatToolDeps {
    * it comes, as the kernel reports every handed-over answer.
    */
   handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined) => void;
+  /** Land what a waited-on turn held on an approval ends with in the asking chat, once the owner decides. */
+  followUp?: (to: HandedTo, ended: Promise<DispatchEnd>, asker: DispatchAsker | undefined) => void;
   /** Which conversation is dispatching, for routing the answer back to it. */
   currentConversationId?: () => string | undefined;
   /**
@@ -313,7 +349,8 @@ function spokenTurns(
     // Words beside a call narrate that step; the turn's reply is a message of its own, on both engines.
     const step = message.role === "assistant" && toolUsesOf(message.content).length > 0;
     const text = step ? "" : saidText(message.content).trim();
-    if (text) out.push({ role: message.role === "user" ? "owner" : "kos", text });
+    // Another chat's answer kept here is that chat's words, quoted, never this one's.
+    if (text) out.push(isAnswer(message) ? { role: "another chat", text: quoteAnswer(text) } : { role: message.role === "user" ? "owner" : "kos", text });
     // What the owner said while a turn ran, heard with a result: spoken too, and theirs.
     for (const block of message.content) {
       if (block.type === "tool_result") for (const w of heardWith(block).said) out.push({ role: "owner", text: w.text });

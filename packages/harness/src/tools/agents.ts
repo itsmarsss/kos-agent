@@ -8,7 +8,7 @@ import type { Conversation } from "../kernel/conversations.js";
 import { whenWords } from "../kernel/when.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { askedLine } from "./blobnotes.js";
-import { delegate, dispatchAsker, type Dispatch, type DispatchAsker, type HandedTo } from "./chats.js";
+import { delegate, dispatchAsker, type Dispatch, type DispatchAsker, type DispatchEnd, type HandedTo } from "./chats.js";
 
 /**
  * The `blobs` tool module: the standing helpers KOS makes from a sentence.
@@ -63,6 +63,8 @@ export interface AgentToolDeps {
   ownerWaiting?: () => boolean;
   /** Start the task and land the blob's answer in the asking chat as a card, as the kernel reports every handed-over answer. */
   handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined, task: string) => void;
+  /** Land what a waited-on blob held on an approval ends with in the asking chat, as its card, once the owner decides. */
+  followUp?: (to: HandedTo, ended: Promise<DispatchEnd>, asker: DispatchAsker | undefined, task: string) => void;
   /** A line kept in a chat's transcript: how the chat that asked shows the blob's work. */
   note?: (conversationId: string, text: string) => void;
 }
@@ -286,7 +288,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
       // Read now, not when the answer lands: by then another chat may be calling.
       const asking = from();
       const asker = dispatchAsker(asking);
-      const hand = deps.handOver;
+      const { handOver: hand, followUp: follow } = deps;
       // Handed over while the owner waits on this chat, with a line here linking to the blob's thread and a card when it answers; waited on otherwise.
       const res = await delegate(
         {
@@ -300,6 +302,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
                 },
               }
             : {}),
+          ...(follow ? { followUp: (to: HandedTo, ended: Promise<DispatchEnd>) => follow(to, ended, asker, task) } : {}),
         },
         { id: target.id, title: target.title },
         task,

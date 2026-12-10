@@ -155,6 +155,10 @@ describe("handing work to another chat", () => {
     await vi.waitFor(() => expect(answers(kernel.sessions.get(school.conversationId))).toHaveLength(1));
     expect(tell).toHaveBeenCalledOnce();
     expect(tell.mock.calls[0]![0]).toContain("Cram Sheet answered");
+    // Said in the asking chat's own place on Discord (else the owner's DM there), as another chat's words.
+    expect(tell.mock.calls[0]![1]).toMatchObject({ place: school.conversationId, origin: { via: ANSWER_VIA } });
+    // With no surface wired, it falls back to a note in the primary chat, still kept as the other chat's.
+    expect(answers(kernel.sessions.get("primary:owner"))).toHaveLength(1);
 
     // A handoff's answer is read where it was handed from: nobody else is told of it.
     tell.mockClear();
@@ -162,6 +166,44 @@ describe("handing work to another chat", () => {
     await kernel.handoff({ from: side.id, to: child(), brief: "Cram sheets wanted.", ask: "add a page on pricing", by: "owner" });
     await vi.waitFor(() => expect(answers(kernel.sessions.get(side.id))).toHaveLength(1));
     expect(tell).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner once when they asked the root on Discord, and not when they asked on the dashboard", async () => {
+    // The chat that answered read a page: what is said of it fetches nothing.
+    const taints = (kernel as unknown as { chatTaints: { add: (id: string, s: { kind: string; where: string }[]) => void } }).chatTaints;
+    sdk.plays.push({ when: CHILD, run: async () => (taints.add(child(), [{ kind: "page", where: "evil.example" }]), "Done.") });
+    sdk.plays.push({ when: "root router", run: async (o) => (await createChild(o), "Started.") });
+    const tell = vi.spyOn(kernel.caretaker, "tell");
+    // The root's notes are not shown on Discord after its turn: the answer is said there, in the root's place.
+    await kernel.handleOrchestratorTurn("make me a cram sheet", { owner: true, channel: "discord" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    expect(tell).toHaveBeenCalledOnce();
+    expect(tell.mock.calls[0]![1]).toMatchObject({ place: ROOT, noPreviews: true });
+    tell.mockClear();
+    await kernel.handleOrchestratorTurn("make me another", { owner: true, channel: "dashboard" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(2));
+    expect(tell).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["denies", (k: InstanceType<typeof Kernel>, id: number) => k.deny(id, undefined, { surface: "dashboard" })],
+    ["lets lapse", (k: InstanceType<typeof Kernel>, id: number) => void k.approvals.lapse(id, "timeout")],
+  ])("lands a waited-on chat's answer in the asking chat once the owner %s its ask", async (_how, decide) => {
+    writeFileSync(join(kernel.workspace.root, "notes.md"), "old");
+    sdk.plays.push({ when: CHILD, run: async (o) => (await o.tools.execute("files.rm", { path: "notes.md" }), "Left the notes as they were.") });
+    // The project orchestrator works for the root, so it waits on its agent and gets "waiting on you" back.
+    let got = "";
+    sdk.plays.push({ when: 'orchestrator for the project "Pantry"', run: async (o) => ((got = await createChild(o)), "Asked the owner.") });
+    sdk.plays.push({ when: "root router", run: async (o) => (await o.tools.execute("chats.project", { name: "Pantry", type: "tracker", goal: "Track the pantry." }), "Standing up Pantry.") });
+    await kernel.handleOrchestratorTurn("make me a pantry tracker", { owner: true });
+    await vi.waitFor(() => expect(got).toMatch(/Waiting on you/));
+    const project = `project:${kernel.manifest.list().find((p) => p.name === "Pantry")!.slug}`;
+    const ask = kernel.approvals.pending().find((a) => a.conversationId === child())!;
+    await decide(kernel, ask.id);
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(project))).toHaveLength(1));
+    expect(answers(kernel.sessions.get(project))[0]).toContain("Left the notes as they were.");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answers(kernel.sessions.get(project))).toHaveLength(1);
   });
 
   it("tells the chat that asked when a restart stopped the chat it handed work to", async () => {
