@@ -1,7 +1,7 @@
 import { folded } from "@kos/shared";
 
 /**
- * Whether a text the owner is asked to approve (a grant's search or host)
+ * A test of whether a text the owner is asked to approve (a grant's search or host)
  * holds words of their private data, read loosely enough that a word dressed
  * up to pass still shows on the card, and not so loosely that every title
  * does: common words never count; a private word of four or five letters
@@ -10,14 +10,17 @@ import { folded } from "@kos/shared";
  * "Northwinds", "northwindrobotics"); and a run that reads as base64 is
  * decoded and read the same way.
  */
-export function holdsPrivate(text: string, privateWords: Iterable<string>): boolean {
+export function privateMatcher(privateWords: Iterable<string>): (text: string) => boolean {
+  // Folded once for every text the card asks about.
   const words = [...new Set([...privateWords].map((w) => squash(w)))].filter((w) => w.length >= 4 && !COMMON.has(w));
-  if (!words.length) return false;
-  return [text, ...decodedRuns(text)].some((t) => {
-    const tokens = new Set(folded(t).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-    const whole = squash(t);
-    return words.some((w) => (w.length >= 6 ? whole.includes(w) : tokens.has(w)));
-  });
+  const long = words.filter((w) => w.length >= 6);
+  const short = new Set(words.filter((w) => w.length < 6));
+  return (text) =>
+    words.length > 0 &&
+    [text, ...decodedRuns(text)].some((t) => {
+      const whole = squash(t);
+      return long.some((w) => whole.includes(w)) || folded(t).split(/[^\p{L}\p{N}]+/u).some((token) => short.has(token));
+    });
 }
 
 /** A text as it is compared: folded, letters and digits alone. */

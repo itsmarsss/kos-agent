@@ -466,6 +466,19 @@ export class GuardedTools implements ToolBox {
     };
   }
 
+  /**
+   * Spend a grant's cap on a browser step its chat makes, however it came to
+   * run (unasked, by Auto, a saved rule or the owner's yes): every step the
+   * page sees is a choice, and the cap bounds them all. A covered step takes
+   * from the cap instead, before it runs.
+   */
+  private spendGrant(name: string, input: Record<string, unknown>): void {
+    const id = this.deps.conversationId;
+    if (!GRANT_COUNTED.has(name) || !id || this.deps.owner !== true || this.deps.attended === false || this.deps.guest) return;
+    const grant = this.deps.browseGrants?.live(id);
+    if (grant) this.deps.browseGrants!.spend(grant.id, grantSteps(name, input));
+  }
+
   /** Does this tool survive the conversation's allow-list? */
   private permitted(name: string): boolean {
     const { allow, grant, registry, withhold } = this.deps;
@@ -829,6 +842,7 @@ export class GuardedTools implements ToolBox {
           "auto",
         );
         this.deps.onAutoRan?.();
+        this.spendGrant(name, input);
         const ran = await underAuto.run(true, () => run(name, input));
         audit.record({ tool: name, ...audited(ran), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: AUTO_DECIDER, decidedVia: "auto", approvalId: settled.id, ...(userId ? { userId } : {}) });
         this.deps.onExecuted?.(name, ran);
@@ -838,6 +852,7 @@ export class GuardedTools implements ToolBox {
       const always = assessment.asksAlways === true || secret;
       // Only by a yes its own tool keeps (a secret's grant on this site, or for this turn): run, and audited as such.
       if (always && !bar && (await within(async () => registry.granted(name, input)))) {
+        this.spendGrant(name, input);
         const granted = await run(name, input);
         audit.record({ tool: name, ...audited(granted), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: GRANT_DECIDER, decidedVia: "grant", ...(userId ? { userId } : {}), ...(conversationId ? { conversationId } : {}) });
         this.deps.onExecuted?.(name, granted);
@@ -860,6 +875,7 @@ export class GuardedTools implements ToolBox {
       if (allowed) {
         const unready = await readyNow();
         if (unready) return unready;
+        this.spendGrant(name, input);
         const allowedResult = await run(name, input, bound);
         audit.record({
           tool: name,
@@ -978,6 +994,7 @@ export class GuardedTools implements ToolBox {
       const unready = await readyNow();
       if (unready) return unready;
       const decided = approvals.get(action.id);
+      this.spendGrant(name, input);
       const approvedRun = await run(name, input, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
       audit.record({
         tool: name,
@@ -996,9 +1013,7 @@ export class GuardedTools implements ToolBox {
       return hint ? { ...shown, content: `${shown.content}\n${GRANT_HINT}` } : shown;
     }
 
-    // A step a grant's chat makes in a browser counts against its cap whether or not it needed the grant: moving about is a choice too.
-    const counting = GRANT_COUNTED.has(name) && conversationId && owner && !guest ? this.deps.browseGrants?.live(conversationId) : undefined;
-    if (counting) this.deps.browseGrants!.spend(counting.id, grantSteps(name, input));
+    this.spendGrant(name, input);
 
     // Safe: run (secrets placed as it starts) and audit.
     const result = await run(name, input);

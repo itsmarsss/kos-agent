@@ -66,7 +66,7 @@ import { BrowseGrants } from "./browsegrants.js";
 import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
-import { holdsPrivate } from "../risk/exposes.js";
+import { privateMatcher } from "../risk/exposes.js";
 import { readsPrivate } from "../risk/untrusted.js";
 import { tokensOf } from "../risk/words.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
@@ -4062,7 +4062,8 @@ export class Kernel {
         }
       }
     }
-    const exposes = texts.filter((t) => holdsPrivate(t.replace(/\.[a-z]{2,63}$/i, ""), words));
+    const holds = privateMatcher(words);
+    const exposes = texts.filter((t) => holds(t.replace(/\.[a-z]{2,63}$/i, "")));
     // Marked as chosen under a page's sway only when a private word really is in a search or a host.
     return { exposes, chosenAfter: turn !== undefined && turn.tainted && exposes.length > 0 };
   }

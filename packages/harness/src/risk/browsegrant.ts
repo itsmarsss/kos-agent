@@ -60,13 +60,29 @@ const MOVES = new Set(["go"]);
  * or button: a cart, an order, a payment, a subscription, a sign-out, a delete.
  */
 const DESTRUCTIVE =
-  /\b(add\s+to\s+(cart|bag|basket|wish\s*list)|delete|remove\s+from|unsubscribe|log\s*out|sign\s*out|buy|subscribe|place\s+(your\s+)?order|checkout|check\s*out|pay\s+now|empty\s+(cart|bag|basket))\b/i;
+  /(^|[^\p{L}])(add\s+to\s+(cart|bag|basket|wish\s*list)|delete|remove\s+from|unsubscribe|log\s*out|sign\s*out|buy|subscribe|place\s+(your\s+)?order|checkout|check\s*out|pay\s+now|empty\s+(cart|bag|basket)|ajouter\s+au\s+panier|supprimer|retirer|se\s+d[ée]connecter|d[ée]connexion|payer|paiement|commander|s['’]abonner|se\s+d[ée]sabonner)(?![\p{L}])/iu;
 
 /**
  * Paths a GET can change something at: a cart, a sign-out, an unsubscribe, a
  * delete. A link to one is refused whatever it says.
  */
-const STATE_PATHS = /\/(cart\/(add|change|clear|update)|cart\.js|logout|log-out|signout|sign-out|unsubscribe|delete|remove|destroy)(\/|\.|$)/i;
+const STATE_PATHS =
+  /\/(cart\/(add|change|clear|update)|cart\.js|wishlist\/add|logout|log-out|logoff|log-off|signout|sign-out|sign_out|unsubscribe(-all)?|delete(-account|-all)?|remove(-account|-all)?|destroy|panier\/ajouter|supprimer|deconnexion|d%c3%a9connexion|paiement)(?![a-z])/i;
+
+/** A query that names an action: ?action=delete, ?do=logout. */
+const STATE_QUERY = /^(delete|remove|destroy|logout|log-out|logoff|signout|sign-out|sign_out|unsubscribe|unsubscribe-all|empty|clear)(?![a-z])/i;
+
+/** Whether an address can change something by a GET: its path, or a query that names an action. */
+export function changesByGet(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return true;
+  }
+  if (STATE_PATHS.test(u.pathname)) return true;
+  return [...u.searchParams].some(([k, v]) => /^(action|do|cmd|op|method)$/i.test(k) && STATE_QUERY.test(v));
+}
 
 /**
  * A button whose words begin with an action beyond navigating, read from the
@@ -78,7 +94,7 @@ const NOT_NAVIGATION =
   /^(buy|purchase|checkout|check\s*out|pay|place\s+(your\s+)?order|order\s+now|add\s+to|bid|place\s+bid|sign\s*in|sign\s*up|log\s*in|log\s*out|register|create\s+account|subscribe|unsubscribe|submit|send|post|publish|share|comment|reply|delete|remove|archive|cancel|download|upload|attach|install|book\s+now|reserve|donate|confirm|agree|accept|allow|star|fork|follow|join|like|vote|save|apply|redeem|claim|enroll|transfer)\b/i;
 
 /** A search or filter form's own buttons, whole: inside a read form they search again, nothing more. */
-const FILTER_OK = /^(apply|apply filters?|update( results)?|filter|filter results|search|go|show( \d+)? results|see results|clear( all)? filters?|remove filter\b.*)$/i;
+const FILTER_OK = /^(apply|apply filters?|update results|filter|filter results|search|go|show results|see results|clear filters|clear all filters|remove filter)$/i;
 
 /** A field the page marks as holding what a search is not, by its type or its autocomplete: credentials, contact, address, payment. */
 const PRIVATE_TYPES = new Set(["password", "email", "tel"]);
@@ -276,7 +292,7 @@ export interface GrantRun {
  * search or a filter form. A form with no method may be a script's.
  */
 function readForm(form: TargetFacts["form"], hosts: readonly string[], frame: string): boolean {
-  if (form === undefined || form.method !== "get" || !grantAllows(form.action, hosts) || !(form.search || form.filters)) return false;
+  if (form === undefined || form.method !== "get" || !grantAllows(form.action, hosts) || !(form.search || form.filters) || changesByGet(form.action)) return false;
   const path = (url: string): string => {
     try {
       return new URL(url).pathname.replace(/\/+$/, "");
@@ -307,7 +323,9 @@ export function grantStep(step: Step, facts: TargetFacts | undefined, index: num
     const words = `${name} ${facts.field}`;
     const field = (facts.tag === "input" && facts.type === "search") || facts.role === "searchbox" || ((facts.tag === "input" && (facts.type === "" || facts.type === "text")) || facts.role === "combobox") && SEARCH_FIELD.test(words.trim());
     if (!field || privateField(facts)) return "types into a field that is not a search";
-    if (facts.form !== undefined && !readForm(facts.form, hosts, facts.frame)) return "types into a form that does not search on a granted site";
+    // A script's search form (no method, as many live searches are) takes an approved search when that field is all it sends; its buttons still ask.
+    const lone = facts.form !== undefined && facts.form.method === "" && facts.form.fields === 1;
+    if (facts.form !== undefined && !lone && !readForm(facts.form, hosts, facts.frame)) return "types into a form that does not search on a granted site";
     run.searched = index;
     return undefined;
   }
@@ -326,7 +344,7 @@ export function grantStep(step: Step, facts: TargetFacts | undefined, index: num
   if (facts.href) {
     if (facts.inPage) return "follows a link that stays on the page, which a script acts for";
     if (!grantAllows(facts.href, hosts)) return "follows a link off the grant's sites";
-    if (STATE_PATHS.test(new URL(facts.href).pathname)) return "follows a link to an address that changes something (a cart, a sign-out, an unsubscribe)";
+    if (changesByGet(facts.href)) return "follows a link to an address that changes something (a cart, a sign-out, an unsubscribe)";
     return name ? undefined : "presses a link the page left unnamed";
   }
   if (!name) return "presses a control the page left unnamed";

@@ -211,6 +211,27 @@ const WORLD = "kos-hands";
 const NONCE_KEY = "__kosProbe";
 /** Said when a probe landed in a world that does not hold its nonce: a stale id after a navigation. */
 const STALE_WORLD = "the page's world changed under the probe";
+
+/**
+ * A probe as it is sent: run only where KOS's nonce is. Strict, so no getter
+ * or patched function of a page's (were a stale id to land it in the page's
+ * world) can read this function's source, the nonce and the model's words in
+ * it, through caller or a stack trace; and the nonce read from the
+ * property's own descriptor, which runs no getter, before the model's words
+ * are reached.
+ */
+export function probeExpression(expression: string, nonce: string): string {
+  return `(() => { "use strict"; const own = Object.getOwnPropertyDescriptor(globalThis, ${JSON.stringify(NONCE_KEY)}); if (!own || own.value !== ${JSON.stringify(nonce)}) throw new Error(${JSON.stringify(STALE_WORLD)}); return (${expression}); })()`;
+}
+
+/**
+ * Whether a call failed only for now: it timed out (the page's own limit, or
+ * a device that did not answer in time), or its world went with a
+ * navigation. A wait asks again; anything else is said.
+ */
+function retryable(err: unknown): boolean {
+  return err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time|Cannot find context|Execution context was destroyed/.test(err.message));
+}
 const EVAL_MS = 10_000;
 /** Moves between a drag's press and its release, as a hand would make them. */
 const DRAG_STEPS = 8;
@@ -375,7 +396,7 @@ export interface TargetFacts {
    * formaction first; for a field, which Enter submits through the form's
    * default button, that button's.
    */
-  form?: { method: string; action: string; search: boolean; filters: boolean };
+  form?: { method: string; action: string; search: boolean; filters: boolean; fields: number };
   /** A link that stays on this document (an empty href, a fragment, javascript:) and so acts by script. */
   inPage?: boolean;
   /** A control a script acts for: an onclick, a data-method, role=button on a link. */
@@ -718,7 +739,7 @@ export class Page {
     try {
       answer = await this.send("Page.navigate", { url }, this.limits.domMs);
     } catch (err) {
-      if (err instanceof Error && err.message.endsWith("timed out")) return { stillLoading: true };
+      if (err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time/.test(err.message))) return { stillLoading: true };
       throw err;
     }
     const error = typeof answer["errorText"] === "string" ? answer["errorText"] : "";
@@ -883,6 +904,9 @@ export class Page {
         const to = absolute(h);
         return to !== "" && to.split("#")[0] === location.href.split("#")[0] && to.includes("#");
       };
+      // How many fields a form sends that someone types or picks: its hidden inputs and buttons aside.
+      const fieldsOf = (f: HTMLFormElement): number =>
+        Array.from(f.elements).filter((e) => e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["hidden", "submit", "button", "image", "reset"].includes(e.type))).length;
       // A filter form: its controls are ticks, choices, ranges and a submit, and its own words say it filters or sorts.
       const filterForm = (f: HTMLFormElement): boolean => {
         const controls = Array.from(f.elements).filter((e) => !(e instanceof HTMLInputElement && e.type === "hidden") && !(e instanceof HTMLFieldSetElement));
@@ -908,7 +932,7 @@ export class Page {
         name: line(label),
         field: line(`${el.getAttribute("name") ?? ""} ${el.id ?? ""}`),
         toggles: el.hasAttribute("aria-expanded") || el.tagName === "SUMMARY",
-        ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)), filters: filterForm(form) } } : {}),
+        ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)), filters: filterForm(form), fields: fieldsOf(form) } } : {}),
         ...(link ? { inPage: inPage(link.getAttribute("href") ?? "") } : {}),
         ...(el.hasAttribute("onclick") || el.hasAttribute("data-method") || el.hasAttribute("data-remote") || (link !== null && el.getAttribute("role") === "button") ? { scripted: true } : {}),
         frame: location.href,
@@ -1651,7 +1675,10 @@ export class Page {
       // Each probe bounded by what is left, so a page slow to answer does not carry the wait past its grant.
       // A probe that timed out is asked again; one that failed otherwise (no world of KOS's, a selector that will not parse) is said, not waited out.
       const there = await this.probe<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch((err: unknown) => {
-        if (err instanceof Error && err.message.endsWith("timed out")) return false;
+        if (retryable(err)) {
+          if (err instanceof Error && /context/i.test(err.message)) this.forgetWorld(this.mainFrame);
+          return false;
+        }
         throw err;
       });
       if (there) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
@@ -1740,7 +1767,7 @@ export class Page {
     if (context === undefined) throw new Error("KOS cannot look into the page with its own world here, so it does not look by a selector or for words; use refs from a look");
     if (this.probeNonce?.context !== context) {
       const nonce = globalThis.crypto.randomUUID();
-      const set = await this.send("Runtime.evaluate", { expression: `globalThis[${JSON.stringify(NONCE_KEY)}] = ${JSON.stringify(nonce)}, true`, contextId: context, returnByValue: true });
+      const set = await this.send("Runtime.evaluate", { expression: `"use strict"; Object.defineProperty(globalThis, ${JSON.stringify(NONCE_KEY)}, { value: ${JSON.stringify(nonce)}, configurable: true }), true`, contextId: context, returnByValue: true });
       if (set["exceptionDetails"]) throw new Error("KOS could not ready its own world in the page; try again");
       this.probeNonce = { context, nonce };
     }
@@ -1750,7 +1777,7 @@ export class Page {
   /** An expression run in KOS's world only when that world holds its nonce; once more in a fresh world if the old one went. */
   private async inProbe(expression: string, params: Record<string, unknown>, timeoutMs: number, again = true): Promise<Record<string, unknown>> {
     const { context, nonce } = await this.isolated();
-    const checked = `(() => { if (globalThis[${JSON.stringify(NONCE_KEY)}] !== ${JSON.stringify(nonce)}) throw new Error(${JSON.stringify(STALE_WORLD)}); return (${expression}); })()`;
+    const checked = probeExpression(expression, nonce);
     const answer = await this.send("Runtime.evaluate", { ...params, expression: checked, contextId: context }, timeoutMs);
     if (again && JSON.stringify(answer["exceptionDetails"] ?? "").includes(STALE_WORLD)) {
       this.forgetWorld(this.mainFrame);
