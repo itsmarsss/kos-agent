@@ -272,7 +272,7 @@ could have triggered.
 | Dec 9 | #648 audit 3 | M | The account-host refusal missed most Canadian banks and university portals. | Canadian banks, government and school portals by name; learning-system labels and hosts; any university or .edu host but its public front page. Tested. |
 | Dec 9 | #648 audit 3 | M, injection | Free text under a grant could not be judged soundly after three rounds. | The grant names its searches; the purpose is a label; the word, shape, phrase, owner-run and address-word machinery is removed. The bound left is the choice of link, filter or search a step makes, about log2(n) a step times 60 steps. Tested. |
 | Dec 9 | #648 audit 4 | H, injection | A selector, a waited-for text or a scope was evaluated in the page's own world (present on main): a page hooking querySelector or String.prototype.includes read model-chosen free text, and under a grant a hover by selector was covered. | Every selector, text probe and scope runs in KOS's isolated world, for every call; under a grant hovers and scrolls take refs, waits are times or approved searches, scope is refused. Tested in Chrome. |
-| Dec 9 | #648 audit 4 | M, injection | Only covered risky steps counted against the cap: back, scroll, hover, waits and front-page visits cost nothing. | Every browser step and address the chat makes while a grant lives counts; once spent, steps that need the grant ask. Tested. |
+| Dec 9 | #648 audit 4 | M, injection | Only covered risky steps counted against the cap: back, scroll, hover, waits and front-page visits cost nothing. | Every browser step and address the chat makes while a grant lives counts, however it ran (unasked, Auto, a saved rule, the owner's yes; audit 6); once spent, choosing steps ask (audit 5). Tested. |
 | Dec 9 | #648 audit 4 | M, injection | Searches and hosts are the model's text; the private-word mark was token-exact and missed plurals, spacing, glued words, base64 and look-alikes. | Marked loosely (folded look-alikes, spacing and punctuation dropped, substrings of four letters or more, base64 decoded), hosts' labels too; after outside text with private data in front, every line is marked as chosen so. Tested. |
 | Dec 9 | #648 audit 4 | L | Enter submits through the form's default button, whose formaction and formmethod were not read. | A field's form is judged by its default button, form= buttons included. Tested in Chrome. |
 | Dec 9 | #648 audit 4 | L | A grant ended or run out mid-act still covered the rest of the act. | The hold re-checks the grant before each step. Tested. |
@@ -284,9 +284,18 @@ could have triggered.
 | Dec 9 | #648 audit 5 | M, injection | Links skipped the deny words: "Delete" on href="#" with a script or data-method, /logout, an unsubscribe, /cart/add, Shopify's /cart/change?quantity=0. | Destructive words apply to links; links that stay on the page, that a script acts for, or that go to an address a GET changes something at, ask. Tested. |
 | Dec 9 | #648 audit 5 | M | Deny words matched only as a name's first word. | Destructive words anywhere in a name; leading-only for words a link's text also starts with. Tested. |
 | Dec 9 | #648 audit 5 | M, injection | Moves past the cap still ran, so the cap did not bound the choices a page sees. | Once spent, every choosing browser step in the chat asks; looks and time waits do not count or ask. Tested on both engines. |
-| Dec 9 | #648 audit 5 | L, injection | A stale numeric world id could land a probe in another world after a cross-process navigation. | Each probe checks a nonce its world holds and runs nothing elsewhere; a fresh world is made once. Tested. |
+| Dec 9 | #648 audit 5 | L, injection | A stale numeric world id could land a probe in another world after a cross-process navigation. | Each probe checks a nonce its world holds and runs nothing elsewhere; a fresh world is made once. The check read the nonce through a getter in sloppy code until audit 6. Tested. |
 | Dec 9 | #648 audit 5 | L | Private-word marking loosened in audit 4 marked ordinary titles ("The Name of the Wind", "Project Hail Mary"). | Common words never count; short private words only as whole words; the chosen-after mark only when a private word is in a line. Tested. |
 | Dec 9 | #648 audit 5 | L | Banks, identity and payment hosts slipped once "bank", "id" and "pay" were narrowed. | Bank in any label and id and pay as a first label again, with a short research allow-list; more banks and identity hosts by name. Tested. |
+| Dec 9 | #648 audit 6 | M, injection | The probe's nonce check ran sloppy and read the nonce through any getter: in a page's world, a getter on the key read the probe's source (the nonce and the model's words) through caller or a stack trace before the check threw. | Strict code, and the nonce read from the property's own descriptor, which runs no getter. Tested in Chrome and through the relay with a page's getter and patches. |
+| Dec 9 | #648 audit 6 | M | Indigo's live search is a form with no method or action, so typing an approved title there asked: four asks for the book chat, not one. | A script's search form takes the approved search and Enter when that field is the only one it sends; its buttons still ask. The replay judges each store's own markup. Tested in Chrome. |
+| Dec 9 | #648 audit 6 | L | A search or filter form's action was not checked against the paths that change something. | It is; such a form is no read form. Tested. |
+| Dec 9 | #648 audit 6 | L | The paths that change something missed sign_out, logoff, delete-account, unsubscribe-all, /wishlist/add, and actions in a query. | Added, each followed by anything but a letter, and ?action=, do=, cmd=, op= naming one. Tested. |
+| Dec 9 | #648 audit 6 | L | French words and paths that change something were not caught. | Added for links and buttons, and in paths. Tested. |
+| Dec 9 | #648 audit 6 | L | FILTER_OK matched "Remove filter" followed by anything. | Whole names only. Tested. |
+| Dec 9 | #648 audit 6 | L | A relay timeout or a context lost to a navigation failed a wait. | Asked again; any other probe error is said. Tested, through the relay too. |
+| Dec 9 | #648 audit 6 | L | Steps run by Auto, a saved rule or the owner's yes did not spend the cap. | Every browser step the page sees spends it, however it ran. Tested. |
+| Dec 9 | #648 audit 6 | L | The private-word mark folded each word again for every line. | Folded once a card. |
 
 ## Connected accounts
 
@@ -671,13 +680,18 @@ when it is one of (`risk/browsegrant.ts`):
   just before the click, on a granted host, named, not a link that stays
   on the page (empty, a fragment, javascript:) or that a script acts for
   (onclick, data-method, role=button), and not to an address that changes
-  something by a GET (/cart/add, /cart/change, /cart/clear, /logout,
-  /signout, /unsubscribe, /delete, /remove);
+  something by a GET (/cart/add, /cart/change, /cart/clear, /wishlist/add,
+  /logout, /logoff, /signout, /sign_out, /unsubscribe, /unsubscribe-all,
+  /delete, /delete-account, /remove, /panier/ajouter, /supprimer,
+  /deconnexion, /paiement, each word followed by anything but a letter;
+  or a query naming one, ?action=delete);
 - typing one of the approved searches into the host's own search field by
   ref, compared after NFC, trimming and collapsing whitespace, without
   case; KOS writes the approved string itself, as approved, and the browser
   builds the search address from the host's own form; Enter right after
-  it, or the form's own button;
+  it, or the form's own button. A script's search form (no method, as
+  Indigo's live search is) takes the approved search and Enter when that
+  field is the only one it sends; its buttons still ask;
 - a tab, a page of results, and, inside a read form only, a filter's tick,
   toggle or option (chosen from the select's own values) and its own
   button; moving about by ref, back and forward, Escape, dismissing a
@@ -690,11 +704,15 @@ a submit, its own name saying filter, sort, refine or facet), and whose
 action is not the page's own address unless it is a search's results or
 it is a filter form. Its own buttons are covered only by whole names such
 as "Apply", "Apply filters", "Search", "Show results", "Clear filters" or
-"Remove filter"; never "Reset", "Apply now" or "Apply coupon".
+"Remove filter", each the whole name; never "Reset", "Apply now", "Apply
+coupon" or "Remove filter: Paperback". A form whose action changes
+something by a GET (the paths above) is no read form.
 
 A control's own name is read on the page too: words that change something
 (add to cart, bag or basket; delete; remove from; unsubscribe; log out;
-sign out; buy; subscribe; place order; checkout; pay now) ask wherever
+sign out; buy; subscribe; place order; checkout; pay now; and in French
+ajouter au panier, supprimer, retirer, se déconnecter, déconnexion, payer,
+paiement, commander, s'abonner, se désabonner) ask wherever
 they stand in a link's or a button's name; words that also start what a
 link merely names (save, like, follow, apply and the like) ask only as a
 button's leading verb.
@@ -715,14 +733,19 @@ tainted turn may follow a link as written); the grant does not cover it.
 an act and every address of a visit or a new tab its chat makes while it
 lives, moves and front pages included, whether or not the step needed the
 grant (a look, a read, a tab list, a handoff, a time wait does not count).
-Once it is spent, every browser step in that chat that chooses something
+The cap is spent by every such step however it came to run: unasked, by
+Auto, by a saved rule or by the owner's yes; a covered step takes from it
+before it runs. Once it is spent, every browser step in that chat that chooses something
 on the page (a click, a hover or scroll to a ref, back or forward, a visit,
 a linked one included) asks until the grant ends; a look and a wait of
 time alone do not.
 
 Every selector, text probe and scope the model writes, in any call, grant
 or not, is evaluated in KOS's own world of the page (its hands' world, the
-one KOS for Chrome lets it make), checked by a nonce that world holds, so a
+one KOS for Chrome lets it make), checked by a nonce that world holds and
+read through the property's own descriptor in strict code, so no getter or
+patched function a page sets (were a stale id to land a probe in its world)
+can read the probe's source, and so a
 page's scripts (a hooked `querySelector` or `String.prototype.includes`)
 never see what the model looks for, and a stale world id that now names
 another world after a navigation runs nothing. A probe that cannot run is
@@ -748,7 +771,8 @@ the chat read (`risk/exposes.ts`): common words never count; a private
 word of four or five letters counts as a whole word, look-alike letters
 read as Latin; one of six or more counts anywhere, spacing and punctuation
 dropped; base64 runs are decoded and read the same way. When the turn read
-outside text and such a word is in a search or a host, every line is marked
+outside text and such a word is in a search or a host (only then: a
+private word merely in the chat's history does not mark it), every line is marked
 as chosen so and the card warns. A host or search the owner reads on the
 card is theirs to refuse.
 
