@@ -20,7 +20,8 @@ import type { SessionStore } from "../kernel/session.js";
  * orchestrator rather than a filing clerk: it hands a task to the conversation
  * that owns it and reports back what actually happened, instead of announcing
  * that a thread now exists. Create, project and dispatch hand the task over
- * and return; the answer comes back as a note when it lands.
+ * and return while the owner waits on the caller, and wait for the answer
+ * otherwise (delegate).
  *
  * Congregate is dispatch to several at once, waited on. Each member runs in
  * its own lane, so they run in parallel, and every reply comes back in one
@@ -113,39 +114,93 @@ export function readsAnswerIn(asker: DispatchAsker | undefined, chatOf: (id: str
   return chat !== undefined && !chat.archived;
 }
 
-/** What a handed-over turn came to: its reply, or why it failed. */
-export type HandOverOutcome = { reply: string } | { error: string };
+/** How a dispatched turn that asked the owner first ended, once it did: its reply, or stopped short of it. */
+export type DispatchEnd = { reply: string } | { stopped: string };
+
+/** A dispatched turn's answer: its reply, and when it is waiting on an approval, how it ends. */
+export interface Dispatched {
+  reply: string;
+  conversationId: string;
+  ended?: Promise<DispatchEnd>;
+}
+
+/** Run a turn in another conversation; resolves with its reply, or with "waiting on you" and how it ends. */
+export type Dispatch = (conversationId: string, text: string) => Promise<Dispatched>;
+
+/**
+ * What a handed-over turn came to: its answer, a wait on the owner's
+ * approval (and the answer after it follows), a failure, or a stop.
+ */
+export type HandOverOutcome = { reply: string } | { waiting: string } | { error: string } | { stopped: string };
+
+/** The chat a task was handed to. */
+export interface HandedTo {
+  id: string;
+  title: string;
+}
 
 /** What the caller is told when its task is handed over rather than waited on. */
 export const HANDED_OVER =
-  "Handed over. Do not wait for it: say it is running and end your turn. The owner is told when it answers.";
+  "Handed over. Do not wait for it: say it is running and end your turn. Its answer lands in this chat as a note.";
 
 /**
  * Start a turn in another conversation and return before it runs.
  *
  * Awaiting the other turn held the caller's own turn, and with it the
  * caller's lane, for as long as that work took: minutes, with the chat
- * shown working and the owner's next message queued behind it. The outcome
- * is settled exactly once: a report that throws is logged, never reported
- * again as the task's failure.
+ * shown working and the owner's next message queued behind it.
+ *
+ * Settled once per stage: a turn that stops on an approval settles as
+ * waiting, then once more as whatever it ends with, so its real answer
+ * lands too. A report that throws is logged, never reported again as the
+ * task's failure.
  */
-export function handOver(
-  dispatch: ChatToolDeps["dispatch"],
-  conversationId: string,
-  text: string,
-  settle: (outcome: HandOverOutcome) => void,
-): void {
-  void dispatch(conversationId, text)
-    .then(
-      (res) => settle({ reply: res.reply }),
-      (err: unknown) => settle({ error: err instanceof Error ? err.message : String(err) }),
-    )
-    .catch((err: unknown) => console.error(`[chats] reporting ${conversationId}'s answer failed: ${String(err)}`));
+export function handOver(dispatch: Dispatch, conversationId: string, text: string, settle: (outcome: HandOverOutcome) => void): void {
+  const told = (outcome: HandOverOutcome): void => {
+    try {
+      settle(outcome);
+    } catch (err) {
+      console.error(`[chats] reporting ${conversationId}'s answer failed: ${String(err)}`);
+    }
+  };
+  void dispatch(conversationId, text).then(
+    (res) => {
+      if (!res.ended) return told({ reply: res.reply });
+      told({ waiting: res.reply });
+      void res.ended.then(
+        (end) => told("reply" in end ? { reply: end.reply } : { stopped: end.stopped }),
+        (err: unknown) => told({ stopped: err instanceof Error ? err.message : String(err) }),
+      );
+    },
+    (err: unknown) => told({ error: err instanceof Error ? err.message : String(err) }),
+  );
 }
 
-/** The answer as onDispatchDone takes it: the reply, or the failure said as one. */
-export function answerOf(outcome: HandOverOutcome): string {
-  return "error" in outcome ? `It failed: ${outcome.error}` : outcome.reply;
+/**
+ * Give a chat a task: handed over while the owner waits on the caller,
+ * waited on otherwise.
+ *
+ * The owner's own live turn must not be held for minutes of delegated work.
+ * Any other caller (a project orchestrator working for the root, a blob, a
+ * schedule's run, the caretaker) waits for the answer, so it can chain work
+ * that depends on it and report what was done rather than that it started.
+ */
+export async function delegate(
+  deps: { dispatch: Dispatch; ownerWaiting?: () => boolean; handOver?: (to: HandedTo, text: string) => void },
+  to: HandedTo,
+  text: string,
+): Promise<{ reply: string } | { note: string }> {
+  if (deps.handOver && deps.ownerWaiting?.()) {
+    deps.handOver(to, text);
+    return { note: HANDED_OVER };
+  }
+  return { reply: (await deps.dispatch(to.id, text)).reply };
+}
+
+/** The kernel's delegation, with the asking chat bound for the answer's way back. */
+function delegation(deps: ChatToolDeps, asker: DispatchAsker | undefined): Parameters<typeof delegate>[0] {
+  const { handOver: hand, ownerWaiting } = deps;
+  return { dispatch: deps.dispatch, ...(ownerWaiting ? { ownerWaiting } : {}), ...(hand ? { handOver: (to: HandedTo, text: string) => hand(to, text, asker) } : {}) };
 }
 
 export interface ChatToolDeps {
@@ -168,20 +223,14 @@ export interface ChatToolDeps {
    * Run a turn inside another conversation and return its reply. Supplied by
    * the kernel, which owns the queue discipline this has to respect.
    */
-  dispatch: (
-    conversationId: string,
-    text: string,
-  ) => Promise<{ reply: string; conversationId: string }>;
+  dispatch: Dispatch;
+  /** Whether the calling turn is the owner's own, live: they are waiting on this chat. Read at call time. */
+  ownerWaiting?: () => boolean;
   /**
-   * Told when a dispatched conversation answers, so the chat that delegated
-   * can say so without having waited for it.
+   * Start the task in that chat and land its answer in the asking one when
+   * it comes, as the kernel reports every handed-over answer.
    */
-  onDispatchDone?: (
-    conversationId: string,
-    title: string,
-    reply: string,
-    asker?: DispatchAsker,
-  ) => void;
+  handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined) => void;
   /** Which conversation is dispatching, for routing the answer back to it. */
   currentConversationId?: () => string | undefined;
   /**
@@ -378,7 +427,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.create",
       description:
-        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. It returns as soon as the work is handed over, not when it is done: say what you started and end your turn. Its answer comes back to this chat as a note when it lands, and the owner is told. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
+        "Start a conversation for a piece of work and put it to work. The task is delivered as the owner's own message and that conversation runs it immediately. While the owner is talking to you it returns as soon as the work is handed over: say what you started and end your turn, and its answer lands in this chat as a note. Otherwise it waits and returns that conversation's reply. Only call this when you can state a concrete task; if you cannot, ask the owner what is missing instead. It gets the full toolkit by default.",
       inputSchema: {
         type: "object",
         properties: {
@@ -435,8 +484,8 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       // Asked as the owner, then actually run. Seeding a note from KOS instead
       // left a conversation holding a message nobody had asked anything of, so
       // it sat there looking created and doing nothing.
-      handOver(deps.dispatch, created.id, task, (outcome) => deps.onDispatchDone?.(created.id, created.title, answerOf(outcome), asker));
-      return JSON.stringify({ id: created.id, title: created.title, started: true, note: HANDED_OVER });
+      const res = await delegate(delegation(deps, asker), { id: created.id, title: created.title }, task);
+      return JSON.stringify({ id: created.id, title: created.title, started: true, ...res });
     },
     { floor: "safe" },
     { restricted: true },
@@ -512,7 +561,7 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.project",
       description:
-        "Stand up a project and hand its orchestrator the goal. Use this for a distinct, ongoing piece of the owner's life or work that deserves its own space: a tracker, an app, a plan, a trip, anything the owner will come back to. A project may be mostly conversation and have no tables or pages at all; its orchestrator decides what the work needs. It creates the project and a project orchestrator conversation, then hands the goal to that orchestrator, which runs its own agents. It returns as soon as the goal is handed over; the orchestrator's answer comes back as a note. For a quick one-off, use chats.create instead; for work a project already covers, use chats.dispatch to its orchestrator. Only KOS at the root can start a project.",
+        "Stand up a project and hand its orchestrator the goal. Use this for a distinct, ongoing piece of the owner's life or work that deserves its own space: a tracker, an app, a plan, a trip, anything the owner will come back to. A project may be mostly conversation and have no tables or pages at all; its orchestrator decides what the work needs. It creates the project and a project orchestrator conversation, then hands the goal to that orchestrator, which runs its own agents. While the owner is talking to you it returns as soon as the goal is handed over, and the answer lands as a note; otherwise it waits and returns the orchestrator's reply. For a quick one-off, use chats.create instead; for work a project already covers, use chats.dispatch to its orchestrator. Only KOS at the root can start a project.",
       inputSchema: {
         type: "object",
         properties: {
@@ -530,8 +579,8 @@ function defineChatTools(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (!deps.standUpProject) throw new Error("projects are not available here");
       const asker = dispatchAsker(deps.currentConversationId?.());
       const { slug, conversationId, name } = deps.standUpProject({ name: str(input, "name"), type: str(input, "type") });
-      handOver(deps.dispatch, conversationId, str(input, "goal"), (outcome) => deps.onDispatchDone?.(conversationId, name, answerOf(outcome), asker));
-      return JSON.stringify({ project: slug, title: name, conversationId, started: true, note: HANDED_OVER });
+      const res = await delegate(delegation(deps, asker), { id: conversationId, title: name }, str(input, "goal"));
+      return JSON.stringify({ project: slug, title: name, conversationId, started: true, ...res });
     },
     { floor: "safe" },
     { restricted: true },
@@ -547,7 +596,7 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
     {
       name: "chats.dispatch",
       description:
-        "Give a task to one of the owner's conversations. That conversation runs with its own brief and tools, so use this to actually get work done rather than only creating somewhere for it to happen. It returns as soon as the work is handed over, not when it is done: say what you have delegated and end your turn. The owner is told separately when that conversation answers.",
+        "Give a task to one of the owner's conversations. That conversation runs with its own brief and tools, so use this to actually get work done rather than only creating somewhere for it to happen. While the owner is talking to you it returns as soon as the work is handed over: say what you delegated and end your turn, and its answer lands in this chat as a note. Otherwise it waits and returns that conversation's reply.",
       inputSchema: {
         type: "object",
         properties: {
@@ -571,16 +620,9 @@ function defineDispatchTool(deps: ChatToolDeps, ctx: ModuleContext): void {
       if (!target || target.userId !== ownerId || !inScope(target)) {
         throw new Error(`no such conversation: ${id}`);
       }
-      /*
-       * Handed over, not waited on.
-       *
-       * The other conversation runs a full turn, minutes of it if there is
-       * work in it, and awaiting that held this turn open for all of them:
-       * KOS looked hung while something it had already delegated got on with
-       * it. The answer comes back as its own note when it lands.
-       */
-      handOver(deps.dispatch, id, str(input, "message"), (outcome) => deps.onDispatchDone?.(id, target.title, answerOf(outcome), asker));
-      return JSON.stringify({ conversationId: id, title: target.title, started: true, note: HANDED_OVER });
+      // Handed over while the owner waits on this chat, waited on otherwise (delegate).
+      const res = await delegate(delegation(deps, asker), { id, title: target.title }, str(input, "message"));
+      return JSON.stringify({ conversationId: id, title: target.title, started: true, ...res });
     },
     // The dispatched turn is governed by its own conversation's risk tiers, so
     // anything dangerous it tries still queues for approval there.

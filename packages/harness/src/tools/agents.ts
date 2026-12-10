@@ -7,8 +7,8 @@ import type { RunStatus } from "../ops/runs.js";
 import type { Conversation } from "../kernel/conversations.js";
 import { whenWords } from "../kernel/when.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
-import { answerCard, askedLine } from "./blobnotes.js";
-import { answerOf, dispatchAsker, handOver, type DispatchAsker, type HandOverOutcome } from "./chats.js";
+import { askedLine } from "./blobnotes.js";
+import { delegate, dispatchAsker, type Dispatch, type DispatchAsker, type HandedTo } from "./chats.js";
 
 /**
  * The `blobs` tool module: the standing helpers KOS makes from a sentence.
@@ -58,9 +58,11 @@ export interface AgentToolDeps {
   /** Pause or resume the role's job; undefined when it has none. */
   setJobEnabled: (name: string, enabled: boolean) => BlobJob | undefined;
   /** Run a turn inside a conversation and return its reply. The kernel owns the queue. */
-  dispatch: (conversationId: string, text: string) => Promise<{ reply: string; conversationId: string }>;
-  /** Told when a dispatched conversation answers, so the owner hears of it wherever they are. */
-  onDispatchDone?: (conversationId: string, title: string, reply: string, asker?: DispatchAsker) => void;
+  dispatch: Dispatch;
+  /** Whether the calling turn is the owner's own, live: they are waiting on this chat. Read at call time. */
+  ownerWaiting?: () => boolean;
+  /** Start the task and land the blob's answer in the asking chat as a card, as the kernel reports every handed-over answer. */
+  handOver?: (to: HandedTo, text: string, asker: DispatchAsker | undefined, task: string) => void;
   /** A line kept in a chat's transcript: how the chat that asked shows the blob's work. */
   note?: (conversationId: string, text: string) => void;
 }
@@ -261,7 +263,7 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
       description:
         "Give a task to a blob. At the root it goes to the blob's own thread; from inside a project, or with a project named, it works in a thread of its own for that project, reading the project's tables and files, so what it makes lands there. " +
         "That thread is the blob's, listed under the blob, not among the project's chats; the chat that asked gets a line linking to it, and a short card when it answers. " +
-        "It returns as soon as the work is handed over: say what you delegated and end your turn. The owner is told when it answers.",
+        "While the owner is talking to you it returns as soon as the work is handed over: say what you delegated and end your turn. Otherwise it waits and returns the blob's reply.",
       inputSchema: {
         type: "object",
         properties: {
@@ -284,21 +286,25 @@ function defineAgentTools(deps: AgentToolDeps, ctx: ModuleContext): void {
       // Read now, not when the answer lands: by then another chat may be calling.
       const asking = from();
       const asker = dispatchAsker(asking);
-      const tell = (outcome: HandOverOutcome): void => {
-        if (asking) deps.note?.(asking, answerCard(target.title, target.id, task, outcome));
-        deps.onDispatchDone?.(target.id, target.title, answerOf(outcome), asker);
-      };
-      if (asking) deps.note?.(asking, askedLine(target.title, target.id, task));
-      // Handed over, not waited on, as chats.dispatch does: the agent's turn
-      // may be minutes of work, and the answer comes back as its own note.
-      handOver(deps.dispatch, target.id, task, tell);
-      return JSON.stringify({
-        conversationId: target.id,
-        title: target.title,
-        ...(project ? { project } : {}),
-        started: true,
-        note: "Handed over, and a line linking to its thread is already in this chat. Do not wait for it: say it is running and end your turn. The owner is told when it answers.",
-      });
+      const hand = deps.handOver;
+      // Handed over while the owner waits on this chat, with a line here linking to the blob's thread and a card when it answers; waited on otherwise.
+      const res = await delegate(
+        {
+          dispatch: deps.dispatch,
+          ...(deps.ownerWaiting ? { ownerWaiting: deps.ownerWaiting } : {}),
+          ...(hand
+            ? {
+                handOver: (to: HandedTo, text: string) => {
+                  if (asking) deps.note?.(asking, askedLine(target.title, target.id, task));
+                  hand(to, text, asker, task);
+                },
+              }
+            : {}),
+        },
+        { id: target.id, title: target.title },
+        task,
+      );
+      return JSON.stringify({ conversationId: target.id, title: target.title, ...(project ? { project } : {}), started: true, ...res });
     },
     // The dispatched turn is governed by its own conversation's risk tiers.
     { floor: "safe" },

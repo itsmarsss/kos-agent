@@ -10,7 +10,7 @@ import { SessionStore } from "../kernel/session.js";
 import { ModuleLoader, toolRegistryContext } from "../modules/loader.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { createChatsModule, handOver, HANDED_OVER, MAX_CONGREGATION, readsAnswerIn, type ChatToolDeps } from "./chats.js";
+import { createChatsModule, handOver, HANDED_OVER, MAX_CONGREGATION, readsAnswerIn, type ChatToolDeps, type DispatchEnd, type HandOverOutcome } from "./chats.js";
 
 /**
  * chats.congregate, driven through the registry with a scripted dispatch.
@@ -31,8 +31,8 @@ interface Harness {
   asked: Array<{ id: string; text: string }>;
   /** Every roster told to the dispatcher, in order. */
   rosters: Array<{ from: string; members: CongregationMember[] }>;
-  /** Every handed-over answer reported back, in order. */
-  answers: Array<{ id: string; title: string; reply: string; asker?: string }>;
+  /** Every task handed over rather than waited on, in order. */
+  handed: Array<{ id: string; title: string; text: string; asker?: string }>;
 }
 
 interface Members {
@@ -49,6 +49,8 @@ async function harness(
     hide?: string[];
     /** No conversation is dispatching, as from a bare registry call. */
     anonymous?: boolean;
+    /** The owner is waiting on the calling chat, so work is handed over. */
+    ownerWaiting?: boolean;
     /** The schedules that still exist, by id; every project does. */
     schedules?: number[];
     /** The blobs that were removed; every other blob exists. */
@@ -60,7 +62,7 @@ async function harness(
   const registry = new ToolRegistry();
   const asked: Harness["asked"] = [];
   const rosters: Harness["rosters"] = [];
-  const answers: Harness["answers"] = [];
+  const handed: Harness["handed"] = [];
   const dispatch: ChatToolDeps["dispatch"] =
     options.dispatch ??
     (async (id, text) => ({ reply: `${id} says: ${text}`, conversationId: id }));
@@ -83,7 +85,8 @@ async function harness(
       currentConversationId: () => (options.anonymous ? undefined : DISPATCHER),
       scope: () => options.scope,
       onCongregation: (from, members) => rosters.push({ from, members }),
-      onDispatchDone: (id, title, reply, asker) => void answers.push({ id, title, reply, ...(asker ? { asker: asker.conversationId } : {}) }),
+      ownerWaiting: () => options.ownerWaiting === true,
+      handOver: (to, text, asker) => void handed.push({ ...to, text, ...(asker ? { asker: asker.conversationId } : {}) }),
       standUpProject: ({ name }) => {
         const slug = name.toLowerCase();
         conversations.create({ id: `project:${slug}`, userId: OWNER, title: name, projectSlug: slug });
@@ -93,7 +96,7 @@ async function harness(
       ...(options.hide ? { hide: options.hide } : {}),
     }),
   ]);
-  return { registry, conversations, asked, rosters, answers };
+  return { registry, conversations, asked, rosters, handed };
 }
 
 describe("chats.archive and chats.delete", () => {
@@ -298,24 +301,9 @@ describe("handing work on", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  /** A child turn that runs until released, as minutes of real work do. */
-  function held(): { dispatch: ChatToolDeps["dispatch"]; release: (outcome: string | Error) => void } {
-    let settle!: (outcome: string | Error) => void;
-    const ran = new Promise<string | Error>((r) => (settle = r));
-    return {
-      dispatch: async (id) => {
-        const outcome = await ran;
-        if (outcome instanceof Error) throw outcome;
-        return { reply: outcome, conversationId: id };
-      },
-      release: (outcome) => settle(outcome),
-    };
-  }
-
-  it("returns from create, project and dispatch before the child's turn ends, and reports each answer once", async () => {
-    // Awaiting the child held the orchestrator's turn, and its lane, for the whole child turn.
-    const child = held();
-    const h = await harness(ws, { dispatch: child.dispatch });
+  it("hands create, project and dispatch over while the owner waits on the caller, without running them here", async () => {
+    // Awaiting the child held the owner's chat, and its lane, for the whole child turn.
+    const h = await harness(ws, { ownerWaiting: true });
     const existing = h.conversations.create({ userId: OWNER, title: "Notes" });
 
     const created = JSON.parse((await h.registry.execute("chats.create", { title: "Cram Sheet", brief: "study aid", task: "Build the cram sheet." })).content);
@@ -326,36 +314,76 @@ describe("handing work on", () => {
       expect(res).toMatchObject({ started: true, note: HANDED_OVER });
       expect(res.reply).toBeUndefined();
     }
-    expect(h.asked.map((a) => a.text)).toEqual(["Build the cram sheet.", "Track the pantry.", "Tidy the notes."]);
-    expect(h.answers).toEqual([]);
-
-    child.release("Done.");
-    await vi.waitFor(() => expect(h.answers).toHaveLength(3));
-    expect(h.answers).toEqual([
-      { id: created.id, title: "Cram Sheet", reply: "Done.", asker: DISPATCHER },
-      { id: "project:pantry", title: "Pantry", reply: "Done.", asker: DISPATCHER },
-      { id: existing.id, title: "Notes", reply: "Done.", asker: DISPATCHER },
+    expect(h.asked).toEqual([]);
+    expect(h.handed).toEqual([
+      { id: created.id, title: "Cram Sheet", text: "Build the cram sheet.", asker: DISPATCHER },
+      { id: "project:pantry", title: "Pantry", text: "Track the pantry.", asker: DISPATCHER },
+      { id: existing.id, title: "Notes", text: "Tidy the notes.", asker: DISPATCHER },
     ]);
   });
 
-  it("reports a child that failed as its answer, once", async () => {
-    const child = held();
-    const h = await harness(ws, { dispatch: child.dispatch });
-    await h.registry.execute("chats.create", { title: "Cram Sheet", brief: "study aid", task: "Build it." });
-    child.release(new Error("model unavailable"));
-    await vi.waitFor(() => expect(h.answers).toHaveLength(1));
-    expect(h.answers[0]?.reply).toBe("It failed: model unavailable");
+  it("waits for the answer and returns it when nobody waits on the caller: work passed on, a schedule, the caretaker", async () => {
+    // A project orchestrator working for the root chains agents on their real results.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const h = await harness(ws, {
+      dispatch: async (id, text) => {
+        await gate;
+        return { reply: `did: ${text}`, conversationId: id };
+      },
+    });
+    let settled = false;
+    const call = h.registry.execute("chats.create", { title: "Cram Sheet", brief: "study aid", task: "Build it." }).then((r) => {
+      settled = true;
+      return JSON.parse(r.content);
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).toBe(false);
+    release();
+    expect(await call).toMatchObject({ started: true, reply: "did: Build it." });
+    expect(h.handed).toEqual([]);
+  });
+});
+
+describe("handOver", () => {
+  /** Every outcome settled, in order, once its dispatch has run. */
+  async function settled(dispatch: Parameters<typeof handOver>[0], settle?: (o: HandOverOutcome) => void): Promise<HandOverOutcome[]> {
+    const told: HandOverOutcome[] = [];
+    handOver(dispatch, "c1", "go", (o) => {
+      told.push(o);
+      settle?.(o);
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    return told;
+  }
+
+  it("returns before the turn runs and settles its answer once", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const told: HandOverOutcome[] = [];
+    handOver(async (id) => (await gate, { reply: "Done.", conversationId: id }), "c1", "go", (o) => void told.push(o));
+    expect(told).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(told).toEqual([{ reply: "Done." }]));
   });
 
-  it("never reports a report that throws as the task's failure", async () => {
+  it("says a turn is waiting on the owner, then lands what it ends with once the owner decides", async () => {
+    let end!: (e: DispatchEnd) => void;
+    const ended = new Promise<DispatchEnd>((r) => (end = r));
+    const told = await settled(async (id) => ({ reply: "Waiting on you: shell.run needs approval (@approval:9).", conversationId: id, ended }));
+    expect(told).toEqual([{ waiting: "Waiting on you: shell.run needs approval (@approval:9)." }]);
+    end({ reply: "Ran it." });
+    await vi.waitFor(() => expect(told).toEqual([{ waiting: "Waiting on you: shell.run needs approval (@approval:9)." }, { reply: "Ran it." }]));
+  });
+
+  it("settles a failure once, and never reports a report that throws as the task's failure", async () => {
+    expect(await settled(async () => Promise.reject(new Error("model unavailable")))).toEqual([{ error: "model unavailable" }]);
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const settled: unknown[] = [];
-    handOver(async (id) => ({ reply: "Done.", conversationId: id }), "c1", "go", (outcome) => {
-      settled.push(outcome);
+    const told = await settled(async (id) => ({ reply: "Done.", conversationId: id }), () => {
       throw new Error("store closed");
     });
-    await vi.waitFor(() => expect(error).toHaveBeenCalled());
-    expect(settled).toEqual([{ reply: "Done." }]);
+    expect(told).toEqual([{ reply: "Done." }]);
+    expect(error).toHaveBeenCalledOnce();
     error.mockRestore();
   });
 });
