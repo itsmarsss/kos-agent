@@ -434,9 +434,11 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const seen = await visit(tab, [`${base}/secrets`], { then: "look" });
     for (const label of ["Password", "Number", "Code", "Security", "Your PIN", "API token"]) expect(seen.text).toContain(`textbox "${label}" = "(hidden)"`);
     expect(seen.text).toContain('"Email" = "ada@example.com"');
-    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(seen.text).not.toContain(leaked);
+    // The test server's random port is in the page's address and can hold these digits (37377); only the page's own words are judged.
+    const words = (text: string): string => text.replaceAll(base, "").replaceAll(new URL(base).host, "");
+    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(seen.text)).not.toContain(leaked);
     const outline = await tab.page.tree();
-    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(outline.text).not.toContain(leaked);
+    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(outline.text)).not.toContain(leaked);
   });
 
   it("reads open shadow roots, the frames it can reach and those of other processes through their own sessions, and acts in them", async () => {
