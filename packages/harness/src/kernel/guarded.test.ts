@@ -93,6 +93,7 @@ describe("GuardedTools", () => {
       addSites: () => undefined,
       take: (_id: number, n: number) => (state.taken.push(n), state.taken.reduce((a, b) => a + b, 0) <= 60),
       spend: (_id: number, n: number) => void state.taken.push(n),
+      left: () => 60 - state.taken.reduce((a, b) => a + b, 0),
     });
     const context = { browser: { prefix: "browser.", site: "www.indigo.ca", strict: [] as string[] } };
     const tools = (state: { live: boolean; taken: number[] }) =>

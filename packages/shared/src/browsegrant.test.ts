@@ -25,7 +25,7 @@ describe("a browsing grant's sites", () => {
       "mail.google.com", "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "console.aws.amazon.com", "outlook.live.com", "www.paypal.com", "checkout.shopify.com",
       // Audit M-1: www. in front, a label past the first, workspace apps, banks and account-only sites.
       "www.mail.google.com", "www.accounts.google.com", "drive.google.com", "docs.google.com", "calendar.google.com", "messages.google.com", "app.slack.com", "github.com", "www.github.com",
-      "chase.com", "secure.chase.com", "onlinebanking.examplecu.ca", "www.rbcroyalbank.com", "x.com", "www.notion.so", "chatgpt.com", "www.dropbox.com", "web.whatsapp.com", "outlook.com", "monportail.example.ca", "q.utoronto.ca", "acorn.utoronto.ca", "id.me",
+      "chase.com", "secure.chase.com", "onlinebanking.examplecu.ca", "www.rbcroyalbank.com", "x.com", "www.notion.so", "chatgpt.com", "www.dropbox.com", "web.whatsapp.com", "outlook.com", "monportail.example.ca", "examplebank.co.uk", "id.example.com", "pay.example.com", "tdbank.com", "online.usbank.com", "www.schwab.com", "client.schwab.com", "www.hsbc.ca", "pay.google.com", "id.atlassian.com", "www.eqbank.ca", "q.utoronto.ca", "acorn.utoronto.ca", "id.me",
     ]) {
       expect(grantSite(raw), raw).toMatchObject({ refused: expect.stringContaining("where you sign in, read mail or pay") });
     }

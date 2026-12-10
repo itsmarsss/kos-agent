@@ -223,14 +223,17 @@ describe.each(["api", "sdk"] as const)("a browsing grant, on the %s engine", (en
       // 1 + 14 visits of 4 is 57; the next visits would pass 60, and ask.
       expect(asked[0]!.tool).toBe("browser.grant");
       expect(asked.slice(1).map((a) => a.tool)).toEqual(["browser.visit", "browser.visit"]);
+      // The 15th visit would pass 60 and asks; the cap is not yet spent, so the 16th, which fits, asks for the same reason.
       expect(asked[1]!.reason).toContain("as many steps as it may (60)");
     });
 
     it("audit 4 M: counts moves too, so scrolling and going back spend the cap the same as covered steps", async () => {
       const moves = Array.from({ length: 10 }, (_, i) => act(Array.from({ length: 6 }, (_, j) => (j === i % 6 ? { go: "back" } : { scroll: j % 2 ? "up" : "down" }))));
-      const asked = await run([GRANT, visit("https://www.indigo.ca/"), ...moves, act([{ click: "@e30" }])], isGrant);
-      expect(asked.map((a) => a.tool)).toEqual(["browser.grant", "browser.act"]);
-      expect(asked[1]!.reason).toContain("as many steps as it may (60)");
+      const asked = await run([GRANT, visit("https://www.indigo.ca/"), ...moves, act([{ click: "@e30" }]), act([{ wait: 200 }])], isGrant);
+      // 1 + 9 acts of 6 is 55; the 10th act spends past 60, and from then every choosing step asks (audit 5 M3); a wait of time alone does not.
+      const after = asked.slice(1);
+      expect(after.map((a) => a.tool)).toEqual(["browser.act"]);
+      expect(after[0]!.reason).toContain("the browsing grant has run its 60 steps");
     });
 
     it("audit 4 M: marks every line when chosen after outside text with private data in front", async () => {
