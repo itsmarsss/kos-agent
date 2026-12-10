@@ -1,6 +1,7 @@
 import type { Inference } from "../agent/loop.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
+import { isAnswer, quoteAnswer } from "./answers.js";
 
 /**
  * Turning a long conversation into a short one that still knows things.
@@ -57,6 +58,8 @@ function render(message: ModelMessage): string {
     // Thinking and reasoning blocks are the model talking to itself. What it
     // concluded is in the text and the tool calls, which are already here.
   }
+  // Another chat's answer kept here is that chat's words, quoted, never this chat's own: a summary must not adopt it.
+  if (isAnswer(message)) return `another chat: ${quoteAnswer(parts.join("\n"))}`;
   return `${message.role}: ${parts.join("\n")}`;
 }
 

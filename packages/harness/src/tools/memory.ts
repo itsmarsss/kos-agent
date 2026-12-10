@@ -9,6 +9,7 @@ import type { ReviewQueue } from "../memory/review.js";
 import type { ObservationStore } from "../memory/observations.js";
 import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
+import { isAnswer, quoteAnswer } from "../kernel/answers.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { historySize, toExchanges } from "../kernel/session.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -743,7 +744,11 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         covering: covered.length,
         keeping: exchanges.length - covered.length,
         earlier: t.observations.list(id).map((o) => ({ when: new Date(o.createdAt).toISOString().slice(0, 10), text: o.text })),
-        turns: covered.flat().map((m) => ({ who: m.role === "user" ? "owner" : "kos", text: turnText(m).slice(0, 1500) })).filter((x) => x.text),
+        // Another chat's answer is quoted as that chat's, so a note standing in for it keeps it apart from KOS's own words.
+        turns: covered
+          .flat()
+          .map((m) => (isAnswer(m) ? { who: "another chat", text: quoteAnswer(turnText(m).slice(0, 1500)) } : { who: m.role === "user" ? "owner" : "kos", text: turnText(m).slice(0, 1500) }))
+          .filter((x) => x.text),
       });
     },
     { floor: "safe" },
