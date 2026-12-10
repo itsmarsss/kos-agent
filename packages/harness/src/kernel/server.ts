@@ -313,6 +313,8 @@ function conversationLabeller(
       ...(auto.has(c.id) ? { mode: kernel.chatMode(c.id) } : {}),
       // Its history holds text the owner did not write: the header says so and offers to trust it again.
       ...(taintLine(kernel.chatTaint(c.id)) ? { tainted: taintLine(kernel.chatTaint(c.id)) } : {}),
+      // A browsing grant is live: the header names its sites and offers to end it.
+      ...(kernel.browsing(c.id) ? { browsing: kernel.browsing(c.id) } : {}),
     };
   };
 }
@@ -3227,6 +3229,13 @@ export async function handleApiRequest(
     if (!id) return { status: 400, body: { error: "id required" } };
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
     return ok({ id, trusted: kernel.trustChat(id) });
+  }
+
+  if (method === "POST" && path === "/api/conversations/browsing/end") {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id) return { status: 400, body: { error: "id required" } };
+    if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
+    return ok({ id, ended: kernel.endBrowsing(id, "owner") });
   }
 
   if (method === "POST" && path === "/api/conversations/rename") {

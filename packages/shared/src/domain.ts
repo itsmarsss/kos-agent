@@ -60,3 +60,9 @@ export function registrableDomain(host: string): string {
   }
   return labels.slice(-2).join(".");
 }
+
+/** Whether a name is a suffix anyone may register under ("co.uk", "github.io", "com"), never one owner's site. */
+export function isPublicSuffix(name: string): boolean {
+  const n = name.toLowerCase().replace(/\.$/, "");
+  return !n.includes(".") || SUFFIXES.has(n);
+}

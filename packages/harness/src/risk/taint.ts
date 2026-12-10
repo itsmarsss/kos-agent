@@ -4,6 +4,7 @@ import { codeOf, isKernelTable } from "../tools/fence.js";
 import { addressesIn, beyondAutoByName } from "./beyondauto.js";
 import { hostOf, writtenTables } from "./rules.js";
 import type { RiskAssessment } from "./tiers.js";
+import { tokensOf } from "./words.js";
 
 /**
  * Taint the turn.
@@ -32,6 +33,10 @@ export class Taint {
   private readonly read: TaintSource[] = [];
   private readonly links = new Set<string>();
   private privateRead = false;
+  /** The words of the owner's own data in front of the turn: a grant's card marks a search holding one. */
+  private readonly privateWords = new Set<string>();
+  /** Past the cap every word counts as private, so nothing that holds one goes unmarked. */
+  private privateFull = false;
   /** Linked addresses gone to after the owner's data was read: which of fifty links a turn picks can spell out what it read. */
   private readonly followed = new Set<string>();
   private readonly listeners: ((source: TaintSource) => void)[] = [];
@@ -63,6 +68,19 @@ export class Taint {
     }
   }
 
+  /** Whether outside text this turn linked anything on this host. */
+  linksHost(host: string): boolean {
+    const want = host.toLowerCase().replace(/^www\./, "");
+    for (const link of this.links) {
+      try {
+        if (new URL(link).hostname.toLowerCase().replace(/^www\./, "") === want) return true;
+      } catch {
+        // A link kept as written that does not parse names no host.
+      }
+    }
+    return false;
+  }
+
   /** Whether outside text this turn named this address, exactly. */
   linked(url: string): boolean {
     return this.links.has(sameUrl(url));
@@ -81,6 +99,32 @@ export class Taint {
   /** Mark the turn as having read the owner's own data: memory, their files, their tables, other chats. */
   markPrivate(): void {
     this.privateRead = true;
+  }
+
+  /**
+   * Keep the words of the owner's own data the turn has in front of it: a
+   * private read's result, or memory and files put into its context. Only
+   * the words, so a browsing grant's card can mark a search holding one; it
+   * does not mark the turn as having read private data (markPrivate does).
+   */
+  notePrivate(text: string): void {
+    for (const token of tokensOf(text)) {
+      if (this.privateWords.size >= PRIVATE_WORDS_MAX) {
+        this.privateFull = true;
+        return;
+      }
+      this.privateWords.add(token);
+    }
+  }
+
+  /** The words of the owner's own data the turn has in front of it, for a grant's card to mark what holds one. */
+  privateWordList(): string[] {
+    return [...this.privateWords];
+  }
+
+  /** Whether a word is in the owner's own data the turn has in front of it. */
+  privateWord(token: string): boolean {
+    return this.privateFull || this.privateWords.has(token);
   }
 
   /** Whether the turn has read the owner's own data, before or after its outside text. */
@@ -102,6 +146,9 @@ export class Taint {
     return this.read.flatMap((s) => (s.kind === "page" && s.where && /^[a-z0-9.-]+$/i.test(s.where) ? [registrableDomain(s.where.toLowerCase())] : []));
   }
 }
+
+/** The most distinct words of the owner's data a turn keeps. */
+const PRIVATE_WORDS_MAX = 200_000;
 
 /** The most addresses a turn keeps from what it read. */
 const LINKS_MAX = 2000;

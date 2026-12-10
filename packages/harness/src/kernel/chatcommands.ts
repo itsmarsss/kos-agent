@@ -37,6 +37,7 @@ export type ChatCommand =
   | { kind: "compact" }
   | { kind: "clear" }
   | { kind: "trust" }
+  | { kind: "browsing"; end?: true }
   | { kind: "tools" }
   | { kind: "btw"; question: string }
   | { kind: "export" }
@@ -95,6 +96,8 @@ const ALIASES: Record<string, ChatCommand["kind"]> = {
   clear: "clear",
   reset: "clear",
   trust: "trust",
+  browsing: "browsing",
+  browse: "browsing",
   tools: "tools",
   scope: "tools",
   btw: "btw",
@@ -156,6 +159,11 @@ export function parseChatCommand(text: string): ChatCommand | null {
       const target = colon > 0 ? arg.slice(0, colon).trim() : "";
       const task = colon > 0 ? arg.slice(colon + 1).trim() : "";
       return target && task ? { kind: "dispatch", target, task } : { kind: "help" };
+    }
+    case "browsing": {
+      const what = arg.toLowerCase();
+      if (!what) return { kind: "browsing" };
+      return what === "end" || what === "stop" ? { kind: "browsing", end: true } : { kind: "help" };
     }
     case "approve":
     case "deny": {
@@ -377,6 +385,7 @@ export function runChatCommand(
     case "compact":
     case "clear":
     case "trust":
+    case "browsing":
       // Handled by the kernel, which owns the sessions, the queue and the
       // model. Reaching here means a caller ran the command table without
       // checking needsKernel first.
@@ -412,6 +421,7 @@ const KERNEL_KINDS: ReadonlySet<ChatCommand["kind"]> = new Set([
   "compact",
   "clear",
   "trust",
+  "browsing",
 ]);
 
 export function needsKernel(command: ChatCommand): boolean {

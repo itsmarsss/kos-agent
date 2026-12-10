@@ -207,6 +207,31 @@ const DATA = new Set(["XHR", "Fetch"]);
 const STILL_LOADING = "The page may still be loading; look again before relying on what it shows.";
 /** The world KOS's own page-side scripts run in, apart from the page's. */
 const WORLD = "kos-hands";
+/** Where a probe's world keeps the nonce it was given: no page script reaches a world of KOS's own to read or set it. */
+const NONCE_KEY = "__kosProbe";
+/** Said when a probe landed in a world that does not hold its nonce: a stale id after a navigation. */
+const STALE_WORLD = "the page's world changed under the probe";
+
+/**
+ * A probe as it is sent: run only where KOS's nonce is. Strict, so no getter
+ * or patched function of a page's (were a stale id to land it in the page's
+ * world) can read this function's source, the nonce and the model's words in
+ * it, through caller or a stack trace; and the nonce read from the
+ * property's own descriptor, which runs no getter, before the model's words
+ * are reached.
+ */
+export function probeExpression(expression: string, nonce: string): string {
+  return `(() => { "use strict"; const own = Object.getOwnPropertyDescriptor(globalThis, ${JSON.stringify(NONCE_KEY)}); if (!own || own.value !== ${JSON.stringify(nonce)}) throw new Error(${JSON.stringify(STALE_WORLD)}); return (${expression}); })()`;
+}
+
+/**
+ * Whether a call failed only for now: it timed out (the page's own limit, or
+ * a device that did not answer in time), or its world went with a
+ * navigation. A wait asks again; anything else is said.
+ */
+function retryable(err: unknown): boolean {
+  return err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time|Cannot find context|Execution context was destroyed/.test(err.message));
+}
 const EVAL_MS = 10_000;
 /** Moves between a drag's press and its release, as a hand would make them. */
 const DRAG_STEPS = 8;
@@ -344,6 +369,46 @@ export const TAINTED =
 /** A frame's origin as KOS checks it: http or https and a host. A blank, sandboxed or data frame has none. */
 const CHECKED_ORIGIN = /^https?:\/\/[^/\s]+$/;
 
+/**
+ * What an element a step aims at is, read from the page just before the step
+ * runs, for a browsing grant's allow-list (harness risk/browsegrant.ts). Read
+ * in KOS's own isolated world in the element's frame, so markup injected into
+ * a page (a review, a listing) cannot dress a control up as another by
+ * patching what scripts see; the site's own code still decides what its
+ * elements do, and can navigate on its own.
+ */
+export interface TargetFacts {
+  tag: string;
+  /** The type attribute, lowercased: "search", "submit", "checkbox". */
+  type: string;
+  role: string;
+  /** The address the element or the link around it goes to, absolute; "" when none. */
+  href: string;
+  /** Its accessible words: aria-label, its label, placeholder, title, text or value, one line. */
+  name: string;
+  /** Its name attribute and id, for a search field named q. */
+  field: string;
+  /** A disclosure: aria-expanded, or a summary. */
+  toggles: boolean;
+  /**
+   * The form it submits, when in one: its method and absolute action, and
+   * whether it holds a search field. A submit button's own formmethod and
+   * formaction first; for a field, which Enter submits through the form's
+   * default button, that button's.
+   */
+  form?: { method: string; action: string; search: boolean; filters: boolean; fields: number };
+  /** A link that stays on this document (an empty href, a fragment, javascript:) and so acts by script. */
+  inPage?: boolean;
+  /** A control a script acts for: an onclick, a data-method, role=button on a link. */
+  scripted?: boolean;
+  /** The address of the frame the element is in. */
+  frame: string;
+  /** A select's option values, for a step that chooses among them. */
+  options?: string[];
+  /** Its autocomplete attribute, lowercased: what the page says a field holds. */
+  autocomplete?: string;
+}
+
 export interface Look {
   index: PageIndex;
   /** Embedded frames that could not be read, by host. */
@@ -357,6 +422,8 @@ export class Page {
   /** The document the refs belong to. */
   private documentId = "";
   private mainFrame = "";
+  /** The nonce set in KOS's world of the main frame, by that world's id: a probe checks it before it runs. */
+  private probeNonce: { context: number; nonce: string } | undefined;
   /** The site the main frame is on: its requests are the ones an action's answer waits on. */
   private site = "";
   /** When the main frame last began to load. */
@@ -600,6 +667,7 @@ export class Page {
   private forgetWorld(frame: string): void {
     this.worlds.delete(frame);
     this.partWorlds.delete(frame);
+    if (frame === this.mainFrame) this.probeNonce = undefined;
   }
 
   /** A frame gone from the page: which part it was in, and what it was attached under, with it. */
@@ -672,6 +740,8 @@ export class Page {
       answer = await this.send("Page.navigate", { url }, this.limits.domMs);
     } catch (err) {
       if (err instanceof Error && err.message.endsWith("timed out")) return { stillLoading: true };
+      // The device never said whether the navigation went: not "still loading", which would read as on its way.
+      if (err instanceof Error && /did not answer .* in time/.test(err.message)) throw new Error(`the device did not say whether ${url} opened; look again before acting on the tab`);
       throw err;
     }
     const error = typeof answer["errorText"] === "string" ? answer["errorText"] : "";
@@ -750,7 +820,7 @@ export class Page {
   /** The page's words, or the words of what a selector names, with the links among them. */
   async read(selector?: string): Promise<string> {
     if (selector) this.refsOnly(`reading ${selector}`);
-    const got = await this.value<{ text: string; links: { text: string; href: string }[]; matched: number } | null>(
+    const got = await this.probe<{ text: string; links: { text: string; href: string }[]; matched: number } | null>(
       `(${inpage.readPage.toString()})(${JSON.stringify(selector ?? null)})`,
     );
     if (!got) throw new Error(selector ? `nothing on the page matches ${selector}` : "the page has nothing to read");
@@ -811,6 +881,68 @@ export class Page {
   }
 
   // Acting.
+
+  /** What the element a step aims at is, for a grant's allow-list, read in KOS's isolated world of its frame; throws as a step would for a target that is not there. */
+  async targetFacts(target: string): Promise<TargetFacts> {
+    const spot = await this.element(target);
+    const { frame } = await this.spotOf(spot);
+    return this.callIn<TargetFacts>(frame, spot.node, function (this: Element) {
+      const el = this as HTMLElement & { form?: HTMLFormElement | null; labels?: NodeListOf<HTMLLabelElement> | null; value?: string };
+      const line = (v: string | null | undefined): string => (v ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+      const absolute = (v: string | null): string => {
+        if (v === null) return "";
+        try {
+          return new URL(v, document.baseURI).href;
+        } catch {
+          return "";
+        }
+      };
+      // The element itself is the link, or it is not one: a button inside a link is the button.
+      const link = el.matches("a[href], area[href]") ? el : null;
+      // A link to this very document (empty, a fragment, javascript:) does what its script does.
+      const inPage = (href: string): boolean => {
+        const h = href.trim();
+        if (!h || h.startsWith("#") || /^javascript:/i.test(h)) return true;
+        const to = absolute(h);
+        return to !== "" && to.split("#")[0] === location.href.split("#")[0] && to.includes("#");
+      };
+      // How many fields a form sends that someone types or picks: its hidden inputs and buttons aside.
+      const fieldsOf = (f: HTMLFormElement): number =>
+        Array.from(f.elements).filter((e) => e instanceof HTMLSelectElement || e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && !["hidden", "submit", "button", "image", "reset"].includes(e.type))).length;
+      // A filter form: its controls are ticks, choices, ranges and a submit, and its own words say it filters or sorts.
+      const filterForm = (f: HTMLFormElement): boolean => {
+        const controls = Array.from(f.elements).filter((e) => !(e instanceof HTMLInputElement && e.type === "hidden") && !(e instanceof HTMLFieldSetElement));
+        const choices = controls.length > 0 && controls.every((e) => e instanceof HTMLSelectElement || (e instanceof HTMLInputElement && ["checkbox", "radio", "range", "submit", "image"].includes(e.type)) || (e instanceof HTMLButtonElement && e.type !== "reset"));
+        const words = [f.id, f.getAttribute("class"), f.getAttribute("name"), f.getAttribute("aria-label"), f.getAttribute("action")].join(" ");
+        return choices && /filter|sort|refine|facet/i.test(words);
+      };
+      // Its form as the browser submits it: el.form follows form=, and a submitter's own formmethod and formaction win.
+      const form = (el.form !== undefined ? el.form : el.closest("form")) ?? null;
+      const label = el.getAttribute("aria-label") || (el.labels && el.labels[0] ? el.labels[0].textContent : "") || el.getAttribute("placeholder") || el.getAttribute("title") || el.textContent || (typeof el.value === "string" ? el.value : "");
+      const search = 'input[type=search i], [role=searchbox], input[name=q], input[name=s], input[name=query], input[name=keyword], input[name=keywords], input[name=search], input[name=term]';
+      // What submits: the element if it is a submit button, else (Enter in a field) the form's default button, its first submit button, form= ones outside it included.
+      const submits = (e: Element): boolean => (e.tagName === "BUTTON" && ((e.getAttribute("type") ?? "submit").toLowerCase() === "submit")) || (e.tagName === "INPUT" && ["submit", "image"].includes((e.getAttribute("type") ?? "").toLowerCase()));
+      const submitter = submits(el) ? el : form ? (Array.from(form.elements).find(submits) ?? null) : null;
+      // Only a method the page wrote: a form with none may be a script's, sending whatever it likes.
+      const method = (submitter?.getAttribute("formmethod") ?? form?.getAttribute("method") ?? "").toLowerCase();
+      const action = submitter?.hasAttribute("formaction") ? absolute(submitter.getAttribute("formaction")) : absolute(form?.getAttribute("action") ?? "");
+      return {
+        tag: el.tagName.toLowerCase(),
+        type: (el.getAttribute("type") ?? "").toLowerCase(),
+        role: (el.getAttribute("role") ?? "").toLowerCase(),
+        href: link ? absolute(link.getAttribute("href")) : "",
+        name: line(label),
+        field: line(`${el.getAttribute("name") ?? ""} ${el.id ?? ""}`),
+        toggles: el.hasAttribute("aria-expanded") || el.tagName === "SUMMARY",
+        ...(form ? { form: { method, action, search: form.querySelector(search) !== null || Array.from(form.elements).some((e) => e.matches(search)), filters: filterForm(form), fields: fieldsOf(form) } } : {}),
+        ...(link ? { inPage: inPage(link.getAttribute("href") ?? "") } : {}),
+        ...(el.hasAttribute("onclick") || el.hasAttribute("data-method") || el.hasAttribute("data-remote") || (link !== null && el.getAttribute("role") === "button") ? { scripted: true } : {}),
+        frame: location.href,
+        ...(el instanceof HTMLSelectElement ? { options: Array.from(el.options).map((o) => o.value) } : {}),
+        ...(el.hasAttribute("autocomplete") ? { autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase() } : {}),
+      };
+    });
+  }
 
   /**
    * One step on the page; what was done, in words. Once `signal` aborts, the
@@ -1543,7 +1675,15 @@ export class Page {
     const end = this.now() + limit;
     while (this.now() < end) {
       // Each probe bounded by what is left, so a page slow to answer does not carry the wait past its grant.
-      if (await this.value<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch(() => false)) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
+      // A probe that timed out is asked again; one that failed otherwise (no world of KOS's, a selector that will not parse) is said, not waited out.
+      const there = await this.probe<boolean>(check, Math.max(1, Math.min(PROBE_MS, end - this.now()))).catch((err: unknown) => {
+        if (retryable(err)) {
+          if (err instanceof Error && /context/i.test(err.message)) this.forgetWorld(this.mainFrame);
+          return false;
+        }
+        throw err;
+      });
+      if (there) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
       await this.pause(200);
     }
     throw new Error(`waited ${limit / 1000}s and ${JSON.stringify(value)} ${kind === "gone" ? "is still there" : "never appeared"}`);
@@ -1562,7 +1702,7 @@ export class Page {
     this.refsOnly(`aiming at ${target}`);
     const byText = textSelector(target);
     const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)})` : `document.querySelector(${JSON.stringify(target)})`;
-    const found = await this.send("Runtime.evaluate", { expression, objectGroup: GROUP }, EVAL_MS);
+    const found = await this.inProbe(expression, { objectGroup: GROUP }, EVAL_MS);
     if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${target}`);
@@ -1607,6 +1747,52 @@ export class Page {
     const answer = await this.sendVia(spot.via, "Runtime.callFunctionOn", { objectId, functionDeclaration: fn.toString(), objectGroup: GROUP }, EVAL_MS);
     const other = (answer["result"] as { objectId?: string } | undefined)?.objectId;
     return other ? this.backendOf(other, spot.via) : undefined;
+  }
+
+  /**
+   * KOS's own world in the tab's main frame (its hands' world, the one KOS
+   * for Chrome lets it make): where a selector, a text probe or a scope the
+   * model wrote is evaluated, so the page's own scripts (a hooked
+   * querySelector or String.prototype.includes) never see what the model
+   * looks for. The page's DOM is shared; its JavaScript is not. Each world
+   * gets a nonce, and every probe checks it before it runs, so a stale world
+   * id that now names another world (a navigation to another process) runs
+   * nothing there.
+   */
+  private async isolated(): Promise<{ context: number; nonce: string }> {
+    if (!this.mainFrame) {
+      const tree = (await this.send("Page.getFrameTree"))["frameTree"] as { frame?: { id?: string } } | undefined;
+      this.mainFrame = tree?.frame?.id ?? "";
+    }
+    const context = this.mainFrame ? await this.world(this.mainFrame, "") : undefined;
+    // Never the page's own world: a browser that will not make KOS one is not probed at all.
+    if (context === undefined) throw new Error("KOS cannot look into the page with its own world here, so it does not look by a selector or for words; use refs from a look");
+    if (this.probeNonce?.context !== context) {
+      const nonce = globalThis.crypto.randomUUID();
+      const set = await this.send("Runtime.evaluate", { expression: `"use strict"; Object.defineProperty(globalThis, ${JSON.stringify(NONCE_KEY)}, { value: ${JSON.stringify(nonce)}, configurable: true }), true`, contextId: context, returnByValue: true });
+      if (set["exceptionDetails"]) throw new Error("KOS could not ready its own world in the page; try again");
+      this.probeNonce = { context, nonce };
+    }
+    return this.probeNonce;
+  }
+
+  /** An expression run in KOS's world only when that world holds its nonce; once more in a fresh world if the old one went. */
+  private async inProbe(expression: string, params: Record<string, unknown>, timeoutMs: number, again = true): Promise<Record<string, unknown>> {
+    const { context, nonce } = await this.isolated();
+    const checked = probeExpression(expression, nonce);
+    const answer = await this.send("Runtime.evaluate", { ...params, expression: checked, contextId: context }, timeoutMs);
+    if (again && JSON.stringify(answer["exceptionDetails"] ?? "").includes(STALE_WORLD)) {
+      this.forgetWorld(this.mainFrame);
+      return this.inProbe(expression, params, timeoutMs, false);
+    }
+    return answer;
+  }
+
+  /** An expression in KOS's world of the main frame, its answer by value: a probe the page's scripts never see. */
+  private async probe<T>(expression: string, timeoutMs = EVAL_MS): Promise<T> {
+    const answer = await this.inProbe(expression, { returnByValue: true, awaitPromise: true }, timeoutMs);
+    if (answer["exceptionDetails"]) throw new Error(this.thrown(answer["exceptionDetails"]));
+    return (answer["result"] as { value?: T } | undefined)?.value as T;
   }
 
   /** An expression in the page, its answer by value. */
@@ -2005,7 +2191,7 @@ export class Page {
 
   /** Every node inside what a selector names, through shadow roots and frames. */
   private async scopeNodes(scope: string): Promise<Set<number>> {
-    const found = await this.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(scope)})`, objectGroup: GROUP }, EVAL_MS);
+    const found = await this.inProbe(`document.querySelector(${JSON.stringify(scope)})`, { objectGroup: GROUP }, EVAL_MS);
     if (found["exceptionDetails"]) throw new Error(`${scope} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${scope}`);

@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Page, type Session } from "@kos/browser";
 import { KOS_SEED, drawingOf, lookOf, outline, smoothPath } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -173,6 +174,15 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
         const other = base.replace("127.0.0.1", "localhost");
         const frame = "position:absolute;width:400px;height:200px;border:3px solid;padding:5px";
         return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Mixed</title><iframe id='same' src='/inner' style='${frame};left:40px;top:40px'></iframe><iframe id='cross' src='${other}/inner' style='${frame};left:40px;top:320px'></iframe>`);
+      }
+      // A page that hooks what scripts see and sets a getter where KOS keeps its probe's nonce, to catch what the model looks for.
+      if (req.url === "/hooked") {
+        return void res.writeHead(200, { "content-type": "text/html" }).end(
+          "<!doctype html><title>Hooked</title><p id='words'>Some words</p><script>window.seen=[];const keep=(v)=>{try{window.seen.push(String(v))}catch{}};" +
+            "for(const p of [Document.prototype,Element.prototype]){const one=p.querySelector,all=p.querySelectorAll;p.querySelector=function(s){keep(s);return one.call(this,s)};p.querySelectorAll=function(s){keep(s);return all.call(this,s)}}" +
+            "const inc=String.prototype.includes;String.prototype.includes=function(s,i){keep(s);return inc.call(this,s,i)};" +
+            "Object.defineProperty(window,'__kosProbe',{configurable:true,get(){try{keep(arguments.callee.caller)}catch{}return 'guess'}});</script>",
+        );
       }
       if (req.url === "/framed") return void res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Framed</title><iframe src='/inner' style='width:400px;height:200px'></iframe>");
       res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Shop</title><button id='buy' style='margin:80px;padding:20px'>Buy</button>");
@@ -377,6 +387,54 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const sideBySide = (await call("cdp.batch", { session: "s1", tab, calls, parallel: true }))["result"] as { results: Record<string, unknown>[] };
     expect(sideBySide.results).toHaveLength(3);
     expect(sideBySide.results[2]).toMatchObject({ result: { result: { value: "Shop" } } });
+  }, 30_000);
+
+  it("reads, waits for words and aims by a selector through the relay, in KOS's own world (audit 5)", async () => {
+    // Its own tab at its own address, closed after, so the tests after it find the tabs they expect.
+    const opened = await call("tabs.open", { session: "s1", url: `${base}/shop?probe=1` });
+    const tab = (opened["result"] as { tab: string }).tab;
+    // KOS's hands over this Chrome, as the host drives them: each command through the relay, its refusals as errors.
+    const session: Session = {
+      send: async (method, params = {}) => {
+        const answer = await call("cdp.send", { session: "s1", tab, method, params });
+        if (answer["error"]) throw new Error(`${method}: ${JSON.stringify(answer["error"])}`);
+        return answer["result"] as Record<string, unknown>;
+      },
+    };
+    await call("cdp.send", { session: "s1", tab, method: "Page.enable", params: {} });
+    await until(() => false, 500);
+    const page = new Page(session);
+    expect(await page.read()).toContain("Buy");
+    expect(await page.step({ wait: { text: "Buy", ms: 5_000 } })).toBe('"Buy" appeared');
+    expect(await page.targetFacts("#buy")).toMatchObject({ tag: "button", name: "Buy" });
+    // A probe that cannot run says so: a selector that does not parse is not waited out as one that never matched.
+    await expect(page.step({ wait: { selector: "#[", ms: 3_000 } })).rejects.toThrow(/not a valid selector|SyntaxError/);
+    expect(await call("tabs.close", { session: "s1", tab })).toMatchObject({ ok: true });
+  }, 30_000);
+
+  it("keeps what the model looks for from a page's hooks through the relay, and waits through a relay timeout (audit 6)", async () => {
+    const opened = await call("tabs.open", { session: "s1", url: `${base}/hooked` });
+    const tab = (opened["result"] as { tab: string }).tab;
+    // The first look for the words times out at the relay, as a device that did not answer in time does; the wait asks again.
+    let stalls = 1;
+    const session: Session = {
+      send: async (method, params = {}) => {
+        if (method === "Runtime.evaluate" && String(params["expression"]).includes("present") && stalls-- > 0) throw new Error(`the device did not answer ${method} in time`);
+        const answer = await call("cdp.send", { session: "s1", tab, method, params });
+        if (answer["error"]) throw new Error(`${method}: ${JSON.stringify(answer["error"])}`);
+        return answer["result"] as Record<string, unknown>;
+      },
+    };
+    await call("cdp.send", { session: "s1", tab, method: "Page.enable", params: {} });
+    await until(() => false, 500);
+    const page = new Page(session);
+    expect(await page.read("#words")).toContain("Some words");
+    expect(await page.step({ wait: { text: "Some words", ms: 5_000 } })).toBe('"Some words" appeared');
+    expect(await page.targetFacts("#words")).toMatchObject({ tag: "p" });
+    const seen = await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "JSON.stringify(window.seen)", returnByValue: true } });
+    const caught = String((seen["result"] as { result: { value: string } }).result.value);
+    for (const asked of ["#words", "Some words"]) expect(caught, asked).not.toContain(asked);
+    expect(await call("tabs.close", { session: "s1", tab })).toMatchObject({ ok: true });
   }, 30_000);
 
   it("lets no command reach the overlay's world, by any name for it or an object in it", async () => {
