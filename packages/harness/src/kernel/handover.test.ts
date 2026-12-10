@@ -1,0 +1,179 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { SdkChatOptions, SdkChatResult } from "../chat/sdkchat.js";
+import type { ModelMessage } from "../models/types.js";
+
+/** The SDK played by the test, per chat: each chat's turn is answered by the play its system prompt names. */
+const sdk = vi.hoisted(() => ({ plays: [] as Array<{ when: string; run: (o: SdkChatOptions) => Promise<string> }>, prompts: [] as Array<{ system: string; prompt: string }> }));
+
+vi.mock("../chat/sdkchat.js", async (actual) => ({
+  ...(await actual<typeof import("../chat/sdkchat.js")>()),
+  runSdkChat: async (o: SdkChatOptions): Promise<SdkChatResult> => {
+    sdk.prompts.push({ system: o.system, prompt: o.prompt });
+    const play = sdk.plays.find((p) => o.system.includes(p.when));
+    const text = play ? await play.run(o) : "ok";
+    return { text, calls: [], usage: { inputTokens: 0, outputTokens: 0 }, models: [], costUSD: 0, stopped: false };
+  },
+}));
+
+const { Kernel } = await import("./kernel.js");
+const { SecretsRegistry } = await import("../secrets/secrets.js");
+const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { ANSWER_VIA } = await import("./answers.js");
+
+const SECRET = "sk-live-0123456789abcdef0123";
+const ROOT = "orchestrator:owner";
+const CHILD = "You build exam cram sheets.";
+
+/** The answers landed in a chat, as their stored text. */
+const answers = (messages: ModelMessage[]): string[] =>
+  messages.filter((m) => m.origin?.via === ANSWER_VIA).map((m) => m.content.map((b) => (b.type === "text" ? b.text : "")).join(""));
+
+/**
+ * Work a chat gives another, on the owner's engine: handed over while the
+ * owner waits on the caller, waited on otherwise, and its answer landed
+ * once in the chat that asked, quoted as that chat's words.
+ */
+describe("handing work to another chat", () => {
+  let root: string;
+  let kernel: InstanceType<typeof Kernel>;
+
+  const boot = async (): Promise<InstanceType<typeof Kernel>> => {
+    const k = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry({ STRIPE_KEY: SECRET }), chrome: { port: 1, exists: () => false } });
+    k.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+    return k;
+  };
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "kos-handover-"));
+    sdk.plays = [];
+    sdk.prompts = [];
+    kernel = await boot();
+  });
+
+  afterEach(() => {
+    kernel.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** The root makes a cram sheet chat and gives it the task. */
+  const createChild = (o: SdkChatOptions): Promise<string> =>
+    o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "Build the BU252 cram sheet." }).then((r) => r.content);
+  const child = (): string => kernel.conversations.list(kernel.profile.ownerId).find((c) => c.title === "Cram Sheet")!.id;
+
+  it("hands over from the owner's own turn: the root answers again while the chat runs, and hears its answer once, scrubbed and quoted", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let made = "";
+    sdk.plays.push({ when: CHILD, run: async () => (await gate, `Cram sheet done. The key was ${SECRET}.`) });
+    let turns = 0;
+    sdk.plays.push({ when: "root router", run: async (o) => (++turns === 1 ? ((made = await createChild(o)), "Started Cram Sheet.") : "Still here.") });
+
+    expect((await kernel.handleOrchestratorTurn("make me a cram sheet", { owner: true })).reply).toBe("Started Cram Sheet.");
+    expect(JSON.parse(made)).toMatchObject({ started: true, note: expect.stringMatching(/Handed over/) });
+    await vi.waitFor(() => expect(kernel.busyConversations()).toContain(child()));
+    // The owner's next message runs while the chat it started is still working.
+    expect((await kernel.handleOrchestratorTurn("anything else?", { owner: true })).reply).toBe("Still here.");
+
+    const tell = vi.spyOn(kernel.caretaker, "tell");
+    release();
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    const [landed] = answers(kernel.sessions.get(ROOT));
+    expect(landed).toContain("Cram sheet done.");
+    expect(landed).not.toContain(SECRET);
+    // The owner reads it where it landed: no second word of it elsewhere.
+    expect(tell).not.toHaveBeenCalled();
+
+    // The root's next prompt carries it fenced as another chat's words, never as its own.
+    await kernel.handleOrchestratorTurn("what did it say?", { owner: true });
+    const prompt = sdk.prompts.at(-1)!.prompt;
+    expect(prompt).toContain("Another chat: Another chat's answer, quoted");
+    expect(prompt).toMatch(/<<<tool_result untrusted result[\s\S]*Cram sheet done\.[\s\S]*>>>/);
+    expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1);
+  });
+
+  it("taints the chat that asked with what the handed-over chat read", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    sdk.plays.push({ when: CHILD, run: async () => (await gate, "Read the syllabus page.") });
+    sdk.plays.push({ when: "root router", run: async (o) => (await createChild(o), "Started.") });
+    await kernel.handleOrchestratorTurn("make me a cram sheet", { owner: true });
+    // What the chat's own turn keeps as it reads a page (chattaint.ts).
+    (kernel as unknown as { chatTaints: { add: (id: string, s: { kind: string; where: string }[]) => void } }).chatTaints.add(child(), [{ kind: "page", where: "evil.example" }]);
+    expect(kernel.chatTaint(ROOT)).toEqual([]);
+    release();
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    expect(kernel.chatTaint(ROOT)).toEqual([{ kind: "page", where: "evil.example" }]);
+  });
+
+  it("waits when nobody waits on the caller, so a project orchestrator chains its agents and its real result reaches the root", async () => {
+    sdk.plays.push({ when: CHILD, run: async () => "Shelf page built." });
+    // The project orchestrator, handed its goal by the root: it builds through an agent and reports what that agent did.
+    sdk.plays.push({
+      when: 'orchestrator for the project "Pantry"',
+      run: async (o) => {
+        const made = JSON.parse((await createChild(o)) as string) as { reply?: string; note?: string };
+        return `Project ready. The agent said: ${made.reply ?? made.note}`;
+      },
+    });
+    sdk.plays.push({ when: "root router", run: async (o) => (await o.tools.execute("chats.project", { name: "Pantry", type: "tracker", goal: "Track the pantry." }), "Standing up Pantry.") });
+
+    expect((await kernel.handleOrchestratorTurn("make me a pantry tracker", { owner: true })).reply).toBe("Standing up Pantry.");
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    expect(answers(kernel.sessions.get(ROOT))[0]).toContain("Project ready. The agent said: Shelf page built.");
+    // The project's own turn held for its agent: no note landed in the project's thread.
+    const project = kernel.manifest.list().find((p) => p.name === "Pantry")!;
+    expect(answers(kernel.sessions.get(`project:${project.slug}`))).toEqual([]);
+  });
+
+  it("says a handed-over chat is waiting on the owner, then lands its answer once the owner decides", async () => {
+    writeFileSync(join(kernel.workspace.root, "notes.md"), "old");
+    sdk.plays.push({ when: CHILD, run: async (o) => (await o.tools.execute("files.rm", { path: "notes.md" }), "Removed the old notes.") });
+    sdk.plays.push({ when: "root router", run: async (o) => (await createChild(o), "Started.") });
+    await kernel.handleOrchestratorTurn("make me a cram sheet", { owner: true });
+
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(1));
+    const ask = kernel.approvals.pending().find((a) => a.conversationId === child())!;
+    expect(answers(kernel.sessions.get(ROOT))[0]).toContain(`@approval:${ask.id}`);
+    await kernel.approve(ask.id, undefined, { surface: "dashboard" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(ROOT))).toHaveLength(2));
+    expect(answers(kernel.sessions.get(ROOT))[1]).toContain("Removed the old notes.");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(answers(kernel.sessions.get(ROOT))).toHaveLength(2);
+  });
+
+  it("tells the owner once, for the final answer, when they asked where they will not read it, and never for a handoff", async () => {
+    sdk.plays.push({ when: CHILD, run: async () => "Done." });
+    sdk.plays.push({ when: 'orchestrator for the project "School"', run: async (o) => (await createChild(o), "Started.") });
+    const school = kernel.standUpProject({ name: "School", type: "notes" });
+    const tell = vi.spyOn(kernel.caretaker, "tell");
+    // The owner on Discord, speaking to the project: its answer lands in a chat they are not reading.
+    await kernel.handleProjectTurn(school.slug, "make me a cram sheet", { owner: true, channel: "discord" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(school.conversationId))).toHaveLength(1));
+    expect(tell).toHaveBeenCalledOnce();
+    expect(tell.mock.calls[0]![0]).toContain("Cram Sheet answered");
+
+    // A handoff's answer is read where it was handed from: nobody else is told of it.
+    tell.mockClear();
+    const side = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Side" });
+    await kernel.handoff({ from: side.id, to: child(), brief: "Cram sheets wanted.", ask: "add a page on pricing", by: "owner" });
+    await vi.waitFor(() => expect(answers(kernel.sessions.get(side.id))).toHaveLength(1));
+    expect(tell).not.toHaveBeenCalled();
+  });
+
+  it("tells the chat that asked when a restart stopped the chat it handed work to", async () => {
+    sdk.plays.push({ when: CHILD, run: () => new Promise<string>(() => undefined) });
+    sdk.plays.push({ when: "root router", run: async (o) => (await createChild(o), "Started.") });
+    await kernel.handleOrchestratorTurn("make me a cram sheet", { owner: true });
+    await vi.waitFor(() => expect(kernel.busyConversations()).toContain(child()));
+    kernel.close();
+    kernel = await boot();
+    kernel.markInterrupted();
+    kernel.markInterrupted();
+    const lines = kernel.sessions.get(ROOT).flatMap((m) => m.content.map((b) => (b.type === "text" ? b.text : "")));
+    expect(lines.filter((l) => l.includes("was stopped by a restart before it answered"))).toHaveLength(1);
+  });
+});
