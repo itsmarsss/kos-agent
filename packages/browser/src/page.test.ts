@@ -502,3 +502,16 @@ describe("a probe that meets a slow or changing page (audit 6)", () => {
     expect(await page.step({ wait: { text: "Some words", ms: 3000 } })).toBe('"Some words" appeared');
   });
 });
+
+describe("a navigation the device never answered (final check)", () => {
+  it("says it does not know where the tab is, rather than that the page is still loading", async () => {
+    const { session } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.navigate": () => {
+        throw new Error("the device did not answer Page.navigate in time");
+      },
+    });
+    const page = new Page(session);
+    await expect(page.goto("https://shop.example/next")).rejects.toThrow(/did not say whether https:\/\/shop\.example\/next opened/);
+  });
+});

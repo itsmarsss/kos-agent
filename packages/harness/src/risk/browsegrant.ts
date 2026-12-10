@@ -69,8 +69,16 @@ const DESTRUCTIVE =
 const STATE_PATHS =
   /\/(cart\/(add|change|clear|update)|cart\.js|wishlist\/add|logout|log-out|logoff|log-off|signout|sign-out|sign_out|unsubscribe(-all)?|delete(-account|-all)?|remove(-account|-all)?|destroy|panier\/ajouter|supprimer|deconnexion|d%c3%a9connexion|paiement)(?![a-z])/i;
 
-/** A query that names an action: ?action=delete, ?do=logout. */
-const STATE_QUERY = /^(delete|remove|destroy|logout|log-out|logoff|signout|sign-out|sign_out|unsubscribe|unsubscribe-all|empty|clear)(?![a-z])/i;
+/** A query value that names an action, camelCase split first: ?action=delete, ?do=logout, ?action=deleteItem. */
+const STATE_QUERY = /^(delete|remove|destroy|logout|log-out|logoff|signout|sign-out|sign_out|unsubscribe|unsubscribe-all|empty|clear)(?![a-z])/;
+
+/** A query key that is itself an action: WooCommerce's ?add-to-cart=123 and ?remove_item=abc. */
+const STATE_KEYS = /^(add[-_]to[-_]cart|remove[-_]item|empty[-_]cart|logout|delete|unsubscribe)(?![a-z])/;
+
+/** A word as an address carries it, its camelCase split and lowercased: deleteItem is delete-item. */
+function wordsOf(text: string): string {
+  return text.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+}
 
 /** Whether an address can change something by a GET: its path, or a query that names an action. */
 export function changesByGet(url: string): boolean {
@@ -81,7 +89,7 @@ export function changesByGet(url: string): boolean {
     return true;
   }
   if (STATE_PATHS.test(u.pathname)) return true;
-  return [...u.searchParams].some(([k, v]) => /^(action|do|cmd|op|method)$/i.test(k) && STATE_QUERY.test(v));
+  return [...u.searchParams].some(([k, v]) => STATE_KEYS.test(wordsOf(k)) || (/^(action|do|cmd|op|method)$/i.test(k) && STATE_QUERY.test(wordsOf(v))));
 }
 
 /**
@@ -324,7 +332,8 @@ export function grantStep(step: Step, facts: TargetFacts | undefined, index: num
     const field = (facts.tag === "input" && facts.type === "search") || facts.role === "searchbox" || ((facts.tag === "input" && (facts.type === "" || facts.type === "text")) || facts.role === "combobox") && SEARCH_FIELD.test(words.trim());
     if (!field || privateField(facts)) return "types into a field that is not a search";
     // A script's search form (no method, as many live searches are) takes an approved search when that field is all it sends; its buttons still ask.
-    const lone = facts.form !== undefined && facts.form.method === "" && facts.form.fields === 1;
+    // Its action is still the grant's: on a granted host over https, and not an address that changes something.
+    const lone = facts.form !== undefined && facts.form.method === "" && facts.form.fields === 1 && grantAllows(facts.form.action, hosts) && !changesByGet(facts.form.action);
     if (facts.form !== undefined && !lone && !readForm(facts.form, hosts, facts.frame)) return "types into a form that does not search on a granted site";
     run.searched = index;
     return undefined;

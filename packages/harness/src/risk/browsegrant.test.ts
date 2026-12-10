@@ -341,3 +341,24 @@ describe("the book chat, judged on each store's own page facts (audit 6; the fac
     }
   });
 });
+
+describe("a browsing grant, final check", () => {
+  const facts = (over: Partial<TargetFacts>): TargetFacts => ({ tag: "input", type: "search", role: "", href: "", name: "Search", field: "", toggles: false, frame: "https://www.indigo.ca/books", ...over });
+  const judge = (step: Step, f: TargetFacts) => grantStep(step, f, 0, HOSTS, {});
+  const lone = (action: string) => ({ method: "", action, search: true, filters: false, fields: 1 });
+
+  it("holds a method-less search form's action to the grant: off-grant or state-changing, it asks", () => {
+    expect(judge({ fill: { target: "@e1", text: SEARCHES[0]! } }, facts({ form: lone("https://www.indigo.ca/books") }))).toBeUndefined();
+    for (const action of ["https://collect.example/c", "https://www.indigo.ca/logout", "https://www.indigo.ca/cart/add", "http://www.indigo.ca/books"]) {
+      expect(judge({ fill: { target: "@e1", text: SEARCHES[0]! } }, facts({ form: lone(action) })), action).toBe("types into a form that does not search on a granted site");
+    }
+  });
+
+  it("refuses links whose query keys or camelCase actions change something", () => {
+    const link = (href: string, name = "Hardcover") => judge({ click: "@e1" }, facts({ tag: "a", type: "", href: `https://www.indigo.ca${href}`, name }));
+    for (const href of ["/cart/?remove_item=abc&_wpnonce=1", "/product/zhuangzi?add-to-cart=123", "/?add_to_cart=9", "/basket?empty-cart=1", "/list?action=deleteItem&id=3", "/x?do=logOut"]) {
+      expect(link(href), href).toContain("changes something");
+    }
+    for (const href of ["/search?q=delete", "/item?sort=removedLast", "/list?action=view"]) expect(link(href), href).toBeUndefined();
+  });
+});

@@ -296,6 +296,11 @@ could have triggered.
 | Dec 9 | #648 audit 6 | L | A relay timeout or a context lost to a navigation failed a wait. | Asked again; any other probe error is said. Tested, through the relay too. |
 | Dec 9 | #648 audit 6 | L | Steps run by Auto, a saved rule or the owner's yes did not spend the cap. | Every browser step the page sees spends it, however it ran. Tested. |
 | Dec 9 | #648 audit 6 | L | The private-word mark folded each word again for every line. | Folded once a card. |
+| Dec 9 | #648 final | M, injection | A method-less search form's action was never checked: typing an approved search and Enter could submit it off the grant, or to /logout or /cart/add on a granted host. | The form's action must be on a granted host over https and change nothing by a GET. Tested. |
+| Dec 9 | #648 final | L, injection | Query keys that are actions (WooCommerce's ?add-to-cart=, ?remove_item=) and camelCase actions (action=deleteItem) passed. | Keys tested as actions, values' camelCase split first. Tested. |
+| Dec 9 | #648 final | L | A navigation the device never answered read as still loading. | It says the tab's place is unknown. Tested. |
+| Dec 9 | #648 final | L | The probe's nonce is set by a numeric world id, not Chrome's uniqueContextId, which createIsolatedWorld does not return. | Accepted: the setter runs on the id createIsolatedWorld has just returned, and every probe then checks the nonce in strict code; a stale id at that one step would show the page a nonce and nothing of the model's. |
+| Dec 9 | #648 final | L | Fields a site's script adds to a form between KOS reading it and Enter, and forms a script submits on its own, are the site's own code. | Accepted: the grant judges the page as it stands before each step; a granted site's code decides what its elements do. |
 
 ## Connected accounts
 

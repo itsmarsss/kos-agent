@@ -739,7 +739,9 @@ export class Page {
     try {
       answer = await this.send("Page.navigate", { url }, this.limits.domMs);
     } catch (err) {
-      if (err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time/.test(err.message))) return { stillLoading: true };
+      if (err instanceof Error && err.message.endsWith("timed out")) return { stillLoading: true };
+      // The device never said whether the navigation went: not "still loading", which would read as on its way.
+      if (err instanceof Error && /did not answer .* in time/.test(err.message)) throw new Error(`the device did not say whether ${url} opened; look again before acting on the tab`);
       throw err;
     }
     const error = typeof answer["errorText"] === "string" ? answer["errorText"] : "";
