@@ -11,7 +11,7 @@
  * is. Code is left alone: a token inside backticks is being quoted, not used.
  */
 
-import { mentionIdOf, mentionSource, pathsIn } from "@kos/shared";
+import { mentionIdOf, mentionSource, pathsIn, refLabel } from "@kos/shared";
 
 const MENTION = new RegExp(mentionSource(["project", "page", "file", "schedule", "chat", "site", "blob", "agent", "approval"]), "g");
 
@@ -39,15 +39,24 @@ export function literal(text: string): string {
   return text.replace(MARKUP, "\\$&");
 }
 
+/** What a link's words cannot hold as themselves: literal's markup but the underscore, which inside a name ("book_crm_home") styles nothing. */
+const LABEL_MARKUP = /[\\*~`|>#@[\]()<]/g;
+
+/** A name as a link's words: one line, no format characters, its markup made literal, so it reads as the name and nothing else. */
+export function linkLabel(name: string): string {
+  return refLabel(name).replace(LABEL_MARKUP, "\\$&");
+}
+
 /**
  * literal, leaving the references and workspace paths in the words as they
  * are, so a step line still links what it names once the markup is made
- * literal around them.
+ * literal around them. A path stays as written, escapes and all: decoded
+ * here, a steered "uploads/a%5Bx%5D%28https%3A..." would become live markup.
  */
 export function literalWords(text: string): string {
   const gap = (part: string): string =>
     pathsIn(part)
-      .map((run) => (run.path ? run.path : literal(run.text)))
+      .map((run) => (run.path ? run.text : literal(run.text)))
       .join("");
   let out = "";
   let at = 0;
@@ -60,7 +69,8 @@ export function literalWords(text: string): string {
 
 /** Where a reference goes on the dashboard, mirroring the chip's own href. */
 export function mentionRoute(kind: string, id: string): string {
-  const enc = encodeURIComponent;
+  // Parentheses too, which encodeURIComponent leaves: an unbalanced one in a name would end a masked link early.
+  const enc = (part: string): string => encodeURIComponent(part).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"));
   switch (kind) {
     case "page":
       return `#/page/${enc(id)}`;
@@ -92,20 +102,21 @@ export function mentionRoute(kind: string, id: string): string {
  * a masked link would show as its own brackets.
  */
 export function plainMentions(text: string): string {
-  return outsideCode(text, (part) => part.replace(MENTION, (...m: (string | undefined)[]) => mentionIdOf(m)));
+  return outsideCode(text, (part) => part.replace(MENTION, (...m: (string | undefined)[]) => refLabel(mentionIdOf(m))));
 }
 
 /**
  * The text with every workspace path turned into a link to the file on the
  * dashboard, for a step line ("Read blobs/verity/blob.md") so the file it
- * names can be opened from where the step is read.
+ * names can be opened from where the step is read. The decoded name is the
+ * label (linkLabel); the route is built from it, encoded.
  */
 export function linkPaths(text: string, dashboardUrl?: string): string {
   const base = dashboardUrl?.replace(/\/+$/, "");
   if (!base) return text;
   return outsideCode(text, (part) =>
     pathsIn(part)
-      .map((run) => (run.path ? `[${run.path}](<${base}/${mentionRoute("file", run.path)}>)` : run.text))
+      .map((run) => (run.path ? `[${linkLabel(run.path)}](<${base}/${mentionRoute("file", run.path)}>)` : run.text))
       .join(""),
   );
 }
@@ -120,9 +131,10 @@ export function linkMentions(text: string, dashboardUrl?: string, labelOf?: Labe
     part.replace(MENTION, (...m: (string | undefined)[]) => {
       const kind = m[1] ?? "";
       const id = mentionIdOf(m);
-      // Brackets in a label would end the link early. A chat's id or a job's
-      // number is no name for a link; the kernel's label for it is.
-      const label = (labelOf?.(kind, id) ?? id).replace(/[[\]]/g, "");
+      // A chat's id or a job's number is no name for a link; the kernel's
+      // label for it is. As linkLabel has it: a decoded id can hold
+      // brackets, a link, a mention or a line break.
+      const label = linkLabel(labelOf?.(kind, id) ?? id);
       return base ? `[${label}](${base}/${mentionRoute(kind, id)})` : `**${label}**`;
     }),
   );
