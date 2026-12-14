@@ -79,6 +79,15 @@ export function fileRef(path: string): string {
   return writeRef("file", path);
 }
 
+/**
+ * A name as a chip or a link shows it: one line, with no invisible format
+ * characters. A decoded id can hold anything a file name can, and a bidi
+ * override or a line break in a label would make it read as something else.
+ */
+export function refLabel(name: string): string {
+  return name.replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim();
+}
+
 /** The id a match of `mentionSource` names, decoded: groups 2 and 3, whichever matched. */
 export function mentionIdOf(match: ArrayLike<string | undefined>): string {
   return decodeRefId(match[2] ?? match[3] ?? "");

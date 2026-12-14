@@ -1,27 +1,21 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
-import { decodeRefId, encodeRefId, fileRef, MENTION_SOURCE, mentionIdOf } from "./mentions.js";
+import { decodeRefId, encodeRefId, fileRef, MENTION_SOURCE, mentionIdOf, refLabel } from "./mentions.js";
 
 /** Every reference in the text, as kind and decoded id. */
 const refs = (text: string): [string, string][] => [...text.matchAll(new RegExp(MENTION_SOURCE, "g"))].map((m) => [m[1] ?? "", mentionIdOf(m)]);
 
-const NAMES = [
-  "notes/a.md",
-  "projects/hiring/uploads/Offer_Letter_-_Sam_Lee - SIGNED.pdf",
-  "uploads/100% done.pdf",
-  "uploads/a%20b.pdf",
-  "uploads/report (final) [v2].pdf",
-  "uploads/a]b.txt",
-  "uploads/café résumé 履歴書.pdf",
-  "uploads/emoji \u{1F600}.png",
-  "uploads/line\nbreak.txt",
-  "uploads/trailing.",
-  "chat:owner",
-];
+/** The round-trip vectors the Swift tests read too (packages/shared/fixtures/refids.json). */
+const { vectors } = JSON.parse(readFileSync(new URL("../fixtures/refids.json", import.meta.url), "utf8")) as { vectors: { name: string; written: string }[] };
 
 describe("file references", () => {
   it("round-trips any legal file name through write and read", () => {
-    for (const name of NAMES) expect(refs(`see ${fileRef(name)}, then stop`)).toEqual([["file", name]]);
+    for (const { name, written } of vectors) {
+      expect(encodeRefId(name)).toBe(written);
+      expect(refs(`see ${fileRef(name)}, then stop`)).toEqual([["file", name]]);
+    }
   });
 
   it("writes a name as itself where it can: bare, or bracketed with only %, ] and line breaks escaped", () => {
@@ -43,5 +37,10 @@ describe("file references", () => {
     expect(decodeRefId("100% done.pdf")).toBe("100% done.pdf");
     expect(decodeRefId("a%20b %zz %C3")).toBe("a b %zz %C3");
     expect(refs("@file:[uploads/100% done.pdf]")).toEqual([["file", "uploads/100% done.pdf"]]);
+  });
+
+  it("labels a name on one line with no invisible format characters", () => {
+    expect(refLabel("uploads/rtl \u202Egnp.exe")).toBe("uploads/rtl gnp.exe");
+    expect(refLabel("a\u200Bb\u2066c\u2069 \n line\r\nbreak")).toBe("abc line break");
   });
 });
