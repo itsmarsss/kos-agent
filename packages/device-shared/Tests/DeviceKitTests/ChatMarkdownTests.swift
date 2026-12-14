@@ -41,11 +41,19 @@ struct ChatMarkdownTests {
       #expect(!shown.contains("%20") && !shown.contains("@file"))
     }
     #expect(String(chatInline(RefId.write("file", "uploads/a [draft]_v2 100%.pdf")).characters).contains("uploads/a [draft]_v2 100%.pdf"))
-    for name in ["notes/a.md", "uploads/Wu - SIGNED.pdf", "uploads/100% done.pdf", "uploads/a%20b.pdf", "uploads/a]b (1).txt", "uploads/café 履歴書.pdf", "uploads/line\nbreak"] {
-      let written = RefId.encode(name)
-      let inner = written.hasPrefix("[") ? String(written.dropFirst().dropLast()) : written
-      #expect(RefId.decode(inner) == name)
+    // The vectors @kos/shared's own tests read, so the two write and read an id alike.
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/refids.json")
+    let vectors = try! JSONDecoder().decode(RefVectors.self, from: Data(contentsOf: fixture)).vectors
+    #expect(vectors.count > 10)
+    for v in vectors {
+      #expect(RefId.encode(v.name) == v.written, "\(v.name)")
+      let inner = v.written.hasPrefix("[") ? String(v.written.dropFirst().dropLast()) : v.written
+      #expect(RefId.decode(inner) == v.name, "\(v.name)")
     }
+    // A chip's words are one line with no format characters, its markdown literal.
+    #expect(RefId.label("uploads/rtl \u{202E}gnp.exe\nnext") == "uploads/rtl gnp.exe next")
+    let shown = String(chatInline(RefId.write("file", "uploads/~a~ \u{202E}x\ny.pdf")).characters)
+    #expect(shown.contains("uploads/~a~ x y.pdf"), "\(shown)")
     #expect(RefId.decode("100% done %zz") == "100% done %zz")
   }
 
@@ -134,4 +142,13 @@ struct ChatMarkdownTests {
     // The time outside the link is still a chip: the line ends on its words, not the token.
     #expect(String(styled.characters).hasSuffix("in 3 hours\u{2009}"))
   }
+}
+
+private struct RefVectors: Decodable {
+  struct Vector: Decodable {
+    let name: String
+    let written: String
+  }
+
+  let vectors: [Vector]
 }

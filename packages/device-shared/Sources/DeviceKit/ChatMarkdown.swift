@@ -301,9 +301,10 @@ private func references(_ text: String, _ pattern: String, words: (String, Strin
   return out
 }
 
-/// A name as a link's words, its markdown made literal: a file may be named "a [draft]_v2.pdf".
+/// A name as a link's words: one line with no format characters (`RefId.label`), its markdown made literal, since a
+/// file may be named "a [draft]_v2~.pdf".
 private func literal(_ name: String) -> String {
-  name.replacingOccurrences(of: #"([\\`*_\[\]])"#, with: #"\\$1"#, options: .regularExpression)
+  RefId.label(name).replacingOccurrences(of: #"([\\`*_~\[\]])"#, with: #"\\$1"#, options: .regularExpression)
 }
 
 /// A reference to one of the owner's artifacts, as an app that opens artifacts links it: `kos-artifact:<id>`.
