@@ -34,6 +34,21 @@ struct ChatMarkdownTests {
     #expect(!String(styled.characters).contains("@page"))
   }
 
+  @Test func namesAFileByItsRealNameHoweverTheReferenceCarriedIt() {
+    for text in ["the signed one, @file:uploads/Agreement_-_Wu%20-%20SIGNED.pdf", "the signed one, @file:[uploads/Agreement_-_Wu - SIGNED.pdf]"] {
+      let shown = String(chatInline(text).characters)
+      #expect(shown.contains("uploads/Agreement_-_Wu - SIGNED.pdf"), "\(shown)")
+      #expect(!shown.contains("%20") && !shown.contains("@file"))
+    }
+    #expect(String(chatInline(RefId.write("file", "uploads/a [draft]_v2 100%.pdf")).characters).contains("uploads/a [draft]_v2 100%.pdf"))
+    for name in ["notes/a.md", "uploads/Wu - SIGNED.pdf", "uploads/100% done.pdf", "uploads/a%20b.pdf", "uploads/a]b (1).txt", "uploads/café 履歴書.pdf", "uploads/line\nbreak"] {
+      let written = RefId.encode(name)
+      let inner = written.hasPrefix("[") ? String(written.dropFirst().dropLast()) : written
+      #expect(RefId.decode(inner) == name)
+    }
+    #expect(RefId.decode("100% done %zz") == "100% done %zz")
+  }
+
   @Test func linksAnArtifactReferenceOnlyWhereTheAppOpensArtifacts() {
     let text = "Made @page:[garden-plan], see @page:budget and @project:[Garden]"
     #expect(chatInline(text).runs.compactMap(\.link).isEmpty)

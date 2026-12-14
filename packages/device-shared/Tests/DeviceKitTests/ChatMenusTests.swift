@@ -35,6 +35,7 @@ struct ChatMenusTests {
     #expect(ChatMenus.option(.init(kind: "file", id: "notes/plan.md", label: "plan.md")).insert == "@file:notes/plan.md ")
     #expect(ChatMenus.option(.init(kind: "chat", id: "Trip to Rome", label: "Trip to Rome")).insert == "@chat:[Trip to Rome] ")
     #expect(ChatMenus.option(.init(kind: "channel", id: "general", label: "general")).insert == "#general ")
+    #expect(ChatMenus.option(.init(kind: "file", id: "uploads/100% [x].pdf", label: "x")).insert == "@file:[uploads/100%25 [x%5D.pdf] ")
     #expect(ChatMenus.option(.init(kind: "file", id: "a", label: "a")).hint == "file")
   }
 

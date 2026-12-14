@@ -227,8 +227,8 @@ public enum ChatBlock: Equatable {
 public func chatInline(_ text: String, size: CGFloat = KOSType.body.scaled, opens: Bool = false) -> AttributedString {
   var source = text
   // KOS's references, @page:[Budget] or @approval:6, as the names they stand for, marked for the violet chip the panel draws.
-  source = references(source, #"@([a-z]+):\[([^\]\n]+)\]"#) { kind, id in "[\(id)]" }
-  source = references(source, #"@([a-z]+):([\w.:/-]*\w)"#) { kind, id in "[\(kind) \(id)]" }
+  source = references(source, #"@([a-z]+):\[([^\]\n]+)\]"#) { kind, id in "[\(literal(id))]" }
+  source = references(source, "@([a-z]+):(\(RefId.plain))") { kind, id in "[\(kind) \(literal(id))]" }
   // A time, <t:1760845320:R>, as its words on this Mac's clock, marked for the grey chip; never inside a code span.
   // One in a link's words is plain words there.
   source = outsideCode(source) { part in
@@ -294,11 +294,16 @@ private func references(_ text: String, _ pattern: String, words: (String, Strin
   var out = text
   for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
     guard let whole = Range(m.range, in: text), let kind = Range(m.range(at: 1), in: text), let id = Range(m.range(at: 2), in: text) else { continue }
-    let named = String(text[id])
+    let named = RefId.decode(String(text[id]))
     let address = named.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_."))) ?? ""
     out.replaceSubrange(whole, with: "\(words(String(text[kind]), named))(\(referenceScheme):\(text[kind]):\(address))")
   }
   return out
+}
+
+/// A name as a link's words, its markdown made literal: a file may be named "a [draft]_v2.pdf".
+private func literal(_ name: String) -> String {
+  name.replacingOccurrences(of: #"([\\`*_\[\]])"#, with: #"\\$1"#, options: .regularExpression)
 }
 
 /// A reference to one of the owner's artifacts, as an app that opens artifacts links it: `kos-artifact:<id>`.
