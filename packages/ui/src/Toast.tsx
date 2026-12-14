@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, m } from "motion/react";
 
-import { MENTION_SOURCE, mentionIdOf } from "@kos/shared";
+import { MENTION_SOURCE, mentionIdOf, refLabel } from "@kos/shared";
 import { AlertIcon, announce, CheckIcon, CloseIcon, IconButton, InfoIcon, spring, WorkingDots } from "@kos/kit";
 
 /**
@@ -123,7 +123,7 @@ const MENTION = new RegExp(MENTION_SOURCE, "g");
  * is its number; anything else its name.
  */
 export function toastWords(text: string): string {
-  return text.replace(MENTION, (...m: (string | undefined)[]) => (m[1] === "approval" ? `#${mentionIdOf(m)}` : mentionIdOf(m)));
+  return text.replace(MENTION, (...m: (string | undefined)[]) => (m[1] === "approval" ? `#${mentionIdOf(m)}` : refLabel(mentionIdOf(m))));
 }
 
 /**

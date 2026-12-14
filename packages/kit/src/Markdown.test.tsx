@@ -217,6 +217,9 @@ describe("references in a message", () => {
       expect(container.textContent).not.toContain("%20");
       expect(container.textContent).not.toContain("SIGNED.pdf]");
     }
+    // A bidi override or a line break in a decoded name does not reach the chip.
+    const { container } = render(<Markdown text="@file:uploads/x%E2%80%AEfdp.exe%0Aok" />);
+    expect(container.querySelector(".chip-ref--file")?.textContent).toBe("uploads/xfdp.exe ok");
   });
 
   it("colours a chip by what kind of thing it is", () => {

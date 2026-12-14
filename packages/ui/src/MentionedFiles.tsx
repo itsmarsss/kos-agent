@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { DownloadIcon, ExternalIcon, IconButton, IconLink } from "@kos/kit";
-import { bytesWords, mentionIdOf, mentionSource } from "@kos/shared";
+import { bytesWords, mentionIdOf, mentionSource, refLabel } from "@kos/shared";
 
 import { api } from "./api.js";
 import { FileIcon, previewable } from "./FileIcon.js";
@@ -23,12 +23,21 @@ import { hrefFor } from "./routes.js";
 /** `@file:` mentions as the Markdown chips read them: a bare path, or a bracketed one. */
 const FILE_MENTION = new RegExp(mentionSource(["file"]), "g");
 
+/** A mentioned path: the name it decodes to, and as written when that differs (a file really named "a%20b.pdf"). */
+export interface MentionedPath {
+  path: string;
+  written?: string;
+}
+
+const tidy = (path: string): string => path.trim().replace(/^\.?\//, "").replace(/\/+$/, "");
+
 /** The distinct paths a message mentions, in the order they appear. */
-export function mentionedPaths(text: string): string[] {
-  const out: string[] = [];
+export function mentionedPaths(text: string): MentionedPath[] {
+  const out: MentionedPath[] = [];
   for (const m of text.matchAll(FILE_MENTION)) {
-    const path = mentionIdOf(m).trim().replace(/^\.?\//, "").replace(/\/+$/, "");
-    if (path && !out.includes(path)) out.push(path);
+    const path = tidy(mentionIdOf(m));
+    const written = tidy(m[2] ?? m[3] ?? "");
+    if (path && !out.some((p) => p.path === path)) out.push(written !== path ? { path, written } : { path });
   }
   return out;
 }
@@ -47,10 +56,15 @@ export interface Mentioned {
 /** One lookup per path for the life of the page: a chat lists the same file many times. */
 const known = new Map<string, Promise<Mentioned>>();
 
+/** A mentioned path as it is: by its decoded name, else as written, as the harness resolves one. */
+function lookupMentioned({ path, written }: MentionedPath): Promise<Mentioned> {
+  return lookup(path).then((found) => (found.kind !== "missing" || written === undefined ? found : lookup(written).then((alt) => (alt.kind === "missing" ? found : alt))));
+}
+
 function lookup(path: string): Promise<Mentioned> {
   const cached = known.get(path);
   if (cached) return cached;
-  const name = path.split("/").pop() ?? path;
+  const name = refLabel(path.split("/").pop() ?? path);
   const p = api
     .file(path)
     .then((f): Mentioned => ({ path, name, kind: "file", size: f.size, ...(f.language ? { language: f.language } : {}) }))
@@ -87,7 +101,7 @@ export function MentionedFiles({ text }: { text: string }): ReactElement | null 
       return;
     }
     let cancelled = false;
-    void Promise.all(paths.map(lookup)).then((all) => {
+    void Promise.all(paths.map(lookupMentioned)).then((all) => {
       if (!cancelled) setItems(all);
     });
     return () => {

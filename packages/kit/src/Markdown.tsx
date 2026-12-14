@@ -23,6 +23,7 @@ import {
   MENTION_SOURCE,
   mentionIdOf,
   parseBlock,
+  refLabel,
   readerTime,
   startsList,
   styleOf,
@@ -241,8 +242,10 @@ export function Mention({ kind, id, plain = false }: { kind: string; id: string;
   const names = useContext(Names);
   const links = useContext(RefLinks);
   // An approval's own name is its number.
-  const label = names?.resolve(kind, id) ?? (kind === "approval" ? `#${id}` : id);
-  const title = `${kind === "agent" ? "blob" : kind}: ${id}`;
+  // One line, with no format characters: a decoded file name can hold a bidi override or a line break.
+  // Drawn as written; a chip cannot look on disk, so a file really named "a%20b" reads as "a b" here (MentionedFiles finds it).
+  const label = refLabel(names?.resolve(kind, id) ?? (kind === "approval" ? `#${id}` : id));
+  const title = `${kind === "agent" ? "blob" : kind}: ${refLabel(id)}`;
   // A blob is a face, not a mark.
   const mark = kind === "blob" || kind === "agent" ? <Face seed={id} size={12} label={plain ? "" : `${id}'s face`} /> : undefined;
   // A kind the surface opens in place (a tab) is opened there; its href is only where it lands without that.
