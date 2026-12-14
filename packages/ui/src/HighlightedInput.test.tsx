@@ -14,6 +14,10 @@ describe("bracketed references", () => {
     );
   });
 
+  it("colours a URL-encoded path as one reference", () => {
+    expect(highlightPieces("see @file:uploads/Wu%20-%20SIGNED.pdf now").find((p) => p.kind === "file")?.text).toBe("@file:uploads/Wu%20-%20SIGNED.pdf");
+  });
+
   it("still colours the plain form", () => {
     expect(
       highlightPieces("@project:budget_tracker").find((p) => p.kind === "project")

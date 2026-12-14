@@ -18,6 +18,7 @@ describe("a toast", () => {
   it("says a reference as a reader would, never as its token", () => {
     expect(toastWords("Approved @approval:2. Fetch a web address: running now.")).toBe("Approved #2. Fetch a web address: running now.");
     expect(toastWords("Moved to @project:[Home lab]")).toBe("Moved to Home lab");
+    expect(toastWords("Saved @file:uploads/a%20b.pdf")).toBe("Saved uploads/a b.pdf");
   });
 
   it("offers Undo when there is one, and goes once it is pressed", () => {

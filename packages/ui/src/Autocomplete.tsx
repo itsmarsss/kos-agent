@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { ease } from "@kos/kit";
-import { MENTION_KINDS } from "@kos/shared";
+import { MENTION_KINDS, writeRef } from "@kos/shared";
 
 import { api } from "./api.js";
 
@@ -171,12 +171,7 @@ export function useSuggestions(trigger: Trigger | null, options: SuggestionOptio
             // carry. A schedule is named by the owner and usually has spaces
             // in it, so this inserted a reference that read as far as the
             // first space and pointed at nothing.
-            insert:
-              mn.kind === "channel"
-                ? `#${mn.id}`
-                : /^[A-Za-z0-9._/-]*[A-Za-z0-9_/-]$/.test(mn.id)
-                  ? `@${mn.kind}:${mn.id}`
-                  : `@${mn.kind}:[${mn.id}]`,
+            insert: mn.kind === "channel" ? `#${mn.id}` : writeRef(mn.kind, mn.id),
             label: mn.label,
             kind: mn.kind,
             ...(mn.hint ? { hint: mn.hint } : {}),

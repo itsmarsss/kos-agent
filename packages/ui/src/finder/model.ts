@@ -100,11 +100,6 @@ export function trail(path: string, root: string, rootName: string): { path: str
   return out;
 }
 
-/** A reference to a file as the composer writes one, bracketed when the path has a space or other characters a plain one cannot hold. */
-export function fileMention(path: string): string {
-  return /^[A-Za-z0-9._/-]*[A-Za-z0-9_/-]$/.test(path) ? `@file:${path}` : `@file:[${path}]`;
-}
-
 /** A name for a new thing in a folder that nothing has yet: "untitled folder", then "untitled folder 2". */
 export function freeName(taken: Iterable<string>, base: string): string {
   const names = new Set([...taken].map((n) => n.toLowerCase()));

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { DownloadIcon, ExternalIcon, IconButton, IconLink } from "@kos/kit";
-import { bytesWords } from "@kos/shared";
+import { bytesWords, mentionIdOf, mentionSource } from "@kos/shared";
 
 import { api } from "./api.js";
 import { FileIcon, previewable } from "./FileIcon.js";
@@ -21,13 +21,13 @@ import { hrefFor } from "./routes.js";
  */
 
 /** `@file:` mentions as the Markdown chips read them: a bare path, or a bracketed one. */
-const FILE_MENTION = /@file:(?:\[([^\]]+)\]|([A-Za-z0-9._/-]*(?::[A-Za-z0-9._/-]+)*[A-Za-z0-9_/-]))/g;
+const FILE_MENTION = new RegExp(mentionSource(["file"]), "g");
 
 /** The distinct paths a message mentions, in the order they appear. */
 export function mentionedPaths(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(FILE_MENTION)) {
-    const path = (m[1] ?? m[2] ?? "").trim().replace(/^\.?\//, "").replace(/\/+$/, "");
+    const path = mentionIdOf(m).trim().replace(/^\.?\//, "").replace(/\/+$/, "");
     if (path && !out.includes(path)) out.push(path);
   }
   return out;

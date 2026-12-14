@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
+import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, ChatFlags, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
@@ -94,7 +94,6 @@ import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
 import { hrefFor } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
-import { fileMention } from "./finder/model.js";
 import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
@@ -335,7 +334,7 @@ export function ChatsPage({
   /** Files asked about from the panel beside the chat: referenced in its composer. */
   const askAboutFiles = (paths: string[]): void => {
     drawer.close();
-    addToDraft(paths.map(fileMention).join(" "));
+    addToDraft(paths.map((path) => fileRef(path)).join(" "));
   };
   // The tools a typed block's Send may name; none known, it offers no Send.
   const [toolNames, setToolNames] = useState<string[]>([]);

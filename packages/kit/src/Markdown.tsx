@@ -21,6 +21,7 @@ import {
   mathOf,
   type MdList,
   MENTION_SOURCE,
+  mentionIdOf,
   parseBlock,
   readerTime,
   startsList,
@@ -316,9 +317,9 @@ const INLINE: Array<{
   {
     re: MENTION,
     render: (m, k) => (
-      // Bracketed or plain, whichever branch matched. A schedule is named by
-      // its owner and usually has spaces, so the plain form cannot carry it.
-      <Mention key={k} kind={m[1] ?? ""} id={m[2] ?? m[3] ?? ""} />
+      // Bracketed or plain, whichever branch matched, read as the name it
+      // stands for: a file's real name, not the %20 a model wrote for its space.
+      <Mention key={k} kind={m[1] ?? ""} id={mentionIdOf(m)} />
     ),
   },
   {

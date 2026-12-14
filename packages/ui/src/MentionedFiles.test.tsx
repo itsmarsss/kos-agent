@@ -28,6 +28,8 @@ describe("files mentioned in a message", () => {
       "projects/a/My Notes.md",
     ]);
     expect(mentionedPaths("nothing here")).toEqual([]);
+    // A space a model wrote as %20 is the file's own space, and a % in a bracketed name is the name's.
+    expect(mentionedPaths("@file:uploads/Wu%20-%20SIGNED.pdf and @file:[uploads/100% done.pdf]")).toEqual(["uploads/Wu - SIGNED.pdf", "uploads/100% done.pdf"]);
   });
 
   it("shows a file, a folder and a missing path each for what it is", async () => {
