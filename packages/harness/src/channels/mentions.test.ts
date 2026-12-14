@@ -83,3 +83,13 @@ describe("linkPaths", () => {
     expect(linkPaths("Read blobs/verity/blob.md")).toBe("Read blobs/verity/blob.md");
   });
 });
+
+describe("a file named with spaces", () => {
+  it("links it by its real name, however the reference carried it", () => {
+    const base = "http://localhost:4317";
+    const link = "[uploads/Wu - SIGNED.pdf](http://localhost:4317/#/files/uploads%2FWu%20-%20SIGNED.pdf)";
+    expect(linkMentions("@file:uploads/Wu%20-%20SIGNED.pdf", base)).toBe(link);
+    expect(linkMentions("@file:[uploads/Wu - SIGNED.pdf]", base)).toBe(link);
+    expect(plainMentions("@file:uploads/Wu%20-%20SIGNED.pdf.")).toBe("uploads/Wu - SIGNED.pdf.");
+  });
+});

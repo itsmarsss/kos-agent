@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fileRef } from "@kos/shared";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -1675,6 +1676,34 @@ describe("handleApiRequest", () => {
       expect(guest).not.toContain("<p>books</p>");
       expect(guest).not.toContain("NOTE-BODY");
       expect(guest).toMatch(/Not shown, since a guest named them/);
+    });
+
+    it("resolves a mentioned file by its real name however the words carry it, and only inside the workspace", () => {
+      const dir = join(root, "projects/prep/uploads");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "Agreement_-_Wu - SIGNED.pdf.txt"), "SIGNED-BODY");
+      writeFileSync(join(dir, "résumé (final) 100%.txt"), "RESUME-BODY");
+      writeFileSync(join(dir, "a%20b.txt"), "LITERAL-BODY");
+      const mine = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Prep" });
+      const resolve = (text: string): string =>
+        (kernel as unknown as { resolveMentions: (t: string, c: string, w: { owner: boolean }) => string | null }).resolveMentions(text, mine.id, { owner: true }) ?? "";
+      // As a model wrote it: URL-encoded, which stopped at the first %; then bracketed, as KOS writes it.
+      expect(resolve("the signed one, @file:projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt\n\nDoes it")).toContain("SIGNED-BODY");
+      expect(resolve("@file:[projects/prep/uploads/Agreement_-_Wu - SIGNED.pdf.txt]")).toContain("SIGNED-BODY");
+      expect(resolve(`${fileRef("projects/prep/uploads/résumé (final) 100%.txt")} please`)).toContain("RESUME-BODY");
+      // A name that is itself escaped is found as written when nothing has the decoded name.
+      expect(resolve("@file:[projects/prep/uploads/a%20b.txt]")).toContain("LITERAL-BODY");
+      // Wrapped across a line break, plain or bracketed.
+      expect(resolve("@file:projects/prep/uploads/Agreement_-_Wu%20-%20\nSIGNED.pdf.txt")).toContain("SIGNED-BODY");
+      expect(resolve("@file:[projects/prep/uploads/Agreement_-_Wu -\nSIGNED.pdf.txt]")).toContain("SIGNED-BODY");
+      // A path pasted bare with %20 is the file it names; one that names nothing is left alone.
+      const bare = resolve("what about projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt?");
+      expect(bare).toContain("File projects/prep/uploads/Agreement_-_Wu - SIGNED.pdf.txt:\nSIGNED-BODY");
+      expect(resolve("and projects/prep/uploads/nothing%20here.txt")).toBe("");
+      // Escapes do not walk out of the workspace.
+      const out = resolve("@file:..%2F..%2Fetc%2Fpasswd and projects/..%2F..%2F..%2Fetc%2Fhosts");
+      expect(out).not.toMatch(/root:|localhost/);
+      expect(out).toMatch(/File \.\.\/\.\.\/etc\/passwd: /);
     });
 
     it("shows a project's chat or a blob's thread KOS's own records only as its tools reach them, and the root all of them", () => {

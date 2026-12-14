@@ -24,7 +24,7 @@ import {
 } from "discord.js";
 import { randomBytes } from "node:crypto";
 
-import { blocksToText, CHANNEL_TOKEN, sendRequestOf, withUnixTimes, type KosBlock, type TaintSource } from "@kos/shared";
+import { blocksToText, CHANNEL_TOKEN, mentionIdOf, mentionSource, sendRequestOf, withUnixTimes, type KosBlock, type TaintSource } from "@kos/shared";
 
 import { FILE_MAX_BYTES, isAudio, isReadable, megabytes, type Attachment } from "../kernel/attachments.js";
 import type { Access, Audience, ChannelMessage, ChannelRef, Listen, MakePlace, MemberInfo, NamedMember, Reaction, ServerPlace, ServerRole } from "../tools/discord.js";
@@ -93,7 +93,7 @@ const THINKING = "-# thinking…";
 /** Discord's limits on uploads: files per message, bytes per file. */
 const DISCORD_FILES = 10;
 /** A workspace file named in words: `@file:path` or `@file:[a path with spaces]`. */
-const FILE_REF = /@file:(?:\[([^\]]+)\]|([A-Za-z0-9._/-]*[A-Za-z0-9_/-]))/g;
+const FILE_REF = new RegExp(mentionSource(["file"]), "g");
 /** What Discord shows a preview of: pictures and PDFs. */
 const UPLOADS = /\.(png|jpe?g|gif|webp|pdf)$/i;
 /** How many typed blocks' buttons are kept answerable. */
@@ -3194,7 +3194,7 @@ export class DiscordAdapter implements ChannelAdapter {
     const paths = new Set<string>();
     outsideCode(text, (part) => {
       for (const m of part.matchAll(FILE_REF)) {
-        const path = (m[1] ?? m[2] ?? "").trim();
+        const path = mentionIdOf(m).trim();
         if (UPLOADS.test(path) && !have.has(path)) paths.add(path);
       }
       return part;

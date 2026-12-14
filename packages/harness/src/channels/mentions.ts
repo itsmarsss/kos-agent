@@ -11,10 +11,9 @@
  * is. Code is left alone: a token inside backticks is being quoted, not used.
  */
 
-import { pathsIn } from "@kos/shared";
+import { mentionIdOf, mentionSource, pathsIn } from "@kos/shared";
 
-const MENTION =
-  /@(project|page|file|schedule|chat|site|blob|agent|approval):(?:\[([^\]]+)\]|([A-Za-z0-9._/-]*(?::[A-Za-z0-9._/-]+)*[A-Za-z0-9_/-]))/g;
+const MENTION = new RegExp(mentionSource(["project", "page", "file", "schedule", "chat", "site", "blob", "agent", "approval"]), "g");
 
 /** Fenced blocks and inline code, which are not rewritten. */
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/g;
@@ -93,7 +92,7 @@ export function mentionRoute(kind: string, id: string): string {
  * a masked link would show as its own brackets.
  */
 export function plainMentions(text: string): string {
-  return outsideCode(text, (part) => part.replace(MENTION, (_whole, _kind: string, bracketed?: string, plain?: string) => bracketed ?? plain ?? ""));
+  return outsideCode(text, (part) => part.replace(MENTION, (...m: (string | undefined)[]) => mentionIdOf(m)));
 }
 
 /**
@@ -118,8 +117,9 @@ export type LabelOf = (kind: string, id: string) => string | undefined;
 export function linkMentions(text: string, dashboardUrl?: string, labelOf?: LabelOf): string {
   const base = dashboardUrl?.replace(/\/+$/, "");
   return outsideCode(text, (part) =>
-    part.replace(MENTION, (_whole, kind: string, bracketed?: string, plain?: string) => {
-      const id = bracketed ?? plain ?? "";
+    part.replace(MENTION, (...m: (string | undefined)[]) => {
+      const kind = m[1] ?? "";
+      const id = mentionIdOf(m);
       // Brackets in a label would end the link early. A chat's id or a job's
       // number is no name for a link; the kernel's label for it is.
       const label = (labelOf?.(kind, id) ?? id).replace(/[[\]]/g, "");
