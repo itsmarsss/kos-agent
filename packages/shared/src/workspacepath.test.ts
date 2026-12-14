@@ -18,3 +18,13 @@ describe("pathsIn", () => {
     expect(pathsIn("")).toEqual([]);
   });
 });
+
+describe("pathsIn, escaped", () => {
+  it("reads a path written with percent escapes whole, naming the decoded path", () => {
+    expect(pathsIn("see projects/x/uploads/Wu%20-%20SIGNED.pdf.")).toEqual([
+      { text: "see " },
+      { text: "projects/x/uploads/Wu%20-%20SIGNED.pdf", path: "projects/x/uploads/Wu - SIGNED.pdf" },
+      { text: "." },
+    ]);
+  });
+});
