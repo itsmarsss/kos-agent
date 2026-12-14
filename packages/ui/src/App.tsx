@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, When } from "@kos/kit";
-import { errorWords, slugWords } from "@kos/shared";
+import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
   type FailingJob,
@@ -40,7 +40,6 @@ import { DashboardRefs } from "./refs.js";
 import { QuickAsk } from "./QuickAsk.js";
 import { browsingNow, useProgress } from "./progress.js";
 import { FilesPage } from "./FilesPage.js";
-import { fileMention } from "./finder/model.js";
 import { AgentsPage } from "./AgentsPage.js";
 import { BuildsPage } from "./BuildsPage.js";
 import { SettingsPage } from "./SettingsPage.js";
@@ -1196,7 +1195,7 @@ export function App(): React.ReactElement {
         onOpen={(p) => go({ name: "files", path: p })}
         onAsk={(paths) => {
           // A question about files goes to KOS's own chat, the files referenced in its composer.
-          setCompose({ text: paths.map(fileMention).join(" "), n: Date.now() });
+          setCompose({ text: paths.map((path) => fileRef(path)).join(" "), n: Date.now() });
           const kosChat = conversations.find((c) => c.kind === "orchestrator");
           go(kosChat ? { name: "chats", id: kosChat.id } : { name: "chats" });
         }}

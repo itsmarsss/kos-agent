@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { runAgent, type Inference } from "../agent/loop.js";
 import { PressRoutes } from "../channels/presses.js";
@@ -191,13 +191,13 @@ import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./con
 import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
-import { parseMentions } from "./mentions.js";
+import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, originOf, QUOTE_HEAD, SCHEDULE_FIRED } from "./origin.js";
 import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -1572,7 +1572,7 @@ export class Kernel {
         // Where this message's files now live, so the model refers to them
         // by path and anything else can open them later.
         const keptNote = opts.kept?.length
-          ? `Files attached to this message are kept in the workspace: ${opts.kept.map((f) => fileMention(f.path)).join(", ")}. Refer to them by that path; any chat or blob can read them with files.read.`
+          ? `Files attached to this message are kept in the workspace: ${opts.kept.map((f) => keptRef(f.path)).join(", ")}. Refer to them by that path; any chat or blob can read them with files.read.`
           : null;
         // A guest's message is told apart from the owner's: untrusted, and
         // answered as the brief allows rather than as the owner's word.
@@ -5444,7 +5444,7 @@ export class Kernel {
         home: this.fileHome(download.conversationId).folder,
       });
       if (download.conversationId) {
-        this.progress.emit({ kind: "note", conversationId: download.conversationId, text: `Downloaded @file:${settled.path}` });
+        this.progress.emit({ kind: "note", conversationId: download.conversationId, text: `Downloaded ${fileRef(settled.path)}` });
       }
     } catch (err) {
       console.error(`[browser] download not placed: ${err instanceof Error ? err.message : String(err)}`);
@@ -6279,7 +6279,8 @@ export class Kernel {
    * it is worth the prompt space, unlike everything else in the workspace.
    */
   private resolveMentions(text: string, conversationId: string | undefined, who: { guest?: GuestOrigin; owner: boolean }): string | null {
-    const refs = parseMentions(text);
+    // Only the owner's own words are looked up on disk for a pasted path: a guest's or a schedule's could probe what exists.
+    const refs = [...parseMentions(text), ...(who.owner && !who.guest ? this.escapedPathsIn(text) : [])];
     // A #word that names no channel is a word, not a dead reference. For a
     // guest's work only the room's own channel is one: the rest stay words.
     const channels = this.discord
@@ -6290,7 +6291,7 @@ export class Kernel {
     const parts: string[] = channels.map((place) => this.channelContext(place));
     // A guest's words resolve only what a guest's own tools read: the channels, and nothing of the owner's.
     if (who.guest) {
-      if (refs.length) parts.push(`Not shown, since a guest named them and a guest's turn reaches none of them: ${refs.map((r) => `@${r.kind}:${r.id}`).join(", ")}.`);
+      if (refs.length) parts.push(`Not shown, since a guest named them and a guest's turn reaches none of them: ${refs.map((r) => writeMention(r.kind, r.id)).join(", ")}.`);
       return parts.length ? ["## Referenced in this message", ...parts].join("\n\n") : null;
     }
     // What a mention shows, this chat's tools could read: an artifact is fenced to its owner's chats either way.
@@ -6458,24 +6459,52 @@ export class Kernel {
         );
         continue;
       }
+      // The file the words name, by the id read or, when no file has it, another reading of what was written.
+      const path = this.workspaceFileExists(ref.id) ? ref.id : (ref.alts?.find((alt) => this.workspaceFileExists(alt)) ?? ref.id);
       try {
         // As files.read reads it: never KOS's own state, and an artifact's file only from its owner's chats.
-        if (isKosState(this.workspace, ref.id)) throw new Error(".kos is KOS's own state and is not shown");
-        const why = artifactFileRefusal(this.pages, ref.id, reach, "read");
+        if (isKosState(this.workspace, path)) throw new Error(".kos is KOS's own state and is not shown");
+        const why = artifactFileRefusal(this.pages, path, reach, "read");
         if (why) throw new Error(`not shown; ${why}`);
-        const file = readWorkspaceFile(this.workspace, ref.id);
+        const file = readWorkspaceFile(this.workspace, path);
         parts.push(
           file.text === undefined
-            ? `File ${ref.id}: not shown (${file.omitted ?? "unreadable"}).`
-            : `File ${ref.id}:\n${file.text}`,
+            ? `File ${path}: not shown (${file.omitted ?? "unreadable"}).`
+            : `File ${path}:\n${file.text}`,
         );
       } catch (err) {
         parts.push(
-          `File ${ref.id}: ${err instanceof Error ? err.message : "could not be read"}`,
+          `File ${path}: ${err instanceof Error ? err.message : "could not be read"}`,
         );
       }
     }
     return ["## Referenced by the owner in this message", ...parts].join("\n\n");
+  }
+
+  /**
+   * Workspace paths pasted bare with percent escapes ("uploads/a%20b.pdf", as
+   * a link carries a space), each read as the file it names when there is
+   * one: the model would look the escaped path up and find nothing. A bare
+   * path without escapes is left to the model, who can read it as written.
+   */
+  private escapedPathsIn(text: string): ParsedMention[] {
+    const named = new Set(parseMentions(text).flatMap((ref) => (ref.kind === "file" ? [ref.id, ...(ref.alts ?? [])] : [])));
+    const out: ParsedMention[] = [];
+    for (const { text: written, path } of pathsIn(text)) {
+      if (path === undefined || path === written || named.has(path) || !this.workspaceFileExists(path)) continue;
+      named.add(path);
+      out.push({ kind: "file", id: path });
+    }
+    return out;
+  }
+
+  /** Whether a workspace-relative path is a file inside the workspace; one that would leave it is not. */
+  private workspaceFileExists(path: string): boolean {
+    try {
+      return statSync(this.workspace.resolve(path)).isFile();
+    } catch {
+      return false;
+    }
   }
 
   /** Who a chat is to the fences, for what its mentions may show: as reachOf has it for the same chat's tool calls. */
@@ -6790,9 +6819,14 @@ export class Kernel {
   }
 }
 
+/**
+ * A kept file as the turn is told of it: its reference, and when the
+ * reference had to escape part of the name (a "%", a "]", a line break),
+ * the path as files.read takes it, since the tools read a path as written.
+ */
+function keptRef(path: string): string {
+  return /[%\]\r\n]/.test(path) ? `${fileRef(path)} (files.read path ${JSON.stringify(path)})` : fileRef(path);
+}
+
 /** Seed a nightly workspace git snapshot if the owner has not defined one. */
 
-/** A path as an @file: reference, bracketed when it has a space or anything else the plain form cannot carry. */
-function fileMention(path: string): string {
-  return /^[A-Za-z0-9._/-]*[A-Za-z0-9_/-]$/.test(path) ? `@file:${path}` : `@file:[${path}]`;
-}

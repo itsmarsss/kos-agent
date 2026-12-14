@@ -230,7 +230,7 @@ export { isState, STATE_WORDS, stateOfRun, type State, type StateTone } from "./
 export { KIND_WORDS, kindWord, providerWord, scheduleName, slugWords, SYSTEM_SCHEDULE_ABOUT, SYSTEM_SCHEDULES } from "./words.js";
 export { pathsIn, type PathPart } from "./workspacepath.js";
 export { CHANNEL_TOKEN, channelNamesIn, surfaceName } from "./channel.js";
-export { MENTION_KINDS, MENTION_SOURCE, type MentionKind } from "./mentions.js";
+export { decodeRefId, fileRef, MENTION_KINDS, MENTION_SOURCE, mentionIdOf, mentionSource, PLAIN_ID_SOURCE, refLabel, writeRef, type MentionKind } from "./mentions.js";
 export { MATH, displayMathAt, mathOf, type MathSource } from "./math.js";
 export { desaturateHex, hexOfHsv, hsvOfHex, type Hsv } from "./colour.js";
 export { COLOURS, EASE, FLOAT_SHADOW, HOVER, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SPRING, TOUCH, TYPE, type ColourToken, type DashboardTheme, type DrawnTheme, type ThemeMode } from "./design.js";

@@ -86,10 +86,9 @@ public enum ChatMenus {
     }
   }
 
-  /// A thing to name, written as the dashboard writes it: plain when its id allows, in brackets when not.
+  /// A thing to name, written as the dashboard writes it (`RefId`): plain when its id allows, in brackets when not.
   public static func option(_ mention: Mention) -> Option {
-    let plain = mention.id.range(of: #"^[A-Za-z0-9._/-]*[A-Za-z0-9_/-]$"#, options: .regularExpression) != nil
-    let insert = mention.kind == "channel" ? "#\(mention.id) " : plain ? "@\(mention.kind):\(mention.id) " : "@\(mention.kind):[\(mention.id)] "
+    let insert = mention.kind == "channel" ? "#\(mention.id) " : "\(RefId.write(mention.kind, mention.id)) "
     return Option(insert: insert, label: mention.label, hint: mention.hint ?? mention.kind)
   }
 

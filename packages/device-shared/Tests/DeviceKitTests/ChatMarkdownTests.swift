@@ -34,6 +34,29 @@ struct ChatMarkdownTests {
     #expect(!String(styled.characters).contains("@page"))
   }
 
+  @Test func namesAFileByItsRealNameHoweverTheReferenceCarriedIt() {
+    for text in ["the signed one, @file:uploads/Agreement_-_Wu%20-%20SIGNED.pdf", "the signed one, @file:[uploads/Agreement_-_Wu - SIGNED.pdf]"] {
+      let shown = String(chatInline(text).characters)
+      #expect(shown.contains("uploads/Agreement_-_Wu - SIGNED.pdf"), "\(shown)")
+      #expect(!shown.contains("%20") && !shown.contains("@file"))
+    }
+    #expect(String(chatInline(RefId.write("file", "uploads/a [draft]_v2 100%.pdf")).characters).contains("uploads/a [draft]_v2 100%.pdf"))
+    // The vectors @kos/shared's own tests read, so the two write and read an id alike.
+    let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/refids.json")
+    let vectors = try! JSONDecoder().decode(RefVectors.self, from: Data(contentsOf: fixture)).vectors
+    #expect(vectors.count > 10)
+    for v in vectors {
+      #expect(RefId.encode(v.name) == v.written, "\(v.name)")
+      let inner = v.written.hasPrefix("[") ? String(v.written.dropFirst().dropLast()) : v.written
+      #expect(RefId.decode(inner) == v.name, "\(v.name)")
+    }
+    // A chip's words are one line with no format characters, its markdown literal.
+    #expect(RefId.label("uploads/rtl \u{202E}gnp.exe\nnext") == "uploads/rtl gnp.exe next")
+    let shown = String(chatInline(RefId.write("file", "uploads/~a~ \u{202E}x\ny.pdf")).characters)
+    #expect(shown.contains("uploads/~a~ x y.pdf"), "\(shown)")
+    #expect(RefId.decode("100% done %zz") == "100% done %zz")
+  }
+
   @Test func linksAnArtifactReferenceOnlyWhereTheAppOpensArtifacts() {
     let text = "Made @page:[garden-plan], see @page:budget and @project:[Garden]"
     #expect(chatInline(text).runs.compactMap(\.link).isEmpty)
@@ -119,4 +142,13 @@ struct ChatMarkdownTests {
     // The time outside the link is still a chip: the line ends on its words, not the token.
     #expect(String(styled.characters).hasSuffix("in 3 hours\u{2009}"))
   }
+}
+
+private struct RefVectors: Decodable {
+  struct Vector: Decodable {
+    let name: String
+    let written: String
+  }
+
+  let vectors: [Vector]
 }

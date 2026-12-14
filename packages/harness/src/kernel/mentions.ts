@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { MENTION_SOURCE } from "@kos/shared";
+import { decodeRefId, MENTION_SOURCE, mentionIdOf, PLAIN_ID_SOURCE, writeRef } from "@kos/shared";
 
 import type { Workspace } from "../store/workspace.js";
 
@@ -290,23 +290,33 @@ export function mentionToken(mention: Mention): string {
 }
 
 /**
- * Write a reference to something, bracketing the id when it needs it.
- *
- * A schedule is named by the owner and usually has spaces in it. The plain
- * form allowed none, so the picker inserted "@schedule:9 AM Pinger Test" and
- * the parser read "@schedule:9": most jobs could not be pointed at at all.
+ * Write a reference to something, bracketing the id when it needs it
+ * (@kos/shared's writeRef says how, and why).
  */
 export function writeMention(kind: MentionKind, id: string): string {
   // A channel is written as Discord writes it.
   if (kind === "channel") return `#${id}`;
-  return PLAIN_ID.test(id) ? `@${kind}:${id}` : `@${kind}:[${id}]`;
+  return writeRef(kind, id);
 }
-
-/** Ids that need no brackets, matching the unbracketed half of TOKEN. */
-const PLAIN_ID = /^[A-Za-z0-9._/-]*(?::[A-Za-z0-9._/-]+)*[A-Za-z0-9_/-]$/;
 
 /** A mention as @kos/shared writes one (MENTION_SOURCE says why its id is shaped so, and its groups). */
 const TOKEN = new RegExp(MENTION_SOURCE, "g");
+
+/** The rest of a plain id carried on to the next line, as a pasted path wraps: one line break, then id characters. */
+const WRAPPED = new RegExp(String.raw`^\r?\n(${PLAIN_ID_SOURCE})`);
+
+/** A reference in a message: its kind, the id it names, and other readings of what was written, for a file not found. */
+export interface ParsedMention {
+  kind: MentionKind;
+  id: string;
+  /**
+   * What else the words may have meant, most likely first: the id as written
+   * when decoding changed it (a file named "a%20b.pdf"), the path carried on
+   * past a line break, a bracketed id's line break read as a space or as
+   * nothing. Only a file is looked up by them.
+   */
+  alts?: string[];
+}
 
 /**
  * Pull the references out of a message.
@@ -314,17 +324,31 @@ const TOKEN = new RegExp(MENTION_SOURCE, "g");
  * Returned in the order written and deduped, so a message naming the same file
  * twice does not have it resolved and attached twice.
  */
-export function parseMentions(text: string): { kind: MentionKind; id: string }[] {
-  const out: { kind: MentionKind; id: string }[] = [];
+export function parseMentions(text: string): ParsedMention[] {
+  const out: ParsedMention[] = [];
   const seen = new Set<string>();
   for (const match of text.matchAll(TOKEN)) {
-    // Bracketed or plain, whichever branch matched.
-    const id = match[2] ?? match[3];
+    const id = mentionIdOf(match);
     if (!id) continue;
     const key = `${match[1]}:${id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ kind: (match[1] === "agent" ? "blob" : match[1]) as MentionKind, id });
+    const alts = readingsOf(match, text);
+    out.push({ kind: (match[1] === "agent" ? "blob" : match[1]) as MentionKind, id, ...(alts.length ? { alts } : {}) });
   }
   return out;
+}
+
+/** The other readings of a reference's id, as ParsedMention.alts has them. */
+function readingsOf(match: RegExpMatchArray, text: string): string[] {
+  const written = match[2] ?? match[3] ?? "";
+  const id = decodeRefId(written);
+  const out: string[] = [written];
+  if (match[3] !== undefined) {
+    const more = WRAPPED.exec(text.slice((match.index ?? 0) + match[0].length))?.[1];
+    if (more) out.push(id + decodeRefId(more), written + more);
+  } else if (/[\r\n]/.test(id)) {
+    out.push(id.replace(/\s*\r?\n\s*/g, " "), id.replace(/\s*\r?\n\s*/g, ""));
+  }
+  return [...new Set(out)].filter((alt) => alt !== id);
 }

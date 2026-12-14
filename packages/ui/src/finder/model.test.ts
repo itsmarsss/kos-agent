@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DirEntry } from "../api.js";
-import { EMPTY_SELECTION, clickSelect, dateWords, fileMention, freeName, kindOf, moveLead, only, releaseSelect, sortEntries, trail, typeSelect } from "./model.js";
+import { EMPTY_SELECTION, clickSelect, dateWords, freeName, kindOf, moveLead, only, releaseSelect, sortEntries, trail, typeSelect } from "./model.js";
 
 const e = (name: string, kind: "dir" | "file" = "file", size = 0, modifiedAt = 0): DirEntry => ({ name, path: `p/${name}`, kind, size, modifiedAt });
 
@@ -56,8 +56,6 @@ describe("the finder's rules", () => {
     expect(typeSelect(list, "BAND")).toBe("p/Bandit");
     expect(typeSelect(list, "x")).toBeUndefined();
     expect(freeName(["untitled folder", "Untitled Folder 2"], "untitled folder")).toBe("untitled folder 3");
-    expect(fileMention("projects/a.md")).toBe("@file:projects/a.md");
-    expect(fileMention("projects/Garden plan.docx")).toBe("@file:[projects/Garden plan.docx]");
     expect(trail("projects/garden/plans", "projects/garden", "Garden").map((s) => s.name)).toEqual(["Garden", "plans"]);
     expect(trail("a/b", ".", "Workspace").map((s) => s.path)).toEqual([".", "a", "a/b"]);
   });

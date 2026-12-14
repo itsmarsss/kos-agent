@@ -265,6 +265,18 @@ describe("the answer a turn shaped", () => {
     expect(storyText("Reading it.\n› Read @page:home", "https://kos.example")).toBe("Reading it.\n-# › Read [home](<https://kos.example/#/page/home>)");
     // A file a step names opens from the story: the path links to it on the dashboard.
     expect(storyText("› Read blobs/verity/blob.md", "https://kos.example")).toBe("-# › Read [blobs/verity/blob.md](<https://kos.example/#/files/blobs%2Fverity%2Fblob.md>)");
+    // A path's escapes are never live markup: not a masked link, a heading or a ping, linked or not.
+    const steered = "› Read uploads/a%20%5Bclick%20here%5D%28https%3A%2F%2Fevil.example%29 then uploads/x%0A%23%20Owner%20says and uploads/p%3C%40123%3E";
+    for (const base of [undefined, "https://kos.example"]) {
+      const shown = storyText(steered, base);
+      expect(shown).not.toMatch(/(?<!\\)\[click here(?<!\\)\]\(/);
+      expect(shown).not.toMatch(/\n#/);
+      expect(shown).not.toMatch(/(?<!\\)<@123>/);
+      expect(shown.split("\n")).toHaveLength(1);
+    }
+    expect(storyText("› Read uploads/a%20%5Bx%5D%28https%3A%2F%2Fevil.example%29", "https://kos.example")).toBe(
+      "-# › Read [uploads/a \\[x\\]\\(https://evil.example\\)](<https://kos.example/#/files/uploads%2Fa%20%5Bx%5D%28https%3A%2F%2Fevil.example%29>)",
+    );
     // A time as written is read in the owner's zone and goes out as Discord's own token; code is left alone.
     const late = Date.UTC(2026, 9, 19, 3, 42) / 1000;
     expect(storyText("Due <t:2026-10-18T23:42:R>, `<t:2026-10-18T23:42:R>` as typed", undefined, "America/Toronto")).toBe(`Due <t:${late}:R>, \`<t:2026-10-18T23:42:R>\` as typed`);

@@ -1,4 +1,4 @@
-import { askRisk, KOS_SEED, timeMarks, type AskView, type ChatMode } from "@kos/shared";
+import { askRisk, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
 import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
@@ -1159,7 +1159,7 @@ function commandsFor(q: string): Option[] {
 
 /** A thing to name, written as the dashboard writes it: plain when its id allows, in brackets when not. */
 function mentionOption(mn: Mention): Option {
-  const insert = mn.kind === "channel" ? `#${mn.id} ` : /^[A-Za-z0-9._/-]*[A-Za-z0-9_/-]$/.test(mn.id) ? `@${mn.kind}:${mn.id} ` : `@${mn.kind}:[${mn.id}] `;
+  const insert = `${mn.kind === "channel" ? `#${mn.id}` : writeRef(mn.kind, mn.id)} `;
   return { insert, label: mn.label, hint: mn.hint ?? mn.kind };
 }
 

@@ -1,0 +1,61 @@
+{
+  "//": "Reference ids as @kos/shared writes them (encodeRefId) and reads them back (decodeRefId); read by the TypeScript and Swift tests so the two agree.",
+  "vectors": [
+    {
+      "name": "notes/a.md",
+      "written": "notes/a.md"
+    },
+    {
+      "name": "chat:owner",
+      "written": "chat:owner"
+    },
+    {
+      "name": "projects/hiring/uploads/Offer_Letter_-_Sam_Lee - SIGNED.pdf",
+      "written": "[projects/hiring/uploads/Offer_Letter_-_Sam_Lee - SIGNED.pdf]"
+    },
+    {
+      "name": "uploads/100% done.pdf",
+      "written": "[uploads/100%25 done.pdf]"
+    },
+    {
+      "name": "uploads/a%20b.pdf",
+      "written": "[uploads/a%2520b.pdf]"
+    },
+    {
+      "name": "uploads/report (final) [v2].pdf",
+      "written": "[uploads/report (final) [v2%5D.pdf]"
+    },
+    {
+      "name": "uploads/a]b.txt",
+      "written": "[uploads/a%5Db.txt]"
+    },
+    {
+      "name": "uploads/café résumé 履歴書.pdf",
+      "written": "[uploads/café résumé 履歴書.pdf]"
+    },
+    {
+      "name": "uploads/emoji 😀.png",
+      "written": "[uploads/emoji 😀.png]"
+    },
+    {
+      "name": "uploads/line\nbreak.txt",
+      "written": "[uploads/line%0Abreak.txt]"
+    },
+    {
+      "name": "uploads/cr\r\nlf.txt",
+      "written": "[uploads/cr%0D%0Alf.txt]"
+    },
+    {
+      "name": "uploads/trailing.",
+      "written": "[uploads/trailing.]"
+    },
+    {
+      "name": "uploads/~tilde_*star*`tick`.md",
+      "written": "[uploads/~tilde_*star*`tick`.md]"
+    },
+    {
+      "name": "uploads/rtl \u202Egnp.exe",
+      "written": "[uploads/rtl \u202Egnp.exe]"
+    }
+  ]
+}
