@@ -1700,6 +1700,17 @@ describe("handleApiRequest", () => {
       const bare = resolve("what about projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt?");
       expect(bare).toContain("File projects/prep/uploads/Agreement_-_Wu - SIGNED.pdf.txt:\nSIGNED-BODY");
       expect(resolve("and projects/prep/uploads/nothing%20here.txt")).toBe("");
+      // Only on the owner's own turn: a schedule's words are not looked up on disk.
+      const scheduled = (kernel as unknown as { resolveMentions: (t: string, c: string, w: { owner: boolean }) => string | null }).resolveMentions("projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt", mine.id, { owner: false });
+      expect(scheduled ?? "").not.toContain("SIGNED-BODY");
+      // A wrap is joined only when the unjoined name is no file: with both on disk, the one written whole wins.
+      writeFileSync(join(dir, "plan.md"), "PLAN-BODY");
+      writeFileSync(join(dir, "plan.mdnotes"), "JOINED-BODY");
+      const both = resolve("@file:projects/prep/uploads/plan.md\nnotes follow");
+      expect(both).toContain("PLAN-BODY");
+      expect(both).not.toContain("JOINED-BODY");
+      // And only at a line break right after the reference, not across a space.
+      expect(resolve("@file:projects/prep/uploads/plan.m dnotes")).not.toContain("JOINED-BODY");
       // Escapes do not walk out of the workspace.
       const out = resolve("@file:..%2F..%2Fetc%2Fpasswd and projects/..%2F..%2F..%2Fetc%2Fhosts");
       expect(out).not.toMatch(/root:|localhost/);

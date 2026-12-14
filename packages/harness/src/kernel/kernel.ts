@@ -1572,7 +1572,7 @@ export class Kernel {
         // Where this message's files now live, so the model refers to them
         // by path and anything else can open them later.
         const keptNote = opts.kept?.length
-          ? `Files attached to this message are kept in the workspace: ${opts.kept.map((f) => fileRef(f.path)).join(", ")}. Refer to them by that path; any chat or blob can read them with files.read.`
+          ? `Files attached to this message are kept in the workspace: ${opts.kept.map((f) => keptRef(f.path)).join(", ")}. Refer to them by that path; any chat or blob can read them with files.read.`
           : null;
         // A guest's message is told apart from the owner's: untrusted, and
         // answered as the brief allows rather than as the owner's word.
@@ -6279,8 +6279,8 @@ export class Kernel {
    * it is worth the prompt space, unlike everything else in the workspace.
    */
   private resolveMentions(text: string, conversationId: string | undefined, who: { guest?: GuestOrigin; owner: boolean }): string | null {
-    // A guest's words are not looked up on disk at all, not even to tell whether a pasted path is a file.
-    const refs = [...parseMentions(text), ...(who.guest ? [] : this.escapedPathsIn(text))];
+    // Only the owner's own words are looked up on disk for a pasted path: a guest's or a schedule's could probe what exists.
+    const refs = [...parseMentions(text), ...(who.owner && !who.guest ? this.escapedPathsIn(text) : [])];
     // A #word that names no channel is a word, not a dead reference. For a
     // guest's work only the room's own channel is one: the rest stay words.
     const channels = this.discord
@@ -6817,6 +6817,15 @@ export class Kernel {
     this.undoStore.journal.close();
     this.workspace.close();
   }
+}
+
+/**
+ * A kept file as the turn is told of it: its reference, and when the
+ * reference had to escape part of the name (a "%", a "]", a line break),
+ * the path as files.read takes it, since the tools read a path as written.
+ */
+function keptRef(path: string): string {
+  return /[%\]\r\n]/.test(path) ? `${fileRef(path)} (files.read path ${JSON.stringify(path)})` : fileRef(path);
 }
 
 /** Seed a nightly workspace git snapshot if the owner has not defined one. */
