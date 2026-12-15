@@ -97,16 +97,22 @@ const CSP = [
 ].join("; ");
 
 /**
- * Where sites are being served, or nothing if they are not.
+ * Where sites are being served, as a link the owner can open, or nothing if
+ * they are not served.
  *
- * Set by the host when it binds the site server. It lives in the environment
- * rather than in the kernel because the port is a property of how this process
- * was started, not of the workspace: the same workspace served on another
- * machine or another port is the same workspace.
+ * KOS_SITES_URL is set by the host when it binds the site server. It lives in
+ * the environment rather than in the kernel because the port is a property of
+ * how this process was started, not of the workspace: the same workspace
+ * served on another machine or another port is the same workspace. Bound to
+ * 0.0.0.0 in a container, or behind a proxy such as `tailscale serve`, that
+ * address is not one the owner can open, so KOS_SITES_PUBLIC_URL, where the
+ * owner reaches the sites, is the link when it is set.
  */
-export function sitesBaseUrl(): string | undefined {
-  const url = process.env.KOS_SITES_URL;
-  return url && url.trim() ? url.replace(/\/+$/, "") : undefined;
+export function sitesBaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const served = env.KOS_SITES_URL?.trim();
+  if (!served) return undefined;
+  const url = env.KOS_SITES_PUBLIC_URL?.trim() || served;
+  return url.replace(/\/+$/, "");
 }
 
 export interface Site {

@@ -96,6 +96,7 @@ import { createNotifyModule, noticeText, SurfaceDownError, type NotifyPayload } 
 import { sqlModule } from "../tools/sql.js";
 import { createBuildsModule } from "../tools/builds.js";
 import { sitesModule } from "../tools/sites.js";
+import { sitesBaseUrl } from "../sites/server.js";
 import { createBrowserModule } from "../tools/browser.js";
 import { systemsModule } from "../tools/systems.js";
 import { tasksModule } from "../tools/tasks.js";
@@ -570,7 +571,10 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       supervisor,
       workspaceRoot: workspace.root,
       // On the sites server's origin, apart from the dashboard's: none while it is not running.
-      urlFor: (daemon) => (daemon.port === null || !process.env.KOS_SITES_URL ? null : `${process.env.KOS_SITES_URL}/apps/${daemon.project}/${daemon.name}/`),
+      urlFor: (daemon) => {
+        const base = sitesBaseUrl();
+        return daemon.port === null || !base ? null : `${base}/apps/${daemon.project}/${daemon.name}/`;
+      },
     }),
     systemsModule,
     sitesModule,
