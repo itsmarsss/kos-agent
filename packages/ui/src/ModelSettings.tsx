@@ -394,7 +394,7 @@ function EngineDefault({
           />
         </div>
       </div>
-      {choice?.error && <p className="hint">{name} would not list its models: {choice.error}</p>}
+      {choice?.error && <p className="hint">{choice.error}</p>}
     </section>
   );
 }

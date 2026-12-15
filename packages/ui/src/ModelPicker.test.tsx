@@ -94,4 +94,24 @@ describe("the composer's model chip on the chat engine", () => {
     expect(options()[0]).toContain("Default: Small");
     expect(options()[0]).toContain("as Settings, Models sets it");
   });
+
+  it("says on the chip itself when the engine is signed out", async () => {
+    mockModels("sdk", "gpt-5.5", []);
+    vi.spyOn(api, "chatModels").mockResolvedValue({ engine: "sdk", name: "Claude Code", models: [], fallback: {}, error: "Claude Code is signed out: run claude and log in" });
+    render(<ModelPicker chat={chat()} />);
+    const link = await screen.findByRole("link", { name: "Claude Code is signed out: run claude and log in" });
+    expect(link.getAttribute("href")).toBe(MODELS_HREF);
+  });
+
+  it("reads the engine and its list again on another chat", async () => {
+    mockModels("sdk", "gpt-5.5", []);
+    mockEngine();
+    const { rerender } = render(<ModelPicker chat={chat()} />);
+    await screen.findByRole("button", { name: "This chat's model on Claude Code" });
+    rerender(<ModelPicker chat={chat({ id: "c2", modelPick: { model: "small" } })} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "This chat's model on Claude Code" }).textContent).toContain("Small"));
+    expect(api.chatModels).toHaveBeenCalledTimes(2);
+    expect(api.behaviour).toHaveBeenCalledTimes(2);
+  });
 });
+

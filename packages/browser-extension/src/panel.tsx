@@ -192,7 +192,7 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.chats":
           return setChats((message["chats"] as ChatItem[]) ?? []);
         case "chat.models":
-          if (typeof message["error"] === "string") setError(`The model was not changed: ${message["error"]}`);
+          if (typeof message["error"] === "string") setError(message["error"]);
           return setModels(message["error"] ? undefined : { current: String(message["current"] ?? ""), choices: (message["choices"] as string[]) ?? [], ...(message["labels"] && typeof message["labels"] === "object" ? { labels: message["labels"] as Record<string, string> } : {}) });
         case "read.ask":
           return setReads((r) => [...r, { id: String(message["id"]), host: String(message["host"] ?? "") }]);

@@ -32,12 +32,13 @@ function openModels(): void {
 export function ModelPicker({ chat, onChanged }: { chat?: Conversation | undefined; onChanged?: () => void }): ReactElement | null {
   const [engine, setEngine] = useState<"api" | "sdk" | undefined>();
 
+  // Read again on each chat: the engine may have changed in Settings meanwhile.
   useEffect(() => {
     void api
       .behaviour()
       .then((r) => setEngine(r.behaviour.engine))
       .catch(() => setEngine("api"));
-  }, []);
+  }, [chat?.id]);
 
   if (!engine) return null;
   return engine === "sdk" ? <EngineModelPicker chat={chat} onChanged={onChanged} /> : <RouteModelPicker />;
@@ -102,16 +103,25 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
   /** Set here and not yet read back with the chat's row: shown meanwhile, whichever surface set it last. */
   const [chosen, setChosen] = useState<{ id: string; pick: ModelPick } | null>(null);
 
+  // Read again on each chat, for a default changed in Settings or a login signed in since; the engine keeps its list a while, so this is cheap.
   useEffect(() => {
     void api
       .chatModels()
       .then((r) => setChoice("models" in r ? r : undefined))
       .catch(() => setChoice(undefined));
-  }, []);
+  }, [chat?.id]);
   // The list has read again since: it holds the truth.
   useEffect(() => setChosen(null), [chat?.modelPick?.model, chat?.modelPick?.effort]);
 
   if (!choice) return null;
+  // Nothing it can run, and why (signed out, most often): said on the chip, which opens Settings, Models.
+  if (choice.error && !choice.models.length) {
+    return (
+      <a className="composer-engine composer-engine--error" href={MODELS_HREF} title={choice.error}>
+        {choice.error}
+      </a>
+    );
+  }
   const pick = (chosen && chosen.id === chat?.id ? chosen.pick : chat?.modelPick) ?? {};
   const runs = effectivePick(pick, choice.fallback, choice);
   const model = engineModel(choice, runs.model);

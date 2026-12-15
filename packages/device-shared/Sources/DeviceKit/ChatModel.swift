@@ -658,7 +658,7 @@ public final class ChatModel: ObservableObject {
   }
 
   public func models(_ models: Models?, error: String? = nil) {
-    if let error { self.error = "The model was not changed: \(error)" }
+    if let error { self.error = error }
     self.models = error == nil ? models : self.models
   }
 
