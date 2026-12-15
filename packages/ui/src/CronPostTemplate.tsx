@@ -1,26 +1,30 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { errorWords } from "@kos/shared";
-import { Field } from "@kos/kit";
+import { Field, Switch } from "@kos/kit";
 
 import { api, type PostMark, type PostTemplate } from "./api.js";
-import { ConfirmButton } from "./kit.js";
+import { ConfirmButton, FieldRow } from "./kit.js";
 
-/** What the owner is typing: the stored template's fields, as text. */
+/** What the owner is typing: the stored template's fields, as text, and whether it trusts its rows. */
 interface Draft {
   text: string;
   query: string;
   to: string;
+  trustRows: boolean;
 }
 
 function draftOf(template: PostTemplate | null | undefined): Draft {
-  return { text: template?.text ?? "", query: template?.query ?? "", to: template?.to ?? "" };
+  return { text: template?.text ?? "", query: template?.query ?? "", to: template?.to ?? "", trustRows: template?.trustRows === true };
 }
 
 /** The draft as the host takes it, keeping the stored cap on each value. */
 function templateOf(draft: Draft, stored: PostTemplate | null | undefined): PostTemplate {
-  return { ...draft, ...(stored?.fieldMax ? { fieldMax: stored.fieldMax } : {}) };
+  const { trustRows, ...words } = draft;
+  return { ...words, ...(stored?.fieldMax ? { fieldMax: stored.fieldMax } : {}), ...(trustRows ? { trustRows: true } : {}) };
 }
+
+const TRUST_LABEL = "Posts without asking, even when its rows came from the web";
 
 /**
  * A schedule's fixed post: words with {column} placeholders, the query over
@@ -90,7 +94,7 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
     ).finally(() => setBusy(false));
   };
 
-  const field = (key: keyof Draft) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
+  const field = (key: Exclude<keyof Draft, "trustRows">) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
 
   return (
     <section className="set-group cron-post" aria-label="Fixed post">
@@ -109,6 +113,12 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
       <Field label="Posts to" hint="As notify takes it, such as discord:channel:<id>.">
         <input className="kos-input kos-mono" value={draft.to} spellCheck={false} placeholder="discord:channel:<id>" onChange={field("to")} />
       </Field>
+      <FieldRow
+        label={TRUST_LABEL}
+        hint="Off, a post of a row a run wrote after reading a page or a guest's words asks you first. On, it goes: its words, where it goes and the escaping of every value stay fixed, its links draw no preview, and each such post is in the audit log. A tampered page could still put a wrong title or link in it."
+      >
+        <Switch label={TRUST_LABEL} on={draft.trustRows} onChange={(on) => setDraft({ ...draft, trustRows: on })} />
+      </FieldRow>
       {preview && (
         <div className="cron-post-preview">
           <p className="hint">As it would go now, to {preview.to}:</p>

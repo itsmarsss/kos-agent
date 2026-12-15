@@ -43,6 +43,18 @@ describe("a schedule's fixed post", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith(20, { text: "{title}", query: stored.query, to: stored.to }));
   });
 
+  it("shows whether it trusts its rows, and saves the owner's switch with the template", async () => {
+    vi.spyOn(api, "previewCronTemplate").mockResolvedValue({ text: "x", to: "discord:channel:42" });
+    const save = vi.spyOn(api, "setCronTemplate").mockResolvedValue(job({ postTemplate: { ...stored, trustRows: true } }));
+    sheet(job({ postTemplate: stored }));
+    const trust = screen.getByRole("switch", { name: "Posts without asking, even when its rows came from the web" });
+    expect(trust.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(trust);
+    fireEvent.click(screen.getByRole("button", { name: "Save fixed post" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(20, { ...stored, trustRows: true }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Posts without asking, even when its rows came from the web" }).getAttribute("aria-checked")).toBe("true"));
+  });
+
   it("says why a draft cannot fill, in words", async () => {
     vi.spyOn(api, "previewCronTemplate").mockRejectedValue(new Error("the template names {streak}, which its query does not return"));
     sheet(job());

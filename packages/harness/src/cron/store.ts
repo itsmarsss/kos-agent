@@ -1,7 +1,7 @@
 import { isReadOnlyQuery } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
-import type { PostTemplate } from "./posttemplate.js";
+import { TRUST_ROWS_OWNER_ONLY, type PostTemplate } from "./posttemplate.js";
 import type {
   CreateCronInput,
   CronCondition,
@@ -120,6 +120,8 @@ export class CronStore {
     if (input.query && !isReadOnlyQuery(input.query)) {
       throw new Error("cron query must be a single read-only SELECT/WITH");
     }
+    // A new job is a tool's or a blueprint's to make; trusting its rows is the owner's word, on setPostTemplate alone.
+    if (input.postTemplate?.trustRows) throw new Error(TRUST_ROWS_OWNER_ONLY);
     const ts = this.now();
     const info = this.db
       .prepare(
@@ -201,7 +203,7 @@ export class CronStore {
     return rows.map(toJob);
   }
 
-  /** Set or clear a job's post template; the caller has checked it and that the owner is the one setting it. */
+  /** Set or clear a job's post template, trustRows included; the caller has checked it and that the owner is the one setting it. */
   setPostTemplate(id: number, template: PostTemplate | null): CronJob | undefined {
     if (template && !isReadOnlyQuery(template.query)) {
       throw new Error("a post template's query is one read-only SELECT or WITH");

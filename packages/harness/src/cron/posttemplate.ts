@@ -25,6 +25,14 @@ export interface PostTemplate {
   to: string;
   /** The most characters one value keeps before it is cut. */
   fieldMax: number;
+  /**
+   * The owner's word that this job posts without asking even when the row
+   * it reads was written by a run after reading outside text (a page it
+   * fetched): the words, escaping and destination stay fixed, previews stay
+   * off for such a row, and each such post is audited. Set only from the
+   * dashboard or the CLI, never by a tool (parsePostTemplate's `byOwner`).
+   */
+  trustRows?: true;
 }
 
 /** How a destination reads text: Discord's markdown, or plain words. */
@@ -40,21 +48,29 @@ const FIELD_MAX_LIMIT = 1000;
 const PLACEHOLDER = /\{(\w+)\}/g;
 /** A placeholder inside a masked link's target, an angle-bracketed address, or touching an address with no space between. */
 const IN_LINK = /\]\([^)\n]*\{\w+\}|<[^<>\n]*\{\w+\}[^<>\n]*>|https?:\/\/\S*\{\w+\}|\{\w+\}https?:\/\//;
-const KEYS = new Set(["text", "query", "to", "fieldMax"]);
+const KEYS = new Set(["text", "query", "to", "fieldMax", "trustRows"]);
 
 /** The columns a template's text names, once each, in order. */
 export function placeholders(text: string): string[] {
   return [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1]!))];
 }
 
+/** Who is giving a template: `byOwner` only from the owner's own surfaces (the dashboard, the CLI), never a tool call. */
+export interface TemplateSource {
+  byOwner?: boolean;
+}
+
+/** Why a tool cannot set trustRows: the owner's word alone lets a marked row post unasked. */
+export const TRUST_ROWS_OWNER_ONLY = "trustRows (post without asking, even when its rows came from the web) is the owner's to set, on the schedule in the dashboard or with kos cron template; a tool cannot";
+
 /** A template as given (a form, a file, a tool call), checked and with its defaults; throws saying what is wrong. */
-export function parsePostTemplate(raw: unknown): PostTemplate {
+export function parsePostTemplate(raw: unknown, source: TemplateSource = {}): PostTemplate {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new Error("a post template is an object {text, query, to, fieldMax?}");
   }
   const input = raw as Record<string, unknown>;
   const stray = Object.keys(input).filter((k) => !KEYS.has(k));
-  if (stray.length) throw new Error(`a post template takes text, query, to and fieldMax; not ${stray.join(", ")}`);
+  if (stray.length) throw new Error(`a post template takes text, query, to, fieldMax and trustRows; not ${stray.join(", ")}`);
   const text = typeof input.text === "string" ? input.text.replace(/\r\n?/g, "\n") : "";
   if (!text.trim()) throw new Error("a post template needs its text");
   if (text.length > TEMPLATE_TEXT_MAX) throw new Error(`a post template's text is at most ${TEMPLATE_TEXT_MAX} characters, leaving room for its values`);
@@ -69,7 +85,10 @@ export function parsePostTemplate(raw: unknown): PostTemplate {
   if (!Number.isInteger(fieldMax) || fieldMax < 1 || fieldMax > FIELD_MAX_LIMIT) {
     throw new Error(`fieldMax is a whole number from 1 to ${FIELD_MAX_LIMIT}`);
   }
-  return { text, query, to, fieldMax };
+  const trusted = input.trustRows;
+  if (trusted !== undefined && trusted !== null && typeof trusted !== "boolean") throw new Error("trustRows is true or false");
+  if (trusted === true && !source.byOwner) throw new Error(TRUST_ROWS_OWNER_ONLY);
+  return { text, query, to, fieldMax, ...(trusted === true ? { trustRows: true as const } : {}) };
 }
 
 /** How a destination reads text: Discord unless it names a surface that has no markdown. */

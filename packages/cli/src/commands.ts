@@ -45,7 +45,7 @@ const HELP = `kos commands:
   status               crons, queue, kill switch, pending, host info
   approvals | approve | deny | halt | resume
   crons | snapshot | clear | memory | pages
-  cron template <id> [show | preview [file.json] | set <file.json> | clear]  a job's fixed post, filled from its rows
+  cron template <id> [show | preview [file.json] | set <file.json> | trust on|off | clear]  a job's fixed post, filled from its rows
   doctor               preflight checks
   secrets <init|status|unlock|list|add|rm|rotate|export|wipe>  the encrypted vault (kos secrets help)
   eval memory [--agent] | recall | dream | observe  score a memory job on its golden set; --agent runs kos.memory itself; recall scores what a turn is given

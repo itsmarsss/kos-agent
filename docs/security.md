@@ -309,6 +309,11 @@ could have triggered.
 | Dec 14 | #653 | L | Chips drawn from a decoded name could show a bidi override or a line break, reading as another file. | `refLabel` (web, toasts, file cards, Discord) and `RefId.label` (Swift) strip Unicode format characters and keep a label to one line. Tested. |
 | Dec 14 | #653 | L | A pasted path with escapes is looked up on disk, which a guest or a schedule could use to learn what exists. | Only on the owner's own turn; guests and schedules never reach the lookup. Escapes resolve through the jail like any path (`..%2F` refused). Tested. |
 | Dec 14 | #653 | L | A file really named with an escape ("a%20b.pdf") reads as the decoded name in a chip. | The harness and the file cards fall back to the name as written when the decoded one is missing. Accepted for pure-render chips (Markdown, toasts, Swift), which cannot look on disk: the label is only words. |
+| Dec 15 | #654 | M, injection, accepted | The owner set job 20 to post without asking although its skill writes today's row from a LeetCode page each morning, so every post was held and, unanswered, failed. A tampered page could post a wrong title or link to its channel. | `trustRows` on the template: set only by the owner (dashboard switch, `kos cron template <id> set` or `trust on`), refused from every tool call and on any new job; rows of that template marked by the job's own runs alone post unasked with the format, escaping, field cap, secret scrub and destination unchanged, previews off, and a `notify.trusted_post` audit entry each. Tested. |
+| Dec 15 | #654 audit | L, injection | Trust covered every writer of the table: a tainted write by another chat in the project, or a guest's turn, would post unasked. | Each mark keeps the job whose run wrote it, dropped once any other turn writes the row; trust covers only marks the job's own runs alone made. Tested. |
+| Dec 15 | #654 audit | L, injection | A trusted row's post addressed elsewhere asked without the exact post and its hash, so the yes was not bound to what was sent. | Stamped as a held post is when its row is held or trusted and it goes elsewhere; previews stay off on the approved send. Tested. |
+| Dec 15 | #654 re-audit | M, injection | A held turn carried on after a decision took its job from its thread: a guest's turn, or a handoff, held in a job's or a single-schedule blob's thread resumed as that job's run, so its tainted writes carried the job's mark and a trusted template posted them unasked. | The resumed turn's job is the held action's own job, none when it had none. Tested. |
+| Dec 15 | #654 re-audit | L, injection | A yes to send a trusted template elsewhere, given while its row was clean (so no post was stamped), sent whatever the job's run wrote before the send. | A trusted row is never sent anywhere but its stored place without a stamped yes: such a send is refused. Tested. |
 
 ## Connected accounts
 
@@ -675,6 +680,32 @@ post reads with every cell whole and clears them (the owner's, audited,
 never a tool); `/trust` and a template edit clear nothing. Marks follow a
 table or column renamed and go with one dropped.
 
+Trusted rows. The owner may set a template's `trustRows` (the schedule's
+"Posts without asking, even when its rows came from the web" switch, or
+`kos cron template <id> trust on`, or `"trustRows": true` in the file
+`set` takes). A row that would be held then posts without asking when
+every mark on it came from the job's own runs, whatever those runs wrote,
+content they copied from elsewhere after reading outside text included:
+each mark keeps the job whose run wrote it (`job` on the mark), and loses
+it once any other turn (a chat in the project, a guest's turn, another
+job) writes that row, which then asks as before. A held turn carried on
+after a decision is a job's run only when the held action was that job's
+own, never because its thread is the job's. Nothing else loosens: the words, query and destination are the stored ones, each
+value is escaped and capped, the post is scrubbed for secrets, a post
+elsewhere or with words of the model's own still asks (stamped with the
+exact post and its hash, as a held one; a yes given while the row was
+clean sends nothing once the row is marked), and its addresses
+draw no preview (a marked row turns previews off even in a clean run, an
+approved held row too). Each such post is kept in the audit log as
+`notify.trusted_post`, with its job, row and destination. Only the
+owner's surfaces take the flag: `parsePostTemplate` refuses it unless the
+caller is the dashboard's or the CLI's path (`byOwner`), `cron.schedule`
+refuses any `trustRows` key from every turn, the owner's included, and
+`CronStore.create` refuses a new job carrying it, so a tool or a
+blueprint cannot make one. A template saved without it asks again. What
+is left: a page the run read can choose the values (a wrong title, or a
+link to another site, shown as an escaped address with no preview).
+
 A run sends its fixed post once, an approved one counting as its run's,
 and the row is judged again after it is read. An ask a job's run left is
 resumed as that run (its job and what it had read). Each value, and the
@@ -687,7 +718,9 @@ from outside, so it is not kept, and the run's `UPDATE ... SET
 message_id` changes a cell the post does not read; no guest turn writes
 `leetcode_daily_daily_posts`. It posts unasked. It asks if a tainted turn
 changes today's date, title, difficulty or url, or if the skill writes
-today's row on a retry after the run has read outside text.
+today's row on a retry after the run has read outside text. In practice the
+skill fetches the problem from the web before writing the row, so every
+post was held; the owner chose to set its template's `trustRows`.
 
 ### Browsing grants
 
