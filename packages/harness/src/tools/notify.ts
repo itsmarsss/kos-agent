@@ -227,7 +227,9 @@ async function stampTemplate(input: Record<string, unknown>, deps: NotifyToolDep
     // What cannot be filled is refused, with why, when the call runs.
     return out;
   }
-  const why = deps.jobPosts.heldRow(job, filled.row);
+  // A trusted row goes unasked to its stored place alone: sent elsewhere it asks, and the yes is bound to the post as any held one's.
+  const elsewhere = addressed(input.to) && !sameDestination(String(input.to), stored);
+  const why = deps.jobPosts.heldRow(job, filled.row) || (elsewhere && deps.jobPosts.trustedRow(job, filled.row));
   if (why) {
     out.post = filled.text;
     out.heldRow = { ...filled.row, why: `${why}; the post, exactly as it would go, is this call's post`, hash: postHash(filled.text) };
@@ -660,10 +662,11 @@ async function templatePost(input: Record<string, unknown>, send: (payload: Noti
     }
     const vouched = approved;
     if (held && !vouched) throw new Error(`nothing was sent: ${held}, since this call was judged`);
+    // Judged before a yes clears the row's marks: an approved post sent elsewhere is the owner's yes, not their trust.
+    const trusted = held || vouched ? false : deps.jobPosts.trustedRow(job, filled.row);
     if (vouched) deps.jobPosts.vouch(job, filled.row);
     // A marked row, approved or trusted, still came from outside text: its addresses draw no preview, whatever this run read.
-    const trusted = held ? false : deps.jobPosts.trustedRow(job, filled.row);
-    const quiet = turnTaint()?.tainted === true || held !== false || trusted !== false;
+    const quiet = turnTaint()?.tainted === true || held !== false || vouched || trusted !== false;
     const delivered = await send({ text, target, fixed: true, ...(quiet ? { noPreviews: true } : {}) });
     if (trusted) deps.jobPosts.postedTrusted(job, filled.row, trusted, to);
     const said = describeSend({ target, ...(delivered ? { delivered } : {}), text, buttons: [], stray: [] });
