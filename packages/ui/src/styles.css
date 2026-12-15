@@ -2917,12 +2917,15 @@ li:hover .chats-more,
   display: flex;
   flex-direction: column;
   /* 10 between messages (docs/design.md, Chat). */
-  gap: 0.625rem;
+  --thread-gap: 0.625rem;
+  gap: var(--thread-gap);
   padding: 1rem;
   overflow-y: auto;
   /* The thread owns the scrolling; the page underneath should not move. */
   min-height: 0;
 }
+/* A message's start, for Back to find it by: no height, and its own gap taken back, so the thread is spaced as without it. */
+.thread-anchor { display: block; height: 0; margin-top: calc(-1 * var(--thread-gap)); }
 .chats-composer { padding: 0.5rem 0.75rem 0.75rem; }
 /* The ends of a long thread (ThreadEnds.tsx): Show earlier atop it, and Jump
    to latest floating over its foot, on the column's centre, taking no room. */
@@ -5862,7 +5865,13 @@ a.health {
   border-right: 1px solid var(--line);
 }
 .side-brand { padding: 0.2rem 0.7rem 0.8rem; }
-.side-nav { display: flex; flex-direction: column; gap: 0.1rem; }
+/* Three sections, by how often: the everyday pages, then the library, then System, folded. Wide, space and a quiet head part them; in the rail, a hairline (below). In a short window the list scrolls, and fades at the edge with more past it (useEdgeFade). */
+.side-nav { display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.side-section,
+.side-section-links { display: flex; flex-direction: column; gap: 0.1rem; }
+/* The chats rail's section head, on the sidebar's ground: it does not stick, and lines up with the entries' icons. */
+.side .rail-group-head { position: static; padding: 0 0 0.1rem; background: none; }
+.side .rail-group-fold { padding: 0.15rem 0.7rem; }
 .side-link {
   display: flex;
   align-items: center;
@@ -6596,7 +6605,10 @@ a.health {
 
 /* —— sidebar: wordmark row and collapse to a rail —— */
 .side-brand-row { display: flex; align-items: center; justify-content: space-between; padding: 0.2rem 0.4rem 0.6rem 0.7rem; }
-.side-brand-row .side-brand { padding: 0; }
+.side-brand-row .side-brand { margin: -0.2rem -0.35rem; padding: 0.2rem 0.35rem; border-radius: var(--r-sm); }
+/* KOS's mark is the Overview's entry: marked as the page as any entry is. */
+.side-brand-row .side-brand:hover { background: var(--panel-2); }
+.side-brand-row .side-brand.is-active { background: var(--accent-dim); }
 .side-collapse { width: 1.6rem; height: 1.6rem; border-radius: var(--r-sm); color: var(--faint); }
 .side-link svg { flex: none; }
 .side-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6644,6 +6656,10 @@ a.health {
   :root[data-sidebar="rail"] .side-brand { font-size: var(--text-lg); }
   :root[data-sidebar="rail"] .side-link { justify-content: center; gap: 0; padding: 0.5rem 0; position: relative; }
   :root[data-sidebar="rail"] .side-health { justify-content: center; gap: 0; }
+  /* In the rail every section is open and has no head: a hairline says where one ends, and its icons are the fold. */
+  :root[data-sidebar="rail"] .side-nav { gap: 0.4rem; }
+  :root[data-sidebar="rail"] .side .rail-group-head { display: none; }
+  :root[data-sidebar="rail"] .side-section + .side-section { padding-top: 0.4rem; border-top: 1px solid var(--line); }
   @media (prefers-reduced-motion: reduce) {
     .app,
     .side,

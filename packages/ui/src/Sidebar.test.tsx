@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Sidebar } from "./Sidebar.js";
 
-afterEach(cleanup);
+beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} }));
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  delete document.documentElement.dataset["sidebar"];
+});
 
-function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false, engine?: string) {
+/** The links the sidebar draws, by name, in order. */
+const links = (): string[] => screen.queryAllByRole("link").map((a) => a.getAttribute("title") ?? a.textContent ?? "");
+
+function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false) {
   render(
     <Sidebar
       route={route}
@@ -15,7 +23,7 @@ function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, hal
       inboxCount={inboxCount}
       busy={null}
       onSearch={vi.fn()}
-      onBrowser={vi.fn()} browsing={false} onAsk={vi.fn()}
+      onBrowser={vi.fn()} browsing={browsing} onAsk={vi.fn()}
       onRefresh={vi.fn()}
       onSnapshot={vi.fn()}
       onOpenWorkspace={vi.fn()}
@@ -58,5 +66,59 @@ describe("the sidebar", () => {
     show({ name: "chats" }, 0, false, true);
     expect(screen.getByText("Can't reach KOS")).toBeTruthy();
     expect(screen.queryByText("All working")).toBeNull();
+  });
+
+  it("draws the everyday pages first, the library next, and folds System away", () => {
+    show({ name: "inbox" }, 4);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const names = [...nav.querySelectorAll("a")].map((a) => a.getAttribute("title"));
+    expect(names).toEqual(["Chats", "Inbox", "Calendar", "Projects", "Artifacts", "Files", "Memory"]);
+    expect(screen.getByRole("button", { name: /Library/ }).getAttribute("aria-expanded")).toBe("true");
+    const system = screen.getByRole("button", { name: /System/ });
+    expect(system.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(system);
+    expect(links()).toEqual(expect.arrayContaining(["Blobs", "Runs", "Secrets"]));
+    // Remembered: folded again, it stays folded on the next visit.
+    fireEvent.click(system);
+    cleanup();
+    show({ name: "inbox" });
+    expect(screen.queryByRole("link", { name: "Runs" })).toBeNull();
+  });
+
+  it("opens System by itself while one of its pages is the page, and keeps it open", () => {
+    show({ name: "builds", id: 3 });
+    const system = screen.getByRole("button", { name: /System/ });
+    expect(system.getAttribute("aria-expanded")).toBe("true");
+    expect(system.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("link", { name: "Runs" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("makes KOS's mark the Overview, marked as the page when it is", () => {
+    show({ name: "home" });
+    const marks = screen.getAllByRole("link", { name: /Overview/ });
+    for (const mark of marks) expect(mark.getAttribute("href")).toBe("#/home");
+    expect(marks.some((m) => m.getAttribute("aria-current") === "page")).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "Main" })!.querySelector('a[title="Overview"]')).toBeNull();
+  });
+
+  it("puts Quick ask and the browser in More, with their keys, and the browser in view while KOS browses", () => {
+    show({ name: "chats" });
+    expect(screen.queryByText("Quick ask")).toBeNull();
+    expect(screen.queryByText("KOS's browser")).toBeNull();
+    fireEvent.click(screen.getByText("More…"));
+    expect(screen.getByRole("menuitem", { name: /Quick ask/ }).textContent).toContain("⌘⇧K");
+    expect(screen.getByRole("menuitem", { name: /KOS's browser/ }).textContent).toContain("⌘⇧B");
+    cleanup();
+    show({ name: "chats" }, 0, false, false, undefined, true);
+    expect(screen.getByRole("button", { name: /KOS's browser/ })).toBeTruthy();
+  });
+
+  it("shows every section open, with no heads, as a rail", () => {
+    localStorage.setItem("kos.sidebar", "rail");
+    show({ name: "chats" }, 2);
+    expect(links()).toEqual(expect.arrayContaining(["Blobs", "Runs", "Secrets", "Artifacts"]));
+    const inbox = screen.getByRole("link", { name: /Inbox/ });
+    expect(inbox.querySelector(".side-badge--dot")).not.toBeNull();
+    expect(inbox.textContent).toContain("2 waiting");
   });
 });

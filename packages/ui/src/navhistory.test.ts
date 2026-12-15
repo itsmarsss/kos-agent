@@ -1,0 +1,233 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, onArrive, position, previousHash, pushLayer, dropLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+
+/** Lets the browser's queued work (a step's popstate, a hashchange) run. */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+
+/** A link, as the address bar or an anchor makes one: a new entry. */
+async function link(hash: string): Promise<void> {
+  window.location.hash = hash;
+  await settle();
+}
+
+async function back(): Promise<void> {
+  history.back();
+  await settle();
+}
+
+let stop: () => void;
+beforeEach(async () => {
+  sessionStorage.clear();
+  history.replaceState(null, "", "#/chats/a");
+  await settle();
+  stop = startHistory(window);
+});
+afterEach(() => stop());
+
+describe("the tab's history", () => {
+  it("tells a link from Back and Forward, and knows the entry before", async () => {
+    const start = position();
+    await link("#/artifacts/x");
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(false);
+    expect(previousHash()).toBe("#/chats/a");
+    await back();
+    expect(position()).toBe(start);
+    expect(arrivedByStep()).toBe(true);
+    expect(window.location.hash).toBe("#/chats/a");
+    history.forward();
+    await settle();
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(true);
+  });
+
+  it("keeps a replace in its place, whoever calls it, so Back is still Back", async () => {
+    const start = position();
+    await link("#/calendar");
+    // A page's own query, as the calendar keeps its view: no entry, and the stamp stays.
+    history.replaceState(null, "", "#/calendar?view=week");
+    expect(position()).toBe(start + 1);
+    await link("#/inbox");
+    await back();
+    expect(window.location.hash).toBe("#/calendar?view=week");
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(true);
+  });
+
+  it("goes to a new address in place, and says so as a hashchange", async () => {
+    const heard = vi.fn();
+    window.addEventListener("hashchange", heard);
+    const start = position();
+    replaceHash("#/blobs/recap/c1");
+    window.removeEventListener("hashchange", heard);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(position()).toBe(start);
+    expect(window.location.hash).toBe("#/blobs/recap/c1");
+  });
+
+  it("goes back for a page's own back, or to its parent when there is nothing before", async () => {
+    goBack("#/artifacts");
+    await settle();
+    // Opened straight on this address: nowhere to go back to, so the parent, as a new entry.
+    expect(window.location.hash).toBe("#/artifacts");
+    await link("#/artifacts/x");
+    goBack("#/artifacts");
+    await settle();
+    expect(window.location.hash).toBe("#/artifacts");
+    expect(arrivedByStep()).toBe(true);
+  });
+
+  it("shuts an addressed sheet back to the entry it opened over, else in place", async () => {
+    await link("#/schedule");
+    await link("#/schedule/7");
+    closeTo("#/schedule");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule");
+    expect(arrivedByStep()).toBe(true);
+    // Opened by its own address, with no list before it: the list takes its place.
+    await link("#/inbox");
+    await link("#/schedule/8");
+    const at = position();
+    closeTo("#/schedule");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule");
+    expect(position()).toBe(at);
+  });
+
+  it("gives a place back only on a step, never on a link", async () => {
+    keepPlace("page", 400);
+    await link("#/artifacts/x");
+    expect(keptPlace("page")).toBeUndefined();
+    await back();
+    expect(keptPlace("page")).toBe(400);
+    await link("#/inbox");
+    expect(keptPlace("page")).toBeUndefined();
+  });
+
+  it("forgets the places kept on entries a push cut off", async () => {
+    await link("#/inbox");
+    keepPlace("page", 900);
+    await back();
+    // A new page where #/inbox stood: the same place in history, none of its scroll.
+    await link("#/files");
+    await back();
+    history.forward();
+    await settle();
+    expect(window.location.hash).toBe("#/files");
+    expect(keptPlace("page")).toBeUndefined();
+  });
+
+  it("tells each arrival after it is stamped", async () => {
+    const seen: [number, boolean][] = [];
+    const off = onArrive((a) => seen.push([a.pos, a.traversed]));
+    const start = position();
+    await link("#/inbox");
+    await back();
+    off();
+    expect(seen).toEqual([
+      [start + 1, false],
+      [start, true],
+    ]);
+  });
+});
+
+describe("an overlay's entry", () => {
+  it("is the same address over the page, and its own close takes it back off", async () => {
+    const start = position();
+    const at = pushLayer();
+    expect(at).toBe(start + 1);
+    expect(window.location.hash).toBe("#/chats/a");
+    dropLayer(at);
+    await settle();
+    expect(position()).toBe(start);
+  });
+
+  it("is stepped over once its overlay has gone, the way the reader was going", async () => {
+    const start = position();
+    const at = pushLayer();
+    // A link from inside the overlay: the overlay goes with the page, its entry stays behind.
+    await link("#/files");
+    dropLayer(at);
+    await settle();
+    expect(window.location.hash).toBe("#/files");
+    await back();
+    await settle();
+    expect(position()).toBe(start);
+    expect(window.location.hash).toBe("#/chats/a");
+  });
+});
+
+describe("an overlay's entry, at the ends", () => {
+  it("is a page view of its own when Forward lands on it with nothing past it", async () => {
+    const start = position();
+    const at = pushLayer();
+    await back();
+    // Shut by Back; Forward lands on its entry, and there is nothing to step on to.
+    dropLayer(at);
+    history.forward();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(true);
+    expect((history.state as { kosLayer?: number }).kosLayer).toBeUndefined();
+  });
+
+  it("is a page view after a reload, its overlay not having come back", () => {
+    stop();
+    history.replaceState({ kosPos: 4, kosRun: "earlier", kosLayer: 4 }, "", "#/chats/a");
+    stop = startHistory(window);
+    expect(position()).toBe(4);
+    expect((history.state as { kosLayer?: number }).kosLayer).toBeUndefined();
+  });
+});
+
+describe("runs of the tab's history", () => {
+  it("reads an earlier run's entries with that run's addresses, not the new one's", async () => {
+    await link("#/inbox");
+    const old = history.state as { kosRun: string; kosPos: number };
+    // The tab left KOS and came back by a link: a new document, a new run from 0.
+    stop();
+    history.replaceState(null, "", "#/files");
+    stop = startHistory(window);
+    expect(position()).toBe(0);
+    await link("#/memory");
+    expect(previousHash()).toBe("#/files");
+    // Back into the earlier run (as a step back into its document would): its own addresses.
+    stop();
+    history.replaceState({ kosPos: old.kosPos, kosRun: old.kosRun }, "", "#/inbox");
+    stop = startHistory(window);
+    expect(previousHash()).toBe("#/chats/a");
+  });
+});
+
+describe("the keys and buttons that step", () => {
+  it("steps on Cmd+[ and Cmd+], and the side buttons, but not in a field", async () => {
+    Object.defineProperty(window.navigator, "platform", { value: "MacIntel", configurable: true });
+    const off = watchStepKeys(window);
+    await link("#/inbox");
+    const key = new KeyboardEvent("keydown", { key: "[", metaKey: true, cancelable: true, bubbles: true });
+    window.dispatchEvent(key);
+    await settle();
+    expect(key.defaultPrevented).toBe(true);
+    expect(window.location.hash).toBe("#/chats/a");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/inbox");
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 3, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/chats/a");
+    const plain = document.body.appendChild(document.createElement("div"));
+    plain.setAttribute("contenteditable", "plaintext-only");
+    plain.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/chats/a");
+    plain.remove();
+    const field = document.body.appendChild(document.createElement("textarea"));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/chats/a");
+    field.remove();
+    off();
+  });
+});

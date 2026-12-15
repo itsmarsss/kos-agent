@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DirEntry, type FileContent } from "../api.js";
+import { FilesPage } from "../FilesPage.js";
+import { position, startHistory } from "../navhistory.js";
 import { Finder } from "./Finder.js";
 import { forgetArtifactIndex, forgetHostFinder } from "./open.js";
 import { ToastHost } from "../Toast.js";
@@ -722,5 +724,102 @@ describe("the finder", () => {
     expect(screen.queryByRole("navigation", { name: "Locations" })).toBeNull();
     expect(screen.queryByRole("button", { name: "View as columns" })).toBeNull();
     expect(screen.getByRole("button", { name: /Go to/ })).toBeTruthy();
+  });
+});
+
+describe("the file view and Back", () => {
+  /** Lets a step's popstate, a hashchange and an overlay's let-go run. */
+  const settle = (): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, 40)));
+  let stop: () => void;
+  beforeEach(async () => {
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/files/projects%2Fgarden");
+    await new Promise((r) => setTimeout(r, 20));
+    stop = startHistory(window);
+  });
+  afterEach(() => stop());
+
+  it("puts the folder back on Back where no address holds the file, and on Escape without a second step", async () => {
+    await openGarden();
+    const start = position();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key("Enter");
+    await screen.findByRole("region", { name: "a.md" });
+    await settle();
+    expect(position()).toBe(start + 1);
+    history.back();
+    await settle();
+    await waitFor(() => expect(main()).toBeTruthy());
+    expect(chosen()).toEqual(["projects/garden/a.md"]);
+    expect(position()).toBe(start);
+    // Escape: the view's own close takes its entry back off, once.
+    key("Enter");
+    const view = await screen.findByRole("region", { name: "a.md" });
+    await settle();
+    fireEvent.keyDown(view, { key: "Escape" });
+    await settle();
+    await waitFor(() => expect(main()).toBeTruthy());
+    expect(position()).toBe(start);
+    expect(window.location.hash).toBe("#/files/projects%2Fgarden");
+  });
+
+  it("opens from Quick Look without stepping Back, and Back from the file then leaves Quick Look's entry behind", async () => {
+    await openGarden();
+    const start = position();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key(" ");
+    const look = await screen.findByRole("dialog", { name: "Quick Look: a.md" });
+    await settle();
+    expect(position()).toBe(start + 1);
+    fireEvent.click(within(look).getByRole("button", { name: "Open" }));
+    await screen.findByRole("region", { name: "a.md" });
+    await settle();
+    await settle();
+    // Still on the file: Quick Look's going did not step back over the file view's entry.
+    expect(screen.getByRole("region", { name: "a.md" })).toBeTruthy();
+    expect(position()).toBe(start + 2);
+    history.back();
+    await settle();
+    await settle();
+    await waitFor(() => expect(main()).toBeTruthy());
+    expect(position()).toBe(start);
+  });
+
+  it("makes no entry of its own where the address holds the open file", async () => {
+    const onNavigate = vi.fn();
+    await openGarden({ onNavigate });
+    const start = position();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key("Enter");
+    await screen.findByRole("region", { name: "a.md" });
+    await settle();
+    expect(position()).toBe(start);
+    expect(onNavigate).toHaveBeenLastCalledWith("projects/garden/a.md", true);
+  });
+
+  it("on the Files page, shuts the file view back to the folder it was opened over, never a new entry", async () => {
+    vi.spyOn(api, "fileInfo").mockImplementation(async (path) => ({ path, kind: path.endsWith(".md") ? "file" : "dir", size: 1, modifiedAt: 1 }) as never);
+    const onOpen = vi.fn();
+    const { rerender } = render(<FilesPage path="projects/garden" onOpen={onOpen} />);
+    await screen.findByText("a.md");
+    const start = position();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key("Enter");
+    await settle();
+    expect(window.location.hash).toBe("#/files/projects%2Fgarden%2Fa.md?open=1");
+    expect(position()).toBe(start + 1);
+    rerender(<FilesPage path="projects/garden/a.md" onOpen={onOpen} />);
+    const view = await screen.findByRole("region", { name: "a.md" });
+    // The app routes by the address: the folder's again once it changes.
+    const route = (): void => rerender(<FilesPage path={decodeURIComponent(window.location.hash.replace(/^#\/files\//, "").split("?")[0]!)} onOpen={onOpen} />);
+    window.addEventListener("hashchange", route);
+    fireEvent.click(within(view).getByRole("button", { name: "Back to garden" }));
+    await settle();
+    window.removeEventListener("hashchange", route);
+    // Nothing opened over the folder on the way back: no Quick Look for the file the address named a moment ago.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe("#/files/projects%2Fgarden");
+    expect(position()).toBe(start);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 });

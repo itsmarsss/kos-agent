@@ -2,6 +2,7 @@ import { Count, SearchField } from "@kos/kit";
 import { useEffect, type ReactElement, type ReactNode } from "react";
 
 import { showChosen, useEdgeFade } from "./edgefade.js";
+import { replaceHash } from "./navhistory.js";
 
 /**
  * The top of a page: what it is, then what you can do on it.
@@ -102,7 +103,18 @@ export function PageTabs({
     return (
       <nav className="page-tabs" aria-label={label} ref={navRef}>
         {tabs.map((t) => (
-          <a key={t.id} href={t.href} className="page-tab" aria-current={t.id === current ? "page" : undefined}>
+          <a
+            key={t.id}
+            href={t.href}
+            className="page-tab"
+            aria-current={t.id === current ? "page" : undefined}
+            onClick={(e) => {
+              // A tab is another view of the same page, not a place to go back to: it takes this entry's place. A new tab or window is the browser's.
+              if (!t.href || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              replaceHash(t.href);
+            }}
+          >
             {t.label}
           </a>
         ))}

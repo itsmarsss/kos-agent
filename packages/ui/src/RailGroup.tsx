@@ -68,32 +68,37 @@ export function RailGroup({
 
 const SHUT_KEY = "kos.chats.shut";
 
+function readFolds(key: string): Record<string, boolean> {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
+    return saved && typeof saved === "object" ? (saved as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
- * Which rail sections the owner folded, remembered per browser. `shut` is
- * what a section starts as before the owner has touched it.
+ * Which rail sections the owner folded, remembered per browser under `key`
+ * (the chats rail's, or another rail's own). `shut` is what a section starts
+ * as before the owner has touched it. A fold is written over what storage
+ * holds now, not what this rail read when it mounted, so two rails or two
+ * tabs on one key do not undo each other's folds.
  */
-export function useRailFolds(shut: readonly string[]): { isOpen: (id: string) => boolean; toggle: (id: string) => void } {
-  const [folds, setFolds] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(SHUT_KEY) ?? "{}");
-      return saved && typeof saved === "object" ? (saved as Record<string, boolean>) : {};
-    } catch {
-      return {};
-    }
-  });
+export function useRailFolds(shut: readonly string[], key: string = SHUT_KEY): { isOpen: (id: string) => boolean; toggle: (id: string) => void } {
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => readFolds(key));
   const isOpen = useCallback((id: string) => !(folds[id] ?? shut.includes(id)), [folds, shut]);
   const toggle = useCallback(
     (id: string) =>
       setFolds((now) => {
-        const next = { ...now, [id]: !(now[id] ?? shut.includes(id)) };
+        const next = { ...readFolds(key), [id]: !(now[id] ?? shut.includes(id)) };
         try {
-          localStorage.setItem(SHUT_KEY, JSON.stringify(next));
+          localStorage.setItem(key, JSON.stringify(next));
         } catch {
           // Remembered for this visit only.
         }
         return next;
       }),
-    [shut],
+    [shut, key],
   );
   return { isOpen, toggle };
 }

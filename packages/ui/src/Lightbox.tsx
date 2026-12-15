@@ -3,6 +3,8 @@ import { AnimatePresence, m } from "motion/react";
 
 import { ChevronLeft, ChevronRight, CloseIcon, CopyIcon, DownloadIcon, ease, IconButton, PictureViewer, spring, useFocusTrap } from "@kos/kit";
 
+import { useBackCloses } from "./backcloses.js";
+
 /** One picture the viewer shows: where it is, the step's words, and when. */
 export interface Shown {
   src: string;
@@ -110,6 +112,8 @@ export function Lightbox({ pictures, index, onIndex, onClose }: { pictures: Show
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ x: number; y: number; view: View; distance: number; moved: number } | null>(null);
   useFocusTrap(box, open, { onEscape: onClose });
+  // Back shuts the picture and leaves the chat under it.
+  useBackCloses(open, onClose);
 
   const go = (to: number): void => {
     if (index === null || to < 0 || to >= pictures.length) return;

@@ -63,9 +63,13 @@ export function MemoryPage({
     const named = TABS.find((t) => t.id === asked);
     if (named) setTab(named.id);
   }, [asked]);
-  /** Another tab leaves a turn's claims behind: back on Claims, every claim shows. */
+  /**
+   * The tab goes on the address in this entry's place, so Back from a page
+   * opened here comes back to it, and Back from here leaves Memory. Another
+   * tab leaves a turn's claims behind: back on Claims, every claim shows.
+   */
   const choose = (next: Tab): void => {
-    if (/[?&]ids=/.test(window.location.hash)) history.replaceState(null, "", `${hrefFor({ name: "memory" })}?tab=${next}`);
+    history.replaceState(history.state, "", `${hrefFor({ name: "memory" })}?tab=${next}`);
     setTab(next);
   };
   /** The new-claim form, opened from the page head. */

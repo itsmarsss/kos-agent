@@ -1,4 +1,4 @@
-import { PAGE_CSP, RTC_GUARD, type CustomHtmlWidget } from "@kos/shared";
+import { HISTORY_GUARD, PAGE_CSP, RTC_GUARD, type CustomHtmlWidget } from "@kos/shared";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import { useDashboardTheme } from "../theme.js";
@@ -54,6 +54,8 @@ function frameDocument(html: string): string {
     "<!doctype html><html><head><meta charset=\"utf-8\">",
     `<meta http-equiv="Content-Security-Policy" content="${CUSTOM_HTML_CSP}">`,
     `<script>${RTC_GUARD}</script>`,
+    // Its history kept to itself, as an artifact's is: model-written markup pushing entries took the dashboard's Back.
+    `<script>${HISTORY_GUARD}</script>`,
     "<style>",
     `:root{color-scheme:${scheme};--text:${text};--muted:${muted};--line:${line};}`,
     "html,body{margin:0;background:transparent;color:var(--text);",

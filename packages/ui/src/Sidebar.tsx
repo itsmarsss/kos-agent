@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { Status } from "./api.js";
-import { hrefFor, NAV, navActive, type Route } from "./routes.js";
+import { useEdgeFade } from "./edgefade.js";
+import { RailGroup, useRailFolds } from "./RailGroup.js";
+import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
 import { swipedShut, watchEdgeSwipe } from "./touch.js";
 
 /**
@@ -20,12 +22,22 @@ import { swipedShut, watchEdgeSwipe } from "./touch.js";
  */
 /** The drawer's id, for the Menu button that opens it. */
 const DRAWER_ID = "side-drawer";
+/** The sections folded until the owner opens them, and where the owner's folds are kept: the sidebar's own, apart from the chats rail's. */
+const SHUT_SECTIONS: readonly string[] = ["nav.system"];
+const FOLDS_KEY = "kos.nav.shut";
 
-type MoreAction = "refresh" | "snapshot" | "open" | "copy";
+type MoreAction = "ask" | "browser" | "refresh" | "snapshot" | "open" | "copy";
 
-/** The More menu's everyday items, each with a line saying what it does; Halt stands apart below them. */
-const MORE_ITEMS: { action: MoreAction; label: string; hint: string }[] = [
-  { action: "refresh", label: "Refresh", hint: "Read everything on this page again" },
+/**
+ * The More menu's items, each with a line saying what it does; Halt stands
+ * apart below them. Quick ask and KOS's browser were rows of their own in
+ * the sidebar's foot; each has its keys, the palette and this menu, and the
+ * browser comes back as a row of its own while KOS is browsing.
+ */
+const MORE_ITEMS: { action: MoreAction; label: string; hint: string; keys?: string; divided?: boolean }[] = [
+  { action: "ask", label: "Quick ask", hint: "A quick question about the open chat, without adding to it", keys: "⌘⇧K" },
+  { action: "browser", label: "KOS's browser", hint: "Watch KOS browse, and take over", keys: "⌘⇧B" },
+  { action: "refresh", label: "Refresh", hint: "Read everything on this page again", divided: true },
   { action: "snapshot", label: "Back up now", hint: "Save a copy of the workspace now. The dashboard cannot restore one yet." },
   { action: "open", label: "Open workspace folder", hint: "Show KOS's folder in Finder" },
   { action: "copy", label: "Copy workspace path", hint: "Copy where KOS's folder is" },
@@ -95,6 +107,20 @@ export function Sidebar({
   /** Where a finger came down on the drawer: a swipe back toward the edge shuts it, as a phone's drawers do. */
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  /** Library open and System folded until the owner says otherwise, remembered as the chats rail's sections are. */
+  const folds = useRailFolds(SHUT_SECTIONS, FOLDS_KEY);
+  // A window too short for every entry scrolls the list, its edge fading where more is past it; looked at again as System folds.
+  const navRef = useEdgeFade<HTMLElement>(undefined, "y", folds.isOpen("nav.system"));
+  // And the page you are on is never the entry scrolled out of it: the list alone moves, not the window.
+  useEffect(() => {
+    const nav = navRef.current;
+    const here = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !here) return;
+    const box = nav.getBoundingClientRect();
+    const at = here.getBoundingClientRect();
+    if (at.bottom > box.bottom) nav.scrollTop += at.bottom - box.bottom;
+    else if (at.top < box.top) nav.scrollTop -= box.top - at.top;
+  }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
   // A swipe in from the left edge opens it, as a phone's drawers do.
   useEffect(() => watchEdgeSwipe(() => setOpen(true)), []);
@@ -110,7 +136,38 @@ export function Sidebar({
   // A status read before KOS stopped answering says nothing about now.
   const healthClass = down ? "health--bad" : status?.halted ? "health--halted" : failing > 0 ? "health--bad" : "health--ok";
   const healthText = down ? "Can't reach KOS" : status?.halted ? "Halted" : failing > 0 ? `${failing} failing` : "All working";
-  const actions: Record<MoreAction, () => void> = { refresh: onRefresh, snapshot: onSnapshot, open: onOpenWorkspace, copy: onCopyWorkspace };
+  const actions: Record<MoreAction, () => void> = { ask: onAsk, browser: onBrowser, refresh: onRefresh, snapshot: onSnapshot, open: onOpenWorkspace, copy: onCopyWorkspace };
+  const shown = NAV.filter((item) => !hidden?.has(item.route.name));
+  const onHome = route.name === "home";
+  const link = (item: (typeof NAV)[number]): ReactElement => {
+    const active = navActive(item.route, route);
+    return (
+      <a key={item.label} href={hrefFor(item.route)} className={`side-link${active ? " is-active" : ""}`} aria-current={active ? "page" : undefined} title={item.label}>
+        {item.route.name === "calendar" ? <CalendarIcon size={18} /> : <NavIcon name={item.route.name} />}
+        <span className="side-label">{item.label}</span>
+        {item.route.name === "inbox" && inboxCount > 0 && (
+          <>
+            <span className={`side-badge${railed ? " side-badge--dot" : ""}`} aria-hidden="true">{railed ? "" : inboxCount}</span>
+            <span className="sr-only">, {inboxCount} waiting</span>
+          </>
+        )}
+      </a>
+    );
+  };
+  const section = (id: Exclude<NavSection, "home" | "daily">): ReactElement | null => {
+    const items = shown.filter((item) => item.section === id);
+    if (items.length === 0) return null;
+    // Open while one of its pages is the page, so where you are is never folded away; and always in the rail, whose icons are its own fold.
+    const here = items.some((item) => navActive(item.route, route));
+    const key = `nav.${id}`;
+    return (
+      <div className={`side-section side-section--${id}`}>
+        <RailGroup title={NAV_SECTIONS[id]} open={here || railed || folds.isOpen(key)} {...(here ? {} : { onToggle: () => folds.toggle(key) })}>
+          <div className="side-section-links">{items.map(link)}</div>
+        </RailGroup>
+      </div>
+    );
+  };
   const model = status?.routes?.["reasoning"];
 
   return (
@@ -127,7 +184,7 @@ export function Sidebar({
           <span className="phonebar-menu-lines" aria-hidden="true" />
           {inboxCount > 0 && <span className="side-badge side-badge--dot" aria-hidden="true" />}
         </button>
-        <a className="brand" href="#/">
+        <a className="brand" href={hrefFor({ name: "home" })} title="Overview">
           <Face seed={KOS_SEED} look={faceLookOf(kos)} size={20} mood={kosMood} label="" />
           <span>KOS</span>
         </a>
@@ -155,7 +212,8 @@ export function Sidebar({
         }}
       >
         <div className="side-brand-row">
-          <a className="brand side-brand" href="#/">
+          {/* KOS's mark is the home a logo is: the Overview, which says what needs you before you pick a chat. */}
+          <a className={`brand side-brand${onHome ? " is-active" : ""}`} href={hrefFor({ name: "home" })} title="Overview" aria-label="KOS, Overview" aria-current={onHome ? "page" : undefined}>
             <Face seed={KOS_SEED} look={faceLookOf(kos)} size={22} mood={kosMood} label="" />
             <span>KOS</span>
           </a>
@@ -165,25 +223,10 @@ export function Sidebar({
             {railed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </IconButton>
         </div>
-        <nav className="side-nav" aria-label="Main">
-          {NAV.filter((item) => !hidden?.has(item.route.name)).map((item) => (
-            <a
-              key={item.label}
-              href={hrefFor(item.route)}
-              className={`side-link${navActive(item.route, route) ? " is-active" : ""}`}
-              aria-current={navActive(item.route, route) ? "page" : undefined}
-              title={item.label}
-            >
-              {item.route.name === "calendar" ? <CalendarIcon size={18} /> : <NavIcon name={item.route.name} />}
-              <span className="side-label">{item.label}</span>
-              {item.route.name === "inbox" && inboxCount > 0 && (
-                <>
-                  <span className={`side-badge${railed ? " side-badge--dot" : ""}`} aria-hidden="true">{railed ? "" : inboxCount}</span>
-                  <span className="sr-only">, {inboxCount} waiting</span>
-                </>
-              )}
-            </a>
-          ))}
+        <nav className="side-nav" aria-label="Main" ref={navRef}>
+          <div className="side-section side-section--daily">{shown.filter((item) => item.section === "daily").map(link)}</div>
+          {section("library")}
+          {section("system")}
         </nav>
         <div className="side-foot">
           <button type="button" className="side-link side-search" onClick={onSearch} title="Search chats, projects, files and memory, or run a command">
@@ -191,26 +234,14 @@ export function Sidebar({
             <span className="side-label">Search</span>
             <kbd>⌘K</kbd>
           </button>
-          <button
-            type="button"
-            className="side-link side-search"
-            onClick={onAsk}
-            title="A quick question about the open chat, without adding to it"
-          >
-            <NavIcon name="ask" />
-            <span className="side-label">Quick ask</span>
-            <kbd>⌘⇧K</kbd>
-          </button>
-          <button
-            type="button"
-            className={`side-link side-search${browsing ? " is-live" : ""}`}
-            onClick={onBrowser}
-            title={browsing ? "KOS is browsing: watch" : "Watch KOS's browser"}
-          >
-            <NavIcon name="browser" />
-            <span className="side-label">KOS's browser</span>
-            {browsing && <span className="side-live" aria-label="live" />}
-          </button>
+          {/* KOS's browser is in More; while KOS is browsing it is a row here, live, to watch. */}
+          {browsing && (
+            <button type="button" className="side-link side-search is-live" onClick={onBrowser} title="KOS is browsing: watch">
+              <NavIcon name="browser" />
+              <span className="side-label">KOS's browser</span>
+              <span className="side-live" aria-label="live" />
+            </button>
+          )}
           <a
             href={hrefFor({ name: "settings" })}
             className={`side-link${route.name === "settings" ? " is-active" : ""}`}
@@ -253,7 +284,7 @@ export function Sidebar({
             side={railed ? "right" : "above"}
             align={railed ? "end" : "start"}
             items={[
-              ...MORE_ITEMS.map((item) => ({ label: item.label, hint: item.hint, act: actions[item.action] })),
+              ...MORE_ITEMS.map((item) => ({ label: item.label, hint: item.hint, act: actions[item.action], ...(item.keys ? { keys: item.keys } : {}), ...(item.divided ? { divided: true } : {}) })),
               {
                 label: status?.halted ? "Resume KOS" : "Halt KOS",
                 hint: status?.halted ? "Let schedules and chats run again" : "Stop every schedule and chat at once, until you resume",

@@ -1,5 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
+import { arrivalCount, keepPlace, keptPlace } from "./navhistory.js";
+import { holdPlace, placeIn, type Place } from "./scrollmemory.js";
 import { isCoarse } from "./touch.js";
 
 /** The composer after a send that failed: the words back, unless the owner has typed something new since. */
@@ -64,8 +66,17 @@ export function useStickToBottom<T extends HTMLElement>(
    * being written.
    */
   openOn: unknown = deps[0],
+  /**
+   * The thread's name in the tab's history: where the reader was in it is
+   * kept per entry, and Back or Forward to it opens there, not at the newest.
+   */
+  memory?: string,
 ): void {
   const stick = useRef(true);
+  /** The arrival a place was last put back for: once per Back, not again when a message goes out. */
+  const putBack = useRef(-1);
+  /** A place being put back: the thread's own scrolls then are not the reader's, and do not turn the following back on. */
+  const restoring = useRef(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -84,12 +95,21 @@ export function useStickToBottom<T extends HTMLElement>(
      * a wheel or touch upward lets go at once.
      */
     let snapping = false;
+    /** Where the reader is, for Back to bring them to: "end" only when truly at the newest, which follows on; else the message at the top. */
+    const keep = (): void => {
+      if (!memory || restoring.current) return;
+      const newest = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+      keepPlace(memory, newest ? "end" : (placeIn(el) ?? "end"));
+    };
     const onScroll = (): void => {
+      if (restoring.current) return;
       if (snapping) {
         snapping = false;
+        keep();
         return;
       }
       stick.current = atBottom();
+      keep();
     };
     const onWheel = (e: WheelEvent): void => {
       if (e.deltaY < 0) stick.current = false;
@@ -134,7 +154,7 @@ export function useStickToBottom<T extends HTMLElement>(
     el.addEventListener("touchmove", onTouch, { passive: true });
 
     const follow = (): void => {
-      if (!stick.current || atBottom()) return;
+      if (restoring.current || !stick.current || atBottom()) return;
       snapping = true;
       el.scrollTop = el.scrollHeight;
     };
@@ -170,11 +190,23 @@ export function useStickToBottom<T extends HTMLElement>(
 
   // A conversation opens at its newest message, not its oldest; so does a
   // message the owner just sent.
+  // Back or Forward to a thread read part way opens where it was left, as it loads in.
   useEffect(() => {
-    stick.current = true;
     const el = ref.current;
+    const kept = memory && putBack.current !== arrivalCount() ? keptPlace<Place | "end">(memory) : undefined;
+    putBack.current = arrivalCount();
+    if (el && kept !== undefined && kept !== "end") {
+      stick.current = false;
+      restoring.current = true;
+      const stop = holdPlace(el, kept, () => {
+        restoring.current = false;
+      });
+      return stop;
+    }
+    stick.current = true;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [ref, openOn]);
+    return undefined;
+  }, [ref, openOn, memory]);
 }
 
 /** Something in a draft that looks like a secret, where it is, and what it would be kept as. */

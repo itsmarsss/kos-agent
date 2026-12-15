@@ -163,32 +163,48 @@ export function hrefFor(route: Route): string {
 }
 
 /**
- * Primary nav, in the sidebar.
- *
- * Chats first because that is what KOS is for. Inbox second because it is
- * the one place everything waiting on you is listed. Blobs are the
- * responsibilities KOS keeps for you, so they sit with Projects. Builds,
- * Schedule and History are one entry, Runs: they are all what KOS does on
- * its own, and none of them is a daily visit.
- * Labels name what you would go looking for, not the table the
- * data happens to live in: "Ops / Tools / Runs" told you nothing unless you
- * had read the source.
+ * The sidebar's sections, by how often the owner goes there. Every day: the
+ * work itself (Chats, the Inbox, the Calendar, Projects). The library: what
+ * that work made and KOS remembers (Artifacts, Files, Memory). System: what
+ * KOS keeps running and holds for you, visited when something needs a look
+ * (Blobs, Runs, Secrets), folded away until then. The Overview is KOS's own
+ * mark at the top, the home a logo is.
  */
-export const NAV: Array<{ route: Route; label: string }> = [
-  // Overview first: it is the page that says what needs you before you
-  // pick a chat. Chats stays the default route, since that is what KOS is for.
-  { route: { name: "home" }, label: "Overview" },
-  { route: { name: "chats" }, label: "Chats" },
-  { route: { name: "inbox" }, label: "Inbox" },
+export type NavSection = "home" | "daily" | "library" | "system";
+
+/** What the sections are called over their entries; the everyday one needs no name. */
+export const NAV_SECTIONS: Readonly<Record<Exclude<NavSection, "home" | "daily">, string>> = {
+  library: "Library",
+  system: "System",
+};
+
+/**
+ * Every page the sidebar reaches, in its order, with its section.
+ *
+ * Eleven entries in one column read as a list to scan, not a place to
+ * know: the owner called it messy. Seven stay in view, in two sections;
+ * the three a day rarely needs fold under System, which opens itself while
+ * one of them is the page. Nothing went: each is still a link here, a "Go
+ * to" in the palette (built from this list), and a page by its address.
+ * Labels name what you would go looking for, not the table the data happens
+ * to live in.
+ */
+export const NAV: Array<{ route: Route; label: string; section: NavSection }> = [
+  { route: { name: "home" }, label: "Overview", section: "home" },
+  // Chats first because that is what KOS is for; the Inbox next, the one place everything waiting on you is listed.
+  { route: { name: "chats" }, label: "Chats", section: "daily" },
+  { route: { name: "inbox" }, label: "Inbox", section: "daily" },
   // Beside the Inbox: what needs you now, then what is coming. Gone while the calendar module is off.
-  { route: { name: "calendar" }, label: "Calendar" },
-  { route: { name: "projects" }, label: "Projects" },
-  { route: { name: "artifacts" }, label: "Artifacts" },
-  { route: { name: "blobs" }, label: "Blobs" },
-  { route: { name: "files" }, label: "Files" },
-  { route: { name: "memory" }, label: "Memory" },
-  { route: { name: "secrets" }, label: "Secrets" },
-  { route: { name: "history" }, label: "Runs" },
+  { route: { name: "calendar" }, label: "Calendar", section: "daily" },
+  { route: { name: "projects" }, label: "Projects", section: "daily" },
+  { route: { name: "artifacts" }, label: "Artifacts", section: "library" },
+  { route: { name: "files" }, label: "Files", section: "library" },
+  { route: { name: "memory" }, label: "Memory", section: "library" },
+  // Blobs are the responsibilities KOS keeps for you: set up once, looked at when one asks.
+  { route: { name: "blobs" }, label: "Blobs", section: "system" },
+  // Builds, Schedule and History are one entry: all what KOS does on its own, none a daily visit.
+  { route: { name: "history" }, label: "Runs", section: "system" },
+  { route: { name: "secrets" }, label: "Secrets", section: "system" },
 ];
 
 /** The Runs entry covers three routes; this says which. */
@@ -267,6 +283,16 @@ const PAGE_NAMES: Record<Route["name"], string> = {
 /** A page's own name: the thing it shows when it shows one (a chat's title, a project's name), else the page's. */
 export function pageName(route: Route, named?: string): string {
   return named?.trim() || PAGE_NAMES[route.name];
+}
+
+/** A page as a place to go back to, for "Back to …": the chat, the project, else the page's name. */
+export function placeWords(route: Route): string {
+  if (route.name === "chats" && route.id) return "the chat";
+  if (route.name === "project") return route.id ? "the chat" : "the project";
+  if (route.name === "blobs" && route.blob && route.blob !== "new") return route.blob;
+  if (route.name === "artifacts" && route.id) return "the artifact";
+  if (route.name === "settings") return "Settings";
+  return PAGE_NAMES[route.name];
 }
 
 /** The tab's title for a page, "Inbox · KOS"; KOS alone read as "K-OS" on every page, "K dash O S" to a screen reader. */
