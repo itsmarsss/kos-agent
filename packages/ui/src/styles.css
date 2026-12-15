@@ -5862,7 +5862,7 @@ a.health {
   border-right: 1px solid var(--line);
 }
 .side-brand { padding: 0.2rem 0.7rem 0.8rem; }
-/* Three sections, by how often: the everyday pages, then the library, then System, folded. Space and a quiet head between them, never a rule. */
+/* Three sections, by how often: the everyday pages, then the library, then System, folded. Wide, space and a quiet head part them; in the rail, a hairline (below). In a short window the list scrolls, and fades at the edge with more past it (useEdgeFade). */
 .side-nav { display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .side-section,
 .side-section-links { display: flex; flex-direction: column; gap: 0.1rem; }
@@ -6602,7 +6602,10 @@ a.health {
 
 /* —— sidebar: wordmark row and collapse to a rail —— */
 .side-brand-row { display: flex; align-items: center; justify-content: space-between; padding: 0.2rem 0.4rem 0.6rem 0.7rem; }
-.side-brand-row .side-brand { padding: 0; }
+.side-brand-row .side-brand { margin: -0.2rem -0.35rem; padding: 0.2rem 0.35rem; border-radius: var(--r-sm); }
+/* KOS's mark is the Overview's entry: marked as the page as any entry is. */
+.side-brand-row .side-brand:hover { background: var(--panel-2); }
+.side-brand-row .side-brand.is-active { background: var(--accent-dim); }
 .side-collapse { width: 1.6rem; height: 1.6rem; border-radius: var(--r-sm); color: var(--faint); }
 .side-link svg { flex: none; }
 .side-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

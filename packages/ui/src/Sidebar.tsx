@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { Status } from "./api.js";
+import { useEdgeFade } from "./edgefade.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
 import { swipedShut, watchEdgeSwipe } from "./touch.js";
@@ -21,8 +22,9 @@ import { swipedShut, watchEdgeSwipe } from "./touch.js";
  */
 /** The drawer's id, for the Menu button that opens it. */
 const DRAWER_ID = "side-drawer";
-/** The sections folded until the owner opens them. */
+/** The sections folded until the owner opens them, and where the owner's folds are kept: the sidebar's own, apart from the chats rail's. */
 const SHUT_SECTIONS: readonly string[] = ["nav.system"];
+const FOLDS_KEY = "kos.nav.shut";
 
 type MoreAction = "ask" | "browser" | "refresh" | "snapshot" | "open" | "copy";
 
@@ -106,7 +108,19 @@ export function Sidebar({
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   /** Library open and System folded until the owner says otherwise, remembered as the chats rail's sections are. */
-  const folds = useRailFolds(SHUT_SECTIONS);
+  const folds = useRailFolds(SHUT_SECTIONS, FOLDS_KEY);
+  // A window too short for every entry scrolls the list, its edge fading where more is past it; looked at again as System folds.
+  const navRef = useEdgeFade<HTMLElement>(undefined, "y", folds.isOpen("nav.system"));
+  // And the page you are on is never the entry scrolled out of it: the list alone moves, not the window.
+  useEffect(() => {
+    const nav = navRef.current;
+    const here = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !here) return;
+    const box = nav.getBoundingClientRect();
+    const at = here.getBoundingClientRect();
+    if (at.bottom > box.bottom) nav.scrollTop += at.bottom - box.bottom;
+    else if (at.top < box.top) nav.scrollTop -= box.top - at.top;
+  }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
   // A swipe in from the left edge opens it, as a phone's drawers do.
   useEffect(() => watchEdgeSwipe(() => setOpen(true)), []);
@@ -209,7 +223,7 @@ export function Sidebar({
             {railed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </IconButton>
         </div>
-        <nav className="side-nav" aria-label="Main">
+        <nav className="side-nav" aria-label="Main" ref={navRef}>
           <div className="side-section side-section--daily">{shown.filter((item) => item.section === "daily").map(link)}</div>
           {section("library")}
           {section("system")}
