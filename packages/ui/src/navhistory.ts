@@ -58,6 +58,8 @@ let arrival = 0;
 let traversed = false;
 let hashes = new Map<string, string>();
 const places = new Map<string, unknown>();
+/** The wait on a Forward past a gone overlay's entry, cleared when history stops being kept. */
+let stepPast: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
 
@@ -90,18 +92,26 @@ function readHashes(w: Window): Map<string, string> {
   }
 }
 
-function note(w: Window, p: number): void {
+/** An entry gone from the tab's history: its address and every place kept on it. */
+function forget(entry: string): void {
+  hashes.delete(entry);
+  for (const k of places.keys()) if (k.startsWith(`${entry}|`)) places.delete(k);
+}
+
+/** The address of the entry at `p`; `fresh` for a new entry, which takes nothing from one it took the place of. */
+function note(w: Window, p: number, fresh = false): void {
+  if (fresh) forget(at(p));
   hashes.delete(at(p));
   hashes.set(at(p), w.location.hash);
-  // A push cuts off this run's forward entries: their addresses are not the tab's any more.
-  for (const k of hashes.keys()) {
+  // A push cuts off this run's forward entries: their addresses and places are not the tab's any more.
+  for (const k of [...hashes.keys()]) {
     const [r, n] = k.split("|");
-    if (r === run && Number(n) > p) hashes.delete(k);
+    if (r === run && Number(n) > p) forget(k);
   }
   // The oldest go first: a Map keeps the order they were noted in.
-  for (const k of hashes.keys()) {
+  for (const k of [...hashes.keys()]) {
     if (hashes.size <= HASHES_MAX) break;
-    hashes.delete(k);
+    forget(k);
   }
   try {
     w.sessionStorage.setItem(HASHES_KEY, JSON.stringify([...hashes]));
@@ -140,7 +150,7 @@ export function startHistory(w: Window = window): () => void {
     const from = pos;
     pos += 1;
     push(stamped(data, pos, stampOf(data).kosLayer), unused, url);
-    note(w, pos);
+    note(w, pos, true);
     arrive({ pos, from, traversed: false });
   };
   h.replaceState = (data: unknown, unused: string, url?: string | URL | null): void => {
@@ -155,7 +165,7 @@ export function startHistory(w: Window = window): () => void {
       // A new entry, by a link or the address: the next place.
       pos = from + 1;
       replace(stamped(h.state, pos), "");
-      note(w, pos);
+      note(w, pos, true);
       arrive({ pos, from, traversed: false });
       return;
     }
@@ -170,7 +180,8 @@ export function startHistory(w: Window = window): () => void {
       if (!back) {
         // Forward at the end of history has nowhere past it: the entry stays, as a page view of its own.
         const stuck = pos;
-        w.setTimeout(() => {
+        clearTimeout(stepPast);
+        stepPast = setTimeout(() => {
           if (pos !== stuck || stampOf(h.state).kosLayer === undefined) return;
           replace(stamped(h.state, pos), "");
           arrive({ pos, from, traversed: true });
@@ -185,6 +196,8 @@ export function startHistory(w: Window = window): () => void {
   return () => {
     w.removeEventListener("popstate", onStep);
     w.removeEventListener("hashchange", onStep);
+    clearTimeout(stepPast);
+    stepPast = undefined;
     // Own properties over the prototype's: deleting them puts the browser's back.
     delete (h as Partial<History>).pushState;
     delete (h as Partial<History>).replaceState;

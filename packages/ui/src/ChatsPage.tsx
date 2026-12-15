@@ -2555,6 +2555,8 @@ export function ChatsPage({
                     if (e.kind === "message" && e.at) lastAt = Math.max(lastAt ?? 0, e.at);
                     return (
                       <Fragment key={i}>
+                        {/* Where this message starts, by its place in the transcript: what Back to the thread finds it again by (scrollmemory.ts). */}
+                        <span className="thread-anchor" data-anchor={i < seeded.length ? `seed:${i}` : String(cut.earlier + i - seeded.length)} aria-hidden="true" />
                         {mark && <TimeLine mark={mark} />}
                         {renderEvent(e, i, turn, before)}
                       </Fragment>

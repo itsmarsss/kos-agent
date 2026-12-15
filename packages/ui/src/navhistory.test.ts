@@ -106,6 +106,19 @@ describe("the tab's history", () => {
     expect(keptPlace("page")).toBeUndefined();
   });
 
+  it("forgets the places kept on entries a push cut off", async () => {
+    await link("#/inbox");
+    keepPlace("page", 900);
+    await back();
+    // A new page where #/inbox stood: the same place in history, none of its scroll.
+    await link("#/files");
+    await back();
+    history.forward();
+    await settle();
+    expect(window.location.hash).toBe("#/files");
+    expect(keptPlace("page")).toBeUndefined();
+  });
+
   it("tells each arrival after it is stamped", async () => {
     const seen: [number, boolean][] = [];
     const off = onArrive((a) => seen.push([a.pos, a.traversed]));

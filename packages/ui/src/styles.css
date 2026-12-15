@@ -2917,12 +2917,15 @@ li:hover .chats-more,
   display: flex;
   flex-direction: column;
   /* 10 between messages (docs/design.md, Chat). */
-  gap: 0.625rem;
+  --thread-gap: 0.625rem;
+  gap: var(--thread-gap);
   padding: 1rem;
   overflow-y: auto;
   /* The thread owns the scrolling; the page underneath should not move. */
   min-height: 0;
 }
+/* A message's start, for Back to find it by: no height, and its own gap taken back, so the thread is spaced as without it. */
+.thread-anchor { display: block; height: 0; margin-top: calc(-1 * var(--thread-gap)); }
 .chats-composer { padding: 0.5rem 0.75rem 0.75rem; }
 /* The ends of a long thread (ThreadEnds.tsx): Show earlier atop it, and Jump
    to latest floating over its foot, on the column's centre, taking no room. */

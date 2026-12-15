@@ -56,47 +56,64 @@ export function restoreTo(scroller: Scroller, y: number, on: EventTarget, win: W
 }
 
 /**
- * A place in a scroller by what is there, not by how far down: the child at
- * its top, known by its words and its count from the end, and how far it
- * sits above the top. Pictures loading and messages arriving move every
- * offset, and an offset put back then lands on other words; the child does
- * not move.
+ * A place in a scroller by what is there, not by how far down: the row at its
+ * top and how far the top is past that row's start. Pictures loading and
+ * messages arriving move every offset, and an offset put back then lands on
+ * other words; the row does not move.
+ *
+ * A row is known by its anchor (`data-anchor`, a mark the scroller draws at
+ * each row's start with an id that does not change: a thread's message by its
+ * place in the transcript), so a picture or a step with no words is known as
+ * well as a message. A scroller with no anchors has its children for rows,
+ * known by their first words.
  */
 export interface Place {
-  /** The child's first words, to find it again wherever it now stands. */
-  words: string;
-  fromEnd: number;
+  anchor?: string;
+  words?: string;
   offset: number;
 }
 
+const ANCHOR = "[data-anchor]";
+
 const wordsOf = (el: Element): string => (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
 
-/** The child a place names: by its words, the nearest to where it stood, else by where it stood. */
-function childAt(el: HTMLElement, place: Place): Element | undefined {
-  const children = [...el.children];
-  const was = children.length - 1 - place.fromEnd;
-  let best: Element | undefined;
-  let gap = Infinity;
-  if (place.words) {
-    children.forEach((child, i) => {
-      if (Math.abs(i - was) < gap && wordsOf(child) === place.words) {
-        best = child;
-        gap = Math.abs(i - was);
-      }
-    });
-  }
-  return best ?? children[was];
+/** The scroller's row marks, in order: its anchors, else its children. */
+function marksOf(el: HTMLElement): { marks: Element[]; anchored: boolean } {
+  const anchors = [...el.querySelectorAll(ANCHOR)];
+  return anchors.length > 0 ? { marks: anchors, anchored: true } : { marks: [...el.children], anchored: false };
 }
 
-/** The place `el` is scrolled to: the first child still showing at its top. */
+/**
+ * The place `el` is scrolled to: the last row starting at or above its top,
+ * found by halving (a long thread is read on every scroll).
+ */
 export function placeIn(el: HTMLElement): Place | undefined {
   const top = el.getBoundingClientRect().top;
-  const children = [...el.children];
-  for (let i = 0; i < children.length; i++) {
-    const box = children[i]!.getBoundingClientRect();
-    if (box.bottom > top + 1) return { words: wordsOf(children[i]!), fromEnd: children.length - 1 - i, offset: Math.round(top - box.top) };
+  const { marks, anchored } = marksOf(el);
+  if (marks.length === 0) return undefined;
+  // A child shows at the top while its end is below it; an anchor marks where its row starts.
+  const past = (m: Element): boolean => (anchored ? m.getBoundingClientRect().top <= top + 1 : m.getBoundingClientRect().bottom <= top + 1);
+  let lo = 0;
+  let hi = marks.length - 1;
+  let found = anchored ? 0 : marks.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (anchored ? past(marks[mid]!) : !past(marks[mid]!)) {
+      found = mid;
+      if (anchored) lo = mid + 1;
+      else hi = mid - 1;
+    } else if (anchored) hi = mid - 1;
+    else lo = mid + 1;
   }
-  return undefined;
+  const mark = marks[found]!;
+  const offset = Math.round(top - mark.getBoundingClientRect().top);
+  return anchored ? { anchor: (mark as HTMLElement).dataset["anchor"] ?? "", offset } : { words: wordsOf(mark), offset };
+}
+
+/** The row a place names, if it is drawn yet. */
+function markFor(el: HTMLElement, place: Place): Element | undefined {
+  if (place.anchor !== undefined) return [...el.querySelectorAll<HTMLElement>(ANCHOR)].find((m) => m.dataset["anchor"] === place.anchor);
+  return place.words ? [...el.children].find((c) => wordsOf(c) === place.words) : undefined;
 }
 
 /** How long, in ms, the scroller has to hold still for its layout to count as settled. */
@@ -104,15 +121,19 @@ const SETTLED_MS = 400;
 
 /**
  * Brings `place` back and holds it there while the scroller fills in under
- * it (a thread read again, its pictures loading), until its height has held
- * still a while, `RESTORE_MS` pass, or the reader takes over. A child no
- * longer there (it was in messages not shown now) ends it. Returns what stops it.
+ * it (a thread read again, its pictures loading), until the row is there and
+ * the height has held still a while, `RESTORE_MS` pass, or the reader takes
+ * over. A row not drawn yet is waited for (the thread mounts empty and reads
+ * its messages after); one still missing once something has loaded and the
+ * height has settled is not coming, and the restore ends where it is.
+ * Returns what stops it.
  */
 export function holdPlace(el: HTMLElement, place: Place, ended?: () => void, win: Window = window): () => void {
   const deadline = win.performance.now() + RESTORE_MS;
   let frame = 0;
   let live = true;
-  let height = -1;
+  const first = el.scrollHeight;
+  let height = first;
   let still = win.performance.now();
   const stop = (): void => {
     if (!live) return;
@@ -123,16 +144,18 @@ export function holdPlace(el: HTMLElement, place: Place, ended?: () => void, win
   };
   const step = (): void => {
     const now = win.performance.now();
-    const child = childAt(el, place);
-    if (child) {
-      const drift = child.getBoundingClientRect().top - el.getBoundingClientRect().top + place.offset;
+    const mark = markFor(el, place);
+    if (mark) {
+      const drift = mark.getBoundingClientRect().top - el.getBoundingClientRect().top + place.offset;
       if (Math.abs(drift) > 1) el.scrollTop += drift;
     }
     if (el.scrollHeight !== height) {
       height = el.scrollHeight;
       still = now;
     }
-    if (!child || now > deadline || now - still > SETTLED_MS) {
+    const settled = now - still > SETTLED_MS;
+    const loaded = height !== first;
+    if (now > deadline || (settled && (mark !== undefined || loaded))) {
       stop();
       return;
     }

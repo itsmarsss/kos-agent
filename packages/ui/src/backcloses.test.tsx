@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import { StrictMode, useRef, useState, type ReactElement } from "react";
+import { Fragment, StrictMode, useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useBackCloses } from "./backcloses.js";
@@ -169,5 +169,62 @@ describe("a thread, on Back", () => {
     const back = again.getByTestId("box");
     await settle();
     expect(back.scrollTop).toBe(1880);
+  });
+
+  it("waits for a thread that mounts empty, and finds a wordless row by its anchor though messages came in above and below", async () => {
+    /** Rows by transcript place, each a picture with no words, 100 tall, its anchor at its start. */
+    let ids: number[] = [];
+    let fill: (next: number[]) => void = () => {};
+    function Anchored(): ReactElement {
+      const ref = useRef<HTMLDivElement | null>(null);
+      const [rows, setRows] = useState<number[]>(ids);
+      fill = setRows;
+      useStickToBottom(ref, ["c", rows.length], "c", "thread:c");
+      return (
+        <div
+          data-testid="box"
+          ref={(el) => {
+            ref.current = el;
+            if (!el) return;
+            Object.defineProperty(el, "clientHeight", { value: 100, configurable: true });
+            Object.defineProperty(el, "scrollHeight", { get: () => el.querySelectorAll("img").length * 100, configurable: true });
+            el.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect;
+          }}
+        >
+          {rows.map((id, i) => (
+            <Fragment key={id}>
+              <span
+                data-anchor={String(id)}
+                ref={(a) => {
+                  if (a) a.getBoundingClientRect = () => ({ top: i * 100 - ref.current!.scrollTop, bottom: i * 100 - ref.current!.scrollTop }) as DOMRect;
+                }}
+              />
+              <img alt="" />
+            </Fragment>
+          ))}
+        </div>
+      );
+    }
+    ids = Array.from({ length: 20 }, (_, i) => i);
+    const view = render(<Anchored />);
+    const box = view.getByTestId("box");
+    // Picture 7 at the top, 30 of it above the edge.
+    box.scrollTop = 730;
+    box.dispatchEvent(new Event("scroll"));
+    window.location.hash = "#/artifacts/z";
+    await settle();
+    view.unmount();
+    history.back();
+    await settle();
+    // Back: the thread mounts empty, as a chat does before its messages are read again.
+    ids = [];
+    const again = render(<Anchored />);
+    const back = again.getByTestId("box");
+    await act(() => new Promise<void>((r) => setTimeout(r, 200)));
+    // Read in: two earlier ones shown above it now, and three replies below.
+    act(() => fill(Array.from({ length: 25 }, (_, i) => i - 2)));
+    await settle();
+    // Picture 7 now stands ninth: its start at 900, the top 30 past it.
+    expect(back.scrollTop).toBe(930);
   });
 });
