@@ -6,11 +6,11 @@ import { RailGroup, useRailFolds } from "./RailGroup.js";
 
 const SHUT = ["scheduled"] as const;
 
-function Rail(): React.ReactElement {
-  const folds = useRailFolds(SHUT);
+function Rail({ ids = ["projects", "scheduled"], storeKey }: { ids?: string[]; storeKey?: string }): React.ReactElement {
+  const folds = useRailFolds(SHUT, storeKey);
   return (
     <>
-      {["projects", "scheduled"].map((id) => (
+      {ids.map((id) => (
         <RailGroup key={id} title={id} count={2} open={folds.isOpen(id)} onToggle={() => folds.toggle(id)}>
           <p>{`${id} rows`}</p>
         </RailGroup>
@@ -53,5 +53,20 @@ describe("RailGroup", () => {
     expect(fold.disabled).toBe(true);
     expect(container.querySelector(".rail-group-note")?.textContent).toBe("2 running");
     expect(container.querySelector(".count")).toBeNull();
+  });
+
+  it("keeps two rails' folds on one key, each written over what is stored now", () => {
+    const a = render(<Rail ids={["projects"]} />);
+    const b = render(<Rail ids={["scheduled"]} />);
+    fireEvent.click(head(a.container, "projects"));
+    fireEvent.click(head(b.container, "scheduled"));
+    expect(JSON.parse(localStorage.getItem("kos.chats.shut")!)).toEqual({ projects: true, scheduled: false });
+  });
+
+  it("keeps a rail with its own key apart", () => {
+    const a = render(<Rail ids={["projects"]} storeKey="kos.nav.shut" />);
+    fireEvent.click(head(a.container, "projects"));
+    expect(localStorage.getItem("kos.chats.shut")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("kos.nav.shut")!)).toEqual({ projects: true });
   });
 });
