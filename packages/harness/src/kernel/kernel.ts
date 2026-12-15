@@ -67,7 +67,7 @@ import { ChatTaints } from "./chattaint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
 import { privateMatcher } from "../risk/exposes.js";
-import { readsPrivate } from "../risk/untrusted.js";
+import { fileTainted, readsPrivate } from "../risk/untrusted.js";
 import { tokensOf } from "../risk/words.js";
 import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
@@ -4650,6 +4650,17 @@ export class Kernel {
   private taintedFiles(): string[] {
     const kept = this.settings.get(TAINTED_FILES_KEY);
     return Array.isArray(kept) ? kept.filter((p): p is string => typeof p === "string") : [];
+  }
+
+  /**
+   * The owner's rename or copy keeps where a file came from: one from
+   * outside, or written after outside text, stays so under its new name,
+   * and a folder's such files go with it.
+   */
+  carryOutside(from: string, to: string): void {
+    const kept = this.taintedFiles();
+    const carried = [...(fileTainted(from, { taintedFiles: kept }) ? [to] : []), ...kept.filter((p) => p.startsWith(`${from}/`)).map((p) => `${to}${p.slice(from.length)}`)];
+    if (carried.length) this.keepTaintedFiles(carried);
   }
 
   private keepTaintedFiles(paths: readonly string[]): void {

@@ -54,7 +54,7 @@ import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
 import { fileTainted } from "../risk/untrusted.js";
-import { copyEntry, dispositionOf, listDirectory, makeDir, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
+import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
@@ -2164,8 +2164,19 @@ export async function handleApiRequest(
    */
   if (method === "POST" && (path === "/api/files/rename" || path === "/api/files/copy" || path === "/api/files/mkdir")) {
     try {
-      if (path === "/api/files/rename") return ok(renameEntry(kernel.workspace, body.from, body.to));
-      if (path === "/api/files/copy") return ok(copyEntry(kernel.workspace, body.from, typeof body.to === "string" ? body.to : undefined));
+      // A file from outside text stays marked so under its new name, as KOS's own files.mv and files.cp keep it.
+      if (path === "/api/files/rename") {
+        const from = managedPath(kernel.workspace, body.from).rel;
+        const done = renameEntry(kernel.workspace, body.from, body.to);
+        kernel.carryOutside(from, done.path);
+        return ok(done);
+      }
+      if (path === "/api/files/copy") {
+        const from = managedPath(kernel.workspace, body.from).rel;
+        const done = copyEntry(kernel.workspace, body.from, typeof body.to === "string" ? body.to : undefined);
+        kernel.carryOutside(from, done.path);
+        return ok(done);
+      }
       return ok(makeDir(kernel.workspace, body.path));
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
