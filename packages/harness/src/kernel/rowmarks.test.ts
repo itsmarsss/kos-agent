@@ -49,6 +49,16 @@ describe("row marks", () => {
     expect(addMarks(marks, [{ table: "t", rowid: "*", columns: "*" }])).toEqual([{ table: "t", rowid: "*", columns: "*" }]);
   });
 
+  it("keeps a mark's job only while that job's runs are its only writers", () => {
+    let marks = addMarks([], [{ table: "t", rowid: 1, columns: ["a"], job: 20 }, { table: "t", rowid: 2, columns: ["a"], job: 20 }]);
+    marks = addMarks(marks, [{ table: "t", rowid: 1, columns: ["b"], job: 20 }, { table: "t", rowid: 2, columns: ["b"] }]);
+    expect(marks).toEqual([{ table: "t", rowid: 1, columns: ["a", "b"], job: 20 }, { table: "t", rowid: 2, columns: ["a", "b"] }]);
+    expect(addMarks([{ table: "t", rowid: 1, columns: "*", job: 20 }], [{ table: "t", rowid: 1, columns: "*", job: 21 }])[0]).not.toHaveProperty("job");
+    expect(addMarks(marks, [{ table: "t", rowid: "*", columns: "*", job: 20 }])).toEqual([{ table: "t", rowid: "*", columns: "*" }]);
+    expect(addMarks([{ table: "t", rowid: "*", columns: "*", job: 20 }], [{ table: "t", rowid: 3, columns: "*" }])).toEqual([{ table: "t", rowid: "*", columns: "*" }]);
+    expect(clearMarks(marks, [{ table: "t", rowid: 1, columns: ["a"] }])[0]).toEqual({ table: "t", rowid: 1, columns: ["b"], job: 20 });
+  });
+
   const watcher = (marks: { list: RowMark[] }, extra: Partial<Parameters<typeof rowWritesOver>[1]> = {}) =>
     rowWritesOver(() => ws.db, { marks: { get: () => marks.list, set: (m) => void (marks.list = m) }, ...extra });
   const write = (rows: ReturnType<typeof watcher>, sql: string, tainted: boolean): string[] => {

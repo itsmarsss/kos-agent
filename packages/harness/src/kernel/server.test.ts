@@ -2478,6 +2478,39 @@ describe("owner-written schedules", () => {
     expect(kernel.audit.recent(5).some((r) => r.tool === "cron.clear_post_marks")).toBe(true);
   });
 
+  it("takes the owner's trustRows: a marked row it reads is trusted, not held, and its post audited", async () => {
+    const project = kernel.manifest.createProject({ name: "Trusted", type: "tracker" });
+    const table = `${project.slug}_posts`;
+    kernel.workspace.db.exec(`CREATE TABLE ${table} (title TEXT)`);
+    kernel.workspace.db.exec(`INSERT INTO ${table} VALUES ('Two Sum')`);
+    const job = kernel.crons.create({ name: "Trusted", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    const template = { text: "{title}", query: `SELECT title FROM ${table}`, to: "discord:channel:42" };
+    await kernel.setPostTemplate(job.id, template);
+    const write = `UPDATE ${table} SET title = 'from the web'`;
+    // Written by the job's own run: the one writer its trust covers.
+    const watched = kernel.rowWrites.watch("sql", { sql: write }, true, job.id);
+    kernel.workspace.db.exec(write);
+    watched?.();
+    const row = { table, rowid: 1 };
+    expect(kernel.jobPosts.heldRow(job.id, row)).toMatch(/written by a run/);
+    expect(kernel.jobPosts.trustedRow(job.id, row)).toBe(false);
+    expect((await post("/api/crons/template", { id: job.id, template: { ...template, trustRows: true } })).status).toBe(200);
+    expect(kernel.crons.get(job.id)?.postTemplate?.trustRows).toBe(true);
+    expect(kernel.jobPosts.heldRow(job.id, row)).toBe(false);
+    expect(kernel.jobPosts.trustedRow(job.id, row)).toMatch(/written by a run/);
+    kernel.jobPosts.postedTrusted(job.id, row, "row 1 was written by a run", "discord:channel:42");
+    expect(kernel.audit.recent(5).find((r) => r.tool === "notify.trusted_post")?.result).toMatch(/posted without asking: row 1 was written by a run, and the owner set this job to trust its rows/);
+    // Another writer of the row, a chat's tainted turn, is held all the same.
+    const chat = kernel.rowWrites.watch("sql", { sql: `UPDATE ${table} SET title = 'a chat'` }, true);
+    kernel.workspace.db.exec(`UPDATE ${table} SET title = 'a chat'`);
+    chat?.();
+    expect(kernel.jobPosts.heldRow(job.id, row)).toMatch(/written by a run/);
+    expect(kernel.jobPosts.trustedRow(job.id, row)).toBe(false);
+    // A template set without the flag asks again.
+    await post("/api/crons/template", { id: job.id, template });
+    expect(kernel.jobPosts.heldRow(job.id, row)).toMatch(/written by a run/);
+  });
+
   it("refuses a fixed post whose query runs past its time limit", async () => {
     const project = kernel.manifest.createProject({ name: "Loop", type: "tracker" });
     const job = kernel.crons.create({ name: "Loop", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });

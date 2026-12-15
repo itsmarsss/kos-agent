@@ -1545,6 +1545,32 @@ describe("Kernel", () => {
     ]);
   });
 
+  it("carries a held turn on as a job's run only when the held action was that job's own, not by its thread", async () => {
+    kernel = await boot(stubInference([]));
+    const project = kernel.manifest.createProject({ name: "Daily", type: "tracker" });
+    const table = `${project.slug}_posts`;
+    kernel.workspace.db.exec(`CREATE TABLE ${table} (title TEXT)`);
+    kernel.workspace.db.exec(`INSERT INTO ${table} VALUES ('Two Sum')`);
+    const job = kernel.crons.create({ name: "Daily", schedule: "0 9 * * *", type: "self_prompt", prompt: "post it", projectSlug: project.slug });
+    await kernel.setPostTemplate(job.id, { text: "{title}", query: `SELECT title FROM ${table}`, to: "owner", trustRows: true });
+    const thread = kernel.conversations.create({ id: `cron:${job.id}`, userId: kernel.profile.ownerId, title: job.name, projectSlug: project.slug }).id;
+    const ran: number[] = [];
+    kernel.bus.on("run:said", (e) => void ran.push(e.jobId));
+    const guest = [{ kind: "guest" as const, where: "Sam" }];
+    // A guest's turn held in the job's own thread: its write and the turn carried on are no run of the job.
+    const theirs = kernel.approvals.enqueue({ tool: "sql", args: { sql: `UPDATE ${table} SET title = 'a guest wrote this'` }, riskTier: "risky", reason: "r", conversationId: thread, attended: false, taint: guest });
+    expect((await kernel.approve(theirs.id, undefined, { surface: "dashboard" })).ok).toBe(true);
+    await kernel.queue.drain();
+    expect(kernel.rowMarks()).toEqual([{ table, rowid: 1, columns: ["title"] }]);
+    expect(kernel.jobPosts.heldRow(job.id, { table, rowid: 1 })).toMatch(/written by a run/);
+    expect(ran).toEqual([]);
+    // The job's own run, held and approved, carries on as its run.
+    const own = kernel.approvals.enqueue({ tool: "sql", args: { sql: `UPDATE ${table} SET title = 'Three Sum'` }, riskTier: "risky", reason: "r", conversationId: thread, attended: false, taint: guest, job: job.id });
+    expect((await kernel.approve(own.id, undefined, { surface: "dashboard" })).ok).toBe(true);
+    await kernel.queue.drain();
+    await vi.waitFor(() => expect(ran).toEqual([job.id]));
+  });
+
   it("does not lend a run's job to a chat it hands off to, whose message goes to the owner without a ping", async () => {
     const reply = (content: ModelResponse["content"]): ModelResponse => ({ content, stopReason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
     const seen: NotifyPayload[] = [];
