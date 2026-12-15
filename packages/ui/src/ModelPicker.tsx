@@ -1,14 +1,20 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
 
-import { api } from "./api.js";
+import { api, type Conversation } from "./api.js";
 import { hrefFor } from "./routes.js";
-import { Select } from "./Select.js";
+import { Select, type SelectOption } from "./Select.js";
 
 /**
- * The model for thinking, beside the send button: swapped here for the next
- * message, and the way into Settings, Models for the rest (the cheap and the
- * screen model, the provider). A chip that showed a name with only a tooltip
- * left the owner with no idea where a model is changed.
+ * The model beside the send button, and the way into Settings, Models for
+ * the rest. A chip that showed a name with only a tooltip left the owner with
+ * no idea where a model is changed.
+ *
+ * On the API loop it picks the model for thinking, for every chat, as it
+ * always has. On the chat engine (Claude Code) it picks this chat's own model
+ * from the ones the engine can run on its login, and how hard it thinks when
+ * the model takes a choice; "Default" follows Settings, Models. Either way it
+ * names what will answer the next message, not a route that engine ignores.
  */
 
 /** The menu's last item, which opens Settings, Models rather than picking a model. */
@@ -17,17 +23,33 @@ export const MORE_MODELS = "__settings";
 /** Where the chip sends the owner for every model setting. */
 export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
+const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
+
 function openModels(): void {
   window.location.hash = MODELS_HREF;
 }
 
-export function ModelPicker(): ReactElement | null {
+export function ModelPicker({ chat, onChanged }: { chat?: Conversation | undefined; onChanged?: () => void }): ReactElement | null {
+  const [engine, setEngine] = useState<"api" | "sdk" | undefined>();
+
+  useEffect(() => {
+    void api
+      .behaviour()
+      .then((r) => setEngine(r.behaviour.engine))
+      .catch(() => setEngine("api"));
+  }, []);
+
+  if (!engine) return null;
+  return engine === "sdk" ? <EngineModelPicker chat={chat} onChanged={onChanged} /> : <RouteModelPicker />;
+}
+
+/** The API loop's chip: the reasoning route's model, for every chat. */
+function RouteModelPicker(): ReactElement | null {
   const [models, setModels] = useState<string[]>([]);
   const [current, setCurrent] = useState<string>("");
   /** Read once: until then there is nothing true to show. */
   const [read, setRead] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [engine, setEngine] = useState<"api" | "sdk">("api");
 
   useEffect(() => {
     void api
@@ -39,22 +61,13 @@ export function ModelPicker(): ReactElement | null {
       .availableModels()
       .then((r) => setModels(r.models))
       .catch(() => setModels([]));
-    void api
-      .behaviour()
-      .then((r) => setEngine(r.behaviour.engine))
-      .catch(() => undefined);
   }, []);
 
-  /*
-   * On the subscription the model is Claude Code's to choose, and this
-   * control writes the provider routing, which that path does not read. So
-   * the chip says who answers and opens Settings, where that is changed.
-   */
   if (!read) return null;
-  if (engine === "sdk" || !current) {
+  if (!current) {
     return (
-      <a className="composer-engine" href={MODELS_HREF} title="Change the model in Settings, Models">
-        {engine === "sdk" ? "Claude Code" : "Pick a model"}
+      <a className="composer-engine" href={MODELS_HREF} title="Pick the model in Settings, Models">
+        Pick a model
       </a>
     );
   }
@@ -67,10 +80,7 @@ export function ModelPicker(): ReactElement | null {
       label="The model for thinking"
       value={current}
       disabled={busy}
-      options={[
-        ...choices.map((m) => ({ value: m, label: m })),
-        { value: MORE_MODELS, label: "All model settings…", hint: "the cheap and screen models, the provider" },
-      ]}
+      options={[...choices.map((m) => ({ value: m, label: m })), MORE]}
       onChange={(model) => {
         if (model === MORE_MODELS) {
           openModels();
@@ -83,5 +93,78 @@ export function ModelPicker(): ReactElement | null {
           .finally(() => setBusy(false));
       }}
     />
+  );
+}
+
+/** The chat engine's chips: this chat's own model, and its thinking when the model takes a choice. */
+function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefined; onChanged?: (() => void) | undefined }): ReactElement | null {
+  const [choice, setChoice] = useState<EngineChoice>();
+  /** Set here and not yet read back with the chat's row: shown meanwhile, whichever surface set it last. */
+  const [chosen, setChosen] = useState<{ id: string; pick: ModelPick } | null>(null);
+
+  useEffect(() => {
+    void api
+      .chatModels()
+      .then((r) => setChoice("models" in r ? r : undefined))
+      .catch(() => setChoice(undefined));
+  }, []);
+  // The list has read again since: it holds the truth.
+  useEffect(() => setChosen(null), [chat?.modelPick?.model, chat?.modelPick?.effort]);
+
+  if (!choice) return null;
+  const pick = (chosen && chosen.id === chat?.id ? chosen.pick : chat?.modelPick) ?? {};
+  const runs = effectivePick(pick, choice.fallback, choice);
+  const model = engineModel(choice, runs.model);
+  const efforts = model?.efforts ?? [];
+  const fallbackLabel = pickLabel(choice, choice.fallback.model);
+  const fallbackEffort = effectivePick({ model: runs.model }, { effort: choice.fallback.effort }, choice).effort;
+
+  const set = (next: ModelPick): void => {
+    if (!chat) return;
+    setChosen({ id: chat.id, pick: next });
+    void api.setChatModel(chat.id, next).then(onChanged, () => setChosen(null));
+  };
+
+  const listed = choice.models.map((m) => ({ value: m.value, label: m.label, ...(m.description ? { hint: m.description } : {}) }));
+  const unlisted = pick.model && !engineModel(choice, pick.model) ? [{ value: pick.model, label: pick.model, hint: "picked earlier; not in the engine's list now" }] : [];
+  const standardHint = choice.fallback.model ? "as Settings, Models sets it" : choice.standard?.description ?? `${choice.name}'s own`;
+
+  return (
+    <>
+      <Select
+        className="composer-model"
+        label={`This chat's model on ${choice.name}`}
+        value={pick.model ?? ""}
+        shown={pickLabel(choice, runs.model)}
+        disabled={!chat}
+        options={[
+          { value: "", label: `Default: ${fallbackLabel}`, hint: standardHint },
+          ...listed,
+          ...unlisted,
+          { ...MORE, ...(choice.error ? { hint: `the list could not be read: ${choice.error}` } : {}) },
+        ]}
+        onChange={(value) => {
+          if (value === MORE_MODELS) {
+            openModels();
+            return;
+          }
+          set({ ...(value ? { model: value } : {}), ...(pick.effort ? { effort: pick.effort } : {}) });
+        }}
+      />
+      {efforts.length > 0 && (
+        <Select
+          className="composer-model composer-effort"
+          label="How hard it thinks"
+          value={pick.effort && efforts.includes(pick.effort) ? pick.effort : ""}
+          shown={runs.effort ? `${runs.effort} thinking` : "Usual thinking"}
+          disabled={!chat}
+          options={[
+            { value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", hint: fallbackEffort ? "as Settings, Models sets it" : "the model's own" },
+            ...efforts.map((e) => ({ value: e, label: e })),
+          ]}
+          onChange={(effort) => set({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) })}
+        />
+      )}
+    </>
   );
 }
