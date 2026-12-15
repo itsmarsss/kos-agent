@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { position, startHistory } from "./navhistory.js";
 import { PageHead } from "./PageHead.js";
 import { RunsTabs } from "./RunsTabs.js";
 
@@ -31,5 +32,18 @@ describe("a page's head", () => {
       ["Builds", "#/builds", null],
     ]);
     expect(screen.getByRole("navigation", { name: "Runs" }).className).toBe("page-tabs");
+  });
+});
+
+describe("a page's link tabs", () => {
+  it("take the entry's place, so Back leaves the page rather than walking its tabs", () => {
+    history.replaceState(null, "", "#/history");
+    const stop = startHistory(window);
+    const at = position();
+    render(<RunsTabs current="history" />);
+    fireEvent.click(screen.getByRole("link", { name: "Schedule" }));
+    expect(window.location.hash).toBe("#/schedule");
+    expect(position()).toBe(at);
+    stop();
   });
 });
