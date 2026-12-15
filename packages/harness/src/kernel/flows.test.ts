@@ -1353,7 +1353,7 @@ describe("KOS end-to-end flows", () => {
     kernel.bus.on("turn:said", (e) => void said.push({ origin: e.origin, ...(e.from ? { from: e.from.kind } : {}) }));
     kernel.bus.on("run:said", (e) => void runs.push({ jobId: e.jobId, reply: e.reply }));
     // Left by the job's run (nobody started it), then by the owner's question in the thread.
-    const ofRun = kernel.approvals.enqueue({ tool: "files.rm", args: { path: "a.txt" }, riskTier: "risky", conversationId: thread, attended: false });
+    const ofRun = kernel.approvals.enqueue({ tool: "files.rm", args: { path: "a.txt" }, riskTier: "risky", conversationId: thread, attended: false, job: job.id });
     await kernel.approve(ofRun.id, undefined, { surface: "dashboard" });
     const ofOwner = kernel.approvals.enqueue({ tool: "files.rm", args: { path: "b.txt" }, riskTier: "risky", conversationId: thread, attended: true, owner: true });
     await kernel.approve(ofOwner.id, undefined, { surface: "dashboard" });

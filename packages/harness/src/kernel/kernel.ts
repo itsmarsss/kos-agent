@@ -2131,11 +2131,13 @@ export class Kernel {
    * A held turn carried on after a decision no turn waited for. A job's own
    * run, carried on (after a restart, say), is still the job's: its
    * unaddressed messages go to the job's place, and its answer is told as a
-   * run's, once it ends, rather than as a conversation's.
+   * run's, once it ends, rather than as a conversation's. Which job is the
+   * held action's own, never read from the thread: a guest's turn or a
+   * handoff held in a job's thread is no run of that job.
    */
-  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; tainted?: readonly TaintSource[] }): Promise<HandleResult> {
-    const { unattended, ...resume } = opts;
-    const job = unattended ? this.jobOfThread(opts.sessionId) : undefined;
+  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }): Promise<HandleResult> {
+    const { unattended, job: jobId, ...resume } = opts;
+    const job = unattended && jobId !== undefined ? this.crons.get(jobId) : undefined;
     if (!job) return this.handleMessage(text, resume);
     const mark = this.audit.lastId();
     const since = Date.now();
@@ -2149,18 +2151,6 @@ export class Kernel {
   /** The brief of the blob a job runs as, when it is one's. */
   private jobBrief(job: CronJob): string | undefined {
     return job.agent ? this.roles.get(job.agent)?.brief : undefined;
-  }
-
-  /**
-   * The scheduled job whose own run a thread holds: a job's thread, or a
-   * blob's when that blob has one schedule. Undefined for any other chat.
-   */
-  private jobOfThread(conversationId: string): CronJob | undefined {
-    const id = /^cron:(\d+)$/.exec(conversationId)?.[1];
-    if (id) return this.crons.get(Number(id));
-    const blob = this.conversations.get(conversationId)?.role;
-    const jobs = blob && conversationId === agentConversationId(blob) ? this.crons.list().filter((j) => j.agent === blob) : [];
-    return jobs.length === 1 ? jobs[0] : undefined;
   }
 
   /** The job's thread, made on its first run so an unfired schedule leaves none. */
