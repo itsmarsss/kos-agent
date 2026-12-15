@@ -158,8 +158,12 @@ export interface JobPosts {
   destination(job: number): string | undefined;
   /** The job's template filled from its query's first row, escaped for `to`, and that row; throws saying why it cannot be. */
   fill(job: number, to: string): Promise<{ text: string; row: PostRow }>;
-  /** Why this row is the owner's to decide (a cell the post reads was written by a run that read outside text), or false. */
+  /** Why this row is the owner's to decide (a cell the post reads was written by a run that read outside text), or false; false too when the owner set the job to trust its rows. */
   heldRow(job: number, row: PostRow): string | false;
+  /** Why this row would have been held, when the owner set the job to post it without asking all the same (PostTemplate.trustRows), or false. */
+  trustedRow(job: number, row: PostRow): string | false;
+  /** A post of a row held but for trustRows went out: kept in the audit log. */
+  postedTrusted(job: number, row: PostRow, why: string, to: string): void;
   /** The owner said yes to posting this row: its marks the template reads are cleared. */
   vouch(job: number, row: PostRow): void;
 }
@@ -223,7 +227,9 @@ async function stampTemplate(input: Record<string, unknown>, deps: NotifyToolDep
     // What cannot be filled is refused, with why, when the call runs.
     return out;
   }
-  const why = deps.jobPosts.heldRow(job, filled.row);
+  // A trusted row goes unasked to its stored place alone: sent elsewhere it asks, and the yes is bound to the post as any held one's.
+  const elsewhere = addressed(input.to) && !sameDestination(String(input.to), stored);
+  const why = deps.jobPosts.heldRow(job, filled.row) || (elsewhere && deps.jobPosts.trustedRow(job, filled.row));
   if (why) {
     out.post = filled.text;
     out.heldRow = { ...filled.row, why: `${why}; the post, exactly as it would go, is this call's post`, hash: postHash(filled.text) };
@@ -656,11 +662,17 @@ async function templatePost(input: Record<string, unknown>, send: (payload: Noti
     }
     const vouched = approved;
     if (held && !vouched) throw new Error(`nothing was sent: ${held}, since this call was judged`);
+    // Judged before a yes clears the row's marks: an approved post sent elsewhere is the owner's yes, not their trust.
+    const trusted = held || vouched ? false : deps.jobPosts.trustedRow(job, filled.row);
+    // Trust is for the stored place alone: a yes to send elsewhere given while the row was clean saw no post, so this one is not sent.
+    if (trusted && !sameDestination(to, stored)) throw new Error(`nothing was sent: ${trusted}, and this post goes somewhere other than where it is stored to go; the next run asks again`);
     if (vouched) deps.jobPosts.vouch(job, filled.row);
-    const tainted = turnTaint()?.tainted === true;
-    const delivered = await send({ text, target, fixed: true, ...(tainted ? { noPreviews: true } : {}) });
+    // A marked row, approved or trusted, still came from outside text: its addresses draw no preview, whatever this run read.
+    const quiet = turnTaint()?.tainted === true || held !== false || vouched || trusted !== false;
+    const delivered = await send({ text, target, fixed: true, ...(quiet ? { noPreviews: true } : {}) });
+    if (trusted) deps.jobPosts.postedTrusted(job, filled.row, trusted, to);
     const said = describeSend({ target, ...(delivered ? { delivered } : {}), text, buttons: [], stray: [] });
-    return `${said} It was this job's fixed template, filled from its rows.`;
+    return `${said} It was this job's fixed template, filled from its rows.${trusted ? " Its row came from outside text; it went without asking because the owner set this job to trust its rows." : ""}`;
   } catch (err) {
     // Nothing went out: the run may still send its post.
     if (run) postedRuns.delete(run);

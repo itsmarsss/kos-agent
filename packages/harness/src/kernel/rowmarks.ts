@@ -17,11 +17,26 @@ export interface RowMark {
   table: string;
   rowid: number | "*";
   columns: string[] | "*";
+  /** The scheduled job whose own runs alone wrote it; absent once any other turn did (a chat, a guest's, another job's). */
+  job?: number;
+}
+
+/** The job behind every one of these marks, or undefined when any of them had another writer. */
+function jointJob(marks: readonly RowMark[]): number | undefined {
+  const job = marks[0]?.job;
+  return job !== undefined && marks.every((m) => m.job === job) ? job : undefined;
+}
+
+/** A mark with its writer set to `job`, or to none. */
+function writtenBy(mark: RowMark, job: number | undefined): RowMark {
+  const { job: _was, ...rest } = mark;
+  return job === undefined ? rest : { ...rest, job };
 }
 
 /** What a call could write, read before it runs: the returned hook compares after and names the tables whose cells changed. Undefined for a call not watched. */
 export interface RowWrites {
-  watch(tool: string, input: Record<string, unknown>, tainted: boolean): (() => string[]) | undefined;
+  /** `job` is the scheduled job whose run makes the call, when one does: the marks it leaves are that job's own. */
+  watch(tool: string, input: Record<string, unknown>, tainted: boolean, job?: number): (() => string[]) | undefined;
 }
 
 /** The most rows a table is compared by; past it, a write marks the table whole. */
@@ -112,26 +127,32 @@ export function changes(before: Snapshot, after: Snapshot): RowMark[] {
 
 const union = (a: string[] | "*", b: string[] | "*"): string[] | "*" => (a === "*" || b === "*" ? "*" : [...new Set([...a, ...b])]);
 
-/** Marks with these added: a row's columns joined, a whole table taking its rows, the oldest tables made whole past the cap. */
+/**
+ * Marks with these added: a row's columns joined, a whole table taking its
+ * rows, the oldest tables made whole past the cap. A mark keeps its job
+ * only while that job's runs are its only writers.
+ */
 export function addMarks(kept: readonly RowMark[], added: readonly RowMark[]): RowMark[] {
-  const out = kept.map((m) => ({ ...m }));
+  let out = kept.map((m) => ({ ...m }));
   for (const mark of added) {
-    if (out.some((m) => m.table === mark.table && m.rowid === "*" && m.columns === "*")) continue;
-    if (mark.rowid === "*") {
-      const rest = out.filter((m) => m.table !== mark.table);
-      out.length = 0;
-      out.push(...rest, { ...mark });
+    const whole = out.findIndex((m) => m.table === mark.table && m.rowid === "*" && m.columns === "*");
+    if (whole >= 0) {
+      out[whole] = writtenBy(out[whole]!, jointJob([out[whole]!, mark]));
       continue;
     }
-    const at = out.find((m) => m.table === mark.table && m.rowid === mark.rowid);
-    if (at) at.columns = union(at.columns, mark.columns);
+    if (mark.rowid === "*") {
+      const table = out.filter((m) => m.table === mark.table);
+      out = [...out.filter((m) => m.table !== mark.table), writtenBy(mark, jointJob([...table, mark]))];
+      continue;
+    }
+    const at = out.findIndex((m) => m.table === mark.table && m.rowid === mark.rowid);
+    if (at >= 0) out[at] = writtenBy({ ...out[at]!, columns: union(out[at]!.columns, mark.columns) }, jointJob([out[at]!, mark]));
     else out.push({ ...mark });
   }
   while (out.length > MARKS_MAX) {
     const table = out[0]!.table;
-    const rest = out.filter((m) => m.table !== table);
-    out.length = 0;
-    out.push(...rest, { table, rowid: "*", columns: "*" });
+    const job = jointJob(out.filter((m) => m.table === table));
+    out = [...out.filter((m) => m.table !== table), writtenBy({ table, rowid: "*", columns: "*" }, job)];
   }
   return out;
 }
@@ -158,7 +179,8 @@ export function isRowMark(value: unknown): value is RowMark {
   return (
     typeof v.table === "string" &&
     (v.rowid === "*" || typeof v.rowid === "number") &&
-    (v.columns === "*" || (Array.isArray(v.columns) && v.columns.every((c) => typeof c === "string")))
+    (v.columns === "*" || (Array.isArray(v.columns) && v.columns.every((c) => typeof c === "string"))) &&
+    (v.job === undefined || typeof v.job === "number")
   );
 }
 
@@ -272,7 +294,7 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   };
   const tainting = (table: string): boolean => marks.get().some((m) => m.table === table.toLowerCase()) || deps.taintedTable?.(table) === true;
   return {
-    watch: (tool, input, tainted) => {
+    watch: (tool, input, tainted, job) => {
       const db = dbOf();
       let tables: string[];
       let copies: boolean;
@@ -300,7 +322,8 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
       if (!tables.length) return undefined;
       const before = snapshot(db, tables);
       return () => {
-        const changed = changes(before, snapshot(db, tables));
+        // Which job's own run wrote them, so the owner's trust in that job's rows (PostTemplate.trustRows) covers its writes alone.
+        const changed = changes(before, snapshot(db, tables)).map((m) => writtenBy(m, job));
         if (changed.length) marks.set(addMarks(marks.get(), changed));
         return [...new Set(changed.map((m) => m.table))];
       };

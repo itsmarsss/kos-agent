@@ -44,6 +44,19 @@ describe("kos cron template", () => {
     expect(h.stored).toBeNull();
   });
 
+  it("trusts the stored template's rows and stops, showing which it does", async () => {
+    const h = host();
+    expect(await cronCommand(h, ["template", "20", "trust", "on"], read)).toBe("#20 Board has no fixed post to trust");
+    await cronCommand(h, ["template", "20", "set", "board.json"], read);
+    expect(await cronCommand(h, ["template", "20", "show"], read)).toContain("asks before posting a row a run wrote after reading outside text");
+    expect(await cronCommand(h, ["template", "20", "trust", "on"], read)).toMatch(/now posts without asking/);
+    expect(h.stored).toEqual({ ...TEMPLATE, trustRows: true });
+    expect(await cronCommand(h, ["template", "20", "show"], read)).toContain("posts without asking, even when its rows came from the web");
+    await cronCommand(h, ["template", "20", "trust", "off"], read);
+    expect(h.stored).toEqual(TEMPLATE);
+    expect(await cronCommand(h, ["template", "20", "trust"], read)).toBe(CRON_TEMPLATE_USAGE);
+  });
+
   it("says how to use it, and what is wrong with a file", async () => {
     expect(await cronCommand(host(), ["template", "x"], read)).toBe(CRON_TEMPLATE_USAGE);
     expect(await cronCommand(host(), ["template", "7"], read)).toBe("no such job: 7");

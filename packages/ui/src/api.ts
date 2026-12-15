@@ -722,6 +722,8 @@ export interface PostTemplate {
   query: string;
   to: string;
   fieldMax?: number;
+  /** Posts without asking even when its rows came from the web; set by the owner here or with the CLI, never a tool. */
+  trustRows?: boolean;
 }
 
 /** A row, or a whole table, a fixed post reads that a run wrote after reading outside text. */

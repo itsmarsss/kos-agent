@@ -17,8 +17,9 @@ export interface TemplateHost {
   preview(id: number, template?: PostTemplateWire): Promise<{ text: string; to: string }>;
 }
 
-export const CRON_TEMPLATE_USAGE = `usage: kos cron template <job id> [show | preview [file.json] | set <file.json> | clear]
-  file.json is {"text": "... {column} ...", "query": "SELECT column FROM <project>_table", "to": "discord:channel:<id>", "fieldMax": 200}`;
+export const CRON_TEMPLATE_USAGE = `usage: kos cron template <job id> [show | preview [file.json] | set <file.json> | trust on|off | clear]
+  file.json is {"text": "... {column} ...", "query": "SELECT column FROM <project>_table", "to": "discord:channel:<id>", "fieldMax": 200, "trustRows": false}
+  trustRows (or trust on) posts without asking even when its rows came from the web; values stay escaped and its words and destination fixed`;
 
 /** A template file as given: JSON, its keys checked by the host. */
 function readTemplate(path: string, read: (path: string) => string): PostTemplateWire {
@@ -36,6 +37,7 @@ function shown(id: number, name: string, template: PostTemplateWire | null): str
     `#${id} ${name} posts to ${template.to}`,
     `query: ${template.query}`,
     `each value cut at ${template.fieldMax ?? 200} characters`,
+    template.trustRows ? "posts without asking, even when its rows came from the web" : "asks before posting a row a run wrote after reading outside text",
     "---",
     template.text,
   ].join("\n");
@@ -66,6 +68,15 @@ export async function cronCommand(host: TemplateHost, rest: string[], read: (pat
       } catch (err) {
         return `${done}. No preview now: ${err instanceof Error ? err.message : String(err)}`;
       }
+    }
+    case "trust": {
+      if (file !== "on" && file !== "off") return CRON_TEMPLATE_USAGE;
+      if (!job.postTemplate) return `#${id} ${job.name} has no fixed post to trust`;
+      const { trustRows: _was, ...rest } = job.postTemplate;
+      await host.set(id, file === "on" ? { ...rest, trustRows: true } : rest);
+      return file === "on"
+        ? `#${id} ${job.name} now posts without asking, even when its rows came from the web`
+        : `#${id} ${job.name} asks again before posting a row a run wrote after reading outside text`;
     }
     case "clear":
       await host.set(id, null);

@@ -2,7 +2,7 @@ import { allowsTool, caller, guestCannot, isOwnerTurn, scopeAllow } from "../ker
 import cron from "node-cron";
 
 import { conditionSql } from "../cron/conditions.js";
-import { parsePostTemplate } from "../cron/posttemplate.js";
+import { parsePostTemplate, TRUST_ROWS_OWNER_ONLY } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { CreateCronInput, ToolCall } from "../cron/types.js";
 import { checkJobPost, type JobPostDeps } from "../kernel/jobposts.js";
@@ -234,7 +234,9 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
       // kos.* names KOS's own upkeep, made at boot and held apart (no asks once tainted, kept to itself): never one a turn makes.
       refuse: (input) => guestCannot("A schedule") || (typeof input["name"] === "string" && /^\s*kos\./i.test(input["name"]) ? "names starting with kos. are KOS's own upkeep jobs; choose another name" : false) ||
         // Its runs post it unasked, so only the owner's own turn sets one.
-        (hasPostTemplate(input) && !isOwnerTurn() ? "a job's fixed post is the owner's to set, from their own turn or on the schedule in the dashboard" : false),
+        (hasPostTemplate(input) && !isOwnerTurn() ? "a job's fixed post is the owner's to set, from their own turn or on the schedule in the dashboard" : false) ||
+        // Posting rows a run wrote from the web unasked is the owner's word on their own surfaces, never a tool call's, their turn or not.
+        (hasPostTemplate(input) && (input.postTemplate as { trustRows?: unknown }).trustRows !== undefined ? TRUST_ROWS_OWNER_ONLY : false),
       // Work set up to run as another project, Maintenance included, is the owner's to allow; never Auto's (beyondauto.ts).
       escalate: (input) => {
         const asked = typeof input.projectSlug === "string" && input.projectSlug ? input.projectSlug : null;

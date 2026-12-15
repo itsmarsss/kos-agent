@@ -63,6 +63,8 @@ export interface PostTemplateWire {
   query: string;
   to: string;
   fieldMax?: number;
+  /** The owner's word that it posts without asking even when its rows came from outside text. */
+  trustRows?: boolean;
 }
 
 export class KosClient {
