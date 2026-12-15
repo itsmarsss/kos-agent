@@ -7100,6 +7100,8 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
  * each a word or two that must not fold into three lines.
  */
 .composer-engine { display: inline-block; max-width: 11rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The chat engine cannot run anything (signed out): said whole, in the warning colour, and it opens Settings, Models. */
+.composer-engine--error { max-width: 24rem; color: var(--warn); background: var(--warn-dim); cursor: pointer; }
 .composer-model .sel-button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-spacer { flex: 1 1 0.25rem; }
 

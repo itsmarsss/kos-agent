@@ -6,11 +6,11 @@ import { Sidebar } from "./Sidebar.js";
 
 afterEach(cleanup);
 
-function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false) {
+function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false, engine?: string) {
   render(
     <Sidebar
       route={route}
-      status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } } }}
+      status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } }, ...(engine ? { engine } : {}) }}
       down={down}
       inboxCount={inboxCount}
       busy={null}
@@ -38,6 +38,11 @@ describe("the sidebar", () => {
     show({ name: "chats" }, 0, true);
     expect(screen.getByText("Halted")).toBeTruthy();
     expect(screen.getByText("Thinks with gpt-5.5")).toBeTruthy();
+    cleanup();
+    // On the chat engine the reasoning route does not answer chats: the engine is named instead.
+    show({ name: "chats" }, 0, false, false, "Claude Code");
+    expect(screen.getByText("Thinks on Claude Code")).toBeTruthy();
+    expect(screen.queryByText("Thinks with gpt-5.5")).toBeNull();
   });
 
   it("says what each More item does, Halt apart from the rest", () => {

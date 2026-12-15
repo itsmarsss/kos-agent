@@ -55,7 +55,7 @@ import {
   type PendingAction,
   Verifiers,
 } from "@kos/harness";
-import { createComputerUse, readApnsEnv, type Glance, type PanelArtifact, type PanelArtifacts, type PanelDeps, type PanelPlaceOf } from "@kos/computer";
+import { createComputerUse, enginePanelModels, readApnsEnv, type Glance, type PanelArtifact, type PanelArtifacts, type PanelDeps, type PanelModels, type PanelPlaceOf } from "@kos/computer";
 import { KOS_SEED, drawingOf, lookOf } from "@kos/shared";
 
 /** The surfaces a device panel is: a Chrome's side panel, a Mac's window, a phone's chat. */
@@ -600,9 +600,14 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       ...(action.targets ? { targets: action.targets } : {}),
     };
   };
-  /** What answers the panel's chat, and what it may be changed to: the dashboard picker's choices. */
-  const panelModels = async (): Promise<{ current: string; choices: string[]; fixed?: string }> => {
-    if (kernel.behaviour().engine === "sdk") return { current: "", choices: [], fixed: "Claude Agent SDK" };
+  /**
+   * What answers the panel's chat, and what it may be changed to: on the chat
+   * engine, the models it can run, the chat's own pick ("" is the default);
+   * on the API loop, the dashboard picker's choices.
+   */
+  const panelModels = async (chat: string | undefined): Promise<PanelModels> => {
+    const engine = await kernel.chatModels(chat);
+    if (engine) return enginePanelModels(engine);
     const current = kernel.routes()?.["reasoning"]?.model ?? "";
     const choices = await kernel.availableModels().catch((): string[] => []);
     return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices };
@@ -702,16 +707,24 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         return [];
       }
     },
-    models: () => panelModels(),
+    models: () => panelModels(current()?.id),
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
-    // The dashboard's picker, merged rather than replacing: the route's effort and the cheap route stay as they were.
+    // On the chat engine, the chat's own pick ("" its default); else the dashboard's picker, merged rather than replacing: the route's effort and the cheap route stay as they were.
     setModel: async (model) => {
+      if (kernel.behaviour().engine === "sdk") {
+        const refused = kernel.modelPickRefusal({ model });
+        if (refused) throw new Error(refused);
+        const chat = current()?.id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
+        kernel.setChatModel(chat, { ...kernel.modelPicks.of(chat), model });
+        return panelModels(chat);
+      }
+      if (!model) return panelModels(current()?.id);
       const saved = parseModelSettings(kernel.settings.get(MODEL_SETTINGS_KEY));
       const next = { ...saved, reasoning: { ...saved.reasoning, model } };
       kernel.settings.set(MODEL_SETTINGS_KEY, next);
       kernel.applyModelSettings(next);
-      return panelModels();
+      return panelModels(current()?.id);
     },
   });
   /** The dashboard's options, made after boot; a phone's ask of the dashboard waits for them as for the kernel. */

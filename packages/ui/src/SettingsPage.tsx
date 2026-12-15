@@ -1048,10 +1048,12 @@ export function SettingsPage({
               <p className="hint">
                 Three models, each for its own work. A change applies from the
                 next message, no restart. Left blank, each uses its
-                provider's usual model. While Claude Code answers, it picks
-                its own.
+                provider's usual model. While Claude Code answers, a chat runs
+                on the model picked beside its send button, else the one set
+                for Claude Code here.
               </p>
               <ModelSettings
+                engine={how.engine}
                 onReady={(fn, dirty) => {
                   saveModels.current = fn;
                   // Only on a change. This is called after every render of

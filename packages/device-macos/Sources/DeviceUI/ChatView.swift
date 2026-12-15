@@ -212,21 +212,18 @@ public struct ChatView: View {
           }
         }
       HStack(spacing: 6) {
-        if let models = model.models {
-          if let fixed = models.fixed {
-            Chip(fixed, pressable: false).help("Answering on your Claude Code subscription; change it in KOS, Settings, Models")
-          } else {
-            Menu {
-              ForEach(models.choices, id: \.self) { choice in
-                Button(choice) { model.chooseModel(choice) }
-              }
-            } label: {
-              Chip(models.current.isEmpty ? "Model" : models.current, opens: false)
+        if let models = model.models, models.offered {
+          Menu {
+            ForEach(models.choices, id: \.self) { choice in
+              Button(models.label(choice)) { model.chooseModel(choice) }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
+          } label: {
+            Chip(models.label(models.current), opens: false)
           }
+          .menuStyle(.button)
+          .buttonStyle(.plain)
+          .menuIndicator(.hidden)
+          .help(models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models")
         }
         ModeChip(mode: model.mode, open: modeMenu, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
         Spacer(minLength: 4)

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { providerWord } from "@kos/shared";
+import { engineModel, providerWord, type EngineChoice, type ModelPick } from "@kos/shared";
 
 import { api, type ModelSettings as Settings, type TaskModelSetting } from "./api.js";
 import { Select } from "./Select.js";
@@ -27,7 +27,10 @@ const TASKS: Array<{ key: TaskKey; label: string; hint: string }> = [
 export function ModelSettings({
   onClose,
   onReady,
+  engine = "api",
 }: {
+  /** The chat engine as the page has it, saved or not: on Claude Code, its own default model is set here too. */
+  engine?: "api" | "sdk";
   /** Absent on the settings page, where there is no sheet to close. */
   onClose?: () => void;
   /**
@@ -56,6 +59,10 @@ export function ModelSettings({
   const [stored, setStored] = useState<Settings>({});
   const [status, setStatus] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  /** The chat engine's models, and the owner's default on it as drafted and as stored. */
+  const [engineChoice, setEngineChoice] = useState<EngineChoice>();
+  const [enginePick, setEnginePick] = useState<ModelPick>({});
+  const [engineStored, setEngineStored] = useState<ModelPick>({});
 
   useEffect(() => {
     void api
@@ -70,6 +77,8 @@ export function ModelSettings({
         setCustomSaved(s.custom?.baseUrl ?? "");
         setClassifierUrl(s.classifier?.url ?? "");
         setClassifierSaved(s.classifier?.url ?? "");
+        setEnginePick(s.engine ?? {});
+        setEngineStored(s.engine ?? {});
       })
       .catch(() => setStatus("Could not load settings."));
     // A provider that cannot list its models is not a reason to block editing:
@@ -82,19 +91,31 @@ export function ModelSettings({
       );
   }, []);
 
+  // Read when the page is on the engine, saved or only chosen: starting it to ask costs a few seconds.
+  useEffect(() => {
+    if (engine !== "sdk" || engineChoice) return;
+    void api
+      .chatModels()
+      .then((r) => {
+        if ("models" in r) setEngineChoice(r);
+      })
+      .catch(() => undefined);
+  }, [engine, engineChoice]);
+
   const update = (task: TaskKey, patch: TaskModelSetting): void => {
     setSaved((s) => ({ ...s, [task]: { ...s[task], ...patch } }));
     setStatus(null);
   };
 
   /** Whether anything here differs from what the server last confirmed. */
-  const dirty = JSON.stringify(saved) !== JSON.stringify(stored);
+  const engineDirty = JSON.stringify(enginePick) !== JSON.stringify(engineStored);
+  const dirty = JSON.stringify(saved) !== JSON.stringify(stored) || engineDirty;
 
   const save = (): void => {
-    void api
-      .saveModelSettings(saved)
+    void Promise.all([api.saveModelSettings(saved), ...(engineDirty ? [api.saveEngineModel(enginePick)] : [])])
       .then(() => {
         setStored(saved);
+        setEngineStored(enginePick);
         setStatus("Saved. Used from the next message.");
       })
       .catch((err: unknown) =>
@@ -112,7 +133,21 @@ export function ModelSettings({
     <div className="settings">
       {/* No heading and no line of its own: the section above it says when this applies, once. */}
 
-      {TASKS.map(({ key, label, hint }) => {
+      {engine === "sdk" && (
+        <EngineDefault
+          choice={engineChoice}
+          pick={enginePick}
+          efforts={efforts}
+          onChange={(pick) => {
+            setEnginePick(pick);
+            setStatus(null);
+          }}
+        />
+      )}
+
+      {TASKS.map(({ key, label, hint: usual }) => {
+        // On Claude Code the chats run on the engine's models, above: this one stands in only when it is the engine's own provider's.
+        const hint = key === "reasoning" && engine === "sdk" ? "on Claude Code, a chat's model only when this is an Anthropic one and none is set above" : usual;
         const setting = saved[key] ?? {};
         const route = routes?.[key];
         const active = route?.model;
@@ -303,5 +338,63 @@ export function ModelSettings({
         {status && <span className="hint">{status}</span>}
       </div>
     </div>
+  );
+}
+
+/**
+ * The owner's default on the chat engine: what a chat runs on when it picked
+ * nothing beside its send button. The engine's own list, read from it; before
+ * it answers, or when it cannot, what is saved still shows.
+ */
+function EngineDefault({
+  choice,
+  pick,
+  efforts,
+  onChange,
+}: {
+  choice: EngineChoice | undefined;
+  pick: ModelPick;
+  efforts: string[];
+  onChange: (pick: ModelPick) => void;
+}): ReactElement {
+  const name = choice?.name ?? "the chat engine";
+  const models = choice?.models ?? [];
+  const known = choice && pick.model ? engineModel(choice, pick.model) : undefined;
+  const takes = choice ? (engineModel(choice, pick.model)?.efforts ?? []) : efforts;
+  return (
+    <section className="settings-group">
+      <div className="settings-group-head">
+        <strong>The model on {name}</strong>
+        <span className="hint">every chat on it, unless the chat picks its own beside its send button</span>
+      </div>
+      <div className="settings-row">
+        <div className="kos-field">
+          <span className="kos-field-label">Model</span>
+          <Select
+            className="settings-select"
+            label={`The model on ${name}`}
+            value={pick.model ?? ""}
+            options={[
+              { value: "", label: `${name}'s own`, ...(choice?.standard?.description ? { hint: choice.standard.description } : {}) },
+              ...models.map((m) => ({ value: m.value, label: m.label, ...(m.description ? { hint: m.description } : {}) })),
+              ...(pick.model && !known ? [{ value: pick.model, label: pick.model }] : []),
+            ]}
+            onChange={(model) => onChange({ ...(model ? { model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) })}
+          />
+        </div>
+        <div className="kos-field">
+          <span className="kos-field-label">Thinking</span>
+          <Select
+            className="settings-select"
+            label={`Thinking on ${name}`}
+            value={pick.effort ?? ""}
+            disabled={takes.length === 0}
+            options={[{ value: "", label: "Usual" }, ...takes.map((e) => ({ value: e, label: e }))]}
+            onChange={(effort) => onChange({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) })}
+          />
+        </div>
+      </div>
+      {choice?.error && <p className="hint">{choice.error}</p>}
+    </section>
   );
 }

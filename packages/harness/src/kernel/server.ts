@@ -9,7 +9,8 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
-import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
+import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -311,6 +312,8 @@ function conversationLabeller(
       ...(c.role && faces.has(c.role) ? { face: faces.get(c.role) } : {}),
       ...(queued[c.id] ? { queued: queued[c.id] } : {}),
       ...(auto.has(c.id) ? { mode: kernel.chatMode(c.id) } : {}),
+      // Its own model on the chat engine, when it picked one; none follows the default.
+      ...(kernel.modelPicks.of(c.id) ? { modelPick: kernel.modelPicks.of(c.id) } : {}),
       // Its history holds text the owner did not write: the header says so and offers to trust it again.
       ...(taintLine(kernel.chatTaint(c.id)) ? { tainted: taintLine(kernel.chatTaint(c.id)) } : {}),
       // A browsing grant is live: the header names its sites and offers to end it.
@@ -802,6 +805,8 @@ export async function handleApiRequest(
       workspace: options.meta?.workspace ?? kernel.workspace.root,
       orchestratorId: orchestratorId(kernel.profile.ownerId),
       routes: kernel.routes() ?? null,
+      // The chat engine answering instead, by name: its chats run on their own picks, not the reasoning route.
+      ...(kernel.behaviour().engine === "sdk" ? { engine: SDK_ENGINE_NAME } : {}),
       // KOS's face rides on the status the dashboard already polls, so the
       // sidebar, the rail and the tab icon all draw the same one.
       face: kernel.kosFace(),
@@ -961,6 +966,7 @@ export async function handleApiRequest(
       providers: kernel.providerNames(),
       custom: kernel.customEndpoint() ?? null,
       classifier: kernel.classifierEndpoint() ?? null,
+      engine: kernel.engineModelDefault(),
     });
   }
 
@@ -986,6 +992,25 @@ export async function handleApiRequest(
     // the host to see it take effect.
     const warnings = kernel.applyModelSettings(settings);
     return ok({ saved: settings, routes: kernel.routes() ?? null, ...(warnings.length ? { warnings } : {}) });
+  }
+
+  /**
+   * What a chat's model chip offers: on the chat engine, the models it can
+   * run on its login and the chat's own pick; on the API loop, only the
+   * engine's name, and the chip reads the routes as it always has.
+   */
+  if (method === "GET" && path === "/api/chat/models") {
+    const id = queryParams(req.url).get("id") ?? undefined;
+    // Reading the list starts the engine: only for the dashboard's own page (its write key) or the owner's token.
+    const start = (options.token !== undefined && authorized(req, options.token)) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
+    return ok((await kernel.chatModels(id, { start })) ?? { engine: kernel.behaviour().engine });
+  }
+
+  /** The owner's default model on the chat engine, under any chat's own. */
+  if (method === "POST" && path === "/api/settings/models/engine") {
+    const refused = kernel.modelPickRefusal(body);
+    if (refused) return { status: 400, body: { error: refused } };
+    return ok({ engine: kernel.setEngineModelDefault(parseModelPick(body)) });
   }
 
   if (method === "GET" && path === "/api/models") {
@@ -3222,6 +3247,18 @@ export async function handleApiRequest(
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
     kernel.setChatMode(id, mode);
     return ok({ id, mode: kernel.chatMode(id) });
+  }
+
+  /** A chat's own model on the chat engine; one that picks nothing puts it back on the default. */
+  if (method === "POST" && path === "/api/conversations/model") {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id) return { status: 400, body: { error: "id required" } };
+    if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
+    if (kernel.behaviour().engine !== "sdk") return { status: 409, body: { error: "a chat picks its own model only on an engine with models of its own; on the API loop, pick the model for thinking" } };
+    const refused = kernel.modelPickRefusal(body);
+    if (refused) return { status: 400, body: { error: refused } };
+    kernel.setChatModel(id, parseModelPick(body));
+    return ok({ id, pick: kernel.modelPicks.of(id) ?? null });
   }
 
   if (method === "POST" && path === "/api/conversations/trust") {
