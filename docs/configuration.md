@@ -48,7 +48,7 @@ reasoning model for every chat, as before.
 KOS_WORKSPACE=           default ~/kos-workspace
 KOS_HOST=                default 127.0.0.1; anything else exposes KOS to the network, and needs KOS_DASHBOARD_TOKEN
 KOS_PORT=                default 4317; sites are served on the next port
-KOS_SITES_PUBLIC_URL=    where you open the sites, when it is not where KOS binds them: a container's or a proxy's address (https://my-vm.tail1234.ts.net:8443 under tailscale serve). Links to sites and apps use it; unset, they use the address the sites server bound
+KOS_SITES_PUBLIC_URL=    where you open the sites, when it is not where KOS binds them: a container's or a proxy's address (https://my-vm.tail1234.ts.net:8443 under tailscale serve). Links to sites and apps use it when it is an http or https URL; unset or not one, they use the address the sites server bound
 KOS_DASHBOARD_TOKEN=     bearer token for every API route; required to listen beyond loopback
 KOS_HOOK_SECRET=         enables POST /api/hooks/<job>; or set it in Settings, Providers, where KOS keeps only a check of it
 KOS_ALLOWED_HOSTS=       hosts http.fetch reads without asking; any other host asks you first, and a yes you remember stands for that host

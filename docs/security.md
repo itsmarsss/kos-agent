@@ -328,6 +328,9 @@ could have triggered.
 | Dec 15 | VM review | H | The docker group, and anything given the Docker socket (Dokploy), is root on the VM and reads all of KOS. | No one in the group, Docker with sudo, KOS never under Dokploy. Documented in setup.md 5d. |
 | Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
 | Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
+| Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
+| Dec 15 | #660 audit | L | The sync copied `~/.kos/device-lan.pem`, the Mac's Wi-Fi listener certificate and key, to the VM. | Excluded: it belongs to the Mac's address. |
+| Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
 
 ## Connected accounts
 
