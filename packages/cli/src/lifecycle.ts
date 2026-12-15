@@ -200,13 +200,19 @@ export async function stopWithin(steps: [string, () => Promise<unknown> | unknow
  */
 export const CONTAINED_RESTART_EXIT = 75;
 
+/** How long a contained restart waits before stopping: the request that asked for it is answered first. */
+export const RESTART_SETTLE_MS = 250;
+
 /**
  * A restart in a container. `kos restart` run beside the host would go
  * with it: the container ends when its first process does, and nothing in
  * it starts the next host. So the host stops as it does for a signal and
- * exits, and Docker's restart policy starts the next one.
+ * exits, and Docker's restart policy starts the next one. The restart is
+ * asked for by a request the stop would cut (it closes every connection),
+ * so it waits a moment for that answer to go out.
  */
-export async function restartContained(stop: () => Promise<unknown>, exit: (code: number) => void): Promise<void> {
+export async function restartContained(stop: () => Promise<unknown>, exit: (code: number) => void, settleMs = RESTART_SETTLE_MS): Promise<void> {
+  await new Promise((resolveSettle) => setTimeout(resolveSettle, settleMs));
   try {
     await stop();
   } finally {

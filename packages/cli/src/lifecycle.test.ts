@@ -131,14 +131,38 @@ describe("a restart in the container", () => {
     await restartContained(
       async () => void order.push("stopped"),
       (code) => void order.push(`exit ${code}`),
+      0,
     );
     expect(order).toEqual(["stopped", `exit ${CONTAINED_RESTART_EXIT}`]);
     expect(CONTAINED_RESTART_EXIT).not.toBe(0);
   });
 
+  it("answers the request that asked for it before the stop closes every connection", async () => {
+    const exits: number[] = [];
+    const server = createServer((_req, res) => {
+      // As the kernel does: the restart starts before the route answers.
+      void restartContained(
+        async () => {
+          server.close();
+          server.closeAllConnections();
+        },
+        (code) => void exits.push(code),
+        50,
+      );
+      res.writeHead(202, { "content-type": "application/json" }).end('{"pending":true}');
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    const res = await fetch(`http://127.0.0.1:${port}/api/host/restart`, { method: "POST" });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ pending: true });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(exits).toEqual([CONTAINED_RESTART_EXIT]);
+  });
+
   it("exits even when the stop fails", async () => {
     const codes: number[] = [];
-    await expect(restartContained(() => Promise.reject(new Error("stuck")), (code) => void codes.push(code))).rejects.toThrow("stuck");
+    await expect(restartContained(() => Promise.reject(new Error("stuck")), (code) => void codes.push(code), 0)).rejects.toThrow("stuck");
     expect(codes).toEqual([CONTAINED_RESTART_EXIT]);
   });
 });
