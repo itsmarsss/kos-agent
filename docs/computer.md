@@ -248,7 +248,8 @@ A device must reach KOS over an encrypted path: `https` (a reverse proxy in
 front of the host), a Tailscale address, or loopback. Plain `http` to any
 other address is refused by the device. Tailscale is the simple answer for a
 home server or a VPS: the laptop and the host join one tailnet and the device
-uses the host's tailnet name.
+uses the host's tailnet name ([setup.md](setup.md), 5d, serves KOS on a VM
+this way, at `https://<vm>.<tailnet>.ts.net`).
 
 A phone on the home Wi-Fi reaches KOS over the Wi-Fi listener instead: TLS
 with KOS's own certificate, which the phone pins at pairing (see

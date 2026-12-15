@@ -18,7 +18,8 @@ separate audit before it merges; each finding lands here.
    only nine read pragmas run, in Maintenance.
 3. **The jail.** Shell, skills, daemons and third-party servers run in
    `sandbox/jail.ts`: no reads of `~/.kos`, the vault or other secrets, no
-   access to KOS's own ports.
+   access to KOS's own ports. In the container the container is the jail
+   and nothing narrows it per program (The container on a VM).
 4. **The vault.** Keys live encrypted (`secrets/`), placed into a call only
    for the host they belong to, scrubbed from every result, log and transcript.
 5. **Untrusted fencing.** Text from pages, files, mail, apps and MCP servers
@@ -323,6 +324,10 @@ could have triggered.
 | Dec 15 | #654 re-audit | M, injection | A held turn carried on after a decision took its job from its thread: a guest's turn, or a handoff, held in a job's or a single-schedule blob's thread resumed as that job's run, so its tainted writes carried the job's mark and a trusted template posted them unasked. | The resumed turn's job is the held action's own job, none when it had none. Tested. |
 | Dec 15 | #654 re-audit | L, injection | A yes to send a trusted template elsewhere, given while its row was clean (so no post was stamped), sent whatever the job's run wrote before the send. | A trusted row is never sent anywhere but its stored place without a stamped yes: such a send is refused. Tested. |
 | Dec 15 | #656 | L, injection | An artifact's script, or a widget's model-written markup (written from untrusted text, say), could push entries into the tab's history, so Back stepped the frame and never left it (two pushState calls made two entries), and could call `history.back()`, `go()` or the Navigation API's traversals to move the dashboard under it. | `HISTORY_GUARD` runs before the page's code in both frames (`pageDocument`, `CustomHtml`): a push is a replace, `navigation.navigate` replaces, back, forward, go and the Navigation API's traversals do nothing, fixed in place. Tested in Chrome. Accepted: every `location.hash` a frame's script sets still adds an entry; Location cannot be redefined and Chrome does not let a sandboxed frame cancel the push. A `#id` link scrolls without one. |
+| Dec 15 | VM review | H | In the container there is no inner jail: an approved command, daemon or MCP server runs as KOS's uid and reads `~/.kos`, `~/.claude` and `/proc/1/environ` (every key in the env file). | Accepted for the move with mitigations (The container on a VM): no Auto shell in the container, the env file kept to the listed keys, secrets in the vault. Fix planned: a uid split or a bubblewrap spike. |
+| Dec 15 | VM review | H | The docker group, and anything given the Docker socket (Dokploy), is root on the VM and reads all of KOS. | No one in the group, Docker with sudo, KOS never under Dokploy. Documented in setup.md 5d. |
+| Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
+| Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
 
 ## Connected accounts
 
@@ -466,6 +471,50 @@ It is the one route that makes the host's desktop act, so its threat model:
   unless it lands in an inbound folder; past `TAINTED_FILES_MAX` (5000) the
   oldest written entries are let go (inbound ones never are); and a folder
   is never marked itself, only the files in it. No mark is no promise.
+
+## The container on a VM
+
+KOS on a shared cloud VM runs in its container (docs/setup.md, 5c and
+5d), reached only over Tailscale. What that does and does not hold, found
+in the review before the move:
+
+- **No inner jail for tools (H).** On a Mac each program KOS runs is
+  sandboxed apart from `~/.kos`; the image has no bubblewrap (which would
+  need user namespaces Docker's default profile refuses), so an approved
+  `shell.run`, `python.run`, a daemon or an MCP server runs as uid 10001
+  beside KOS and can read everything KOS's user can: `~/.kos` (the vault
+  file, the device host key, connected accounts' tokens), `~/.claude` and
+  `~/.claude.json` (the owner's Claude sign-in), and `/proc/1/environ`,
+  which holds the whole env file (the OpenAI key, the Discord token, the
+  dashboard token). With `KOS_VAULT_ALLOW_SHARED_UID=1` an open vault is
+  in the same reach. Mitigations: `shell.run` is never Auto in the
+  container and every taint rule still asks before a tainted turn runs
+  anything; the env file carries only the keys setup.md lists, never
+  `ANTHROPIC_API_KEY` or `KOS_VAULT_KEY`; secrets that can live in the
+  vault live there instead, so a locked vault leaves only ciphertext; a
+  command the owner did not mean to approve is a reason to rotate those
+  keys. The fix is a uid split (tools as a second uid that cannot read
+  KOS's home) or a bubblewrap spike with a seccomp profile that allows it.
+- **The docker group is root (H).** Any account in it, and any container
+  given the Docker socket (Dokploy and what it runs), can `docker exec`
+  into KOS or mount the host's disk, and so read all of the above.
+  Mitigations: no one in the docker group; Docker run with `sudo`; KOS
+  never managed by Dokploy, and the VM administered by the owner alone.
+- **Certificate names are public (L).** `tailscale serve` uses a real
+  certificate for `<vm>.<tailnet>.ts.net`, and every issued certificate is
+  in the Certificate Transparency logs, so the machine and tailnet names
+  are public. Nothing answers on them outside the tailnet. Mitigation: a
+  machine name that says nothing about the owner; never `tailscale funnel`.
+- **Every device is one address (L).** Published ports go through
+  docker-proxy, so every request reaches KOS from the bridge's gateway,
+  not from the device that sent it, and `tailscale serve` adds its own
+  proxy in front. KOS cannot tell devices apart by address, nothing is
+  "here" (KOS for Mac is not updated by KOS), and any program on the VM
+  that can reach `127.0.0.1:4317` looks the same as the owner. Mitigations:
+  the container has no write key, so every request needs the dashboard
+  token; devices are told apart by their pairing keys, never by address;
+  ports bound to 127.0.0.1 only and Tailscale's access policy limited to
+  the owner's devices.
 
 ## Prompt injection
 
