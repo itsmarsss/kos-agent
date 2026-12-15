@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, onArrive, position, previousHash, pushLayer, dropLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+
+/** Lets the browser's queued work (a step's popstate, a hashchange) run. */
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+
+/** A link, as the address bar or an anchor makes one: a new entry. */
+async function link(hash: string): Promise<void> {
+  window.location.hash = hash;
+  await settle();
+}
+
+async function back(): Promise<void> {
+  history.back();
+  await settle();
+}
+
+let stop: () => void;
+beforeEach(async () => {
+  sessionStorage.clear();
+  history.replaceState(null, "", "#/chats/a");
+  await settle();
+  stop = startHistory(window);
+});
+afterEach(() => stop());
+
+describe("the tab's history", () => {
+  it("tells a link from Back and Forward, and knows the entry before", async () => {
+    const start = position();
+    await link("#/artifacts/x");
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(false);
+    expect(previousHash()).toBe("#/chats/a");
+    await back();
+    expect(position()).toBe(start);
+    expect(arrivedByStep()).toBe(true);
+    expect(window.location.hash).toBe("#/chats/a");
+    history.forward();
+    await settle();
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(true);
+  });
+
+  it("keeps a replace in its place, whoever calls it, so Back is still Back", async () => {
+    const start = position();
+    await link("#/calendar");
+    // A page's own query, as the calendar keeps its view: no entry, and the stamp stays.
+    history.replaceState(null, "", "#/calendar?view=week");
+    expect(position()).toBe(start + 1);
+    await link("#/inbox");
+    await back();
+    expect(window.location.hash).toBe("#/calendar?view=week");
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(true);
+  });
+
+  it("goes to a new address in place, and says so as a hashchange", async () => {
+    const heard = vi.fn();
+    window.addEventListener("hashchange", heard);
+    const start = position();
+    replaceHash("#/blobs/recap/c1");
+    window.removeEventListener("hashchange", heard);
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(position()).toBe(start);
+    expect(window.location.hash).toBe("#/blobs/recap/c1");
+  });
+
+  it("goes back for a page's own back, or to its parent when there is nothing before", async () => {
+    goBack("#/artifacts");
+    await settle();
+    // Opened straight on this address: nowhere to go back to, so the parent, as a new entry.
+    expect(window.location.hash).toBe("#/artifacts");
+    await link("#/artifacts/x");
+    goBack("#/artifacts");
+    await settle();
+    expect(window.location.hash).toBe("#/artifacts");
+    expect(arrivedByStep()).toBe(true);
+  });
+
+  it("shuts an addressed sheet back to the entry it opened over, else in place", async () => {
+    await link("#/schedule");
+    await link("#/schedule/7");
+    closeTo("#/schedule");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule");
+    expect(arrivedByStep()).toBe(true);
+    // Opened by its own address, with no list before it: the list takes its place.
+    await link("#/inbox");
+    await link("#/schedule/8");
+    const at = position();
+    closeTo("#/schedule");
+    await settle();
+    expect(window.location.hash).toBe("#/schedule");
+    expect(position()).toBe(at);
+  });
+
+  it("gives a place back only on a step, never on a link", async () => {
+    keepPlace("page", 400);
+    await link("#/artifacts/x");
+    expect(keptPlace("page")).toBeUndefined();
+    await back();
+    expect(keptPlace("page")).toBe(400);
+    await link("#/inbox");
+    expect(keptPlace("page")).toBeUndefined();
+  });
+
+  it("tells each arrival after it is stamped", async () => {
+    const seen: [number, boolean][] = [];
+    const off = onArrive((a) => seen.push([a.pos, a.traversed]));
+    const start = position();
+    await link("#/inbox");
+    await back();
+    off();
+    expect(seen).toEqual([
+      [start + 1, false],
+      [start, true],
+    ]);
+  });
+});
+
+describe("an overlay's entry", () => {
+  it("is the same address over the page, and its own close takes it back off", async () => {
+    const start = position();
+    const at = pushLayer();
+    expect(at).toBe(start + 1);
+    expect(window.location.hash).toBe("#/chats/a");
+    dropLayer(at);
+    await settle();
+    expect(position()).toBe(start);
+  });
+
+  it("is stepped over once its overlay has gone, the way the reader was going", async () => {
+    const start = position();
+    const at = pushLayer();
+    // A link from inside the overlay: the overlay goes with the page, its entry stays behind.
+    await link("#/files");
+    dropLayer(at);
+    await settle();
+    expect(window.location.hash).toBe("#/files");
+    await back();
+    await settle();
+    expect(position()).toBe(start);
+    expect(window.location.hash).toBe("#/chats/a");
+  });
+});
+
+describe("the keys and buttons that step", () => {
+  it("steps on Cmd+[ and Cmd+], and the side buttons, but not in a field", async () => {
+    Object.defineProperty(window.navigator, "platform", { value: "MacIntel", configurable: true });
+    const off = watchStepKeys(window);
+    await link("#/inbox");
+    const key = new KeyboardEvent("keydown", { key: "[", metaKey: true, cancelable: true, bubbles: true });
+    window.dispatchEvent(key);
+    await settle();
+    expect(key.defaultPrevented).toBe(true);
+    expect(window.location.hash).toBe("#/chats/a");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/inbox");
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 3, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/chats/a");
+    const field = document.body.appendChild(document.createElement("textarea"));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/chats/a");
+    field.remove();
+    off();
+  });
+});

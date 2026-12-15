@@ -7,6 +7,7 @@ import { AudienceWindow } from "./AudienceWindow.js";
 import { audienceRoute } from "./presentlink.js";
 import { TokenGate } from "./TokenGate.js";
 import { applyDensity, applyTheme, followOtherTabs, readDensity, readTheme } from "./theme.js";
+import { startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
 import { watchKeyboard } from "./touch.js";
 // The kit's pieces first, so the dashboard's own sheet says where a piece differs in its place; KaTeX's for typeset maths.
@@ -22,6 +23,9 @@ applyDensity(readDensity());
 followOtherTabs();
 // A field typed into on a phone stays above the keyboard on screen.
 watchKeyboard();
+// Each entry stamped with its place, so Back and Forward are told from a link; then the keys and buttons that step.
+startHistory();
+watchStepKeys();
 // Back to a page lands where you were on it, though it reads its data again.
 keepScroll();
 
