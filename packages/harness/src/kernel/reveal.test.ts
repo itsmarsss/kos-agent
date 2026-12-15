@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A booted kernel keeps things under the home folder (undo journals, locks): a home of its own, never the owner's.
@@ -17,7 +18,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel, TAINTED_FILES_KEY } from "./kernel.js";
 import { handleApiRequest, type DashboardServerOptions } from "./server.js";
-import type { Opener } from "./reveal.js";
+import { packageBit, type Opener } from "./reveal.js";
 
 /**
  * Show in Finder: the owner's own act from the dashboard. Jailed, never
@@ -122,6 +123,67 @@ describe("showing a file in Finder", () => {
     // A .command file is a file: selected in Finder, run by nothing.
     expect((await post("/api/files/reveal", { path: "projects/garden/go.command" })).status).toBe(200);
     expect(run).toHaveBeenLastCalledWith("/usr/bin/open", ["-R", join(kernel.workspace.root, "projects/garden/go.command")]);
+  });
+
+  it("judges a bundle's name in any case and past trailing dots and spaces, hidden or linked", async () => {
+    const dirs = ["projects/upper/Evil.APP", "projects/dots/Thing.app.", "projects/spaces/Thing.app ", "projects/hidden/.Quiet.app"];
+    for (const dir of dirs) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dirname(dir), "note.md"), "n");
+    }
+    mkdirSync(join(root, "projects/linked"), { recursive: true });
+    writeFileSync(join(root, "projects/linked/note.md"), "n");
+    symlinkSync(outside, join(root, "projects/linked/x.app"));
+    for (const path of ["projects/upper/Evil.APP", "projects/dots/Thing.app.", "projects/spaces/Thing.app "]) {
+      expect((await post("/api/files/reveal", { path })).status, path).toBe(400);
+    }
+    // A sibling is shown in the folder that holds them: refused, the hidden bundle and the link named as one too.
+    for (const dir of ["upper", "dots", "spaces", "hidden", "linked"]) {
+      const res = await post("/api/files/reveal", { path: `projects/${dir}/note.md` });
+      expect(res.status, dir).toBe(400);
+      expect((res.body as { error: string }).error, dir).toMatch(/bundle/);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("refuses a folder Finder takes for a package by its bit, and a folder beside one", async () => {
+    mkdirSync(join(root, "projects/pkg/Plain/inner"), { recursive: true });
+    writeFileSync(join(root, "projects/pkg/Plain/inner/a.md"), "a");
+    writeFileSync(join(root, "projects/pkg/b.md"), "b");
+    const marked = join(kernel.workspace.root, "projects/pkg/Plain");
+    const isPackage = (abs: string): boolean => abs === marked;
+    const bit = { opener: { ...opener, isPackage } };
+    expect((await post("/api/files/reveal", { path: "projects/pkg/Plain" }, bit)).status).toBe(400);
+    expect((await post("/api/files/reveal", { path: "projects/pkg/Plain/inner/a.md" }, bit)).status).toBe(400);
+    expect((await post("/api/files/reveal", { path: "projects/pkg/b.md" }, bit)).status).toBe(400);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.runIf(process.platform === "darwin")("reads the package bit from the folder's FinderInfo", async () => {
+    mkdirSync(join(root, "projects/real/Plain"), { recursive: true });
+    mkdirSync(join(root, "projects/real/Other"), { recursive: true });
+    writeFileSync(join(root, "projects/real/b.md"), "b");
+    expect(packageBit(join(root, "projects/real/Plain"))).toBe(false);
+    expect((await post("/api/files/reveal", { path: "projects/real/b.md" })).status).toBe(200);
+    // kHasBundle, 0x2000, in the Finder flags at byte 8.
+    execFileSync("/usr/bin/xattr", ["-wx", "com.apple.FinderInfo", `0000000000000000${"2000"}${"0".repeat(44)}`, join(root, "projects/real/Plain")]);
+    expect(packageBit(join(root, "projects/real/Plain"))).toBe(true);
+    expect(packageBit(join(root, "projects/real/Other"))).toBe(false);
+    const res = await post("/api/files/reveal", { path: "projects/real/b.md" });
+    expect(res.status).toBe(400);
+    expect((res.body as { error: string }).error).toContain("Plain");
+    expect((await post("/api/files/reveal", { path: "projects/real/Plain" })).status).toBe(400);
+  });
+
+  it("keeps a file from outside marked so through the owner's rename and copy, a folder's files with it", async () => {
+    kernel.settings.set(TAINTED_FILES_KEY, ["projects/garden/plan.md", "projects/garden/beds/x.md"]);
+    writeFileSync(join(root, "projects/garden/beds/x.md"), "x");
+    expect((await post("/api/files/rename", { from: "projects/garden/plan.md", to: "projects/garden/plan2.md" })).status).toBe(200);
+    expect((await post("/api/files/copy", { from: "projects/garden/plan2.md", to: "projects/garden/plan3.md" })).status).toBe(200);
+    expect((await post("/api/files/rename", { from: "projects/garden/beds", to: "projects/garden/plots" })).status).toBe(200);
+    expect((await post("/api/files/copy", { from: "projects/garden/go.command", to: "projects/garden/go2.command" })).status).toBe(200);
+    expect(kernel.outsideFiles()).toEqual(expect.arrayContaining(["projects/garden/plan2.md", "projects/garden/plan3.md", "projects/garden/plots/x.md"]));
+    expect(kernel.outsideFiles()).not.toContain("projects/garden/go2.command");
   });
 
   it("only ever selects, even when the file is swapped for a link while it is shown", async () => {

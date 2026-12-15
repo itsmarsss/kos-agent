@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { lstatSync, readdirSync } from "node:fs";
-import { dirname, isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 import type { Workspace } from "../store/workspace.js";
 import { isReserved } from "./files.js";
@@ -24,6 +24,8 @@ import { isReserved } from "./files.js";
 export interface Opener {
   platform: NodeJS.Platform;
   run: (file: string, args: readonly string[]) => Promise<void>;
+  /** Whether a folder carries the package bit: `packageBit` unless a test gives another. */
+  isPackage?: (abs: string) => boolean;
 }
 
 const OPEN = "/usr/bin/open";
@@ -31,6 +33,27 @@ const RUN_MS = 10_000;
 
 /** Names macOS treats as a bundle when they are folders: an app, a plug-in, an extension. */
 export const BUNDLE = /\.(app|bundle|framework|plugin|appex|prefpane|saver|qlgenerator|kext|xpc|mdimporter|service|wdgt)$/i;
+
+/** A name as a bundle's suffix is judged: trailing dots and spaces, which the disk may keep but a reader skips, taken off first. */
+export const bundleNamed = (name: string): boolean => BUNDLE.test(name.replace(/[.\s]+$/u, ""));
+
+const HAS_BUNDLE = 0x2000;
+
+/**
+ * Whether a folder carries Finder's package bit (kHasBundle in its
+ * com.apple.FinderInfo), which makes it a bundle whatever it is named.
+ * Read without following a link; no FinderInfo, or no xattr tool, is no bit.
+ */
+export function packageBit(abs: string): boolean {
+  try {
+    const hex = execFileSync("/usr/bin/xattr", ["-s", "-px", "com.apple.FinderInfo", abs], { stdio: ["ignore", "pipe", "ignore"], timeout: 2000 }).toString().replace(/\s+/g, "");
+    // The Finder flags are the big-endian half-word at byte 8, for a folder as for a file.
+    const flags = Number.parseInt(hex.slice(16, 20), 16);
+    return Number.isInteger(flags) && (flags & HAS_BUNDLE) !== 0;
+  } catch {
+    return false;
+  }
+}
 
 export function hostOpener(): Opener {
   return {
@@ -47,17 +70,17 @@ export const canReveal = (opener: Opener): boolean => opener.platform === "darwi
 
 export class RevealRefused extends Error {}
 
-/** A folder entry that could be a bundle: named as one and anything but a plain file (a folder, or a link that may lead to one). */
-function bundleIn(dir: string): string | undefined {
+/** A folder entry that could be a bundle: named as one and anything but a plain file (a folder, or a link that may lead to one), or a folder with the package bit. Hidden entries too. */
+function bundleIn(dir: string, isPackage: (abs: string) => boolean): string | undefined {
   try {
-    return readdirSync(dir, { withFileTypes: true }).find((e) => BUNDLE.test(e.name) && !e.isFile())?.name;
+    return readdirSync(dir, { withFileTypes: true }).find((e) => (bundleNamed(e.name) && !e.isFile()) || (e.isDirectory() && isPackage(join(dir, e.name))))?.name;
   } catch {
     return undefined;
   }
 }
 
 /** The absolute path to show, or a refusal saying why. */
-export function revealTarget(ws: Workspace, path: unknown): string {
+export function revealTarget(ws: Workspace, path: unknown, isPackage: (abs: string) => boolean = packageBit): string {
   if (typeof path !== "string" || path.trim() === "") throw new RevealRefused("path required");
   if (isAbsolute(path)) throw new RevealRefused("a workspace path, not an absolute one");
   const segments = path.replace(/\\/g, "/").split("/").filter((s) => s !== "" && s !== ".");
@@ -71,8 +94,11 @@ export function revealTarget(ws: Workspace, path: unknown): string {
   } catch {
     throw new RevealRefused(`no such file or folder: ${path}`);
   }
-  if (segments.some((s, i) => BUNDLE.test(s) && (i < segments.length - 1 || !stat.isFile()))) throw new RevealRefused("an app or other bundle is not shown in Finder");
-  const bundle = bundleIn(dirname(abs));
+  if (segments.some((s, i) => bundleNamed(s) && (i < segments.length - 1 || !stat.isFile()))) throw new RevealRefused("an app or other bundle is not shown in Finder");
+  // A folder on the way, or the thing itself, that Finder takes for a package by its bit rather than its name.
+  const folders = segments.map((_, i) => ws.resolve(segments.slice(0, i + 1).join("/"))).filter((p, i) => i < segments.length - 1 || stat.isDirectory());
+  if (folders.some(isPackage)) throw new RevealRefused("an app or other bundle is not shown in Finder");
+  const bundle = bundleIn(dirname(abs), isPackage);
   if (bundle) throw new RevealRefused(`this folder holds a bundle (${bundle}), which Finder would register; not shown`);
   return abs;
 }
@@ -80,7 +106,7 @@ export function revealTarget(ws: Workspace, path: unknown): string {
 /** Shows it in Finder. Refused off a Mac, and for any path revealTarget refuses. */
 export async function reveal(ws: Workspace, path: unknown, opener: Opener): Promise<{ path: string }> {
   if (!canReveal(opener)) throw new RevealRefused("only a Mac host can show a file in Finder");
-  const abs = revealTarget(ws, path);
+  const abs = revealTarget(ws, path, opener.isPackage);
   await opener.run(OPEN, ["-R", abs]);
   return { path: path as string };
 }
