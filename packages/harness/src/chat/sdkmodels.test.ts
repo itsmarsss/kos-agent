@@ -96,7 +96,7 @@ describe("the chat engine's models", () => {
     expect(signedOut(SIGNED_IN)).toBe(false);
     expect(signedOut({ apiKeySource: "ANTHROPIC_API_KEY", apiProvider: "firstParty" })).toBe(false);
     expect(signedOut({ apiProvider: "bedrock" })).toBe(false);
-    expect(signedOut(undefined)).toBe(true);
+    expect(signedOut(undefined)).toBe(false);
   });
 
   it("backs off a read that cannot start, and stops one under way when the host closes", async () => {

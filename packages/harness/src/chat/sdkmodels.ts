@@ -45,7 +45,8 @@ export type ListFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: 
  * provider or a gateway signs in its own way.
  */
 export function signedOut(account: AccountInfo | undefined): boolean {
-  if (!account) return true;
+  // An engine that names no account (an API key or gateway setup on another SDK) is not taken for signed out.
+  if (!account) return false;
   if (account.apiProvider && account.apiProvider !== "firstParty") return false;
   return !account.email && !account.apiKeySource && (account.tokenSource === undefined || account.tokenSource === "none");
 }
