@@ -1,6 +1,10 @@
 # KOS container jail: harness + CLI only; workspace mounted at runtime.
 # The agent cannot see the host beyond /workspace.
 
+# uv and uvx, pinned by version and by the digest of the multi-arch index:
+# the Google account server and the workspace's git and time MCP servers run through uvx.
+FROM ghcr.io/astral-sh/uv:0.12.17@sha256:10787c682e4184e4f290de1171fd4703dc63de99221f10fe1c99002ce7fa9acc AS uv
+
 FROM node:22-bookworm-slim AS build
 WORKDIR /src
 # Native modules (better-sqlite3) build from source when a new Node has no
@@ -21,24 +25,45 @@ ENV NODE_ENV=production
 ENV KOS_WORKSPACE=/workspace
 ENV KOS_HOST=0.0.0.0
 ENV KOS_PORT=4317
+# Claude Code finds its sign-in by the account's name, and keeps it under HOME.
+ENV USER=kos
+ENV LOGNAME=kos
+ENV HOME=/home/kos
+# The claude binary is the SDK's pinned one; an update comes with the image.
+ENV DISABLE_AUTOUPDATER=1
 
 # ripgrep backs the search.grep tool; without it search is dead inside the jail.
+# git keeps the workspace's backup; python3 runs python.run and Python apps;
+# ca-certificates lets git, uv and python reach https; tzdata makes TZ work.
 # tini runs as PID 1 and reaps orphans: a stopped program's group is killed,
 # and what it left behind is reparented to PID 1, which node never reaps.
+# uid and gid 10001: the host's folders for the workspace and home are owned by it.
 RUN corepack enable \
   && apt-get update \
-  && apt-get install -y --no-install-recommends ripgrep tini \
+  && apt-get install -y --no-install-recommends ca-certificates git python3 ripgrep tini tzdata \
   && rm -rf /var/lib/apt/lists/* \
-  && useradd --system --create-home --uid 10001 kos \
+  && groupadd --system --gid 10001 kos \
+  && useradd --system --create-home --uid 10001 --gid 10001 kos \
   && mkdir -p /workspace /home/kos/.kos \
-  && chown -R kos:kos /workspace /home/kos/.kos
+  && chown -R kos:kos /workspace /home/kos \
+  && chmod 0700 /home/kos /home/kos/.kos
 
+COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=build /src /app
+
+# Claude Code itself, the binary the Agent SDK runs, on PATH, so the owner
+# signs in once with `docker compose exec -it kos claude` and /login. The
+# glibc build for this platform, never the musl one.
+RUN set -eu; \
+  arch="$(node -p process.arch)"; \
+  set -- /app/node_modules/.pnpm/@anthropic-ai+claude-agent-sdk-linux-"$arch"@*/node_modules/@anthropic-ai/claude-agent-sdk-linux-"$arch"/claude; \
+  if [ "$#" -ne 1 ] || [ ! -x "$1" ]; then echo "no Claude Code binary for linux-$arch in the install" >&2; exit 1; fi; \
+  ln -s "$1" /usr/local/bin/claude
 
 USER kos
 WORKDIR /app
 VOLUME ["/workspace"]
-EXPOSE 4317
+EXPOSE 4317 4318
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 # Default: dashboard (API + static UI), Discord off (logged as such). `serve --discord` turns it on.
