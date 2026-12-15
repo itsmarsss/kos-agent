@@ -112,3 +112,14 @@ export function marksRead(template: PostTemplate, row: PostRow, marks: readonly 
       (m.columns === "*" || read === "*" || m.columns.some((c) => read.includes(c))),
   );
 }
+
+/**
+ * Why a post of this row is the owner's to decide: a cell it reads was
+ * written by a run after reading outside text. `held` asks; `trusted` is the
+ * same reason on a template the owner set to post without asking even so
+ * (PostTemplate.trustRows), which goes, previews off, and is audited.
+ */
+export function judgeRow(template: PostTemplate, row: PostRow, marks: readonly RowMark[]): { held: string | false; trusted: string | false } {
+  const why = marksRead(template, row, marks).length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false;
+  return template.trustRows ? { held: false, trusted: why } : { held: why, trusted: false };
+}

@@ -112,11 +112,11 @@ import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/c
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
-import { carried, checkJobPost, columnsRead, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
 import { addMarks, clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
 import { projectTable } from "../systems/identifiers.js";
 import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "../undo/index.js";
-import type { JobPosts } from "../tools/notify.js";
+import type { JobPosts, PostRow } from "../tools/notify.js";
 import {
   FactsStore,
   MemoryRetriever,
@@ -2232,12 +2232,18 @@ export class Kernel {
       if (!job?.postTemplate) throw new Error("this job has no post template");
       return fillJobPost(this.jobReach(job), job.postTemplate, this.jobPostDeps, to);
     },
-    heldRow: (id, row) => {
-      const template = this.crons.get(id)?.postTemplate;
-      if (!template) return false;
-      const hit = marksRead(template, row, this.rowMarks());
-      return hit.length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false;
-    },
+    heldRow: (id, row) => this.postVerdict(id, row).held,
+    trustedRow: (id, row) => this.postVerdict(id, row).trusted,
+    postedTrusted: (id, row, why, to) =>
+      void this.audit.record({
+        tool: "notify.trusted_post",
+        args: { job: id, table: row.table, rowid: row.rowid, to },
+        result: `posted without asking: ${why}, and the owner set this job to trust its rows`,
+        isError: false,
+        riskTier: "risky",
+        approvedBy: this.profile.ownerId,
+        decidedVia: "rule",
+      }),
     vouch: (id, row) => {
       const template = this.crons.get(id)?.postTemplate;
       if (!template) return;
@@ -2246,15 +2252,22 @@ export class Kernel {
     },
   };
 
+  /** A job's fixed post of this row, held or trusted by its template (jobposts.ts judgeRow). */
+  private postVerdict(id: number, row: PostRow): { held: string | false; trusted: string | false } {
+    const template = this.crons.get(id)?.postTemplate;
+    return template ? judgeRow(template, row, this.rowMarks()) : { held: false, trusted: false };
+  }
+
   /**
    * Set or clear a job's post template, as the owner: from the dashboard or
-   * the CLI. Checked against the job's own rows before it is kept.
+   * the CLI, the only places trustRows is taken. Checked against the job's
+   * own rows before it is kept.
    */
   async setPostTemplate(id: number, raw: unknown): Promise<CronJob> {
     const job = this.crons.get(id);
     if (!job) throw new Error(`no such job: ${id}`);
     if (raw === null) return this.crons.setPostTemplate(id, null)!;
-    const template = parsePostTemplate(raw);
+    const template = parsePostTemplate(raw, { byOwner: true });
     await checkJobPost(this.jobReach(job), template, this.jobPostDeps);
     return this.crons.setPostTemplate(id, template)!;
   }
@@ -2311,7 +2324,7 @@ export class Kernel {
   async previewPost(id: number, raw?: unknown): Promise<{ text: string; to: string }> {
     const job = this.crons.get(id);
     if (!job) throw new Error(`no such job: ${id}`);
-    const template = raw === undefined ? job.postTemplate : parsePostTemplate(raw);
+    const template = raw === undefined ? job.postTemplate : parsePostTemplate(raw, { byOwner: true });
     if (!template) throw new Error("this job has no post template");
     const reach = this.jobReach(job);
     await checkJobPost(reach, template, this.jobPostDeps);

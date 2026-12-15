@@ -523,6 +523,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
           return kernelRef.jobPosts.fill(id, to);
         },
         heldRow: (id, row) => kernelRef?.jobPosts.heldRow(id, row) ?? "KOS is still starting",
+        trustedRow: (id, row) => kernelRef?.jobPosts.trustedRow(id, row) ?? false,
+        postedTrusted: (id, row, why, to) => kernelRef?.jobPosts.postedTrusted(id, row, why, to),
         vouch: (id, row) => kernelRef?.jobPosts.vouch(id, row),
       },
     }),

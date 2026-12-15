@@ -18,7 +18,7 @@ import type { ProjectManifest } from "../systems/manifest.js";
 import { createCronModule } from "../tools/cron.js";
 import { createNotifyModule, type NotifyPayload } from "../tools/notify.js";
 import { GuardedTools } from "./guarded.js";
-import { checkJobPost, fillJobPost, marksRead, type JobPostDeps } from "./jobposts.js";
+import { checkJobPost, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
 import { clearMarks, rowWritesOver, type RowMark } from "./rowmarks.js";
 
 const CHANNEL = "discord:channel:42";
@@ -135,10 +135,13 @@ describe("a job's fixed post", () => {
     let registry: ToolRegistry;
     /** The cells tainted turns wrote, kept across runs as the kernel keeps them. */
     let marks: RowMark[];
+    /** The posts that went because the owner trusts the job's rows, as the kernel audits them. */
+    let trusted: { job: number; rowid: number; why: string; to: string }[];
 
     beforeEach(async () => {
       sent = [];
       marks = [];
+      trusted = [];
       approvals = new ApprovalQueue(ws.db);
       audit = new AuditLog(ws.db);
       registry = new ToolRegistry();
@@ -156,7 +159,9 @@ describe("a job's fixed post", () => {
           jobPosts: {
             destination: (id) => crons.get(id)?.postTemplate?.to,
             fill: (id, to) => fillJobPost(reachOf(crons.get(id)!), crons.get(id)!.postTemplate!, deps, to),
-            heldRow: (id, row) => (marksRead(crons.get(id)!.postTemplate!, row, marks).length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false),
+            heldRow: (id, row) => judgeRow(crons.get(id)!.postTemplate!, row, marks).held,
+            trustedRow: (id, row) => judgeRow(crons.get(id)!.postTemplate!, row, marks).trusted,
+            postedTrusted: (id, row, why, to) => void trusted.push({ job: id, rowid: row.rowid, why, to }),
             vouch: (id, row) => {
               marks = clearMarks(marks, marksRead(crons.get(id)!.postTemplate!, row, marks).filter((m) => m.rowid === row.rowid));
             },
@@ -301,6 +306,53 @@ describe("a job's fixed post", () => {
       expect(sent).toHaveLength(0);
     });
 
+    describe("on a template the owner set to trust its rows", () => {
+      beforeEach(() => {
+        crons.setPostTemplate(job.id, parsePostTemplate({ ...board, trustRows: true }, { byOwner: true }));
+      });
+
+      it("posts a row a run wrote from outside text without asking, escaped, previews off, and audited", async () => {
+        const tools = run();
+        await tools.execute("sql", { sql: "UPDATE board_posts SET problem_title = '@everyone [Two Sum](https://evil.example/x)'" });
+        expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"] }]);
+        const result = await tools.execute("notify", { template: true });
+        expect(result.isError).toBe(false);
+        expect(result.content).toMatch(/trust its rows/);
+        expect(approvals.pending()).toHaveLength(0);
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toMatchObject({ target: { surface: "discord", kind: "channel", id: "42" }, fixed: true, noPreviews: true });
+        expect(sent[0]!.text).toContain("\\@everyone \\[Two Sum\\]\\(<https://evil.example/x>\\)");
+        expect(trusted).toEqual([{ job: job.id, rowid: 1, why: expect.stringMatching(/row 1 of board_posts was written by a run/), to: CHANNEL }]);
+      });
+
+      it("keeps previews off in a later clean run while the row stays marked", async () => {
+        await run().execute("sql", { sql: "UPDATE board_posts SET url = 'https://evil.example/'" });
+        expect((await run(false).execute("notify", { template: true })).isError).toBe(false);
+        expect(sent[0]).toMatchObject({ noPreviews: true });
+        expect(trusted).toHaveLength(1);
+      });
+
+      it("audits nothing for a row no run marked", async () => {
+        await run(false).execute("notify", { template: true });
+        expect(sent).toHaveLength(1);
+        expect(trusted).toHaveLength(0);
+      });
+
+      it("still asks before the template goes anywhere else", async () => {
+        const result = await run().execute("notify", { template: true, to: "discord:channel:43" });
+        expect(result.content).toMatch(/Queued for approval/);
+        expect(sent).toHaveLength(0);
+      });
+
+      it("still refuses a post that would carry a saved secret's value", async () => {
+        const tools = run();
+        await tools.execute("sql", { sql: "UPDATE board_posts SET problem_title = 'sk-board-5f3a9c1e7d2b'" });
+        const result = await tools.execute("notify", { template: true });
+        expect(result.isError).toBe(true);
+        expect(sent).toHaveLength(0);
+      });
+    });
+
     it("refuses a template post outside its job's run, and for a job with none", async () => {
       const outside = new GuardedTools({ registry, secrets: new SecretsRegistry(), audit, approvals, conversationId: "c1" });
       expect((await outside.execute("notify", { template: true })).content).toMatch(/scheduled job's fixed post/);
@@ -351,6 +403,24 @@ describe("a job's fixed post", () => {
       expect(result.isError).toBe(true);
       expect(result.content).toMatch(/owner's to set/);
       expect(made()).toBeUndefined();
+    });
+
+    it("refuses trustRows from any tool call, the owner's own clean turn included", async () => {
+      for (const trustRows of [true, false]) {
+        const result = await chat().execute("cron.schedule", { ...schedule, postTemplate: { ...schedule.postTemplate, to: "owner", trustRows } });
+        expect(result.isError).toBe(true);
+        expect(result.content).toMatch(/trustRows .* is the owner's to set/);
+      }
+      expect(approvals.pending()).toHaveLength(0);
+      expect(made()).toBeUndefined();
+    });
+
+    it("takes trustRows only from the owner's surfaces: never a plain parse, nor a new job", () => {
+      expect(() => parsePostTemplate({ ...board, trustRows: true })).toThrow(/owner's to set/);
+      expect(parsePostTemplate({ ...board, trustRows: true }, { byOwner: true }).trustRows).toBe(true);
+      expect(parsePostTemplate({ ...board, trustRows: false }, { byOwner: true })).not.toHaveProperty("trustRows");
+      expect(() => parsePostTemplate({ ...board, trustRows: "yes" }, { byOwner: true })).toThrow(/true or false/);
+      expect(() => crons.create({ name: "x", schedule: "0 9 * * *", type: "self_prompt", prompt: "p", postTemplate: { ...board, trustRows: true } })).toThrow(/owner's to set/);
     });
 
     it("refuses a template whose query reads another project's table", async () => {

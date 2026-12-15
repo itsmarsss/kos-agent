@@ -58,7 +58,10 @@ const OWN: Record<string, { kind: Shown["kind"]; name: (r: Row) => string; named
     named: "name",
     columns: ["name", "schedule", "type", "prompt", "query", "actions_json", "project_slug", "tool_allow", "post_template", "enabled"],
     words: {
-      post_template: (cell) => `posts to ${parsed<{ to?: string }>(cell)?.to ?? "?"}`,
+      post_template: (cell) => {
+        const template = parsed<{ to?: string; trustRows?: boolean }>(cell);
+        return `posts to ${template?.to ?? "?"}${template?.trustRows ? ", without asking even when its rows came from the web" : ""}`;
+      },
       tool_allow: (cell) => `may use ${(parsed<string[]>(cell) ?? []).join(", ") || "no tools"}`,
       actions_json: (cell) => `runs ${(parsed<{ tool?: string }[]>(cell) ?? []).map((a) => a.tool ?? "?").join(", ") || "nothing"}`,
     },
