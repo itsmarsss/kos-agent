@@ -5,7 +5,7 @@ import { basename } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 
-import { SdkOneShot, sdkModelFor, type QueryFn, type SdkSpent } from "./sdkname.js";
+import { SdkOneShot, sdkModelFor, sdkTurnModel, type QueryFn, type SdkSpent } from "./sdkname.js";
 
 /** A stand-in for the Claude Code process: what it was started with, and the messages it gives. */
 function fakeQuery(messages: (options: Options) => AsyncIterable<SDKMessage>): QueryFn & { started: { prompt: string; options: Options }[] } {
@@ -35,6 +35,27 @@ describe("which model a one-shot ask runs on", () => {
     expect(sdkModelFor({ provider: "openai", spec: { model: "gpt-mini" } })).toBe("haiku");
     expect(sdkModelFor({ provider: "custom", spec: { model: "llama-local" } })).toBe("haiku");
     expect(sdkModelFor(undefined)).toBe("haiku");
+  });
+});
+
+describe("which model a chat turn runs on, on the engine", () => {
+  const openai = { provider: "openai", spec: { model: "gpt-large", effort: "high" as const } };
+  const list = { models: [{ value: "large", label: "Large", efforts: ["low" as const, "high" as const] }, { value: "small", label: "Small" }] };
+
+  it("is the chat's own pick, whatever provider the routes are on", () => {
+    expect(sdkTurnModel(openai, { model: "gpt-large" }, { chat: { model: "small" } })).toEqual({ model: "small", chat: true });
+    expect(sdkTurnModel(openai, { model: "gpt-large" }, { chat: { model: "large", effort: "low" }, saved: { model: "small" } })).toEqual({ model: "large", effort: "low", chat: true });
+  });
+
+  it("is the owner's default for the engine under no pick, and never another provider's model", () => {
+    expect(sdkTurnModel(openai, { model: "gpt-large", effort: "high" }, { saved: { model: "large", effort: "high" } })).toEqual({ model: "large", effort: "high" });
+    expect(sdkTurnModel(openai, { model: "gpt-large", effort: "high" })).toEqual({});
+    expect(sdkTurnModel({ provider: "anthropic", spec: { model: "routed", effort: "max" } }, { model: "routed", effort: "max" })).toEqual({ model: "routed", effort: "max" });
+  });
+
+  it("leaves out a thinking level the model does not take, as the engine lists it", () => {
+    expect(sdkTurnModel(openai, {}, { chat: { model: "small" }, saved: { effort: "high" }, list })).toEqual({ model: "small", chat: true });
+    expect(sdkTurnModel(openai, {}, { chat: { model: "large" }, saved: { effort: "high" }, list })).toEqual({ model: "large", effort: "high", chat: true });
   });
 });
 

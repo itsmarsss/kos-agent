@@ -184,7 +184,9 @@ import type { EventBus } from "../modules/events.js";
 import type { SuggestionStore } from "../improve/store.js";
 import { AfterTurn, EMBED_MS } from "./afterturn.js";
 import { ChatNamer, type EngineAsk } from "./naming.js";
-import { modelUnavailable, SDK_PROVIDER, SdkOneShot, sdkModelFor, sdkTurnModel, type SdkSpent } from "../chat/sdkname.js";
+import { modelUnavailable, SDK_PROVIDER, SdkOneShot, sdkFallback, sdkModelFor, sdkTurnModel, type SdkSpent } from "../chat/sdkname.js";
+import { SDK_ENGINE_NAME, SdkModels } from "../chat/sdkmodels.js";
+import { ENGINE_MODEL_KEY, ModelPicks } from "./modelpicks.js";
 import { Caretaker, MAINTENANCE, MAINTENANCE_BRIEF, reachesAll, type FixRequest } from "./caretaker.js";
 import { CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
@@ -197,7 +199,7 @@ import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, parseModelPick, type EngineChoice, type ModelPick } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -213,6 +215,9 @@ import {
   type CommandResult,
 } from "./chatcommands.js";
 import { COMPACTED_PREFIX, compactHistory } from "./compact.js";
+
+/** Whose choice a model the engine could not run was: a route the owner set, a chat's own, or nobody's. */
+type UnavailableLabel = "reasoning" | "cheap" | { chat: string } | undefined;
 
 export interface KernelOptions {
   rootDir: string;
@@ -645,6 +650,10 @@ export class Kernel {
   private readonly namer: ChatNamer;
   /** Short asks of the Agent SDK engine, for naming without a cheap route. */
   private readonly oneShot = new SdkOneShot();
+  /** The models the chat engine can run, as it lists them. */
+  readonly engineModels = new SdkModels();
+  /** Each chat's own model on the chat engine. */
+  readonly modelPicks: ModelPicks;
   /** Decisions the owner has made before, so the same shape stops asking. */
   readonly permissions: PermissionStore;
   readonly settings: SettingsStore;
@@ -1092,6 +1101,7 @@ export class Kernel {
     this.settings = args.settings;
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
+    this.modelPicks = new ModelPicks(args.settings);
     this.chatTaints = new ChatTaints(args.workspace.db);
     this.browseGrants = new BrowseGrants(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
@@ -1755,11 +1765,10 @@ export class Kernel {
           // engine can run it, else the engine's smallest: it ran on the engine's default, the largest,
           // and the three memory jobs spent close to half of everything KOS spent.
           const cheapRoute = opts.task === "cheap" ? this.inference.routeFor?.("cheap") : undefined;
+          // Any other turn runs on the chat's own pick, else the owner's default for the engine, else the engine's own.
+          const { chat: chatsOwn, ...chosen } = opts.task === "cheap" ? { model: sdkModelFor(cheapRoute) } : this.sdkTurnPick(sessionId);
           // Told to the owner only when it is a model they chose: the engine's smallest stands in for another provider's.
-          const chosenLabel = opts.task !== "cheap" ? "reasoning" : cheapRoute?.provider === SDK_PROVIDER ? "cheap" : undefined;
-          const chosen = opts.task === "cheap"
-            ? { model: sdkModelFor(cheapRoute) }
-            : sdkTurnModel(this.inference.routeFor?.("reasoning"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).reasoning);
+          const chosenLabel: UnavailableLabel = chatsOwn ? { chat: sessionId } : opts.task !== "cheap" ? "reasoning" : cheapRoute?.provider === SDK_PROVIDER ? "cheap" : undefined;
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
             // An aside reads the context chat's history (plus its own earlier
@@ -1896,7 +1905,7 @@ export class Kernel {
               this.spend.record({
                 conversationId: sessionId,
                 task: opts.task ?? "reasoning",
-                provider: "anthropic",
+                provider: SDK_PROVIDER,
                 model: used.model,
                 inputTokens:
                   used.inputTokens +
@@ -2512,13 +2521,66 @@ export class Kernel {
   /** Chosen models this engine's login could not run, each told to the owner once. */
   private readonly unavailableTold = new Set<string>();
 
-  /** Tell the owner, once per model, that the engine's default answered instead, and run the turn on it. */
-  private onChosenModelUnavailable(model: string, label: "reasoning" | "cheap" | undefined, retry: () => Promise<SdkChatResult>): Promise<SdkChatResult> {
+  /**
+   * Tell the owner, once per model, that the engine's default answered
+   * instead, and run the turn on it. A chat's own pick is let go as well, so
+   * its chip shows what answers from here on rather than a model that cannot.
+   */
+  private onChosenModelUnavailable(model: string, label: UnavailableLabel, retry: () => Promise<SdkChatResult>): Promise<SdkChatResult> {
+    if (typeof label === "object") this.setChatModel(label.chat, { ...this.modelPicks.of(label.chat), model: undefined });
     if (label && !this.unavailableTold.has(model)) {
       this.unavailableTold.add(model);
-      this.caretaker.tell(`The ${label} model you chose, ${model}, is not available on the Claude login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`);
+      this.caretaker.tell(
+        typeof label === "object"
+          ? `${model}, the model ${this.nameOf(label.chat)} was set to, is not available on the login KOS's chat engine uses, so the chat is back on the default model, which answered.`
+          : `The ${label} model you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`,
+      );
     }
     return retry();
+  }
+
+  /** What a turn in this chat runs on, on the chat engine: its own pick over the owner's default for the engine. */
+  private sdkTurnPick(conversationId: string): { model?: string; effort?: Effort; chat?: true } {
+    return sdkTurnModel(this.inference.routeFor?.("reasoning"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).reasoning, {
+      chat: this.modelPicks.of(conversationId),
+      saved: parseModelPick(this.settings.get(ENGINE_MODEL_KEY)),
+      list: this.engineModels.peek(),
+    });
+  }
+
+  /**
+   * What a chat's model chip offers on the chat engine: the models the
+   * engine can run on its login, its own default, the owner's default for
+   * it, and the chat's own pick. Undefined on the API loop, whose chip picks
+   * the reasoning route's model as it always has.
+   */
+  async chatModels(conversationId?: string): Promise<(EngineChoice & { pick?: ModelPick }) | undefined> {
+    if (this.behaviour().engine !== "sdk") return undefined;
+    const fallback = sdkFallback(this.inference.routeFor?.("reasoning"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).reasoning, parseModelPick(this.settings.get(ENGINE_MODEL_KEY)));
+    const pick = conversationId ? this.modelPicks.of(conversationId) : undefined;
+    const base = { engine: "sdk", name: SDK_ENGINE_NAME, fallback, ...(pick ? { pick } : {}) };
+    try {
+      return { ...base, ...(await this.engineModels.list()) };
+    } catch (err) {
+      return { ...base, models: [], error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** Set a chat's own model on the chat engine; a pick of nothing puts it back on the default. */
+  setChatModel(conversationId: string, pick: ModelPick | undefined): void {
+    this.modelPicks.set(conversationId, pick);
+  }
+
+  /** The owner's default on the chat engine, as Settings, Models keeps it. */
+  engineModelDefault(): ModelPick {
+    return parseModelPick(this.settings.get(ENGINE_MODEL_KEY)) ?? {};
+  }
+
+  setEngineModelDefault(pick: ModelPick | undefined): ModelPick {
+    const kept = parseModelPick(pick);
+    if (kept) this.settings.set(ENGINE_MODEL_KEY, kept);
+    else this.settings.delete(ENGINE_MODEL_KEY);
+    return kept ?? {};
   }
 
   private sdkScreen(): { model: string; effort?: Effort } | undefined {
@@ -6789,6 +6851,7 @@ export class Kernel {
     this.browser.close();
     this.closed = true;
     this.oneShot.close();
+    this.engineModels.close();
     this.stopCron();
     this.reach.stop();
     this.stopHeartbeat();

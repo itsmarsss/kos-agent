@@ -277,6 +277,56 @@ describe("a turn on the SDK engine", () => {
     expect(tell.mock.calls[0]![0]).toContain("claude-not-on-plan");
   });
 
+  const used = (model: string) => ({ model, inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.001 });
+
+  it("runs a chat's own model, over another provider's reasoning route, on a fresh chat and on one resumed after a restart", async () => {
+    const asked: SdkChatOptions[] = [];
+    sdk.run = async (o) => {
+      asked.push(o);
+      return { ...answer([], "Done."), models: [used(o.model ?? "engine-default")] };
+    };
+    // The owner's routes are another provider's: the engine never sees that model.
+    kernel.settings.set("models", { reasoning: { provider: "openai", model: "gpt-5.5" } });
+    expect(kernel.applyModelSettings({ reasoning: { provider: "openai", model: "gpt-5.5" } })).toEqual([]);
+    expect(kernel.routes()?.["reasoning"]?.provider).toBe("openai");
+    kernel.setEngineModelDefault({ effort: "high" });
+    kernel.setChatModel(chat, { model: "engine-small" });
+    await turn("first");
+    expect(asked[0]).toMatchObject({ model: "engine-small", effort: "high" });
+    // Another chat with no pick runs on the owner's default for the engine.
+    const other = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Other" }).id;
+    await kernel.handleChannelTurn({ text: "hi", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: other });
+    expect(asked[1]?.model).toBeUndefined();
+    expect(asked[1]?.effort).toBe("high");
+
+    // A restart, and the chat goes on where it was, on the model it picked.
+    kernel.close();
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), chrome: { port: 1, exists: () => false } });
+    await turn("second");
+    expect(asked[2]).toMatchObject({ model: "engine-small", effort: "high" });
+    expect(asked[2]!.prompt).toContain("first");
+    // What it spent is the model that ran, on the engine's provider.
+    const spent = kernel.workspace.db.prepare("SELECT provider, model FROM token_usage WHERE conversation_id = ?").all(chat) as { provider: string; model: string }[];
+    expect(spent).toEqual([{ provider: "anthropic", model: "engine-small" }, { provider: "anthropic", model: "engine-small" }]);
+  });
+
+  it("puts a chat back on the default when its model is not on the engine's login, and tells the owner once", async () => {
+    const tell = vi.spyOn(kernel.caretaker, "tell").mockImplementation(() => undefined);
+    const asked: (string | undefined)[] = [];
+    sdk.run = async (o) => {
+      asked.push(o.model);
+      if (o.model) throw new Error("There's an issue with the selected model (retired-model). It may not exist or you may not have access to it.");
+      return answer([], "Answered.");
+    };
+    kernel.setChatModel(chat, { model: "retired-model", effort: "low" });
+    await turn("first");
+    await turn("second");
+    expect(asked).toEqual(["retired-model", undefined, undefined]);
+    expect(kernel.modelPicks.of(chat)).toEqual({ effort: "low" });
+    expect(tell).toHaveBeenCalledTimes(1);
+    expect(tell.mock.calls[0]![0]).toMatch(/^retired-model, the model Notes was set to, is not available/);
+  });
+
   it("keeps each call's own time, where it landed, through the write at the turn's end", async () => {
     const landed = Date.now() - 60_000;
     sdk.run = async (o) => {
