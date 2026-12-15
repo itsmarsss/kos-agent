@@ -186,7 +186,7 @@ nothing is sent then and the sign-in still waits. A good one is delivered
 once to the sign-in's server on 127.0.0.1, and the sign-in then lands as
 any other (poll `GET`). `400` for a second paste, a Microsoft account, or
 no sign-in waiting; one the server refuses (an expired or used code) ends
-the sign-in, which is started again. The audit log records the account and
+the sign-in, which is started again, unless the sign-in landed anyway. The audit log records the account and
 the outcome, never the address.
 
 ### `POST /api/connections/accounts/<id>/signin/cancel`
@@ -223,10 +223,12 @@ needs.
    Google's page as usual.
 2. When the page after signing in fails to load, copy its whole address
    from the browser's address bar.
-3. Paste it into the account's card ("If the page after signing in fails
-   to load...") and press Finish sign-in. KOS checks it against the
-   waiting sign-in and delivers it to its server itself; the card turns
-   Connected.
+3. Paste it into the account's card on Settings > Connections ("If the
+   page after signing in fails to load...") and press Finish sign-in;
+   never paste it in a chat, where the model would read the code. KOS
+   checks it against the waiting sign-in and delivers it to its server
+   itself; the card turns Connected and names the address that signed in.
+   Check it is the account you meant.
 
 The field is open on a dashboard reached by any name but `localhost` or
 `127.0.0.1`, and folded under "The page after signing in did not load?"

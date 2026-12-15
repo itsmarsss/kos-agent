@@ -323,6 +323,8 @@ could have triggered.
 | Dec 15 | #654 re-audit | M, injection | A held turn carried on after a decision took its job from its thread: a guest's turn, or a handoff, held in a job's or a single-schedule blob's thread resumed as that job's run, so its tainted writes carried the job's mark and a trusted template posted them unasked. | The resumed turn's job is the held action's own job, none when it had none. Tested. |
 | Dec 15 | #654 re-audit | L, injection | A yes to send a trusted template elsewhere, given while its row was clean (so no post was stamped), sent whatever the job's run wrote before the send. | A trusted row is never sent anywhere but its stored place without a stamped yes: such a send is refused. Tested. |
 | Dec 15 | #656 | L, injection | An artifact's script, or a widget's model-written markup (written from untrusted text, say), could push entries into the tab's history, so Back stepped the frame and never left it (two pushState calls made two entries), and could call `history.back()`, `go()` or the Navigation API's traversals to move the dashboard under it. | `HISTORY_GUARD` runs before the page's code in both frames (`pageDocument`, `CustomHtml`): a push is a replace, `navigation.navigate` replaces, back, forward, go and the Navigation API's traversals do nothing, fixed in place. Tested in Chrome. Accepted: every `location.hash` a frame's script sets still adds an entry; Location cannot be redefined and Chrome does not let a sandboxed frame cancel the push. A `#id` link scrolls without one. |
+| Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
+| Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
 
 ## Connected accounts
 
@@ -418,7 +420,7 @@ and what holds:
   point KOS at another address or path. One delivery per sign-in: the
   server spends the state on it, so a second paste, or one after the
   sign-in ended, is refused before it is sent; one the server refuses
-  ends the sign-in. The code is a secret: never in an answer, an error
+  ends the sign-in, unless its sign-in landed all the same. The code is a secret: never in an answer, an error
   or the audit log (which records only the account and the outcome),
   watched for by the scrubber from the moment it arrives, and the
   server's answer page is not passed on. What lands is then checked as
