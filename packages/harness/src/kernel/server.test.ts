@@ -2487,7 +2487,8 @@ describe("owner-written schedules", () => {
     const template = { text: "{title}", query: `SELECT title FROM ${table}`, to: "discord:channel:42" };
     await kernel.setPostTemplate(job.id, template);
     const write = `UPDATE ${table} SET title = 'from the web'`;
-    const watched = kernel.rowWrites.watch("sql", { sql: write }, true);
+    // Written by the job's own run: the one writer its trust covers.
+    const watched = kernel.rowWrites.watch("sql", { sql: write }, true, job.id);
     kernel.workspace.db.exec(write);
     watched?.();
     const row = { table, rowid: 1 };
@@ -2499,6 +2500,12 @@ describe("owner-written schedules", () => {
     expect(kernel.jobPosts.trustedRow(job.id, row)).toMatch(/written by a run/);
     kernel.jobPosts.postedTrusted(job.id, row, "row 1 was written by a run", "discord:channel:42");
     expect(kernel.audit.recent(5).find((r) => r.tool === "notify.trusted_post")?.result).toMatch(/posted without asking: row 1 was written by a run, and the owner set this job to trust its rows/);
+    // Another writer of the row, a chat's tainted turn, is held all the same.
+    const chat = kernel.rowWrites.watch("sql", { sql: `UPDATE ${table} SET title = 'a chat'` }, true);
+    kernel.workspace.db.exec(`UPDATE ${table} SET title = 'a chat'`);
+    chat?.();
+    expect(kernel.jobPosts.heldRow(job.id, row)).toMatch(/written by a run/);
+    expect(kernel.jobPosts.trustedRow(job.id, row)).toBe(false);
     // A template set without the flag asks again.
     await post("/api/crons/template", { id: job.id, template });
     expect(kernel.jobPosts.heldRow(job.id, row)).toMatch(/written by a run/);

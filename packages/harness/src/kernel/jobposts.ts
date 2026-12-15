@@ -114,12 +114,16 @@ export function marksRead(template: PostTemplate, row: PostRow, marks: readonly 
 }
 
 /**
- * Why a post of this row is the owner's to decide: a cell it reads was
- * written by a run after reading outside text. `held` asks; `trusted` is the
- * same reason on a template the owner set to post without asking even so
- * (PostTemplate.trustRows), which goes, previews off, and is audited.
+ * Why job `job`'s post of this row is the owner's to decide: a cell it reads
+ * was written by a run after reading outside text. `held` asks; `trusted` is
+ * the same reason on a template the owner set to post without asking even
+ * so (PostTemplate.trustRows), which goes, previews off, and is audited.
+ * Trust covers only marks the job's own runs alone made: a row another chat,
+ * a guest's turn or another job wrote is held all the same.
  */
-export function judgeRow(template: PostTemplate, row: PostRow, marks: readonly RowMark[]): { held: string | false; trusted: string | false } {
-  const why = marksRead(template, row, marks).length ? `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write` : false;
-  return template.trustRows ? { held: false, trusted: why } : { held: why, trusted: false };
+export function judgeRow(template: PostTemplate, row: PostRow, marks: readonly RowMark[], job: number): { held: string | false; trusted: string | false } {
+  const hit = marksRead(template, row, marks);
+  if (!hit.length) return { held: false, trusted: false };
+  const why = `row ${row.rowid} of ${row.table} was written by a run after reading text you did not write`;
+  return template.trustRows && hit.every((m) => m.job === job) ? { held: false, trusted: why } : { held: why, trusted: false };
 }

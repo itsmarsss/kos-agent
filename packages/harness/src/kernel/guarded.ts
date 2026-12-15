@@ -629,7 +629,7 @@ export class GuardedTools implements ToolBox {
         const execute = (): Promise<ToolExecution> => (hold ? onGrant.run(hold, bare) : bare());
         const watched = this.watchWrites(n, placed.input);
         // Whether this turn had read outside text before the call, not after what the call itself returns.
-        const rows = this.deps.rowWrites?.watch(n, placed.input, this.taint.tainted);
+        const rows = this.deps.rowWrites?.watch(n, placed.input, this.taint.tainted, this.deps.scheduled);
         // Journaled from the call as stamped, its secrets still named rather than placed.
         const journaled = this.deps.undo?.(n, i, { home: this.deps.permissionContext?.(n)?.home ?? { folder: "" } });
         let done: ToolExecution;

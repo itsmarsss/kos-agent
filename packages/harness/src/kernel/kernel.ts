@@ -2255,7 +2255,7 @@ export class Kernel {
   /** A job's fixed post of this row, held or trusted by its template (jobposts.ts judgeRow). */
   private postVerdict(id: number, row: PostRow): { held: string | false; trusted: string | false } {
     const template = this.crons.get(id)?.postTemplate;
-    return template ? judgeRow(template, row, this.rowMarks()) : { held: false, trusted: false };
+    return template ? judgeRow(template, row, this.rowMarks(), id) : { held: false, trusted: false };
   }
 
   /**

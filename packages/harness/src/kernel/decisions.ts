@@ -346,7 +346,7 @@ export class Decisions {
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
-            const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0);
+            const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0, action.job ?? undefined);
             const journaled = d.undo?.(action, stored);
             try {
               const done = await approvedAs.run({ id, by }, () => d.registry.execute(action.tool, placed.input));

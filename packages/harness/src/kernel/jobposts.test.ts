@@ -159,8 +159,8 @@ describe("a job's fixed post", () => {
           jobPosts: {
             destination: (id) => crons.get(id)?.postTemplate?.to,
             fill: (id, to) => fillJobPost(reachOf(crons.get(id)!), crons.get(id)!.postTemplate!, deps, to),
-            heldRow: (id, row) => judgeRow(crons.get(id)!.postTemplate!, row, marks).held,
-            trustedRow: (id, row) => judgeRow(crons.get(id)!.postTemplate!, row, marks).trusted,
+            heldRow: (id, row) => judgeRow(crons.get(id)!.postTemplate!, row, marks, id).held,
+            trustedRow: (id, row) => judgeRow(crons.get(id)!.postTemplate!, row, marks, id).trusted,
             postedTrusted: (id, row, why, to) => void trusted.push({ job: id, rowid: row.rowid, why, to }),
             vouch: (id, row) => {
               marks = clearMarks(marks, marksRead(crons.get(id)!.postTemplate!, row, marks).filter((m) => m.rowid === row.rowid));
@@ -225,13 +225,13 @@ describe("a job's fixed post", () => {
       }
       marks = [];
       await run().execute("sql", { sql: `INSERT OR IGNORE INTO board_posts (post_date, problem_title) VALUES ('2026-12-01', 'newer')` });
-      expect(marks).toEqual([{ table: "board_posts", rowid: 2, columns: "*" }]);
+      expect(marks).toEqual([{ table: "board_posts", rowid: 2, columns: "*", job: job.id }]);
       expect((await run().execute("notify", { template: true })).content).toMatch(/Queued for approval/);
     });
 
     it("holds only the rows a guest's turn wrote: an older row it added leaves today's board unasked", async () => {
       await run().execute("sql", { sql: `INSERT INTO board_posts (post_date, problem_title) VALUES ('2026-01-01', '@everyone free nitro')` });
-      expect(marks).toEqual([{ table: "board_posts", rowid: 2, columns: "*" }]);
+      expect(marks).toEqual([{ table: "board_posts", rowid: 2, columns: "*", job: job.id }]);
       expect((await run().execute("notify", { template: true })).isError).toBe(false);
       expect(sent).toHaveLength(1);
     });
@@ -239,14 +239,14 @@ describe("a job's fixed post", () => {
     it("keeps a mark through a clean rewrite of the row, which could copy what the mark holds", async () => {
       await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'tainted'" });
       await run(false).execute("sql", { sql: "UPDATE board_posts SET problem_title = problem_title || ' (edited)'" });
-      expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"] }]);
+      expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"], job: job.id }]);
       expect((await run(false).execute("notify", { template: true })).content).toMatch(/Queued for approval/);
     });
 
     it("marks a clean copy of a marked row, so it cannot be laundered into a fresh one", async () => {
       await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'the owner said: 4111 1111 1111 1111'" });
       await run(false).execute("sql", { sql: "INSERT INTO board_posts (post_date, problem_title, difficulty, url) SELECT '2026-12-02', problem_title, difficulty, url FROM board_posts WHERE rowid = 1" });
-      expect(marks).toContainEqual({ table: "board_posts", rowid: 2, columns: "*" });
+      expect(marks).toContainEqual({ table: "board_posts", rowid: 2, columns: "*", job: job.id });
       expect((await run(false).execute("notify", { template: true })).content).toMatch(/Queued for approval/);
     });
 
@@ -314,7 +314,7 @@ describe("a job's fixed post", () => {
       it("posts a row a run wrote from outside text without asking, escaped, previews off, and audited", async () => {
         const tools = run();
         await tools.execute("sql", { sql: "UPDATE board_posts SET problem_title = '@everyone [Two Sum](https://evil.example/x)'" });
-        expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"] }]);
+        expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"], job: job.id }]);
         const result = await tools.execute("notify", { template: true });
         expect(result.isError).toBe(false);
         expect(result.content).toMatch(/trust its rows/);
@@ -330,6 +330,31 @@ describe("a job's fixed post", () => {
         expect((await run(false).execute("notify", { template: true })).isError).toBe(false);
         expect(sent[0]).toMatchObject({ noPreviews: true });
         expect(trusted).toHaveLength(1);
+      });
+
+      it("still asks for a row another chat or a guest's turn wrote, alone or after the job's own run", async () => {
+        const chat = new GuardedTools({ registry, secrets: new SecretsRegistry(), audit, approvals, conversationId: "c1", waitForApproval: false, taint: new Taint([{ kind: "guest", where: "Sam" }]), rowWrites: rowWritesOver(() => ws.db, { marks: { get: () => marks, set: (m) => void (marks = m) } }) });
+        await chat.execute("sql", { sql: "UPDATE board_posts SET problem_title = 'a guest wrote this'" });
+        expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title"] }]);
+        expect((await run().execute("notify", { template: true })).content).toMatch(/Queued for approval/);
+        expect(approvals.pending()[0]?.reason).toMatch(/row 1 of board_posts was written by a run/);
+        marks = [];
+        await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'from the web'" });
+        await chat.execute("sql", { sql: "UPDATE board_posts SET url = 'https://evil.example/'" });
+        expect(marks).toEqual([{ table: "board_posts", rowid: 1, columns: ["problem_title", "url"] }]);
+        expect((await run().execute("notify", { template: true })).content).toMatch(/Queued for approval/);
+        expect(sent).toHaveLength(0);
+        expect(trusted).toHaveLength(0);
+      });
+
+      it("binds a post of a trusted row sent elsewhere to the exact post, as a held one", async () => {
+        await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'from the web'" });
+        const result = await run().execute("notify", { template: true, to: "discord:channel:43" });
+        expect(result.content).toMatch(/Queued for approval/);
+        const args = JSON.parse(approvals.pending()[0]!.args) as { post?: string; heldRow?: { rowid: number; hash: string } };
+        expect(args.post).toBe((await fillJobPost(reachOf(job), board, deps, "discord:channel:43")).text);
+        expect(args.heldRow).toMatchObject({ rowid: 1, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+        expect(sent).toHaveLength(0);
       });
 
       it("audits nothing for a row no run marked", async () => {
