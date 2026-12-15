@@ -252,8 +252,8 @@ export interface KernelOptions {
   chrome?: Pick<ChromeOptions, "port" | "exists" | "spawn">;
   /** Bytes free on the workspace's disk, as the undo journal reads it before copying; the disk's own when not given (tests give a fixed one). */
   undoFree?: () => number;
-  /** Where connected accounts are kept and how their servers install; tests point them at a folder of their own and record installs. */
-  connections?: Pick<ConnectionsOptions, "dir" | "legacy" | "install">;
+  /** Where connected accounts are kept, how their servers install and sign in; tests point them at a folder of their own, record installs and stand in for providers. */
+  connections?: Partial<Pick<ConnectionsOptions, "dir" | "legacy" | "install" | "providers" | "pollMs">>;
 }
 
 export type { CronFireResult } from "./cronservice.js";
