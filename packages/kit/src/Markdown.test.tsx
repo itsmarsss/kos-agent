@@ -211,9 +211,9 @@ describe("references in a message", () => {
   });
 
   it("chips a file by its real name, URL-encoded or bracketed, the whole of it", () => {
-    for (const text of ["the signed one, @file:uploads/Agreement_-_Wu%20-%20SIGNED.pdf\n\nDoes it", "the signed one, @file:[uploads/Agreement_-_Wu - SIGNED.pdf]"]) {
+    for (const text of ["the signed one, @file:uploads/Lease_-_Sample%20-%20SIGNED.pdf\n\nDoes it", "the signed one, @file:[uploads/Lease_-_Sample - SIGNED.pdf]"]) {
       const { container } = render(<Markdown text={text} />);
-      expect(container.querySelector(".chip-ref--file")?.textContent).toBe("uploads/Agreement_-_Wu - SIGNED.pdf");
+      expect(container.querySelector(".chip-ref--file")?.textContent).toBe("uploads/Lease_-_Sample - SIGNED.pdf");
       expect(container.textContent).not.toContain("%20");
       expect(container.textContent).not.toContain("SIGNED.pdf]");
     }

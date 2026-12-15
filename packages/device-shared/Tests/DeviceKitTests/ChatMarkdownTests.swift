@@ -35,9 +35,9 @@ struct ChatMarkdownTests {
   }
 
   @Test func namesAFileByItsRealNameHoweverTheReferenceCarriedIt() {
-    for text in ["the signed one, @file:uploads/Agreement_-_Wu%20-%20SIGNED.pdf", "the signed one, @file:[uploads/Agreement_-_Wu - SIGNED.pdf]"] {
+    for text in ["the signed one, @file:uploads/Lease_-_Sample%20-%20SIGNED.pdf", "the signed one, @file:[uploads/Lease_-_Sample - SIGNED.pdf]"] {
       let shown = String(chatInline(text).characters)
-      #expect(shown.contains("uploads/Agreement_-_Wu - SIGNED.pdf"), "\(shown)")
+      #expect(shown.contains("uploads/Lease_-_Sample - SIGNED.pdf"), "\(shown)")
       #expect(!shown.contains("%20") && !shown.contains("@file"))
     }
     #expect(String(chatInline(RefId.write("file", "uploads/a [draft]_v2 100%.pdf")).characters).contains("uploads/a [draft]_v2 100%.pdf"))

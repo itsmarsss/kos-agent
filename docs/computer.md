@@ -102,7 +102,7 @@ While KOS is in control:
   one kept;
 - each step says what it is for in a few words (`intent`, "open the
   Quizzes tab"), which is the step's line wherever steps are listed; how
-  it does it (click, type "BU354", press Return) is the line when there
+  it does it (click, type "CS101", press Return) is the line when there
   is no intent, and the step's detail on the dashboard when there is.
   Coordinates are never in the line;
 - a bar at the top says what it is doing (the step under way, or that it

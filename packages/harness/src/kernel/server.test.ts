@@ -1681,27 +1681,27 @@ describe("handleApiRequest", () => {
     it("resolves a mentioned file by its real name however the words carry it, and only inside the workspace", () => {
       const dir = join(root, "projects/prep/uploads");
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "Agreement_-_Wu - SIGNED.pdf.txt"), "SIGNED-BODY");
+      writeFileSync(join(dir, "Lease_-_Sample - SIGNED.pdf.txt"), "SIGNED-BODY");
       writeFileSync(join(dir, "résumé (final) 100%.txt"), "RESUME-BODY");
       writeFileSync(join(dir, "a%20b.txt"), "LITERAL-BODY");
       const mine = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Prep" });
       const resolve = (text: string): string =>
         (kernel as unknown as { resolveMentions: (t: string, c: string, w: { owner: boolean }) => string | null }).resolveMentions(text, mine.id, { owner: true }) ?? "";
       // As a model wrote it: URL-encoded, which stopped at the first %; then bracketed, as KOS writes it.
-      expect(resolve("the signed one, @file:projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt\n\nDoes it")).toContain("SIGNED-BODY");
-      expect(resolve("@file:[projects/prep/uploads/Agreement_-_Wu - SIGNED.pdf.txt]")).toContain("SIGNED-BODY");
+      expect(resolve("the signed one, @file:projects/prep/uploads/Lease_-_Sample%20-%20SIGNED.pdf.txt\n\nDoes it")).toContain("SIGNED-BODY");
+      expect(resolve("@file:[projects/prep/uploads/Lease_-_Sample - SIGNED.pdf.txt]")).toContain("SIGNED-BODY");
       expect(resolve(`${fileRef("projects/prep/uploads/résumé (final) 100%.txt")} please`)).toContain("RESUME-BODY");
       // A name that is itself escaped is found as written when nothing has the decoded name.
       expect(resolve("@file:[projects/prep/uploads/a%20b.txt]")).toContain("LITERAL-BODY");
       // Wrapped across a line break, plain or bracketed.
-      expect(resolve("@file:projects/prep/uploads/Agreement_-_Wu%20-%20\nSIGNED.pdf.txt")).toContain("SIGNED-BODY");
-      expect(resolve("@file:[projects/prep/uploads/Agreement_-_Wu -\nSIGNED.pdf.txt]")).toContain("SIGNED-BODY");
+      expect(resolve("@file:projects/prep/uploads/Lease_-_Sample%20-%20\nSIGNED.pdf.txt")).toContain("SIGNED-BODY");
+      expect(resolve("@file:[projects/prep/uploads/Lease_-_Sample -\nSIGNED.pdf.txt]")).toContain("SIGNED-BODY");
       // A path pasted bare with %20 is the file it names; one that names nothing is left alone.
-      const bare = resolve("what about projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt?");
-      expect(bare).toContain("File projects/prep/uploads/Agreement_-_Wu - SIGNED.pdf.txt:\nSIGNED-BODY");
+      const bare = resolve("what about projects/prep/uploads/Lease_-_Sample%20-%20SIGNED.pdf.txt?");
+      expect(bare).toContain("File projects/prep/uploads/Lease_-_Sample - SIGNED.pdf.txt:\nSIGNED-BODY");
       expect(resolve("and projects/prep/uploads/nothing%20here.txt")).toBe("");
       // Only on the owner's own turn: a schedule's words are not looked up on disk.
-      const scheduled = (kernel as unknown as { resolveMentions: (t: string, c: string, w: { owner: boolean }) => string | null }).resolveMentions("projects/prep/uploads/Agreement_-_Wu%20-%20SIGNED.pdf.txt", mine.id, { owner: false });
+      const scheduled = (kernel as unknown as { resolveMentions: (t: string, c: string, w: { owner: boolean }) => string | null }).resolveMentions("projects/prep/uploads/Lease_-_Sample%20-%20SIGNED.pdf.txt", mine.id, { owner: false });
       expect(scheduled ?? "").not.toContain("SIGNED-BODY");
       // A wrap is joined only when the unjoined name is no file: with both on disk, the one written whole wins.
       writeFileSync(join(dir, "plan.md"), "PLAN-BODY");

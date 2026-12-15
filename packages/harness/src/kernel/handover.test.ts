@@ -61,7 +61,7 @@ describe("handing work to another chat", () => {
 
   /** The root makes a cram sheet chat and gives it the task. */
   const createChild = (o: SdkChatOptions): Promise<string> =>
-    o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "Build the BU252 cram sheet." }).then((r) => r.content);
+    o.tools.execute("chats.create", { title: "Cram Sheet", brief: CHILD, task: "Build the CS101 cram sheet." }).then((r) => r.content);
   const child = (): string => kernel.conversations.list(kernel.profile.ownerId).find((c) => c.title === "Cram Sheet")!.id;
 
   it("hands over from the owner's own turn: the root answers again while the chat runs, and hears its answer once, scrubbed and quoted", async () => {

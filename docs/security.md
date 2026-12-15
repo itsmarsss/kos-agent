@@ -625,11 +625,11 @@ next. A blob's history is its memory, so it keeps it.
 From the live jobs' recent runs (Nov 24 to 26), each run now starting from
 no history.
 
-- **LeetCode Daily 9 AM Board**: its post to #leetcode asks every run (its
+- **a daily board job**: its post to #leetcode asks every run (its
   skill's output and the guest rows taint the run); its skill run, first in
   the run, does not. Built, not yet applied to it: a fixed post (defense 8)
   lets that post go unasked; its words and query are the owner's to set.
-- **Monthly watch: LFX and Apart**: the second site's visit, and any page
+- **a monthly watch job**: the second site's visit, and any page
   neither linked, asks once a month. Exception, not enabled: count
   addresses written in a job's own prompt as the owner's.
 - **kos.memory and kos.dream**: no new asks. A run whose unread events or
@@ -637,8 +637,8 @@ no history.
   forgets and archives only claims kept as external, refuses (never asks)
   to touch the owner's or a clean claim of KOS's, leaves pages for a clean
   run, applies no sure lean on its own, and what it writes stays external.
-- **Hourly AI research scan**: unchanged itself, but the rows it writes in
-  a tainted run (`interview_prep_leads`) are kept as tainted, so an owner
+- **an hourly scan job**: unchanged itself, but the rows it writes in
+  a tainted run (`prep_leads`) are kept as tainted, so an owner
   chat reading them is tainted too.
 - Unchanged: the backfill (its row write is a project table), the school
   digest and nudge, the kickoff (its fetches are to hosts on the owner's
@@ -771,7 +771,7 @@ cased, broken or repeated. So under a grant no free text goes anywhere.
 **The card.** The model calls `browser.grant({sites, searches, purpose,
 minutes})`. The card (every surface's AskCard, Discord's and iMessage's
 plain one) lists each host and each search exactly as it will be used
-("Site www.indigo.ca", "Search “Zhuangzi The Complete Writings”"), at most
+("Site www.indigo.ca", "Search “The Example Handbook”"), at most
 ten searches, with the purpose as KOS's label (it authorises nothing), where
 it runs ("in KOS's browser or in your Chrome, where you may be signed in"),
 what it covers and what it never does. A host the owner never named in the
