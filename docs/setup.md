@@ -526,7 +526,7 @@ Then add, with `sudoedit /srv/kos/env`:
 KOS_HOST_NAMES=<vm>.<tailnet>.ts.net
 KOS_SITES_PUBLIC_URL=https://<vm>.<tailnet>.ts.net:8443
 KOS_VAULT_ALLOW_SHARED_UID=1
-TZ=<the owner's zone, e.g. America/Toronto>
+TZ=<the owner's zone, e.g. Europe/Berlin>
 ```
 
 Never `ANTHROPIC_API_KEY` (the SDK engine runs on the owner's Claude
