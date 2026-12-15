@@ -217,7 +217,7 @@ import {
 import { COMPACTED_PREFIX, compactHistory } from "./compact.js";
 
 /** Whose choice a model the engine could not run was: a route the owner set, a chat's own, or nobody's. */
-type UnavailableLabel = "reasoning" | "cheap" | { chat: string } | undefined;
+type UnavailableLabel = "reasoning" | "cheap" | "default" | { chat: string } | undefined;
 
 export interface KernelOptions {
   rootDir: string;
@@ -1766,9 +1766,10 @@ export class Kernel {
           // and the three memory jobs spent close to half of everything KOS spent.
           const cheapRoute = opts.task === "cheap" ? this.inference.routeFor?.("cheap") : undefined;
           // Any other turn runs on the chat's own pick, else the owner's default for the engine, else the engine's own.
-          const { chat: chatsOwn, ...chosen } = opts.task === "cheap" ? { model: sdkModelFor(cheapRoute) } : this.sdkTurnPick(sessionId);
+          const { from, ...chosen } = opts.task === "cheap" ? { model: sdkModelFor(cheapRoute) } : this.sdkTurnPick(sessionId);
           // Told to the owner only when it is a model they chose: the engine's smallest stands in for another provider's.
-          const chosenLabel: UnavailableLabel = chatsOwn ? { chat: sessionId } : opts.task !== "cheap" ? "reasoning" : cheapRoute?.provider === SDK_PROVIDER ? "cheap" : undefined;
+          const chosenLabel: UnavailableLabel =
+            from === "chat" ? { chat: sessionId } : from === "saved" ? "default" : opts.task !== "cheap" ? "reasoning" : cheapRoute?.provider === SDK_PROVIDER ? "cheap" : undefined;
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
             // An aside reads the context chat's history (plus its own earlier
@@ -2533,14 +2534,14 @@ export class Kernel {
       this.caretaker.tell(
         typeof label === "object"
           ? `${model}, the model ${this.nameOf(label.chat)} was set to, is not available on the login KOS's chat engine uses, so the chat is back on the default model, which answered.`
-          : `The ${label} model you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`,
+          : `The ${label === "default" ? `default model for ${SDK_ENGINE_NAME}` : `${label} model`} you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`,
       );
     }
     return retry();
   }
 
   /** What a turn in this chat runs on, on the chat engine: its own pick over the owner's default for the engine. */
-  private sdkTurnPick(conversationId: string): { model?: string; effort?: Effort; chat?: true } {
+  private sdkTurnPick(conversationId: string): ReturnType<typeof sdkTurnModel> {
     return sdkTurnModel(this.inference.routeFor?.("reasoning"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).reasoning, {
       chat: this.modelPicks.of(conversationId),
       saved: parseModelPick(this.settings.get(ENGINE_MODEL_KEY)),

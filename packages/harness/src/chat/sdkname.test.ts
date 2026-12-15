@@ -43,19 +43,19 @@ describe("which model a chat turn runs on, on the engine", () => {
   const list = { models: [{ value: "large", label: "Large", efforts: ["low" as const, "high" as const] }, { value: "small", label: "Small" }] };
 
   it("is the chat's own pick, whatever provider the routes are on", () => {
-    expect(sdkTurnModel(openai, { model: "gpt-large" }, { chat: { model: "small" } })).toEqual({ model: "small", chat: true });
-    expect(sdkTurnModel(openai, { model: "gpt-large" }, { chat: { model: "large", effort: "low" }, saved: { model: "small" } })).toEqual({ model: "large", effort: "low", chat: true });
+    expect(sdkTurnModel(openai, { model: "gpt-large" }, { chat: { model: "small" } })).toEqual({ model: "small", from: "chat" });
+    expect(sdkTurnModel(openai, { model: "gpt-large" }, { chat: { model: "large", effort: "low" }, saved: { model: "small" } })).toEqual({ model: "large", effort: "low", from: "chat" });
   });
 
   it("is the owner's default for the engine under no pick, and never another provider's model", () => {
-    expect(sdkTurnModel(openai, { model: "gpt-large", effort: "high" }, { saved: { model: "large", effort: "high" } })).toEqual({ model: "large", effort: "high" });
+    expect(sdkTurnModel(openai, { model: "gpt-large", effort: "high" }, { saved: { model: "large", effort: "high" } })).toEqual({ model: "large", effort: "high", from: "saved" });
     expect(sdkTurnModel(openai, { model: "gpt-large", effort: "high" })).toEqual({});
-    expect(sdkTurnModel({ provider: "anthropic", spec: { model: "routed", effort: "max" } }, { model: "routed", effort: "max" })).toEqual({ model: "routed", effort: "max" });
+    expect(sdkTurnModel({ provider: "anthropic", spec: { model: "routed", effort: "max" } }, { model: "routed", effort: "max" })).toEqual({ model: "routed", effort: "max", from: "route" });
   });
 
   it("leaves out a thinking level the model does not take, as the engine lists it", () => {
-    expect(sdkTurnModel(openai, {}, { chat: { model: "small" }, saved: { effort: "high" }, list })).toEqual({ model: "small", chat: true });
-    expect(sdkTurnModel(openai, {}, { chat: { model: "large" }, saved: { effort: "high" }, list })).toEqual({ model: "large", effort: "high", chat: true });
+    expect(sdkTurnModel(openai, {}, { chat: { model: "small" }, saved: { effort: "high" }, list })).toEqual({ model: "small", from: "chat" });
+    expect(sdkTurnModel(openai, {}, { chat: { model: "large" }, saved: { effort: "high" }, list })).toEqual({ model: "large", effort: "high", from: "chat" });
   });
 });
 

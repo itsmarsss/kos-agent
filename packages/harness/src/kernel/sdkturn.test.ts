@@ -325,6 +325,12 @@ describe("a turn on the SDK engine", () => {
     expect(kernel.modelPicks.of(chat)).toEqual({ effort: "low" });
     expect(tell).toHaveBeenCalledTimes(1);
     expect(tell.mock.calls[0]![0]).toMatch(/^retired-model, the model Notes was set to, is not available/);
+    // The owner's default for the engine, gone too: named as that, and kept for them to change.
+    kernel.setEngineModelDefault({ model: "retired-default" });
+    await turn("third");
+    expect(asked.slice(3)).toEqual(["retired-default", undefined]);
+    expect(tell.mock.calls[1]![0]).toContain("default model for Claude Code you chose, retired-default");
+    expect(kernel.engineModelDefault()).toEqual({ model: "retired-default" });
   });
 
   it("keeps each call's own time, where it landed, through the write at the turn's end", async () => {

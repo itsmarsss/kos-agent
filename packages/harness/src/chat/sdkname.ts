@@ -55,15 +55,17 @@ export function sdkFallback(reasoning: Route | undefined, chosen: TaskModelSetti
 /**
  * What a chat turn on the engine runs on: the chat's own pick over the
  * owner's default, with a thinking level the model does not take left out
- * when the engine's list says so. `chat` says the model is the chat's own.
+ * when the engine's list says so. `from` says whose choice the model was:
+ * the chat's, the engine default the owner set, or the reasoning route's.
  */
 export function sdkTurnModel(
   reasoning: Route | undefined,
   chosen: TaskModelSetting | undefined,
   picks: { chat?: ModelPick | undefined; saved?: ModelPick | undefined; list?: SdkModelList | undefined } = {},
-): { model?: string; effort?: Effort; chat?: true } {
+): { model?: string; effort?: Effort; from?: "chat" | "saved" | "route" } {
   const pick = effectivePick(picks.chat, sdkFallback(reasoning, chosen, picks.saved), picks.list);
-  return { ...pick, ...(picks.chat?.model ? { chat: true as const } : {}) };
+  const from = !pick.model ? undefined : picks.chat?.model ? "chat" : picks.saved?.model ? "saved" : "route";
+  return { ...pick, ...(from ? { from } : {}) };
 }
 
 /** What the engine says when the model it was given is not one its login can run: in a thrown error or as the whole reply. */
