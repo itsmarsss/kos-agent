@@ -8,6 +8,8 @@ import { Finder } from "./finder/Finder.js";
 import { useHashParam } from "./hashparams.js";
 import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
+import { previousHash, replaceHash } from "./navhistory.js";
+import { hrefFor, parseRoute } from "./routes.js";
 
 /**
  * The workspace, browsed and kept in order.
@@ -24,6 +26,19 @@ export interface FilesPageProps {
   onOpen: (path: string) => void;
   /** Ask KOS about these, in a chat that references them. */
   onAsk?: (paths: string[]) => void;
+}
+
+/**
+ * The file view shut by its own Back or Escape: the entry before, when it is
+ * this folder (or the file chosen in it), so Forward opens the file again;
+ * else this entry becomes the folder.
+ */
+function shutFile(folder: string): void {
+  const prev = previousHash();
+  const was = prev === undefined ? undefined : parseRoute(prev);
+  const at = was?.name === "files" ? (was.path ?? ".") : undefined;
+  if (at !== undefined && (at === folder || parentOf(at) === folder)) history.back();
+  else replaceHash(hrefFor({ name: "files", ...(folder === "." ? {} : { path: folder }) }));
 }
 
 export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactElement {
@@ -55,11 +70,17 @@ export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactE
     <>
       {/* The page's heading, for its outline and for the keys to land on; the path bar says where you are to the eye. */}
       <h1 className="sr-only">Files</h1>
+      {/* The file only while the address still names it: read for an address since left (the file view shut to its folder), it would open Quick Look on the way out. */}
       <Finder
         path={at.folder}
-        {...(at.focus ? (open === "1" ? { opened: at.focus } : { focus: at.focus }) : {})}
+        {...(at.focus && at.focus === path ? (open === "1" ? { opened: at.focus } : { focus: at.focus }) : {})}
         {...(at.focus && Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {})}
-        onNavigate={(to, opening) => (opening ? void (window.location.hash = openedFileHref(to)) : onOpen(to))}
+        onNavigate={(to, opening) => {
+          if (opening) window.location.hash = openedFileHref(to);
+          // The file view put away: back to the folder it was opened over, never a new entry that Back would open it again from.
+          else if (open === "1") shutFile(to);
+          else onOpen(to);
+        }}
         {...(onAsk ? { onAsk } : {})}
       />
     </>

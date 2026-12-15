@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "
 import { ChevronLeft, IconButton } from "@kos/kit";
 import { bytesWords, timeWords } from "@kos/shared";
 
+import { useBackCloses } from "../backcloses.js";
 import { FileIcon, previewable } from "../FileIcon.js";
 import { FileShown, RawToggle, rawable, useFileContent } from "../FilePreview.js";
 import { isOfficePath } from "../OfficeView.js";
@@ -27,9 +28,16 @@ export interface FileViewProps {
   /** A line to show lit: where a search found it. */
   line?: number;
   paused?: boolean;
+  /**
+   * Back in the browser puts the folder back, as the view's own Back does.
+   * Off where the address already says the file is open (the Files page's
+   * `?open=1`): Back takes that off, and an entry of its own would make it two.
+   */
+  backCloses?: boolean;
 }
 
-export function FileView({ path, backTo, onBack, actions, line, paused = false }: FileViewProps): ReactElement {
+export function FileView({ path, backTo, onBack, actions, line, paused = false, backCloses = false }: FileViewProps): ReactElement {
+  useBackCloses(backCloses, onBack);
   const { file, error } = useFileContent(path, paused);
   const [raw, setRaw] = useState(false);
   useEffect(() => setRaw(false), [path]);

@@ -934,6 +934,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
             path={opened}
             backTo={parentOf(opened) === root ? rootName : nameOf(parentOf(opened))}
             onBack={closeFile}
+            // Held by its own entry only where no address holds it.
+            backCloses={!onNavigate}
             paused={paused}
             {...(openedAt === opened && focusLine !== undefined ? { line: focusLine } : {})}
             actions={fileActions(opened, false)}
