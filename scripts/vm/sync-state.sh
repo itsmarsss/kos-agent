@@ -33,6 +33,16 @@ STATE="$HOME/.kos"
 PORT="${KOS_PORT:-4317}"
 VM_ROOT="${KOS_VM_ROOT:-/srv/kos}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+# A plain absolute path: rsync 3 quotes it for the remote side itself, and the ssh commands below quote it too.
+[[ "$VM_ROOT" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "KOS_VM_ROOT must be a plain absolute path: $VM_ROOT" >&2; exit 2; }
+
+# macOS's own rsync (openrsync, or 2.6.9 on older systems) lacks what this
+# needs; Homebrew's rsync 3 does it right.
+RSYNC_BIN="${KOS_RSYNC:-rsync}"
+if ! "$RSYNC_BIN" --version 2>/dev/null | head -1 | grep -Eq '^rsync +version v?3\.'; then
+  echo "needs rsync 3.x (brew install rsync, then run with it first on PATH or KOS_RSYNC=/opt/homebrew/bin/rsync); $RSYNC_BIN is: $("$RSYNC_BIN" --version 2>&1 | head -1)" >&2
+  exit 1
+fi
 
 for dir in "$WORKSPACE" "$STATE"; do
   [[ -d "$dir" ]] || { echo "not found: $dir" >&2; exit 1; }
@@ -68,8 +78,12 @@ WORKSPACE_EXCLUDES=(
   "/Library"
   ".DS_Store"
   "node_modules"
+  ".venv"
 )
 STATE_EXCLUDES=(
+  "/env"
+  "/env.*"
+  "/device-lan.pem"
   "/device-local.key"
   "/write.key"
   "/write-*.key"
@@ -85,7 +99,7 @@ STATE_EXCLUDES=(
 
 # Archive mode, hard links kept, numeric ids (fixed by the chown printed
 # below), and what is gone here goes there too; excluded paths are never deleted.
-RSYNC=(rsync -a -H --numeric-ids --delete --itemize-changes --rsync-path="sudo rsync" -e ssh)
+RSYNC=("$RSYNC_BIN" -a -H --numeric-ids --delete --itemize-changes --rsync-path="sudo rsync" -e ssh)
 if [[ "$APPLY" -eq 0 ]]; then
   RSYNC+=(--dry-run)
   echo "Dry run: nothing is copied. Run again with --apply to copy."
@@ -101,20 +115,23 @@ sync_dir() {
   "${RSYNC[@]}" "${args[@]}" "$from/" "$HOST:$to/"
 }
 
-[[ "$APPLY" -eq 0 ]] || ssh "$HOST" "sudo mkdir -p $VM_ROOT/workspace $VM_ROOT/home/.kos"
+# Quoted for the remote shell, which reads the paths again.
+Q_ROOT="$(printf '%q' "$VM_ROOT")"
+[[ "$APPLY" -eq 0 ]] || ssh "$HOST" "sudo mkdir -p $Q_ROOT/workspace $Q_ROOT/home/.kos"
 sync_dir "$WORKSPACE" "$VM_ROOT/workspace" "${WORKSPACE_EXCLUDES[@]}"
 sync_dir "$STATE" "$VM_ROOT/home/.kos" "${STATE_EXCLUDES[@]}"
 
+R="$Q_ROOT"
 cat <<EOF
 
 Then, on the VM, before KOS starts there:
 
   # The backup repo still names this Mac's workspace as its work tree.
-  sudo git config --file $VM_ROOT/workspace/.kos/backup.git/config core.worktree /workspace
+  sudo git config --file $R/workspace/.kos/backup.git/config core.worktree /workspace
   # Owned by the container's user, readable by nobody else.
-  sudo chown -R 10001:10001 $VM_ROOT/workspace $VM_ROOT/home
-  sudo chmod 0700 $VM_ROOT/workspace $VM_ROOT/home $VM_ROOT/home/.kos
-  sudo find $VM_ROOT/home/.kos -type f -exec chmod go-rwx {} +
+  sudo chown -R 10001:10001 $R/workspace $R/home
+  sudo chmod 0700 $R/workspace $R/home $R/home/.kos
+  sudo find $R/home/.kos -type f -exec chmod go-rwx {} +
   # Paths that still name this Mac (/Users/...) in what KOS reads at start.
-  sudo grep -ls '/Users/' $VM_ROOT/workspace/mcp.json $VM_ROOT/workspace/profile.json $VM_ROOT/home/.kos/connections.json || true
+  sudo grep -ls '/Users/' $R/workspace/mcp.json $R/workspace/profile.json $R/home/.kos/connections.json || true
 EOF
