@@ -99,6 +99,8 @@ export interface BrowserToolsDeps {
   watch?: (input: { url: string; name?: string; selector?: string }) => Promise<WatchLook>;
   /** Which browser the caller's tab is in, in words: KOS's own, or the owner's Chrome. */
   where?: () => string;
+  /** Whether KOS's own browser can run on this host; read when the tools are registered, so their descriptions say where they work. */
+  ownBrowser?: () => boolean;
   /** Give the calling chat a browsing grant, once the owner approved it; the words the model is told. */
   grant?: (grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }) => string;
   /** Of these hosts, those the owner never named in the calling chat: the card marks them as KOS's choice. */
@@ -200,6 +202,17 @@ const WHERE =
   "the owner names their Chrome (my Chrome, my browser, KOS in Chrome), call chrome.start first; when they name their computer " +
   "(my Mac, my screen, KOS in Mac), the work is computer.start's, even for a web page.";
 const WHERE_SHORT = "In KOS's own browser, or in the owner's Chrome from its side panel or while chrome.start holds it; the result says which.";
+/**
+ * The same, on a host where KOS's own browser cannot run (no Chrome where KOS
+ * runs, as in the container on a VM): the owner's Chrome is the only browser
+ * these tools have, so "no place named" is not KOS's own.
+ */
+const WHERE_NO_OWN =
+  "KOS's own browser is not available on this host: no Chrome is installed where KOS runs. These tools work only in the owner's Chrome, " +
+  "through KOS for Chrome: in the chat of its side panel, in the tab beside the panel, or in any other chat once chrome.start holds it. " +
+  "For web work with no place named, call chrome.start first; if their Chrome is not paired or is offline, say so in a line and stop. " +
+  "When they name their computer (my Mac, my screen, KOS in Mac), the work is computer.start's, even for a web page.";
+const WHERE_SHORT_NO_OWN = "Only in the owner's Chrome, from its side panel or while chrome.start holds it: KOS's own browser is not available on this host.";
 
 const THEN = { type: "string", enum: ["look", "snapshot", "read", "none"] };
 
@@ -280,11 +293,14 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
       memory = ctx.services?.screens ?? memory;
       const events = ctx.events;
       if (events) unsubscribe = [events.on("turn:start", (e) => memory.forget(e.conversationId)), events.on("query:fresh", (e) => memory.forget(e.conversationId))];
+      const own = deps.ownBrowser?.() ?? true;
+      const surface = own ? WHERE : WHERE_NO_OWN;
+      const surfaceShort = own ? WHERE_SHORT : WHERE_SHORT_NO_OWN;
       ctx.registerTool(
         {
           name: "browser.visit",
           description:
-            `${WHERE} ` +
+            `${surface} ` +
             "Open a page in your tab and see it, in one call: a picture of the tab, the title and url, and an index of " +
             "what can be acted on, one line each with its @ref (a dialog's controls first). Read the page from the picture; act " +
             `with browser.act using the refs, which stay the same while the page does. \`urls\` visits up to ${VISIT_MAX} pages in one ` +
@@ -314,7 +330,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         {
           name: "browser.act",
           description:
-            `${WHERE_SHORT} ` +
+            `${surfaceShort} ` +
             "Do several things on the current page in one call, in order, then see the page as it is afterwards. `actions` is the " +
             "list (`steps` is its older name, still taken). Each is one " +
             "of {click: target}, {dblclick: target}, {rightclick: target}, {drag: {from: target, to: target}} (a slider, a card " +
@@ -429,7 +445,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         {
           name: "browser.look",
           description:
-            `${WHERE_SHORT} ` +
+            `${surfaceShort} ` +
             "See your tab as it is now, without doing anything to it: the picture and the index of what can be acted on, as " +
             'browser.visit gives. `then: "snapshot"` for the whole outline instead, `then: "read"` for its text; `scope` narrows either.',
           inputSchema: { type: "object", properties: { then: THEN, scope: { type: "string" } } },
@@ -497,7 +513,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         {
           name: "browser.tabs",
           description:
-            `${WHERE_SHORT} ` +
+            `${surfaceShort} ` +
             "The open tabs there: id, title, url and whose each is. Yours is marked. The owner's own tabs have no owner. " +
             "Use browser.use_tab to work in one.",
           inputSchema: { type: "object", properties: {} },
@@ -542,7 +558,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         {
           name: "browser.new_tab",
           description:
-            `${WHERE_SHORT} ` +
+            `${surfaceShort} ` +
             "Open a new tab of your own, at a url if given, and work in it from now on; your other tabs stay open and you can " +
             "go back to one with browser.use_tab. `then` as for browser.visit.",
           inputSchema: { type: "object", properties: { url: { type: "string" }, then: THEN } },

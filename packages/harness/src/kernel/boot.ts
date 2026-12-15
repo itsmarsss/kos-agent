@@ -50,7 +50,7 @@ import { Connections, serverName } from "../connections/manager.js";
 import { createMicrosoftProvider } from "../connections/microsoft.js";
 import { createConnectionsModule } from "../connections/module.js";
 import { createCalendar, ReminderNotSent } from "../calendar/index.js";
-import { retireBrowserEngine } from "../ops/browsersettings.js";
+import { ownBrowserHere, retireBrowserEngine } from "../ops/browsersettings.js";
 import { adoptFixes } from "./caretaker.js";
 import { createModulesModule } from "../tools/modules.js";
 import { createSecretsModule } from "../tools/secrets.js";
@@ -584,6 +584,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       tabs: () => kernelRef?.browserTabs() ?? [],
       mine: () => kernelRef?.browserTabsOfCaller() ?? [],
       where: () => kernelRef?.browserWhere() ?? "KOS's own browser",
+      ownBrowser: () => ownBrowserHere(settings, options.chrome?.exists),
       grant: (grant) => {
         if (!kernelRef) throw new Error("not booted");
         return kernelRef.giveBrowseGrant(grant);
