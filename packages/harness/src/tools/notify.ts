@@ -664,6 +664,8 @@ async function templatePost(input: Record<string, unknown>, send: (payload: Noti
     if (held && !vouched) throw new Error(`nothing was sent: ${held}, since this call was judged`);
     // Judged before a yes clears the row's marks: an approved post sent elsewhere is the owner's yes, not their trust.
     const trusted = held || vouched ? false : deps.jobPosts.trustedRow(job, filled.row);
+    // Trust is for the stored place alone: a yes to send elsewhere given while the row was clean saw no post, so this one is not sent.
+    if (trusted && !sameDestination(to, stored)) throw new Error(`nothing was sent: ${trusted}, and this post goes somewhere other than where it is stored to go; the next run asks again`);
     if (vouched) deps.jobPosts.vouch(job, filled.row);
     // A marked row, approved or trusted, still came from outside text: its addresses draw no preview, whatever this run read.
     const quiet = turnTaint()?.tainted === true || held !== false || vouched || trusted !== false;

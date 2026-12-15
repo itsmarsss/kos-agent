@@ -17,6 +17,7 @@ import { Workspace } from "../store/workspace.js";
 import type { ProjectManifest } from "../systems/manifest.js";
 import { createCronModule } from "../tools/cron.js";
 import { createNotifyModule, type NotifyPayload } from "../tools/notify.js";
+import { scheduled } from "./caller.js";
 import { GuardedTools } from "./guarded.js";
 import { checkJobPost, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
 import { clearMarks, rowWritesOver, type RowMark } from "./rowmarks.js";
@@ -355,6 +356,19 @@ describe("a job's fixed post", () => {
         expect(args.post).toBe((await fillJobPost(reachOf(job), board, deps, "discord:channel:43")).text);
         expect(args.heldRow).toMatchObject({ rowid: 1, hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
         expect(sent).toHaveLength(0);
+      });
+
+      it("sends nothing elsewhere once a yes given to a clean row finds it marked", async () => {
+        const asked = await run().execute("notify", { template: true, to: "discord:channel:43" });
+        expect(asked.content).toMatch(/Queued for approval/);
+        expect(JSON.parse(approvals.pending()[0]!.args)).not.toHaveProperty("heldRow");
+        await run().execute("sql", { sql: "UPDATE board_posts SET problem_title = 'from the web'" });
+        // The yes, as decisions runs it: the call as asked, in its job's run.
+        const yes = await scheduled.run(job.id, () => registry.execute("notify", JSON.parse(approvals.pending()[0]!.args) as Record<string, unknown>));
+        expect(yes.isError).toBe(true);
+        expect(yes.content).toMatch(/somewhere other than where it is stored/);
+        expect(sent).toHaveLength(0);
+        expect(trusted).toHaveLength(0);
       });
 
       it("audits nothing for a row no run marked", async () => {
