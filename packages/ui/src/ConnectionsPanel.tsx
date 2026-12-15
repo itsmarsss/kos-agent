@@ -113,6 +113,18 @@ export function ConnectionsPanel(): ReactElement {
       tabs.current.delete(id);
     }
   }, [view]);
+  /**
+   * Each account's status at the last read: a sign-in that lands says which
+   * address it landed as, so a sign-in as an account the owner did not mean
+   * (someone else's return address pasted) is caught at once.
+   */
+  const was = useRef(new Map<string, AccountView["status"]>());
+  useEffect(() => {
+    for (const a of view?.accounts ?? []) {
+      if (was.current.get(a.id) === "signing_in" && a.status === "connected" && a.address) toast({ kind: "ok", text: `${a.label} is signed in as ${a.address}` }, 10_000);
+      was.current.set(a.id, a.status);
+    }
+  }, [view]);
   // A tab still blank when the page goes is shut with it.
   useEffect(() => {
     const open = tabs.current;

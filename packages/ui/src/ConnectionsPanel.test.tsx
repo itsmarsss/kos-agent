@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type AccountView, type ConnectionsView } from "./api.js";
 import { ConnectionsPanel, removeWords, servedLocally, standing } from "./ConnectionsPanel.js";
+import { ToastHost } from "./Toast.js";
 
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?client_id=1&state=s";
 const MS_CLIENT = "00000000-0000-0000-0000-000000000001";
@@ -163,6 +164,23 @@ describe("adding an account", () => {
     fireEvent.click(finish);
     await waitFor(() => expect(returned).toHaveBeenCalledWith(waiting.id, back));
     await waitFor(() => expect(field.value).toBe(""));
+  });
+
+  it("says which address a sign-in landed as", async () => {
+    const waiting = account({ status: "signing_in", server: null, signInUrl: GOOGLE_URL });
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([waiting]));
+    render(
+      <>
+        <ToastHost />
+        <ConnectionsPanel />
+      </>,
+    );
+    await screen.findByText("The page after signing in did not load?");
+    connections.mockResolvedValue(view([PERSONAL]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(await screen.findByText("Personal is signed in as me@gmail.com")).toBeTruthy();
   });
 
   it("knows a page served from this machine from one reached over the network", () => {
