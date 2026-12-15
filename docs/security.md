@@ -389,6 +389,47 @@ and what holds:
   page are shown on Settings and in `kos connections` alone, never to the
   model, and only Microsoft's own device-login page is shown or opened.
 
+## Show in Finder
+
+The Files page and a project's explorer can hand a workspace file to the
+Mac the host runs on: **Show in Finder** (`open -R <path>`) and **Open with
+default app** (`open <path>`), both `kernel/reveal.ts`. This is the first
+route that makes the host's desktop act, so its threat model:
+
+- **Who can ask.** Only the owner, from the dashboard: `POST
+  /api/files/reveal` and `/api/files/open-default` sit past the token, the
+  boot's write key and the cross-site check like every change. An
+  artifact's frame (origin `null`) and any other site are refused; a
+  program on the machine without the write key is refused. It is not a
+  tool: no turn, tainted or clean, can call it, and nothing a page or a
+  file says can reach it except by the owner pressing the menu item.
+- **What it may name.** The path goes through `resolvePath` (no `..`, no
+  link anywhere on the way out, nothing outside the workspace), must be
+  workspace-relative, must exist, and may not be KOS's own (`.kos`,
+  `kos.sqlite`, `profile.json`; `isReserved`) or have a hidden segment.
+- **How it runs.** `/usr/bin/open` by its absolute path through
+  `execFile` with an argument array: no shell, so a name with `;`, `$()`
+  or backticks is only a name; the argument is an absolute path, so it
+  can never read as a flag. Ten seconds at most.
+- **Where.** Only on a macOS host: off a Mac the routes refuse and
+  `/api/status` says `finder: false`, which hides the menu items.
+- **Reveal vs open.** Reveal selects the item in a Finder window and runs
+  nothing, so any file or folder may be revealed. Open runs whatever app
+  claims the file, which is how a downloaded `.command`, `.app`,
+  `.webloc`, an HTML page (its scripts run from `file://`) or a macro
+  document turns a click into code. So Open takes only a regular file
+  (never a folder, so never a bundle), with no execute bit, by an
+  allowlist of document, picture and media extensions (`OPENABLE`); the
+  rest is refused with "use Show in Finder". A file whose default app the
+  owner changed opens in that app: their choice.
+- **Audit.** Every request, done or refused, is an audit row
+  (`files.reveal`, `files.open`) with the path and the outcome.
+- **Residual.** A file an agent wrote can still be opened by the owner in
+  an app that has its own bugs (a crafted PDF for Preview); that is the
+  same as double-clicking it in Finder, and the allowlist keeps it to
+  viewers. Anything that can already drive the dashboard with its write key
+  could press it, as it could press every other owner action.
+
 ## Prompt injection
 
 Prompt injection is text KOS reads that tries to make it act. KOS cannot

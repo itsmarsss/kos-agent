@@ -52,6 +52,7 @@ import { historyEvents, type ChatEvent } from "./transcript.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
+import { canHandOff, handOff, hostOpener, type Opener } from "./reveal.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
@@ -164,6 +165,8 @@ export interface ApiExtension {
 }
 
 export interface DashboardServerOptions {
+  /** What hands a file to the Mac's Finder or its default app (reveal.ts): the host's own unless a test gives another. */
+  opener?: Opener;
   /** Directory of built UI assets (vite dist). When set, non-/api paths are served. */
   staticDir?: string;
   /** How the catalogue reaches GitHub and the MCP registry. The platform's fetch unless a test says otherwise. */
@@ -816,6 +819,8 @@ export async function handleApiRequest(
       restart: kernel.restartStatus(),
       // Whether the calendar module is on (docs/calendar.md): a field read, so the dashboard need not list the modules.
       calendar: kernel.calendar?.active === true,
+      // Show in Finder and Open with the default app: only a Mac host has a Finder to show a file in.
+      finder: canHandOff(options.opener ?? hostOpener()),
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
@@ -2163,6 +2168,27 @@ export async function handleApiRequest(
       return ok(makeDir(kernel.workspace, body.path));
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
+  /*
+   * A workspace file handed to the Mac the host runs on: shown in Finder,
+   * or a document opened in its default app (reveal.ts). The owner's act
+   * from the dashboard, past the token, write key and cross-site checks
+   * above; never a tool. Each is audited, refused or not.
+   */
+  if (method === "POST" && (path === "/api/files/reveal" || path === "/api/files/open-default")) {
+    const how = path === "/api/files/reveal" ? "reveal" : "open";
+    const args = { path: typeof body.path === "string" ? body.path : null };
+    const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: `files.${how}`, args, result, isError, userId: kernel.profile.ownerId });
+    try {
+      const done = await handOff(kernel.workspace, body.path, how, options.opener ?? hostOpener());
+      audit(how === "reveal" ? "shown in Finder" : "opened in its default app", false);
+      return ok(done);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      audit(message, true);
+      return { status: 400, body: { error: message } };
     }
   }
 
