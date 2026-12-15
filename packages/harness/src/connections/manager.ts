@@ -75,6 +75,8 @@ interface Waiting {
   timer?: NodeJS.Timeout;
   /** A pasted return address was sent to the sign-in's server: its state is spent there, so no second one is. */
   returned?: boolean;
+  /** When the sign-in the folder held before this one was saved: one saved since is this one's. */
+  before?: number;
 }
 
 /** An account as the calendar and the tools read it: connected, with what it may be read for. */
@@ -399,7 +401,7 @@ export class Connections {
     const held = this.signInOf(account);
     if (held && provider.excess(held.scopes).length) await provider.forget(places, { revoke: true }).catch(() => undefined);
     const before = this.signInOf(account)?.savedAt;
-    const wait: Waiting = { attempt: ++this.attempts, controller: new AbortController() };
+    const wait: Waiting = { attempt: ++this.attempts, controller: new AbortController(), ...(before !== undefined ? { before } : {}) };
     this.waiting.set(account.id, wait);
     this.edit(account.id, (a) => {
       a.error = null;
@@ -538,19 +540,18 @@ export class Connections {
     if (wait.returned) throw new Error("a return address was already sent for this sign-in; if it did not finish, cancel and sign in again");
     const checked = back.check(pasted, wait.url);
     wait.returned = true;
-    let took: boolean;
+    let why: string | undefined;
     try {
-      took = await back.deliver(checked, wait.controller.signal);
+      if (!(await back.deliver(checked, wait.controller.signal))) why = "Google's server for the sign-in did not accept that address (an expired or used code); sign in again";
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      await this.endSignIn(account.id, wait.attempt, `the sign-in did not finish: ${why}`);
-      throw new Error(why);
+      why = err instanceof Error ? err.message : String(err);
     }
-    if (!took) {
-      const why = "Google's server for the sign-in did not accept that address (an expired or used code); sign in again";
-      await this.endSignIn(account.id, wait.attempt, why);
-      throw new Error(why);
-    }
+    if (why === undefined || !this.current(account.id, wait.attempt)) return;
+    // The browser may have reached the callback after all (the owner pasted an address that did load): a sign-in that landed is settled, not thrown away.
+    const landed = this.signInOf(account);
+    if (landed && landed.savedAt !== wait.before) return void this.settle(account.id, wait.attempt, landed);
+    await this.endSignIn(account.id, wait.attempt, `the sign-in did not finish: ${why}`);
+    throw new Error(why);
   }
 
   /** Cancel a waiting sign-in. False when none was waiting. */

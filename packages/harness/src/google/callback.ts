@@ -27,7 +27,7 @@ const PARAMS = new Set(["code", "state", "scope", "authuser", "prompt", "iss", "
 const MAX_PASTE = 4096;
 /** Each parameter's value, as Google writes it. */
 const VALUE: Record<string, RegExp> = {
-  code: /^[A-Za-z0-9/_.~-]{10,512}$/,
+  code: /^[A-Za-z0-9/_.~-]{16,512}$/,
   state: /^[A-Za-z0-9_-]{8,128}$/,
   scope: /^[A-Za-z0-9:/._ -]{1,1024}$/,
   authuser: /^\d{1,3}$/,

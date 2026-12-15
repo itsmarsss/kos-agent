@@ -90,10 +90,13 @@ describe("finishing a Google sign-in from its pasted return address", () => {
   /** What the stand-in for workspace-mcp's callback was sent, and the account it signs in. */
   let hits: string[];
   let account: string;
+  /** How the stand-in answers a good callback: at once, after a wait, or refusing it though the token was written. */
+  let mode: "ok" | "slow" | "landed-but-refused";
 
   beforeEach(async () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "kos-connections-return-")));
     hits = [];
+    mode = "ok";
     // As workspace-mcp's callback does: the state it issued is spent on the first callback naming it, and only then is the token written.
     let spent = false;
     server = createServer((req, res) => {
@@ -104,9 +107,23 @@ describe("finishing a Google sign-in from its pasted return address", () => {
         return void res.end("Authentication Error");
       }
       spent = true;
-      const places = accountPlaces(join(root, "connections"), account);
-      mkdirSync(places.credentials, { recursive: true });
-      writeFileSync(join(places.credentials, "me%40gmail.com.json"), JSON.stringify({ token: "ya29.x", refresh_token: "1//r", scopes: GOOGLE_READ_SCOPES }), { mode: 0o600 });
+      const signIn = (): void => {
+        const places = accountPlaces(join(root, "connections"), account);
+        mkdirSync(places.credentials, { recursive: true });
+        writeFileSync(join(places.credentials, "me%40gmail.com.json"), JSON.stringify({ token: "ya29.x", refresh_token: "1//r", scopes: GOOGLE_READ_SCOPES }), { mode: 0o600 });
+      };
+      // Slow: the code's exchange with Google takes a while, and the sign-in waits meanwhile.
+      if (mode === "slow") {
+        return void setTimeout(() => {
+          signIn();
+          res.end("Authentication Successful");
+        }, 500);
+      }
+      signIn();
+      if (mode === "landed-but-refused") {
+        res.statusCode = 500;
+        return void res.end("Authentication Error");
+      }
       res.end("Authentication Successful");
     });
     port = await new Promise<number>((done) => server.listen(0, "127.0.0.1", () => done((server.address() as AddressInfo).port)));
@@ -128,7 +145,16 @@ describe("finishing a Google sign-in from its pasted return address", () => {
       connections: {
         dir: join(root, "connections"),
         pollMs: 5,
-        providers: { google, microsoft: createMicrosoftProvider({ secrets, contained: true }) },
+        // The sign-in alone is under test: a connected account's own server (uvx, a download) is never started here.
+        providers: {
+          google: {
+            ...google,
+            server: () => {
+              throw new Error("no account server in this test");
+            },
+          },
+          microsoft: createMicrosoftProvider({ secrets, contained: true }),
+        },
         // As uv leaves it once the pinned server is installed in the account's folder.
         install: async (run) => {
           const version = WORKSPACE_MCP.split("==")[1]!;
@@ -211,6 +237,24 @@ describe("finishing a Google sign-in from its pasted return address", () => {
     expect((await accounts())[0]).toMatchObject({ status: "needs_reconnect", error: expect.stringMatching(/did not accept/) });
     expect((await call("POST", path, { url: returned(GOOD) })).status).toBe(400);
     expect(hits).toHaveLength(1);
+  });
+
+  it("sends one of two pastes made at once, refusing the other as already sent", async () => {
+    const path = await signingIn();
+    mode = "slow";
+    const [first, second] = await Promise.all([call("POST", path, { url: returned(GOOD) }), call("POST", path, { url: returned(GOOD) })]);
+    expect(first.status).toBe(200);
+    expect(second).toMatchObject({ status: 400, body: { error: expect.stringMatching(/already sent/) } });
+    expect(hits).toHaveLength(1);
+    for (let i = 0; i < 400 && (await accounts())[0]!.status === "signing_in"; i++) await new Promise((r) => setTimeout(r, 5));
+    expect((await accounts())[0]).toMatchObject({ status: "connected", address: "me@gmail.com" });
+  });
+
+  it("settles a sign-in that landed though the server's answer was a refusal", async () => {
+    const path = await signingIn();
+    mode = "landed-but-refused";
+    expect((await call("POST", path, { url: returned(GOOD) })).status).toBe(200);
+    expect((await accounts())[0]).toMatchObject({ status: "connected", address: "me@gmail.com" });
   });
 
   it("is the owner's alone: refused without the token, without the write key, and from another site", async () => {
