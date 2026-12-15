@@ -309,6 +309,12 @@ could have triggered.
 | Dec 14 | #653 | L | Chips drawn from a decoded name could show a bidi override or a line break, reading as another file. | `refLabel` (web, toasts, file cards, Discord) and `RefId.label` (Swift) strip Unicode format characters and keep a label to one line. Tested. |
 | Dec 14 | #653 | L | A pasted path with escapes is looked up on disk, which a guest or a schedule could use to learn what exists. | Only on the owner's own turn; guests and schedules never reach the lookup. Escapes resolve through the jail like any path (`..%2F` refused). Tested. |
 | Dec 14 | #653 | L | A file really named with an escape ("a%20b.pdf") reads as the decoded name in a chip. | The harness and the file cards fall back to the name as written when the decoded one is missing. Accepted for pure-render chips (Markdown, toasts, Swift), which cannot look on disk: the label is only words. |
+| Dec 15 | #657 | H | Open with the default app could run code: a jailed program could swap the checked document for a link to a `.command` or `.app` between the check and `open`. | Removed: Show in Finder (`open -R`) only, which runs nothing. |
+| Dec 15 | #657 | H, injection | An agent-written `.app` in a shown folder registers with LaunchServices and could become the default app for a kind of file that Open then ran. | Open removed; reveal refuses bundles, paths inside them and folders that hold one. Residual race documented. |
+| Dec 15 | #657 | M | Open with the default app (M1 of the audit) had no safe form beside H1 and H2. | Removed with Open. |
+| Dec 15 | #657 | M, injection | Nothing in the file manager said a file came from outside text before the owner acted on it. | `outside` on file info from `taint.files`, said in Info and marked in the preview. |
+| Dec 15 | #657 | L | The docs called the columns' PDF a first-page picture; it is the browser's viewer in a frame. | Worded as it is: a same-origin frame with no sandbox, which the viewer requires. |
+| Dec 15 | #657 | L | Show in Finder was offered on KOS's own files, and Return opened them. | Not offered; Return and a double press never act on them. |
 | Dec 15 | #654 | M, injection, accepted | The owner set job 20 to post without asking although its skill writes today's row from a LeetCode page each morning, so every post was held and, unanswered, failed. A tampered page could post a wrong title or link to its channel. | `trustRows` on the template: set only by the owner (dashboard switch, `kos cron template <id> set` or `trust on`), refused from every tool call and on any new job; rows of that template marked by the job's own runs alone post unasked with the format, escaping, field cap, secret scrub and destination unchanged, previews off, and a `notify.trusted_post` audit entry each. Tested. |
 | Dec 15 | #654 audit | L, injection | Trust covered every writer of the table: a tainted write by another chat in the project, or a guest's turn, would post unasked. | Each mark keeps the job whose run wrote it, dropped once any other turn writes the row; trust covers only marks the job's own runs alone made. Tested. |
 | Dec 15 | #654 audit | L, injection | A trusted row's post addressed elsewhere asked without the exact post and its hash, so the yes was not bound to what was sent. | Stamped as a held post is when its row is held or trusted and it goes elsewhere; previews stay off on the approved send. Tested. |
@@ -396,44 +402,56 @@ and what holds:
 
 ## Show in Finder
 
-The Files page and a project's explorer can hand a workspace file to the
-Mac the host runs on: **Show in Finder** (`open -R <path>`) and **Open with
-default app** (`open <path>`), both `kernel/reveal.ts`. This is the first
-route that makes the host's desktop act, so its threat model:
+The Files page and a project's explorer can show a workspace file on the
+Mac the host runs on: **Show in Finder** (`open -R <path>`,
+`kernel/reveal.ts`), which selects it in a Finder window and runs nothing.
+It is the one route that makes the host's desktop act, so its threat model:
 
 - **Who can ask.** Only the owner, from the dashboard: `POST
-  /api/files/reveal` and `/api/files/open-default` sit past the token, the
-  boot's write key and the cross-site check like every change. An
-  artifact's frame (origin `null`) and any other site are refused; a
-  program on the machine without the write key is refused. It is not a
-  tool: no turn, tainted or clean, can call it, and nothing a page or a
-  file says can reach it except by the owner pressing the menu item.
-- **What it may name.** The path goes through `resolvePath` (no `..`, no
-  link anywhere on the way out, nothing outside the workspace), must be
-  workspace-relative, must exist, and may not be KOS's own (`.kos`,
-  `kos.sqlite`, `profile.json`; `isReserved`) or have a hidden segment.
-- **How it runs.** `/usr/bin/open` by its absolute path through
+  /api/files/reveal` sits past the token, the boot's write key and the
+  cross-site check like every change. An artifact's frame (origin `null`)
+  and any other site are refused; a program on the machine without the
+  write key is refused. It is not a tool: no turn, tainted or clean, can
+  call it, and nothing a page or a file says can reach it except by the
+  owner pressing the item.
+- **What it may name.** Workspace-relative, existing, through
+  `resolvePath` (no `..`, no link anywhere on the way, nothing outside the
+  workspace); never the workspace itself, KOS's own files (`.kos`,
+  `kos.sqlite`, `profile.json`; `isReserved`) or a hidden segment. The
+  dashboard does not offer it on KOS's own files either.
+- **No bundles.** A path naming a bundle (`.app`, `.bundle`,
+  `.framework`, `.plugin`, `.appex`, `.prefPane`, `.saver`,
+  `.qlgenerator`, `.kext`, `.xpc`, `.mdimporter`, `.service`, `.wdgt`) or
+  anything inside one is refused, and so is any path whose folder holds an
+  entry by such a name that is not a plain file: Finder showing a folder
+  registers the bundles in it with LaunchServices, which is how an app an
+  agent wrote could make itself the default for a kind of file. A
+  `.command` or `.terminal` *file* is shown: selecting it runs nothing.
+- **How it runs.** `/usr/bin/open -R` by its absolute path through
   `execFile` with an argument array: no shell, so a name with `;`, `$()`
   or backticks is only a name; the argument is an absolute path, so it
-  can never read as a flag. Ten seconds at most.
-- **Where.** Only on a macOS host: off a Mac the routes refuse and
-  `/api/status` says `finder: false`, which hides the menu items.
-- **Reveal vs open.** Reveal selects the item in a Finder window and runs
-  nothing, so any file or folder may be revealed. Open runs whatever app
-  claims the file, which is how a downloaded `.command`, `.app`,
-  `.webloc`, an HTML page (its scripts run from `file://`) or a macro
-  document turns a click into code. So Open takes only a regular file
-  (never a folder, so never a bundle), with no execute bit, by an
-  allowlist of document, picture and media extensions (`OPENABLE_EXTENSIONS`, `@kos/shared`); the
-  rest is refused with "use Show in Finder". A file whose default app the
-  owner changed opens in that app: their choice.
+  never reads as a flag. Ten seconds at most.
+- **Where.** Only on a macOS host: off a Mac the route refuses and
+  `/api/status` says `finder: false`, which hides the items.
 - **Audit.** Every request, done or refused, is an audit row
-  (`files.reveal`, `files.open`) with the path and the outcome.
-- **Residual.** A file an agent wrote can still be opened by the owner in
-  an app that has its own bugs (a crafted PDF for Preview); that is the
-  same as double-clicking it in Finder, and the allowlist keeps it to
-  viewers. Anything that can already drive the dashboard with its write key
-  could press it, as it could press every other owner action.
+  (`files.reveal`) with the path and the outcome.
+- **No Open with the default app.** It was built and taken out (#657
+  audit): a check-then-open race (a jailed program swapping the checked
+  document for a link to a `.command` or an `.app` between the check and
+  `open`) and LaunchServices handing a kind of file to an app an agent
+  wrote made "open this document" a way to run code. KOS shows documents
+  in the dashboard instead (the file view, Quick Look, the columns'
+  preview).
+- **Residual.** Reveal is checked, then `open -R` runs: a link swapped in
+  between is only selected (tested), but a bundle that appears in the
+  folder between the check and Finder listing it would be registered. The
+  window is a few milliseconds and needs a program already writing in the
+  workspace at that moment; re-checking after the spawn would not close
+  it, since Finder reads the folder later still.
+- **Outside files are marked.** A file that came from outside, or that KOS
+  wrote after reading text the owner did not write (`taint.files`), says
+  so in Info and the columns' preview ("Came from outside text"), so the
+  owner knows what they are looking at before they act on it.
 
 ## Prompt injection
 
