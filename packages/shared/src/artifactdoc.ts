@@ -358,15 +358,19 @@ export interface PageDocumentInput {
 }
 
 /**
- * The page's history kept to itself. A frame's entries join the tab's, so a
- * page that pushed a state of its own (a tab bar, a router) took the next
- * Back: the owner pressed Back to leave the artifact and the page changed
- * tab instead, or nothing seemed to happen. A push is a replace here, and
- * the page cannot step the tab's history (back, forward, go), which would
- * move the dashboard under it. A #id link already scrolls without an entry
- * (the bridge's). Fixed in place before the page's code runs.
+ * A framed page's history kept to itself: an artifact's, and a widget's
+ * markup. A frame's entries join the tab's, so a page that pushed a state of
+ * its own (a tab bar, a router) took the next Back: the owner pressed Back to
+ * leave it and the page changed tab instead, or nothing seemed to happen. A
+ * push is a replace here, and the page cannot step the tab's history (back,
+ * forward, go), which would move the dashboard under it. The Navigation API
+ * is held the same way: navigation.navigate replaces, and its traversals do
+ * nothing. A #id link already scrolls without an entry (the bridge's).
+ * Setting location.hash still makes one entry each time: Location cannot be
+ * redefined, and Chrome does not let a sandboxed frame cancel the push (tried
+ * in navhistory.chrome.test.ts). Fixed in place before the page's code runs.
  */
-export const HISTORY_GUARD = `(function(){var d=Object.defineProperty,H=History.prototype,r=H.replaceState,n=function(){};d(H,"pushState",{value:function(s,t,u){return arguments.length>2?r.call(this,s,t,u):r.call(this,s,t)},writable:false,configurable:false});["back","forward","go"].forEach(function(k){d(H,k,{value:n,writable:false,configurable:false})})})();`;
+export const HISTORY_GUARD = `(function(){var d=Object.defineProperty,H=History.prototype,r=H.replaceState,n=function(){};d(H,"pushState",{value:function(s,t,u){return arguments.length>2?r.call(this,s,t,u):r.call(this,s,t)},writable:false,configurable:false});["back","forward","go"].forEach(function(k){d(H,k,{value:n,writable:false,configurable:false})});var N=typeof navigation==="object"&&navigation;if(!N)return;var P=Object.getPrototypeOf(N),v=P.navigate,done=function(){var p=Promise.resolve();return{committed:p,finished:p}};if(typeof v==="function")d(P,"navigate",{value:function(u,o){var x={};for(var k in o)x[k]=o[k];x.history="replace";return v.call(this,u,x)},writable:false,configurable:false});["back","forward","traverseTo"].forEach(function(k){if(typeof P[k]==="function")d(P,k,{value:done,writable:false,configurable:false})})})();`;
 
 export function pageDocument({ html, tokens, mode, css, libraries, kind = "page", locked = false, surface }: PageDocumentInput): string {
   const { head, body } = splitHtml(html);

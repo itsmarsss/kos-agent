@@ -131,6 +131,11 @@ describe.skipIf(!CHROME)("Back and Forward, in a real Chrome", () => {
     const start = await value<number>("history.length");
     await value(`frame("history.pushState({ tab: 2 }, ''); history.pushState({ tab: 3 }, ''); history.back(); history.go(-1)", true)`);
     expect(await value<number>("history.length")).toBe(start);
+    // navigation.navigate replaces too; a bare frame's pushes.
+    await value(`frame("setTimeout(function () { navigation.navigate('#three'); navigation.back() }, 50)", true)`);
+    await value("new Promise((r) => setTimeout(r, 300))");
+    expect(await value<number>("history.length")).toBe(start);
+    expect(await hash()).toBe("#/artifacts/x");
     expect(await hash()).toBe("#/artifacts/x");
     await value("history.back()");
     await settled();
