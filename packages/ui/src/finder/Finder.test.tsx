@@ -605,28 +605,68 @@ describe("the finder", () => {
     await waitFor(() => expect(chosen()).toEqual(["projects/garden/plan.docx"]));
   });
 
-  it("offers Show in Finder only on a Mac host, and Open with Default App only for a document", async () => {
+  it("offers Show in Finder only on a Mac host, never for KOS's own files, and never Open with Default App", async () => {
     vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0, finder: true });
     const reveal = vi.spyOn(api, "revealFile").mockResolvedValue({ path: "x" });
-    const launch = vi.spyOn(api, "openFileInApp").mockResolvedValue({ path: "x" });
-    tree["projects/garden"]!.push(d("projects/garden/page.html"));
     await openGarden();
     await waitFor(() => expect(api.status).toHaveBeenCalled());
     fireEvent.contextMenu(row("projects/garden/a.md"), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole("menuitem", { name: /Default App/ })).toBeNull();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Show in Finder" }));
     expect(reveal).toHaveBeenCalledWith("projects/garden/a.md");
-    fireEvent.contextMenu(row("projects/garden/a.md"), { clientX: 5, clientY: 5 });
-    fireEvent.click(screen.getByRole("menuitem", { name: "Open with Default App" }));
-    expect(launch).toHaveBeenCalledWith("projects/garden/a.md");
-    fireEvent.contextMenu(row("projects/garden/page.html"), { clientX: 5, clientY: 5 });
-    expect(screen.getByRole("menuitem", { name: "Show in Finder" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Open with Default App" })).toBeNull();
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     // A refusal is said, not swallowed.
     reveal.mockRejectedValueOnce(new Error("only a Mac host can show a file in Finder"));
     fireEvent.contextMenu(row("projects/garden/b.txt"), { clientX: 5, clientY: 5 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Show in Finder" }));
     expect(await screen.findByText("only a Mac host can show a file in Finder")).toBeTruthy();
+    cleanup();
+    render(<Finder path="." />);
+    await screen.findByText("projects");
+    fireEvent.contextMenu(main(), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Show KOS's files" }));
+    fireEvent.contextMenu(await screen.findByText("kos.sqlite"), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole("menuitem", { name: "Show in Finder" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Open/ })).toBeNull();
+  });
+
+  it("never opens KOS's own files on Return or a double press, and opens the file Quick Look shows on Return", async () => {
+    render(<Finder path="." />);
+    await screen.findByText("projects");
+    fireEvent.contextMenu(main(), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Show KOS's files" }));
+    await screen.findByText("kos.sqlite");
+    fireEvent.mouseDown(row("kos.sqlite"));
+    key("Enter");
+    fireEvent.doubleClick(row("kos.sqlite"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("region", { name: "kos.sqlite" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    cleanup();
+    await openGarden();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key(" ");
+    await screen.findByRole("dialog", { name: "Quick Look: a.md" });
+    key("ArrowDown");
+    await screen.findByRole("dialog", { name: "Quick Look: b.txt" });
+    key("Enter");
+    expect(await screen.findByRole("region", { name: "b.txt" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("marks a file that came from outside text, in the preview and its facts", async () => {
+    vi.spyOn(api, "fileInfo").mockImplementation(async (path) => ({ ...d(path), createdAt: 1, ...(path.endsWith("a.md") ? { outside: true as const } : {}) }));
+    await openGarden();
+    fireEvent.click(screen.getByRole("button", { name: "View as columns" }));
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    const peek = await screen.findByRole("region", { name: "Preview of a.md" });
+    expect(await within(peek).findByText("Outside text")).toBeTruthy();
+    expect(within(peek).getByText(/Came from outside text: KOS wrote or fetched this/)).toBeTruthy();
+    fireEvent.mouseDown(row("projects/garden/b.txt"));
+    const plain = await screen.findByRole("region", { name: "Preview of b.txt" });
+    await waitFor(() => expect(within(plain).getByText("Kind")).toBeTruthy());
+    expect(within(plain).queryByText("Outside text")).toBeNull();
   });
 
   it("offers nothing of Finder's off a Mac", async () => {

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 
 import { EmptyState, NavIcon, SheetFoot, useOverlayScroll } from "@kos/kit";
-import { opensInApp } from "@kos/shared";
 
 import { Toast } from "../Toast.js";
 import { api, type Attachment, type DirEntry, type FileSearch, type Project } from "../api.js";
@@ -382,21 +381,32 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   };
   /** Opens it where it lives (open.ts): into a folder, an artifact on its page, any other file in the file view. */
   const openEntry = (entry: DirEntry): void => {
+    // KOS's own files are listed and looked at, never opened.
+    if (entry.reserved) return;
     if (entry.kind === "dir") {
       go({ kind: "folder", path: entry.path });
       return;
     }
     setSel(only(entry.path));
-    setLooking(false);
-    void (mayBeArtifact(entry.path) ? artifactIndex() : Promise.resolve(new Map<string, { id: string }>())).then((all) => {
-      const way = openWay(entry, (p) => all.get(p)?.id);
+    /*
+     * Where it goes is decided before anything moves: Quick Look is put
+     * away in the same step that sets the new address, never a fetch
+     * earlier, so nothing that closes it (a Back of its own) can land
+     * after the address it opened to. Only an HTML file waits, for the
+     * artifacts' paths; Quick Look stays up while it does.
+     */
+    const decide = (artifactAt: (path: string) => string | undefined): void => {
+      const way = openWay(entry, artifactAt);
+      setLooking(false);
       if (way.to === "artifact") window.location.hash = hrefFor({ name: "artifacts", id: way.id });
       else if (onOpenFile) onOpenFile(entry.path);
       else {
         setOpened(entry.path);
         onNavigate?.(entry.path, true);
       }
-    });
+    };
+    if (mayBeArtifact(entry.path)) void artifactIndex().then((all) => decide((p) => all.get(p)?.id));
+    else decide(() => undefined);
   };
   /** The file view put away: the folder back, the file chosen in it. */
   const closeFile = (): void => {
@@ -422,23 +432,17 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     setSel(only(entry.path));
     setLooking(true);
   };
-  /** Show in Finder, and Open with the default app for a document: the host Mac's own, asked of it (reveal.ts). */
-  const handOff = (path: string, how: "reveal" | "open"): void => {
-    void (how === "reveal" ? api.revealFile(path) : api.openFileInApp(path)).catch((err: unknown) => setErrorNote(err instanceof Error ? err.message : String(err)));
+  /** Show in Finder: the host Mac's own, asked of it (reveal.ts); it runs nothing. Never offered for KOS's own files, which the host refuses. */
+  const showInFinder = (path: string): void => {
+    void api.revealFile(path).catch((err: unknown) => setErrorNote(err instanceof Error ? err.message : String(err)));
   };
-  const handOffItems = (one: DirEntry | undefined): MenuItem[] =>
-    hostFinder && one
-      ? [
-          { label: "Show in Finder", act: () => handOff(one.path, "reveal"), divided: true },
-          ...(one.kind === "file" && opensInApp(one.name) ? [{ label: "Open with Default App", act: () => handOff(one.path, "open") }] : []),
-        ]
-      : [];
+  const revealable = (entry: Pick<DirEntry, "reserved"> | undefined): boolean => hostFinder && !!entry && !entry.reserved;
   const itemsFor = (entries: DirEntry[]): MenuItem[] => {
     const paths = entries.map((e) => e.path);
     const one = entries.length === 1 ? entries[0] : undefined;
     const filesChosen = entries.filter((e) => e.kind === "file");
     const items: MenuItem[] = [];
-    if (one) items.push({ label: "Open", act: () => openEntry(one), keys: "↩" });
+    if (one && !one.reserved) items.push({ label: "Open", act: () => openEntry(one), keys: "↩" });
     if (one?.kind === "file") items.push({ label: "Quick Look", act: () => glance(one), keys: "Space" });
     items.push({ label: "Get Info", act: () => setInfoPath(one ? one.path : paths[0] ?? null), keys: "⌘I", disabled: !one });
     // KOS's own files are looked at, never changed: no rename, duplicate, move or trash.
@@ -450,7 +454,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     }
     if (filesChosen.length) items.push({ label: filesChosen.length > 1 ? `Download ${filesChosen.length} files` : "Download", act: () => ops.download(filesChosen.map((e) => e.path)) });
     items.push({ label: paths.length > 1 ? "Copy paths" : "Copy path", act: () => ops.copyPath(paths) });
-    items.push(...handOffItems(one));
+    if (one && revealable(one)) items.push({ label: "Show in Finder", act: () => showInFinder(one.path), divided: true });
     if (onAsk) items.push({ label: "Ask KOS about this", act: () => onAsk(paths), divided: true });
     if (onOpenInFiles && one) items.push({ label: "Show in Files", act: () => onOpenInFiles(one.path), ...(onAsk ? {} : { divided: true }) });
     if (!kept) items.push({ label: "Move to trash", act: () => trashChosen(paths), danger: true, divided: true, keys: "⌘⌫" });
@@ -629,8 +633,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       handled();
       return;
     }
-    // Return opens, as a double press does; F2 renames in place.
-    if (e.key === "Enter" && !meta && leadEntry) {
+    // Return opens, as a double press does (during Quick Look, the file shown), never one of KOS's own; F2 renames in place.
+    if (e.key === "Enter" && !meta && leadEntry && !leadEntry.reserved) {
       handled();
       openEntry(leadEntry);
       return;
@@ -798,8 +802,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         <button type="button" className="btn btn--sm" onClick={() => ops.download([path])}>
           Download
         </button>
-        {hostFinder && (
-          <button type="button" className="btn btn--sm" onClick={() => handOff(path, "reveal")}>
+        {revealable(entry) && (
+          <button type="button" className="btn btn--sm" onClick={() => showInFinder(path)}>
             Show in Finder
           </button>
         )}
@@ -836,8 +840,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
                     Ask KOS
                   </button>
                 )}
-                {hostFinder && (
-                  <button type="button" className="btn btn--sm" onClick={() => handOff(lead.path, "reveal")}>
+                {revealable(lead) && (
+                  <button type="button" className="btn btn--sm" onClick={() => showInFinder(lead.path)}>
                     Show in Finder
                   </button>
                 )}
