@@ -127,7 +127,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
 
   const listed = choice.models.map((m) => ({ value: m.value, label: m.label, ...(m.description ? { hint: m.description } : {}) }));
   const unlisted = pick.model && !engineModel(choice, pick.model) ? [{ value: pick.model, label: pick.model, hint: "picked earlier; not in the engine's list now" }] : [];
-  const standardHint = choice.fallback.model ? "as Settings, Models sets it" : choice.standard?.description ?? `${choice.name}'s own`;
+  const standardHint = choice.fallback.model ? "as Settings, Models sets it" : `${choice.name}'s own`;
 
   return (
     <>

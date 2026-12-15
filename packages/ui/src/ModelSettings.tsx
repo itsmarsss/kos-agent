@@ -145,7 +145,9 @@ export function ModelSettings({
         />
       )}
 
-      {TASKS.map(({ key, label, hint }) => {
+      {TASKS.map(({ key, label, hint: usual }) => {
+        // On Claude Code the chats run on the engine's models, above: this one stands in only when it is the engine's own provider's.
+        const hint = key === "reasoning" && engine === "sdk" ? "on Claude Code, a chat's model only when this is an Anthropic one and none is set above" : usual;
         const setting = saved[key] ?? {};
         const route = routes?.[key];
         const active = route?.model;

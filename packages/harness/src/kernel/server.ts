@@ -9,6 +9,7 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
+import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
@@ -804,6 +805,8 @@ export async function handleApiRequest(
       workspace: options.meta?.workspace ?? kernel.workspace.root,
       orchestratorId: orchestratorId(kernel.profile.ownerId),
       routes: kernel.routes() ?? null,
+      // The chat engine answering instead, by name: its chats run on their own picks, not the reasoning route.
+      ...(kernel.behaviour().engine === "sdk" ? { engine: SDK_ENGINE_NAME } : {}),
       // KOS's face rides on the status the dashboard already polls, so the
       // sidebar, the rail and the tab icon all draw the same one.
       face: kernel.kosFace(),

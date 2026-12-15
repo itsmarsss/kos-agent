@@ -41,6 +41,8 @@ export interface Status {
   calendar?: boolean;
   /** iMessage, when a thread is configured: watching, or why not. */
   imessage?: { state: "watching" | "skipped" | "failed"; detail?: string };
+  /** The chat engine answering chats instead of the routes (Claude Code), by name; absent on the API loop. */
+  engine?: string;
   /** Which model answers each task class, when the router can say. */
   routes?: Record<
     string,
