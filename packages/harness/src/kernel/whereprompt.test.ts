@@ -147,7 +147,7 @@ describe("a host where KOS's own browser cannot run", () => {
     expect(noOwnBrowserNote(true)).toBeUndefined();
     expect(noOwnBrowserNote(false)).toBe(NO_OWN_BROWSER);
     expect(NO_OWN_BROWSER).not.toMatch(/[—–]/);
-    expect(NO_OWN_BROWSER).toContain("call chrome.start");
+    expect(NO_OWN_BROWSER).toContain("call chrome.start first");
     expect(NO_OWN_BROWSER).toContain("say so in a line and stop");
   });
 

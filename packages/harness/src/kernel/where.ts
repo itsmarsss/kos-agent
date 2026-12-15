@@ -34,7 +34,7 @@ export function pairedNote(paired: string | undefined): string | undefined {
  */
 export const NO_OWN_BROWSER = [
   "## KOS's own browser",
-  "KOS's own browser is not available on this host: no Chrome is installed where KOS runs. Web work with no place named goes to the owner's Chrome: call chrome.start, then browser.*. If their Chrome is not paired or is offline, say so in a line and stop; http.fetch still reads a page as text.",
+  "KOS's own browser is not available on this host: no Chrome is installed where KOS runs. Web work with no place named goes to the owner's Chrome: browser.* works there from KOS for Chrome's side panel; anywhere else call chrome.start first. If their Chrome is not paired or is offline, say so in a line and stop; http.fetch still reads a page as text.",
 ].join("\n");
 
 /** The note above, only where KOS's own browser cannot run. */
