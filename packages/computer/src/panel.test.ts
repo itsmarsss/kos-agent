@@ -10,7 +10,7 @@ import { DeviceHub } from "./hub.js";
 import { rawPublicKey } from "./keys.js";
 import { ARTIFACT_DOCUMENT_BYTES, type PanelArtifacts } from "./artifacts.js";
 import type { PanelDashboard } from "./dashboard.js";
-import { CHROME_PANEL, DevicePanel, MAC_PANEL, PHONE_PANEL, appNote, approvalOf, besideNote, panelLines, phoneNote, type Glance, type PanelPlace } from "./panel.js";
+import { CHROME_PANEL, DevicePanel, enginePanelModels, MAC_PANEL, PHONE_PANEL, appNote, approvalOf, besideNote, panelLines, phoneNote, type Glance, type PanelPlace } from "./panel.js";
 import { DeviceStore } from "./store.js";
 import { computerModule } from "./tools.js";
 
@@ -1038,6 +1038,31 @@ describe("a Chrome's side panel", () => {
     chrome.event("chat.model", { model: "broken" });
     await flush();
     expect(chrome.calls.at(-1)?.params).toEqual({ current: "", choices: [], error: "no such model" });
+    // "" is the chat engine's default: passed on, for the host to make of it.
+    chrome.event("chat.model", { model: "" });
+    await flush();
+    expect(chrome.calls.at(-1)?.params).toMatchObject({ current: "" });
+  });
+
+  it("offers the chat engine's models by their names, with the default first, named for what it runs", () => {
+    const choice = {
+      engine: "sdk",
+      name: "Claude Code",
+      standard: { value: "", label: "Default (recommended)", description: "Large model · for most work" },
+      models: [{ value: "large", label: "Large" }, { value: "small", label: "Small" }],
+      fallback: {},
+    };
+    expect(enginePanelModels(choice)).toEqual({
+      current: "",
+      choices: ["", "large", "small"],
+      labels: { "": "Default: Large model", large: "Large", small: "Small" },
+    });
+    // The owner's default for the engine names the default; a pick the engine no longer lists stays offered.
+    expect(enginePanelModels({ ...choice, fallback: { model: "small" }, pick: { model: "retired" } })).toEqual({
+      current: "retired",
+      choices: ["", "large", "small", "retired"],
+      labels: { "": "Default: Small", large: "Large", small: "Small" },
+    });
   });
 
   it("asks a secret's fill in the panel beside it with the secret's block, and an always only on the site", async () => {

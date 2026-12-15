@@ -15,7 +15,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, parseChatMode, runningTail, stepMechanics, summarizeAction, usesSecret, type ChatMode, type TaintSource } from "@kos/shared";
+import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
@@ -74,12 +74,21 @@ export interface Glance {
   next: { name: string; at: number }[];
 }
 
-/** What answers: the model, the ones it may be changed to, or the engine that chooses its own. */
+/** What answers: the model, and the ones it may be changed to. */
 export interface PanelModels {
+  /** The chosen one; "" is the default, on an engine with models of its own. */
   current: string;
   choices: string[];
-  /** Set when the model is not KOS's to choose here, such as the Claude Agent SDK. */
-  fixed?: string;
+  /** What to call each choice, where the engine names its models apart from their ids. */
+  labels?: Record<string, string>;
+}
+
+/** The chat engine's models as a device's chip offers them: "" for the default, named for what it runs, then each the engine lists. */
+export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): PanelModels {
+  const labels: Record<string, string> = { "": `Default: ${pickLabel(choice, choice.fallback.model)}` };
+  for (const m of choice.models) labels[m.value] = m.label;
+  const current = choice.pick?.model ?? "";
+  return { current, choices: ["", ...choice.models.map((m) => m.value), ...(current && !labels[current] ? [current] : [])], labels };
 }
 
 export interface PanelDeps {
@@ -99,7 +108,7 @@ export interface PanelDeps {
   /** A chat's mode: Ask, or Auto within its bounds. */
   mode?(conversation: string): ChatMode;
   setMode?(conversation: string, mode: ChatMode): void;
-  /** Answer with this model from now on, as the dashboard's picker does. */
+  /** Answer with this model from now on, as the dashboard's picker does; "" is the default. */
   setModel?(model: string): Promise<PanelModels>;
   /** A step's kept picture by its frame id, with the site it shows when it is a page. */
   picture?(frameId: number): { image: string; site?: string } | undefined;
@@ -707,7 +716,7 @@ export class DevicePanel implements ChannelAdapter {
         if (this.reader) void this.reader.read(device, data).then((answer) => (answer ? this.tell(device, "chat.read", answer) : undefined));
         return;
       case "chat.model":
-        if (typeof data["model"] === "string" && data["model"].trim()) {
+        if (typeof data["model"] === "string") {
           const model = data["model"].trim();
           void this.modelsTo(device, () => this.deps.setModel?.(model));
         }

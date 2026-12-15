@@ -177,14 +177,20 @@ public final class ChatModel: ObservableObject {
   public struct Models: Equatable, Sendable {
     public let current: String
     public let choices: [String]
-    /// An engine that chooses its own, named; nothing to pick then.
-    public let fixed: String?
+    /// What to call each choice, where the engine names its models apart from their ids ("" is its default).
+    public let labels: [String: String]?
 
-    public init(current: String, choices: [String], fixed: String? = nil) {
+    public init(current: String, choices: [String], labels: [String: String]? = nil) {
       self.current = current
       self.choices = choices
-      self.fixed = fixed
+      self.labels = labels
     }
+
+    /// A choice as the owner reads it.
+    public func label(_ choice: String) -> String { labels?[choice] ?? choice }
+
+    /// Something to pick from, and something chosen to show.
+    public var offered: Bool { !choices.isEmpty && (labels != nil || !current.isEmpty) }
   }
 
   /// A KOS the window may talk to.

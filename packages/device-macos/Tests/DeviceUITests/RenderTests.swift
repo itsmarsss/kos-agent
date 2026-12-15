@@ -200,7 +200,7 @@ struct RenderTests {
     model.link = .connected
     model.beside = "Safari"
     model.besideTitle = "Quizzes · Course"
-    model.models(.init(current: "", choices: [], fixed: "Claude Agent SDK"))
+    model.models(.init(current: "", choices: ["", "large", "small"], labels: ["": "Default: Large model", "large": "Large", "small": "Small"]))
     let shots = [1: try screenshot(0.6), 2: try screenshot(0.08), 3: try screenshot(0.33), 4: try screenshot(0.75)]
     model.show(
       conversation: "mac:owner", title: "Quiz form",
@@ -237,7 +237,7 @@ struct RenderTests {
     model.link = .connected
     model.beside = "Keynote"
     model.besideTitle = "Q3 review.key"
-    model.models(.init(current: "", choices: [], fixed: "Claude Agent SDK"))
+    model.models(.init(current: "", choices: ["", "large", "small"], labels: ["": "Default: Large model", "large": "Large", "small": "Small"]))
     model.show(conversation: nil, title: "Mac", lines: [])
     _ = try render("chat-window-empty", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.say("Tidy the title slide")

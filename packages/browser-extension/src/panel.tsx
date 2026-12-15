@@ -30,11 +30,11 @@ interface ChatItem {
   updatedAt: number;
 }
 
-/** What answers, and what it may be changed to; `fixed` names an engine that chooses its own. */
+/** What answers, and what it may be changed to; on the chat engine, "" is the default and each choice has the engine's name. */
 interface Models {
   current: string;
   choices: string[];
-  fixed?: string;
+  labels?: Record<string, string>;
 }
 
 /** Something an @ can name, as KOS's index answers it. */
@@ -193,7 +193,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           return setChats((message["chats"] as ChatItem[]) ?? []);
         case "chat.models":
           if (typeof message["error"] === "string") setError(`The model was not changed: ${message["error"]}`);
-          return setModels(message["error"] ? undefined : { current: String(message["current"] ?? ""), choices: (message["choices"] as string[]) ?? [], ...(typeof message["fixed"] === "string" ? { fixed: message["fixed"] } : {}) });
+          return setModels(message["error"] ? undefined : { current: String(message["current"] ?? ""), choices: (message["choices"] as string[]) ?? [], ...(message["labels"] && typeof message["labels"] === "object" ? { labels: message["labels"] as Record<string, string> } : {}) });
         case "read.ask":
           return setReads((r) => [...r, { id: String(message["id"]), host: String(message["host"] ?? "") }]);
         case "read.done":
@@ -1169,14 +1169,14 @@ function mentionOption(mn: Mention): Option {
  * with nothing to choose between, it is not there.
  */
 function ModelChoice({ models, choose }: { models: Models | undefined; choose: (model: string) => void }): ReactElement | null {
-  if (models?.fixed) return <span className="model model--fixed" title="Answering on your Claude Code subscription; change it in KOS, Settings, Models">{models.fixed}</span>;
-  if (!models?.current || !models.choices.length) return null;
+  if (!models?.choices.length || (!models.labels && !models.current)) return null;
+  const { labels } = models;
   return (
-    <label className="model" title="The model KOS answers with, everywhere, as the dashboard's picker sets it">
+    <label className="model" title={labels ? "This chat's model on Claude Code; Default follows KOS, Settings, Models" : "The model KOS answers with, everywhere, as the dashboard's picker sets it"}>
       <select value={models.current} aria-label="Model" onChange={(e) => choose(e.target.value)}>
         {models.choices.map((c) => (
           <option key={c} value={c}>
-            {c}
+            {labels?.[c] ?? c}
           </option>
         ))}
       </select>
