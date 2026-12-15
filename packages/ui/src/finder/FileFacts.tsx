@@ -51,8 +51,12 @@ function where(path: string, rootName: string): string {
   return parent ? `${rootName} › ${parent.split("/").join(" › ")}` : rootName;
 }
 
-export function FileFacts({ path, version, rootName = "Workspace", compact = false, art = true }: { path: string; version?: number; rootName?: string; compact?: boolean; /** Off where the file is drawn already, above (the columns' preview). */ art?: boolean }): ReactElement {
-  const { info, error } = useFileInfo(path, version);
+/** What a file from outside text says of itself, in Info and under the preview. */
+export const OUTSIDE_WORDS = "Came from outside text: KOS wrote or fetched this after reading text you did not write";
+
+export function FileFacts({ path, version, rootName = "Workspace", compact = false, art = true, known }: { path: string; version?: number; rootName?: string; compact?: boolean; /** Off where the file is drawn already, above (the columns' preview). */ art?: boolean; /** Its facts, read already by what holds it. */ known?: { info: FileInfo | null; error: string | null } }): ReactElement {
+  const read = useFileInfo(known ? null : path, version);
+  const { info, error } = known ?? read;
   const name = path.split("/").pop() ?? path;
   const kind = info?.kind ?? "file";
   const facts: [string, string][] = info
@@ -83,6 +87,9 @@ export function FileFacts({ path, version, rootName = "Workspace", compact = fal
       )}
       {art && <p className="finder-facts-name">{name}</p>}
       {error && <p className="hint">{error}</p>}
+      {info?.outside && (
+        <p className="finder-facts-outside">{OUTSIDE_WORDS}</p>
+      )}
       {!info && !error && compact && <FactsLoading />}
       {info && (
         <dl className="finder-facts-list">

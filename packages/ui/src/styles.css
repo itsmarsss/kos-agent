@@ -8211,7 +8211,10 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-peek-contents.is-office > .office { flex: 1; min-height: 0; }
 .finder-peek-contents :is(.office-doc, .ov-sheet-scroll, .ov-deck) { height: 100%; max-height: none; }
 .finder-peek-contents .ov-deck { padding: 0.75rem; gap: 0.75rem; }
-.finder-peek-name { margin: 0; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.finder-peek-name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin: 0; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.finder-peek-name > span { min-width: 0; }
+/* A file from outside text says so, in the warn tone, before its facts. */
+.finder-facts-outside { margin: 0; width: 100%; color: var(--warn); font-size: var(--text-sm); }
 .finder-peek .finder-facts-list { margin: 0; padding-top: 0.6rem; }
 .finder-peek .finder-facts-list > div { grid-template-columns: 4.75rem minmax(0, 1fr); }
 .finder-peek .finder-facts-list dt { text-align: left; }

@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 
-import { Skeleton } from "@kos/kit";
+import { Skeleton, Tag } from "@kos/kit";
 
 import type { DirEntry } from "../api.js";
 import { FileIcon, previewable } from "../FileIcon.js";
@@ -9,29 +9,36 @@ import { hasThumb, Thumb } from "../FileThumb.js";
 import { isOfficePath } from "../OfficeView.js";
 import { Signed } from "../signed.js";
 import { useDashboardTheme } from "../theme.js";
-import { FileFacts } from "./FileFacts.js";
+import { FileFacts, OUTSIDE_WORDS, useFileInfo } from "./FileFacts.js";
 import { useArtifactAt, type ArtifactAt } from "./open.js";
 
 /**
  * The chosen thing beside the columns, as Finder's preview column has it:
  * the file itself in a box of one size (a document read from its top, code
- * in its colours, a picture, a PDF's first page, an Office file in its
- * viewer, an artifact's capture), lines in its shape while it is read, its
+ * in its colours, a picture, a PDF in the browser's viewer from its first
+ * page (a same-origin frame, no sandbox: the viewer requires it), an
+ * Office file in its viewer, an artifact's capture), lines in its shape while it is read, its
  * name, a few facts under it, and what can be done to it. The box never
  * changes size, so choosing the next file moves nothing round it.
  */
 
 export function FilePeek({ entry, rootName, actions, paused = false }: { entry: DirEntry; rootName: string; actions?: ReactNode; paused?: boolean }): ReactElement {
+  const facts = useFileInfo(entry.path, entry.modifiedAt);
   return (
     <div className="finder-peek" aria-label={`Preview of ${entry.name}`} role="region">
       <div className="finder-peek-art">
         <PeekArt entry={entry} paused={paused} />
       </div>
       <p className="finder-peek-name" title={entry.path}>
-        {entry.name}
+        <span>{entry.name}</span>
+        {facts.info?.outside && (
+          <Tag tone="warn" title={OUTSIDE_WORDS}>
+            Outside text
+          </Tag>
+        )}
       </p>
       {actions}
-      <FileFacts path={entry.path} version={entry.modifiedAt} rootName={rootName} compact art={false} />
+      <FileFacts path={entry.path} version={entry.modifiedAt} rootName={rootName} compact art={false} known={facts} />
     </div>
   );
 }

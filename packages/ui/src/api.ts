@@ -1009,6 +1009,8 @@ export interface FileInfo extends DirEntry {
   pages?: number;
   pagesUnit?: "pages" | "slides" | "sheets";
   project?: { slug: string; name: string };
+  /** A file that came from outside, or that KOS wrote after reading text the owner did not write (taint.files). */
+  outside?: true;
 }
 
 /** A search's results; a contents search says the line that matched. */
@@ -1993,8 +1995,6 @@ export const api = {
   renameFile: (from: string, to: string) => post<{ path: string }>("/api/files/rename", { from, to }),
   /** Show a workspace file or folder in the host Mac's Finder. */
   revealFile: (path: string) => post<{ path: string }>("/api/files/reveal", { path }),
-  /** Open a workspace document in the host Mac's default app for it; the host refuses anything but a plain document. */
-  openFileInApp: (path: string) => post<{ path: string }>("/api/files/open-default", { path }),
   copyFile: (from: string, to?: string) => post<{ path: string }>("/api/files/copy", to ? { from, to } : { from }),
   trashFile: (path: string) => post<TrashedFile>("/api/files/trash", { path }),
   fileTrash: () => get<{ items: TrashedFile[] }>("/api/files/trash"),

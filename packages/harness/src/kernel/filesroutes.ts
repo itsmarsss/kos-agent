@@ -41,13 +41,15 @@ export interface FilesDeps {
   pictures?: Converter;
   /** A project's name by its slug, for the Info panel. */
   projectName: (slug: string) => string | undefined;
+  /** Whether a file came from outside or was written after reading outside text (taint.files), for the Info panel to say. */
+  outside?: (path: string) => boolean;
 }
 
 let shared: OfficeViewer | undefined;
 
-export function defaultFilesDeps(projectName: FilesDeps["projectName"]): FilesDeps {
+export function defaultFilesDeps(projectName: FilesDeps["projectName"], outside?: FilesDeps["outside"]): FilesDeps {
   shared ??= new OfficeViewer();
-  return { viewer: shared, projectName };
+  return { viewer: shared, projectName, ...(outside ? { outside } : {}) };
 }
 
 const bad = (err: unknown): FilesResponse => ({ status: 400, body: { error: err instanceof Error ? err.message : String(err) } });
@@ -95,7 +97,7 @@ export async function handleFilesRoute(ws: Workspace, req: FilesRequest, deps: F
       const info = await fileInfo(ws, target || ".");
       const owner = /^projects\/([^/]+)/.exec(info.path)?.[1];
       const name = owner ? deps.projectName(owner) : undefined;
-      return { status: 200, body: { ...info, ...(owner && name ? { project: { slug: owner, name } } : {}) } };
+      return { status: 200, body: { ...info, ...(owner && name ? { project: { slug: owner, name } } : {}), ...(info.kind === "file" && deps.outside?.(info.path) ? { outside: true } : {}) } };
     }
     if (method === "GET" && path === "/api/files/search") {
       const q = query.get("q") ?? "";
