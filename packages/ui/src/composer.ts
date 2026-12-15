@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
 import { arrivalCount, keepPlace, keptPlace } from "./navhistory.js";
-import { restoreTo } from "./scrollmemory.js";
+import { holdPlace, placeIn, type Place } from "./scrollmemory.js";
 import { isCoarse } from "./touch.js";
 
 /** The composer after a send that failed: the words back, unless the owner has typed something new since. */
@@ -75,6 +75,8 @@ export function useStickToBottom<T extends HTMLElement>(
   const stick = useRef(true);
   /** The arrival a place was last put back for: once per Back, not again when a message goes out. */
   const putBack = useRef(-1);
+  /** A place being put back: the thread's own scrolls then are not the reader's, and do not turn the following back on. */
+  const restoring = useRef(false);
 
   useEffect(() => {
     const el = ref.current;
@@ -93,11 +95,14 @@ export function useStickToBottom<T extends HTMLElement>(
      * a wheel or touch upward lets go at once.
      */
     let snapping = false;
-    /** Where the reader is, for Back to bring them to: -1 at the newest, which follows on. */
+    /** Where the reader is, for Back to bring them to: "end" only when truly at the newest, which follows on; else the message at the top. */
     const keep = (): void => {
-      if (memory) keepPlace(memory, stick.current ? -1 : el.scrollTop);
+      if (!memory || restoring.current) return;
+      const newest = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+      keepPlace(memory, newest ? "end" : (placeIn(el) ?? "end"));
     };
     const onScroll = (): void => {
+      if (restoring.current) return;
       if (snapping) {
         snapping = false;
         keep();
@@ -149,7 +154,7 @@ export function useStickToBottom<T extends HTMLElement>(
     el.addEventListener("touchmove", onTouch, { passive: true });
 
     const follow = (): void => {
-      if (!stick.current || atBottom()) return;
+      if (restoring.current || !stick.current || atBottom()) return;
       snapping = true;
       el.scrollTop = el.scrollHeight;
     };
@@ -188,11 +193,15 @@ export function useStickToBottom<T extends HTMLElement>(
   // Back or Forward to a thread read part way opens where it was left, as it loads in.
   useEffect(() => {
     const el = ref.current;
-    const kept = memory && putBack.current !== arrivalCount() ? keptPlace(memory) : undefined;
+    const kept = memory && putBack.current !== arrivalCount() ? keptPlace<Place | "end">(memory) : undefined;
     putBack.current = arrivalCount();
-    if (el && kept !== undefined && kept >= 0) {
+    if (el && kept !== undefined && kept !== "end") {
       stick.current = false;
-      return restoreTo({ get: () => el.scrollTop, set: (y) => (el.scrollTop = y) }, kept, el);
+      restoring.current = true;
+      const stop = holdPlace(el, kept, () => {
+        restoring.current = false;
+      });
+      return stop;
     }
     stick.current = true;
     if (el) el.scrollTop = el.scrollHeight;

@@ -55,6 +55,94 @@ export function restoreTo(scroller: Scroller, y: number, on: EventTarget, win: W
   return stop;
 }
 
+/**
+ * A place in a scroller by what is there, not by how far down: the child at
+ * its top, known by its words and its count from the end, and how far it
+ * sits above the top. Pictures loading and messages arriving move every
+ * offset, and an offset put back then lands on other words; the child does
+ * not move.
+ */
+export interface Place {
+  /** The child's first words, to find it again wherever it now stands. */
+  words: string;
+  fromEnd: number;
+  offset: number;
+}
+
+const wordsOf = (el: Element): string => (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+/** The child a place names: by its words, the nearest to where it stood, else by where it stood. */
+function childAt(el: HTMLElement, place: Place): Element | undefined {
+  const children = [...el.children];
+  const was = children.length - 1 - place.fromEnd;
+  let best: Element | undefined;
+  let gap = Infinity;
+  if (place.words) {
+    children.forEach((child, i) => {
+      if (Math.abs(i - was) < gap && wordsOf(child) === place.words) {
+        best = child;
+        gap = Math.abs(i - was);
+      }
+    });
+  }
+  return best ?? children[was];
+}
+
+/** The place `el` is scrolled to: the first child still showing at its top. */
+export function placeIn(el: HTMLElement): Place | undefined {
+  const top = el.getBoundingClientRect().top;
+  const children = [...el.children];
+  for (let i = 0; i < children.length; i++) {
+    const box = children[i]!.getBoundingClientRect();
+    if (box.bottom > top + 1) return { words: wordsOf(children[i]!), fromEnd: children.length - 1 - i, offset: Math.round(top - box.top) };
+  }
+  return undefined;
+}
+
+/** How long, in ms, the scroller has to hold still for its layout to count as settled. */
+const SETTLED_MS = 400;
+
+/**
+ * Brings `place` back and holds it there while the scroller fills in under
+ * it (a thread read again, its pictures loading), until its height has held
+ * still a while, `RESTORE_MS` pass, or the reader takes over. A child no
+ * longer there (it was in messages not shown now) ends it. Returns what stops it.
+ */
+export function holdPlace(el: HTMLElement, place: Place, ended?: () => void, win: Window = window): () => void {
+  const deadline = win.performance.now() + RESTORE_MS;
+  let frame = 0;
+  let live = true;
+  let height = -1;
+  let still = win.performance.now();
+  const stop = (): void => {
+    if (!live) return;
+    live = false;
+    win.cancelAnimationFrame(frame);
+    for (const type of TAKEN) el.removeEventListener(type, stop);
+    ended?.();
+  };
+  const step = (): void => {
+    const now = win.performance.now();
+    const child = childAt(el, place);
+    if (child) {
+      const drift = child.getBoundingClientRect().top - el.getBoundingClientRect().top + place.offset;
+      if (Math.abs(drift) > 1) el.scrollTop += drift;
+    }
+    if (el.scrollHeight !== height) {
+      height = el.scrollHeight;
+      still = now;
+    }
+    if (!child || now > deadline || now - still > SETTLED_MS) {
+      stop();
+      return;
+    }
+    frame = win.requestAnimationFrame(step);
+  };
+  for (const type of TAKEN) el.addEventListener(type, stop, { passive: true });
+  frame = win.requestAnimationFrame(step);
+  return stop;
+}
+
 /** The window's own scroll, kept per entry. */
 export function keepScroll(win: Window = window): () => void {
   let restoring: (() => void) | null = null;

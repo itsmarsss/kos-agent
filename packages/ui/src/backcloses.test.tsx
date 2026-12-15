@@ -78,20 +78,39 @@ describe("an overlay Back closes", () => {
   });
 });
 
-/** A thread as tall as `height`, in a box 100 tall, that sticks to its bottom and keeps its place under `chat`. */
-function Thread({ chat, height }: { chat: string; height: number }): ReactElement {
-  const ref = useRef<HTMLDivElement>(null);
-  useStickToBottom(ref, [chat, height], chat, `thread:${chat}`);
+/**
+ * A thread of rows `heights` tall in a box 100 tall, laid out by hand (jsdom
+ * has no layout): each row's box follows the thread's scroll, so a row that
+ * grows above pushes the rest down as a picture loading does.
+ */
+function lay(box: HTMLElement, heights: number[]): void {
+  Object.defineProperty(box, "clientHeight", { value: 100, configurable: true });
+  Object.defineProperty(box, "scrollHeight", { get: () => heights.reduce((a, b) => a + b, 0), configurable: true });
+  box.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect;
+  [...box.children].forEach((row, i) => {
+    (row as HTMLElement).getBoundingClientRect = () => {
+      const top = heights.slice(0, i).reduce((a, b) => a + b, 0) - box.scrollTop;
+      return { top, bottom: top + heights[i]! } as DOMRect;
+    };
+  });
+}
+
+function Thread({ chat, heights }: { chat: string; heights: number[] }): ReactElement {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useStickToBottom(ref, [chat, heights.length], chat, `thread:${chat}`);
+  const rows = heights.length;
   return (
     <div
       data-testid="box"
       ref={(el) => {
         ref.current = el;
-        if (!el) return;
-        Object.defineProperty(el, "clientHeight", { value: 100, configurable: true });
-        Object.defineProperty(el, "scrollHeight", { value: height, configurable: true });
+        if (el) lay(el, heights);
       }}
-    />
+    >
+      {Array.from({ length: rows }, (_, i) => (
+        <p key={i}>row {i}</p>
+      ))}
+    </div>
   );
 }
 
@@ -100,28 +119,55 @@ describe("a thread, on Back", () => {
     vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
   });
 
-  it("opens where it was left, not at the newest; a link to it opens at the newest", async () => {
-    const view = render(<Thread chat="a" height={1000} />);
+  it("opens on the message it was left at, held there as what is above it grows; a link opens at the newest", async () => {
+    const heights = Array.from({ length: 20 }, () => 100);
+    const view = render(<Thread chat="a" heights={heights} />);
     const box = view.getByTestId("box");
-    expect(box.scrollTop).toBe(1000);
-    // The reader scrolls up to read.
-    box.scrollTop = 300;
+    // The reader scrolls up: row 7 is at the top, 30 of it above the edge.
+    box.scrollTop = 730;
     box.dispatchEvent(new Event("scroll"));
     window.location.hash = "#/artifacts/x";
     await settle();
     view.unmount();
     history.back();
     await settle();
-    const again = render(<Thread chat="a" height={1000} />);
+    // Back: the thread is read again, and a picture in its first row has loaded taller.
+    heights[0] = 160;
+    const again = render(<Thread chat="a" heights={heights} />);
+    const back = again.getByTestId("box");
     await settle();
-    expect(again.getByTestId("box").scrollTop).toBe(300);
+    expect(back.scrollTop).toBe(790);
+    // Another picture above loads while it settles: the place holds, and the newest is not snapped to.
+    heights[2] = 140;
+    await settle();
+    expect(back.scrollTop).toBe(830);
     again.unmount();
     // A link to the same chat is a new entry: the newest.
     window.location.hash = "#/inbox";
     await settle();
     window.location.hash = "#/chats/a";
     await settle();
-    const fresh = render(<Thread chat="a" height={1000} />);
-    expect(fresh.getByTestId("box").scrollTop).toBe(1000);
+    const fresh = render(<Thread chat="a" heights={heights} />);
+    const box3 = fresh.getByTestId("box");
+    expect(box3.scrollTop).toBe(box3.scrollHeight);
+  });
+
+  it("keeps the newest only when it was truly at the newest", async () => {
+    const heights = Array.from({ length: 20 }, () => 100);
+    const view = render(<Thread chat="b" heights={heights} />);
+    const box = view.getByTestId("box");
+    // 20 px above the bottom: close, but not there, so its place is kept, not "the newest"; two replies come in while away.
+    box.scrollTop = 1880;
+    box.dispatchEvent(new Event("scroll"));
+    window.location.hash = "#/artifacts/y";
+    await settle();
+    view.unmount();
+    history.back();
+    await settle();
+    heights.push(100, 100);
+    const again = render(<Thread chat="b" heights={heights} />);
+    const back = again.getByTestId("box");
+    await settle();
+    expect(back.scrollTop).toBe(1880);
   });
 });
