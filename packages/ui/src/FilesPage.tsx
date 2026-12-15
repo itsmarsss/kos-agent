@@ -6,6 +6,7 @@ import { api } from "./api.js";
 import { isGone } from "./found.js";
 import { Finder } from "./finder/Finder.js";
 import { useHashParam } from "./hashparams.js";
+import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
 
 /**
@@ -15,7 +16,7 @@ import { parentOf } from "./finder/model.js";
  * able to see that folder is not a convenience. This is the file manager
  * over the whole workspace: its sidebar, views, Quick Look and trash. The
  * address names a folder, or a file, which opens its folder with the file
- * chosen and looked at.
+ * chosen and looked at; with `?open=1` the file is opened, in the file view.
  */
 
 export interface FilesPageProps {
@@ -30,6 +31,8 @@ export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactE
   const [at, setAt] = useState<{ folder: string; focus?: string } | { gone: string } | null>(null);
   /** The line a search found in the file (`?line=` on the address). */
   const [line] = useHashParam("line");
+  /** Whether the file the address names is opened (`?open=1`), not only chosen and looked at. */
+  const [open] = useHashParam("open");
   useEffect(() => {
     let cancelled = false;
     if (path === ".") {
@@ -54,8 +57,9 @@ export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactE
       <h1 className="sr-only">Files</h1>
       <Finder
         path={at.folder}
-        {...(at.focus ? { focus: at.focus, ...(Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {}) } : {})}
-        onNavigate={onOpen}
+        {...(at.focus ? (open === "1" ? { opened: at.focus } : { focus: at.focus }) : {})}
+        {...(at.focus && Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {})}
+        onNavigate={(to, opening) => (opening ? void (window.location.hash = openedFileHref(to)) : onOpen(to))}
         {...(onAsk ? { onAsk } : {})}
       />
     </>

@@ -15,6 +15,11 @@ import { EntryName, rowId, rowProps, stateClass, type RowHandlers } from "./rows
  * place under its triangle, stepped in as indent.ts says. Rows are one
  * height whatever they hold. The columns after Name are resized by the
  * dividers in the head (columns.tsx).
+ *
+ * Compact, it is the narrow explorer (a project's panel, a phone): one
+ * column with no head, the name given the row and let run to a second line,
+ * a folder's rows set apart by weight, and a quiet line of size and date at
+ * the right only where the explorer has the room (styles.css).
  */
 
 export interface ListRow {
@@ -33,24 +38,31 @@ const LABELS: Record<SortKey, string> = { name: "Name", modified: "Date modified
 /** The rows drawn while a folder is read: a few names of a few lengths, as a folder has. */
 const READING_WIDTHS = ["42%", "30%", "55%", "36%", "48%", "26%"];
 
-export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = false, layout = FILES_LAYOUT }: { rows: ListRow[]; sort: Sort; onSort: (sort: Sort) => void; onToggle?: (entry: DirEntry) => void; h: RowHandlers; empty: ReactNode; /** The folder is still being read: rows in its shape, not words. */ reading?: boolean; /** Its columns and where their widths are kept: one place a Finder is drawn's apart from another's. */ layout?: ColumnLayout }): ReactElement {
+/** A compact row's quiet line: a file's size and when it changed, a folder's when. */
+export function metaWords(entry: DirEntry): string {
+  return entry.kind === "file" ? `${bytesWords(entry.size)} · ${dateWords(entry.modifiedAt)}` : dateWords(entry.modifiedAt);
+}
+
+export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = false, layout = FILES_LAYOUT, compact = false }: { rows: ListRow[]; sort: Sort; onSort: (sort: Sort) => void; onToggle?: (entry: DirEntry) => void; h: RowHandlers; empty: ReactNode; /** The folder is still being read: rows in its shape, not words. */ reading?: boolean; /** Its columns and where their widths are kept: one place a Finder is drawn's apart from another's. */ layout?: ColumnLayout; /** One column, no head: the narrow explorer. */ compact?: boolean }): ReactElement {
   const cols = useColumns(layout);
-  const keys: SortKey[] = ["name", ...(cols.shown as SortKey[])];
+  const keys: SortKey[] = compact ? ["name"] : ["name", ...(cols.shown as SortKey[])];
   const cell = (key: SortKey, entry: DirEntry): ReactNode =>
     key === "modified" ? dateWords(entry.modifiedAt) : key === "size" ? (entry.kind === "file" ? bytesWords(entry.size) : "--") : kindOf(entry);
   return (
-    <div className="finder-list" role="grid" aria-multiselectable="true" aria-label="Files" aria-rowcount={rows.length} style={{ ...cols.style, ...treeStyle(rows) }}>
-      <div className="finder-list-head" role="row" ref={cols.headRef}>
-        {keys.map((key) => (
-          <div key={key} role="columnheader" aria-label={LABELS[key]} data-head={key} className={`finder-col finder-col--${key}`} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
-            {cols.divider(key)}
-            <button type="button" className="finder-col-label" data-col={key} onClick={() => onSort(sortBy(sort, key))}>
-              {LABELS[key]}
-              {sort.key === key && <span className={`finder-sort${sort.desc ? " is-desc" : ""}`} aria-hidden="true" />}
-            </button>
-          </div>
-        ))}
-      </div>
+    <div className={`finder-list${compact ? " finder-list--compact" : ""}`} role="grid" aria-multiselectable="true" aria-label="Files" aria-rowcount={rows.length} style={compact ? treeStyle(rows) : { ...cols.style, ...treeStyle(rows) }}>
+      {!compact && (
+        <div className="finder-list-head" role="row" ref={cols.headRef}>
+          {keys.map((key) => (
+            <div key={key} role="columnheader" aria-label={LABELS[key]} data-head={key} className={`finder-col finder-col--${key}`} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}>
+              {cols.divider(key)}
+              <button type="button" className="finder-col-label" data-col={key} onClick={() => onSort(sortBy(sort, key))}>
+                {LABELS[key]}
+                {sort.key === key && <span className={`finder-sort${sort.desc ? " is-desc" : ""}`} aria-hidden="true" />}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {rows.length === 0 &&
         (reading ? (
           <div className="finder-reading" aria-busy="true" aria-label="Reading the folder">
@@ -67,8 +79,8 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
           role="row"
           id={rowId(entry.path)}
           // Its name first, then its facts: read from its cells, the folder's disclosure led ("Open artifacts here artifacts").
-          aria-label={[entry.name, ...keys.slice(1).map((key) => cell(key, entry))].filter((w) => typeof w === "string" && w !== "--").join(", ")}
-          className={`finder-row${stateClass(entry, h)}`}
+          aria-label={[entry.name, ...(compact ? [metaWords(entry)] : keys.slice(1).map((key) => cell(key, entry)))].filter((w) => typeof w === "string" && w !== "--").join(", ")}
+          className={`finder-row${compact ? ` finder-row--compact finder-row--${entry.kind}` : ""}${stateClass(entry, h)}`}
           {...rowProps(entry, h)}
           {...h.drag(entry)}
           {...(entry.kind === "dir" ? h.drop(entry.path) : {})}
@@ -97,7 +109,7 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
             )}
             <FileIcon name={entry.name} kind={entry.kind} size={16} />
             <span className="finder-name-wrap">
-              <EntryName entry={entry} h={h} />
+              <EntryName entry={entry} h={h} wrap={compact} />
               {match ? (
                 <span className="finder-where">{match}</span>
               ) : (
@@ -108,6 +120,11 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
                 )
               )}
             </span>
+            {compact && !where && !match && (
+              <span className="finder-row-meta" aria-hidden="true">
+                {metaWords(entry)}
+              </span>
+            )}
           </span>
           {keys.slice(1).map((key) => (
             <span key={key} role="gridcell" className={`finder-col finder-col--${key}`} data-col={key}>

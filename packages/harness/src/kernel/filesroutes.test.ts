@@ -100,6 +100,13 @@ describe("the file manager's routes", () => {
     expect((await get("/api/files/info", { path: "projects/garden" }))?.body).toMatchObject({ kind: "dir", items: 4 });
   });
 
+  it("says a file came from outside text, and nothing of one that did not", async () => {
+    deps = { ...deps, outside: (path) => path === "projects/garden/beds/tomato notes.md" };
+    expect((await get("/api/files/info", { path: "projects/garden/beds/tomato notes.md" }))?.body).toMatchObject({ outside: true });
+    expect((await get("/api/files/info", { path: "projects/garden/plan.docx" }))?.body).not.toHaveProperty("outside");
+    expect((await get("/api/files/info", { path: "projects/garden/beds" }))?.body).not.toHaveProperty("outside");
+  });
+
   it("draws a Keynote file's thumbnail from its own preview, and none for a plain file", async () => {
     const thumb = await get("/api/file/thumb", { path: "projects/garden/talk.key", size: "256" });
     expect(thumb?.status).toBe(200);

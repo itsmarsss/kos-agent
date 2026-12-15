@@ -9,8 +9,10 @@ import { ProjectMark } from "../ProjectMark.js";
 import { Select } from "../Select.js";
 import { FileIcon } from "../FileIcon.js";
 import { FilePreview } from "../FilePreview.js";
+import { hrefFor } from "../routes.js";
 import { ColumnsView, type Column } from "./ColumnsView.js";
 import { FileFacts } from "./FileFacts.js";
+import { FileView } from "./FileView.js";
 import { GalleryView } from "./GalleryView.js";
 import { FILES_LAYOUT, PANEL_LAYOUT } from "./columns.js";
 import { ListView, type ListRow } from "./ListView.js";
@@ -19,6 +21,7 @@ import { EMPTY_SELECTION, clickSelect, freeName, kindOf, moveLead, nameOf, only,
 import { MoveDialog } from "./MoveDialog.js";
 import { NewFolderDialog } from "./NewFolderDialog.js";
 import { useFinderOps } from "./ops.js";
+import { artifactIndex, mayBeArtifact, openWay, useHostFinder } from "./open.js";
 import { Crumbs, pathWords, type Crumb } from "./Crumbs.js";
 import { PathBar } from "./PathBar.js";
 import { reveal } from "./reveal.js";
@@ -35,6 +38,11 @@ import { useFolders } from "./useFolders.js";
  * Files page shows it over the whole workspace; a project's page shows it
  * over the project's folder, without the sidebar, in a narrow column. Every
  * change goes through the server's jailed routes.
+ *
+ * A press chooses, Space glances (Quick Look), a double press or Return
+ * opens where the thing lives (open.ts): a folder is gone into, an artifact
+ * opens on its page, a file in the file view (FileView) in the folder's
+ * place, or, from a panel, on the Files page.
  */
 
 export interface FinderProps {
@@ -45,10 +53,14 @@ export interface FinderProps {
   path?: string;
   /** A file to choose and look at on arrival. */
   focus?: string;
-  /** The line of `focus` to show lit when it is looked at: where a search found it. */
+  /** The line of `focus` or `opened` to show lit: where a search found it. */
   focusLine?: number;
-  /** Told of each folder it goes to, for the address. */
-  onNavigate?: (path: string) => void;
+  /** A file to show opened, in the file view, on arrival: the address's `?open=1`. */
+  opened?: string;
+  /** Told of each folder it goes to, for the address, and of each file opened (`open`) and put away again. */
+  onNavigate?: (path: string, open?: boolean) => void;
+  /** Opens a file somewhere other than here: a panel sends it to the Files page. Absent, it opens in this Finder's file view. */
+  onOpenFile?: (path: string) => void;
   sidebar?: boolean;
   /** How a file gets in; the workspace's upload route when absent. */
   upload?: (file: Attachment, dir: string) => Promise<unknown>;
@@ -110,7 +122,7 @@ function droppedPaths(e: DragEvent): string[] | undefined {
 }
 const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer.types).includes("Files");
 
-export function Finder({ root = ".", rootName = "Workspace", path, focus, focusLine, onNavigate, sidebar = true, upload, onAsk, onOpenInFiles, onChanged, paused = false }: FinderProps): ReactElement {
+export function Finder({ root = ".", rootName = "Workspace", path, focus, focusLine, opened: openedAt, onNavigate, onOpenFile, sidebar = true, upload, onAsk, onOpenInFiles, onChanged, paused = false }: FinderProps): ReactElement {
   const start: Place = { kind: "folder", path: path && within(path, root) ? path : root };
   const [history, setHistory] = useState<{ list: Place[]; at: number }>({ list: [start], at: 0 });
   const place = history.list[history.at]!;
@@ -154,6 +166,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
+  /** The file open in the file view, in the folder's place. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const hostFinder = useHostFinder();
   const [infoPath, setInfoPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ at: { x: number; y: number }; items: MenuItem[]; label: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -191,6 +206,14 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     // Only a change of the address is followed, not every render.
   }, [path]);
 
+  // A file the address names opened (or no longer does): the file view follows it.
+  useEffect(() => {
+    if (openedAt && within(openedAt, root)) {
+      setOpened(openedAt);
+      setSel(only(openedAt));
+    } else setOpened(null);
+  }, [openedAt, root]);
+
   // A file asked for by the address: chosen, and looked at, once its folder is the one shown.
   useEffect(() => {
     if (!focus || place.kind !== "folder" || parentOf(focus) !== place.path) return;
@@ -201,6 +224,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const go = (next: Place): void => {
     setHistory((h) => (samePlace(h.list[h.at]!, next) ? h : { list: [...h.list.slice(0, h.at + 1), next], at: h.at + 1 }));
     setLooking(false);
+    setOpened(null);
     if (next.kind === "folder") onNavigate?.(next.path);
   };
   const step = (by: number): (() => void) | undefined => {
@@ -355,30 +379,82 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     setLooking(false);
     void ops.trash(paths).then(() => setSel(EMPTY_SELECTION));
   };
+  /** Opens it where it lives (open.ts): into a folder, an artifact on its page, any other file in the file view. */
   const openEntry = (entry: DirEntry): void => {
-    if (entry.kind === "dir") go({ kind: "folder", path: entry.path });
-    else {
-      setSel(only(entry.path));
-      setLooking(true);
+    // KOS's own files are listed and looked at, never opened.
+    if (entry.reserved) return;
+    if (entry.kind === "dir") {
+      go({ kind: "folder", path: entry.path });
+      return;
+    }
+    setSel(only(entry.path));
+    /*
+     * Where it goes is decided before anything moves: Quick Look is put
+     * away in the same step that sets the new address, never a fetch
+     * earlier, so nothing that closes it (a Back of its own) can land
+     * after the address it opened to. Only an HTML file waits, for the
+     * artifacts' paths; Quick Look stays up while it does.
+     */
+    const decide = (artifactAt: (path: string) => string | undefined): void => {
+      const way = openWay(entry, artifactAt);
+      setLooking(false);
+      if (way.to === "artifact") window.location.hash = hrefFor({ name: "artifacts", id: way.id });
+      else if (onOpenFile) onOpenFile(entry.path);
+      else {
+        setOpened(entry.path);
+        onNavigate?.(entry.path, true);
+      }
+    };
+    if (mayBeArtifact(entry.path)) void artifactIndex().then((all) => decide((p) => all.get(p)?.id));
+    else decide(() => undefined);
+  };
+  /** The file view put away: the folder back, the file chosen in it. */
+  const closeFile = (): void => {
+    const file = opened;
+    if (!file) return;
+    setOpened(null);
+    const dir = parentOf(file);
+    if (place.kind === "folder" && dir === folder) {
+      setSel(only(file));
+      onNavigate?.(folder);
+    } else {
+      arriving.current = file;
+      go({ kind: "folder", path: dir });
     }
   };
+  // The keys back on the list once the file view is put away.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !opened) main.current?.focus({ preventScroll: true });
+    wasOpen.current = opened !== null;
+  }, [opened]);
+  const glance = (entry: DirEntry): void => {
+    setSel(only(entry.path));
+    setLooking(true);
+  };
+  /** Show in Finder: the host Mac's own, asked of it (reveal.ts); it runs nothing. Never offered for KOS's own files, which the host refuses. */
+  const showInFinder = (path: string): void => {
+    void api.revealFile(path).catch((err: unknown) => setErrorNote(err instanceof Error ? err.message : String(err)));
+  };
+  const revealable = (entry: Pick<DirEntry, "reserved"> | undefined): boolean => hostFinder && !!entry && !entry.reserved;
   const itemsFor = (entries: DirEntry[]): MenuItem[] => {
     const paths = entries.map((e) => e.path);
     const one = entries.length === 1 ? entries[0] : undefined;
     const filesChosen = entries.filter((e) => e.kind === "file");
     const items: MenuItem[] = [];
-    if (one?.kind === "dir") items.push({ label: "Open", act: () => openEntry(one), keys: "⌘↓" });
-    if (one?.kind === "file") items.push({ label: "Quick Look", act: () => openEntry(one), keys: "Space" });
+    if (one && !one.reserved) items.push({ label: "Open", act: () => openEntry(one), keys: "↩" });
+    if (one?.kind === "file") items.push({ label: "Quick Look", act: () => glance(one), keys: "Space" });
     items.push({ label: "Get Info", act: () => setInfoPath(one ? one.path : paths[0] ?? null), keys: "⌘I", disabled: !one });
     // KOS's own files are looked at, never changed: no rename, duplicate, move or trash.
     const kept = entries.some((e) => e.reserved);
     if (!kept) {
-      items.push({ label: "Rename", act: () => one && setEditing(one.path), divided: true, disabled: !one, keys: "↩" });
+      items.push({ label: "Rename", act: () => one && setEditing(one.path), divided: true, disabled: !one, keys: "F2" });
       items.push({ label: "Duplicate", act: () => duplicate(paths), keys: "⌘D" });
       items.push({ label: "Move to…", act: () => setMoving(paths) });
     }
     if (filesChosen.length) items.push({ label: filesChosen.length > 1 ? `Download ${filesChosen.length} files` : "Download", act: () => ops.download(filesChosen.map((e) => e.path)) });
     items.push({ label: paths.length > 1 ? "Copy paths" : "Copy path", act: () => ops.copyPath(paths) });
+    if (one && revealable(one)) items.push({ label: "Show in Finder", act: () => showInFinder(one.path), divided: true });
     if (onAsk) items.push({ label: "Ask KOS about this", act: () => onAsk(paths), divided: true });
     if (onOpenInFiles && one) items.push({ label: "Show in Files", act: () => onOpenInFiles(one.path), ...(onAsk ? {} : { divided: true }) });
     if (!kept) items.push({ label: "Move to trash", act: () => trashChosen(paths), danger: true, divided: true, keys: "⌘⌫" });
@@ -557,8 +633,15 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       handled();
       return;
     }
-    if (e.key === "Enter" && !meta && leadEntry && !looking && !leadEntry.reserved) {
+    // Return opens, as a double press does (during Quick Look, the file shown), never one of KOS's own; F2 renames in place.
+    if (e.key === "Enter" && !meta && leadEntry && !leadEntry.reserved) {
       handled();
+      openEntry(leadEntry);
+      return;
+    }
+    if (e.key === "F2" && leadEntry && !leadEntry.reserved) {
+      handled();
+      setLooking(false);
       setEditing(leadEntry.path);
       return;
     }
@@ -614,6 +697,11 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     const gallery = view === "gallery" && !found && place.kind === "folder";
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       handled();
+      // While Quick Look is up the arrows step through the files, past the folders it has nothing to show of.
+      if (looking && !e.shiftKey) {
+        choose(moveLead(sel, files, e.key === "ArrowDown" ? 1 : -1, false));
+        return;
+      }
       const by = gallery ? tilesPerRow() : 1;
       choose(moveLead(sel, order, e.key === "ArrowDown" ? by : -by, e.shiftKey));
       return;
@@ -688,8 +776,45 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const making = place.kind === "folder";
   const lookPath = looking && lead?.kind === "file" ? lead.path : null;
   const sidebarShown = sidebar && !narrow;
+  /** While a file is open: the way to it, each folder a step back to, and the file. */
+  const openedCrumbs: Crumb[] = opened
+    ? [
+        ...trail(parentOf(opened), root, rootName).map((s): Crumb => ({ key: s.path, name: s.name, go: () => (s.path === parentOf(opened) ? closeFile() : go({ kind: "folder", path: s.path })) })),
+        { key: `file:${opened}`, name: nameOf(opened), here: true },
+      ]
+    : [];
   const crumbs: Crumb[] = trail(folder, root, rootName).map((s, i, all) => (i === all.length - 1 ? { key: s.path, name: s.name, here: true } : { key: s.path, name: s.name, go: () => go({ kind: "folder", path: s.path }), drop: dropInto(s.path), over: over === s.path }));
 
+  /** The buttons over a file looked at or open: Open (from Quick Look) or Quick Look (from the file view), Download, Show in Finder, Ask KOS. */
+  const fileActions = (path: string, glancing: boolean): ReactElement => {
+    const entry = byPath.get(path) ?? { name: nameOf(path), path, kind: "file" as const, size: 0, modifiedAt: 0 };
+    return (
+      <>
+        {glancing ? (
+          <button type="button" className="btn btn--sm btn--primary" onClick={() => openEntry(entry)}>
+            Open
+          </button>
+        ) : (
+          <button type="button" className="btn btn--sm" onClick={() => glance(entry)}>
+            Quick Look
+          </button>
+        )}
+        <button type="button" className="btn btn--sm" onClick={() => ops.download([path])}>
+          Download
+        </button>
+        {revealable(entry) && (
+          <button type="button" className="btn btn--sm" onClick={() => showInFinder(path)}>
+            Show in Finder
+          </button>
+        )}
+        {onAsk && (
+          <button type="button" className="btn btn--sm" onClick={() => onAsk([path])}>
+            Ask KOS
+          </button>
+        )}
+      </>
+    );
+  };
   const body = (): ReactElement => {
     if (place.kind === "trash") return <TrashView key={trashTick} rootName={rootName} onChanged={() => folders.reload()} onDone={ops.say} onError={setErrorNote} onCount={setTrashCount} />;
     if (view === "gallery" && !found && place.kind === "folder") return <GalleryView entries={ordered} h={h} empty={empty} reading={reading} />;
@@ -700,15 +825,24 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           preview={lead?.kind === "file" ? lead : null}
           rootName={rootName}
           h={h}
+          paused={paused}
           actions={
             lead?.kind === "file" ? (
               <div className="finder-preview-acts">
-                <button type="button" className="btn btn--sm" onClick={() => setLooking(true)}>
+                <button type="button" className="btn btn--sm btn--primary" onClick={() => openEntry(lead)}>
+                  Open
+                </button>
+                <button type="button" className="btn btn--sm" onClick={() => glance(lead)}>
                   Quick Look
                 </button>
                 {onAsk && (
                   <button type="button" className="btn btn--sm" onClick={() => onAsk([lead.path])}>
                     Ask KOS
+                  </button>
+                )}
+                {revealable(lead) && (
+                  <button type="button" className="btn btn--sm" onClick={() => showInFinder(lead.path)}>
+                    Show in Finder
                   </button>
                 )}
               </div>
@@ -719,6 +853,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     }
     return (
       <ListView
+        key={narrow ? "compact" : "wide"}
+        compact={narrow}
         rows={listRows}
         layout={sidebar ? FILES_LAYOUT : PANEL_LAYOUT}
         sort={sort}
@@ -760,26 +896,28 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
               ]}
               onChange={(v) => go(v === "recents" ? { kind: "recents" } : v === "trash" ? { kind: "trash" } : { kind: "folder", path: v.slice(2) })}
             />
+          ) : opened ? (
+            <Crumbs items={openedCrumbs} label="Where you are" className="finder-where-crumbs" title={pathWords(openedCrumbs.map((c) => c.name))} />
           ) : place.kind === "folder" && !found ? (
             <Crumbs items={crumbs} label="Where you are" className="finder-where-crumbs" title={pathWords(crumbs.map((c) => c.name))} />
           ) : (
             <span className="finder-title-words">{title}</span>
           )
         }
-        {...(step(-1) ? { back: step(-1) } : {})}
-        {...(step(1) ? { forward: step(1) } : {})}
-        {...(place.kind === "folder" ? { view } : {})}
-        sortMenu={place.kind === "folder" && !found && view !== "list"}
+        {...(opened ? { back: closeFile } : step(-1) ? { back: step(-1) } : {})}
+        {...(!opened && step(1) ? { forward: step(1) } : {})}
+        {...(place.kind === "folder" && !opened ? { view } : {})}
+        sortMenu={place.kind === "folder" && !found && !opened && view !== "list"}
         views={narrow ? ["list", "gallery"] : ["list", "columns", "gallery"]}
         onView={pickView}
         sort={sort}
         onSort={setSort}
-        searchable={place.kind !== "trash"}
+        searchable={place.kind !== "trash" && !opened}
         query={query}
         onQuery={setQuery}
         contents={contents}
         onContents={setContents}
-        {...(making ? { onNewFolder: () => void startNewFolder(), onUpload: () => picker.current?.click() } : {})}
+        {...(making && !opened ? { onNewFolder: () => void startNewFolder(), onUpload: () => picker.current?.click() } : {})}
         uploading={ops.uploading}
         {...(place.kind !== "trash" ? { onInfo: () => setInfoPath(lead?.path ?? here) } : {})}
         {...(place.kind !== "trash"
@@ -791,43 +929,54 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       />
       <div className="finder-body">
         {sidebarShown && <Sidebar place={place} go={go} top={top} projects={projects} drop={dropInto} over={over} dropOnTrash={dropOnTrash} trashOver={over === "#trash"} />}
-        <div
-          ref={mainScroll}
-          className={`finder-main${over === here && place.kind === "folder" ? " is-drop" : ""}`}
-          tabIndex={0}
-          role="group"
-          aria-label={`${title}, ${status}`}
-          // The keys stay here; the chosen row is what a reader hears as they move it.
-          {...(activeRow ? { "aria-activedescendant": activeRow } : {})}
-          onKeyDown={onKey}
-          onMouseDown={(e) => {
-            // A press on the ground clears the choice, as in Finder.
-            if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("finder-list") || (e.target as HTMLElement).classList.contains("finder-gallery")) setSel(EMPTY_SELECTION);
-          }}
-          onContextMenu={(e: MouseEvent) => {
-            if ((e.target as HTMLElement).closest("[data-path]")) return;
-            // The menu key on the list, not a press on its ground: the menu for what is chosen.
-            if (e.button !== 2) {
+        {opened ? (
+          <FileView
+            path={opened}
+            backTo={parentOf(opened) === root ? rootName : nameOf(parentOf(opened))}
+            onBack={closeFile}
+            paused={paused}
+            {...(openedAt === opened && focusLine !== undefined ? { line: focusLine } : {})}
+            actions={fileActions(opened, false)}
+          />
+        ) : (
+          <div
+            ref={mainScroll}
+            className={`finder-main${over === here && place.kind === "folder" ? " is-drop" : ""}`}
+            tabIndex={0}
+            role="group"
+            aria-label={`${title}, ${status}`}
+            // The keys stay here; the chosen row is what a reader hears as they move it.
+            {...(activeRow ? { "aria-activedescendant": activeRow } : {})}
+            onKeyDown={onKey}
+            onMouseDown={(e) => {
+              // A press on the ground clears the choice, as in Finder.
+              if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("finder-list") || (e.target as HTMLElement).classList.contains("finder-gallery")) setSel(EMPTY_SELECTION);
+            }}
+            onContextMenu={(e: MouseEvent) => {
+              if ((e.target as HTMLElement).closest("[data-path]")) return;
+              // The menu key on the list, not a press on its ground: the menu for what is chosen.
+              if (e.button !== 2) {
+                e.preventDefault();
+                keyMenu();
+                return;
+              }
+              if (!making) return;
               e.preventDefault();
-              keyMenu();
-              return;
-            }
-            if (!making) return;
-            e.preventDefault();
-            setSel(EMPTY_SELECTION);
-            setMenu({ at: { x: e.clientX, y: e.clientY }, items: folderItems(), label: "Folder actions" });
-          }}
-          {...(making ? dropInto(here) : {})}
-        >
-          {body()}
-        </div>
+              setSel(EMPTY_SELECTION);
+              setMenu({ at: { x: e.clientX, y: e.clientY }, items: folderItems(), label: "Folder actions" });
+            }}
+            {...(making ? dropInto(here) : {})}
+          >
+            {body()}
+          </div>
+        )}
       </div>
       {place.kind === "trash" ? (
         <div className="finder-pathbar">
           <Crumbs items={[{ key: "trash", name: "Trash", icon: <NavIcon name="trash" />, here: true }]} label="Path" className="finder-path" title="Trash" />
           <span className="finder-status">{`${trashCount} item${trashCount === 1 ? "" : "s"}`}</span>
         </div>
-      ) : (
+      ) : narrow ? null : (
         <PathBar
           path={lead ? parentOf(lead.path) : here}
           {...(lead ? { leaf: lead } : {})}
@@ -926,20 +1075,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         paused={paused}
         quickLook
         {...(focus && focusLine !== undefined ? { line: { path: focus, line: focusLine } } : {})}
-        actions={
-          lookPath ? (
-            <>
-              <button type="button" className="btn btn--sm" onClick={() => ops.download([lookPath])}>
-                Download
-              </button>
-              {onAsk && (
-                <button type="button" className="btn btn--sm" onClick={() => onAsk([lookPath])}>
-                  Ask KOS
-                </button>
-              )}
-            </>
-          ) : undefined
-        }
+        actions={lookPath ? fileActions(lookPath, true) : undefined}
       />
       <Toast
         note={

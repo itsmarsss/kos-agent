@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DirEntry, type FileContent } from "../api.js";
 import { Finder } from "./Finder.js";
+import { forgetArtifactIndex, forgetHostFinder } from "./open.js";
 import { ToastHost } from "../Toast.js";
 
 // The app mounts the one toast host; a page on its own here gets one too.
@@ -59,6 +60,10 @@ beforeEach(() => {
   });
   vi.spyOn(api, "projects").mockResolvedValue([{ slug: "garden", name: "Garden", type: "project", status: "active", lastTouchedAt: 0 }]);
   vi.spyOn(api, "file").mockImplementation(async (path): Promise<FileContent> => ({ path, size: 10, modifiedAt: 1, text: `words of ${path}`, language: "text" }));
+  vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0 });
+  vi.spyOn(api, "artifacts").mockResolvedValue([]);
+  forgetHostFinder();
+  forgetArtifactIndex();
   try {
     localStorage.clear();
   } catch {
@@ -149,6 +154,11 @@ describe("the finder", () => {
     await waitFor(() => expect(document.querySelector(".preview-pre")?.textContent).toBe("words of projects/garden/a.md"));
     key("ArrowDown");
     expect(await screen.findByRole("dialog", { name: "Quick Look: b.txt" })).toBeTruthy();
+    // Up past the first file stays on it: the folder above has nothing to look at, so Quick Look stays up.
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(await screen.findByRole("dialog", { name: "Quick Look: a.md" })).toBeTruthy();
+    expect(chosen()).toEqual(["projects/garden/a.md"]);
     key(" ");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
@@ -167,11 +177,11 @@ describe("the finder", () => {
     await screen.findByText("a.md");
   });
 
-  it("renames in place on Return, keeping the extension out of the selection", async () => {
+  it("renames in place on F2, keeping the extension out of the selection", async () => {
     const rename = vi.spyOn(api, "renameFile").mockResolvedValue({ path: "projects/garden/notes.md" });
     await openGarden();
     fireEvent.mouseDown(row("projects/garden/a.md"));
-    key("Enter");
+    key("F2");
     const field = screen.getByRole("textbox", { name: "Rename a.md" }) as HTMLInputElement;
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, 1]);
     fireEvent.change(field, { target: { value: "notes.md" } });
@@ -209,7 +219,7 @@ describe("the finder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(rename).toHaveBeenLastCalledWith("projects/garden/beds/a.md", "projects/garden/a.md"));
     fireEvent.mouseDown(row("projects/garden/b.txt"));
-    key("Enter");
+    key("F2");
     const field = screen.getByRole("textbox", { name: "Rename b.txt" });
     fireEvent.change(field, { target: { value: "c2.txt" } });
     fireEvent.keyDown(field, { key: "Enter" });
@@ -289,10 +299,12 @@ describe("the finder", () => {
       fireEvent.pointerUp(el, { pointerType: "touch" });
       fireEvent.click(el);
     };
+    // A tap opens, as a double press does: the file view, not a glance.
     tap(row("projects/garden/a.md"));
-    expect(await screen.findByRole("dialog", { name: "Quick Look: a.md" })).toBeTruthy();
-    fireEvent.keyDown(main(), { key: " " });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const view = await screen.findByRole("region", { name: "a.md" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(view, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "a.md" })).toBeNull());
     // A click from a mouse still only chooses.
     fireEvent.pointerDown(row("projects/garden/b.txt"), { pointerType: "mouse" });
     fireEvent.mouseDown(row("projects/garden/b.txt"));
@@ -478,6 +490,222 @@ describe("the finder", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("chooses on a click, glances on Space, and opens on a double press or Return: three different things", async () => {
+    const onNavigate = vi.fn();
+    await openGarden({ onNavigate });
+    // A click only chooses: nothing over the page, nothing opened.
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    fireEvent.click(row("projects/garden/a.md"));
+    expect(chosen()).toEqual(["projects/garden/a.md"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("region", { name: "a.md" })).toBeNull();
+    // Space glances over the page, and puts it away again.
+    key(" ");
+    expect(await screen.findByRole("dialog", { name: "Quick Look: a.md" })).toBeTruthy();
+    key(" ");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // A double press opens it in the folder's place, and tells the address.
+    fireEvent.doubleClick(row("projects/garden/a.md"));
+    const view = await screen.findByRole("region", { name: "a.md" });
+    await waitFor(() => expect(view.textContent).toContain("words of projects/garden/a.md"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".finder-main")).toBeNull();
+    expect(onNavigate).toHaveBeenLastCalledWith("projects/garden/a.md", true);
+    // Back puts the folder back, the file still chosen.
+    fireEvent.click(within(view).getByRole("button", { name: "Back to garden" }));
+    await waitFor(() => expect(main()).toBeTruthy());
+    expect(chosen()).toEqual(["projects/garden/a.md"]);
+    expect(onNavigate).toHaveBeenLastCalledWith("projects/garden");
+    // Return opens what is chosen; Escape goes back.
+    fireEvent.mouseDown(row("projects/garden/b.txt"));
+    key("Enter");
+    const next = await screen.findByRole("region", { name: "b.txt" });
+    fireEvent.keyDown(next, { key: "Escape" });
+    await waitFor(() => expect(main()).toBeTruthy());
+    expect(chosen()).toEqual(["projects/garden/b.txt"]);
+    // Return on a folder goes into it.
+    fireEvent.mouseDown(row("projects/garden/beds"));
+    key("Enter");
+    expect(await screen.findByText("bed-1.md")).toBeTruthy();
+  });
+
+  it("opens from Quick Look, and glances from the file view", async () => {
+    await openGarden();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key(" ");
+    const look = await screen.findByRole("dialog", { name: "Quick Look: a.md" });
+    fireEvent.click(within(look).getByRole("button", { name: "Open" }));
+    const view = await screen.findByRole("region", { name: "a.md" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(within(view).getByRole("button", { name: "Quick Look" }));
+    expect(await screen.findByRole("dialog", { name: "Quick Look: a.md" })).toBeTruthy();
+  });
+
+  it("opens an artifact's file on the artifact's page, and any other HTML in the file view", async () => {
+    tree["projects/garden"]!.push(d("projects/garden/pages", "dir"));
+    tree["projects/garden/pages"] = [d("projects/garden/pages/board.html"), d("projects/garden/pages/loose.html")];
+    vi.spyOn(api, "artifacts").mockResolvedValue([{ id: "board", path: "projects/garden/pages/board.html", projectSlug: "garden", title: "Board", updatedAt: 1, kind: "html", artifactKind: "page" }]);
+    render(<Finder path="projects/garden/pages" />);
+    await screen.findByText("board.html");
+    fireEvent.doubleClick(row("projects/garden/pages/board.html"));
+    await waitFor(() => expect(window.location.hash).toBe("#/artifacts/board"));
+    expect(screen.queryByRole("region", { name: "board.html" })).toBeNull();
+    fireEvent.doubleClick(row("projects/garden/pages/loose.html"));
+    expect(await screen.findByRole("region", { name: "loose.html" })).toBeTruthy();
+    window.location.hash = "";
+  });
+
+  it("opens a file elsewhere when its holder says where: a panel sends it to the Files page", async () => {
+    const onOpenFile = vi.fn();
+    await openGarden({ onOpenFile });
+    fireEvent.doubleClick(row("projects/garden/a.md"));
+    await waitFor(() => expect(onOpenFile).toHaveBeenCalledWith("projects/garden/a.md"));
+    expect(screen.queryByRole("region", { name: "a.md" })).toBeNull();
+    fireEvent.mouseDown(row("projects/garden/b.txt"));
+    key("Enter");
+    await waitFor(() => expect(onOpenFile).toHaveBeenLastCalledWith("projects/garden/b.txt"));
+  });
+
+  it("shows a file opened by the address in the file view, at the line asked for", async () => {
+    vi.spyOn(api, "file").mockImplementation(async (path): Promise<FileContent> => ({ path, size: 10, modifiedAt: 1, text: "one\ntwo\nthree", language: "text" }));
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<Finder path="projects/garden" opened="projects/garden/c.txt" focusLine={2} />);
+    const view = await screen.findByRole("region", { name: "c.txt" });
+    await waitFor(() => expect(view.querySelector(".preview-line")).toBeTruthy());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("previews the chosen file beside the columns, with Open and Quick Look, and walks the columns by the keys", async () => {
+    vi.spyOn(api, "fileInfo").mockImplementation(async (path) => ({ ...d(path), createdAt: 1 }));
+    await openGarden();
+    fireEvent.click(screen.getByRole("button", { name: "View as columns" }));
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    const peek = await screen.findByRole("region", { name: "Preview of a.md" });
+    await waitFor(() => expect(peek.textContent).toContain("words of projects/garden/a.md"));
+    expect(within(peek).getByRole("button", { name: "Open" })).toBeTruthy();
+    fireEvent.click(within(peek).getByRole("button", { name: "Quick Look" }));
+    expect(await screen.findByRole("dialog", { name: "Quick Look: a.md" })).toBeTruthy();
+    key(" ");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Down moves in the column, the preview following; Right goes into a folder, Left back out.
+    key("ArrowDown");
+    expect(await screen.findByRole("region", { name: "Preview of b.txt" })).toBeTruthy();
+    fireEvent.mouseDown(row("projects/garden/beds"));
+    await screen.findByText("bed-1.md");
+    key("ArrowRight");
+    await waitFor(() => expect(chosen()).toEqual(["projects/garden/beds/bed-1.md"]));
+    expect(await screen.findByRole("region", { name: "Preview of bed-1.md" })).toBeTruthy();
+    key("ArrowLeft");
+    await waitFor(() => expect(chosen()).toEqual(["projects/garden/beds"]));
+    // Typing a name goes to it in the column that has the keys.
+    key("p");
+    key("l");
+    await waitFor(() => expect(chosen()).toEqual(["projects/garden/plan.docx"]));
+  });
+
+  it("offers Show in Finder only on a Mac host, never for KOS's own files, and never Open with Default App", async () => {
+    vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0, finder: true });
+    const reveal = vi.spyOn(api, "revealFile").mockResolvedValue({ path: "x" });
+    await openGarden();
+    await waitFor(() => expect(api.status).toHaveBeenCalled());
+    fireEvent.contextMenu(row("projects/garden/a.md"), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole("menuitem", { name: /Default App/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Show in Finder" }));
+    expect(reveal).toHaveBeenCalledWith("projects/garden/a.md");
+    // A refusal is said, not swallowed.
+    reveal.mockRejectedValueOnce(new Error("only a Mac host can show a file in Finder"));
+    fireEvent.contextMenu(row("projects/garden/b.txt"), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in Finder" }));
+    expect(await screen.findByText("only a Mac host can show a file in Finder")).toBeTruthy();
+    cleanup();
+    render(<Finder path="." />);
+    await screen.findByText("projects");
+    fireEvent.contextMenu(main(), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Show KOS's files" }));
+    fireEvent.contextMenu(await screen.findByText("kos.sqlite"), { clientX: 5, clientY: 5 });
+    expect(screen.queryByRole("menuitem", { name: "Show in Finder" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Open/ })).toBeNull();
+  });
+
+  it("never opens KOS's own files on Return or a double press, and opens the file Quick Look shows on Return", async () => {
+    render(<Finder path="." />);
+    await screen.findByText("projects");
+    fireEvent.contextMenu(main(), { clientX: 5, clientY: 5 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Show KOS's files" }));
+    await screen.findByText("kos.sqlite");
+    fireEvent.mouseDown(row("kos.sqlite"));
+    key("Enter");
+    fireEvent.doubleClick(row("kos.sqlite"));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("region", { name: "kos.sqlite" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    cleanup();
+    await openGarden();
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    key(" ");
+    await screen.findByRole("dialog", { name: "Quick Look: a.md" });
+    key("ArrowDown");
+    await screen.findByRole("dialog", { name: "Quick Look: b.txt" });
+    key("Enter");
+    expect(await screen.findByRole("region", { name: "b.txt" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("marks a file that came from outside text, in the preview and its facts", async () => {
+    vi.spyOn(api, "fileInfo").mockImplementation(async (path) => ({ ...d(path), createdAt: 1, ...(path.endsWith("a.md") ? { outside: true as const } : {}) }));
+    await openGarden();
+    fireEvent.click(screen.getByRole("button", { name: "View as columns" }));
+    fireEvent.mouseDown(row("projects/garden/a.md"));
+    const peek = await screen.findByRole("region", { name: "Preview of a.md" });
+    expect(await within(peek).findByText("Outside text")).toBeTruthy();
+    expect(within(peek).getByText(/Came from outside text: KOS wrote or fetched this/)).toBeTruthy();
+    fireEvent.mouseDown(row("projects/garden/b.txt"));
+    const plain = await screen.findByRole("region", { name: "Preview of b.txt" });
+    await waitFor(() => expect(within(plain).getByText("Kind")).toBeTruthy());
+    expect(within(plain).queryByText("Outside text")).toBeNull();
+  });
+
+  it("offers nothing of Finder's off a Mac", async () => {
+    await openGarden();
+    await waitFor(() => expect(api.status).toHaveBeenCalled());
+    fireEvent.contextMenu(row("projects/garden/a.md"), { clientX: 5, clientY: 5 });
+    expect(screen.getByRole("menuitem", { name: /^Open/ })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Show in Finder" })).toBeNull();
+  });
+
+  it("is one column with no head in a narrow explorer: whole names, folders open in place, no path bar", async () => {
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly cb: ResizeObserverCallback) {}
+      observe(): void {
+        this.cb([{ contentRect: { width: 320 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    });
+    tree["projects/garden"]!.push(d("projects/garden/bu252_final_cram_points_for_the_exam.md", "file", 48_000));
+    render(<Finder path="projects/garden" sidebar={false} rootName="Garden" root="projects/garden" />);
+    await screen.findByText("a.md");
+    expect(document.querySelector(".finder-list--compact")).toBeTruthy();
+    expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
+    expect(document.querySelector(".finder-divider")).toBeNull();
+    expect(document.querySelector(".finder-pathbar")).toBeNull();
+    // The name is whole, never cut in the middle, and says itself on hover.
+    const long = row("projects/garden/bu252_final_cram_points_for_the_exam.md").querySelector(".finder-name")!;
+    expect(long.textContent).toBe("bu252_final_cram_points_for_the_exam.md");
+    expect(long.getAttribute("title")).toBe("bu252_final_cram_points_for_the_exam.md");
+    expect(long.className).toContain("finder-name--wrap");
+    // Size and date as a quiet line, never a column of dashes for folders.
+    expect(row("projects/garden/bu252_final_cram_points_for_the_exam.md").querySelector(".finder-row-meta")?.textContent).toContain("48 KB");
+    expect(row("projects/garden/beds").querySelector(".finder-row-meta")?.textContent).not.toContain("--");
+    expect(row("projects/garden/beds").className).toContain("finder-row--dir");
+    // A folder opens in place, its rows stepped in under it.
+    fireEvent.click(screen.getByRole("button", { name: "Open beds here" }));
+    await screen.findByText("bed-1.md");
+    expect(row("projects/garden/beds/bed-1.md").querySelector(".finder-guide")).toBeTruthy();
   });
 
   it("is one column at a phone's width: no sidebar, no columns view, places in a menu", async () => {

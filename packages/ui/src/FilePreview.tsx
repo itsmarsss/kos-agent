@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, m } from "motion/react";
-import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, spring } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring } from "@kos/kit";
 import { bytesWords, errorWords, timeWords } from "@kos/shared";
 
 import { api, type FileContent, type FileText } from "./api.js";
@@ -38,6 +38,11 @@ export function pdfViewUrl(path: string): string {
 
 const AUDIO = /\.(mp3|m4a|aac|wav|ogg|oga|flac)$/i;
 const VIDEO = /\.(mp4|m4v|webm|mov)$/i;
+
+/** A sound or a film, by name: played in place. */
+export function isMediaPath(path: string): boolean {
+  return AUDIO.test(path) || VIDEO.test(path);
+}
 
 /**
  * A sound or a film, streamed. Its address is signed for long enough to play
@@ -262,58 +267,53 @@ export function PreviewLinks({ path, onOpenInFiles }: { path: string; onOpenInFi
   );
 }
 
-export interface FilePreviewProps {
-  /** The file being looked at; nothing open when absent. */
-  path: string | null;
-  /** The files beside it, in order, for stepping through the folder. */
-  siblings?: string[];
-  onStep?: (path: string) => void;
-  onClose: () => void;
-  /** Rendered in the header: Open in Files, Download, the menu. */
-  actions?: ReactNode;
-  /** Off screen: the file is kept but not re-read. */
-  paused?: boolean;
-  /** Files that are not on disk, by the key they are opened under; shown without a fetch. */
-  locals?: Record<string, LocalFile>;
-  /** Opened as Quick Look from a file list: Space closes it too, and the up and down arrows step as well. */
-  quickLook?: boolean;
-  /** A line of `line.path` to show lit: where a search found it. */
-  line?: { path: string; line: number };
+/** Whether a file has a Raw to show beside File: a document's words, or the text a picture or laid-out JSON is drawn from. */
+export function rawable(file: Pick<FileContent, "path" | "text" | "extracted">): boolean {
+  return hasRawText(file) || drawnFromText(file);
 }
 
-export function FilePreview({ path, siblings = [], onStep, onClose, actions, paused = false, locals, quickLook = false, line }: FilePreviewProps): ReactElement | null {
+/** Lines in a text's shape while a file is read, so what arrives does not move what is round it. */
+export function FileLoading({ lines = 7 }: { lines?: number }): ReactElement {
+  return (
+    <div className="preview-loading" aria-busy="true" aria-label="Reading the file">
+      {Array.from({ length: lines }, (_, i) => (
+        <Skeleton key={i} width={`${[72, 58, 86, 40, 66, 78, 50][i % 7]}%`} height={11} />
+      ))}
+    </div>
+  );
+}
+
+/** A workspace file as read by useFileContent: what went wrong, lines while it is read, then the file, or its Raw words. */
+export function FileShown({ path, file, error, raw = false, line }: { path: string; file: FileContent | null; error: string | null; raw?: boolean; line?: number }): ReactElement {
+  if (error && !file) {
+    return (
+      <p className="ops-alert ops-alert--err preview-hint" role="alert" title={error}>
+        {errorWords(error)}
+      </p>
+    );
+  }
+  if (!file) return <FileLoading />;
+  if (raw && rawable(file)) return drawnFromText(file) ? <FileBody file={file} raw /> : <RawBody path={path} />;
+  return <FileBody file={file} {...(line !== undefined ? { line } : {})} />;
+}
+
+/**
+ * A file's contents, read now and again every few seconds while shown, so an
+ * agent's rewrite shows; kept as it was while `paused`. `file` is only ever
+ * the file asked for: never the previous one for a beat after a step.
+ */
+export function useFileContent(path: string | null, paused = false): { file: FileContent | null; error: string | null } {
   const [file, setFile] = useState<FileContent | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The words instead of the document; back to the file on every step.
-  const [raw, setRaw] = useState(false);
-  useEffect(() => setRaw(false), [path]);
-  /*
-   * A sheet over the page while a file is open, though it leaves the keys
-   * where they were (Quick Look's stay on the list): what is under it (the
-   * side panel's drawer) knows it is not on top and leaves it the Escape.
-   */
-  const sheet = useRef<HTMLDivElement>(null);
-  const open = Boolean(path);
   useEffect(() => {
-    if (!open) return undefined;
-    const layer = openLayer(() => sheet.current);
-    return layer.close;
-  }, [open]);
-
-  const local = path ? locals?.[path] : undefined;
-  const isLocal = local !== undefined;
-  const at = path ? siblings.indexOf(path) : -1;
-  const prev = at > 0 ? siblings[at - 1] : undefined;
-  const next = at >= 0 && at < siblings.length - 1 ? siblings[at + 1] : undefined;
-
-  useEffect(() => {
-    if (!path || isLocal) {
+    if (!path) {
       setFile(null);
       setError(null);
       return;
     }
     if (paused) return;
     let cancelled = false;
+    setError(null);
     const read = (): void => {
       void api
         .file(path)
@@ -334,7 +334,52 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
       cancelled = true;
       clearInterval(t);
     };
-  }, [path, paused, isLocal]);
+  }, [path, paused]);
+  return { file: file && path && file.path === path ? file : null, error };
+}
+
+export interface FilePreviewProps {
+  /** The file being looked at; nothing open when absent. */
+  path: string | null;
+  /** The files beside it, in order, for stepping through the folder. */
+  siblings?: string[];
+  onStep?: (path: string) => void;
+  onClose: () => void;
+  /** Rendered in the header: Open in Files, Download, the menu. */
+  actions?: ReactNode;
+  /** Off screen: the file is kept but not re-read. */
+  paused?: boolean;
+  /** Files that are not on disk, by the key they are opened under; shown without a fetch. */
+  locals?: Record<string, LocalFile>;
+  /** Opened as Quick Look from a file list: Space closes it too, and the up and down arrows step as well. */
+  quickLook?: boolean;
+  /** A line of `line.path` to show lit: where a search found it. */
+  line?: { path: string; line: number };
+}
+
+export function FilePreview({ path, siblings = [], onStep, onClose, actions, paused = false, locals, quickLook = false, line }: FilePreviewProps): ReactElement | null {
+  // The words instead of the document; back to the file on every step.
+  const [raw, setRaw] = useState(false);
+  useEffect(() => setRaw(false), [path]);
+  /*
+   * A sheet over the page while a file is open, though it leaves the keys
+   * where they were (Quick Look's stay on the list): what is under it (the
+   * side panel's drawer) knows it is not on top and leaves it the Escape.
+   */
+  const sheet = useRef<HTMLDivElement>(null);
+  const open = Boolean(path);
+  useEffect(() => {
+    if (!open) return undefined;
+    const layer = openLayer(() => sheet.current);
+    return layer.close;
+  }, [open]);
+
+  const local = path ? locals?.[path] : undefined;
+  const isLocal = local !== undefined;
+  const { file, error } = useFileContent(isLocal ? null : path, paused);
+  const at = path ? siblings.indexOf(path) : -1;
+  const prev = at > 0 ? siblings[at - 1] : undefined;
+  const next = at >= 0 && at < siblings.length - 1 ? siblings[at + 1] : undefined;
 
   useEffect(() => {
     if (!path) return;
@@ -372,15 +417,13 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
           language: local.name.endsWith(".md") ? "markdown" : "text",
           ...(local.text !== undefined ? { text: local.text } : { omitted: "binary" as const }),
         }
-      : file && path && file.path === path
-        ? file
-        : null;
+      : file;
   const image = !!path && (local ? !!local.src : previewable(path));
   const attachedOnly = !!local && !local.src && local.text === undefined;
   const attachedHint = useAttachedHint(attachedOnly);
   const office = !!path && !local && isOfficePath(path);
   const drawn = !!shown && !local && drawnFromText(shown);
-  const rawable = !!shown && !local && (hasRawText(shown) || drawn);
+  const canRaw = !!shown && !local && rawable(shown);
 
   return createPortal(
     <AnimatePresence>
@@ -425,7 +468,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
                       </IconButton>
                     </span>
                   )}
-                  {rawable && <RawToggle raw={raw} onChange={setRaw} />}
+                  {canRaw && <RawToggle raw={raw} onChange={setRaw} />}
                   {actions}
                 </span>
                 <IconButton className="preview-close" label="Close" onClick={onClose}>
@@ -438,7 +481,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
                     {errorWords(error)}
                   </p>
                 )}
-                {!shown && !error && <p className="hint preview-hint">Loading…</p>}
+                {!shown && !error && <FileLoading />}
                 {shown && local?.src && <img className="files-image" src={local.src} alt={name} />}
                 {shown && attachedOnly && (
                   <div className="preview-attached">
@@ -446,7 +489,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
                     {attachedHint && <p className="hint">Kept in the workspace once sent.</p>}
                   </div>
                 )}
-                {shown && (!local || (!local.src && local.text !== undefined)) && (raw && rawable && path ? drawn ? <FileBody file={shown} raw /> : <RawBody path={path} /> : <FileBody file={shown} {...(line && line.path === shown.path ? { line: line.line } : {})} />)}
+                {shown && (!local || (!local.src && local.text !== undefined)) && (raw && canRaw && path ? drawn ? <FileBody file={shown} raw /> : <RawBody path={path} /> : <FileBody file={shown} {...(line && line.path === shown.path ? { line: line.line } : {})} />)}
               </div>
             </m.div>
           </div>
