@@ -129,6 +129,7 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
   let unfaced: (() => void) | undefined;
   let unthemed: (() => void) | undefined;
   let unmoded: (() => void) | undefined;
+  let unmodeled: (() => void) | undefined;
   let waits: ReturnType<typeof tellWaits> | undefined;
   let secretUses: SecretUses | undefined;
   let push: PhonePush | undefined;
@@ -221,6 +222,7 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
       unfaced = events?.on("face:changed", () => hub?.tellFace());
       unthemed = events?.on("theme:changed", () => hub?.tellTheme());
       unmoded = events?.on("chat:mode", (e) => [panel, mac, phone].forEach((p) => p.modeChanged(e.conversationId)));
+      unmodeled = events?.on("chat:model", (e) => [panel, mac, phone].forEach((p) => p.modelChanged(e.conversationId)));
       waits = events ? tellWaits(events, devices) : undefined;
       // Settled anywhere, however it settled: the phones it was pushed to take it down.
       unpushed = events?.on("approval:decided", (e) => void push?.settled(String(e.id)));
@@ -290,6 +292,8 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
       unthemed = undefined;
       unmoded?.();
       unmoded = undefined;
+      unmodeled?.();
+      unmodeled = undefined;
       waits?.off();
       waits = undefined;
       unpushed?.();

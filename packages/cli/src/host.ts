@@ -713,6 +713,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     // On the chat engine, the chat's own pick ("" its default); else the dashboard's picker, merged rather than replacing: the route's effort and the cheap route stay as they were.
     setModel: async (model) => {
       if (kernel.behaviour().engine === "sdk") {
+        const refused = kernel.modelPickRefusal({ model });
+        if (refused) throw new Error(refused);
         const chat = current()?.id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
         kernel.setChatModel(chat, { ...kernel.modelPicks.of(chat), model });
         return panelModels(chat);

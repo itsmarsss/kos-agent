@@ -81,10 +81,13 @@ export interface PanelModels {
   choices: string[];
   /** What to call each choice, where the engine names its models apart from their ids. */
   labels?: Record<string, string>;
+  /** Why there is nothing to pick, said to the owner as it is (the chat engine signed out). */
+  error?: string;
 }
 
 /** The chat engine's models as a device's chip offers them: "" for the default, named for what it runs, then each the engine lists. */
 export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): PanelModels {
+  if (choice.error && !choice.models.length) return { current: "", choices: [], error: choice.error };
   const labels: Record<string, string> = { "": `Default: ${pickLabel(choice, choice.fallback.model)}` };
   for (const m of choice.models) labels[m.value] = m.label;
   const current = choice.pick?.model ?? "";
@@ -299,6 +302,12 @@ export class DevicePanel implements ChannelAdapter {
   /** A chat's mode, Ask when the host keeps none. */
   private modeOf(conversation: string): ChatMode {
     return this.deps.mode?.(conversation) ?? ASK;
+  }
+
+  /** A chat's model changed elsewhere (the dashboard, a fallback), or the default for every chat: the devices showing it redraw the chip. */
+  modelChanged(conversation?: string): void {
+    if (conversation !== undefined && conversation !== this.deps.current()?.id) return;
+    for (const device of this.hub?.list().filter((d) => d.online && d.kind === this.place.kind) ?? []) void this.modelsTo(device.id, () => this.deps.models?.());
   }
 
   /** A chat's mode changed elsewhere (the dashboard, Auto ending with its task): the devices showing it redraw. */
@@ -598,6 +607,8 @@ export class DevicePanel implements ChannelAdapter {
 
   /** A panel opened, or moved to another chat: the chat, whatever in it is waiting on the owner, and the turn running in it so far. */
   private async opened(device: string): Promise<void> {
+    // Its chip with it, not waited on: the models are the chat's own on the chat engine, so another chat's would be stale.
+    void this.modelsTo(device, () => this.deps.models?.());
     await this.show(device);
     const chat = this.deps.current();
     if (!chat) return;
@@ -754,7 +765,7 @@ export class DevicePanel implements ChannelAdapter {
       const models = await get();
       if (models) await this.tell(device, "chat.models", { ...models });
     } catch (err) {
-      await this.tell(device, "chat.models", { current: "", choices: [], error: err instanceof Error ? err.message : String(err) });
+      await this.tell(device, "chat.models", { current: "", choices: [], error: `The model was not changed: ${err instanceof Error ? err.message : String(err)}` });
     }
   }
 

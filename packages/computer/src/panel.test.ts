@@ -37,6 +37,8 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
   let events: ChatEvent[] = [];
   let model = "gpt-5.5";
   const modes = new Map<string, ChatMode>();
+  /** Each chat's own model, as the chat engine keeps it. */
+  const picks = new Map<string, string>();
   const held = new Set(["chrome:owner"]);
   const panel = new DevicePanel(opts.place ?? CHROME_PANEL, {
     current: () => chat,
@@ -51,7 +53,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
       chat = { id, title: "Trip plan" };
       return true;
     },
-    models: async () => ({ current: model, choices: ["gpt-5.4-mini", "gpt-5.5"] }),
+    models: async () => ({ current: picks.get(chat?.id ?? "") ?? model, choices: ["gpt-5.4-mini", "gpt-5.5"] }),
     mentions: (q) => (q === "bud" ? [{ kind: "project", id: "budget", label: "Budget", hint: "project" }] : []),
     ensure: () => {
       chat ??= { id: "chrome:owner", title: "Chrome" };
@@ -101,6 +103,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     callFrom: (c: string) => {
       caller = c;
     },
+    setPick: (c: string, m: string) => void picks.set(c, m),
     setAuto: (c: string, on: boolean) => void (on ? modes.set(c, { mode: "auto" }) : modes.delete(c)),
     modeOf: (c: string) => modes.get(c) ?? ASK,
     setHeld: (c: string, on: boolean) => void (on ? held.add(c) : held.delete(c)),
@@ -727,7 +730,8 @@ describe("a Chrome's side panel", () => {
     chrome.event("chat.open", {});
     await flush();
     const state = { chat: "chrome:owner", conversation: "chrome:owner", waiting: "approval", held: false };
-    expect(chrome.calls.slice(-3)).toEqual([
+    // The model chip goes beside these, in its own time.
+    expect(chrome.calls.filter((c) => c.method !== "chat.models").slice(-3)).toEqual([
       { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], mode: ASK, auto: false } },
       // What the chat is still waiting on, for a panel opened after it was asked.
       { method: "chat.ask", params: { chat: "chrome:owner", approval: { id: "3", tool: "files.write", why: "Saving the list." } } },
@@ -1037,11 +1041,38 @@ describe("a Chrome's side panel", () => {
     expect(chrome.calls.at(-1)?.params).toMatchObject({ current: "gpt-5.4-mini" });
     chrome.event("chat.model", { model: "broken" });
     await flush();
-    expect(chrome.calls.at(-1)?.params).toEqual({ current: "", choices: [], error: "no such model" });
+    expect(chrome.calls.at(-1)?.params).toEqual({ current: "", choices: [], error: "The model was not changed: no such model" });
     // "" is the chat engine's default: passed on, for the host to make of it.
     chrome.event("chat.model", { model: "" });
     await flush();
     expect(chrome.calls.at(-1)?.params).toMatchObject({ current: "" });
+  });
+
+  it("keeps the model chip on the chat shown: told again on a switch, and when the chat's pick changes elsewhere", async () => {
+    const { pair, panel, setChat, setPick } = setup();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    setPick("cm1:owner", "gpt-5.4-mini");
+    const chrome = pair();
+    const models = () => chrome.calls.filter((c) => c.method === "chat.models").map((c) => (c.params as { current: string }).current);
+    chrome.event("chat.open", {});
+    await flush();
+    expect(models().at(-1)).toBe("gpt-5.5");
+    chrome.event("chat.switch", { conversation: "cm1:owner" });
+    await flush();
+    expect(models().at(-1)).toBe("gpt-5.4-mini");
+    const told = models().length;
+    // Another chat's change is not this one's; this one's is pushed.
+    panel.modelChanged("chrome:owner");
+    await flush();
+    expect(models()).toHaveLength(told);
+    setPick("cm1:owner", "gpt-5.5");
+    panel.modelChanged("cm1:owner");
+    await flush();
+    expect(models().at(-1)).toBe("gpt-5.5");
+    // The default for every chat changed: told too.
+    panel.modelChanged();
+    await flush();
+    expect(models()).toHaveLength(told + 2);
   });
 
   it("offers the chat engine's models by their names, with the default first, named for what it runs", () => {
@@ -1057,6 +1088,8 @@ describe("a Chrome's side panel", () => {
       choices: ["", "large", "small"],
       labels: { "": "Default: Large model", large: "Large", small: "Small" },
     });
+    // Signed out: said, with nothing to pick.
+    expect(enginePanelModels({ ...choice, models: [], error: "Claude Code is signed out: run claude and log in" })).toEqual({ current: "", choices: [], error: "Claude Code is signed out: run claude and log in" });
     // The owner's default for the engine names the default; a pick the engine no longer lists stays offered.
     expect(enginePanelModels({ ...choice, fallback: { model: "small" }, pick: { model: "retired" } })).toEqual({
       current: "retired",
