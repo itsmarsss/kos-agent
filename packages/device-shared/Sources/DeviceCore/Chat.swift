@@ -350,11 +350,11 @@ public struct ChatMentions: Decodable, Equatable, Sendable {
   public let mentions: [ChatMention]
 }
 
-/// What answers: the model, the ones it may be changed to, or an engine that chooses its own.
+/// What answers: the model, and the ones it may be changed to; on the chat engine, "" is the default and each has the engine's name.
 public struct ChatModels: Decodable, Equatable, Sendable {
   public let current: String
   public let choices: [String]
-  public let fixed: String?
+  public let labels: [String: String]?
   public let error: String?
 }
 

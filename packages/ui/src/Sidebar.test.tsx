@@ -14,11 +14,11 @@ afterEach(() => {
 /** The links the sidebar draws, by name, in order. */
 const links = (): string[] => screen.queryAllByRole("link").map((a) => a.getAttribute("title") ?? a.textContent ?? "");
 
-function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false, browsing = false) {
+function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false) {
   render(
     <Sidebar
       route={route}
-      status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } } }}
+      status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } }, ...(engine ? { engine } : {}) }}
       down={down}
       inboxCount={inboxCount}
       busy={null}
@@ -46,6 +46,11 @@ describe("the sidebar", () => {
     show({ name: "chats" }, 0, true);
     expect(screen.getByText("Halted")).toBeTruthy();
     expect(screen.getByText("Thinks with gpt-5.5")).toBeTruthy();
+    cleanup();
+    // On the chat engine the reasoning route does not answer chats: the engine is named instead.
+    show({ name: "chats" }, 0, false, false, "Claude Code");
+    expect(screen.getByText("Thinks on Claude Code")).toBeTruthy();
+    expect(screen.queryByText("Thinks with gpt-5.5")).toBeNull();
   });
 
   it("says what each More item does, Halt apart from the rest", () => {
@@ -104,7 +109,7 @@ describe("the sidebar", () => {
     expect(screen.getByRole("menuitem", { name: /Quick ask/ }).textContent).toContain("⌘⇧K");
     expect(screen.getByRole("menuitem", { name: /KOS's browser/ }).textContent).toContain("⌘⇧B");
     cleanup();
-    show({ name: "chats" }, 0, false, false, true);
+    show({ name: "chats" }, 0, false, false, undefined, true);
     expect(screen.getByRole("button", { name: /KOS's browser/ })).toBeTruthy();
   });
 

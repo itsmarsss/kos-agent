@@ -2918,7 +2918,7 @@ export function ChatsPage({
                       setDraft((d) => (d ? `${d.replace(/\s+$/, "")} ${said}` : said))
                     }
                   />
-                  <ModelPicker />
+                  <ModelPicker chat={active} onChanged={onChanged} />
                   <ModeChip mode={chatMode} onChange={setChatMode} running={running} />
                   {/* The hint took the widest slot in the row to say something
                       every chat surface already does. The space is the model's. */}

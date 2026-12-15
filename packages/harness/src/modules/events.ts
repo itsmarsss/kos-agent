@@ -73,6 +73,8 @@ export type KernelEvent =
   | { kind: "halt:changed"; halted: boolean }
   /** A chat's mode changed: set on a surface, or Auto ended with its task. */
   | { kind: "chat:mode"; conversationId: string; mode: ChatMode }
+  /** A chat's own model on the chat engine changed, or with no chat, the owner's default for every chat: the devices showing one redraw its chip. */
+  | { kind: "chat:model"; conversationId?: string }
   /** The owner changed KOS's own face: whatever draws KOS draws it again. */
   | { kind: "face:changed" }
   /** The dashboard's theme or the palette it is drawn in changed: every device that follows it draws it. */

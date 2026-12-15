@@ -3,12 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { query, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { effectivePick, type ModelPick } from "@kos/shared";
 
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import type { Effort } from "../models/provider.js";
 import type { Route } from "../models/router.js";
 import type { TaskModelSetting } from "../models/settings.js";
 import type { SdkModelUsage } from "./sdkchat.js";
+import type { SdkModelList } from "./sdkmodels.js";
 
 /**
  * One short answer from the Agent SDK engine, for a chore the cheap route
@@ -38,17 +40,32 @@ export function sdkModelFor(cheap: Route | undefined): string {
 }
 
 /**
- * What a chat turn on the engine runs on: what the owner chose for the
- * reasoning route, when its provider is the engine's. Nothing chosen, or a
- * model the engine cannot run (another provider's), and the engine's own
- * defaults answer, as before: KOS's table is not pinned over them unasked.
+ * The owner's default on the engine, field by field: what they set for it in
+ * Settings, Models, else what they chose for the reasoning route when its
+ * provider is the engine's. Nothing, and the engine's own default answers:
+ * KOS's table is not pinned over it unasked.
  */
-export function sdkTurnModel(reasoning: Route | undefined, chosen: TaskModelSetting | undefined): { model?: string; effort?: Effort } {
-  if (!reasoning || reasoning.provider !== SDK_PROVIDER) return {};
-  return {
-    ...(chosen?.model ? { model: reasoning.spec.model } : {}),
-    ...(chosen?.effort && reasoning.spec.effort ? { effort: reasoning.spec.effort } : {}),
-  };
+export function sdkFallback(reasoning: Route | undefined, chosen: TaskModelSetting | undefined, saved?: ModelPick): ModelPick {
+  const onEngine = reasoning?.provider === SDK_PROVIDER;
+  const model = saved?.model ?? (onEngine && chosen?.model ? reasoning.spec.model : undefined);
+  const effort = saved?.effort ?? (onEngine && chosen?.effort ? reasoning.spec.effort : undefined);
+  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+}
+
+/**
+ * What a chat turn on the engine runs on: the chat's own pick over the
+ * owner's default, with a thinking level the model does not take left out
+ * when the engine's list says so. `from` says whose choice the model was:
+ * the chat's, the engine default the owner set, or the reasoning route's.
+ */
+export function sdkTurnModel(
+  reasoning: Route | undefined,
+  chosen: TaskModelSetting | undefined,
+  picks: { chat?: ModelPick | undefined; saved?: ModelPick | undefined; list?: SdkModelList | undefined } = {},
+): { model?: string; effort?: Effort; from?: "chat" | "saved" | "route" } {
+  const pick = effectivePick(picks.chat, sdkFallback(reasoning, chosen, picks.saved), picks.list);
+  const from = !pick.model ? undefined : picks.chat?.model ? "chat" : picks.saved?.model ? "saved" : "route";
+  return { ...pick, ...(from ? { from } : {}) };
 }
 
 /** What the engine says when the model it was given is not one its login can run: in a thrown error or as the whole reply. */

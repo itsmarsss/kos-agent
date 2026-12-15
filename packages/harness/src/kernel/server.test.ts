@@ -2374,6 +2374,47 @@ describe("handleApiRequest", () => {
     expect(kernel.classifier.name).toBe("llm");
   });
 
+  it("keeps a chat's own model and the owner's default on the chat engine, and refuses a pick on the API loop", async () => {
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
+    const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "small" } });
+    expect(refused.status).toBe(409);
+    expect(await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: `/api/chat/models?id=${chat}` })).toMatchObject({ body: { engine: "api" } });
+
+    kernel.settings.set("behaviour", { engine: "sdk" });
+    vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }], standard: { value: "", label: "Default", description: "Large" } });
+    const set = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "small", effort: "hard" } });
+    expect(set.body).toEqual({ id: chat, pick: { model: "small" } });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/engine", body: { effort: "low" } });
+    const offered = await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: `/api/chat/models?id=${chat}` });
+    expect(offered.body).toMatchObject({ engine: "sdk", name: "Claude Code", models: [{ value: "small" }], fallback: { effort: "low" }, pick: { model: "small" } });
+    expect(((await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" })).body as { engine: unknown }).engine).toEqual({ effort: "low" });
+    const rows = (await handleApiRequest(kernel, { method: "GET", path: "/api/conversations" })).body as { id: string; modelPick?: unknown }[];
+    expect(rows.find((r) => r.id === chat)?.modelPick).toEqual({ model: "small" });
+    // Nothing picked: the chat follows the default again.
+    await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat } });
+    expect(kernel.modelPicks.of(chat)).toBeUndefined();
+  });
+
+  it("refuses a model the engine cannot run, and starts the engine only for the dashboard's page or the token", async () => {
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
+    kernel.settings.set("behaviour", { engine: "sdk" });
+    const list = vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }] });
+    const refusedId = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "x; rm -rf /" } });
+    expect(refusedId).toMatchObject({ status: 400, body: { error: "not a model id" } });
+    // Once the engine has listed what its login runs, nothing else is kept, for a chat or as the default.
+    vi.spyOn(kernel.engineModels, "peek").mockReturnValue({ models: [{ value: "small", label: "Small" }] });
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "large" } })).status).toBe(400);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/engine", body: { model: "large" } })).status).toBe(400);
+    expect(kernel.engineModelDefault()).toEqual({});
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/engine", body: { model: "small" } })).status).toBe(200);
+
+    const options = { writeKey: "boot-key" };
+    await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models" }, options);
+    expect(list).not.toHaveBeenCalled();
+    await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models", headers: { "x-kos-write": "boot-key" } }, options);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
   it("switches a built-in feature off and on in place", async () => {
     const before = await handleApiRequest(kernel, { method: "GET", path: "/api/modules" });
     expect((before.body as { builtins: { name: string; enabled: boolean }[] }).builtins).toEqual(expect.arrayContaining([expect.objectContaining({ name: "tasks", enabled: true })]));

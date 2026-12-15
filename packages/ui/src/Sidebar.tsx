@@ -306,7 +306,11 @@ export function Sidebar({
             <span className="side-health-text">
               {busy ? `${busy}…` : healthText}
               {/* Its line is kept before the status comes, so the block does not grow under the pointer as it loads. */}
-              {model ? (
+              {status?.engine ? (
+                <span className="side-model" title="Each chat's model is on the chip beside its send button; the default is in Settings, Models.">
+                  Thinks on {status.engine}
+                </span>
+              ) : model ? (
                 <span className="side-model" title="The model for thinking. Change it in Settings, Models.">
                   Thinks with {model.model}
                 </span>

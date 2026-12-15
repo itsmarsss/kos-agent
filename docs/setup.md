@@ -223,7 +223,7 @@ is chosen in Settings, Models.
 | Anthropic API | `ANTHROPIC_API_KEY`, or Settings, Providers | preferred when both keys are set |
 | OpenAI API | `OPENAI_API_KEY`, or Settings, Providers | works alone; also gives semantic memory its embeddings |
 | Any OpenAI-compatible endpoint (a local server such as Ollama, a gateway, a self-hosted model) | `KOS_CUSTOM_BASE_URL` (or Settings, Models, custom endpoint), and its key, if it has one, in `KOS_SECRET_CUSTOM` | then pick `custom` as the provider for each class in Settings, Models |
-| Claude subscription, through the Claude Agent SDK | no key: Claude Code installed and signed in on this machine (run `claude` and sign in) | Settings, Models, Chat engine: Claude Agent SDK. Chat turns then run on the subscription; the per-class model choices still apply to the rest |
+| Claude subscription, through the Claude Agent SDK | no key: Claude Code installed and signed in on this machine (run `claude` and sign in) | Settings, Models, Chat engine: Claude Agent SDK. Chat turns then run on the subscription, each chat on the model its composer chip picks from the engine's own list, or the default for Claude Code in Settings, Models; the per-class model choices still apply to the rest |
 
 Embeddings for semantic memory come from OpenAI when its key is set, else
 from Cohere (`KOS_SECRET_COHERE`). With neither, recall still works but is

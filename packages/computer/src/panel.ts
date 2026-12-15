@@ -15,7 +15,7 @@ import {
   type TurnPresence,
   type UserMapping,
 } from "@kos/harness";
-import { ASK, askView, parseChatMode, runningTail, stepMechanics, summarizeAction, usesSecret, type ChatMode, type TaintSource } from "@kos/shared";
+import { ASK, askView, parseChatMode, pickLabel, runningTail, stepMechanics, summarizeAction, usesSecret, type ChatMode, type EngineChoice, type ModelPick, type TaintSource } from "@kos/shared";
 
 import { ArtifactReader, type PanelArtifacts } from "./artifacts.js";
 import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
@@ -74,12 +74,24 @@ export interface Glance {
   next: { name: string; at: number }[];
 }
 
-/** What answers: the model, the ones it may be changed to, or the engine that chooses its own. */
+/** What answers: the model, and the ones it may be changed to. */
 export interface PanelModels {
+  /** The chosen one; "" is the default, on an engine with models of its own. */
   current: string;
   choices: string[];
-  /** Set when the model is not KOS's to choose here, such as the Claude Agent SDK. */
-  fixed?: string;
+  /** What to call each choice, where the engine names its models apart from their ids. */
+  labels?: Record<string, string>;
+  /** Why there is nothing to pick, said to the owner as it is (the chat engine signed out). */
+  error?: string;
+}
+
+/** The chat engine's models as a device's chip offers them: "" for the default, named for what it runs, then each the engine lists. */
+export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): PanelModels {
+  if (choice.error && !choice.models.length) return { current: "", choices: [], error: choice.error };
+  const labels: Record<string, string> = { "": `Default: ${pickLabel(choice, choice.fallback.model)}` };
+  for (const m of choice.models) labels[m.value] = m.label;
+  const current = choice.pick?.model ?? "";
+  return { current, choices: ["", ...choice.models.map((m) => m.value), ...(current && !labels[current] ? [current] : [])], labels };
 }
 
 export interface PanelDeps {
@@ -99,7 +111,7 @@ export interface PanelDeps {
   /** A chat's mode: Ask, or Auto within its bounds. */
   mode?(conversation: string): ChatMode;
   setMode?(conversation: string, mode: ChatMode): void;
-  /** Answer with this model from now on, as the dashboard's picker does. */
+  /** Answer with this model from now on, as the dashboard's picker does; "" is the default. */
   setModel?(model: string): Promise<PanelModels>;
   /** A step's kept picture by its frame id, with the site it shows when it is a page. */
   picture?(frameId: number): { image: string; site?: string } | undefined;
@@ -290,6 +302,12 @@ export class DevicePanel implements ChannelAdapter {
   /** A chat's mode, Ask when the host keeps none. */
   private modeOf(conversation: string): ChatMode {
     return this.deps.mode?.(conversation) ?? ASK;
+  }
+
+  /** A chat's model changed elsewhere (the dashboard, a fallback), or the default for every chat: the devices showing it redraw the chip. */
+  modelChanged(conversation?: string): void {
+    if (conversation !== undefined && conversation !== this.deps.current()?.id) return;
+    for (const device of this.hub?.list().filter((d) => d.online && d.kind === this.place.kind) ?? []) void this.modelsTo(device.id, () => this.deps.models?.());
   }
 
   /** A chat's mode changed elsewhere (the dashboard, Auto ending with its task): the devices showing it redraw. */
@@ -589,6 +607,8 @@ export class DevicePanel implements ChannelAdapter {
 
   /** A panel opened, or moved to another chat: the chat, whatever in it is waiting on the owner, and the turn running in it so far. */
   private async opened(device: string): Promise<void> {
+    // Its chip with it, not waited on: the models are the chat's own on the chat engine, so another chat's would be stale.
+    void this.modelsTo(device, () => this.deps.models?.());
     await this.show(device);
     const chat = this.deps.current();
     if (!chat) return;
@@ -707,7 +727,7 @@ export class DevicePanel implements ChannelAdapter {
         if (this.reader) void this.reader.read(device, data).then((answer) => (answer ? this.tell(device, "chat.read", answer) : undefined));
         return;
       case "chat.model":
-        if (typeof data["model"] === "string" && data["model"].trim()) {
+        if (typeof data["model"] === "string") {
           const model = data["model"].trim();
           void this.modelsTo(device, () => this.deps.setModel?.(model));
         }
@@ -745,7 +765,7 @@ export class DevicePanel implements ChannelAdapter {
       const models = await get();
       if (models) await this.tell(device, "chat.models", { ...models });
     } catch (err) {
-      await this.tell(device, "chat.models", { current: "", choices: [], error: err instanceof Error ? err.message : String(err) });
+      await this.tell(device, "chat.models", { current: "", choices: [], error: `The model was not changed: ${err instanceof Error ? err.message : String(err)}` });
     }
   }
 

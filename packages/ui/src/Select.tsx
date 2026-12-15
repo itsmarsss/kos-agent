@@ -44,6 +44,7 @@ export function Select({
   label,
   disabled,
   className = "",
+  shown,
 }: {
   value: string;
   options: SelectOption[];
@@ -51,6 +52,8 @@ export function Select({
   label: string;
   disabled?: boolean;
   className?: string;
+  /** What the button says, where that is shorter or truer than the chosen option's label. */
+  shown?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const valueId = useId();
@@ -122,7 +125,7 @@ export function Select({
       >
         <span className="sel-value" id={valueId}>
           {current?.icon && <span className="sel-icon" aria-hidden="true">{current.icon}</span>}
-          {current?.label ?? value}
+          {shown ?? current?.label ?? value}
         </span>
         <span className="sel-caret"><ChevronDown size={10} title="" /></span>
       </button>

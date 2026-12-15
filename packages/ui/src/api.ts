@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -39,8 +39,12 @@ export interface Status {
   restart?: RestartState;
   /** Whether the calendar module is on; absent from a KOS without one. */
   calendar?: boolean;
+  /** Whether the host is a Mac, whose Finder can show a workspace file (Show in Finder); absent from an older host. */
+  finder?: boolean;
   /** iMessage, when a thread is configured: watching, or why not. */
   imessage?: { state: "watching" | "skipped" | "failed"; detail?: string };
+  /** The chat engine answering chats instead of the routes (Claude Code), by name; absent on the API loop. */
+  engine?: string;
   /** Which model answers each task class, when the router can say. */
   routes?: Record<
     string,
@@ -918,6 +922,8 @@ export interface Conversation {
   queued?: number;
   /** The chat's mode when it is in Auto; none is Ask. */
   mode?: ChatMode;
+  /** Its own model on the chat engine, when it picked one; none follows the default. */
+  modelPick?: ModelPick;
   /** Its history holds text the owner did not write, as the host's line says it: its turns start tainted. */
   tainted?: string;
   /** A browsing grant is live: browser steps on its sites run unasked until it ends. */
@@ -1007,6 +1013,8 @@ export interface FileInfo extends DirEntry {
   pages?: number;
   pagesUnit?: "pages" | "slides" | "sheets";
   project?: { slug: string; name: string };
+  /** A file that came from outside, or that KOS wrote after reading text the owner did not write (taint.files). */
+  outside?: true;
 }
 
 /** A search's results; a contents search says the line that matched. */
@@ -1572,8 +1580,8 @@ export class HttpError extends Error {
   }
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await kosFetch(path, signal ? { signal } : {});
+async function get<T>(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const res = await kosFetch(path, { ...(signal ? { signal } : {}), ...(headers ? { headers } : {}) });
   if (!res.ok) throw new HttpError(res.status, await readError(res, path));
   return (await res.json()) as T;
 }
@@ -1711,7 +1719,20 @@ export const api = {
       custom?: { baseUrl: string } | null;
       /** The owner's classifier endpoint, when set. */
       classifier?: { url: string } | null;
+      /** The owner's default model on the chat engine. */
+      engine?: ModelPick;
     }>("/api/settings/models"),
+  /**
+   * What a chat's model chip offers: the chat engine's models and the chat's
+   * pick, or only the engine's name on the API loop. Sent with this page's
+   * write key, since reading the list starts the engine.
+   */
+  chatModels: (id?: string) =>
+    get<(EngineChoice & { pick?: ModelPick }) | { engine: "api" }>(`/api/chat/models${id ? `?id=${encodeURIComponent(id)}` : ""}`, undefined, changeHeaders()),
+  /** A chat's own model on the chat engine; an empty pick puts it back on the default. */
+  setChatModel: (id: string, pick: ModelPick) => post<{ id: string; pick: ModelPick | null }>("/api/conversations/model", { id, ...pick }),
+  /** The owner's default model on the chat engine, under any chat's own. */
+  saveEngineModel: (pick: ModelPick) => post<{ engine: ModelPick }>("/api/settings/models/engine", pick),
   saveModelSettings: (settings: ModelSettings) =>
     post<{ saved: ModelSettings }>("/api/settings/models", settings),
   saveClassifierEndpoint: (url: string) =>
@@ -1989,6 +2010,8 @@ export const api = {
   recentFiles: () => get<{ entries: DirEntry[] }>("/api/files/recents"),
   /** Managing files by hand: each returns where the thing now is. */
   renameFile: (from: string, to: string) => post<{ path: string }>("/api/files/rename", { from, to }),
+  /** Show a workspace file or folder in the host Mac's Finder. */
+  revealFile: (path: string) => post<{ path: string }>("/api/files/reveal", { path }),
   copyFile: (from: string, to?: string) => post<{ path: string }>("/api/files/copy", to ? { from, to } : { from }),
   trashFile: (path: string) => post<TrashedFile>("/api/files/trash", { path }),
   fileTrash: () => get<{ items: TrashedFile[] }>("/api/files/trash"),

@@ -9,7 +9,8 @@ import { basename, extname, join, normalize, relative, resolve, sep } from "node
 import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
-import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
+import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -52,7 +53,9 @@ import { historyEvents, type ChatEvent } from "./transcript.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
-import { copyEntry, dispositionOf, listDirectory, makeDir, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
+import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
+import { fileTainted } from "../risk/untrusted.js";
+import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
@@ -164,6 +167,8 @@ export interface ApiExtension {
 }
 
 export interface DashboardServerOptions {
+  /** What shows a file in the Mac's Finder (reveal.ts): the host's own unless a test gives another. */
+  opener?: Opener;
   /** Directory of built UI assets (vite dist). When set, non-/api paths are served. */
   staticDir?: string;
   /** How the catalogue reaches GitHub and the MCP registry. The platform's fetch unless a test says otherwise. */
@@ -311,6 +316,8 @@ function conversationLabeller(
       ...(c.role && faces.has(c.role) ? { face: faces.get(c.role) } : {}),
       ...(queued[c.id] ? { queued: queued[c.id] } : {}),
       ...(auto.has(c.id) ? { mode: kernel.chatMode(c.id) } : {}),
+      // Its own model on the chat engine, when it picked one; none follows the default.
+      ...(kernel.modelPicks.of(c.id) ? { modelPick: kernel.modelPicks.of(c.id) } : {}),
       // Its history holds text the owner did not write: the header says so and offers to trust it again.
       ...(taintLine(kernel.chatTaint(c.id)) ? { tainted: taintLine(kernel.chatTaint(c.id)) } : {}),
       // A browsing grant is live: the header names its sites and offers to end it.
@@ -802,6 +809,8 @@ export async function handleApiRequest(
       workspace: options.meta?.workspace ?? kernel.workspace.root,
       orchestratorId: orchestratorId(kernel.profile.ownerId),
       routes: kernel.routes() ?? null,
+      // The chat engine answering instead, by name: its chats run on their own picks, not the reasoning route.
+      ...(kernel.behaviour().engine === "sdk" ? { engine: SDK_ENGINE_NAME } : {}),
       // KOS's face rides on the status the dashboard already polls, so the
       // sidebar, the rail and the tab icon all draw the same one.
       face: kernel.kosFace(),
@@ -816,6 +825,8 @@ export async function handleApiRequest(
       restart: kernel.restartStatus(),
       // Whether the calendar module is on (docs/calendar.md): a field read, so the dashboard need not list the modules.
       calendar: kernel.calendar?.active === true,
+      // Show in Finder: only a Mac host has a Finder to show a file in.
+      finder: canReveal(options.opener ?? hostOpener()),
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
@@ -961,6 +972,7 @@ export async function handleApiRequest(
       providers: kernel.providerNames(),
       custom: kernel.customEndpoint() ?? null,
       classifier: kernel.classifierEndpoint() ?? null,
+      engine: kernel.engineModelDefault(),
     });
   }
 
@@ -986,6 +998,25 @@ export async function handleApiRequest(
     // the host to see it take effect.
     const warnings = kernel.applyModelSettings(settings);
     return ok({ saved: settings, routes: kernel.routes() ?? null, ...(warnings.length ? { warnings } : {}) });
+  }
+
+  /**
+   * What a chat's model chip offers: on the chat engine, the models it can
+   * run on its login and the chat's own pick; on the API loop, only the
+   * engine's name, and the chip reads the routes as it always has.
+   */
+  if (method === "GET" && path === "/api/chat/models") {
+    const id = queryParams(req.url).get("id") ?? undefined;
+    // Reading the list starts the engine: only for the dashboard's own page (its write key) or the owner's token.
+    const start = (options.token !== undefined && authorized(req, options.token)) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
+    return ok((await kernel.chatModels(id, { start })) ?? { engine: kernel.behaviour().engine });
+  }
+
+  /** The owner's default model on the chat engine, under any chat's own. */
+  if (method === "POST" && path === "/api/settings/models/engine") {
+    const refused = kernel.modelPickRefusal(body);
+    if (refused) return { status: 400, body: { error: refused } };
+    return ok({ engine: kernel.setEngineModelDefault(parseModelPick(body)) });
   }
 
   if (method === "GET" && path === "/api/models") {
@@ -2158,18 +2189,49 @@ export async function handleApiRequest(
    */
   if (method === "POST" && (path === "/api/files/rename" || path === "/api/files/copy" || path === "/api/files/mkdir")) {
     try {
-      if (path === "/api/files/rename") return ok(renameEntry(kernel.workspace, body.from, body.to));
-      if (path === "/api/files/copy") return ok(copyEntry(kernel.workspace, body.from, typeof body.to === "string" ? body.to : undefined));
+      // A file from outside text stays marked so under its new name, as KOS's own files.mv and files.cp keep it.
+      if (path === "/api/files/rename") {
+        const from = managedPath(kernel.workspace, body.from).rel;
+        const done = renameEntry(kernel.workspace, body.from, body.to);
+        kernel.carryOutside(from, done.path);
+        return ok(done);
+      }
+      if (path === "/api/files/copy") {
+        const from = managedPath(kernel.workspace, body.from).rel;
+        const done = copyEntry(kernel.workspace, body.from, typeof body.to === "string" ? body.to : undefined);
+        kernel.carryOutside(from, done.path);
+        return ok(done);
+      }
       return ok(makeDir(kernel.workspace, body.path));
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
 
+  /*
+   * Show in Finder: a workspace file selected in a Finder window on the Mac
+   * the host runs on (reveal.ts). The owner's act from the dashboard, past
+   * the token, write key and cross-site checks above; never a tool. It runs
+   * nothing, and is audited, refused or not.
+   */
+  if (method === "POST" && path === "/api/files/reveal") {
+    const args = { path: typeof body.path === "string" ? body.path : null };
+    const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: "files.reveal", args, result, isError, userId: kernel.profile.ownerId });
+    try {
+      const done = await reveal(kernel.workspace, body.path, options.opener ?? hostOpener());
+      audit("shown in Finder", false);
+      return ok(done);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      audit(message, true);
+      return { status: 400, body: { error: message } };
+    }
+  }
+
   // Office views, thumbnails, a file's facts, search, recents and the trash (filesroutes.ts).
   if (path.startsWith("/api/file")) {
     const range = req.headers?.range;
-    const files = await handleFilesRoute(kernel.workspace, { method, path, query: queryParams(req.url), body, ...(typeof range === "string" ? { range } : {}) }, defaultFilesDeps((slug) => kernel.manifest.get(slug)?.name));
+    const files = await handleFilesRoute(kernel.workspace, { method, path, query: queryParams(req.url), body, ...(typeof range === "string" ? { range } : {}) }, defaultFilesDeps((slug) => kernel.manifest.get(slug)?.name, (p) => fileTainted(p, { taintedFiles: kernel.outsideFiles() })));
     if (files) return files;
   }
 
@@ -3222,6 +3284,18 @@ export async function handleApiRequest(
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
     kernel.setChatMode(id, mode);
     return ok({ id, mode: kernel.chatMode(id) });
+  }
+
+  /** A chat's own model on the chat engine; one that picks nothing puts it back on the default. */
+  if (method === "POST" && path === "/api/conversations/model") {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id) return { status: 400, body: { error: "id required" } };
+    if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
+    if (kernel.behaviour().engine !== "sdk") return { status: 409, body: { error: "a chat picks its own model only on an engine with models of its own; on the API loop, pick the model for thinking" } };
+    const refused = kernel.modelPickRefusal(body);
+    if (refused) return { status: 400, body: { error: refused } };
+    kernel.setChatModel(id, parseModelPick(body));
+    return ok({ id, pick: kernel.modelPicks.of(id) ?? null });
   }
 
   if (method === "POST" && path === "/api/conversations/trust") {

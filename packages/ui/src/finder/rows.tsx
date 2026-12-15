@@ -125,8 +125,13 @@ export function rowProps(entry: DirEntry, h: RowHandlers): {
   };
 }
 
-/** A name, or the field it becomes while it is renamed: Return keeps it, Escape leaves it, the name chosen without its extension. */
-export function EntryName({ entry, h, className = "finder-name" }: { entry: DirEntry; h: RowHandlers; className?: string }): ReactElement {
+/**
+ * A name, or the field it becomes while it is renamed: Return keeps it,
+ * Escape leaves it, the name chosen without its extension. `wrap` lets a
+ * long name run to a second line, whole, rather than be cut in the middle:
+ * the narrow explorer, where the name has the row to itself.
+ */
+export function EntryName({ entry, h, className = "finder-name", wrap = false }: { entry: DirEntry; h: RowHandlers; className?: string; wrap?: boolean }): ReactElement {
   const field = useRef<HTMLInputElement>(null);
   const editing = h.editing === entry.path;
   useEffect(() => {
@@ -144,10 +149,10 @@ export function EntryName({ entry, h, className = "finder-name" }: { entry: DirE
         </Tooltip>
       );
     }
-    // A tile's name wraps to two lines; a row's is one line, cut in the middle.
-    if (className === "finder-tile-name") {
+    // A tile's name, and a narrow row's, wraps to two lines; a wide row's is one line, cut in the middle.
+    if (wrap || className === "finder-tile-name") {
       return (
-        <span className={className} title={entry.name}>
+        <span className={`${className}${wrap ? " finder-name--wrap" : ""}`} title={entry.name}>
           {entry.name}
         </span>
       );

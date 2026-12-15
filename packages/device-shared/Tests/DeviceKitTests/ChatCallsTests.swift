@@ -143,6 +143,11 @@ struct ChatCallsTests {
     let model = ChatModel()
     try draw(model, "chat.models", #"{"current":"gpt-5.5","choices":["gpt-5.5","gpt-5.4-mini"]}"#)
     #expect(model.models == .init(current: "gpt-5.5", choices: ["gpt-5.5", "gpt-5.4-mini"]))
+    #expect(model.models?.label("gpt-5.5") == "gpt-5.5")
+    // On the chat engine: "" is the default, and each choice has the engine's name.
+    try draw(model, "chat.models", #"{"current":"","choices":["","large"],"labels":{"":"Default: Large","large":"Large"}}"#)
+    #expect(model.models?.label(model.models?.current ?? "-") == "Default: Large")
+    #expect(model.models?.offered == true)
     try draw(model, "chat.mentions", #"{"q":"gar","mentions":[{"kind":"project","id":"garden","label":"Garden"}]}"#)
     #expect(model.mentions == [.init(kind: "project", id: "garden", label: "Garden")])
   }
