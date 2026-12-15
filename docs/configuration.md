@@ -32,6 +32,16 @@ SDK on your subscription), the model for each task class (reasoning, cheap,
 and builds), the custom endpoint and the classifier. Rates for pricing go
 under Spend.
 
+On the Claude Agent SDK engine a chat runs on the model picked on its
+composer's model chip, which offers the models the engine lists for its
+login (read from the engine, never kept in KOS) and a thinking level where
+the model takes one. A chat with no pick runs on the default set under
+Settings, Models, The model on Claude Code, else on the reasoning model when
+that is an Anthropic one, else on the engine's own default. A pick the login
+cannot run falls back to the default, once with a note to the owner, and the
+chat is put back on the default. On the API loop the chip picks the
+reasoning model for every chat, as before.
+
 ## Host
 
 ```
