@@ -1,27 +1,24 @@
 import { execFile } from "node:child_process";
-import { lstatSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
-
-import { opensInApp } from "@kos/shared";
+import { lstatSync, readdirSync } from "node:fs";
+import { dirname, isAbsolute } from "node:path";
 
 import type { Workspace } from "../store/workspace.js";
 import { isReserved } from "./files.js";
 
 /**
- * Handing a workspace file to the Mac the host runs on: Show in Finder
- * (`open -R`), and Open with the default app (`open`) for a document.
+ * Show in Finder: a workspace file or folder selected in a Finder window on
+ * the Mac the host runs on (`open -R`). It runs nothing; Open with the
+ * default app is left out on purpose (docs/security.md, "Show in Finder").
  *
  * The owner's own act from the dashboard, never a tool: a route behind the
  * token, the write key and the cross-site check like every change, audited
  * by the caller. The path goes through the jail (no traversal, no link out),
  * never names KOS's own files or a hidden one, and is handed to
- * /usr/bin/open as one argument of an array, never through a shell. Opening
- * runs whatever app claims the file, so only a plain document by an
- * allowlisted extension (`opensInApp`) is opened: no bundle, no script, nothing with an
- * execute bit (docs/security.md, "Show in Finder").
+ * /usr/bin/open as one argument of an array, never through a shell. A
+ * bundle is never shown, nor a folder that holds one: Finder showing a
+ * folder registers the bundles in it with LaunchServices, which is how an
+ * app an agent wrote would become the default for a kind of file.
  */
-
-export type HandOff = "reveal" | "open";
 
 /** What runs `open`, and on which platform: the host's own unless a test gives another. */
 export interface Opener {
@@ -31,6 +28,9 @@ export interface Opener {
 
 const OPEN = "/usr/bin/open";
 const RUN_MS = 10_000;
+
+/** Names macOS treats as a bundle when they are folders: an app, a plug-in, an extension. */
+export const BUNDLE = /\.(app|bundle|framework|plugin|appex|prefpane|saver|qlgenerator|kext|xpc|mdimporter|service|wdgt)$/i;
 
 export function hostOpener(): Opener {
   return {
@@ -42,36 +42,45 @@ export function hostOpener(): Opener {
   };
 }
 
-/** Whether the host can hand a file to Finder at all: only a Mac's has one. */
-export const canHandOff = (opener: Opener): boolean => opener.platform === "darwin";
+/** Whether the host can show a file in Finder at all: only a Mac's has one. */
+export const canReveal = (opener: Opener): boolean => opener.platform === "darwin";
 
-export class HandOffRefused extends Error {}
+export class RevealRefused extends Error {}
 
-/** The absolute path to hand over, or a refusal saying why. */
-export function handOffTarget(ws: Workspace, path: unknown, how: HandOff): string {
-  if (typeof path !== "string" || path.trim() === "") throw new HandOffRefused("path required");
-  if (isAbsolute(path)) throw new HandOffRefused("a workspace path, not an absolute one");
+/** A folder entry that could be a bundle: named as one and anything but a plain file (a folder, or a link that may lead to one). */
+function bundleIn(dir: string): string | undefined {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).find((e) => BUNDLE.test(e.name) && !e.isFile())?.name;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The absolute path to show, or a refusal saying why. */
+export function revealTarget(ws: Workspace, path: unknown): string {
+  if (typeof path !== "string" || path.trim() === "") throw new RevealRefused("path required");
+  if (isAbsolute(path)) throw new RevealRefused("a workspace path, not an absolute one");
   const segments = path.replace(/\\/g, "/").split("/").filter((s) => s !== "" && s !== ".");
-  if (segments.some((s) => s.startsWith("."))) throw new HandOffRefused("hidden files are not handed out");
-  if (isReserved(ws.root, path)) throw new HandOffRefused("KOS's own files are not handed out");
+  if (!segments.length) throw new RevealRefused("the workspace itself is not shown; show a folder in it");
+  if (segments.some((s) => s.startsWith("."))) throw new RevealRefused("hidden files are not shown");
+  if (isReserved(ws.root, path)) throw new RevealRefused("KOS's own files are not shown");
   const abs = ws.resolve(path);
   let stat;
   try {
     stat = lstatSync(abs);
   } catch {
-    throw new HandOffRefused(`no such file or folder: ${path}`);
+    throw new RevealRefused(`no such file or folder: ${path}`);
   }
-  if (how === "reveal") return abs;
-  if (!stat.isFile()) throw new HandOffRefused("only a document opens in its app; use Show in Finder");
-  if ((stat.mode & 0o111) !== 0) throw new HandOffRefused("an executable file is not opened; use Show in Finder");
-  if (!opensInApp(basename(abs))) throw new HandOffRefused("this kind of file is not opened from KOS; use Show in Finder");
+  if (segments.some((s, i) => BUNDLE.test(s) && (i < segments.length - 1 || !stat.isFile()))) throw new RevealRefused("an app or other bundle is not shown in Finder");
+  const bundle = bundleIn(dirname(abs));
+  if (bundle) throw new RevealRefused(`this folder holds a bundle (${bundle}), which Finder would register; not shown`);
   return abs;
 }
 
-/** Hands the file over. Refused off a Mac, and for any path handOffTarget refuses. */
-export async function handOff(ws: Workspace, path: unknown, how: HandOff, opener: Opener): Promise<{ path: string; how: HandOff }> {
-  if (!canHandOff(opener)) throw new HandOffRefused("only a Mac host can show a file in Finder");
-  const abs = handOffTarget(ws, path, how);
-  await opener.run(OPEN, how === "reveal" ? ["-R", abs] : [abs]);
-  return { path: path as string, how };
+/** Shows it in Finder. Refused off a Mac, and for any path revealTarget refuses. */
+export async function reveal(ws: Workspace, path: unknown, opener: Opener): Promise<{ path: string }> {
+  if (!canReveal(opener)) throw new RevealRefused("only a Mac host can show a file in Finder");
+  const abs = revealTarget(ws, path);
+  await opener.run(OPEN, ["-R", abs]);
+  return { path: path as string };
 }

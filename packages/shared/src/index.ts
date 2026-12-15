@@ -395,5 +395,3 @@ export {
   TRUSTED_AGAIN,
   type BrowsingGrant,
 } from "./browsegrant.js";
-
-export { OPENABLE_EXTENSIONS, opensInApp } from "./handoff.js";

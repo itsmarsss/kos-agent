@@ -52,7 +52,8 @@ import { historyEvents, type ChatEvent } from "./transcript.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
-import { canHandOff, handOff, hostOpener, type Opener } from "./reveal.js";
+import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
+import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
@@ -165,7 +166,7 @@ export interface ApiExtension {
 }
 
 export interface DashboardServerOptions {
-  /** What hands a file to the Mac's Finder or its default app (reveal.ts): the host's own unless a test gives another. */
+  /** What shows a file in the Mac's Finder (reveal.ts): the host's own unless a test gives another. */
   opener?: Opener;
   /** Directory of built UI assets (vite dist). When set, non-/api paths are served. */
   staticDir?: string;
@@ -819,8 +820,8 @@ export async function handleApiRequest(
       restart: kernel.restartStatus(),
       // Whether the calendar module is on (docs/calendar.md): a field read, so the dashboard need not list the modules.
       calendar: kernel.calendar?.active === true,
-      // Show in Finder and Open with the default app: only a Mac host has a Finder to show a file in.
-      finder: canHandOff(options.opener ?? hostOpener()),
+      // Show in Finder: only a Mac host has a Finder to show a file in.
+      finder: canReveal(options.opener ?? hostOpener()),
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
@@ -2172,18 +2173,17 @@ export async function handleApiRequest(
   }
 
   /*
-   * A workspace file handed to the Mac the host runs on: shown in Finder,
-   * or a document opened in its default app (reveal.ts). The owner's act
-   * from the dashboard, past the token, write key and cross-site checks
-   * above; never a tool. Each is audited, refused or not.
+   * Show in Finder: a workspace file selected in a Finder window on the Mac
+   * the host runs on (reveal.ts). The owner's act from the dashboard, past
+   * the token, write key and cross-site checks above; never a tool. It runs
+   * nothing, and is audited, refused or not.
    */
-  if (method === "POST" && (path === "/api/files/reveal" || path === "/api/files/open-default")) {
-    const how = path === "/api/files/reveal" ? "reveal" : "open";
+  if (method === "POST" && path === "/api/files/reveal") {
     const args = { path: typeof body.path === "string" ? body.path : null };
-    const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: `files.${how}`, args, result, isError, userId: kernel.profile.ownerId });
+    const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: "files.reveal", args, result, isError, userId: kernel.profile.ownerId });
     try {
-      const done = await handOff(kernel.workspace, body.path, how, options.opener ?? hostOpener());
-      audit(how === "reveal" ? "shown in Finder" : "opened in its default app", false);
+      const done = await reveal(kernel.workspace, body.path, options.opener ?? hostOpener());
+      audit("shown in Finder", false);
       return ok(done);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -2195,7 +2195,7 @@ export async function handleApiRequest(
   // Office views, thumbnails, a file's facts, search, recents and the trash (filesroutes.ts).
   if (path.startsWith("/api/file")) {
     const range = req.headers?.range;
-    const files = await handleFilesRoute(kernel.workspace, { method, path, query: queryParams(req.url), body, ...(typeof range === "string" ? { range } : {}) }, defaultFilesDeps((slug) => kernel.manifest.get(slug)?.name));
+    const files = await handleFilesRoute(kernel.workspace, { method, path, query: queryParams(req.url), body, ...(typeof range === "string" ? { range } : {}) }, defaultFilesDeps((slug) => kernel.manifest.get(slug)?.name, (p) => fileTainted(p, { taintedFiles: kernel.outsideFiles() })));
     if (files) return files;
   }
 
