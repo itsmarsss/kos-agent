@@ -41,7 +41,7 @@ describe("the page's history, kept to itself", () => {
       replaceState(_s: unknown, _t: string, u?: string): void {
         calls.push(`replace ${u ?? ""}`);
       }
-      pushState(): void {
+      pushState(..._args: unknown[]): void {
         calls.push("push");
       }
       back(): void {
