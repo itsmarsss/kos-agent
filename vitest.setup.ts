@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
+
+// vitest.home-setup.ts gave the run a home of its own; a test that found the owner's would write into their ~/.kos.
+if (homedir() === userInfo().homedir) throw new Error("tests must run with vitest.home-setup.ts: HOME is the owner's");
 
 /**
  * A Chrome test (`*.chrome.test.ts`) never leaves a Chrome running or its

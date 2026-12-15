@@ -102,7 +102,13 @@ describe.skipIf(!CHROME)("Back and Forward, in a real Chrome", () => {
     ws?.close();
     if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (profile) {
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {
+        // The OS clears tmp.
+      }
+    }
   });
 
   it("tells Back from a link, and Forward from both", async () => {
