@@ -309,7 +309,9 @@ could have triggered.
 | Dec 14 | #653 | L | Chips drawn from a decoded name could show a bidi override or a line break, reading as another file. | `refLabel` (web, toasts, file cards, Discord) and `RefId.label` (Swift) strip Unicode format characters and keep a label to one line. Tested. |
 | Dec 14 | #653 | L | A pasted path with escapes is looked up on disk, which a guest or a schedule could use to learn what exists. | Only on the owner's own turn; guests and schedules never reach the lookup. Escapes resolve through the jail like any path (`..%2F` refused). Tested. |
 | Dec 14 | #653 | L | A file really named with an escape ("a%20b.pdf") reads as the decoded name in a chip. | The harness and the file cards fall back to the name as written when the decoded one is missing. Accepted for pure-render chips (Markdown, toasts, Swift), which cannot look on disk: the label is only words. |
-| Dec 15 | feat/job-trust | M, injection, accepted | The owner set job 20 to post without asking although its skill writes today's row from a LeetCode page each morning, so every post was held and, unanswered, failed. A tampered page could post a wrong title or link to its channel. | `trustRows` on the template: set only by the owner (dashboard switch, `kos cron template <id> set` or `trust on`), refused from every tool call and on any new job; held rows of that template post unasked with the format, escaping, field cap, secret scrub and destination unchanged, previews off, and a `notify.trusted_post` audit entry each. Tested. |
+| Dec 15 | #654 | M, injection, accepted | The owner set job 20 to post without asking although its skill writes today's row from a LeetCode page each morning, so every post was held and, unanswered, failed. A tampered page could post a wrong title or link to its channel. | `trustRows` on the template: set only by the owner (dashboard switch, `kos cron template <id> set` or `trust on`), refused from every tool call and on any new job; rows of that template marked by the job's own runs alone post unasked with the format, escaping, field cap, secret scrub and destination unchanged, previews off, and a `notify.trusted_post` audit entry each. Tested. |
+| Dec 15 | #654 audit | L, injection | Trust covered every writer of the table: a tainted write by another chat in the project, or a guest's turn, would post unasked. | Each mark keeps the job whose run wrote it, dropped once any other turn writes the row; trust covers only marks the job's own runs alone made. Tested. |
+| Dec 15 | #654 audit | L, injection | A trusted row's post addressed elsewhere asked without the exact post and its hash, so the yes was not bound to what was sent. | Stamped as a held post is when its row is held or trusted and it goes elsewhere; previews stay off on the approved send. Tested. |
 
 ## Connected accounts
 
@@ -638,10 +640,14 @@ table or column renamed and go with one dropped.
 Trusted rows. The owner may set a template's `trustRows` (the schedule's
 "Posts without asking, even when its rows came from the web" switch, or
 `kos cron template <id> trust on`, or `"trustRows": true` in the file
-`set` takes). A row that would be held then posts without asking. Nothing
-else loosens: the words, query and destination are the stored ones, each
+`set` takes). A row that would be held then posts without asking, but
+only when the job's own runs alone marked it: each mark keeps the job whose
+run wrote it (`job` on the mark), and loses it once any other turn (a chat
+in the project, a guest's turn, another job) writes that row, which then
+asks as before. Nothing else loosens: the words, query and destination are the stored ones, each
 value is escaped and capped, the post is scrubbed for secrets, a post
-elsewhere or with words of the model's own still asks, and its addresses
+elsewhere or with words of the model's own still asks (stamped with the
+exact post and its hash, as a held one), and its addresses
 draw no preview (a marked row turns previews off even in a clean run, an
 approved held row too). Each such post is kept in the audit log as
 `notify.trusted_post`, with its job, row and destination. Only the
