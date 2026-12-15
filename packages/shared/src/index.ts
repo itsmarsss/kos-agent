@@ -331,6 +331,17 @@ export {
   type ChatMode,
   type ChatModeName,
 } from "./chatmode.js";
+export {
+  effectivePick,
+  engineModel,
+  MODEL_EFFORTS,
+  parseModelPick,
+  pickLabel,
+  type EngineChoice,
+  type EngineModel,
+  type ModelEffort,
+  type ModelPick,
+} from "./chatmodel.js";
 export type {
   Cell as ViewCell,
   DocView,
