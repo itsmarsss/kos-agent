@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown
 import { bytesWords, errorWords, timeWords } from "@kos/shared";
 
 import { api, type FileContent, type FileText } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { FileIcon, previewable } from "./FileIcon.js";
 import { ImageView, isSvgPath, svgDataUrl } from "./FileThumb.js";
 import { highlights, tokenize } from "./highlight.js";
@@ -299,6 +300,8 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
     const layer = openLayer(() => sheet.current);
     return layer.close;
   }, [open]);
+  // Back shuts the preview, Quick Look's too, and leaves the page under it.
+  useBackCloses(open, onClose);
 
   const local = path ? locals?.[path] : undefined;
   const isLocal = local !== undefined;

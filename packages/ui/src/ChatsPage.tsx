@@ -72,6 +72,8 @@ import { undoAnchors } from "./undoAnchors.js";
 import { UnsentNote } from "./UnsentNote.js";
 import { toast, Toast } from "./Toast.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
+import { useBackCloses } from "./backcloses.js";
+import { useKeptScroll } from "./scrollmemory.js";
 import { useReach } from "./reach.js";
 import { useStable } from "./stable.js";
 
@@ -586,7 +588,10 @@ export function ChatsPage({
   };
   const boxRef = useRef<HTMLDivElement>(null);
   const threadScroll = useOverlayScroll(boxRef);
-  const railScroll = useOverlayScroll<HTMLDivElement>();
+  const railRef = useRef<HTMLDivElement>(null);
+  const railScroll = useOverlayScroll(railRef);
+  // Back to the chats lands the list where it was, as it does the thread.
+  useKeptScroll(railRef, "chats-rail");
   const inlineScroll = useOverlayScroll<HTMLDivElement>();
 
   const active = conversations.find((c) => c.id === activeId);
@@ -819,7 +824,8 @@ export function ChatsPage({
   }, [foundAt]);
 
   // The live turn grows as it streams, so it is part of what pins the scroll.
-  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length], `${activeId}:${sendingIn === activeId}`);
+  // Back to a thread read part way (from an artifact it made, say) opens where it was left.
+  useStickToBottom(boxRef, [events, sendingIn, activeId, live?.steps.length, live?.text, asides.length], `${activeId}:${sendingIn === activeId}`, activeId ? `thread:${activeId}` : undefined);
 
   // The orchestrator lives above the list: it is how work gets routed, not one
   // of the threads the routing produces.
@@ -856,6 +862,8 @@ export function ChatsPage({
    * its folder; a project, what its chats make.
    */
   const [inline, setInline] = useState<string>();
+  // Back shuts the artifact open in place of the thread, once its editing is finished, and leaves the chat.
+  useBackCloses(inline !== undefined, () => void (viewer.current?.settle() ?? Promise.resolve()).then(() => setInline(undefined)));
   const projectSlug = project?.slug;
   const agentName = agent?.name;
   const railOwner = useMemo<RailOwner | undefined>(

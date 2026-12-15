@@ -1,5 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
+import { arrivalCount, keepPlace, keptPlace } from "./navhistory.js";
+import { restoreTo } from "./scrollmemory.js";
 import { isCoarse } from "./touch.js";
 
 /** The composer after a send that failed: the words back, unless the owner has typed something new since. */
@@ -64,8 +66,15 @@ export function useStickToBottom<T extends HTMLElement>(
    * being written.
    */
   openOn: unknown = deps[0],
+  /**
+   * The thread's name in the tab's history: where the reader was in it is
+   * kept per entry, and Back or Forward to it opens there, not at the newest.
+   */
+  memory?: string,
 ): void {
   const stick = useRef(true);
+  /** The arrival a place was last put back for: once per Back, not again when a message goes out. */
+  const putBack = useRef(-1);
 
   useEffect(() => {
     const el = ref.current;
@@ -84,12 +93,18 @@ export function useStickToBottom<T extends HTMLElement>(
      * a wheel or touch upward lets go at once.
      */
     let snapping = false;
+    /** Where the reader is, for Back to bring them to: -1 at the newest, which follows on. */
+    const keep = (): void => {
+      if (memory) keepPlace(memory, stick.current ? -1 : el.scrollTop);
+    };
     const onScroll = (): void => {
       if (snapping) {
         snapping = false;
+        keep();
         return;
       }
       stick.current = atBottom();
+      keep();
     };
     const onWheel = (e: WheelEvent): void => {
       if (e.deltaY < 0) stick.current = false;
@@ -170,11 +185,19 @@ export function useStickToBottom<T extends HTMLElement>(
 
   // A conversation opens at its newest message, not its oldest; so does a
   // message the owner just sent.
+  // Back or Forward to a thread read part way opens where it was left, as it loads in.
   useEffect(() => {
-    stick.current = true;
     const el = ref.current;
+    const kept = memory && putBack.current !== arrivalCount() ? keptPlace(memory) : undefined;
+    putBack.current = arrivalCount();
+    if (el && kept !== undefined && kept >= 0) {
+      stick.current = false;
+      return restoreTo({ get: () => el.scrollTop, set: (y) => (el.scrollTop = y) }, kept, el);
+    }
+    stick.current = true;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [ref, openOn]);
+    return undefined;
+  }, [ref, openOn, memory]);
 }
 
 /** Something in a draft that looks like a secret, where it is, and what it would be kept as. */
