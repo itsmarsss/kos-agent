@@ -399,6 +399,30 @@ and what holds:
   read-only scopes, and its tools: Microsoft's `download-bytes` takes only
   a plain relative Graph path, and the tool that mints download links is
   not enabled. A supply-chain change needs a new pin, reviewed.
+- **A pasted Google return address.** On a KOS the browser cannot reach
+  at localhost (a VM, a container), Google's return to
+  `http://localhost:<port>/oauth2callback` fails to load and the owner
+  pastes its address on Settings > Connections
+  (`POST /api/connections/accounts/<id>/signin/return`,
+  `google/callback.ts`). Only the owner sends it: a route behind the
+  token, the write key and the cross-site check, never a tool. KOS takes
+  `http` on `localhost` or `127.0.0.1` at the callback port and the path
+  `/oauth2callback` alone, Google's parameters alone (`code`, `state`,
+  `scope`, `authuser`, `prompt`, `iss`, `hd`), each once and of Google's
+  shape, and a `state` equal to the one on the waiting sign-in's own
+  Google page: workspace-mcp in single-user mode would otherwise take a
+  stateless callback as the latest sign-in's. The request it delivers is
+  rebuilt from those parameters, to `127.0.0.1` (where workspace-mcp
+  2.7.0 binds its callback: the host of `WORKSPACE_MCP_BASE_URI`,
+  `localhost`, as IPv4), never to the pasted host, so the paste cannot
+  point KOS at another address or path. One delivery per sign-in: the
+  server spends the state on it, so a second paste, or one after the
+  sign-in ended, is refused before it is sent; one the server refuses
+  ends the sign-in. The code is a secret: never in an answer, an error
+  or the audit log (which records only the account and the outcome),
+  watched for by the scrubber from the moment it arrives, and the
+  server's answer page is not passed on. What lands is then checked as
+  any sign-in is (the pinned address, read-only scopes).
 - **Device login.** Microsoft's sign-in is a device code. The code and its
   page are shown on Settings and in `kos connections` alone, never to the
   model, and only Microsoft's own device-login page is shown or opened.
