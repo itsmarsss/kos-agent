@@ -202,6 +202,12 @@ describe("the sites' link", () => {
     expect(sitesBaseUrl({ KOS_SITES_URL: "http://0.0.0.0:4318", KOS_SITES_PUBLIC_URL: "  " })).toBe("http://0.0.0.0:4318");
   });
 
+  it("is where they are served when the public address is not an http or https url", () => {
+    for (const bad of ["kos.tail1234.ts.net:8443", "javascript:alert(1)", "file:///etc/passwd", "https://"]) {
+      expect(sitesBaseUrl({ KOS_SITES_URL: "http://0.0.0.0:4318", KOS_SITES_PUBLIC_URL: bad })).toBe("http://0.0.0.0:4318");
+    }
+  });
+
   it("is nothing while sites are not served, whatever the public address", () => {
     expect(sitesBaseUrl({ KOS_SITES_PUBLIC_URL: "https://kos.tail1234.ts.net:8443" })).toBeUndefined();
   });

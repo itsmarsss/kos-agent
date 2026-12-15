@@ -111,8 +111,19 @@ const CSP = [
 export function sitesBaseUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const served = env.KOS_SITES_URL?.trim();
   if (!served) return undefined;
-  const url = env.KOS_SITES_PUBLIC_URL?.trim() || served;
-  return url.replace(/\/+$/, "");
+  return (publicSitesUrl(env.KOS_SITES_PUBLIC_URL) ?? served).replace(/\/+$/, "");
+}
+
+/** KOS_SITES_PUBLIC_URL when it is an http or https address, else nothing, so a mistyped one never becomes a link. */
+function publicSitesUrl(raw: string | undefined): string | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" || url.protocol === "http:" ? text : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface Site {
