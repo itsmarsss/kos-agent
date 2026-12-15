@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
+import { Skeleton } from "@kos/kit";
 import { bytesWords } from "@kos/shared";
 
 import { api, type FileInfo } from "../api.js";
@@ -34,12 +35,23 @@ export function useFileInfo(path: string | null, version?: number): { info: File
   return { info, error };
 }
 
+/** The facts' rows while they are read, a row's height each. */
+function FactsLoading(): ReactElement {
+  return (
+    <div className="finder-facts-list finder-facts-list--loading" aria-hidden="true">
+      {[38, 52, 30, 46].map((w, i) => (
+        <Skeleton key={i} width={`${w}%`} height={10} />
+      ))}
+    </div>
+  );
+}
+
 function where(path: string, rootName: string): string {
   const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   return parent ? `${rootName} › ${parent.split("/").join(" › ")}` : rootName;
 }
 
-export function FileFacts({ path, version, rootName = "Workspace", compact = false }: { path: string; version?: number; rootName?: string; compact?: boolean }): ReactElement {
+export function FileFacts({ path, version, rootName = "Workspace", compact = false, art = true }: { path: string; version?: number; rootName?: string; compact?: boolean; /** Off where the file is drawn already, above (the columns' preview). */ art?: boolean }): ReactElement {
   const { info, error } = useFileInfo(path, version);
   const name = path.split("/").pop() ?? path;
   const kind = info?.kind ?? "file";
@@ -58,17 +70,20 @@ export function FileFacts({ path, version, rootName = "Workspace", compact = fal
     : [];
   return (
     <div className={`finder-facts${compact ? " finder-facts--compact" : ""}`}>
-      <div className="finder-facts-art">
-        {kind === "dir" ? (
-          <span className="files-thumb">
-            <FileIcon name={name} kind="dir" size={56} />
-          </span>
-        ) : (
-          <Thumb path={path} name={name} edge={512} iconSize={56} {...(version !== undefined ? { version } : {})} />
-        )}
-      </div>
-      <p className="finder-facts-name">{name}</p>
+      {art && (
+        <div className="finder-facts-art">
+          {kind === "dir" ? (
+            <span className="files-thumb">
+              <FileIcon name={name} kind="dir" size={56} />
+            </span>
+          ) : (
+            <Thumb path={path} name={name} edge={512} iconSize={56} {...(version !== undefined ? { version } : {})} />
+          )}
+        </div>
+      )}
+      {art && <p className="finder-facts-name">{name}</p>}
       {error && <p className="hint">{error}</p>}
+      {!info && !error && compact && <FactsLoading />}
       {info && (
         <dl className="finder-facts-list">
           {facts.map(([k, v]) => (

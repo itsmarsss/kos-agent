@@ -8107,6 +8107,36 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   outline: none;
 }
 
+/* The narrow explorer's list (ListView compact): one column, no head, the
+   name given the row and run to a second line whole, a folder's name set
+   apart by weight, the size and date quiet at the right only where there
+   is room. Rows grow with their names; the guides run their full height. */
+.finder-list--compact { padding-top: 0.25rem; }
+.finder-row--compact { display: flex; height: auto; min-height: var(--finder-row); padding-block: 0.2rem; }
+.finder-list--compact .finder-row:nth-child(even):not(.is-selected, .is-drop) { background: none; }
+.finder-list--compact .finder-row:hover:not(.is-selected, .is-drop) { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.finder-row--compact .finder-col--name { flex: 1; align-items: flex-start; overflow: visible; white-space: normal; }
+.finder-row--compact .finder-col--name > :is(.finder-disclose, svg) { margin-top: calc((1.3em - 0.95rem) / 2 + 0.05rem); }
+.finder-row--compact .finder-col--name > svg { margin-top: calc((1.3em - 16px) / 2); }
+.finder-row--compact .finder-name-wrap { align-items: flex-start; flex-direction: column; gap: 0.1rem; }
+.finder-row--compact .finder-where { max-width: 100%; }
+.finder-name--wrap {
+  flex: none;
+  max-width: 100%;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.finder-row--dir .finder-name { font-weight: 500; }
+.finder-row-meta { display: none; flex: none; align-self: flex-start; margin-left: auto; padding-left: 0.6rem; color: var(--faint); font-size: var(--text-xs); line-height: calc(var(--text-base) * 1.3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@container finder (min-width: 440px) {
+  .finder-row-meta { display: block; }
+}
+
 /* Chosen, in every view: the dashboard's own selected tint, stronger while the view has the keys, grey when it does not; the words keep their colour. */
 .finder { --finder-chosen: color-mix(in srgb, var(--accent) 26%, transparent); --finder-chosen-idle: color-mix(in srgb, var(--text) 10%, transparent); }
 .finder-row.is-selected, .finder-crow.is-selected { background: var(--finder-chosen-idle); }
@@ -8148,11 +8178,55 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-columns { display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
 .finder-column { flex: none; width: 14.5rem; height: 100%; overflow-y: auto; padding: 0.3rem; box-sizing: border-box; border-right: 1px solid var(--line); }
 .finder-column.is-drop { background: var(--accent-dim); }
-.finder-column--preview { width: 19rem; padding: 1.1rem 1rem; display: flex; flex-direction: column; gap: 0.9rem; border-right: 0; }
+/* The preview takes what the columns leave, never less than a reading width, so a chosen file reads at a size. */
+.finder-column--preview { flex: 1 0 22rem; width: auto; max-width: 46rem; padding: 0.9rem 1rem 1.1rem; display: flex; flex-direction: column; border-right: 0; }
 .finder-crow { display: flex; align-items: center; gap: 0.45rem; height: var(--finder-row); padding: 0 0.45rem; border-radius: var(--r-sm); font-size: var(--text-base); cursor: default; user-select: none; -webkit-user-select: none; }
 .finder-crow .finder-name { flex: 1; }
 .finder-crow > svg:last-child:not(.fi) { flex: none; color: var(--faint); }
-.finder-preview-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
+.finder-preview-acts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+/* The chosen file, previewed (FilePeek.tsx): a box of one size whatever is
+   in it, lines while it is read, the name, what can be done, then a few
+   facts. Nothing in it changes height as the choice moves. */
+.finder-peek { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.finder-peek-art {
+  position: relative;
+  flex: none;
+  height: clamp(15rem, 52vh, 32rem);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel);
+}
+.finder-peek-art > :is(.files-thumb, .finder-peek-mark) { position: absolute; inset: 0.75rem; width: auto; height: auto; display: grid; place-items: center; background: none; color: var(--faint); }
+.finder-peek-art .files-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-xs); }
+.finder-peek-skeleton { position: absolute; inset: 0; display: block; border-radius: 0; }
+.finder-peek-shot { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.finder-peek-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
+/* A document read from its top, a step smaller, and scrolled in its box. */
+.finder-peek-contents { height: 100%; overflow: auto; overscroll-behavior: contain; font-size: var(--text-sm); }
+.finder-peek-contents .preview-md { max-width: none; padding: 0.75rem 0.9rem; }
+.finder-peek-contents .preview-pre { padding: 0.7rem 0.8rem; font-size: var(--text-xs); }
+.finder-peek-contents.is-office { overflow: hidden; display: flex; flex-direction: column; }
+.finder-peek-contents.is-office > .office { flex: 1; min-height: 0; }
+.finder-peek-contents :is(.office-doc, .ov-sheet-scroll, .ov-deck) { height: 100%; max-height: none; }
+.finder-peek-contents .ov-deck { padding: 0.75rem; gap: 0.75rem; }
+.finder-peek-name { margin: 0; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.finder-peek .finder-facts-list { margin: 0; padding-top: 0.6rem; }
+.finder-peek .finder-facts-list > div { grid-template-columns: 4.75rem minmax(0, 1fr); }
+.finder-peek .finder-facts-list dt { text-align: left; }
+.finder-facts-list--loading { display: grid; gap: 0.55rem; }
+/* A file read: lines in its shape until it arrives. */
+.preview-loading { display: grid; gap: 0.6rem; width: 100%; padding: 1rem 1.1rem; box-sizing: border-box; align-content: start; }
+
+/* A file opened (FileView.tsx), in the folder's place under the toolbar: its
+   head a Quick Look's, its body the whole room, scrolled in itself. */
+.finder-fileview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; outline: none; background: var(--bg); }
+.finder-fileview-head { flex: none; background: var(--panel); }
+.finder-fileview-head .preview-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+.finder-fileview-body { min-height: 0; }
+.finder-fileview-body .preview-md { padding: 1.5rem 2rem 3rem; }
+.finder-fileview-body .preview-frame { height: 100%; }
 
 /* A thing's picture and facts: the last column, and Get Info. */
 .finder-facts { display: flex; flex-direction: column; align-items: center; gap: 0.7rem; min-width: 0; }

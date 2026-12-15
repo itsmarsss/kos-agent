@@ -52,6 +52,8 @@ beforeEach(() => {
     return f;
   });
   vi.spyOn(api, "imageUrl").mockResolvedValue("blob:cat");
+  vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0 });
+  vi.spyOn(api, "artifacts").mockResolvedValue([]);
   (URL as unknown as { revokeObjectURL?: (u: string) => void }).revokeObjectURL ??= () => undefined;
 });
 
@@ -80,10 +82,16 @@ describe("the project explorer", () => {
     expect(screen.getByText("plan.md")).toBeTruthy();
   });
 
-  it("looks at a file in Quick Look and leaves for Files only when asked", async () => {
+  it("glances at a file on Space, opens it on the Files page on a double press, and shows its folder only when asked", async () => {
     const h = open();
-    fireEvent.doubleClick(await screen.findByText("plan.md"));
+    fireEvent.mouseDown(await screen.findByText("plan.md"));
+    fireEvent.keyDown(document.querySelector(".finder-main")!, { key: " " });
     expect(await screen.findByText("Tiles first.")).toBeTruthy();
+    fireEvent.keyDown(document.querySelector(".finder-main")!, { key: " " });
+    await waitFor(() => expect(screen.queryByText("Tiles first.")).toBeNull());
+    fireEvent.doubleClick(row(`${root}/plan.md`));
+    await waitFor(() => expect(window.location.hash).toBe(`#/files/${encodeURIComponent(`${root}/plan.md`)}?open=1`));
+    window.location.hash = "";
     expect(h.onOpenInFiles).not.toHaveBeenCalled();
     fireEvent.contextMenu(row(`${root}/plan.md`), { clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Show in Files/ }));

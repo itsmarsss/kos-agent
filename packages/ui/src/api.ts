@@ -39,6 +39,8 @@ export interface Status {
   restart?: RestartState;
   /** Whether the calendar module is on; absent from a KOS without one. */
   calendar?: boolean;
+  /** Whether the host is a Mac, whose Finder can show a workspace file (Show in Finder); absent from an older host. */
+  finder?: boolean;
   /** iMessage, when a thread is configured: watching, or why not. */
   imessage?: { state: "watching" | "skipped" | "failed"; detail?: string };
   /** Which model answers each task class, when the router can say. */
@@ -1987,6 +1989,10 @@ export const api = {
   recentFiles: () => get<{ entries: DirEntry[] }>("/api/files/recents"),
   /** Managing files by hand: each returns where the thing now is. */
   renameFile: (from: string, to: string) => post<{ path: string }>("/api/files/rename", { from, to }),
+  /** Show a workspace file or folder in the host Mac's Finder. */
+  revealFile: (path: string) => post<{ path: string }>("/api/files/reveal", { path }),
+  /** Open a workspace document in the host Mac's default app for it; the host refuses anything but a plain document. */
+  openFileInApp: (path: string) => post<{ path: string }>("/api/files/open-default", { path }),
   copyFile: (from: string, to?: string) => post<{ path: string }>("/api/files/copy", to ? { from, to } : { from }),
   trashFile: (path: string) => post<TrashedFile>("/api/files/trash", { path }),
   fileTrash: () => get<{ items: TrashedFile[] }>("/api/files/trash"),

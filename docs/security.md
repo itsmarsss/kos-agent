@@ -419,7 +419,7 @@ route that makes the host's desktop act, so its threat model:
   `.webloc`, an HTML page (its scripts run from `file://`) or a macro
   document turns a click into code. So Open takes only a regular file
   (never a folder, so never a bundle), with no execute bit, by an
-  allowlist of document, picture and media extensions (`OPENABLE`); the
+  allowlist of document, picture and media extensions (`OPENABLE_EXTENSIONS`, `@kos/shared`); the
   rest is refused with "use Show in Finder". A file whose default app the
   owner changed opens in that app: their choice.
 - **Audit.** Every request, done or refused, is an audit row
