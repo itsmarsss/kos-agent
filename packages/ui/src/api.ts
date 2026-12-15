@@ -1767,6 +1767,8 @@ export const api = {
   updateAccount: (id: string, patch: AccountPatch) => post<ConnectionsView>(`/api/connections/accounts/${id}`, patch),
   /** Reconnect: a new sign-in for the account. */
   accountSignIn: (id: string) => post<ConnectionsView>(`/api/connections/accounts/${id}/signin`),
+  /** Finish a Google sign-in from the address its page was sent back to, for a KOS the browser cannot reach at localhost. */
+  returnAccountSignIn: (id: string, url: string) => post<ConnectionsView>(`/api/connections/accounts/${id}/signin/return`, { url }),
   cancelAccountSignIn: (id: string) => post<ConnectionsView & { cancelled: boolean }>(`/api/connections/accounts/${id}/signin/cancel`),
   setPrimaryAccount: (id: string) => post<ConnectionsView>(`/api/connections/accounts/${id}/primary`),
   removeAccount: (id: string) => post<ConnectionsView & { removed: AccountRemoved }>(`/api/connections/accounts/${id}/remove`),
