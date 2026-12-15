@@ -312,6 +312,8 @@ could have triggered.
 | Dec 15 | #654 | M, injection, accepted | The owner set job 20 to post without asking although its skill writes today's row from a LeetCode page each morning, so every post was held and, unanswered, failed. A tampered page could post a wrong title or link to its channel. | `trustRows` on the template: set only by the owner (dashboard switch, `kos cron template <id> set` or `trust on`), refused from every tool call and on any new job; rows of that template marked by the job's own runs alone post unasked with the format, escaping, field cap, secret scrub and destination unchanged, previews off, and a `notify.trusted_post` audit entry each. Tested. |
 | Dec 15 | #654 audit | L, injection | Trust covered every writer of the table: a tainted write by another chat in the project, or a guest's turn, would post unasked. | Each mark keeps the job whose run wrote it, dropped once any other turn writes the row; trust covers only marks the job's own runs alone made. Tested. |
 | Dec 15 | #654 audit | L, injection | A trusted row's post addressed elsewhere asked without the exact post and its hash, so the yes was not bound to what was sent. | Stamped as a held post is when its row is held or trusted and it goes elsewhere; previews stay off on the approved send. Tested. |
+| Dec 15 | #654 re-audit | M, injection | A held turn carried on after a decision took its job from its thread: a guest's turn, or a handoff, held in a job's or a single-schedule blob's thread resumed as that job's run, so its tainted writes carried the job's mark and a trusted template posted them unasked. | The resumed turn's job is the held action's own job, none when it had none. Tested. |
+| Dec 15 | #654 re-audit | L, injection | A yes to send a trusted template elsewhere, given while its row was clean (so no post was stamped), sent whatever the job's run wrote before the send. | A trusted row is never sent anywhere but its stored place without a stamped yes: such a send is refused. Tested. |
 
 ## Connected accounts
 
@@ -640,14 +642,18 @@ table or column renamed and go with one dropped.
 Trusted rows. The owner may set a template's `trustRows` (the schedule's
 "Posts without asking, even when its rows came from the web" switch, or
 `kos cron template <id> trust on`, or `"trustRows": true` in the file
-`set` takes). A row that would be held then posts without asking, but
-only when the job's own runs alone marked it: each mark keeps the job whose
-run wrote it (`job` on the mark), and loses it once any other turn (a chat
-in the project, a guest's turn, another job) writes that row, which then
-asks as before. Nothing else loosens: the words, query and destination are the stored ones, each
+`set` takes). A row that would be held then posts without asking when
+every mark on it came from the job's own runs, whatever those runs wrote,
+content they copied from elsewhere after reading outside text included:
+each mark keeps the job whose run wrote it (`job` on the mark), and loses
+it once any other turn (a chat in the project, a guest's turn, another
+job) writes that row, which then asks as before. A held turn carried on
+after a decision is a job's run only when the held action was that job's
+own, never because its thread is the job's. Nothing else loosens: the words, query and destination are the stored ones, each
 value is escaped and capped, the post is scrubbed for secrets, a post
 elsewhere or with words of the model's own still asks (stamped with the
-exact post and its hash, as a held one), and its addresses
+exact post and its hash, as a held one; a yes given while the row was
+clean sends nothing once the row is marked), and its addresses
 draw no preview (a marked row turns previews off even in a clean run, an
 approved held row too). Each such post is kept in the audit log as
 `notify.trusted_post`, with its job, row and destination. Only the

@@ -118,8 +118,10 @@ export function marksRead(template: PostTemplate, row: PostRow, marks: readonly 
  * was written by a run after reading outside text. `held` asks; `trusted` is
  * the same reason on a template the owner set to post without asking even
  * so (PostTemplate.trustRows), which goes, previews off, and is audited.
- * Trust covers only marks the job's own runs alone made: a row another chat,
- * a guest's turn or another job wrote is held all the same.
+ * A row is trusted when every mark on it came from the job's own runs,
+ * whatever those runs wrote, content they copied from elsewhere after
+ * reading outside text included; a row another chat, a guest's turn or
+ * another job also wrote is held all the same.
  */
 export function judgeRow(template: PostTemplate, row: PostRow, marks: readonly RowMark[], job: number): { held: string | false; trusted: string | false } {
   const hit = marksRead(template, row, marks);
