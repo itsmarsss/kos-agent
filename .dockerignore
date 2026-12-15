@@ -10,7 +10,13 @@
 .claude
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+.kos
+**/*.key
+**/*.pem
+packages/device-macos/build
 workspace
 evals-out
 bench-out

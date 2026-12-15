@@ -10,9 +10,8 @@ services:
     image: kos:local
     container_name: kos
     restart: unless-stopped
-    # Discord on: it refuses to start without DISCORD_TOKEN and KOS_OWNER_DISCORD
-    # in the env file. Without a bot, drop "--discord" (serve alone leaves it off).
-    command: ["node", "packages/cli/dist/main.js", "serve", "--discord", "--host", "0.0.0.0", "--port", "4317"]
+    # The image's command: `serve --discord` when the env file holds the Discord
+    # token (then KOS_OWNER_DISCORD is required too), plain `serve` otherwise.
     # Loopback only: the dashboard and the sites, reached through `tailscale serve`
     # or an ssh tunnel, never published on the machine's addresses.
     ports:
@@ -25,6 +24,8 @@ services:
     env_file:
       - ${KOS_ENV_FILE:-.env}
     environment:
+      # Never ~/.kos/env, whatever the env file says: keys live in the host's file.
+      KOS_ENV_FILE: /tmp/kos.env
       KOS_WORKSPACE: /workspace
       KOS_HOST: "0.0.0.0"
       KOS_PORT: "4317"

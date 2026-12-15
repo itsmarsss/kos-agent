@@ -31,6 +31,11 @@ ENV LOGNAME=kos
 ENV HOME=/home/kos
 # The claude binary is the SDK's pinned one; an update comes with the image.
 ENV DISABLE_AUTOUPDATER=1
+# Keys come from the host's env file, through the container's environment.
+# What Settings, Providers writes goes to a file on /tmp that the next start
+# forgets, never to ~/.kos/env, which would outlast the host's file and its
+# rotations in KOS's persisted home.
+ENV KOS_ENV_FILE=/tmp/kos.env
 
 # ripgrep backs the search.grep tool; without it search is dead inside the jail.
 # git keeps the workspace's backup; python3 runs python.run and Python apps;
@@ -66,5 +71,6 @@ VOLUME ["/workspace"]
 EXPOSE 4317 4318
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
-# Default: dashboard (API + static UI), Discord off (logged as such). `serve --discord` turns it on.
-CMD ["node", "packages/cli/dist/main.js", "serve", "--host", "0.0.0.0", "--port", "4317"]
+# The dashboard (API and UI) and the sites; Discord on when its token is in
+# the environment (`serve --discord`, which then requires it), else off.
+CMD ["sh", "-c", "if [ -n \"${KOS_SECRET_DISCORD}${DISCORD_TOKEN}${DISCORD_BOT_TOKEN}\" ]; then set -- --discord; fi; exec node packages/cli/dist/main.js serve \"$@\" --host 0.0.0.0 --port 4317"]
