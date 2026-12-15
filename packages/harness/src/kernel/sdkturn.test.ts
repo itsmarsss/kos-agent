@@ -333,6 +333,34 @@ describe("a turn on the SDK engine", () => {
     expect(kernel.engineModelDefault()).toEqual({ model: "retired-default" });
   });
 
+  it("keeps the chat's thinking on the default where the default takes it, runs an aside on its chat's pick, and forgets a deleted chat's", async () => {
+    vi.spyOn(kernel.caretaker, "tell").mockImplementation(() => undefined);
+    const asked: { model?: string; effort?: string }[] = [];
+    sdk.run = async (o) => {
+      asked.push({ ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}) });
+      if (o.model === "retired") throw new Error("There's an issue with the selected model (retired). It may not exist or you may not have access to it.");
+      return answer([], "Answered.");
+    };
+    // The engine's own default takes thinking levels; the retry keeps the chat's.
+    vi.spyOn(kernel.engineModels, "peek").mockReturnValue({ standard: { value: "", label: "Default", efforts: ["low", "high"] }, models: [{ value: "small", label: "Small" }] });
+    kernel.setChatModel(chat, { model: "retired", effort: "high" });
+    await turn("first");
+    expect(asked).toEqual([{ model: "retired", effort: "high" }, { effort: "high" }]);
+
+    // An aside beside the chat runs on what the chat picked.
+    kernel.setChatModel(chat, { model: "small" });
+    await kernel.handleMessage("what did we say?", { sessionId: `aside:${chat}`, noSession: true, channel: "dashboard", allow: [], owner: true, contextFrom: chat });
+    expect(asked.at(-1)).toEqual({ model: "small" });
+
+    const events: unknown[] = [];
+    kernel.bus.on("chat:model", (e) => void events.push(e));
+    kernel.setEngineModelDefault({ effort: "low" });
+    expect(events).toEqual([{ kind: "chat:model" }]);
+    kernel.conversations.remove(chat);
+    expect(kernel.modelPicks.of(chat)).toBeUndefined();
+    expect(kernel.settings.get<Record<string, unknown>>("chat.models")?.[chat]).toBeUndefined();
+  });
+
   it("keeps each call's own time, where it landed, through the write at the turn's end", async () => {
     const landed = Date.now() - 60_000;
     sdk.run = async (o) => {

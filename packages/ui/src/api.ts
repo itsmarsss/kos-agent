@@ -1574,8 +1574,8 @@ export class HttpError extends Error {
   }
 }
 
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await kosFetch(path, signal ? { signal } : {});
+async function get<T>(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  const res = await kosFetch(path, { ...(signal ? { signal } : {}), ...(headers ? { headers } : {}) });
   if (!res.ok) throw new HttpError(res.status, await readError(res, path));
   return (await res.json()) as T;
 }
@@ -1716,9 +1716,13 @@ export const api = {
       /** The owner's default model on the chat engine. */
       engine?: ModelPick;
     }>("/api/settings/models"),
-  /** What a chat's model chip offers: the chat engine's models and the chat's pick, or only the engine's name on the API loop. */
+  /**
+   * What a chat's model chip offers: the chat engine's models and the chat's
+   * pick, or only the engine's name on the API loop. Sent with this page's
+   * write key, since reading the list starts the engine.
+   */
   chatModels: (id?: string) =>
-    get<(EngineChoice & { pick?: ModelPick }) | { engine: "api" }>(`/api/chat/models${id ? `?id=${encodeURIComponent(id)}` : ""}`),
+    get<(EngineChoice & { pick?: ModelPick }) | { engine: "api" }>(`/api/chat/models${id ? `?id=${encodeURIComponent(id)}` : ""}`, undefined, changeHeaders()),
   /** A chat's own model on the chat engine; an empty pick puts it back on the default. */
   setChatModel: (id: string, pick: ModelPick) => post<{ id: string; pick: ModelPick | null }>("/api/conversations/model", { id, ...pick }),
   /** The owner's default model on the chat engine, under any chat's own. */

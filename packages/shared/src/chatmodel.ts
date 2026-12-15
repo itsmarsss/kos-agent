@@ -45,11 +45,20 @@ export interface EngineChoice {
   error?: string;
 }
 
-/** A pick said on the wire or kept, checked: undefined when it picks nothing. */
+/** What the chat engine says when no one is signed in to it. */
+export const ENGINE_SIGNED_OUT = "Claude Code is signed out: run claude and log in";
+
+/** Whether a string can be a model's id as an engine names it: short, and only the marks ids use (`claude-x-5[1m]`, `model:tag`). */
+export function isModelId(value: string): boolean {
+  return value.length > 0 && value.length <= 100 && /^[\w.\-:[\]]+$/.test(value);
+}
+
+/** A pick said on the wire or kept, checked: undefined when it picks nothing. A model that cannot be an id is not picked. */
 export function parseModelPick(raw: unknown): ModelPick | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const r = raw as Record<string, unknown>;
-  const model = typeof r["model"] === "string" ? r["model"].trim() : "";
+  const given = typeof r["model"] === "string" ? r["model"].trim() : "";
+  const model = isModelId(given) ? given : "";
   const effort = MODEL_EFFORTS.find((e) => e === r["effort"]);
   if (!model && !effort) return undefined;
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };

@@ -16,6 +16,12 @@ describe("a chat's model pick", () => {
     expect(parseModelPick({ effort: "hard" })).toBeUndefined();
     expect(parseModelPick({ model: "" })).toBeUndefined();
     expect(parseModelPick(null)).toBeUndefined();
+    // Only what an id can be: the engine's own marks, and short.
+    expect(parseModelPick({ model: "claude-fable-5[1m]" })).toEqual({ model: "claude-fable-5[1m]" });
+    expect(parseModelPick({ model: "model:tag" })).toEqual({ model: "model:tag" });
+    expect(parseModelPick({ model: "org/model" })).toBeUndefined();
+    expect(parseModelPick({ model: "x; rm -rf /" })).toBeUndefined();
+    expect(parseModelPick({ model: "a".repeat(101), effort: "low" })).toEqual({ effort: "low" });
   });
 
   it("runs the chat's own pick over the owner's default, field by field", () => {

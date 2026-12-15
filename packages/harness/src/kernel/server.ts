@@ -1001,11 +1001,15 @@ export async function handleApiRequest(
    */
   if (method === "GET" && path === "/api/chat/models") {
     const id = queryParams(req.url).get("id") ?? undefined;
-    return ok((await kernel.chatModels(id)) ?? { engine: kernel.behaviour().engine });
+    // Reading the list starts the engine: only for the dashboard's own page (its write key) or the owner's token.
+    const start = (options.token !== undefined && authorized(req, options.token)) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
+    return ok((await kernel.chatModels(id, { start })) ?? { engine: kernel.behaviour().engine });
   }
 
   /** The owner's default model on the chat engine, under any chat's own. */
   if (method === "POST" && path === "/api/settings/models/engine") {
+    const refused = kernel.modelPickRefusal(body);
+    if (refused) return { status: 400, body: { error: refused } };
     return ok({ engine: kernel.setEngineModelDefault(parseModelPick(body)) });
   }
 
@@ -3251,6 +3255,8 @@ export async function handleApiRequest(
     if (!id) return { status: 400, body: { error: "id required" } };
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
     if (kernel.behaviour().engine !== "sdk") return { status: 409, body: { error: "a chat picks its own model only on an engine with models of its own; on the API loop, pick the model for thinking" } };
+    const refused = kernel.modelPickRefusal(body);
+    if (refused) return { status: 400, body: { error: refused } };
     kernel.setChatModel(id, parseModelPick(body));
     return ok({ id, pick: kernel.modelPicks.of(id) ?? null });
   }

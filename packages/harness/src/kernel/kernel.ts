@@ -199,7 +199,7 @@ import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
-import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, parseModelPick, type EngineChoice, type ModelPick } from "@kos/shared";
+import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
 import { assertFits, attachmentBlocks, readAttachments, type Attachment, type KeptFile } from "./attachments.js";
 import { type Profile } from "./profile.js";
@@ -1102,6 +1102,10 @@ export class Kernel {
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
     this.modelPicks = new ModelPicks(args.settings);
+    // A deleted chat's pick goes with it.
+    this.conversations.onRemoved((id) => {
+      if (this.modelPicks.of(id)) this.modelPicks.set(id, undefined);
+    });
     this.chatTaints = new ChatTaints(args.workspace.db);
     this.browseGrants = new BrowseGrants(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
@@ -1766,7 +1770,10 @@ export class Kernel {
           // and the three memory jobs spent close to half of everything KOS spent.
           const cheapRoute = opts.task === "cheap" ? this.inference.routeFor?.("cheap") : undefined;
           // Any other turn runs on the chat's own pick, else the owner's default for the engine, else the engine's own.
-          const { from, ...chosen } = opts.task === "cheap" ? { model: sdkModelFor(cheapRoute) } : this.sdkTurnPick(sessionId);
+          // An aside runs on the chat it is asked beside.
+          const { from, ...chosen } = opts.task === "cheap" ? { model: sdkModelFor(cheapRoute) } : this.sdkTurnPick(opts.contextFrom ?? sessionId);
+          // Where the chosen model cannot run: the engine's own default, keeping the thinking level when that model takes it.
+          const onDefault = (): { effort?: Effort } => effectivePick(chosen.effort ? { effort: chosen.effort } : undefined, {}, this.engineModels.peek());
           // Told to the owner only when it is a model they chose: the engine's smallest stands in for another provider's.
           const chosenLabel: UnavailableLabel =
             from === "chat" ? { chat: sessionId } : from === "saved" ? "default" : opts.task !== "cheap" ? "reasoning" : cheapRoute?.provider === SDK_PROVIDER ? "cheap" : undefined;
@@ -1847,9 +1854,9 @@ export class Kernel {
            */
           const sdkRun = runOn(chosen)
             .then(
-              (r) => (chosen.model && r.calls.length === 0 && modelUnavailable(r.text) ? this.onChosenModelUnavailable(chosen.model, chosenLabel, () => runOn({})) : r),
+              (r) => (chosen.model && r.calls.length === 0 && modelUnavailable(r.text) ? this.onChosenModelUnavailable(chosen.model, chosenLabel, () => runOn(onDefault())) : r),
               (err: unknown) => {
-                if (chosen.model && told.size === 0 && !stop.signal.aborted && modelUnavailable(err instanceof Error ? err.message : String(err))) return this.onChosenModelUnavailable(chosen.model, chosenLabel, () => runOn({}));
+                if (chosen.model && told.size === 0 && !stop.signal.aborted && modelUnavailable(err instanceof Error ? err.message : String(err))) return this.onChosenModelUnavailable(chosen.model, chosenLabel, () => runOn(onDefault()));
                 throw err;
               },
             )
@@ -2555,21 +2562,37 @@ export class Kernel {
    * it, and the chat's own pick. Undefined on the API loop, whose chip picks
    * the reasoning route's model as it always has.
    */
-  async chatModels(conversationId?: string): Promise<(EngineChoice & { pick?: ModelPick }) | undefined> {
+  async chatModels(conversationId?: string, { start = true }: { start?: boolean } = {}): Promise<(EngineChoice & { pick?: ModelPick }) | undefined> {
     if (this.behaviour().engine !== "sdk") return undefined;
     const fallback = sdkFallback(this.inference.routeFor?.("reasoning"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).reasoning, parseModelPick(this.settings.get(ENGINE_MODEL_KEY)));
     const pick = conversationId ? this.modelPicks.of(conversationId) : undefined;
     const base = { engine: "sdk", name: SDK_ENGINE_NAME, fallback, ...(pick ? { pick } : {}) };
     try {
-      return { ...base, ...(await this.engineModels.list()) };
+      // Not started for an asker who has not shown it is the dashboard: the list read last time, or none.
+      return { ...base, ...(start ? await this.engineModels.list() : (this.engineModels.peek() ?? { models: [] })) };
     } catch (err) {
       return { ...base, models: [], error: err instanceof Error ? err.message : String(err) };
     }
   }
 
+  /**
+   * Why a pick given by the owner cannot be kept, or undefined: a model that
+   * cannot be an id, or, once the engine has listed what its login runs, one
+   * not on that list.
+   */
+  modelPickRefusal(raw: unknown): string | undefined {
+    const given = typeof raw === "object" && raw !== null ? (raw as { model?: unknown }).model : undefined;
+    if (given === undefined || given === null || given === "") return undefined;
+    if (typeof given !== "string" || !isModelId(given.trim())) return "not a model id";
+    const list = this.engineModels.peek();
+    if (list && !list.models.some((m) => m.value === given.trim())) return `${given.trim()} is not a model ${SDK_ENGINE_NAME} can run on its login`;
+    return undefined;
+  }
+
   /** Set a chat's own model on the chat engine; a pick of nothing puts it back on the default. */
   setChatModel(conversationId: string, pick: ModelPick | undefined): void {
     this.modelPicks.set(conversationId, pick);
+    this.bus.emit({ kind: "chat:model", conversationId });
   }
 
   /** The owner's default on the chat engine, as Settings, Models keeps it. */
@@ -2581,6 +2604,7 @@ export class Kernel {
     const kept = parseModelPick(pick);
     if (kept) this.settings.set(ENGINE_MODEL_KEY, kept);
     else this.settings.delete(ENGINE_MODEL_KEY);
+    this.bus.emit({ kind: "chat:model" });
     return kept ?? {};
   }
 

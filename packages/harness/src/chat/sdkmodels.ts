@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { query, type ModelInfo, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { MODEL_EFFORTS, type EngineModel, type ModelEffort } from "@kos/shared";
+import { query, type AccountInfo, type ModelInfo, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { ENGINE_SIGNED_OUT, MODEL_EFFORTS, type EngineModel, type ModelEffort } from "@kos/shared";
 
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 
@@ -33,11 +33,22 @@ export interface SdkModelList {
   standard?: EngineModel;
 }
 
-/** The engine as asked for its list: a session that is never sent a message. */
+/** The engine as asked for its list: a session that is never sent a message, which says what it can run and who is signed in. */
 export type ListFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => {
-  supportedModels(): Promise<ModelInfo[]>;
+  initializationResult(): Promise<{ models: ModelInfo[]; account?: AccountInfo }>;
   close(): void;
 };
+
+/**
+ * Nobody signed in: the engine still lists models then (a generic list, not
+ * what any login runs), so the account says it. An API key, a cloud
+ * provider or a gateway signs in its own way.
+ */
+export function signedOut(account: AccountInfo | undefined): boolean {
+  if (!account) return true;
+  if (account.apiProvider && account.apiProvider !== "firstParty") return false;
+  return !account.email && !account.apiKeySource && (account.tokenSource === undefined || account.tokenSource === "none");
+}
 
 function asModel(info: ModelInfo): EngineModel {
   const efforts = info.supportsEffort ? (info.supportedEffortLevels ?? []).filter((e): e is ModelEffort => MODEL_EFFORTS.includes(e)) : [];
@@ -62,6 +73,8 @@ export class SdkModels {
   private kept: { list: SdkModelList; at: number } | undefined;
   private failed: { error: string; at: number } | undefined;
   private reading: Promise<SdkModelList> | undefined;
+  /** The read under way, stopped if the host closes first. */
+  private stop: AbortController | undefined;
   private dir: string | undefined;
 
   constructor(
@@ -96,35 +109,41 @@ export class SdkModels {
 
   private async read(): Promise<SdkModelList> {
     const ac = new AbortController();
-    const idle = (async function* (): AsyncGenerator<SDKUserMessage> {
-      await new Promise<void>((resolve) => ac.signal.addEventListener("abort", () => resolve(), { once: true }));
-    })();
-    const cwd = this.folder();
-    const { env, home } = credentials(cwd, this.source);
-    const session = this.run({
-      prompt: idle,
-      options: {
-        abortController: ac,
-        cwd,
-        additionalDirectories: [],
-        tools: [],
-        allowedTools: [],
-        mcpServers: {},
-        ...ONLY_OWN_MCP,
-        settingSources: [],
-        persistSession: false,
-        env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
-      },
-    });
+    this.stop = ac;
+    let session: ReturnType<ListFn> | undefined;
     let timer: NodeJS.Timeout | undefined;
     try {
-      const infos = await Promise.race([
-        session.supportedModels(),
+      // Inside the try: a folder or a login that cannot be had backs off like any other failed read.
+      const cwd = this.folder();
+      const { env, home } = credentials(cwd, this.source);
+      const idle = (async function* (): AsyncGenerator<SDKUserMessage> {
+        await new Promise<void>((resolve) => ac.signal.addEventListener("abort", () => resolve(), { once: true }));
+      })();
+      session = this.run({
+        prompt: idle,
+        options: {
+          abortController: ac,
+          cwd,
+          additionalDirectories: [],
+          tools: [],
+          allowedTools: [],
+          mcpServers: {},
+          ...ONLY_OWN_MCP,
+          settingSources: [],
+          persistSession: false,
+          env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
+        },
+      });
+      const started = session;
+      const init = await Promise.race([
+        started.initializationResult(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("the chat engine did not list its models in time")), READ_TIMEOUT_MS);
+          ac.signal.addEventListener("abort", () => reject(new Error("closed")), { once: true });
         }),
       ]);
-      const list = modelList(infos);
+      if (signedOut(init.account)) throw new Error(ENGINE_SIGNED_OUT);
+      const list = modelList(init.models);
       this.kept = { list, at: this.now() };
       this.failed = undefined;
       return list;
@@ -135,7 +154,8 @@ export class SdkModels {
     } finally {
       clearTimeout(timer);
       ac.abort();
-      session.close();
+      session?.close();
+      if (this.stop === ac) this.stop = undefined;
     }
   }
 
@@ -146,6 +166,7 @@ export class SdkModels {
   }
 
   close(): void {
+    this.stop?.abort();
     if (this.dir) rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     this.dir = undefined;
   }

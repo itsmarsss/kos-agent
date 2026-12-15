@@ -2395,6 +2395,26 @@ describe("handleApiRequest", () => {
     expect(kernel.modelPicks.of(chat)).toBeUndefined();
   });
 
+  it("refuses a model the engine cannot run, and starts the engine only for the dashboard's page or the token", async () => {
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
+    kernel.settings.set("behaviour", { engine: "sdk" });
+    const list = vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }] });
+    const refusedId = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "x; rm -rf /" } });
+    expect(refusedId).toMatchObject({ status: 400, body: { error: "not a model id" } });
+    // Once the engine has listed what its login runs, nothing else is kept, for a chat or as the default.
+    vi.spyOn(kernel.engineModels, "peek").mockReturnValue({ models: [{ value: "small", label: "Small" }] });
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "large" } })).status).toBe(400);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/engine", body: { model: "large" } })).status).toBe(400);
+    expect(kernel.engineModelDefault()).toEqual({});
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/engine", body: { model: "small" } })).status).toBe(200);
+
+    const options = { writeKey: "boot-key" };
+    await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models" }, options);
+    expect(list).not.toHaveBeenCalled();
+    await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models", headers: { "x-kos-write": "boot-key" } }, options);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
   it("switches a built-in feature off and on in place", async () => {
     const before = await handleApiRequest(kernel, { method: "GET", path: "/api/modules" });
     expect((before.body as { builtins: { name: string; enabled: boolean }[] }).builtins).toEqual(expect.arrayContaining([expect.objectContaining({ name: "tasks", enabled: true })]));
