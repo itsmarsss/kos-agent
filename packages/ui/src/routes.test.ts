@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chatShown, hrefFor, NAV, navActive, pageKeyOf, parseRoute } from "./routes.js";
+import { chatShown, hrefFor, NAV, navActive, pageKeyOf, parseRoute, placeWords } from "./routes.js";
 
 describe("an approval's own address", () => {
   it("opens the inbox on that approval, and writes the link the same way", async () => {
@@ -144,5 +144,27 @@ describe("the frame a page sits in", () => {
     for (const route of [{ name: "settings" }, { name: "settings", section: "you" }] as const) {
       expect(frameOf(route)).toBe("reading");
     }
+  });
+});
+
+describe("the nav's sections", () => {
+  it("keeps seven in view and folds the three a day rarely needs, losing none", () => {
+    const by = (section: string): string[] => NAV.filter((n) => n.section === section).map((n) => n.label);
+    expect(by("daily")).toEqual(["Chats", "Inbox", "Calendar", "Projects"]);
+    expect(by("library")).toEqual(["Artifacts", "Files", "Memory"]);
+    expect(by("system")).toEqual(["Blobs", "Runs", "Secrets"]);
+    expect(by("home")).toEqual(["Overview"]);
+    // Every page the nav had is still in it, so the palette, built from it, still goes to each.
+    expect(NAV.map((n) => n.route.name).sort()).toEqual(["artifacts", "blobs", "calendar", "chats", "files", "history", "home", "inbox", "memory", "projects", "secrets"]);
+  });
+});
+
+describe("a page as a place to go back to", () => {
+  it("names the chat, the project or the page", () => {
+    expect(placeWords(parseRoute("#/chats/c1"))).toBe("the chat");
+    expect(placeWords(parseRoute("#/project/school/c1"))).toBe("the chat");
+    expect(placeWords(parseRoute("#/project/school"))).toBe("the project");
+    expect(placeWords(parseRoute("#/artifacts"))).toBe("Artifacts");
+    expect(placeWords(parseRoute("#/home"))).toBe("Overview");
   });
 });
