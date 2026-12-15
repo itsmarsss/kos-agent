@@ -357,6 +357,17 @@ export interface PageDocumentInput {
   surface?: { name: "phone"; title: string };
 }
 
+/**
+ * The page's history kept to itself. A frame's entries join the tab's, so a
+ * page that pushed a state of its own (a tab bar, a router) took the next
+ * Back: the owner pressed Back to leave the artifact and the page changed
+ * tab instead, or nothing seemed to happen. A push is a replace here, and
+ * the page cannot step the tab's history (back, forward, go), which would
+ * move the dashboard under it. A #id link already scrolls without an entry
+ * (the bridge's). Fixed in place before the page's code runs.
+ */
+export const HISTORY_GUARD = `(function(){var d=Object.defineProperty,H=History.prototype,r=H.replaceState,n=function(){};d(H,"pushState",{value:function(s,t,u){return arguments.length>2?r.call(this,s,t,u):r.call(this,s,t)},writable:false,configurable:false});["back","forward","go"].forEach(function(k){d(H,k,{value:n,writable:false,configurable:false})})})();`;
+
 export function pageDocument({ html, tokens, mode, css, libraries, kind = "page", locked = false, surface }: PageDocumentInput): string {
   const { head, body } = splitHtml(html);
   return [
@@ -365,6 +376,7 @@ export function pageDocument({ html, tokens, mode, css, libraries, kind = "page"
     `<meta http-equiv="Content-Security-Policy" content="${PAGE_GUARD_CSP}">`,
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     `<script>${RTC_GUARD}</script>`,
+    `<script>${HISTORY_GUARD}</script>`,
     `<script>${GUARD_SCRIPT}</script>`,
     `<style id="kos-tokens">${tokenRule(tokens, mode)}</style>`,
     // A ground a few steps off KOS's (the bridge's "near") is painted KOS's, so no slab shows; the bridge lifts this to read the page's own.

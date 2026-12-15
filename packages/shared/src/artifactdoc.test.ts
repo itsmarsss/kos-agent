@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { GUARD_SCRIPT, RTC_GUARD, pageDocument, splitHtml, wrapperDocument } from "./artifactdoc.js";
+import { GUARD_SCRIPT, HISTORY_GUARD, RTC_GUARD, pageDocument, splitHtml, wrapperDocument } from "./artifactdoc.js";
 
 describe("a page's own head and body", () => {
   it("splits a whole document and passes a fragment through", () => {
@@ -31,6 +31,45 @@ describe("WebRTC, taken away", () => {
     const doc = pageDocument({ html: "<p>a</p>", tokens: {}, mode: "dark", css: "", libraries: [] });
     expect(doc.indexOf(RTC_GUARD)).toBeGreaterThan(0);
     expect(doc.indexOf(RTC_GUARD)).toBeLessThan(doc.indexOf(GUARD_SCRIPT));
+  });
+});
+
+describe("the page's history, kept to itself", () => {
+  it("turns a push into a replace and takes back, forward and go away, for good", () => {
+    const calls: string[] = [];
+    class History {
+      replaceState(_s: unknown, _t: string, u?: string): void {
+        calls.push(`replace ${u ?? ""}`);
+      }
+      pushState(): void {
+        calls.push("push");
+      }
+      back(): void {
+        calls.push("back");
+      }
+      forward(): void {
+        calls.push("forward");
+      }
+      go(): void {
+        calls.push("go");
+      }
+    }
+    new Function("History", HISTORY_GUARD)(History);
+    const h = new History();
+    h.pushState(null, "", "#tab2");
+    h.back();
+    h.forward();
+    h.go();
+    expect(calls).toEqual(["replace #tab2"]);
+    expect(() => {
+      History.prototype.pushState = () => calls.push("push");
+    }).toThrow(/read only/);
+  });
+
+  it("before the page's own code, in every page", () => {
+    const doc = pageDocument({ html: "<script>history.pushState(1, '')</script>", tokens: {}, mode: "dark", css: "", libraries: [] });
+    expect(doc.indexOf(HISTORY_GUARD)).toBeGreaterThan(0);
+    expect(doc.indexOf(HISTORY_GUARD)).toBeLessThan(doc.indexOf("history.pushState(1"));
   });
 });
 
