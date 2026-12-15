@@ -23,7 +23,7 @@ import { Inspector, type InspectTarget } from "./Inspector.js";
 import { ListPage } from "./ListPage.js";
 import { m } from "motion/react";
 
-import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute, type Route } from "./routes.js";
+import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute, placeWords, type Route } from "./routes.js";
 import { landOnHeading } from "./landing.js";
 import { Drawer } from "./Drawer.js";
 import { useFound } from "./found.js";
@@ -65,6 +65,7 @@ import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
+import { closeTo, goBack, previousHash, replaceHash } from "./navhistory.js";
 import { jobTitle, lastRunWords } from "./schedulewords.js";
 
 
@@ -232,7 +233,7 @@ export function App(): React.ReactElement {
   /** The schedule's drawer shut, and its address with it, so the next read of the jobs does not open it again. */
   const closeCron = (): void => {
     setEditingCron(null);
-    if (route.name === "crons" && route.job) window.location.hash = hrefFor({ name: "crons" });
+    if (route.name === "crons" && route.job) closeTo(hrefFor({ name: "crons" }));
   };
   const [conversations, setConversations] = useState<Conversation[]>([]);
   /** The chats there are, so a run offers the one it was written into. */
@@ -426,7 +427,8 @@ export function App(): React.ReactElement {
       });
     };
     const show = (next: Route): void => {
-      setRoute(next);
+      // A query of the page's own (a tab, a filter) is not another page: the route stays the one it was, so nothing keyed on it runs again.
+      setRoute((now) => (hrefFor(now) === hrefFor(next) ? now : next));
       if (next.name === "page") {
         setPageError(null);
         setActivePage(null);
@@ -456,6 +458,11 @@ export function App(): React.ReactElement {
 
   const go = (r: Route): void => {
     window.location.hash = hrefFor(r);
+  };
+  /** Where a page's own back goes, in words: the entry before when the dashboard made it, else the page's parent, `fallback`. */
+  const backPlace = (fallback: string): string => {
+    const prev = previousHash();
+    return prev === undefined ? fallback : placeWords(parseRoute(prev));
   };
 
   const openPage = (id: string): void => {
@@ -801,7 +808,7 @@ export function App(): React.ReactElement {
   useEffect(() => {
     const id = route.name === "chats" || route.name === "project" ? route.id : undefined;
     const blob = id ? conversations.find((c) => c.id === id)?.blob : undefined;
-    if (id && blob) window.location.replace(hrefFor({ name: "blobs", blob, id }));
+    if (id && blob) replaceHash(hrefFor({ name: "blobs", blob, id }));
   }, [route, conversations]);
   /** An empty project, from the Projects page or the Chats rail; it opens once made. */
   const createProject = async ({ name, type }: { name: string; type: string }): Promise<void> => {
@@ -1049,8 +1056,8 @@ export function App(): React.ReactElement {
           id={route.id}
           initial={activePage}
           projects={projects}
-          backTo={owner ? "Projects" : "Home"}
-          onBack={() => go(back)}
+          backTo={backPlace(owner ? "Projects" : "Overview")}
+          onBack={() => goBack(hrefFor(back))}
           onOpenChat={(owner) => void chatOf(owner).then(go)}
           onOpenOwner={(owner) => void chatOf(owner).then(go)}
         />,
@@ -1170,7 +1177,8 @@ export function App(): React.ReactElement {
           key={route.id}
           id={route.id}
           projects={projects}
-          onBack={() => go({ name: "artifacts" })}
+          backTo={backPlace("Artifacts")}
+          onBack={() => goBack(hrefFor({ name: "artifacts" }))}
           onOpenChat={(owner) => void chatOf(owner).then(go)}
           onOpenOwner={(owner) => void chatOf(owner).then(go)}
         />

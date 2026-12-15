@@ -269,6 +269,16 @@ export function pageName(route: Route, named?: string): string {
   return named?.trim() || PAGE_NAMES[route.name];
 }
 
+/** A page as a place to go back to, for "Back to …": the chat, the project, else the page's name. */
+export function placeWords(route: Route): string {
+  if (route.name === "chats" && route.id) return "the chat";
+  if (route.name === "project") return route.id ? "the chat" : "the project";
+  if (route.name === "blobs" && route.blob && route.blob !== "new") return route.blob;
+  if (route.name === "artifacts" && route.id) return "the artifact";
+  if (route.name === "settings") return "Settings";
+  return PAGE_NAMES[route.name];
+}
+
 /** The tab's title for a page, "Inbox · KOS"; KOS alone read as "K-OS" on every page, "K dash O S" to a screen reader. */
 export function pageTitle(route: Route, named?: string): string {
   return `${pageName(route, named)} · KOS`;
