@@ -315,6 +315,8 @@ could have triggered.
 | Dec 15 | #657 | M, injection | Nothing in the file manager said a file came from outside text before the owner acted on it. | `outside` on file info from `taint.files`, said in Info and marked in the preview. |
 | Dec 15 | #657 | L | The docs called the columns' PDF a first-page picture; it is the browser's viewer in a frame. | Worded as it is: a same-origin frame with no sandbox, which the viewer requires. |
 | Dec 15 | #657 | L | Show in Finder was offered on KOS's own files, and Return opened them. | Not offered; Return and a double press never act on them. |
+| Dec 15 | #657 re-audit | L | Reveal judged bundles by name only: a folder with Finder's package bit, an upper-case or trailing-dot suffix slipped by. | Package bit read from FinderInfo; names folded and trimmed. Tested, with a link named `x.app` and a hidden bundle. |
+| Dec 15 | #657 re-audit | L, injection | The owner's rename or copy dropped a file's outside mark. | Carried to the new name, a folder's files with it. Gaps of the mark written down. |
 | Dec 15 | #654 | M, injection, accepted | The owner set job 20 to post without asking although its skill writes today's row from a LeetCode page each morning, so every post was held and, unanswered, failed. A tampered page could post a wrong title or link to its channel. | `trustRows` on the template: set only by the owner (dashboard switch, `kos cron template <id> set` or `trust on`), refused from every tool call and on any new job; rows of that template marked by the job's own runs alone post unasked with the format, escaping, field cap, secret scrub and destination unchanged, previews off, and a `notify.trusted_post` audit entry each. Tested. |
 | Dec 15 | #654 audit | L, injection | Trust covered every writer of the table: a tainted write by another chat in the project, or a guest's turn, would post unasked. | Each mark keeps the job whose run wrote it, dropped once any other turn writes the row; trust covers only marks the job's own runs alone made. Tested. |
 | Dec 15 | #654 audit | L, injection | A trusted row's post addressed elsewhere asked without the exact post and its hash, so the yes was not bound to what was sent. | Stamped as a held post is when its row is held or trusted and it goes elsewhere; previews stay off on the approved send. Tested. |
@@ -421,9 +423,13 @@ It is the one route that makes the host's desktop act, so its threat model:
   dashboard does not offer it on KOS's own files either.
 - **No bundles.** A path naming a bundle (`.app`, `.bundle`,
   `.framework`, `.plugin`, `.appex`, `.prefPane`, `.saver`,
-  `.qlgenerator`, `.kext`, `.xpc`, `.mdimporter`, `.service`, `.wdgt`) or
-  anything inside one is refused, and so is any path whose folder holds an
-  entry by such a name that is not a plain file: Finder showing a folder
+  `.qlgenerator`, `.kext`, `.xpc`, `.mdimporter`, `.service`, `.wdgt`; in
+  any case, trailing dots and spaces taken off first) or anything inside
+  one is refused, and so is a folder carrying Finder's package bit
+  (`kHasBundle`, 0x2000 in `com.apple.FinderInfo`, read with `xattr -s`)
+  whatever its name; so is any path whose folder holds an entry by such a
+  name that is not a plain file (a link named `x.app` included, and hidden
+  ones), or a folder with the bit: Finder showing a folder
   registers the bundles in it with LaunchServices, which is how an app an
   agent wrote could make itself the default for a kind of file. A
   `.command` or `.terminal` *file* is shown: selecting it runs nothing.
@@ -451,7 +457,14 @@ It is the one route that makes the host's desktop act, so its threat model:
 - **Outside files are marked.** A file that came from outside, or that KOS
   wrote after reading text the owner did not write (`taint.files`), says
   so in Info and the columns' preview ("Came from outside text"), so the
-  owner knows what they are looking at before they act on it.
+  owner knows what they are looking at before they act on it. The owner's
+  own rename and copy carry the mark to the new name, a folder's marked
+  files with it, as `files.mv` and `files.cp` do. Its gaps: only writes
+  through the file tools in `FILE_WRITES` are tracked, so a file a shell,
+  Python or another jailed program wrote after outside text is not marked
+  unless it lands in an inbound folder; past `TAINTED_FILES_MAX` (5000) the
+  oldest written entries are let go (inbound ones never are); and a folder
+  is never marked itself, only the files in it. No mark is no promise.
 
 ## Prompt injection
 
