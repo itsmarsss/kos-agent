@@ -146,6 +146,48 @@ describe("an overlay's entry", () => {
   });
 });
 
+describe("an overlay's entry, at the ends", () => {
+  it("is a page view of its own when Forward lands on it with nothing past it", async () => {
+    const start = position();
+    const at = pushLayer();
+    await back();
+    // Shut by Back; Forward lands on its entry, and there is nothing to step on to.
+    dropLayer(at);
+    history.forward();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(position()).toBe(start + 1);
+    expect(arrivedByStep()).toBe(true);
+    expect((history.state as { kosLayer?: number }).kosLayer).toBeUndefined();
+  });
+
+  it("is a page view after a reload, its overlay not having come back", () => {
+    stop();
+    history.replaceState({ kosPos: 4, kosRun: "earlier", kosLayer: 4 }, "", "#/chats/a");
+    stop = startHistory(window);
+    expect(position()).toBe(4);
+    expect((history.state as { kosLayer?: number }).kosLayer).toBeUndefined();
+  });
+});
+
+describe("runs of the tab's history", () => {
+  it("reads an earlier run's entries with that run's addresses, not the new one's", async () => {
+    await link("#/inbox");
+    const old = history.state as { kosRun: string; kosPos: number };
+    // The tab left KOS and came back by a link: a new document, a new run from 0.
+    stop();
+    history.replaceState(null, "", "#/files");
+    stop = startHistory(window);
+    expect(position()).toBe(0);
+    await link("#/memory");
+    expect(previousHash()).toBe("#/files");
+    // Back into the earlier run (as a step back into its document would): its own addresses.
+    stop();
+    history.replaceState({ kosPos: old.kosPos, kosRun: old.kosRun }, "", "#/inbox");
+    stop = startHistory(window);
+    expect(previousHash()).toBe("#/chats/a");
+  });
+});
+
 describe("the keys and buttons that step", () => {
   it("steps on Cmd+[ and Cmd+], and the side buttons, but not in a field", async () => {
     Object.defineProperty(window.navigator, "platform", { value: "MacIntel", configurable: true });
@@ -162,6 +204,12 @@ describe("the keys and buttons that step", () => {
     window.dispatchEvent(new MouseEvent("mouseup", { button: 3, bubbles: true }));
     await settle();
     expect(window.location.hash).toBe("#/chats/a");
+    const plain = document.body.appendChild(document.createElement("div"));
+    plain.setAttribute("contenteditable", "plaintext-only");
+    plain.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
+    await settle();
+    expect(window.location.hash).toBe("#/chats/a");
+    plain.remove();
     const field = document.body.appendChild(document.createElement("textarea"));
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "]", metaKey: true, bubbles: true }));
     await settle();

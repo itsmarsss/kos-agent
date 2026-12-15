@@ -26,6 +26,12 @@
 
 interface Stamp {
   kosPos: number;
+  /**
+   * The run the entry belongs to: one per document the dashboard started on
+   * anew. A tab that left KOS and came back by a link starts again at 0, so
+   * positions alone would read the old run's entries with the new one's addresses.
+   */
+  kosRun: string;
   /** The entry is an overlay's: its own place, while the overlay is open. */
   kosLayer?: number;
 }
@@ -38,51 +44,65 @@ export interface Arrival {
   traversed: boolean;
 }
 
-/** The addresses of the entries before this one, kept for the tab across a reload. */
+/** The addresses of the entries, by run and place, kept for the tab across a reload. */
 const HASHES_KEY = "kos.nav.hashes";
-/** How many entries' addresses are kept. */
-const HASHES_MAX = 200;
+/** How many entries' addresses are kept, across runs. */
+const HASHES_MAX = 300;
+/** How long Forward onto a gone overlay's entry waits for the step past it before the entry is taken as a page view. */
+const STEP_PAST_MS = 150;
 
 let win: Window | undefined;
+let run = "";
 let pos = 0;
 let arrival = 0;
 let traversed = false;
-let hashes = new Map<number, string>();
-const places = new Map<string, number>();
+let hashes = new Map<string, string>();
+const places = new Map<string, unknown>();
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const at = (p: number, r = run): string => `${r}|${p}`;
 
 function stampOf(state: unknown): Partial<Stamp> {
   if (!isObject(state)) return {};
   const out: Partial<Stamp> = {};
   if (typeof state["kosPos"] === "number") out.kosPos = state["kosPos"];
+  if (typeof state["kosRun"] === "string") out.kosRun = state["kosRun"];
   if (typeof state["kosLayer"] === "number") out.kosLayer = state["kosLayer"];
   return out;
 }
 
-function stamped(data: unknown, stamp: Stamp): Record<string, unknown> {
+/** `data` with this run's stamp at `p`, an overlay's place when `layer` is given. */
+function stamped(data: unknown, p: number, layer?: number): Record<string, unknown> {
   const base: Record<string, unknown> = isObject(data) ? { ...data } : {};
   delete base["kosLayer"];
-  return { ...base, ...stamp };
+  return { ...base, kosPos: p, kosRun: run, ...(layer === undefined ? {} : { kosLayer: layer }) };
 }
 
-function readHashes(w: Window): Map<number, string> {
+function readHashes(w: Window): Map<string, string> {
   try {
     const raw = w.sessionStorage.getItem(HASHES_KEY);
-    const rows = raw ? (JSON.parse(raw) as [number, string][]) : [];
-    return new Map(rows.filter(([p, h]) => typeof p === "number" && typeof h === "string"));
+    const rows = raw ? (JSON.parse(raw) as [string, string][]) : [];
+    return new Map(rows.filter(([k, h]) => typeof k === "string" && typeof h === "string"));
   } catch {
     return new Map();
   }
 }
 
-function note(w: Window, at: number): void {
-  hashes.set(at, w.location.hash);
-  // A push cuts off the forward entries: their addresses are not this tab's any more.
-  for (const p of hashes.keys()) if (p > at) hashes.delete(p);
-  for (const p of hashes.keys()) if (p < at - HASHES_MAX) hashes.delete(p);
+function note(w: Window, p: number): void {
+  hashes.delete(at(p));
+  hashes.set(at(p), w.location.hash);
+  // A push cuts off this run's forward entries: their addresses are not the tab's any more.
+  for (const k of hashes.keys()) {
+    const [r, n] = k.split("|");
+    if (r === run && Number(n) > p) hashes.delete(k);
+  }
+  // The oldest go first: a Map keeps the order they were noted in.
+  for (const k of hashes.keys()) {
+    if (hashes.size <= HASHES_MAX) break;
+    hashes.delete(k);
+  }
   try {
     w.sessionStorage.setItem(HASHES_KEY, JSON.stringify([...hashes]));
   } catch {
@@ -105,49 +125,57 @@ export function startHistory(w: Window = window): () => void {
   win = w;
   const h = w.history;
   hashes = readHashes(w);
-  const first = stampOf(h.state).kosPos;
-  pos = first ?? 0;
+  const first = stampOf(h.state);
+  // A reload or a step back into an earlier document carries on that entry's run; a fresh load starts one.
+  run = first.kosRun ?? Math.random().toString(36).slice(2, 10);
+  pos = first.kosRun === undefined ? 0 : (first.kosPos ?? 0);
   traversed = false;
-  if (first === undefined) {
-    h.replaceState(stamped(h.state, { kosPos: pos }), "");
-    // A tab opened anew starts its own run: what a reload kept belongs to the run before.
-    hashes.clear();
-  }
-  note(w, pos);
-
   const push = h.pushState.bind(h);
   const replace = h.replaceState.bind(h);
+  // Stamped anew where it had none, and an overlay's entry reloaded is a page view: its overlay did not come back with it.
+  if (first.kosRun === undefined || first.kosLayer !== undefined) replace(stamped(h.state, pos), "");
+  note(w, pos);
+
   h.pushState = (data: unknown, unused: string, url?: string | URL | null): void => {
     const from = pos;
     pos += 1;
-    const layer = stampOf(data).kosLayer;
-    push(stamped(data, { kosPos: pos, ...(layer === undefined ? {} : { kosLayer: layer }) }), unused, url);
+    push(stamped(data, pos, stampOf(data).kosLayer), unused, url);
     note(w, pos);
     arrive({ pos, from, traversed: false });
   };
   h.replaceState = (data: unknown, unused: string, url?: string | URL | null): void => {
-    const layer = stampOf(h.state).kosLayer;
-    replace(stamped(data, { kosPos: pos, ...(layer === undefined ? {} : { kosLayer: layer }) }), unused, url);
+    replace(stamped(data, pos, stampOf(h.state).kosLayer), unused, url);
     note(w, pos);
   };
 
   const onStep = (): void => {
     const stamp = stampOf(h.state);
     const from = pos;
-    if (stamp.kosPos === undefined) {
+    if (stamp.kosPos === undefined || stamp.kosRun === undefined) {
       // A new entry, by a link or the address: the next place.
       pos = from + 1;
-      replace(stamped(h.state, { kosPos: pos }), "");
+      replace(stamped(h.state, pos), "");
       note(w, pos);
       arrive({ pos, from, traversed: false });
       return;
     }
     // The hashchange after the popstate of one step: already arrived.
-    if (stamp.kosPos === from) return;
+    if (stamp.kosPos === from && stamp.kosRun === run) return;
+    run = stamp.kosRun;
     pos = stamp.kosPos;
     if (stamp.kosLayer !== undefined && !layers.has(stamp.kosLayer)) {
       // An overlay's entry whose overlay has gone: step over it. The entry it lands on is the arrival.
-      h.go(pos < from ? -1 : 1);
+      const back = pos < from;
+      h.go(back ? -1 : 1);
+      if (!back) {
+        // Forward at the end of history has nowhere past it: the entry stays, as a page view of its own.
+        const stuck = pos;
+        w.setTimeout(() => {
+          if (pos !== stuck || stampOf(h.state).kosLayer === undefined) return;
+          replace(stamped(h.state, pos), "");
+          arrive({ pos, from, traversed: true });
+        }, STEP_PAST_MS);
+      }
       return;
     }
     arrive({ pos, from, traversed: true });
@@ -161,6 +189,7 @@ export function startHistory(w: Window = window): () => void {
     delete (h as Partial<History>).pushState;
     delete (h as Partial<History>).replaceState;
     win = undefined;
+    run = "";
     pos = 0;
     arrival = 0;
     traversed = false;
@@ -189,7 +218,7 @@ export function arrivedByStep(): boolean {
 
 /** The address of the entry before this one, if the dashboard made it. */
 export function previousHash(): string | undefined {
-  return pos > 0 ? hashes.get(pos - 1) : undefined;
+  return pos > 0 ? hashes.get(at(pos - 1)) : undefined;
 }
 
 /**
@@ -226,18 +255,18 @@ export function replaceHash(href: string): void {
   w.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-/** Where `key` (a page, a thread, a list) was scrolled to on this entry. */
-export function keepPlace(key: string, y: number): void {
-  places.set(`${pos}|${key}`, y);
+/** Where `key` (a page, a thread, a list) was on this entry: a scroll offset, or what a scroller says its place is. */
+export function keepPlace(key: string, place: unknown): void {
+  places.set(`${at(pos)}|${key}`, place);
 }
 
 /**
  * Where `key` was on this entry, only when the arrival was Back or Forward:
  * a link lands at a page's start. Put back once per arrival (`arrivalCount`),
- * not on every render after it.
+ * not on every render after it. The caller knows the shape it kept.
  */
-export function keptPlace(key: string): number | undefined {
-  return traversed ? places.get(`${pos}|${key}`) : undefined;
+export function keptPlace<T = number>(key: string): T | undefined {
+  return traversed ? (places.get(`${at(pos)}|${key}`) as T | undefined) : undefined;
 }
 
 /** Which arrival this is, so a hook puts a place back once for it. */
@@ -252,27 +281,27 @@ export function arrivalCount(): number {
  */
 export function pushLayer(): number {
   const w = win ?? window;
-  const at = pos + 1;
-  layers.add(at);
-  w.history.pushState({ kosLayer: at }, "");
-  return at;
+  const layer = pos + 1;
+  layers.add(layer);
+  w.history.pushState({ kosLayer: layer }, "");
+  return layer;
 }
 
 /** The overlay at `at` has shut by its own close: its entry goes too, if it is still the one shown. */
-export function dropLayer(at: number): void {
+export function dropLayer(layer: number): void {
   const w = win ?? window;
-  layers.delete(at);
-  if (pos === at) w.history.back();
+  layers.delete(layer);
+  if (pos === layer) w.history.back();
 }
 
 /** Whether the entry the overlay at `at` was opened on has been left, back past it. */
-export function layerLeft(at: number): boolean {
-  return pos < at;
+export function layerLeft(layer: number): boolean {
+  return pos < layer;
 }
 
 /** Whether a key went to something being typed in, where Cmd+[ may be the field's own. */
 function typing(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']") !== null;
+  return target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])") !== null;
 }
 
 /**
