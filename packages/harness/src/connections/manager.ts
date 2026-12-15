@@ -73,6 +73,8 @@ interface Waiting {
   controller: AbortController;
   session?: SignInSession;
   timer?: NodeJS.Timeout;
+  /** A pasted return address was sent to the sign-in's server: its state is spent there, so no second one is. */
+  returned?: boolean;
 }
 
 /** An account as the calendar and the tools read it: connected, with what it may be read for. */
@@ -517,6 +519,38 @@ export class Connections {
     clearTimeout(wait.timer);
     wait.controller.abort();
     await wait.session?.close().catch(() => undefined);
+  }
+
+  /**
+   * Finish a waiting sign-in from the address the owner's browser was sent
+   * back to, where the browser could not reach the callback (KOS on another
+   * machine): checked against this sign-in, then delivered to its server
+   * once. The sign-in then lands as any other. One the server refuses ends
+   * the sign-in, since its state is spent.
+   */
+  async finishSignIn(id: string, pasted: unknown): Promise<void> {
+    const account = this.resolve(id);
+    const wait = this.waiting.get(account.id);
+    if (!wait) throw new Error(`no sign-in is waiting for "${account.label}"; start one first`);
+    const back = this.providerOf(account).pastedReturn;
+    if (!back) throw new Error(`a ${this.providerOf(account).name} sign-in has no return address to paste`);
+    if (!wait.url) throw new Error(`"${account.label}"'s sign-in has not given its Google page yet`);
+    if (wait.returned) throw new Error("a return address was already sent for this sign-in; if it did not finish, cancel and sign in again");
+    const checked = back.check(pasted, wait.url);
+    wait.returned = true;
+    let took: boolean;
+    try {
+      took = await back.deliver(checked, wait.controller.signal);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      await this.endSignIn(account.id, wait.attempt, `the sign-in did not finish: ${why}`);
+      throw new Error(why);
+    }
+    if (!took) {
+      const why = "Google's server for the sign-in did not accept that address (an expired or used code); sign in again";
+      await this.endSignIn(account.id, wait.attempt, why);
+      throw new Error(why);
+    }
   }
 
   /** Cancel a waiting sign-in. False when none was waiting. */
