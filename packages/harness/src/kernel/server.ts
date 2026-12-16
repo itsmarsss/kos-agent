@@ -22,7 +22,7 @@ import { runDisplayQuery } from "../systems/display.js";
 import type { Headline } from "../systems/headlines.js";
 import { ExportRefusal, ExportUnavailable } from "../systems/artifactexport.js";
 import { BridgeRefusal } from "../systems/pagebridge.js";
-import { ArtifactTrashed, EditConflict, type PageStore } from "../systems/pages.js";
+import { ArtifactTrashed, EditConflict, authoring, type PageStore } from "../systems/pages.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
@@ -1806,7 +1806,8 @@ export async function handleApiRequest(
     const verb = bridgeCall[2]!;
     const got = kernel.pages.get(id);
     if (!got) return { status: 404, body: { error: "page not found" } };
-    if (verb === "history" && method === "GET") return ok(kernel.pages.history(id));
+    // Who made each: KOS's chats by their titles, as the owner knows them.
+    if (verb === "history" && method === "GET") return ok(kernel.pages.history(id).map((v) => (v.by?.kind === "kos" && v.by.chat ? { ...v, by: { ...v.by, title: kernel.conversations.get(v.by.chat)?.title ?? null } } : v)));
     if (verb === "rollback" && method === "POST") {
       try {
         return ok(kernel.pages.rollback(id, Number(body.version), body.base));
@@ -1858,7 +1859,7 @@ export async function handleApiRequest(
     const args: Record<string, unknown> = { id, ...(verb === "rename" ? { title: body.title, description: body.description } : verb === "move" ? { project: body.project, blob: body.blob } : {}) };
     const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: `artifact.${verb}`, args, result, isError, userId: kernel.profile.ownerId });
     try {
-      const done = manageArtifact(kernel.pages, id, verb, body);
+      const done = authoring.run({ kind: "owner" }, () => manageArtifact(kernel.pages, id, verb, body));
       audit(JSON.stringify(done), false);
       return ok(done);
     } catch (err) {
