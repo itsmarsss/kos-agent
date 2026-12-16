@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -285,7 +286,10 @@ describe("a remembered browser's cookie, at the server", () => {
 
   it("closes the sockets a session opened when it is revoked, and only those", async () => {
     const live = createDashboardSocket(kernel, { token: TOKEN, sessions });
+    /** The server's end of each connection, in the order they came. */
+    const ends: Duplex[] = [];
     server.on("upgrade", (req, socket, head) => {
+      ends.push(socket);
       if (!live.upgrade(req, socket, head)) socket.destroy();
     });
     const open = async (headers: Record<string, string>): Promise<WebSocket> => {
@@ -297,21 +301,26 @@ describe("a remembered browser's cookie, at the server", () => {
       return ws;
     };
     const closed = (ws: WebSocket): Promise<number> => new Promise((r) => (ws.readyState === WebSocket.CLOSED ? r(-1) : ws.once("close", (code) => r(code))));
+    const cut = (ws: WebSocket): Promise<unknown> => closed(ws).then((code) => expect([4001, 1006]).toContain(code));
     try {
       const first = await signIn();
       const second = await signIn();
       const a = await open({ cookie: first });
+      const aEnd = ends.at(-1)!;
       const b = await open({ cookie: second });
       const byToken = await open({ "x-kos-token": TOKEN });
+      // A browser that never answers the close: cut at once all the same, not after the 30 s a close may wait.
+      (a as unknown as { _socket: Duplex })._socket.pause();
       sessions.revoke(first.split("=")[1]!.split(".")[0]!);
-      expect(await closed(a)).toBe(4001);
+      expect(aEnd.destroyed).toBe(true);
+      a.terminate();
       expect(b.readyState).toBe(WebSocket.OPEN);
       await fetch(`${base}/api/browser-sessions/sign-out`, { method: "POST", headers: { cookie: second, origin } });
-      expect(await closed(b)).toBe(4001);
+      await cut(b);
       await expect(open({ cookie: first })).rejects.toThrow(/403/);
       const c = await open({ cookie: await signIn() });
       sessions.revokeAll();
-      expect(await closed(c)).toBe(4001);
+      await cut(c);
       expect(byToken.readyState).toBe(WebSocket.OPEN);
       byToken.close();
     } finally {

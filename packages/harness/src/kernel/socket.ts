@@ -84,7 +84,11 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
   const bySession = new Map<string, Set<WebSocket>>();
   const stopWatching = options.sessions?.onRevoked((ids) => {
     for (const id of ids) {
-      for (const ws of bySession.get(id) ?? []) ws.close(4001, "signed out");
+      // Said why, then cut at once: a close waits up to 30 s on the other end, and nothing more is heard meanwhile (serve).
+      for (const ws of bySession.get(id) ?? []) {
+        ws.close(4001, "signed out");
+        ws.terminate();
+      }
       bySession.delete(id);
     }
   });
@@ -237,7 +241,10 @@ function serve(kernel: Kernel, ws: WebSocket, holder: string, hands: boolean): v
   ws.on("pong", () => {
     alive = true;
   });
-  ws.on("message", (raw, binary) => void handle(raw, binary));
+  // Only from an open socket: one closing (signed out, revoked) is heard no more.
+  ws.on("message", (raw, binary) => {
+    if (ws.readyState === ws.OPEN) void handle(raw, binary);
+  });
   ws.on("close", () => {
     clearInterval(beat);
     for (const channel of [...watching.keys()]) unwatch(channel);
