@@ -1,13 +1,18 @@
 # KOS container jail, a Compose project of its own. The workspace and KOS's
-# home are the only host paths it sees. Secrets stay in a host env file,
-# never inside the workspace or the checkout (docs/setup.md, 5c and 5d).
+# home are the only host paths it sees. On a VM kosc runs a root-owned copy
+# of this file from /srv/kos/deploy, never this one, so a commit cannot
+# change what Compose runs (docs/vm.md, Updates); relative paths below are
+# then under /srv/kos/deploy, not the checkout. Secrets stay in a host env
+# file, never inside the workspace or the checkout (docs/setup.md, 5c and 5d).
 
 name: kos
 
 services:
   kos:
     build:
-      context: .
+      # The checkout. On a VM this file is a copy outside it (/srv/kos/deploy,
+      # docs/vm.md, Updates), and kosc points the build back at the checkout.
+      context: ${KOS_BUILD_CONTEXT:-.}
       # The commit it is built from, as KOS's version; kosc sets these (docs/configuration.md, Version).
       args:
         KOS_VERSION_SHA: ${KOS_VERSION_SHA:-}
@@ -85,7 +90,7 @@ services:
   browser:
     profiles: ["browser"]
     build:
-      context: .
+      context: ${KOS_BUILD_CONTEXT:-.}
       dockerfile: docker/browser/Dockerfile
     image: kos-browser:local
     container_name: kos-browser

@@ -3,7 +3,7 @@
 // The stubs keep their state under <root>/.stub, so a second run sees what
 // the first one did. Checks the plan, the files, the refusals and idempotence.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,7 +47,9 @@ case "$1" in
   disable) rm -f "$state/unit-$u" ;;
   daemon-reload) true ;;
 esac`,
-  setpriv: `true`,
+  // Runs what follows "--", as setpriv does once it has dropped to the uid.
+  setpriv: `while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
+  flock: `true`,
   getent: `echo "docker:x:999:"`,
   timedatectl: `echo Europe/Berlin`,
   ss: `true`,
@@ -62,7 +64,7 @@ owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
 mode=$(/usr/bin/stat -c %a "$p" 2>/dev/null || /usr/bin/stat -f %Lp "$p")
 echo "$owner $mode"`,
   docker: `[ -e "$state/pkg/docker-ce-cli" ] || { echo "docker: not found" >&2; exit 127; }
-sub=""; for a; do case "$a" in --version|version|image|tag|build|ps|up) sub="$sub $a" ;; esac; done
+sub=""; for a; do case "$a" in --version|version|image|tag|build|ps|up|config) sub="$sub $a" ;; esac; done
 case "$sub" in
   " --version") echo "Docker version 99.0.0" ;;
   " version") [ -e "$state/pkg/docker-compose-plugin" ] ;;
@@ -71,6 +73,7 @@ case "$sub" in
   " build") touch "$state/image" ;;
   " ps") [ -e "$state/running" ] && echo c0ffee || true ;;
   " up") touch "$state/running" ;;
+  " config") echo '{"services":{"kos":{"build":{"context":"/srv/kos/src"}}}}' ;;
   *) exit 1 ;;
 esac`,
   tailscale: `[ -e "$state/pkg/tailscale" ] || { echo "tailscale: not found" >&2; exit 127; }
@@ -92,7 +95,7 @@ esac`,
   // Tags: <state>/git-remote-tags/<tag> holds the commit; fetch --tags makes them local.
   git: `[ "$1" = -C ] && { dir="$2"; shift 2; }
 case "$1" in
-  clone) for a; do d="$a"; done; mkdir -p "$d/.git" "$d/scripts/vm"; cp "$KOS_UPDATER_SRC" "$d/scripts/vm/update.sh" ;;
+  clone) for a; do d="$a"; done; mkdir -p "$d/.git" "$d/scripts/vm"; cp "$KOS_UPDATER_SRC" "$d/scripts/vm/update.sh"; printf 'services:\\n  kos: {}\\n' >"$d/docker-compose.yml" ;;
   remote) cat "$state/git-origin" 2>/dev/null || echo ${REPO} ;;
   status) [ -n "\${FAKE_GIT_DIRTY:-}" ] && echo " M package.json" || true ;;
   symbolic-ref) [ -z "\${FAKE_GIT_DETACHED:-}" ] && [ ! -e "$state/git-detached" ] && echo main ;;
@@ -226,19 +229,25 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(env).toContain("TZ=Europe/Berlin\n");
     expect(modeOf("srv/kos/env")).toBe("600");
     const kosc = readFileSync(join(root, "usr/local/bin/kosc"), "utf8");
-    expect(kosc).toContain('exec docker compose --project-directory $src --env-file /srv/kos/compose.env "$@"');
+    // Compose runs the deployed copy, never a file of the checkout: an override there is never loaded.
+    expect(kosc).toContain('exec docker compose -f $deploy/docker-compose.yml --project-directory $deploy --env-file /srv/kos/compose.env "$@"');
+    expect(kosc).toContain("deploy=/srv/kos/deploy\n");
+    expect(kosc).toContain("KOS_BUILD_CONTEXT=$src\n");
+    expect(kosc).toContain("g() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor= -c core.hooksPath=/dev/null -c safe.directory=$src");
+    expect(readFileSync(join(root, "srv/kos/deploy/docker-compose.yml"), "utf8")).toBe("services:\n  kos: {}\n");
+    expect(modeOf("srv/kos/deploy/docker-compose.yml")).toBe("644");
     expect(kosc).toContain('[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"');
     // The commit it builds from goes to Compose as the image's version.
-    expect(kosc).toContain("KOS_VERSION_SHA=$(git -C $src rev-parse -q --verify HEAD 2>/dev/null)");
+    expect(kosc).toContain("KOS_VERSION_SHA=$(g rev-parse -q --verify HEAD)");
     // The origin is baked into the image without any user or token in it.
-    const strip = kosc.match(/remote get-url origin 2>\/dev\/null \| (sed -E '[^']+')/)?.[1];
+    const strip = kosc.match(/remote get-url origin \| (sed -E '[^']+')/)?.[1];
     expect(strip).toBeDefined();
     expect(spawnSync("sh", ["-c", `echo https://user:ghp_secret@github.com/example/kos.git | ${strip}`], { encoding: "utf8" }).stdout.trim()).toBe("https://github.com/example/kos.git");
     // As root it runs Docker directly, so it works where sudo is not installed.
     spawnSync("sh", [join(root, "usr/local/bin/kosc"), "ps"], {
       env: { PATH: `${stubDir}:/usr/bin:/bin`, KOS_STUB_STATE: join(root, ".stub") },
     });
-    expect(calls()).toContain("docker compose --project-directory /srv/kos/src --env-file /srv/kos/compose.env ps\n");
+    expect(calls()).toContain("docker compose -f /srv/kos/deploy/docker-compose.yml --project-directory /srv/kos/deploy --env-file /srv/kos/compose.env ps\n");
     expect(modeOf("usr/local/bin/kosc")).toBe("755");
     for (const dir of ["srv/kos/workspace", "srv/kos/home", "srv/kos/src"]) expect(modeOf(dir)).toBe("700");
     expect(readFileSync(join(root, ".stub/owner", `${root}/srv/kos/home`.replaceAll("/", "_")), "utf8").trim()).toBe("10001:10001");
@@ -459,6 +468,9 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(existsSync(join(root, ".stub/unit-kos-update.timer"))).toBe(true);
     expect(existsSync(join(root, ".stub/unit-kos-update.path"))).toBe(true);
     expect(calls()).toContain("systemctl daemon-reload");
+    // The updater's seal: the deployed Compose project, resolved, and the checkout's git config and hooks.
+    expect(readFileSync(join(root, "srv/kos/deploy/config.json"), "utf8")).toBe('{"services":{"kos":{"build":{"context":"/srv/kos/src"}}}}\n');
+    expect(readFileSync(join(root, "srv/kos/deploy/git.seal"), "utf8")).toMatch(/^[0-9a-f]{64}\n$/);
 
     const again = setup(["--dry-run", "--host", "kos.example.net", "--auto-update"]);
     expect(again.code, again.out).toBe(0);
@@ -476,6 +488,31 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(existsSync(join(root, ".stub/unit-kos-update.path"))).toBe(false);
   });
 
+  it("deploys a changed Compose file only by hand, and seals it again", () => {
+    expect(setup(["--yes", "--host", "kos.example.net", "--auto-update"]).code).toBe(0);
+    writeFileSync(join(root, "srv/kos/src/docker-compose.yml"), "services:\n  kos:\n    privileged: true\n");
+    const plan = planned(setup(["--dry-run", "--host", "kos.example.net"]).out).join("\n");
+    expect(plan).toContain("write /srv/kos/deploy/docker-compose.yml");
+    expect(plan).toContain("seal the deployed Compose project");
+  });
+
+  it("refuses a symlinked Compose file in the checkout", () => {
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    rmSync(join(root, "srv/kos/src/docker-compose.yml"));
+    symlinkSync("/etc/shadow", join(root, "srv/kos/src/docker-compose.yml"));
+    const { code, out } = setup(["--dry-run", "--host", "kos.example.net"]);
+    expect(code).toBe(1);
+    expect(out).toContain("is a symlink; refusing to deploy it");
+  });
+
+  it("will not install the updater when KOS's home is outside /srv/kos", () => {
+    mkdirSync(join(root, "srv/kos"), { recursive: true });
+    writeFileSync(join(root, "srv/kos/compose.env"), "KOS_ENV_FILE=/srv/kos/env\nKOS_HOST_WORKSPACE=/srv/kos/workspace\nKOS_HOST_HOME=/home/kos\n");
+    const { code, out } = setup(["--yes", "--host", "kos.example.net", "--auto-update"]);
+    expect(code).toBe(1);
+    expect(out).toContain("the updater needs KOS's home under /srv/kos");
+  });
+
   it("refuses to run unattended without --yes", () => {
     const { code, out } = setup([]);
     expect(code).toBe(1);
@@ -488,5 +525,44 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
       expect(code, args.join(" ")).toBe(1);
     }
     expect(calls()).toBe("");
+  });
+});
+
+// What kosc runs, with the real docker compose (no daemon needed for config): a
+// Compose file or override in the checkout is never read, only the deployed copy.
+// The docker CLI's plugin, or Compose's own binary where the plugin is not found from the test's home.
+const COMPOSE = [["docker", "compose"], ["docker-compose"]].find(([cmd, ...pre]) => spawnSync(cmd, [...pre, "version"]).status === 0);
+describe.skipIf(!COMPOSE)("kosc's Compose line", { timeout: 60_000 }, () => {
+  it("loads the deployed file alone, never an override in the checkout", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kos-vmcompose-"));
+    try {
+      const src = join(dir, "src");
+      const deploy = join(dir, "deploy");
+      mkdirSync(src);
+      mkdirSync(deploy);
+      const repoCompose = readFileSync(join(dirname(SCRIPT), "../../docker-compose.yml"), "utf8");
+      writeFileSync(join(src, "docker-compose.yml"), repoCompose);
+      writeFileSync(join(deploy, "docker-compose.yml"), repoCompose);
+      writeFileSync(join(src, "docker-compose.override.yml"), "services:\n  kos:\n    privileged: true\n    user: '0:0'\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n");
+      writeFileSync(join(src, "compose.override.yaml"), "services:\n  kos:\n    pid: host\n");
+      writeFileSync(join(dir, "env"), "");
+      writeFileSync(join(dir, "compose.env"), `KOS_ENV_FILE=${join(dir, "env")}\nKOS_HOST_WORKSPACE=${join(dir, "workspace")}\nKOS_HOST_HOME=${join(dir, "home")}\n`);
+      // kosc's line, its paths in this folder.
+      const [cmd, ...pre] = COMPOSE;
+      const res = spawnSync(cmd, [...pre, "-f", join(deploy, "docker-compose.yml"), "--project-directory", deploy, "--env-file", join(dir, "compose.env"), "config", "--format", "json"], {
+        cwd: src,
+        encoding: "utf8",
+        env: { ...process.env, KOS_BUILD_CONTEXT: src },
+      });
+      expect(res.status, res.stderr).toBe(0);
+      const config = JSON.parse(res.stdout);
+      expect(config.services.kos.privileged).toBeUndefined();
+      expect(config.services.kos.pid).toBeUndefined();
+      expect(config.services.kos.user).toBeUndefined();
+      expect(JSON.stringify(config.services.kos.volumes)).not.toContain("docker.sock");
+      expect(config.services.kos.build.context).toBe(src);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
