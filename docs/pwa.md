@@ -51,10 +51,12 @@ precaching what the page needs to start. Never `/api` (reads, changes, the
 live socket, files, artifacts), never the page itself (`index.html`, which
 carries the boot's write key and is `no-store`), never another origin (a
 site KOS serves is on its own port). The page is always fetched from KOS;
-only when that fails is the offline page shown. Each build is a version: a
-new one installs beside the old and waits; the dashboard says **KOS was
-updated** with **Reload**, which moves to it, and the old version's files
-are deleted. The worker registers only from the built dashboard, over a
+only when that fails is the offline page shown. A built file or icon that
+is not there is a 404, never the app in its place, and the worker keeps
+nothing served as HTML or `no-store`. Each build is a version: a new
+worker takes over at once (it serves only files named by their content, so
+an open page loses nothing), deletes the old version's files, and the
+dashboard says **KOS was updated** with **Reload**. The worker registers only from the built dashboard, over a
 secure origin, and never inside a frame.
 
 ## Notifications
@@ -72,7 +74,7 @@ What is sent, to every browser with notifications on:
 | Event | Title | Opens |
 | --- | --- | --- |
 | A new ask, in any chat | "Garden asks", the card's one line | the ask in the Inbox |
-| What KOS tells the owner: a schedule failing, the model out of reach, a blob's report, another chat's answer, a message the agent sends the owner | who says it (KOS, a blob, a schedule) | the chat it is about |
+| What KOS tells the owner: a schedule failing, the model out of reach, a blob's report, another chat's answer, a message the agent sends the owner | who says it (KOS, a blob, a schedule, the chat that answered); from a turn that read outside text, "<blob or chat> says", never KOS | the chat it is about |
 | A calendar reminder | "Reminder" | Chats |
 
 These are the same events Discord, SMS and KOS for iPhone carry, raised at
@@ -90,19 +92,31 @@ browser (RFC 8291, aes128gcm) and signed with KOS's VAPID key (RFC 8292,
 ES256), in `packages/harness/src/webpush/`, on Node's own crypto: no
 dependency. The `web-push` package would bring its own JWT, ASN.1 and
 proxy libraries for what is 60 lines of ECDH, HKDF and AES-GCM here; the
-encryption is held to RFC 8291's worked example byte for byte. Only Apple's,
-Google's, Mozilla's and Microsoft's push services are posted to, over
-https; a browser whose service answers 404 or 410 is forgotten.
+encryption is held to RFC 8291's worked example byte for byte. Only Apple's
+(`web.push.apple.com`), Google's, Mozilla's and Microsoft's push services
+are posted to, over https; a browser whose service answers 404 or 410 is
+forgotten.
+
+**The contact.** Every push carries VAPID's `sub`, a contact for the push
+service. Unset, it is the dashboard's own address as the phone reached it,
+so Apple and Google learn the tailnet's name (`<vm>.<tailnet>.ts.net`,
+public already in certificate logs). `KOS_WEBPUSH_SUBJECT` sets another, a
+`mailto:` or `https:` address.
 
 **The key and the subscriptions.** The VAPID key is made on first use and
 kept as the device keys are (secrets.md): `~/.kos/webpush-vapid.key`, 0600,
 or `KOS_WEBPUSH_KEY_FILE`; or the PKCS#8 key itself, base64, in
 `KOS_WEBPUSH_KEY`. Not in the vault, so an ask still reaches the phone
 while the vault is locked. Subscriptions are in `~/.kos/webpush.json`
-(`webpush-<port>.json` on another port), 0600. A browser turned on from a
-remembered session is tied to it: revoking the session (Settings, or `kos
-sessions revoke`) stops its notifications too. A new key means each
-browser turns its notifications on again.
+(`webpush-<port>.json` on another port), 0600; one KOS cannot read is set
+aside as `webpush.json.bad-<time>` and KOS starts with none. A browser
+turned on from a remembered session is tied to it, and every subscription
+to the dashboard token it was made under (an HMAC of it): before each list
+and each push, and at start, one whose session lapsed or was revoked
+(Settings, or `kos sessions revoke`), or that was made under another token,
+is dropped. One not tied to a remembered browser shows as such in
+Settings. A new VAPID key means each browser turns its notifications on
+again.
 
 **Routes.** `GET /api/push` (KOS's public key, the browsers without their
 endpoints), `POST /api/push/subscribe`, `/lookup`, `/unsubscribe`, `/test`:

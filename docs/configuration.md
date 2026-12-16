@@ -59,6 +59,7 @@ KOS_UI_DIST=             built UI, default packages/ui/dist
 KOS_DEVICE_KEY_FILE=     KOS's key for paired computers, default ~/.kos/device-host.key
 KOS_DEVICE_HOST_KEY=     the same key as base64 PKCS#8, for a container whose home does not last
 KOS_WEBPUSH_KEY_FILE=    the VAPID key the dashboard's web push is signed with, made on first use, default ~/.kos/webpush-vapid.key (docs/pwa.md)
+KOS_WEBPUSH_SUBJECT=     the contact push services are given with each push, a mailto: or https: address; unset, the dashboard's own address (docs/pwa.md)
 KOS_WEBPUSH_KEY=         the same key as base64 PKCS#8, for a container whose home does not last
 KOS_APNS_KEY_FILE=       the APNs .p8 key that pushes asks to paired iPhones, outside the workspace (or KOS_APNS_KEY, its text); off unless set here or in Settings, Devices (docs/computer.md, Push)
 KOS_APNS_KEY_ID=         that key's 10-character id
