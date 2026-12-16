@@ -12,6 +12,12 @@ const stored = new Map<string, Response>();
 /** The network, answering as a same-origin fetch does ("basic"), which is all the worker keeps. */
 const network = vi.fn(async (req: Request | string) => Object.defineProperty(new Response(`net:${typeof req === "string" ? req : req.url}`), "type", { value: "basic" }));
 const shown: { title: string; options: NotificationOptions }[] = [];
+/** The windows the worker sees: a frame on the dashboard's origin, and the dashboard. */
+const posted: string[] = [];
+const windows = [
+  { frameType: "nested", url: "https://kos.example.ts.net/", postMessage: () => posted.push("frame"), focus: async () => undefined },
+  { frameType: "top-level", url: "https://kos.example.ts.net/#/chats", postMessage: () => posted.push("dashboard"), focus: async () => undefined },
+];
 
 beforeAll(async () => {
   const cache = {
@@ -27,7 +33,7 @@ beforeAll(async () => {
       location: { origin: "https://kos.example.ts.net" },
       addEventListener: (name: string, fn: Handler) => handlers.set(name, fn),
       registration: { showNotification: async (title: string, options: NotificationOptions) => void shown.push({ title, options }) },
-      clients: { matchAll: async () => [], openWindow: vi.fn(async () => null), claim: async () => undefined },
+      clients: { matchAll: async () => windows, openWindow: vi.fn(async () => null), claim: async () => undefined },
       skipWaiting: vi.fn(),
     },
   });
@@ -59,6 +65,15 @@ describe("the service worker", () => {
     expect(network).toHaveBeenCalledTimes(1);
   });
 
+  it("never keeps a page, or a file KOS said not to keep, in a built file's place", async () => {
+    network.mockImplementationOnce(async () => Object.defineProperty(new Response("<title>KOS</title>", { headers: { "content-type": "text/html; charset=utf-8" } }), "type", { value: "basic" }));
+    await dispatch("/assets/gone.js");
+    network.mockImplementationOnce(async () => Object.defineProperty(new Response("x", { headers: { "content-type": "text/javascript", "cache-control": "no-store" } }), "type", { value: "basic" }));
+    await dispatch("/assets/fresh.js");
+    expect(stored.has("/assets/gone.js")).toBe(false);
+    expect(stored.has("/assets/fresh.js")).toBe(false);
+  });
+
   it("fetches the page each time, and shows the offline page when KOS can't be reached", async () => {
     network.mockClear();
     expect(await (await dispatch("/", { mode: "navigate" }))!.text()).toBe("net:https://kos.example.ts.net/");
@@ -77,5 +92,12 @@ describe("the service worker", () => {
     await push({ title: "", body: 3, url: "https://evil.test" });
     expect(shown[0]).toMatchObject({ title: "Garden asks", options: { body: "Write notes/list.md", tag: "ask-41", data: { url: "/#/inbox/41" } } });
     expect(shown[1]).toMatchObject({ title: "KOS", options: { body: "", data: { url: "/" } } });
+  });
+
+  it("opens a pressed notification in the dashboard's own window, never a frame", async () => {
+    let done: Promise<unknown> = Promise.resolve();
+    handlers.get("notificationclick")!({ notification: { close: () => undefined, data: { url: "/#/inbox/41" } }, waitUntil: (p: Promise<unknown>) => (done = p) });
+    await done;
+    expect(posted).toEqual(["dashboard"]);
   });
 });

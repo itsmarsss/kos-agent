@@ -28,7 +28,8 @@ export const platform = (): Platform => platformOf(navigator.userAgent, navigato
 /**
  * Register the service worker, once the page has loaded. Only from the
  * built dashboard over a secure origin (https, or this machine), never in
- * a frame. A new version waits until the owner reloads into it.
+ * a frame. A new build's worker takes over at once (it serves only files
+ * named by their content); the page says so and reloads on Reload.
  */
 export function startServiceWorker(): void {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator) || !window.isSecureContext || window.top !== window.self) return;
@@ -37,16 +38,11 @@ export function startServiceWorker(): void {
   sw.addEventListener("message", (event: MessageEvent<{ type?: unknown; url?: unknown }>) => {
     if (event.data?.type === "open" && typeof event.data.url === "string" && event.data.url.startsWith("/#/")) window.location.hash = event.data.url.slice(1);
   });
+  // A worker replacing the one this page started under is a new build of KOS; the first worker is not news.
+  const replacing = Boolean(sw.controller);
+  sw.addEventListener("controllerchange", () => replacing && offerReload());
   window.addEventListener("load", () => {
     void sw.register("/sw.js", { scope: "/" }).then((reg) => {
-      const offer = (): void => {
-        if (reg.waiting && sw.controller) offerReload(reg.waiting);
-      };
-      offer();
-      reg.addEventListener("updatefound", () => {
-        const next = reg.installing;
-        next?.addEventListener("statechange", () => next.state === "installed" && offer());
-      });
       // An app left open for days still hears of a new KOS when it comes back to the front.
       document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void reg.update().catch(() => undefined));
     }, () => undefined);
@@ -55,20 +51,14 @@ export function startServiceWorker(): void {
 
 let offered = false;
 
-/** The new version is ready: say so, and reload into it on Reload. */
-function offerReload(waiting: ServiceWorker): void {
+/** A new build is in charge: say so, and reload into it on Reload. */
+function offerReload(): void {
   if (offered) return;
   offered = true;
   toast.info("KOS was updated.", {
     description: "Reload to use the new version.",
     duration: null,
-    action: {
-      label: "Reload",
-      run: () => {
-        navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
-        waiting.postMessage({ type: "skip-waiting" });
-      },
-    },
+    action: { label: "Reload", run: () => window.location.reload() },
   });
 }
 
@@ -150,12 +140,14 @@ export interface PushBrowser {
   id: string;
   label: string;
   service: string;
+  /** The remembered browser it was turned on in. */
+  session?: string;
   createdAt: number;
   lastSentAt?: number;
 }
 
 export const pushApi = {
-  list: async (): Promise<{ publicKey: string; browsers: PushBrowser[] }> => asJson(await kosFetch("/api/push")),
+  list: async (): Promise<{ publicKey: string; browsers: PushBrowser[]; remembers: boolean }> => asJson(await kosFetch("/api/push")),
   /** Which kept browser this endpoint is, if any. */
   lookup: async (endpoint: string): Promise<PushBrowser | null> => (await asJson<{ browser: PushBrowser | null }>(await post("/api/push/lookup", { endpoint }))).browser,
   revoke: async (id: string): Promise<void> => void (await asJson(await post("/api/push/unsubscribe", { id }))),

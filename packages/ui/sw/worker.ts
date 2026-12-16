@@ -15,8 +15,10 @@ const PREFIX = "kos-shell-";
 const CACHE = `${PREFIX}${__KOS_SHELL__.version}`;
 
 self.addEventListener("install", (event) => {
-  // A new version waits for the page's Reload (pwa.ts); the first one has nothing to wait for.
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(__KOS_SHELL__.precache)));
+  // Takes over at once: it serves only files whose names are their content,
+  // so an open page loses nothing, and a fixed worker is not left waiting.
+  // The page still offers Reload to load the new build (pwa.ts).
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(__KOS_SHELL__.precache)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -27,10 +29,6 @@ self.addEventListener("activate", (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
-});
-
-self.addEventListener("message", (event) => {
-  if ((event.data as { type?: unknown } | null)?.type === "skip-waiting") void self.skipWaiting();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -45,11 +43,17 @@ self.addEventListener("fetch", (event) => {
       const kept = await cache.match(event.request);
       if (kept) return kept;
       const res = await fetch(event.request);
-      if (res.ok && res.type === "basic") await cache.put(event.request, res.clone());
+      if (keepable(res)) await cache.put(event.request, res.clone());
       return res;
     }),
   );
 });
+
+/** A built file as KOS answers one: this origin's, whole, never a page and never one KOS said not to keep. */
+function keepable(res: Response): boolean {
+  const type = res.headers.get("content-type") ?? "";
+  return res.ok && res.type === "basic" && !type.startsWith("text/html") && !/no-store/i.test(res.headers.get("cache-control") ?? "");
+}
 
 interface Note {
   title?: unknown;
@@ -81,7 +85,8 @@ self.addEventListener("notificationclick", (event) => {
   const url = dashboardRoute((event.notification.data as { url?: unknown } | null)?.url);
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
-      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
+      // The dashboard's own window, never a frame inside a page.
+      const open = windows.find((w) => w.frameType === "top-level" && new URL(w.url).origin === self.location.origin);
       if (open) {
         // The open dashboard goes to the route itself (pwa.ts), without a reload.
         open.postMessage({ type: "open", url });

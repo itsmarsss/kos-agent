@@ -69,6 +69,14 @@ describe("the dashboard's static files", () => {
     expect(offline.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
   });
 
+  it("answers a built file or icon that is not there as missing, never with the app and its key", async () => {
+    for (const path of ["/assets/index-gone.js", "/icons/nope.png", "/assets/x/y.css"]) {
+      const res = await fetch(`${base}${path}`);
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toContain("<title>KOS</title>");
+    }
+  });
+
   it("tells the browser never to frame the dashboard, the page and its files alike", async () => {
     for (const path of ["/", "/inbox", "/page-lib/charts.js", "/page-lib/react.js"]) {
       const res = await fetch(`${base}${path}`);

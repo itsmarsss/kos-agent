@@ -4364,6 +4364,9 @@ const NO_FRAMING: Readonly<Record<string, string>> = {
   "x-frame-options": "DENY",
 };
 
+/** The dashboard's folders of files, never answered with the app when a file is not there. */
+const BUILT_DIRS = new Set(["page-lib", "assets", "icons"]);
+
 function tryStatic(
   staticDir: string,
   urlPath: string,
@@ -4383,8 +4386,10 @@ function tryStatic(
   }
   if (!existsSync(file) || statSync(file).isDirectory()) {
     // A page library is a script a page's frame runs; the app in its place
-    // would run as one, so a missing one is missing.
-    if (rel.split(/[/\\]/)[0] === "page-lib") {
+    // would run as one, so a missing one is missing. So is a built file or an
+    // icon: the app in its place would be kept by the service worker as that
+    // file, with this boot's write key in it.
+    if (BUILT_DIRS.has(rel.split(/[/\\]/)[0] ?? "")) {
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8", ...NO_FRAMING });
       res.end("not found");
       return true;
