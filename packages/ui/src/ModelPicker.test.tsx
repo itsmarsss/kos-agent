@@ -103,6 +103,29 @@ describe("the composer's model chip on the chat engine", () => {
     expect(set).toHaveBeenLastCalledWith("c1", { effort: "low" });
   });
 
+  it("on a phone offers the thinking choices in the model's menu, where its own chip has no room", async () => {
+    const phone = (query: string): MediaQueryList => ({ matches: query === "(max-width: 640px)", addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList;
+    vi.spyOn(window, "matchMedia").mockImplementation(phone);
+    mockModels("sdk", "gpt-5.5", []);
+    mockEngine();
+    const set = vi.spyOn(api, "setChatModel").mockResolvedValue({ id: "c1", pick: null });
+    render(<ModelPicker chat={chat({ modelPick: { model: "large", effort: "low" } })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "This chat's model on Claude Code" }));
+    const thinking = options().filter((o) => o.startsWith("Thinking: "));
+    expect(thinking.map((o) => o.replace(/(now|how hard it thinks)$/, ""))).toEqual(["Thinking: Usual", "Thinking: low", "Thinking: high"]);
+    expect(thinking[1]).toContain("now");
+    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent?.startsWith("Thinking: high"))!);
+    expect(set).toHaveBeenLastCalledWith("c1", { model: "large", effort: "high" });
+  });
+
+  it("keeps the thinking choices out of the model's menu at a desk, on their own chip", async () => {
+    mockModels("sdk", "gpt-5.5", []);
+    mockEngine();
+    render(<ModelPicker chat={chat({ modelPick: { model: "large" } })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "This chat's model on Claude Code" }));
+    expect(options().some((o) => o.startsWith("Thinking: "))).toBe(false);
+  });
+
   it("follows the owner's default for the engine, and says so in the menu", async () => {
     mockModels("sdk", "gpt-5.5", []);
     mockEngine({ model: "small" });

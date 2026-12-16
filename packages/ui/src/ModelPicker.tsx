@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 import { briefModel, effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
 
 import { api, type Conversation } from "./api.js";
@@ -25,6 +25,25 @@ export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
 const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
 
+
+/** Where the thinking choices ride in the model chip's menu: its value, before the effort. */
+const EFFORT = "effort:";
+
+/** A phone, where the composer's row has no room for the thinking chip (styles.css): its choices join the model's menu. */
+const PHONE = "(max-width: 640px)";
+const phoneNow = (): boolean => typeof window.matchMedia === "function" && window.matchMedia(PHONE).matches;
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      if (typeof window.matchMedia !== "function") return () => undefined;
+      const query = window.matchMedia(PHONE);
+      query.addEventListener("change", changed);
+      return () => query.removeEventListener("change", changed);
+    },
+    phoneNow,
+    () => false,
+  );
+}
 
 function openModels(): void {
   window.location.hash = MODELS_HREF;
@@ -104,6 +123,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
   const [choice, setChoice] = useState<EngineChoice>();
   /** Set here and not yet read back with the chat's row: shown meanwhile, whichever surface set it last. */
   const [chosen, setChosen] = useState<{ id: string; pick: ModelPick } | null>(null);
+  const phone = usePhone();
 
   // Read again on each chat, for a default changed in Settings or a login signed in since; the engine keeps its list a while, so this is cheap.
   useEffect(() => {
@@ -140,6 +160,15 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
   const listed = choice.models.map((m) => ({ value: m.value, label: m.label, ...(m.description ? { hint: m.description } : {}) }));
   const unlisted = pick.model && !engineModel(choice, pick.model) ? [{ value: pick.model, label: pick.model, hint: "picked earlier; not in the engine's list now" }] : [];
   const standardHint = choice.fallback.model ? "as Settings, Models sets it" : `${choice.name}'s own`;
+  const thinking = (effort: string | undefined): ModelPick => ({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) });
+  const chosenEffort = pick.effort && efforts.includes(pick.effort) ? pick.effort : "";
+  const effortOptions = phone && efforts.length > 0
+    ? [{ value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual" }, ...efforts.map((e) => ({ value: e, label: e }))].map((o) => ({
+        value: `${EFFORT}${o.value}`,
+        label: `Thinking: ${o.label}`,
+        hint: o.value === chosenEffort ? "now" : "how hard it thinks",
+      }))
+    : [];
 
   return (
     <>
@@ -154,11 +183,16 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
           { value: "", label: `Default: ${fallbackLabel}`, hint: standardHint },
           ...listed,
           ...unlisted,
+          ...effortOptions,
           { ...MORE, ...(choice.error ? { hint: `the list could not be read: ${choice.error}` } : {}) },
         ]}
         onChange={(value) => {
           if (value === MORE_MODELS) {
             openModels();
+            return;
+          }
+          if (value.startsWith(EFFORT)) {
+            set(thinking(value.slice(EFFORT.length)));
             return;
           }
           set({ ...(value ? { model: value } : {}), ...(pick.effort ? { effort: pick.effort } : {}) });
@@ -168,7 +202,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
         <Select
           className="composer-model composer-effort"
           label="How hard it thinks"
-          value={pick.effort && efforts.includes(pick.effort) ? pick.effort : ""}
+          value={chosenEffort}
           shown={runs.effort ? `${runs.effort} thinking` : "Usual thinking"}
           brief={runs.effort ?? "Usual"}
           disabled={!chat}
@@ -176,7 +210,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
             { value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", hint: fallbackEffort ? "as Settings, Models sets it" : "the model's own" },
             ...efforts.map((e) => ({ value: e, label: e })),
           ]}
-          onChange={(effort) => set({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) })}
+          onChange={(effort) => set(thinking(effort))}
         />
       )}
     </>
