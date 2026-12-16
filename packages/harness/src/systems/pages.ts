@@ -512,8 +512,8 @@ export class PageStore {
     const read = (rel: string): string | undefined => {
       let fd: number | undefined;
       try {
-        // Opened without following a link, and checked as a plain file on the handle read: nothing can swap it in between.
-        fd = openSync(this.workspace.resolve(rel), constants.O_RDONLY | constants.O_NOFOLLOW);
+        // Opened without following a link, and checked as a plain file on the handle read: nothing can swap it in between. Never waiting: a FIFO planted there would hold the open, and the host, forever.
+        fd = openSync(this.workspace.resolve(rel), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
       } catch {
         return undefined;
@@ -1061,7 +1061,7 @@ export class PageStore {
       }
       const version = (this.versionNumbers(this.historyDir(owner, id)).at(-1) ?? 0) + 1;
       // Files first in a hidden folder, then the version, then the files in place: a crash leaves history at or ahead of what shows, never behind it.
-      const staged = folder ? this.stageFolder(owner, id, body as ArtifactFiles, { kind: meta?.kind ?? "page", title, version, files: fileHashes(body as ArtifactFiles) }) : undefined;
+      const staged = folder ? this.stageFolder(owner, id, ts, body as ArtifactFiles, { kind: meta?.kind ?? "page", title, version, files: fileHashes(body as ArtifactFiles) }) : undefined;
       if (staged) undo.push(() => rmSync(this.workspace.resolve(staged), { recursive: true, force: true }));
       kept = this.keepVersion(owner, id, { at: ts, title, kind, ...(typeof body === "string" ? { body } : isSingle(body) ? { body: body[INDEX]! } : { files: body }), meta, ...(by ? { by } : {}) });
       undo.push(() => rmSync(join(this.historyDir(owner, id), `${kept.version}.json`), { force: true }));
@@ -1076,7 +1076,14 @@ export class PageStore {
       if (moving) undo.push(() => rmSync(target, { recursive: true, force: true }));
       this.writeRow({ id, projectSlug: projectSlug ?? WORKSPACE, title, path: rel, ts, kind, meta: meta ? JSON.stringify(meta) : null, blob: blob?.blob ?? null, blobId: blob?.id ?? null });
     } catch (err) {
-      for (const step of undo.reverse()) step();
+      // Every step is tried, and the error that stopped the write is the one told.
+      for (const step of undo.reverse()) {
+        try {
+          step();
+        } catch {
+          // A step that cannot be undone leaves what a start after a crash recovers (recoverFolders).
+        }
+      }
       throw err;
     }
     if (setAside) rmSync(setAside, { recursive: true, force: true });
@@ -1119,10 +1126,20 @@ export class PageStore {
   }
 
   /** Where a folder is written before it is put in place: hidden beside it, and named so a start after a crash finds it (recoverFolders). */
-  private stageFolder(owner: PageOwner, id: string, files: ArtifactFiles, manifest: Manifest): string {
-    const staged = join(folderOf(owner), `.${id}.${process.pid}.${Date.now()}.tmp`);
+  private stageFolder(owner: PageOwner, id: string, ts: number, files: ArtifactFiles, manifest: Manifest): string {
+    mkdirSync(this.workspace.resolve(folderOf(owner)), { recursive: true });
+    // Named for the write's own time, which its row carries (recoverFolders reads it); a name taken already, never shared, is tried again with a count.
+    let staged = "";
+    for (let n = 0; !staged; n++) {
+      const name = join(folderOf(owner), `.${id}.${process.pid}.${ts}${n ? `-${n}` : ""}.tmp`);
+      try {
+        mkdirSync(this.workspace.resolve(name));
+        staged = name;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err;
+      }
+    }
     try {
-      mkdirSync(this.workspace.resolve(staged), { recursive: true });
       const put = (path: string, text: string): void => {
         const at = this.workspace.resolve(join(staged, path));
         mkdirSync(dirname(at), { recursive: true });
@@ -1177,9 +1194,13 @@ export class PageStore {
    * What a crash part way through a write left in the owners' folders. A
    * folder set aside (`.<id>.<pid>.<time>.tmp.old`) is put back only where
    * the artifact's row names that folder, it is gone, and what was set aside
-   * is a real folder (no link) holding a manifest KOS can read. A staged
-   * folder never put in place is let go once its writer is gone (no live
-   * process of that pid) or it is an hour old. Anything else is left alone.
+   * is a real folder (no link) holding a manifest KOS can read; it is let go
+   * where the row names that folder, it is there, and the row was written at
+   * or after the write's time (the crash came after the row, before the old
+   * folder went). A staged folder never put in place is let go once its
+   * writer is gone or it is an hour old. Its writer is this process only if
+   * it was made after this process started: in a container the pid repeats
+   * across restarts. Anything else is left alone.
    */
   private recoverFolders(): void {
     const folders = ["artifacts", ...["projects", "blobs"].flatMap((top) => {
@@ -1190,7 +1211,9 @@ export class PageStore {
         return [];
       }
     })];
-    const alive = (pid: number): boolean => {
+    const started = Date.now() - process.uptime() * 1000;
+    const writing = (pid: number, here: string): boolean => {
+      if (pid === process.pid) return lstatSync(here).mtimeMs >= started;
       try {
         process.kill(pid, 0);
         return true;
@@ -1207,7 +1230,7 @@ export class PageStore {
         continue;
       }
       for (const name of names) {
-        const left = /^\.(.+)\.(\d+)\.(\d+)\.tmp(\.old)?$/.exec(name);
+        const left = /^\.(.+)\.(\d+)\.(\d+)(?:-\d+)?\.tmp(\.old)?$/.exec(name);
         if (!left) continue;
         const [, id, pid, at, old] = left as unknown as [string, string, string, string, string | undefined];
         try {
@@ -1216,9 +1239,11 @@ export class PageStore {
           if (old) {
             const target = join(folder, id);
             const row = this.row(id);
-            const manifest = this.readStored(join(folder, name, MANIFEST));
-            if (row?.path === join(target, MANIFEST) && !existsSync(this.workspace.resolve(target)) && !("error" in manifest)) renameSync(here, this.workspace.resolve(target));
-          } else if (!alive(Number(pid)) || this.now() - Number(at) > 60 * 60 * 1000) {
+            if (row?.path !== join(target, MANIFEST)) continue;
+            if (existsSync(this.workspace.resolve(target))) {
+              if (row.updated_at >= Number(at)) rmSync(here, { recursive: true, force: true });
+            } else if (!("error" in this.readStored(join(folder, name, MANIFEST)))) renameSync(here, this.workspace.resolve(target));
+          } else if (!writing(Number(pid), here) || this.now() - Number(at) > 60 * 60 * 1000) {
             rmSync(here, { recursive: true, force: true });
           }
         } catch {

@@ -73,6 +73,8 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
   const [showHidden, setShowHiddenState] = useState(readShowHidden);
   const howRef = useRef<Behaviour | null>(null);
   const howSaves = useRef(0);
+  // Per value, the newest save the host has answered: an older answer landing after it is stale.
+  const howAnswered = useRef<Partial<Record<keyof Behaviour, number>>>({});
 
   const reload = useCallback(() => {
     void api.settings().then(
@@ -118,6 +120,9 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
     // Only what changed: the host merges it over what it keeps, so a change made while another is on its way never undoes it.
     const mine = ++howSaves.current;
     const r = await api.saveBehaviour({ [key]: value });
+    // A newer save of this value has answered: this answer is older than what the host keeps. A failed save answers nothing, so an older one still lands.
+    if (mine < (howAnswered.current[key] ?? 0)) return r.behaviour[key];
+    howAnswered.current[key] = mine;
     // The newest save's answer is the whole truth; an older one, answered late, moves only its own key.
     const now: Behaviour = mine === howSaves.current || !howRef.current ? r.behaviour : { ...howRef.current, [key]: r.behaviour[key] };
     howRef.current = now;

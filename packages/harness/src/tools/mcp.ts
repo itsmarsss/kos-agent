@@ -231,6 +231,15 @@ function readable(name: string, server: McpServerConfig, text: string): string {
   return server.untrusted && said ? fenced(name, said) : said;
 }
 
+/** A call whose failure, a transport's included, carries no address's query: it reaches the model and the logs. */
+async function queryless<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (err) {
+    throw new Error(withoutQueries(err instanceof Error ? err.message : String(err)));
+  }
+}
+
 /** `mcp.<server>.<tool>`, each part reduced to what a tool name may hold. */
 export function mcpToolName(server: string, tool: string): string {
   const part = (s: string): string => s.toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
@@ -443,8 +452,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
         context!.registerTool(
           def,
           async (input) => {
-            const live = connected.get(name) ?? (await reconnect(name, server));
-            const result = await live.client.callTool({ name: tool.name, arguments: input });
+            const result = await queryless(async () => (connected.get(name) ?? (await reconnect(name, server))).client.callTool({ name: tool.name, arguments: input }));
             const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
             if (result.isError) throw new Error(withoutQueries(text));
             const images = imagesIn(result.content);
@@ -555,11 +563,11 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     call: async (server, tool, args) => {
       const link = connected.get(server);
       if (!link) throw new Error(`${server} is not connected`);
-      const result = await link.client.callTool({ name: tool, arguments: args });
+      const result = await queryless(() => link.client.callTool({ name: tool, arguments: args }));
       // Rewritten as a registered tool's result is, an error's text too: a sign-in prompt never leaves as the server wrote it.
       const raw = renderContent(result.content);
       const text = raw && link.results ? link.results(raw) : raw;
-      if (result.isError) throw new Error(text || `${tool} reported an error`);
+      if (result.isError) throw new Error(withoutQueries(text || `${tool} reported an error`));
       return text;
     },
   };

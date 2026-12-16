@@ -85,6 +85,7 @@ esac`,
   docker: `case "$1 $2" in
   "inspect -f") case "$3" in *Labels*) cat "$state/running-rev" 2>/dev/null ;; *) cat "$state/running-image" 2>/dev/null || exit 1 ;; esac ;;
   "image inspect") for a; do t="$a"; done
+    case "$*" in *RepoTags*) cat "$state/tags" 2>/dev/null || echo 0; exit 0 ;; esac
     case "$t" in kos:previous) cat "$state/previous-image" 2>/dev/null || exit 1 ;; *) cat "$state/local-image" ;; esac ;;
   "image rm") echo "$3" >>"$state/removed" ;;
   "tag "*) echo "$2 $3" >"$state/tagged"; [ "$3" = kos:previous ] && echo "$2" >"$state/previous-image"; true ;;
@@ -534,6 +535,17 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status().last.result).toBe("updated");
     expect(readFileSync(stub("removed"), "utf8").trim()).toBe("sha256:image-older");
     expect(readFileSync(stub("previous-image"), "utf8").trim()).toBe("sha256:image-of-old");
+  });
+
+  it("keeps the image before kos:previous when any tag names it", () => {
+    put("previous-image", "sha256:image-older\n");
+    put("tags", "1\n");
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    expect(status().last.result).toBe("updated");
+    expect(existsSync(stub("removed"))).toBe(false);
   });
 
   it("holds a rename of a held file, read as a delete and an add", () => {

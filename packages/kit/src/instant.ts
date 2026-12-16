@@ -49,6 +49,8 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
   const latestWrite = useRef(0);
   // The newest write the host has answered: what it keeps, even when a newer one is still on its way.
   const answered = useRef(0);
+  // The newest write that failed: while it is the latest, what is shown follows what is kept, even from an older answer.
+  const failed = useRef(0);
   // A new value from where it is kept replaces what is shown, unless a write of this hook's own is still on its way.
   if (!same(value, synced)) {
     setSynced(value);
@@ -72,12 +74,19 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
     void store(next).then(
       (answer) => {
         const now = answer === undefined ? next : answer;
-        if (mine > answered.current) {
+        const newer = mine > answered.current;
+        if (newer) {
           answered.current = mine;
           kept.current = now;
         }
-        // An older write's answer moves only what is kept: what is shown and the toast follow the newest.
-        if (mine !== latestWrite.current) return;
+        // An older write's answer moves only what is kept: what is shown and the toast follow the newest, unless the newest failed.
+        if (mine !== latestWrite.current) {
+          if (newer && failed.current === latestWrite.current) {
+            setShown(now);
+            tell?.(now);
+          }
+          return;
+        }
         setShown(now);
         tell?.(now);
         const description = line?.(now);
@@ -97,7 +106,10 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
         live.current = handle;
       },
       (err: unknown) => {
-        if (mine === latestWrite.current) setShown(kept.current);
+        if (mine === latestWrite.current) {
+          failed.current = mine;
+          setShown(kept.current);
+        }
         toast.error(err);
       },
     ).finally(() => {

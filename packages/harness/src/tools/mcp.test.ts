@@ -286,6 +286,33 @@ describe("tools from a server", () => {
     await h.close();
   });
 
+  it("drops an address's query from a transport's failure, in a tool and in KOS's own call", async () => {
+    const fake = fakeServer();
+    const module = createMcpModule({
+      workspaceRoot: "/tmp/kos-mcp-test",
+      secrets: new SecretsRegistry(),
+      config: () => ({ servers: { fake: { command: "unused" }, quiet: { command: "unused", hidden: true } } }),
+      transportFor: () => {
+        const transport = fake.transport();
+        const send = transport.send.bind(transport);
+        transport.send = async (message, options) => {
+          if ("method" in message && message.method === "tools/call") throw new Error("fetch failed for https://mcp.example.com/sse?token=sekrit-value");
+          return send(message, options);
+        };
+        return transport;
+      },
+      report: () => undefined,
+    });
+    const registry = new ToolRegistry();
+    await module.activate!({ registerTool: (d, f, r, m) => registry.register(d, f, r, m) });
+    const result = await registry.execute("mcp.fake.add", { a: 1, b: 2 });
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("https://mcp.example.com/sse?...");
+    expect(result.content).not.toContain("sekrit");
+    await expect(module.call("quiet", "add", { a: 1, b: 2 })).rejects.toThrow(/^fetch failed for https:\/\/mcp\.example\.com\/sse\?\.\.\.$/);
+    await module.deactivate!();
+  });
+
   it("takes a server's own risk per tool over its floors", async () => {
     const h = harness({ servers: { fake: { command: "unused", risk: "safe", risks: (tool) => (tool === "add" ? { floor: "safe" } : { floor: "risky", asksAlways: true }) } } });
     await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });

@@ -314,14 +314,20 @@ export function instantiateBlueprint(
       module,
       instancing: bp.instancing,
     });
-    for (const spec of bp.schema) dst.migrator.migrate(project.slug, spec);
-    for (const page of bp.pages) {
+    const pages = bp.pages.map((page) => {
       const concrete = untokenize(page, project.slug);
       // A page id is global, so each instance's pages carry its slug, once: an id
       // that already named the project (school_dashboard) has it from the token.
-      const id = concrete.id.startsWith(`${project.slug}_`) ? concrete.id : `${project.slug}_${concrete.id}`;
-      // An import makes new pages: one whose id is taken anywhere is refused, never written over.
-      if (dst.pages.record(id)) throw new Error(`the page ${id} is already there, so the blueprint is not imported over it`);
+      return { concrete, id: concrete.id.startsWith(`${project.slug}_`) ? concrete.id : `${project.slug}_${concrete.id}` };
+    });
+    // An import makes new pages: one whose id is taken anywhere, or twice in it, is refused before any page's files are written.
+    const ids = new Set<string>();
+    for (const { id } of pages) {
+      if (dst.pages.record(id) || ids.has(id)) throw new Error(`the page ${id} is already there, so the blueprint is not imported over it`);
+      ids.add(id);
+    }
+    for (const spec of bp.schema) dst.migrator.migrate(project.slug, spec);
+    for (const { concrete, id } of pages) {
       if (isHtml(concrete)) dst.pages.writeHtml(project.slug, { ...htmlOf(concrete), id });
       else dst.pages.write(project.slug, { ...concrete, id });
     }
