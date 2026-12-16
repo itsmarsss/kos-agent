@@ -353,8 +353,16 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
   text-underline-offset: 2px;
 }
 
+/* —— the phone's density (docs/design.md, Space) ——
+   The insets below read these where the app declares them; where it does
+   not (a desk, KOS for Chrome), each piece keeps its own. The dashboard
+   declares them under 640 px, one scale for the whole page: --card-pad-y
+   and --card-pad-x inside a card, a settings card, a panel or a tile;
+   --empty-pad round an empty list's words; --sheet-x a sheet's inset at
+   its sides, its head's, body's and foot's alike. */
+
 /* —— a boxed section: a small uppercase head, then its body —— */
-.card { flex: none; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 0.85rem; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.card { flex: none; display: flex; flex-direction: column; gap: 0.5rem; padding: var(--card-pad-y, 0.75rem) var(--card-pad-x, 0.85rem); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 0.5rem; min-height: 1.4rem; }
 .card-acts { display: inline-flex; align-items: center; gap: 0.35rem; flex: none; }
 .card-title { white-space: nowrap; }
@@ -366,7 +374,7 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 
 
 /* —— what a list says when there is nothing in it —— */
-.empty { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 1.4rem 1rem; text-align: center; border: 1px dashed var(--line); border-radius: var(--r-md); }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: var(--empty-pad, 1.4rem 1rem); text-align: center; border: 1px dashed var(--line); border-radius: var(--r-md); }
 /* A heading over its line: a head's size and weight, not body text in bold. */
 .empty-title { font-size: var(--text-lg); font-weight: 600; }
 .empty-text { margin: 0; color: var(--muted); font-size: var(--text-base); max-width: 48ch; }
@@ -416,12 +424,12 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .search-field-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* —— a sheet's head and foot (SheetHead, SheetFoot), a drawer's and a dialog's —— */
-.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.9rem 1rem 0.85rem 1.1rem; border-bottom: 1px solid var(--line); }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 0.9rem calc(var(--sheet-x, 1.1rem) - 0.1rem) 0.85rem var(--sheet-x, 1.1rem); border-bottom: 1px solid var(--line); }
 .sheet-titles { min-width: 0; }
 .sheet-title { margin: 0; color: var(--text); font-size: var(--text-xl); font-weight: var(--title-weight, 700); line-height: 1.3; overflow-wrap: anywhere; }
 .sheet-sub { margin: 0.15rem 0 0; color: var(--muted); font-size: var(--text-base); }
-.sheet-foot { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; padding: 0.75rem 1.1rem; border-top: 1px solid var(--line); }
-.sheet-foot--inline { position: sticky; bottom: -1.1rem; z-index: 1; margin: 1.1rem -1.1rem -1.1rem; background: var(--panel); }
+.sheet-foot { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; padding: 0.75rem var(--sheet-x, 1.1rem); border-top: 1px solid var(--line); }
+.sheet-foot--inline { position: sticky; bottom: calc(-1 * var(--sheet-x, 1.1rem)); z-index: 1; margin: var(--sheet-x, 1.1rem) calc(-1 * var(--sheet-x, 1.1rem)) calc(-1 * var(--sheet-x, 1.1rem)); background: var(--panel); }
 .sheet-foot-danger { display: inline-flex; gap: 0.5rem; }
 .sheet-foot-note { flex: 1; min-width: 0; color: var(--faint); font-size: var(--text-sm); }
 
@@ -1034,8 +1042,8 @@ p.list-loading { padding: 4px 0; }
 .status-tile-detail { margin: 0; font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 52rem) {
-  .setting-row { padding: 0.65rem 0.9rem; min-height: var(--tap, 44px); }
-  .settings-card-head, .settings-card-note, .settings-card-foot, .settings-card-body { padding-inline: 0.9rem; }
+  .setting-row { padding: 0.65rem var(--card-pad-x, 0.9rem); min-height: var(--tap, 44px); }
+  .settings-card-head, .settings-card-note, .settings-card-foot, .settings-card-body { padding-inline: var(--card-pad-x, 0.9rem); }
   /* A wide control goes under its words, the whole width; a switch stays at the right. */
   .setting-row--wide { grid-template-columns: minmax(0, 1fr); row-gap: 0.5rem; }
   .setting-row--wide.setting-row--item { grid-template-columns: auto minmax(0, 1fr); }
@@ -1047,7 +1055,7 @@ p.list-loading { padding: 4px 0; }
   .setting-ctl .chips button { height: 2.5rem; }
   /* One fact a line: the label at the left, the value and its detail at the right. */
   .status-strip { grid-template-columns: minmax(0, 1fr); }
-  .status-tile { display: grid; grid-template-columns: 7rem minmax(0, 1fr); column-gap: 0.75rem; align-items: baseline; padding: 0.6rem 0.9rem; }
+  .status-tile { display: grid; grid-template-columns: 7rem minmax(0, 1fr); column-gap: 0.75rem; align-items: baseline; padding: 0.6rem var(--card-pad-x, 0.9rem); }
   .status-tile + .status-tile { border-left: 0; border-top: 1px solid var(--line); }
   .status-tile-value { font-size: var(--text-md); grid-column: 2; grid-row: 1; }
   .status-tile-label { grid-column: 1; grid-row: 1 / span 2; }

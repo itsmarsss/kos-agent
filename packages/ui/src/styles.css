@@ -3395,7 +3395,7 @@ li:hover .chats-more,
 /* min-height 0: a flex column child will not shrink below its content
    otherwise, so a tall body pushed the footer off the screen instead of
    scrolling. */
-.modal-body { overflow-y: auto; min-height: 0; padding: 1rem 1.1rem 1.1rem; }
+.modal-body { overflow-y: auto; min-height: 0; padding: 1rem var(--sheet-x, 1.1rem) var(--sheet-x, 1.1rem); }
 /* Except where the content already brings its own. */
 .modal-body .chatcfg { border-bottom: 0; background: transparent; padding: 0; }
 .modal-body > .settings { padding: 0; }
@@ -3487,12 +3487,12 @@ li:hover .chats-more,
    The list pages' head, then cards of one shape: the mark and name, what it
    is for in two lines, then a foot of what it holds and when it last moved,
    pinned to the bottom so a row of cards lines up whatever each says. */
-.projects-page { --stack: 14px; display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
+.projects-page { --stack: var(--stack-gap, 14px); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 .projects-group { display: flex; flex-direction: column; gap: 10px; }
 .projects-group + .projects-group { margin-top: 10px; }
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
-.project-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
-.project-card { position: relative; gap: 10px; padding: 12px 14px; min-width: 0; }
+.project-grid { display: grid; gap: var(--stack-gap, 12px); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+.project-card { position: relative; gap: 10px; padding: var(--card-pad-y, 12px) var(--card-pad-x, 14px); min-width: 0; }
 .project-card-link { color: var(--text); text-decoration: none; }
 .project-card-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .project-card-link:focus-visible { outline: none; }
@@ -3529,7 +3529,7 @@ li:hover .chats-more,
 /* A filter row on one line, then a label and one box of rows per scope.
    A row is the claim's words on one line and a quiet line under them; its
    actions show under the pointer or the focus, and always on a touch screen. */
-.know { --stack: 1.25rem; gap: var(--stack); }
+.know { --stack: var(--stack-gap, 1.25rem); gap: var(--stack); }
 .know-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; min-width: 0; }
 .know-search {
   display: flex;
@@ -4003,7 +4003,7 @@ li:hover .chats-more,
   .bubble--system.is-found { animation: none; background: var(--accent-dim); }
 }
 
-.set-pane { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.set-pane { display: flex; flex-direction: column; gap: var(--stack-gap, 1rem); min-width: 0; }
 
 /* A setting: the kit's field, a little airier, its hint a readable measure. */
 .set-field { gap: 0.35rem; }
@@ -4207,7 +4207,7 @@ li:hover .chats-more,
 .home-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: var(--stack-gap, 0.75rem);
   /* Cards in one row share its height, so the row reads as a row. */
   align-items: stretch;
 }
@@ -4570,7 +4570,7 @@ body.is-arranging { user-select: none; }
 /* A panel: one question, and an answer even when the answer is nothing. */
 .panel {
   height: 100%;
-  padding: 0.85rem 1rem 1rem;
+  padding: var(--card-pad-y, 0.85rem) var(--card-pad-x, 1rem) var(--card-pad-y, 1rem);
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
@@ -5265,7 +5265,7 @@ a.health {
 .drawer-body {
   flex: 1;
   overflow-y: auto;
-  padding: 1.1rem;
+  padding: var(--sheet-x, 1.1rem);
 }
 /* A foot pinned inside the body: a field scrolled to (by a tab, or as the
    keyboard on screen comes up) stops above it rather than behind it. */
@@ -5435,7 +5435,7 @@ a.health {
 .know-page { white-space: pre-wrap; font-size: var(--text-base); max-height: 24rem; overflow: auto; }
 
 /* Memory: one page, six tabs. */
-.mem { --stack: 1rem; display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
+.mem { --stack: var(--stack-gap, 1rem); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 /* A row that scrolls sideways fades at the edge with more past it (useEdgeFade sets data-more),
    so the tabs or chips off screen say they are there. */
 [data-more="end"] { mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent); }
@@ -5445,9 +5445,9 @@ a.health {
 [data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent); }
 [data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - 1.5rem), transparent); }
 [data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
-.mem-panel { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.mem-panel { display: flex; flex-direction: column; gap: var(--stack-gap, 1rem); min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
-.mem-group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.mem-group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--card-pad-y, 1rem) var(--card-pad-x, 1.1rem); display: flex; flex-direction: column; gap: 0.75rem; }
 .mem-group-head h2 { margin: 0; font-size: var(--text-lg); }
 .mem-group-head .hint { margin: 0.25rem 0 0; }
 .mem-row--split, .mem-job { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: 0.6rem 0; border-top: 1px solid var(--line); }
@@ -5838,12 +5838,28 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
     .side { transition: none; }
   }
 }
+/* A phone's density (docs/design.md, Space): one scale for every page, the
+   gutter, the room over a page, the gap between its sections, a card's and
+   a sheet's insets. The kit reads the insets (kit.css); a desk declares
+   none, so each piece keeps its own there. Targets stay a finger's and the
+   words their size: only the room round them shrinks. */
+@media (max-width: 640px) {
+  :root {
+    --page-gutter: 0.75rem;
+    --page-top: 0.5rem;
+    --stack-gap: 0.75rem;
+    --card-pad-y: 0.625rem;
+    --card-pad-x: 0.75rem;
+    --empty-pad: 1rem 0.75rem;
+    --sheet-x: 0.75rem;
+  }
+}
 
 /* —— inbox —— */
 /* What waits leads, each group a label over one box of rows; what was
    decided comes last and quiet, a few lines and more a press away. Every
    piece keeps min-width 0, or one long command widened the page on a phone. */
-.inbox { --stack: 1.5rem; display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
+.inbox { --stack: var(--stack-gap, 1.5rem); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 .inbox-group { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .inbox-group > .hint { margin: 0; max-width: 72ch; }
 .inbox-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; min-width: 0; }
@@ -6007,8 +6023,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .set-bar .page-bar-back { display: none; }
 @media (max-width: 52rem) {
   .set-side { display: none; }
-  .settings-page { display: flex; flex-direction: column; gap: 0.9rem; }
-  .settings-page--root .set-index { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+  .settings-page { display: flex; flex-direction: column; gap: var(--stack-gap, 0.9rem); }
+  .settings-page--root .set-index { display: flex; flex-direction: column; gap: var(--stack-gap, 0.9rem); min-width: 0; }
   .settings-page--root .set-pane-scroll { display: none; }
   .set-index .set-search { padding-bottom: 0; }
   .set-index .search-field-input { height: var(--tap); }
@@ -7249,7 +7265,7 @@ html.has-presenter { overflow: hidden; }
    kind, owner and time pinned to the foot. The card answers the pointer as a
    row does: lighter, its line stronger, never a shadow. */
 .artifacts-new { display: inline-flex; align-items: center; gap: 0.35rem; }
-.artifacts { --stack: 14px; gap: var(--stack); }
+.artifacts { --stack: var(--stack-gap, 14px); gap: var(--stack); }
 .artifacts-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .artifacts-bar > .chips { flex: 1 1 auto; }
 .artifacts-bar-end { display: flex; align-items: center; gap: 6px; margin-left: auto; }
@@ -8062,7 +8078,7 @@ img.ov-shape { object-fit: fill; }
 .drawer .finder-facts-art { max-height: 15rem; }
 
 /* —— Secrets: the vault, its list, a secret's sheet —— */
-.secrets { --stack: 1rem; display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
+.secrets { --stack: var(--stack-gap, 1rem); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 .secret-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
 .secret-list li + li { border-top: 1px solid var(--line); }
 .secret-row { display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 3.75rem; padding: 0.6rem 0.9rem; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; transition: background var(--hover); }
