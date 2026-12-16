@@ -138,12 +138,21 @@ function placeOf(url: string): { host: string; port: number } | undefined {
     return undefined;
   }
   if (at.protocol !== "http:" && at.protocol !== "https:") return undefined;
-  return { host: at.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, ""), port: Number(at.port || (at.protocol === "https:" ? 443 : 80)) };
+  const host = at.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
+  return { host: loopback(host) ? LOOPBACK : host, port: Number(at.port || (at.protocol === "https:" ? 443 : 80)) };
+}
+
+/** Every name for this machine, as one: KOS paired as 127.0.0.1 is the same KOS at localhost. */
+const LOOPBACK = "loopback";
+
+/** Whether a host is this machine: localhost and its subdomains, 127.0.0.0/8, ::1. */
+function loopback(host: string): boolean {
+  return host === "localhost" || host.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(host) || host === "::1" || host === "0:0:0:0:0:0:0:1";
 }
 
 /** A loopback name or an address: many programs answer on one, each on its own port. */
 function sharedHost(host: string): boolean {
-  return host === "localhost" || host.endsWith(".localhost") || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":");
+  return host === LOOPBACK || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":");
 }
 
 /**

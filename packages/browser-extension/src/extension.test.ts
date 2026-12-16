@@ -119,10 +119,10 @@ describe("what reaches a tab", () => {
 
   it("knows a paired KOS's own pages, its dashboard and its sites, and nothing else", () => {
     const kos = ["https://kos.example.ts.net", "http://127.0.0.1:4317"];
-    for (const url of ["https://kos.example.ts.net/#/inbox", "https://KOS.example.ts.net.:8443/apps/x", "http://kos.example.ts.net/", "blob:https://kos.example.ts.net/0f1e", "http://127.0.0.1:4317/", "http://127.0.0.1:4318/site/"]) {
+    for (const url of ["https://kos.example.ts.net/#/inbox", "https://KOS.example.ts.net.:8443/apps/x", "http://kos.example.ts.net/", "blob:https://kos.example.ts.net/0f1e", "http://127.0.0.1:4317/", "http://127.0.0.1:4318/site/", "http://localhost:4317/", "http://kos.localhost:4318/", "http://127.0.0.2:4317/", "http://[::1]:4317/"]) {
       expect(isKosPage(url, kos), url).toBe(true);
     }
-    for (const url of ["https://example.ts.net/", "https://evil.kos.example.ts.net/", "http://127.0.0.1:5173/", "http://127.0.0.1:4315/", "http://127.0.0.1:4319/", "http://localhost:4317/", "about:blank", "chrome://settings/", "not a url"]) {
+    for (const url of ["https://example.ts.net/", "https://evil.kos.example.ts.net/", "http://127.0.0.1:5173/", "http://127.0.0.1:4315/", "http://127.0.0.1:4319/", "http://localhost:4319/", "http://192.168.1.5:4317/", "about:blank", "chrome://settings/", "not a url"]) {
       expect(isKosPage(url, kos), url).toBe(false);
     }
     expect(isKosPage("https://kos.example.ts.net/", [])).toBe(false);
