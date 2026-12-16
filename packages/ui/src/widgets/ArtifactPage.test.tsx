@@ -242,7 +242,7 @@ describe("the page's frame", () => {
     });
     expect(screen.getByRole("alert").textContent).toContain("x is not defined");
     fireEvent.click(screen.getByRole("button", { name: "Fix with KOS" }));
-    expect(sent.mock.calls[0]?.[0]).toMatch(/budget.*artifacts\.get[\s\S]*x is not defined/);
+    expect(sent.mock.calls[0]?.[0]).toMatch(/budget.*artifacts\.files[\s\S]*x is not defined/);
     expect(sent.mock.calls[0]?.[1]).toBe("project:budget");
   });
 
@@ -264,7 +264,7 @@ describe("the page's frame", () => {
     expect(quoted.length).toBeLessThan(500);
     expect(text).toMatch(/untrusted/);
     // A fix is a targeted change: a patch, with a rewrite only for a redesign.
-    for (const asked of [request!, fixRequest("budget", true, undefined)]) expect(asked).toMatch(/fix it with artifacts.patch; write it whole with artifacts.write only for a redesign/);
+    for (const asked of [request!, fixRequest("budget", true, undefined)]) expect(asked).toMatch(/fix it with artifacts.patch by path; write it whole with artifacts.write only for a redesign/);
   });
 
   it("refuses a library that is not a script, as a build without it answers with the app", async () => {

@@ -56,7 +56,9 @@ describe("artifactGuide", () => {
 
   it("changes what exists with a patch, and writes it whole only for a redesign", () => {
     for (const canCheck of [true, false]) {
-      expect(artifactGuide("doc", canCheck)).toMatch(/To change one that exists, read it with artifacts.get and change only what was asked with artifacts.patch: each find copied exactly from the stored HTML and occurring once/);
+      expect(artifactGuide("doc", canCheck)).toMatch(/Read the files you will change with artifacts.files/);
+      expect(artifactGuide("doc", canCheck)).toMatch(/artifacts.patch\(\{ id, path, base_version, edits \}\)/);
+      expect(artifactGuide("doc", canCheck)).toMatch(/Never send back what you read before: that would undo the owner's edit/);
       expect(artifactGuide("doc", canCheck)).toMatch(/whole again only for a redesign/);
     }
   });
@@ -66,6 +68,10 @@ describe("artifactGuide", () => {
     expect(artifactGuide("deck")).toContain("<main data-deck>");
     expect(artifactGuide("sheet")).toContain('<script type="application/json" data-sheet>');
     expect(artifactGuide("page")).toContain("kos.query(sql, params?)");
+    expect(artifactGuide("deck")).toMatch(/one slides\/<id>.html per slide/);
+    expect(artifactGuide("doc")).toMatch(/one sections\/<id>.html per section/);
+    expect(artifactGuide("sheet")).toMatch(/kept as book.json/);
+    expect(artifactGuide("page")).toMatch(/datasets\/<id>.csv/);
   });
 
   it("has no dashes or emoji, and stays within its length", () => {
@@ -75,7 +81,8 @@ describe("artifactGuide", () => {
       const n = words(part);
       if (name === "general") expect(n).toBeGreaterThan(1200);
       else expect(n, name).toBeGreaterThan(400);
-      expect(n, name).toBeLessThan(name === "general" ? 2400 : 900);
+      // Each kind's files and the rule for changing by path take their words; past these, cut rather than grow.
+      expect(n, name).toBeLessThan(name === "general" ? 2600 : 1000);
     }
   });
 
