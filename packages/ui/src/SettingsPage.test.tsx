@@ -224,7 +224,7 @@ describe("on a VM", () => {
   it("leaves Mac-host rows out, says how many, and shows them on request", async () => {
     host = VM;
     page("general");
-    expect(await screen.findByText(/Running on a VM: 4 settings that only work on a Mac host are left out/)).toBeTruthy();
+    expect(await screen.findByText(/Running on a VM: 6 settings that only work on a Mac host are left out/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
     cleanup();
     page("system");
@@ -238,6 +238,12 @@ describe("on a VM", () => {
     page("system");
     await screen.findByRole("button", { name: "Restart KOS" });
     expect(field("Show in Finder")).toBeNull();
+    cleanup();
+    page("devices");
+    await found("KOS asks for");
+    // KOS's own Chrome is a Mac host's: none of its rows, and no empty card for them.
+    for (const label of ["Show the window on this machine", "Where the address bar searches", "Restart the browser"]) expect(field(label)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Browser" })).toBeNull();
     cleanup();
     page("security");
     const bind = await found("Bind address");

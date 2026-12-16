@@ -999,6 +999,7 @@ p.list-loading { padding: 4px 0; }
 .setting-text { min-width: 0; }
 .setting-label { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-weight: 500; color: var(--text); }
 .setting-name { min-width: 0; overflow-wrap: anywhere; }
+.setting-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .setting-desc { margin: 0.15rem 0 0; color: var(--muted); font-size: var(--text-base); line-height: 1.4; }
 .setting-desc--more { margin-top: 0.35rem; }
 .setting-more { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }

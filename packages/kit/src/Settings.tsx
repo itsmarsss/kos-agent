@@ -45,7 +45,8 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
       <div className="setting-text">
         <div className="setting-label">
           <span className="setting-name">{label}</span>
-          {pills}
+          {/* One group: past the name's line they wrap together, never one by one. */}
+          {pills && <span className="setting-pills">{pills}</span>}
         </div>
         {description && (
           <p className="setting-desc">

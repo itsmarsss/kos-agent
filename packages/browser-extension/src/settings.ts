@@ -108,26 +108,19 @@ export function readSettings(raw: unknown): ExtensionSettings {
 /** The settings the owner chose, as stored: one never chosen is absent. */
 export type Chosen = Partial<ExtensionSettings>;
 
-/** The stored shape since only chosen settings are kept. */
-export const STORED_VERSION = 2;
-
 /**
- * The defaults before version 2. Every save then wrote every setting, chosen
- * or not, so a stored value equal to one of these cannot be told from one
- * never chosen; it is taken as never chosen, so it moves to today's default.
+ * The owner's choices from what was stored, each checked. Whatever is stored
+ * is kept as chosen, an older record's too: a value an older version wrote
+ * without asking cannot be told from one the owner picked, so none is moved.
  */
-const OLD_DEFAULTS: Chosen = { longestMinutes: 120, idleMinutes: 5 };
-
-/** The owner's choices from what was stored, each checked; an older full record keeps all but its untouched old defaults. */
 export function readChosen(raw: unknown): Chosen {
-  const r: Record<string, unknown> = isRecord(raw) ? { ...raw } : {};
-  if (r["version"] !== STORED_VERSION) for (const [key, value] of Object.entries(OLD_DEFAULTS)) if (r[key] === value) delete r[key];
+  const r: Record<string, unknown> = isRecord(raw) ? raw : {};
   const read = readSettings(r);
   return Object.fromEntries(Object.keys(DEFAULTS).filter((key) => key in r).map((key) => [key, read[key as keyof ExtensionSettings]])) as Chosen;
 }
 
-/** What to store for the owner's choices. */
-export const storedOf = (chosen: Chosen): Record<string, unknown> => ({ ...chosen, version: STORED_VERSION });
+/** What to store for the owner's choices: those alone, so a setting never chosen follows the default. */
+export const storedOf = (chosen: Chosen): Record<string, unknown> => ({ ...chosen });
 
 /** Whether a KOS asks here before each session: yes unless the owner said otherwise for it. */
 export function asksFirst(settings: ExtensionSettings, kos: string): boolean {

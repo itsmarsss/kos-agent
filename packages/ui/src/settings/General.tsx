@@ -149,7 +149,7 @@ export function GeneralTab(): ReactElement {
           ? {
               note: (
                 <Note>
-                  {s.showHidden ? `Showing the ${hidden} settings that only work on a Mac host, greyed. ` : `Running on a VM: ${hidden} settings that only work on a Mac host are left out (Show in Finder, and KOS's own Chrome: its window, its binary, unpacked extensions). `}
+                  {s.showHidden ? `Showing the ${hidden} settings that only work on a Mac host, greyed. ` : `Running on a VM: ${hidden} settings that only work on a Mac host are left out (Show in Finder, and KOS's own Chrome: its window, binary, extensions, search and restart). `}
                   <button type="button" className="link" onClick={() => s.setShowHidden(!s.showHidden)}>
                     {s.showHidden ? "Hide them" : "Show them"}
                   </button>

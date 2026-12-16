@@ -260,8 +260,10 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
     <Pill tone={device.online ? "ok" : "muted"}>{device.online ? "online" : "offline"}</Pill>
   );
   const update = updateWords(device);
+  // Up to date is said on the build's line; a pill is for what wants the owner, so rows read alike.
+  const current = update?.tone === "ok";
   // Its build and where that stands, never folded away: the reason is what the owner acts on.
-  const note = [...(device.online ? [buildWords(device.build), update?.why] : []), pushWords(device, push)].filter(Boolean).join(" · ") || undefined;
+  const note = [...(device.online ? [current ? `${update?.pill}, ${buildWords(device.build).replace(/^B/, "b")}` : buildWords(device.build), update?.why] : []), pushWords(device, push)].filter(Boolean).join(" · ") || undefined;
   const command = device.online ? device.update?.command : undefined;
   return (
     <MenuRow
@@ -275,7 +277,7 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
       pills={
         <>
           {state}
-          {update && <Pill tone={update.tone}>{update.pill}</Pill>}
+          {update && !current && <Pill tone={update.tone}>{update.pill}</Pill>}
         </>
       }
       description={describeDevice(device)}

@@ -31,7 +31,7 @@ describe("what a row is where KOS runs", () => {
   });
 
   it("names the rows a VM leaves out, each one a Mac-host row", () => {
-    expect(HIDDEN_ON_VM.map((e) => e.label)).toEqual(["Show the window on this machine", "Chrome to run", "Unpacked extension folders", "Show in Finder"]);
+    expect(HIDDEN_ON_VM.map((e) => e.label)).toEqual(["Show the window on this machine", "Chrome to run", "Unpacked extension folders", "Where the address bar searches", "Restart the browser", "Show in Finder"]);
     expect(SETTINGS.filter((e) => e.onVm && e.scope !== "mac-host")).toEqual([]);
   });
 });

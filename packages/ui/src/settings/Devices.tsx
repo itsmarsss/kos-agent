@@ -5,14 +5,18 @@ import { api, type BrowserSettings } from "../api.js";
 import { DevicesPanel } from "../DevicesPanel.js";
 import { useOpenTab } from "../opentab.js";
 import { PhoneApp } from "../PhoneApp.js";
+import { useScope } from "./data.js";
 import { Row, TextRow } from "./rows.js";
+import { onMacHost } from "./scope.js";
 
 type Draft = Pick<BrowserSettings, "headed" | "chrome" | "extensions" | "search">;
 const draftOf = (b: BrowserSettings): Draft => ({ headed: b.headed, chrome: b.chrome, extensions: b.extensions, search: b.search });
 
 /** The Macs, Chrome and phones KOS can work: the devices panel, with KOS's own Chrome in its Browser card and this phone in Phones. */
 export function DevicesTab(): ReactElement {
-  return <DevicesPanel browser={<KosBrowserRows />} phone={<PhoneApp />} />;
+  const { host, showHidden } = useScope();
+  // KOS's own Chrome is a Mac host's: on a VM it has no rows, unless the owner asked to see what is left out.
+  return <DevicesPanel {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
 }
 
 /**
@@ -96,8 +100,8 @@ function KosBrowserRows(): ReactElement {
           </button>
         )}
       </Row>
-      <TextRow label="Where the address bar searches" mono description="Words that are not an address go here, %s standing for them." placeholder="https://duckduckgo.com/?q=%s" control={read ? search : null} />
-      <Row label="Restart the browser" description="Close KOS's Chrome and start it again with these settings; sign-ins stay.">
+      <TextRow label="Where the address bar searches" scope="mac-host" onVm="hide" mono description="Words that are not an address go here, %s standing for them." placeholder="https://duckduckgo.com/?q=%s" control={read ? search : null} />
+      <Row label="Restart the browser" scope="mac-host" onVm="hide" description="Close KOS's Chrome and start it again with these settings; sign-ins stay.">
         <button type="button" className="btn btn--sm" disabled={!read} onClick={restart}>
           Restart
         </button>
