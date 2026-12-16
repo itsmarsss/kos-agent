@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Inference } from "../agent/loop.js";
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { WHERE_TO_ACT, pairedNote } from "./where.js";
+import { NO_OWN_BROWSER, WHERE_TO_ACT, noOwnBrowserNote, pairedNote } from "./where.js";
 
 /**
  * Where to act, and what is paired, reach the model on both engines. The
@@ -14,12 +14,12 @@ import { WHERE_TO_ACT, pairedNote } from "./where.js";
  * API loop's: this runs a turn on each and reads what each was handed.
  */
 
-const sdk = vi.hoisted(() => ({ asked: [] as { system: string; prompt: string }[] }));
+const sdk = vi.hoisted(() => ({ asked: [] as { system: string; prompt: string; tools: { name: string; description: string }[] }[] }));
 
 vi.mock("../chat/sdkchat.js", async (original) => ({
   ...(await original<typeof import("../chat/sdkchat.js")>()),
-  runSdkChat: async (options: { system: string; prompt: string }) => {
-    sdk.asked.push({ system: options.system, prompt: options.prompt });
+  runSdkChat: async (options: { system: string; prompt: string; tools: { defs(): { name: string; description: string }[] } }) => {
+    sdk.asked.push({ system: options.system, prompt: options.prompt, tools: options.tools.defs() });
     return { text: "Done.", calls: [], usage: { inputTokens: 0, outputTokens: 0 }, models: [], costUSD: 0, stopped: false };
   },
 }));
@@ -110,5 +110,74 @@ describe("a turn's prompt", () => {
     await kernel.handleMessage("open the news on my Mac");
     expect(lastWords(requests[0]!)).toContain(PAIRED);
     expect(lastWords(requests[1]!)).toContain("Nothing is paired.");
+  });
+});
+
+describe("a host where KOS's own browser cannot run", () => {
+  let root: string;
+  let requests: GenerateRequest[];
+  let kernel: InstanceType<typeof Kernel> | undefined;
+
+  const boot = async (chrome: boolean): Promise<InstanceType<typeof Kernel>> => {
+    const inference: Inference = {
+      async generate(_task, req) {
+        if (req.system?.includes("## Voice")) requests.push(req);
+        return said("Done.");
+      },
+    };
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, chrome: { port: 1, exists: () => chrome } });
+    return kernel;
+  };
+  const visit = (tools: readonly { name: string; description: string }[] | undefined): string => tools?.find((t) => t.name === "browser.visit")?.description ?? "";
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-where-"));
+    requests = [];
+    sdk.asked.length = 0;
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    kernel?.close();
+    kernel = undefined;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("is a note only where there is no Chrome, short and dashless", () => {
+    expect(noOwnBrowserNote(true)).toBeUndefined();
+    expect(noOwnBrowserNote(false)).toBe(NO_OWN_BROWSER);
+    expect(NO_OWN_BROWSER).not.toMatch(/[—–]/);
+    expect(NO_OWN_BROWSER).toContain("call chrome.start first");
+    expect(NO_OWN_BROWSER).toContain("say so in a line and stop");
+  });
+
+  it("steers web work to the owner's Chrome with the turn and in the tools on the API loop", async () => {
+    await boot(false);
+    await kernel!.handleMessage("find me a flight to Lisbon");
+    expect(lastWords(requests[0]!)).toContain(NO_OWN_BROWSER);
+    expect(requests[0]?.system).not.toContain(NO_OWN_BROWSER);
+    expect(visit(requests[0]?.tools)).toMatch(/^KOS's own browser is not available on this host.*call chrome.start first/);
+  });
+
+  it("does the same on the SDK engine", async () => {
+    await boot(false);
+    kernel!.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+    await kernel!.handleMessage("find me a flight to Lisbon");
+    expect(sdk.asked).toHaveLength(1);
+    expect(sdk.asked[0]!.prompt).toContain(NO_OWN_BROWSER);
+    expect(visit(sdk.asked[0]!.tools)).toMatch(/^KOS's own browser is not available on this host/);
+  });
+
+  it("says nothing of it where Chrome is there", async () => {
+    // A run told there is no Chrome (KOS_CHROME=none) is not this host.
+    vi.stubEnv("KOS_CHROME", "");
+    await boot(true);
+    await kernel!.handleMessage("find me a flight to Lisbon");
+    expect(lastWords(requests[0]!)).not.toContain(NO_OWN_BROWSER);
+    expect(visit(requests[0]?.tools)).toMatch(/^These tools work in KOS's own browser/);
+    kernel!.settings.set(BEHAVIOUR_KEY, { engine: "sdk" });
+    await kernel!.handleMessage("find me a flight to Lisbon");
+    expect(sdk.asked[0]!.prompt).not.toContain(NO_OWN_BROWSER);
+    expect(visit(sdk.asked[0]!.tools)).toMatch(/^These tools work in KOS's own browser/);
   });
 });

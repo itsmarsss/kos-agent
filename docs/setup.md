@@ -327,8 +327,14 @@ so it reads the root `.env`; after editing `.env`, run `kos restart`.
 ### 5c. Linux: Docker
 
 The container is the jail: it sees only the workspace (`./workspace`, or
-`KOS_HOST_WORKSPACE`), restarts unless stopped, and publishes the dashboard
-on `127.0.0.1:4317`. Inside it there is no write key, so every change needs
+`KOS_HOST_WORKSPACE`) and KOS's own home (`/home/kos`: the vault, device
+keys, connections and Claude Code's sign-in; the `kos-home` volume, or
+`KOS_HOST_HOME`), restarts unless stopped, and publishes the dashboard on
+`127.0.0.1:4317` and the sites on `127.0.0.1:4318`, nothing else. It runs
+as Compose project `kos` on a network of its own, as uid 10001 with no
+capabilities, capped at 2 CPUs, 8 GB, 1024 processes and a 1 GB `/tmp`,
+and is the first process the kernel kills when the machine runs out of
+memory. Inside it there is no write key, so every change needs
 `KOS_DASHBOARD_TOKEN`. Add one first; this writes a random token to `.env`
 without showing it to anyone:
 
@@ -337,25 +343,293 @@ printf 'KOS_DASHBOARD_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose up -d --build
 ```
 
-The user then copies the token from `.env` into the dashboard, Settings,
-Network, Dashboard token (the tab keeps it for the session). Check:
+The env file is `.env` in the checkout unless `KOS_ENV_FILE` names another
+(5d keeps it outside the checkout). The user then copies the token from it
+into the dashboard, Settings, Network, Dashboard token (the tab keeps it
+for the session). Check:
 
 ```bash
-docker compose ps
+docker compose ps        # healthy, once /api/health answers the token
 docker compose exec kos node packages/cli/dist/main.js status
 ```
 
-In the container, keys go in `.env` on the host followed by
-`docker compose up -d`, not in Settings, Providers (the container's own
-copy of the file does not last). The `kos` command runs inside it as
+In the container, keys go in the env file on the host followed by
+`docker compose up -d`. Settings, Providers writes only to `/tmp/kos.env`
+inside the container (`KOS_ENV_FILE`, pinned by the image and the compose
+file), which the next start forgets; KOS never reads or writes
+`~/.kos/env` there. The `kos` command runs inside it as
 `docker compose exec kos node packages/cli/dist/main.js <args>`. The
-container has no Chrome, so KOS's own browser is off there. Discord is
-off too: the image runs `serve`, which implies `--no-discord`, and the log
-says "Discord: off". To run the bot in the container, uncomment the
-`command:` line in docker-compose.yml (`serve --discord`, which refuses to
-start without the Discord keys in `.env`). The vault
-in the container needs `KOS_VAULT_KEY` and `KOS_VAULT_ALLOW_SHARED_UID=1`
-in `.env` (see [secrets.md](secrets.md), In the container).
+container has no Chrome, so KOS's own browser is off there: each turn
+and the browser tools say so, and web work goes to the owner's Chrome
+(KOS for Chrome). Discord is on when the env file holds the bot's token
+(`KOS_SECRET_DISCORD`, `DISCORD_TOKEN` or `DISCORD_BOT_TOKEN`): the image
+then runs `serve --discord`, which also requires `KOS_OWNER_DISCORD` and
+refuses to start without it. With no token it runs `serve`, and the log
+says "Discord: off". Settings, Workspace, Restart KOS
+stops the host and exits, and Docker starts it again. The vault in the
+container opens with its passphrase on the dashboard after every start,
+and only with `KOS_VAULT_ALLOW_SHARED_UID=1` in the env file (see
+[secrets.md](secrets.md), In the container). The image carries git,
+python3, uv and `claude`, Claude Code itself, for the SDK engine's sign-in
+(5d).
+
+An older compose file kept only `/home/kos/.kos`, in a volume named after
+the checkout's folder (`<folder>_kos-state`, since that file set no
+project name). Before the first start with this one, find it and copy it
+across:
+
+```bash
+docker volume ls --filter name=kos-state      # e.g. kos-agent_kos-state
+docker volume create kos_kos-home
+docker run --rm -v <folder>_kos-state:/from -v kos_kos-home:/to alpine sh -c \
+  'mkdir -p /to/.kos && cp -a /from/. /to/.kos/ && chown -R 10001:10001 /to && chmod 0700 /to /to/.kos'
+```
+
+### 5d. A VM over Tailscale
+
+KOS on a cloud VM of the owner's, reached only over their tailnet: nothing
+is published on the VM's public address. Written for an Oracle Cloud
+VM.Standard.A1.Flex (ARM64, Ubuntu 24.04); any Linux VM is the same from
+Docker on. The VM may run other projects: KOS is a Compose project of its
+own beside them, as 5c describes. KOS for Chrome and KOS for Mac stay on
+the owner's Mac and pair to the VM. KOS's own browser, iMessage and Show
+in Finder are off there. **Never run KOS on the Mac and on the VM at
+once**: both would answer Discord and run every schedule.
+
+**The VM (Oracle Cloud).**
+
+- Ubuntu 24.04 (aarch64) on VM.Standard.A1.Flex. Its subnet's security
+  list (or a network security group) lets in SSH (22/tcp) from the owner's
+  address only, or nothing at all once `tailscale ssh` works. Never 4317,
+  4318, 4327, 80 or 443 for KOS.
+- Keep the `REJECT` rules Oracle's Ubuntu image ships in
+  `/etc/iptables/rules.v4`; do not flush them. Tailscale dials out and
+  needs no inbound rule.
+- Give KOS a disk of its own so it cannot fill the boot volume: a block
+  volume mounted at `/srv/kos`, or a fixed-size loop file:
+
+  ```bash
+  sudo fallocate -l 80G /var/lib/kos.img && sudo mkfs.ext4 -q /var/lib/kos.img
+  sudo mkdir -p /srv/kos
+  echo '/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid 0 2' | sudo tee -a /etc/fstab
+  sudo mount /srv/kos && df -h /srv/kos
+  ```
+
+- Upgrade the tenancy to Pay As You Go. Always Free resources stay free,
+  and Oracle no longer reclaims an Always Free instance it judges idle.
+
+**Docker.** From Docker's own apt repository, not Ubuntu's `docker.io` or
+the snap. Skip this if Dokploy already installed Docker.
+
+```bash
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+Add nobody to the `docker` group (`getent group docker` lists no one):
+membership is root on the VM, and root reads everything KOS holds. Run
+Docker with `sudo`.
+
+**Dokploy, if it is there.** KOS is not a Dokploy app: never import its
+compose file or repository into Dokploy, and give no Dokploy app ports
+4317, 4318 or 4327 (KOS's dashboard, sites and Google sign-in callback).
+Dokploy, and every app it runs with the Docker socket, is root on the VM
+and so can read KOS ([security.md](security.md), The container on a VM).
+
+**Tailscale.**
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up --ssh
+```
+
+In the admin console: MagicDNS on, HTTPS Certificates on, and an access
+policy that lets only the owner's own devices reach the VM, on the ports
+below and SSH. For example, with the VM tagged `tag:kos` (a tag needs an
+owner in `tagOwners`; tag the VM from its page in the console, or with
+`sudo tailscale up --ssh --advertise-tags=tag:kos`):
+
+```json
+"tagOwners": { "tag:kos": ["<owner's login>"] },
+"grants": [{ "src": ["<owner's login>"], "dst": ["tag:kos"], "ip": ["tcp:22", "tcp:443", "tcp:8443", "tcp:10443"] }],
+"ssh": [{ "action": "check", "src": ["<owner's login>"], "dst": ["tag:kos"], "users": ["ubuntu"] }]
+```
+
+(`tcp:10443` is the fallback port below; drop it if 443 is KOS's.) Keep
+Oracle's public SSH rule until `ssh ubuntu@<vm>` over Tailscale SSH has
+worked from the Mac; close it only then, or a mistake in the policy
+leaves the console's serial connection as the only way in.
+
+Then serve the dashboard and the sites on the VM's tailnet name, HTTPS
+only (never `tailscale funnel`, which publishes to the internet):
+
+```bash
+sudo tailscale serve --bg --https=443 http://127.0.0.1:4317
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:4318
+tailscale serve status
+```
+
+The dashboard is `https://<vm>.<tailnet>.ts.net`, the sites
+`https://<vm>.<tailnet>.ts.net:8443`. The first request makes the
+certificate, and its name goes into the public Certificate Transparency
+logs: pick a machine name that says nothing about the owner. If Traefik
+(Dokploy) already holds 443 on the VM and the dashboard does not answer,
+serve it on another port (`--https=10443`) and use that in its address.
+
+**Folders.** The workspace and KOS's home are owned by the container's
+uid 10001 and readable by no one else; the checkout is root's, since only
+`docker compose build` (as root) reads it and the container never sees it:
+
+```bash
+sudo mkdir -p /srv/kos/workspace /srv/kos/home
+sudo git clone -q https://github.com/itsmarsss/kos-agent /srv/kos/src
+sudo chown 10001:10001 /srv/kos/workspace /srv/kos/home
+sudo chmod 0700 /srv/kos/workspace /srv/kos/home /srv/kos/src
+```
+
+Compose reads where everything is from a small file that holds no secret,
+`/srv/kos/compose.env`:
+
+```bash
+printf '%s\n' KOS_ENV_FILE=/srv/kos/env KOS_HOST_WORKSPACE=/srv/kos/workspace KOS_HOST_HOME=/srv/kos/home \
+  | sudo tee /srv/kos/compose.env >/dev/null
+alias kosc='sudo docker compose --project-directory /srv/kos/src --env-file /srv/kos/compose.env'
+```
+
+(Put the alias in the admin user's `~/.bashrc`.)
+
+**The env file.** `/srv/kos/env`, root's, mode 0600, outside the checkout:
+
+```bash
+sudo install -m 0600 -o root -g root /dev/null /srv/kos/env
+printf 'KOS_DASHBOARD_TOKEN=%s\n' "$(openssl rand -hex 32)" | sudo tee -a /srv/kos/env >/dev/null
+```
+
+Carry these from the Mac's `.env` without showing them, from the Mac's
+checkout (the Discord token and owner under whichever names the Mac's
+file uses: `KOS_SECRET_DISCORD`, `DISCORD_TOKEN` or `DISCORD_BOT_TOKEN`;
+`KOS_OWNER_DISCORD` or `DISCORD_OWNER_ID`). Other providers' keys saved
+in the vault travel with it and stay out of this file.
+
+```bash
+grep -E '^(OPENAI_API_KEY|KOS_SECRET_DISCORD|DISCORD_TOKEN|DISCORD_BOT_TOKEN|KOS_OWNER_DISCORD|DISCORD_OWNER_ID|KOS_DISCORD_GUILD|KOS_ALLOWED_HOSTS)=' .env \
+  | ssh <vm> 'sudo tee -a /srv/kos/env >/dev/null'
+```
+
+Then add, with `sudoedit /srv/kos/env`:
+
+```
+KOS_HOST_NAMES=<vm>.<tailnet>.ts.net
+KOS_SITES_PUBLIC_URL=https://<vm>.<tailnet>.ts.net:8443
+KOS_VAULT_ALLOW_SHARED_UID=1
+TZ=<the owner's zone, e.g. Europe/Berlin>
+```
+
+Never `ANTHROPIC_API_KEY` (the SDK engine runs on the owner's Claude
+sign-in, below), never `KOS_VAULT_KEY` (the vault keeps its passphrase),
+and nothing of iMessage. Every value here is readable by any program KOS
+runs in the container ([security.md](security.md)), so keep it to these.
+
+**Build and start.** Only at the cutover below, so the VM never starts
+with an empty workspace or beside the Mac:
+
+```bash
+kosc build
+kosc up -d
+kosc ps                     # kos ... (healthy) after a minute
+kosc logs --tail 40 kos     # KOS host on http://0.0.0.0:4317 ... Discord on
+```
+
+**The Claude sign-in.** Once, in the running container; it is kept in
+`/srv/kos/home` (`.claude`, `.claude.json`), so a rebuild keeps it:
+
+```bash
+kosc exec -it kos claude
+```
+
+In Claude Code type `/login`, choose the Claude account, open the link it
+prints on the Mac, paste the code back, then `/exit`. Check:
+`kosc exec kos test -s /home/kos/.claude/.credentials.json && echo signed in`.
+
+**The vault after every start.** KOS starts with the vault locked: open
+the dashboard, Secrets, and unlock it with the passphrase. Until then
+anything that needs a saved secret waits or fails, and a channel whose key
+is only in the vault waits for it. Unlock at login through KOS for Mac
+works only on the computer KOS runs on, so not here. Settings, Workspace,
+Restart KOS, a crash and every `kosc up` that recreates the container lock
+it again.
+
+**Devices.** On the Mac, join the tailnet. In the VM's dashboard,
+Settings, Devices, Add a device, and pair KOS for Chrome and KOS for Mac
+again with that link (they still name the Mac's own KOS). The Mac is not
+KOS's computer any more, so KOS does not update KOS for Mac by itself:
+rebuild it by hand (`bundle.sh --install`) from a checkout on the Mac.
+Connected accounts carry over. A Google sign-in returns to
+`http://localhost:4327`, which on the VM is inside the container: once
+paste-to-finish sign-in (PR #659) is in, adding or renewing an account
+works from the VM's dashboard by pasting the address the browser lands on;
+until then, add or renew accounts on the Mac before the move.
+
+**Cutover.** One host at a time, always.
+
+1. The VM is ready: Docker, Tailscale serving, folders, env file,
+   `kosc build` done, nothing started.
+2. On the Mac, wait until no chat is mid-turn
+   (`curl -s http://127.0.0.1:4317/api/status` shows `restart.busy` `[]`),
+   then stop KOS for good: `kos service uninstall` (or `kos stop` when it
+   is not under launchd). `kos status` says the host is not live.
+3. From the Mac's checkout, `scripts/vm/sync-state.sh <vm>`: a dry run
+   listing what would be copied (the workspace to `/srv/kos/workspace`,
+   `~/.kos` to `/srv/kos/home/.kos`, without Chrome's profile, caches,
+   logs, temp files, installs, or this Mac's write and device-local keys).
+   It refuses while anything answers on 127.0.0.1:4317 or `kos status`
+   says live. It needs rsync 3 (`brew install rsync`; macOS's own is
+   refused). Read it, then run it again with `--apply`. The ssh user needs
+   sudo on the VM.
+4. Run the VM-side commands it prints: the backup repo's work tree set to
+   `/workspace`, ownership to 10001, modes 0700, and a check for paths
+   that still name the Mac.
+5. `kosc up -d`, then verify:
+
+   ```bash
+   kosc ps                                   # healthy
+   kosc exec kos node packages/cli/dist/main.js status
+   sudo ss -tlnp | grep -E ':(4317|4318)\b'  # 127.0.0.1 only
+   ```
+
+   From the Mac: `curl -s -o /dev/null -w '%{http_code}\n'
+   https://<vm>.<tailnet>.ts.net/api/health` prints 401 (up, and wants the
+   token); against the VM's public address it does not connect. Open the
+   dashboard, give it the token, and make one change there (rename a chat,
+   then rename it back): it must succeed, which shows a write through
+   `tailscale serve` passes KOS's host and origin checks. Unlock the vault,
+   sign Claude in if this
+   is the first start, pair the devices, send KOS one Discord message and
+   check the reply, and check the schedules.
+6. Keep the Mac's `~/kos-workspace` and `~/.kos` as they are for a while:
+   they are the way back.
+
+**Rollback.** `kosc down` on the VM first, so it never runs beside the
+Mac, then `kos service install` on the Mac. The Mac comes back as it was
+at the cutover; what happened on the VM since stays on the VM and is
+copied back only by hand.
+
+**Updating.** From the VM, with no chat mid-turn (Settings, Workspace
+shows it):
+
+```bash
+sudo git -C /srv/kos/src symbolic-ref -q HEAD && \
+sudo git -C /srv/kos/src pull -q --ff-only && \
+sudo docker tag kos:local kos:previous && kosc up -d --build
+```
+
+The image before stays as `kos:previous`; to go back,
+`sudo docker tag kos:previous kos:local && kosc up -d --no-build`. Logs
+are Docker's `local` driver, five files of 20 MB.
 
 ### The write key, and reloading the dashboard
 

@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { BootBox, HOST_WAIT_MS, StillStartingError, awaitNewHost, backoffMs, launchdStep, portClaim, restartArgs, retryableLogin, startSurface, stopWithin, whenUp, type HostSeen } from "./lifecycle.js";
+import { BootBox, CONTAINED_RESTART_EXIT, HOST_WAIT_MS, StillStartingError, awaitNewHost, backoffMs, launchdStep, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp, type HostSeen } from "./lifecycle.js";
 
 describe("portClaim", () => {
   let claimed: Server | undefined;
@@ -122,6 +122,48 @@ describe("restartArgs", () => {
       "0",
     ]);
     expect(restartArgs("/m.js", { rootDir: "/w", host: "::1", port: 1, requireDiscord: true })).toContain("--discord");
+  });
+});
+
+describe("a restart in the container", () => {
+  it("stops the host, then exits so the restart policy starts the next", async () => {
+    const order: string[] = [];
+    await restartContained(
+      async () => void order.push("stopped"),
+      (code) => void order.push(`exit ${code}`),
+      0,
+    );
+    expect(order).toEqual(["stopped", `exit ${CONTAINED_RESTART_EXIT}`]);
+    expect(CONTAINED_RESTART_EXIT).not.toBe(0);
+  });
+
+  it("answers the request that asked for it before the stop closes every connection", async () => {
+    const exits: number[] = [];
+    const server = createServer((_req, res) => {
+      // As the kernel does: the restart starts before the route answers.
+      void restartContained(
+        async () => {
+          server.close();
+          server.closeAllConnections();
+        },
+        (code) => void exits.push(code),
+        50,
+      );
+      res.writeHead(202, { "content-type": "application/json" }).end('{"pending":true}');
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    const res = await fetch(`http://127.0.0.1:${port}/api/host/restart`, { method: "POST" });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ pending: true });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(exits).toEqual([CONTAINED_RESTART_EXIT]);
+  });
+
+  it("exits even when the stop fails", async () => {
+    const codes: number[] = [];
+    await expect(restartContained(() => Promise.reject(new Error("stuck")), (code) => void codes.push(code), 0)).rejects.toThrow("stuck");
+    expect(codes).toEqual([CONTAINED_RESTART_EXIT]);
   });
 });
 

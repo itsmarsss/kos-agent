@@ -24,3 +24,20 @@ export function pairedNote(paired: string | undefined): string | undefined {
   const lines = paired?.trim();
   return lines ? `## The owner's paired devices\n${lines}` : undefined;
 }
+
+/**
+ * Said with each of the owner's turns on a host where KOS's own browser
+ * cannot run: no Chrome where KOS runs, as in the container on a VM. The
+ * rule above sends work with no place named to KOS's own browser, which is
+ * not there, so it goes to the owner's Chrome instead. With the turn, not in
+ * the system prompt, which stays the same every turn to be cached.
+ */
+export const NO_OWN_BROWSER = [
+  "## KOS's own browser",
+  "KOS's own browser is not available on this host: no Chrome is installed where KOS runs. Web work with no place named goes to the owner's Chrome: browser.* works there from KOS for Chrome's side panel; anywhere else call chrome.start first. If their Chrome is not paired or is offline, say so in a line and stop; http.fetch still reads a page as text.",
+].join("\n");
+
+/** The note above, only where KOS's own browser cannot run. */
+export function noOwnBrowserNote(ownBrowser: boolean): string | undefined {
+  return ownBrowser ? undefined : NO_OWN_BROWSER;
+}

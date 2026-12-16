@@ -82,7 +82,7 @@ const CHECKOUT_LOOK = `(() => {
     payButton: pressable.some((b) => ${PAY_BUTTON.toString()}.test((b.innerText || b.value || b.getAttribute("aria-label") || "").trim())),
   });
 })()`;
-import { BROWSER_KEY, BROWSER_PORT, browserConfig } from "../ops/browsersettings.js";
+import { BROWSER_KEY, BROWSER_PORT, browserConfig, ownBrowserHere } from "../ops/browsersettings.js";
 import type { BrowserElsewhere, PageSpot, TabInfo } from "../tools/browser.js";
 import type { SecretPlace } from "../tools/secrets.js";
 import { PageWatchStore, type WatchLook } from "../ops/watches.js";
@@ -197,7 +197,7 @@ import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, originOf, QUOTE_HEAD, SCHEDULE_FIRED } from "./origin.js";
 import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
-import { pairedNote } from "./where.js";
+import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
 import { ASK, MODE_WORDS, UNCHANGED, liveMode, modeLabel, bodyHexOf, channelNamesIn, drawingOf, faceSvg, fileRef, pathsIn, isDrawnTheme, isThemeMode, KOS_SEED, lookOf, summarizeAction, tokenRule, type ArtifactEdit, type ChatMode, type DashboardTheme, type DrawnTheme, type FaceDrawing, type FaceSpec, type ActionHome, type FileHome, type HtmlPage, type TaintSource, type ThemeMode, taintLine, type BrowsingGrant, effectivePick, isModelId, parseModelPick, type EngineChoice, type ModelPick } from "@kos/shared";
 import { facePng } from "../files/facepng.js";
@@ -1609,6 +1609,8 @@ export class Kernel {
           : null;
         // The devices the owner has paired, as they are now, so a Mac or a Chrome they name is known before a tool is called; never to a guest.
         const devicesNote = guest ? undefined : pairedNote(this.paired?.());
+        // On a host with no Chrome of KOS's own (the container on a VM), web work with no place named goes to the owner's Chrome; never to a guest.
+        const ownBrowserNote = guest ? undefined : noOwnBrowserNote(ownBrowserHere(this.settings, this.chromeExists));
         // A schedule's run, on either engine, learns how to end with nothing to post without reading as a failure.
         const quietNote = scheduledId !== undefined ? QUIET_ENDING_NOTE : null;
         // A job with a fixed post, on either engine, learns how to send it.
@@ -1620,7 +1622,7 @@ export class Kernel {
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
         const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does

@@ -70,7 +70,7 @@ import { claimHandle, type HandleClaim } from "./imessagelock.js";
 import { clearDaemonState, writeDaemonState } from "./state.js";
 import { PortTakenError, portTakenMessage } from "./porttaken.js";
 import { bindRefusal } from "./bind.js";
-import { BootBox, backoffMs, portClaim, restartArgs, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
+import { BootBox, backoffMs, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
 import { rotateOwnLog } from "./logrotate.js";
 import { logPath } from "./service.js";
 
@@ -890,8 +890,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     // A restart asked for from Settings: `kos restart` run beside the host,
     // detached so it outlives the stop it does. The CLI already knows how
     // to stop this host and start the next, under launchd or not; the host
-    // only has to not be mid-turn, which the kernel sees to.
-    restart: async () => {
+    // only has to not be mid-turn, which the kernel sees to. In the
+    // container the host stops and exits instead, and Docker starts the next.
+    restart: contained ? () => restartContained(stop, (code) => process.exit(code)) : async () => {
       const child = spawn(
         process.execPath,
         // With the flags this host was started with: a scratch host started --no-discord comes back without the owner's bot.

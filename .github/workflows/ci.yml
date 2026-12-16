@@ -150,6 +150,13 @@ jobs:
       - name: Verify ripgrep is present in the image
         run: docker run --rm --entrypoint rg kos:ci --version
 
+      # What the backup, python.run, the uvx MCP servers and the Claude login need.
+      - name: Verify the image's programs
+        run: docker run --rm --entrypoint sh kos:ci -c 'git --version && python3 --version && uv --version && uvx --version && claude --version && test "$(id -u):$(id -g)" = 10001:10001'
+
+      - name: Check the compose file
+        run: KOS_ENV_FILE=.env.example docker compose config --quiet
+
   # KOS for Mac: the app on a computer KOS may use. Native, so it builds and
   # tests on macOS, apart from the TypeScript checks above.
   device-macos:
