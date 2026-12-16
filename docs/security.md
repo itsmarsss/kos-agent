@@ -344,6 +344,14 @@ could have triggered.
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
 | Dec 15 | #667 | M | Google's sign-in prompt, with the app's client id and the owner's address (`login_hint`) in its address, was logged whole and reached the model, the audit log, run events and Discord inside tool errors, because KOS's own MCP call threw the server's raw error text without rewriting it. | `mcp.call` rewrites error text as it does results. The connections tools map a sign-in error to KOS's own words and mark the account Needs sign-in. The calendar says "needs you to sign in again". Every MCP, calendar and connections log line has its addresses' queries cut. |
 | Dec 15 | #662 audit | L, injection | The names of files a backup could not read went unfenced into the upkeep notice, the Discord upkeep thread and the CLI, so a file named `<@id>` would ping and markdown in a name would format. | `unreadableNote`: each name inline code, stripped of control characters, backticks and `<`, `>`, `@`, cut to 200 characters, at most 20 named. |
+| Dec 16 | #669 audit | M | A missing file under `/assets/` or `/icons/` was answered with the app, carrying the boot's write key on a loopback request; the service worker kept it in Cache Storage on disk as that file. | Missing built files and icons are 404s; the worker never keeps HTML or `no-store` answers. |
+| Dec 16 | #669 audit | M | Push subscriptions outlived remembered browsers that lapsed or went with a rotated token, and token-only ones were never pruned. | Each subscription carries its session and an HMAC of the token; pruned at start and before every list and push; Settings marks one not tied to a remembered browser. |
+| Dec 16 | #669 audit | L | A fixed service worker waited behind the old one until every tab closed. | It takes over on install (it serves only content-named files); the page offers Reload. |
+| Dec 16 | #669 audit, injection | L | A notice from a turn that read outside text was titled KOS, lending it KOS's voice on the lock screen. | Titled "<blob or chat> says", never KOS. |
+| Dec 16 | #669 audit | L | Any `*.push.apple.com` host was taken as a push endpoint. | Apple's web push host exactly: `web.push.apple.com`. |
+| Dec 16 | #669 audit | L | The VAPID key and the APNs key moved out of `~/.kos` by their `_FILE` variables were readable by jailed programs. | Both are in `kosSecretFiles`. |
+| Dec 16 | #669 audit | L | VAPID's contact told push services the dashboard's tailnet name, undocumented. | Documented in pwa.md; `KOS_WEBPUSH_SUBJECT` sets a mailto: instead. |
+| Dec 16 | #669 audit | L | A notification press could be handed to a frame on the dashboard's origin. | Only a top-level window is sent the route. |
 | Dec 16 | #666 audit | H | Every paired device speaks as the owner: panel events run as owner turns and commands, set Auto and decide any approval id; the unsandboxed, unwatched cloud browser could be driven to type and approve as the owner, ending in unjailed commands in KOS's container. | Cloud capability bound at pairing by its own code kind on the device row, never the hello; from a cloud device every panel event is refused and it is never a decider; every device decides only asks its panel showed for its chat (a phone any open one). Tested. |
 | Dec 16 | #666 re-audit | L | A cloud browser's own reported consent ("asks on the device") skipped KOS's approval on its session starts, and its grant set their length, a site's steps unasked and extensions. | A cloud device's consent is always KOS's approvals; its sessions run for KOS's minutes, with no site grant and no extension from it. Tested. |
 | Dec 16 | #666 re-audit | L | A cloud browser could still be paired with an ordinary device code, becoming the owner's voice. | The cloud build sends `cloud: true` at pairing and KOS refuses it a device's code, unspent (a claim that only narrows). Tested. Re-pair one ever paired with a device code. |
@@ -773,6 +781,19 @@ What it does and does not hold:
   nothing without the token; but they can read the token itself from
   `/proc/1/environ`, so the file adds no reach. The fix is the uid split
   above.
+
+## The phone app and web push
+
+The dashboard installed on a phone (docs/pwa.md), and what it adds:
+
+| What | Where it stands |
+| --- | --- |
+| The VAPID key | P-256, made on first use, kept as the device keys are: `~/.kos/webpush-vapid.key` 0600 (or `KOS_WEBPUSH_KEY`), outside the workspace and denied to the jail; not in the vault, so asks still reach the phone with it locked. Held, it lets one push to the browsers subscribed to KOS and nothing else: each message must still be encrypted to a browser's own keys. In the container it is in KOS's home like the device keys, with that section's caveat. |
+| Subscriptions | Each browser's endpoint and keys in `~/.kos/webpush.json` 0600, never in the workspace, never in a route's answer or a log line (the log names the push service). Subscribing, listing and revoking are behind the dashboard token and, for a change, the write key or the token; a request from another site is refused as any change is. Each is tied to its remembered browser and an HMAC of the token, and dropped when either goes; an unreadable file is set aside, never a reason not to start. |
+| Where KOS posts | Only Apple's (`web.push.apple.com`), Google's, Mozilla's and Microsoft's push services, over https on 443, no redirects: an endpoint is a URL KOS posts to, so it can never name this machine or the owner's network. |
+| What a push carries | A title (60), one line (180) and a dashboard hash route: scrubbed of every secret value, chat markup and bidi controls taken out, encrypted end to end (RFC 8291); titled by who wrote it, and never KOS for words a turn wrote after reading outside text; never an ask's arguments, steps or page content. Outside text (an invite's title in a reminder, a blob's report) can be in that line, as plain text the OS draws as text: no markup, no link, nothing fetched. A route that is not a dashboard hash route opens the dashboard. |
+| The service worker's scope and cache | Scope `/`, registered only from the built dashboard over a secure origin, never in a frame. It caches the build's fingerprinted files, icons and offline page, one version at a time; never `/api`, the live socket, files, artifacts, another origin, or the page itself, which carries the write key and is `no-store`; a missing built file is a 404, and nothing served as HTML or `no-store` is kept. Held to it by a unit test of its routing and handlers and by a Chrome test reading every cache. |
+| Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. A subscription made from a remembered session goes when the session is revoked. |
 
 ## Prompt injection
 

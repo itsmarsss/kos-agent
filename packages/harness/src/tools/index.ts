@@ -14,6 +14,7 @@ export {
   SurfaceDownError,
   type NotifyPayload,
   type NotifySent,
+  type OwnerNotice,
 } from "./notify.js";
 export {
   createHttpModule,

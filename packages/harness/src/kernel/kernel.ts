@@ -179,7 +179,7 @@ import { BLOB_TOOLS, type BlobJob } from "../tools/agents.js";
 import { DISCORD_TOOLS, type Audience, type BoundThread, type DiscordServices, type Listen, type ServerPlace } from "../tools/discord.js";
 import { outcomeOf } from "../ops/outcome.js";
 import { agentConversationId, agentScope, KOS_FACE_KEY, parseFaceLook, type FaceLook, type Role, type RoleRecord, type RoleStore } from "../agents/roles.js";
-import { fixedPostNote, type NotifyPayload, type NotifySent, parseTarget, QUIET_ENDING_NOTE } from "../tools/notify.js";
+import { fixedPostNote, type NotifyPayload, type NotifySent, type OwnerNotice, parseTarget, QUIET_ENDING_NOTE } from "../tools/notify.js";
 import { createHeartbeatModule, heartbeatBeat } from "./heartbeat.js";
 import type { EventBus } from "../modules/events.js";
 import type { SuggestionStore } from "../improve/store.js";
@@ -227,6 +227,8 @@ export interface KernelOptions {
   inference?: Inference;
   /** Send a message to the owner via the active channel adapter. */
   notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
+  /** Each thing the owner is told and not silently, for their devices' notifications; called beside `notify`, never instead of it. */
+  onOwnerNotice?: (notice: OwnerNotice) => void;
   /** Additional (e.g. agent-promoted or third-party) modules to load. */
   extraModules?: KosModule[];
   /** Extra modules that switch off in Settings beside the built-in features, by module name. */
@@ -849,6 +851,7 @@ export class Kernel {
     sessionless: boolean;
     features: BuiltinFeature[];
     notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
+    onOwnerNotice?: (notice: OwnerNotice) => void;
     onApprovalRequested?: (action: PendingAction) => void;
     restart?: () => Promise<void>;
     discord?: DiscordServices;
@@ -1036,6 +1039,7 @@ export class Kernel {
       behaviour: () => this.behaviour(),
       health: args.health,
       ...(args.notify ? { notify: args.notify } : {}),
+      ...(args.onOwnerNotice ? { onNotice: args.onOwnerNotice } : {}),
       sessions: args.sessions,
       conversations: args.conversations,
       crons: args.crons,

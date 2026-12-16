@@ -33,6 +33,7 @@ import {
   parseModelSettings,
   createDashboardServer,
   BrowserSessions,
+  browserSessionOf,
   browserSessionsPath,
   createDashboardSocket,
   handleApiRequest,
@@ -64,6 +65,7 @@ import { KOS_SEED, drawingOf, lookOf } from "@kos/shared";
 type PanelSurface = "chrome" | "mac" | "phone";
 
 import { deviceUpdates } from "./deviceupdates.js";
+import { createHostWebPush } from "./webpush.js";
 import { envFilePath } from "./env.js";
 import { tightenKosHome } from "./hygiene.js";
 import { ThreadMirror } from "./threadmirror.js";
@@ -811,6 +813,20 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   const browserPort = Number(process.env.KOS_BROWSER_PORT ?? "");
 
 
+  // The dashboard's own notifications, to each browser that turned them on (docs/pwa.md).
+  // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
+  const sessions = options.token ? new BrowserSessions(options.token, browserSessionsPath(options.port)) : undefined;
+  const owner = options.token && sessions ? { token: options.token, sessions } : {};
+  const webPush = createHostWebPush({
+    port: options.port,
+    scrub: (text) => secrets.scrub(text),
+    timezone: () => boot.current?.profile.timezone,
+    // A browser subscribed from a remembered session is that session's, and goes when it lapses or is revoked.
+    ...(sessions ? { sessionOf: (req: Parameters<typeof browserSessionOf>[0]) => browserSessionOf(req, sessions) } : {}),
+    liveSessions: () => sessions?.list() ?? [],
+    token: options.token,
+  });
+
   const kernel = await Kernel.boot({
     rootDir: options.rootDir,
     secrets,
@@ -821,6 +837,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     extraModules: [computer.module],
     features: [{ name: "computer", description: "Use a paired computer: its screen, pointer and keyboard" }],
     ...(notify ? { notify } : {}),
+    onOwnerNotice: (notice) => webPush.told(notice),
     // The server's channels as tools, so KOS opens or closes one when the
     // owner says so. The adapter is made after boot; these reach for it then.
     // With --no-discord there is no server: no tools for it, and no upkeep chat.
@@ -928,6 +945,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       void computer.phone.requestApproval("owner", request);
       // A phone whose app is not open hears of it by a notification.
       computer.push.asked(request);
+      webPush.asked(request);
     }),
   });
   boot.set(kernel);
@@ -974,6 +992,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     meta,
     extensions: [
       computer.routes,
+      webPush.routes,
       secretsRoutes({
         vault,
         secrets: kernel.secrets,
@@ -999,8 +1018,6 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   dashboardBox.set(dashboard);
   // The names KOS answers to; an address is always taken (a rebinding needs a name).
   const hostNames = hostNamesOf(options.host);
-  // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
-  const owner = options.token ? { token: options.token, sessions: new BrowserSessions(options.token, browserSessionsPath(options.port)) } : {};
   const server = createDashboardServer(kernel, { ...dashboard, ...owner, ...(writeKey ? { writeKey } : { tokenForWrites: true }), hostNames });
 
   // A chat that borrowed the owner's Chrome browses there.

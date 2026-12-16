@@ -110,6 +110,8 @@ export const SETTINGS: SettingEntry[] = [
   { section: "devices", label: "KOS works in", words: "browser cloud chrome preferred default vm" },
   { section: "devices", label: "Add a device", words: "pair pairing code kos device extension chrome cloud browser" },
   { section: "devices", label: "Phone notifications", words: "push apns iphone lock screen key p8" },
+  { section: "devices", label: "Install KOS on this phone", words: "home screen app pwa add install android iphone" },
+  { section: "devices", label: "Notifications on this phone", words: "push web notify lock screen pwa" },
 ];
 
 export interface SettingHit {

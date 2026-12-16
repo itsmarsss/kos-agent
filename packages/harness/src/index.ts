@@ -67,3 +67,4 @@ export type { Sender } from "./channels/types.js";
 export type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "./models/types.js";
 export { FILE_MAX_BYTES, isReadable, type Attachment } from "./kernel/attachments.js";
 export { imageTypeOf } from "./files/images.js";
+export { loadVapidKey, PushStore, pushStorePath, tokenTag, vapidSubject, WebPush, webPushRoutes, type PushBrowser, type PushLive, type PushNote } from "./webpush/index.js";

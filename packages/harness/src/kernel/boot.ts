@@ -392,6 +392,10 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       }
 
       const { surface, kind } = payload.target;
+      // The owner's devices hear of a message meant for them wherever it lands, unless it asked for one surface or for quiet.
+      if (kind === "owner" && !surface && !payload.silent) {
+        options.onOwnerNotice?.({ text: noticeText({ text: payload.text, target: payload.target, ...(payload.card ? { card: payload.card } : {}) }), kind: "notice", ...(from ? { from: from.name } : {}), ...(payload.place ? { place: payload.place } : {}), ...(payload.noPreviews ? { outside: true } : {}) });
+      }
       if (options.notify) {
         try {
           const posted = await options.notify(payload);
@@ -473,6 +477,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
        * again.
        */
       send: async (post) => {
+        options.onOwnerNotice?.({ text: post.dashboard, kind: "reminder", ...(post.external ? { outside: true } : {}) });
         if (!options.notify) {
           kernelRef?.caretaker.record(post.dashboard);
           return;
@@ -990,6 +995,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     sessionless: options.sessionless === true,
     features,
     ...(options.notify ? { notify: options.notify } : {}),
+    ...(options.onOwnerNotice ? { onOwnerNotice: options.onOwnerNotice } : {}),
     ...(options.onApprovalRequested
       ? { onApprovalRequested: options.onApprovalRequested }
       : {}),

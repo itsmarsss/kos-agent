@@ -1,6 +1,6 @@
 import type { Sender } from "../channels/types.js";
 import type { MessageFrom, MessageOrigin, ModelMessage } from "../models/types.js";
-import type { NotifyPayload, NotifySent } from "../tools/notify.js";
+import type { NotifyPayload, NotifySent, OwnerNotice } from "../tools/notify.js";
 import type { HealthNotice } from "../ops/health.js";
 import { guestOrigin, type GuestOrigin } from "./caller.js";
 import { writeMention } from "./mentions.js";
@@ -33,6 +33,8 @@ export interface CaretakerDeps {
   health: { observe: (key: string, label: string, ok: boolean, error: string | null) => HealthNotice | null | undefined };
   /** The active surface, if one is wired. Absent, a notice is written to the primary chat. */
   notify?: (payload: NotifyPayload) => Promise<NotifySent | void>;
+  /** The owner's devices are told too, however the surface fares. */
+  onNotice?: (notice: OwnerNotice) => void;
   sessions: { get: (id: string) => ModelMessage[]; record: (id: string, messages: ModelMessage[]) => unknown };
   conversations: {
     create: (input: { userId: string; title: string; projectSlug?: string }) => { id: string };
@@ -210,6 +212,8 @@ export class Caretaker {
     opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string; surface?: string; noPreviews?: boolean; origin?: MessageOrigin } = {},
   ): void {
     const { from, place, ping, silent, notice, surface, noPreviews, origin } = opts;
+    const speaker = from?.name ?? origin?.from?.name;
+    if (!silent) this.deps.onNotice?.({ text, kind: "notice", ...(speaker ? { from: speaker } : {}), ...(place ? { place } : origin?.from?.kind === "chat" ? { place: origin.from.id } : {}), ...(noPreviews ? { outside: true } : {}) });
     if (this.deps.notify) {
       void this.deps
         .notify({

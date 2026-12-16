@@ -23,6 +23,7 @@ export { readWriteKey, saveWriteKey, writeKeyPath } from "./writekey.js";
 export { BrowserSessions, browserSessionsPath, type BrowserSession } from "./browsersessions.js";
 export {
   createDashboardServer,
+  browserSessionOf,
   handleApiRequest,
   mentionsOf,
   withFrames,

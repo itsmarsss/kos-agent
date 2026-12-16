@@ -134,6 +134,11 @@ own cursor and a Stop bar show it, and touching the mouse or keyboard hands
 control back. The device dials out, so the host Mac and a laptop across the
 internet are the same case. [docs/computer.md](docs/computer.md).
 
+**On your phone, as an app.** Over https (Tailscale Serve), the dashboard
+installs to a phone's Home Screen and puts KOS's asks, reminders and
+failures on its lock screen, no app store or developer account needed.
+[docs/pwa.md](docs/pwa.md).
+
 **Promotes what it built.** A project can become a blueprint module: its
 schema, pages and jobs, none of its data. A new instance is a new project
 from it. [docs/modules.md](docs/modules.md).

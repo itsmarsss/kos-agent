@@ -27,6 +27,7 @@ import { McpAdd, SkillsAdd } from "./ExtensionBrowser.js";
 import { chooseTheme, isDensity, isTheme, readDensity, setDensity, useTheme, type Density } from "./theme.js";
 import { SpendPanel } from "./SpendPanel.js";
 import { DevicesPanel } from "./DevicesPanel.js";
+import { PhoneApp } from "./PhoneApp.js";
 import { ConnectionsPanel } from "./ConnectionsPanel.js";
 import { GROUPS, SECTIONS, SETTINGS, isSettingsSection, searchSettings, type SettingEntry, type SettingHit, type SettingsSection } from "./settingsindex.js";
 
@@ -1778,6 +1779,7 @@ export function SettingsPage({
         {active === "devices" && (
           <Section title="Devices" blurb="Your Macs and your own Chrome, for KOS to see and work: a Mac through KOS for Mac, Chrome through KOS for Chrome. Each asks you before every session, shows you whenever KOS is in control, and pauses the moment you touch the mouse or keyboard.">
             <DevicesPanel />
+            <PhoneApp />
           </Section>
         )}
         {active === "spend" && (
