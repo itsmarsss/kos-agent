@@ -1224,13 +1224,17 @@ id (`PartAnchor` in `@kos/shared` `artifactanchor.ts`): a slide or a doc's
 section by its `data-kos-part`, a sheet's tab by its id (the sheet runtime
 marks the tab drawn, `data-kos-tab`) with the cell or range pressed (shift
 extends one), or a page's element by the nearest `id` of its own. The
-bridge outlines it with a "Selected for KOS" tag and posts `{__kos:
-"picked", anchor}`; the dashboard takes it only while picking, only just
-after a trusted press in that frame (the gesture channel), and only as an
-id checked by `anchorOf`. Escape in the frame stops picking. The chip in the
+bridge outlines it with a "Selected for KOS" tag and sends it over its own
+gesture port (which the page never holds), once per trusted release, read
+with DOM methods kept from before the page ran; the dashboard takes it only
+while picking, as an id checked by `anchorOf`, of the kind's own way of
+pointing (a part on a deck or a doc, a tab on a sheet, an element on a
+page). A page can still draw an outline of its own; the chip is what was
+picked. Escape in the frame stops picking. The chip in the
 bar says the part in KOS's words, read from the artifact's files on the
 server (`describeAnchor`: "Slide 3", a section's heading, "Tab Costs B2:B4",
-an element's id as words), never from the frame. A place the dashboard
+"Element orders-chart"), never from the frame. The server refuses a place
+of another kind, or one the artifact does not hold (`anchorRefusal`). A place the dashboard
 names (a note's, the one KOS changed) is outlined the same way
 (`{__kos: "mark", anchor, reveal}`); with `reveal` the bridge says where it
 is (`marked`, numbers only) and a page or a doc scrolls there, a deck goes
@@ -1240,7 +1244,8 @@ to the slide.
 owner's words and the part picked go to `POST /api/artifacts/<id>/ask`,
 which sends them to the chat that owns the artifact (its project's, its
 blob's thread, KOS at the root) as the owner's turn, through every guard a
-chat turn has. The request (`askRequest`, `systems/artifactask.ts`) is the
+chat turn has, started as having read the artifact (its ids are its own
+text), one at a time per artifact. The request (`askRequest`, `systems/artifactask.ts`) is the
 owner's words, then the artifact by id, the version open, and the place by
 its file and order ("slide 3, part plan, kept as slides/plan.html"), never
 by a title or a heading, then how to change it (read with
@@ -1261,10 +1266,17 @@ is on a removed part once that id is gone from the files (read live). The
 owner writes, answers, resolves and deletes notes from the dashboard
 (`/api/artifacts/<id>/notes...`); a note naming @KOS, or Do it, sends the
 note's owner words to KOS as the Ask bar does, pinned where the note is, and
-KOS replies in the thread with `artifacts.note`. KOS's replies are kept as
+KOS replies in the thread with `artifacts.note`, only in the note whose
+turn it is; one turn per note at a time. KOS's replies are kept as
 KOS's, marked when its turn had read text the owner did not write, and are
 never sent back to KOS as a request. A note's words are set as text.
-Deleting an artifact for good deletes its notes.
+Deleting an artifact for good, by itself or with its project, deletes its
+notes; any left at start are swept.
+
+To try it all without a model, `scripts/standin-model.mjs` is an
+OpenAI-compatible stand-in for a scratch host (its head says how): it seeds
+a project with one artifact of each kind and answers the Ask bar and notes
+by patching the part's first heading. Never point a real host at it.
 
 ## window.kos
 
