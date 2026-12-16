@@ -112,8 +112,12 @@ describe("bar", () => {
     expect(marks(s).map(fillOf)).toEqual(["var(--chart-1)", "var(--chart-2)", "var(--chart-1)"]);
     expect(texts(s, "text.figure")).toEqual(["40", "12"]);
     expect(marks(s)[1]!.querySelector("title")?.textContent).toBe("Counter, Pastry: 10");
-    // Each bar is cut from one shape rounded at both ends.
-    expect([...s.getElementsByTagName("clipPath")].map((c) => c.firstElementChild!).map((r) => Number(r.getAttribute("rx")))).toEqual([9, 9]);
+    // Each bar is round at both ends: its first part at its start, its last at its end, a lone part a rounded rect.
+    const counter = marks(s).slice(0, 2).map((m) => m.getAttribute("d")!);
+    expect(counter[0]).toMatch(/^M[\d.]+,[\d.]+H[\d.]+V[\d.]+H[\d.]+A9,9/);
+    expect(counter[1]).toMatch(/^M[\d.]+,[\d.]+H[\d.]+A9,9 [^H]*H[\d.]+V/);
+    expect(marks(s)[2]!.tagName).toBe("rect");
+    expect(Number(marks(s)[2]!.getAttribute("rx"))).toBe(9);
   });
 
   it("keeps a lone series free of a legend", () => {

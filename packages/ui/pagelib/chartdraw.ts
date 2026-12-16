@@ -51,8 +51,6 @@ const RING_GAP = 0.025;
 /** Under this width a ring's legend goes under it instead of beside it. */
 const RING_STACK = 420;
 
-let clips = 0;
-
 function svg(el: Element, width: number, height: number): SVGSVGElement {
   const s = document.createElementNS(NS, "svg");
   s.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -149,6 +147,14 @@ function totals(parts: Part[], n: number): number[] {
 function column(x: number, y: number, w: number, h: number, r: number): string {
   const rr = Math.max(0, Math.min(r, w / 2, h));
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
+}
+
+/** A part of a bar run across, its start rounded if it is the first and its end if it is the last. */
+function segment(x: number, y: number, w: number, h: number, start: boolean, end: boolean): string {
+  const r = Math.min(h / 2, w / 2);
+  const a = start ? r : 0;
+  const b = end ? r : 0;
+  return `M${x + a},${y}H${x + w - b}${b ? `A${b},${b} 0 0 1 ${x + w - b},${y + h}` : `V${y + h}`}H${x + a}${a ? `A${a},${a} 0 0 1 ${x + a},${y}` : `V${y}`}Z`;
 }
 
 /** What a mark says on hover: its label, its series where there are several, its figure. */
@@ -260,17 +266,17 @@ function rows(el: Element, data: Series, parts: Part[], labels: string[], w: num
   for (let i = 0; i < n; i += 1) {
     const mid = top + 4 + i * row + row / 2;
     const whole = (span * sums[i]!) / max;
-    // Both ends of a bar are round, however many parts it has: the parts are cut from one rounded shape.
-    const id = `kos-bar-${(clips += 1)}`;
-    add(add(s, "clipPath", { id }), "rect", { x: left, y: mid - thick / 2, width: whole, height: thick, rx: thick / 2 });
-    const g = add(s, "g", { "clip-path": `url(#${id})` });
+    // Both ends of a bar are round, however many parts it has: the first part rounds its start, the last its end.
+    const live = parts.flatMap((p, k) => ((p.values[i] ?? 0) > 0 ? [{ p, k, bw: (span * p.values[i]!) / max }] : []));
     let x = left;
-    parts.forEach((p, k) => {
-      const v = Math.max(0, p.values[i] ?? 0);
-      if (v <= 0) return;
-      const bw = (span * v) / max;
-      const last = x + bw >= left + whole - 0.5;
-      add(add(g, "rect", { x, y: mid - thick / 2, width: Math.max(0, bw - (last ? 0 : 2)), height: thick, class: "mark", style: `fill:${slot(k)}` }), "title", {}, said(labels[i]!, p, v));
+    live.forEach(({ p, k, bw }, j) => {
+      const first = j === 0;
+      const last = j === live.length - 1;
+      const width = Math.max(0, bw - (last ? 0 : 2));
+      const y = mid - thick / 2;
+      const attrs = { class: "mark", style: `fill:${slot(k)}` };
+      const mark = live.length === 1 ? add(s, "rect", { x, y, width, height: thick, rx: Math.min(thick / 2, width / 2), ...attrs }) : add(s, "path", { d: segment(x, y, width, thick, first, last), ...attrs });
+      add(mark, "title", {}, said(labels[i]!, p, p.values[i]!));
       x += bw;
     });
     fit(add(s, "text", { x: 0, y: mid + 4, class: "category" }, labels[i]!), sizes[i]!, room);

@@ -1158,7 +1158,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     if (!chart) return { labels: 0 };
     const boxes = [...chart.querySelectorAll("text")].filter((t) => /^[A-Z]/.test(t.textContent)).map((t) => t.getBoundingClientRect());
     const over = boxes.some((a, i) => boxes.slice(i + 1).some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
-    const bars = [...chart.querySelectorAll("rect")].map((r) => r.getBoundingClientRect());
+    // Its bars, rects or paths with a rounded data end, as the library marks them; a legend's squares are not bars.
+    const bars = [...chart.querySelectorAll(".mark")].map((r) => r.getBoundingClientRect());
+    if (!bars.length) return { labels: 0 };
     return { labels: boxes.length, lines: new Set(boxes.map((b) => Math.round(b.top))).size, over, across: bars.every((b) => b.width > b.height), page: document.documentElement.scrollWidth };
   }`;
   type Labels = { labels: number; lines: number; over: boolean; across: boolean; page: number };
