@@ -16,6 +16,7 @@ describe("CronService", () => {
   let crons: CronStore;
   let log: string[];
   let failing: { key: string }[];
+  let skipped: string[];
   let runResult: (job: CronJob) => Promise<CronExecResult>;
 
   function service(over: Partial<CronServiceDeps> = {}): CronService {
@@ -35,7 +36,7 @@ describe("CronService", () => {
       report: (key, label, ok, error) => { log.push(`report:${key}:${label}:${ok ? "ok" : "fail"}:${error ?? ""}`); },
       backup: {
         ensureRepo: async () => { log.push("backup:ensure"); },
-        snapshot: async (m) => { log.push(`backup:snapshot:${m}`); return "sha"; },
+        take: async (m) => { log.push(`backup:snapshot:${m}`); return { skipped: [...skipped] }; },
       },
       run: (job) => { log.push(`run:${job.name}`); return runResult(job); },
       ...over,
@@ -53,6 +54,7 @@ describe("CronService", () => {
     crons = new CronStore(ws.db);
     log = [];
     failing = [];
+    skipped = [];
     runResult = async () => ({ ran: true, type: "actions", results: [] });
   });
   afterEach(() => {
@@ -149,6 +151,16 @@ describe("CronService", () => {
     const s = service();
     expect((await s.fire(j.id)).ok).toBe(true);
     expect(log).toEqual(["start:cron:1", "backup:ensure", "backup:snapshot:scheduled backup", "finish:7:ok:", "report:cron:1:kos.backup:ok:"]);
+    s.stop();
+  });
+
+  it("reports a backup that left unreadable files out, as a failure is reported", async () => {
+    const j = job("kos.backup");
+    skipped = ["locked.md"];
+    const s = service();
+    await s.fire(j.id);
+    expect(log).toContain("finish:7:partial:backed up all but 1 unreadable: `locked.md`");
+    expect(log).toContain("report:cron:1:kos.backup:fail:backed up all but 1 unreadable: `locked.md`");
     s.stop();
   });
 

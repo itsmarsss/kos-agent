@@ -3078,10 +3078,11 @@ export async function handleApiRequest(
       typeof body.message === "string" && body.message.length > 0
         ? body.message
         : undefined;
-    const sha = await kernel.backup.snapshot(message);
-    // A folder with its own git repo is not covered by this, and silently
-    // omitting things from a backup is how a backup lies to you.
-    return ok({ sha, excluded: await kernel.backup.excluded() });
+    const { sha, skipped } = await kernel.backup.take(message);
+    // A folder with its own git repo is not covered by this, nor a file git
+    // could not read, and silently omitting things from a backup is how a
+    // backup lies to you.
+    return ok({ sha, excluded: await kernel.backup.excluded(), skipped });
   }
 
   if (method === "POST" && path === "/api/conversations/stop") {

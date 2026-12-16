@@ -1,4 +1,4 @@
-import { primarySessionId, type Kernel } from "@kos/harness";
+import { primarySessionId, unreadableNote, type Kernel } from "@kos/harness";
 
 import { cronCommand, type TemplateHost } from "./crontemplate.js";
 
@@ -168,8 +168,9 @@ export async function runCommand(
 
     case "snapshot": {
       await kernel.backup.ensureRepo();
-      const sha = await kernel.backup.snapshot(rest.join(" ") || undefined);
-      return sha ? `snapshot ${sha.slice(0, 10)}` : "nothing to snapshot";
+      const { sha, skipped } = await kernel.backup.take(rest.join(" ") || undefined);
+      const said = sha ? `snapshot ${sha.slice(0, 10)}` : "nothing to snapshot";
+      return skipped.length > 0 ? `${said}; ${unreadableNote(skipped)}` : said;
     }
 
     case "clear": {
