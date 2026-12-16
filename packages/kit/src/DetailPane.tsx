@@ -1,0 +1,238 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+
+import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
+import { PaneHead } from "./PageParts.js";
+import { useFocusTrap } from "./useFocusTrap.js";
+
+/**
+ * What a row opens: one pane, drawn by how much room there is
+ * (docs/components.md, Lists).
+ *
+ * - `beside`: 380 px at the list's right, from 1100 px wide, the list still
+ *   there to step through with j and k.
+ * - `sheet`: from the right over the list, between 640 and 1100, the focus
+ *   held in it and Escape shutting it.
+ * - `page`: below 640, the pane is the page: the PageBar's back returns to
+ *   the list, and the primary pair sits in a bar at the thumb.
+ *
+ * Its head is the PaneHead (mark, title over a line, a pill, what it is
+ * for), then its sections, then the action row, then the danger line at
+ * its foot.
+ */
+export type PaneMode = "beside" | "sheet" | "page";
+
+/** The widths the pane changes at. */
+export const PANE_BESIDE_MIN = 1100;
+export const PANE_SHEET_MIN = 640;
+
+export function paneModeOf(width: number): PaneMode {
+  if (width >= PANE_BESIDE_MIN) return "beside";
+  return width >= PANE_SHEET_MIN ? "sheet" : "page";
+}
+
+/** The pane's mode for the window as it is, kept as the window changes. */
+export function usePaneMode(): PaneMode {
+  const read = (): PaneMode => (typeof window === "undefined" || typeof window.matchMedia !== "function" ? "beside" : window.matchMedia(`(min-width: ${PANE_BESIDE_MIN}px)`).matches ? "beside" : window.matchMedia(`(min-width: ${PANE_SHEET_MIN}px)`).matches ? "sheet" : "page");
+  const [mode, setMode] = useState(read);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const queries = [PANE_BESIDE_MIN, PANE_SHEET_MIN].map((w) => window.matchMedia(`(min-width: ${w}px)`));
+    const change = (): void => setMode(read());
+    for (const q of queries) q.addEventListener("change", change);
+    change();
+    return () => {
+      for (const q of queries) q.removeEventListener("change", change);
+    };
+  }, []);
+  return mode;
+}
+
+const PaneModeContext = createContext<PaneMode | null>(null);
+
+export interface ListLayoutProps {
+  /** The page's PageBar. */
+  bar: ReactNode;
+  /** The FilterBar, or the BulkBar while rows are chosen. */
+  filter?: ReactNode;
+  /** The DetailPane while a row is open. */
+  pane?: ReactNode;
+  /** Set by a test, or a page that knows; else the window's. */
+  mode?: PaneMode;
+  className?: string;
+  /** The list: RowGroups, an EmptyState. */
+  children: ReactNode;
+}
+
+/**
+ * A list page's frame: the bar, the one row under it, the list, and the pane
+ * beside it, over it, or in its place, by the window's width.
+ */
+export function ListLayout({ bar, filter, pane, mode: given, className, children }: ListLayoutProps): ReactElement {
+  const fromWindow = usePaneMode();
+  const mode = given ?? fromWindow;
+  const open = pane !== undefined && pane !== null && pane !== false;
+  const cls = ["list-layout", `list-layout--${mode}`, open && "has-pane", className].filter(Boolean).join(" ");
+  if (mode === "page" && open) {
+    return (
+      <div className={cls}>
+        <PaneModeContext.Provider value={mode}>{pane}</PaneModeContext.Provider>
+      </div>
+    );
+  }
+  return (
+    <div className={cls}>
+      {bar}
+      {filter}
+      <div className="list-split">
+        <div className="list-col">{children}</div>
+        <PaneModeContext.Provider value={mode}>{open && pane}</PaneModeContext.Provider>
+      </div>
+    </div>
+  );
+}
+
+export interface DetailPaneProps {
+  title: string;
+  mark: ReactNode;
+  /** The line under the title. */
+  sub?: ReactNode;
+  /** The state, as a Pill, beside the title. */
+  pill?: ReactNode;
+  /** The same state as the phone's PageBar says it, while it asks for attention. */
+  status?: { tone: StatusTone; word?: string };
+  /** What it is for, under the head. */
+  desc?: ReactNode;
+  onClose: () => void;
+  /** Where back goes on a phone: "Blobs". */
+  backLabel: string;
+  /** The primary pair: first in the action row, in the bottom bar on a phone. */
+  primary?: ReactNode;
+  /** The rest of the action row; on a phone they are the bar's ⋯ (`menu`). */
+  actions?: ReactNode;
+  menu?: OverflowItem[];
+  /** The danger line at the foot: a ConfirmButton and what it takes away. */
+  danger?: ReactNode;
+  mode?: PaneMode;
+  children?: ReactNode;
+}
+
+export function DetailPane(props: DetailPaneProps): ReactElement {
+  const fromLayout = useContext(PaneModeContext);
+  const fromWindow = usePaneMode();
+  const mode = props.mode ?? fromLayout ?? fromWindow;
+  const box = useRef<HTMLElement>(null);
+  useFocusTrap(box, mode === "sheet", { onEscape: props.onClose });
+  const top = usePaneTop(box, mode === "beside");
+
+  const head = <PaneHead mark={props.mark} title={props.title} sub={props.sub} pill={props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
+  const acts = mode !== "page" && (props.primary || props.actions) && (
+    <div className="detail-acts">
+      {props.primary}
+      {props.actions}
+    </div>
+  );
+  const danger = props.danger && <div className="detail-danger">{props.danger}</div>;
+
+  if (mode === "page") {
+    return (
+      <section className="detail-pane detail-pane--page" aria-label={props.title}>
+        <PageBar title={props.title} back={{ label: `Back to ${props.backLabel}`, onBack: props.onClose }} {...(props.status ? { status: props.status } : {})} {...(props.menu ? { menu: props.menu } : {})} />
+        <div className="detail-body">
+          {head}
+          {props.children}
+        </div>
+        {danger}
+        {props.primary && <div className="detail-bottom">{props.primary}</div>}
+      </section>
+    );
+  }
+
+  const pane = (
+    <aside
+      ref={box}
+      className={`detail-pane detail-pane--${mode}`}
+      aria-label={props.title}
+      {...(mode === "sheet" ? { role: "dialog", "aria-modal": "true" as const } : {})}
+      {...(top !== null ? { style: { "--pane-top": `${top}px` } as CSSProperties } : {})}
+    >
+      <div className="detail-body">
+        {head}
+        {props.children}
+        {acts}
+      </div>
+      {danger}
+    </aside>
+  );
+  if (mode === "beside") return pane;
+  return createPortal(
+    <div className="detail-backdrop" onClick={props.onClose}>
+      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+        {pane}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * Where a pane beside the list starts in the window: under the bar once the
+ * page has scrolled, else where the list starts, so it fills down to the
+ * window's foot and its danger line is never below it.
+ */
+function usePaneTop(box: RefObject<HTMLElement | null>, on: boolean): number | null {
+  const [top, setTop] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!on) return;
+    const el = box.current;
+    const split = el?.parentElement;
+    if (!el || !split) return;
+    let frame = 0;
+    const read = (): void => {
+      frame = 0;
+      const bar = parseFloat(getComputedStyle(el).getPropertyValue("--pane-stick")) || 48;
+      setTop(Math.max(bar, Math.round(split.getBoundingClientRect().top)));
+    };
+    const soon = (): void => {
+      if (!frame) frame = requestAnimationFrame(read);
+    };
+    read();
+    window.addEventListener("scroll", soon, { passive: true });
+    window.addEventListener("resize", soon);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", soon);
+      window.removeEventListener("resize", soon);
+    };
+  }, [box, on]);
+  return top;
+}
+
+/** A section of a pane: its small label, then what it holds. */
+export function PaneSection({ label, action, children }: { label?: string; action?: ReactNode; children: ReactNode }): ReactElement {
+  return (
+    <section className="pane-section" {...(label ? { "aria-label": label } : {})}>
+      {label && (
+        <div className="pane-section-head">
+          <h3 className="label">{label}</h3>
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** A pane's facts: a word at the left, its value at the right. */
+export function Facts({ facts }: { facts: readonly { label: string; value: ReactNode }[] }): ReactElement {
+  return (
+    <dl className="facts">
+      {facts.map((f) => (
+        <div key={f.label}>
+          <dt>{f.label}</dt>
+          <dd>{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

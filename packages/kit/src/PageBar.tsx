@@ -35,10 +35,10 @@ export interface Crumb {
 }
 
 /** What asks for attention now; nothing else earns a chip. */
-export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "warn" | "failed";
+export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "warn" | "failed" | "off";
 
-const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", warn: "Check", failed: "Failed" };
-const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", warn: "needs-you", failed: "error" };
+const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", warn: "Check", failed: "Failed", off: "Off" };
+const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", warn: "needs-you", failed: "error", off: "off" };
 
 /** A row of the ⋯ menu. `narrow` ones are on the bar's row itself while it has the room, and in the menu only when it does not. */
 export interface OverflowItem extends MenuItem {
@@ -198,8 +198,13 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
   );
 }
 
-/** One state that asks for attention, as a chip: a dot and its word, said to a screen reader as it changes. */
-export function StatusChip({ tone, word, onOpen }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void }): ReactElement {
+/**
+ * One state that asks for attention, as a chip: a dot and its word, said to a
+ * screen reader as it changes. `quiet` for a row's state at its trail: the
+ * same chip, read with its row rather than announced, so a list that polls
+ * does not talk over the page.
+ */
+export function StatusChip({ tone, word, onOpen, quiet = false }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; quiet?: boolean }): ReactElement {
   const inner = (
     <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
@@ -213,7 +218,7 @@ export function StatusChip({ tone, word, onOpen }: { tone: StatusTone; word?: st
       </button>
     </span>
   ) : (
-    <span className={`status-chip status-chip--${tone}`} role="status">
+    <span className={`status-chip status-chip--${tone}`} {...(quiet ? {} : { role: "status" })}>
       {inner}
     </span>
   );
