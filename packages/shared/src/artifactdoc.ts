@@ -268,23 +268,30 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
  * itself, which is what focuses the frame for the owner's hand): a slide or a doc's section by its
  * `data-kos-part`, a sheet's tab (`data-kos-tab`, which the sheet runtime
  * sets) or a cell or range on it (shift extends one), or, on a page, the
- * nearest element with an id of its own. What goes up is an id only
- * (`picked`), and the dashboard takes it only just after a trusted press in
- * this frame (the gesture channel), so the page cannot pick for the owner.
+ * nearest element with an id of its own, each only on its kind (a part on
+ * a deck or a doc, a tab on a sheet, an element on a page). What goes up is
+ * an id only, over the bridge's own channel (the gesture port the page never
+ * holds), once per trusted release, read with the DOM's own methods kept
+ * from before the page ran, so a page cannot pick for the owner or forge
+ * one. It can still move ids about its own DOM, or draw an outline of its
+ * own: the dashboard's chip, in the artifact's words read on the server, is
+ * what was picked.
  * The outline and its "Selected for KOS" tag are drawn here, over the page,
  * and also for a place the dashboard names (`mark`), a note's; with
  * `reveal`, the bridge says where it is on the page (`marked`, numbers only)
  * so the dashboard can scroll there. Escape in the frame asks to stop.
  */
 const PICK_SCRIPT = String.raw`var picking=false,picked=[],tag=null,hovered=null,from=null,loop=0,kind=root.dataset.kind||"page",PART=/^[a-z0-9][a-z0-9-]{0,47}$/,EL=/^[A-Za-z][\w-]{0,63}$/;
+var EP=Element.prototype,atPoint=Document.prototype.elementFromPoint,near=EP.closest,attr=EP.getAttribute,all=EP.querySelectorAll,within=Node.prototype.contains,up=Object.getOwnPropertyDescriptor(Node.prototype,"parentElement").get,rx=RegExp.prototype.test;
+function A(e,n){return apply(attr,e,[n])}function C(e,s){return apply(near,e,[s])}function ok(re,v){return typeof v==="string"&&apply(rx,re,[v])}
 function letter(n){var s="";n=n+1;while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s}
 function cellsOf(sheet,a,b){var r0=Math.min(a.r,b.r),r1=Math.max(a.r,b.r),c0=Math.min(a.c,b.c),c1=Math.max(a.c,b.c),out=[];sheet.querySelectorAll("td[data-row][data-col]").forEach(function(td){var r=+td.dataset.row,c=+td.dataset.col;if(r>=r0&&r<=r1&&c>=c0&&c<=c1)out.push(td)});return{els:out,range:letter(c0)+r0+(r0===r1&&c0===c1?"":":"+letter(c1)+r1)}}
-function under(node,shift){var e=node&&node.nodeType===1?node:node&&node.parentElement;if(!e||!e.closest)return null;
-if(kind==="sheet"){var sh=e.closest(".sheet[data-kos-tab]"),tab=sh&&sh.getAttribute("data-kos-tab");if(!sh||!PART.test(tab))return null;var td=e.closest("td[data-row][data-col]");
-if(td&&sh.contains(td)){var at={r:+td.dataset.row,c:+td.dataset.col,tab:tab};if(!(at.r>=1&&at.c>=0))return null;var base=shift&&from&&from.tab===tab?from:at;var got=cellsOf(sh,base,at);if(!shift||!from||from.tab!==tab)from=at;return{anchor:{tab:tab,range:got.range},els:got.els}}
+function under(node,shift){var e=node&&node.nodeType===1?node:node&&apply(up,node,[]);if(!e)return null;
+if(kind==="sheet"){var sh=C(e,".sheet[data-kos-tab]"),tab=sh&&A(sh,"data-kos-tab");if(!sh||!ok(PART,tab))return null;var td=C(e,"td[data-row][data-col]");
+if(td&&apply(within,sh,[td])){var at={r:+A(td,"data-row"),c:+A(td,"data-col"),tab:tab};if(!(at.r>=1&&at.c>=0))return null;var base=shift&&from&&from.tab===tab?from:at;var got=cellsOf(sh,base,at);if(!shift||!from||from.tab!==tab)from=at;return{anchor:{tab:tab,range:got.range},els:got.els}}
 from=null;return{anchor:{tab:tab},els:[sh]}}
-var p=e.closest("[data-kos-part]");if(!p){var inside=e.querySelectorAll("[data-kos-part]");if(inside.length===1)p=inside[0]}if(p&&PART.test(p.getAttribute("data-kos-part")||""))return{anchor:{part:p.getAttribute("data-kos-part")},els:[p]};
-if(kind==="page")for(var x=e;x&&x!==root&&x!==document.body;x=x.parentElement)if(x.id&&EL.test(x.id)&&x.id.indexOf("kos-")!==0)return{anchor:{el:x.id},els:[x]};
+if(kind==="deck"||kind==="doc"){var p=C(e,"[data-kos-part]");if(!p){var inside=apply(all,e,["[data-kos-part]"]);if(inside.length===1)p=inside[0]}var id=p&&A(p,"data-kos-part");return ok(PART,id)?{anchor:{part:id},els:[p]}:null}
+for(var x=e;x&&x!==root&&x!==document.body;x=apply(up,x,[])){var v=A(x,"id");if(ok(EL,v)&&v.indexOf("kos-")!==0)return{anchor:{el:v},els:[x]}}
 return null}
 function place(){loop=0;if(!picked.length||!tag)return;var r=picked[0].getBoundingClientRect(),shown=r.width>0&&r.height>0;tag.style.display=shown?"":"none";
 if(shown){var t=r.top-tag.offsetHeight-2;tag.style.top=Math.max(0,t<0?r.top+2:t)+"px";tag.style.left=Math.max(0,Math.min(r.left,innerWidth-tag.offsetWidth))+"px"}loop=requestAnimationFrame(place)}
@@ -299,7 +306,7 @@ if(typeof a.el==="string"&&EL.test(a.el)){var x=document.getElementById(a.el);re
 var KEEP={pointerdown:1,mousedown:1,pointerup:1,mouseup:1,touchstart:1,touchend:1};
 function swallow(e){if(!picking)return;if(!KEEP[e.type])e.preventDefault();e.stopImmediatePropagation()}
 ["pointerdown","mousedown","mouseup","click","dblclick","auxclick","contextmenu","touchstart","touchend"].forEach(function(t){apply(listen,window,[t,swallow,true])});
-apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(document.elementFromPoint(e.clientX,e.clientY)||e.target,e.shiftKey);mark(got?got.els:[]);top.postMessage({__kos:"picked",anchor:got?got.anchor:null},"*")},true]);
+apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(apply(atPoint,document,[e.clientX,e.clientY])||e.target,e.shiftKey);mark(got?got.els:[]);apply(tell,gport,[{picked:got?got.anchor:null}])},true]);
 apply(listen,window,["pointerover",function(e){if(!picking)return;var got=under(e.target,false);hover(got&&got.els.length===1?got.els[0]:null)},true]);
 apply(listen,window,["keydown",function(e){if(picking&&e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();top.postMessage({__kos:"pick-off"},"*")}},true]);
 apply(listen,window,["message",function(e){if(e.source!==top)return;var m=e.data||{};

@@ -238,6 +238,9 @@ const FIRST_QUIET_MS = 160;
 /** The frame's fade in (styles.css): the skeleton stays under it until it is done, so nothing blank shows between. */
 const FADE_MS = 200;
 
+/** Whether a place is of a kind's own way of pointing: a deck's or a doc's parts, a sheet's tabs, a page's elements. */
+const pointsIn = (kind: string, anchor: PartAnchor): boolean => ("part" in anchor ? kind === "deck" || kind === "doc" : "tab" in anchor ? kind === "sheet" : kind === "page");
+
 /** How soon after the dashboard asks to see a place the bridge's answer may scroll to it. */
 const MARK_REVEAL_MS = 1000;
 
@@ -424,6 +427,19 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   const markedRef = useRef<PartAnchor | null>(null);
   /** When the dashboard last asked to be shown where a mark is: the bridge's answer scrolls only just after. */
   const markAsked = useRef(Number.NEGATIVE_INFINITY);
+  /**
+   * The part the owner picked, as the bridge sends it over its own channel:
+   * an id of this kind's way of pointing (a slide or a section by part, a
+   * sheet's tab, a page's element), or none; taken only while picking.
+   */
+  const pickedRef = useRef<(raw: unknown) => void>(() => undefined);
+  pickedRef.current = (raw: unknown): void => {
+    if (!pickingRef.current || locked) return;
+    const anchor = raw === null ? null : anchorOf(raw);
+    if (anchor === undefined || (anchor && !pointsIn(page.kind ?? "page", anchor))) return;
+    markedRef.current = anchor;
+    onPick?.(anchor);
+  };
   // A workspace artifact has no project, so its words go to KOS at the root.
   const chat = record.projectSlug ? `project:${record.projectSlug}` : undefined;
 
@@ -671,22 +687,15 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
         const port = e.ports[0];
         if (gestures.current.port || !port || frame.current === gestures.current.stale) return;
         gestures.current.port = port;
-        port.onmessage = () => {
+        port.onmessage = (ev: MessageEvent) => {
           gestures.current.at = performance.now();
+          // A pick rides the same channel, sent by the bridge once per trusted release: the page holds no way onto it.
+          const d = ev.data as { picked?: unknown } | null;
+          if (d && typeof d === "object" && "picked" in d) pickedRef.current(d.picked);
         };
         // A new document of the frame: picking and the place outlined carry over to it.
         if (pickingRef.current) pageWindow()?.postMessage({ __kos: "pick", on: true }, "*");
         if (markedRef.current) pageWindow()?.postMessage({ __kos: "mark", anchor: markedRef.current }, "*");
-        return;
-      }
-      // The part the owner picked, by id only, taken just after their own press in this frame while picking is on.
-      if (m.__kos === "picked") {
-        if (!pickingRef.current || locked || !revealAllowed(frame.current, gestures.current.at)) return;
-        const raw = (m as { anchor?: unknown }).anchor;
-        const anchor = raw === null ? null : anchorOf(raw);
-        if (anchor === undefined) return;
-        markedRef.current = anchor;
-        onPick?.(anchor);
         return;
       }
       if (m.__kos === "pick-off") {
@@ -815,7 +824,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     };
     window.addEventListener("message", heard);
     return () => window.removeEventListener("message", heard);
-  }, [coverHeight, heardSaved, knownIds, layout, left, locked, noteMeanwhile, onPick, onPickOff, onSaved, page.capabilities?.ask, page.kind, pageWindow, presentInPlace, presenting, record.id, refetchIds, reply, setPresenting, show, widthKey]);
+  }, [coverHeight, heardSaved, knownIds, layout, left, locked, noteMeanwhile, onPickOff, onSaved, page.capabilities?.ask, page.kind, pageWindow, presentInPlace, presenting, record.id, refetchIds, reply, setPresenting, show, widthKey]);
 
   // Picking on and off, told to the page's bridge; an older version shown to look at picks nothing.
   useEffect(() => {
