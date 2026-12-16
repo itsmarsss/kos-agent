@@ -27,6 +27,16 @@ older KOS holds `kos.sqlite` itself, with its `-wal` and `-shm` as they were
 at that moment, and no `kos.snapshot.sqlite`: checked out, those three files
 are the database, and may be torn.
 
+A snapshot that fails partway (an unreadable file) or is killed leaves
+what it hashed in the repo, unreachable; the database copy is added last,
+so only once the rest went in. After a snapshot, at most once a day and in
+the background (ten-minute budget), the repo is tidied: `git repack -d`,
+`git prune --expire=1.day.ago`, then `git gc --auto`. Nothing a ref, a
+reflog or the index reaches is pruned. An install grown large before this
+can be cleaned once, with the host stopped:
+`git --git-dir=<workspace>/.kos/backup.git gc --prune=now` (the workspace
+is `~/kos-workspace` unless `KOS_WORKSPACE` says otherwise).
+
 ## Office views
 
 `GET /api/file/office?path=` answers a view of the file as JSON, served
