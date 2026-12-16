@@ -108,8 +108,9 @@ describe("remembered browsers", () => {
   });
 
   it("names a browser in a few words", () => {
-    expect(browserLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")).toBe("Chrome on macOS");
-    expect(browserLabel("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1")).toBe("Safari on iOS");
+    expect(browserLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")).toBe("Chrome 131 on macOS");
+    expect(browserLabel("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1")).toBe("Safari 18 on iOS");
+    expect(browserLabel("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0")).toBe("Edge 131 on Windows");
     expect(browserLabel(undefined)).toBe("A browser");
   });
 });
@@ -167,7 +168,7 @@ describe("a remembered browser's cookie, at the server", () => {
     expect(res.status).toBe(200);
     const set = res.headers.get("set-cookie")!;
     expect(set).toMatch(/^__Host-kos-session=[0-9a-f]{12}\.[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Strict; Secure$/);
-    expect(sessions.list()[0]!.label).toBe("Chrome on macOS");
+    expect(sessions.list()[0]!.label).toBe("Chrome 131 on macOS");
     const cookie = cookieOf(res);
     expect(await status({ cookie, "sec-fetch-site": "same-origin" })).toBe(200);
     expect(await status({ cookie })).toBe(200);
@@ -218,6 +219,16 @@ describe("a remembered browser's cookie, at the server", () => {
     const out = await fetch(`${base}/api/browser-sessions/sign-out`, { method: "POST", headers: { cookie, origin }, body: "{}" });
     expect(out.headers.get("set-cookie")).toMatch(/^__Host-kos-session=; Path=\/; Max-Age=0;/);
     expect(await status({ cookie })).toBe(401);
+  });
+
+  it("renames a browser", async () => {
+    const cookie = await signIn();
+    const id = cookie.split("=")[1]!.split(".")[0]!;
+    const rename = (body: unknown): Promise<Response> => fetch(`${base}/api/browser-sessions/rename`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify(body) });
+    expect((await rename({ id, label: "  Work laptop  " })).status).toBe(200);
+    expect(sessions.list()[0]!.label).toBe("Work laptop");
+    expect((await rename({ id, label: " " })).status).toBe(400);
+    expect((await rename({ id: "nobody", label: "x" })).status).toBe(400);
   });
 
   it("lists the browsers and says which is this one", async () => {

@@ -3697,7 +3697,7 @@ function bearerOf(req: ApiRequest): string | undefined {
 const SESSIONS_ROUTE = "/api/browser-sessions";
 
 /**
- * The owner's remembered browsers. One is made only for a request that
+ * The owner's remembered browsers, listed, renamed and revoked. One is made only for a request that
  * typed the token itself, so a stolen cookie cannot mint a session that
  * outlives revoking it; listing and revoking take either proof.
  */
@@ -3728,6 +3728,10 @@ function browserSessionsRoute(req: ApiRequest, body: Record<string, unknown>, op
     const id = typeof body.id === "string" ? body.id : "";
     if (!sessions.revoke(id)) return { status: 404, body: { error: "no remembered browser by that id" } };
     return { status: 200, body: { revoked: id }, ...(id === current ? { headers: signOut } : {}) };
+  }
+  if (path === `${SESSIONS_ROUTE}/rename`) {
+    const renamed = sessions.rename(typeof body.id === "string" ? body.id : "", typeof body.label === "string" ? body.label : "");
+    return renamed ? { status: 200, body: { session: renamed } } : { status: 400, body: { error: "name a remembered browser by its id, and give it a name" } };
   }
   if (path === `${SESSIONS_ROUTE}/revoke-all`) {
     return { status: 200, body: { revoked: sessions.revokeAll() }, headers: signOut };

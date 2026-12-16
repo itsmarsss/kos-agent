@@ -129,6 +129,16 @@ export class BrowserSessions {
     return true;
   }
 
+  /** Give a remembered browser a name of the owner's; undefined when there is none by that id. */
+  rename(id: string, label: string): BrowserSession | undefined {
+    const kept = this.sessions.find((s) => s.id === id);
+    const named = label.trim().slice(0, 80);
+    if (!kept || !named) return undefined;
+    kept.label = named;
+    this.write();
+    return shown(kept);
+  }
+
   revokeAll(): number {
     const count = this.sessions.length;
     this.sessions = [];
@@ -208,10 +218,20 @@ export function overHttps(proto: string | undefined, origin: string | undefined)
   return proto?.split(",")[0]?.trim().toLowerCase() === "https" || (origin?.toLowerCase().startsWith("https://") ?? false);
 }
 
-/** A browser's name from its user agent, in a few words: "Chrome on macOS". */
+/** The browsers a user agent may name, most specific first, each with where its version is. */
+const BROWSERS: Array<[name: string, version: RegExp]> = [
+  ["Edge", /Edg\/(\d+)/],
+  ["Opera", /OPR\/(\d+)/],
+  ["Firefox", /Firefox\/(\d+)/],
+  ["Chrome", /Chrome\/(\d+)/],
+  ["Safari", /Version\/(\d+)[^]*Safari\//],
+];
+
+/** A browser's name from its user agent, in a few words: "Chrome 131 on macOS". */
 export function browserLabel(userAgent: string | undefined): string {
   const ua = userAgent ?? "";
-  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "A browser";
+  const known = BROWSERS.map(([name, version]) => [name, version.exec(ua)?.[1]] as const).find(([, version]) => version !== undefined);
+  const browser = known ? `${known[0]} ${known[1]}` : "A browser";
   const os = /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : undefined;
   return os ? `${browser} on ${os}` : browser;
 }
