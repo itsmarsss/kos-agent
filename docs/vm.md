@@ -137,6 +137,17 @@ file must hold no token or key that can push to the repository or change
 its settings or Actions: a compromised KOS holding one would update the VM
 to anything it liked. Keep such credentials on your own machines.
 
+**Compose never reads the checkout.** `kosc` runs
+`docker compose -f /srv/kos/deploy/docker-compose.yml --project-directory /srv/kos/deploy`:
+a root-owned copy of the checkout's `docker-compose.yml` that only
+`setup.sh`, run by hand, writes. No Compose file of the checkout configures
+anything, and an override there (`docker-compose.override.yml`,
+`compose.override.yaml`) is never loaded. Only the build reads the checkout
+(`KOS_BUILD_CONTEXT=/srv/kos/src`, the Dockerfiles there). Paths the
+Compose file leaves relative land in `/srv/kos/deploy`, never the
+checkout. An install from before this: run `setup.sh --auto-update` once,
+which makes `/srv/kos/deploy`, rewrites `kosc` and seals both.
+
 What it does, each time it runs:
 
 - **When.** Every night in the hour Settings, System sets (04:00 at
@@ -151,18 +162,26 @@ What it does, each time it runs:
   No code of the new commit runs before that. It only fast-forwards: never
   on local changes, a detached checkout (a tag or commit), or a branch
   rewritten on origin.
-- **Never what runs as root.** A commit that changes `docker-compose.yml`,
-  any Dockerfile, `docker/`, `.dockerignore`, `scripts/vm/` or
-  `.github/workflows/` is not taken, at night or on Update now (which the
+- **Never what builds or runs as root.** A commit that changes any
+  Dockerfile, any Compose file anywhere (`*compose*.yml` or `.yaml`, so a
+  new one is held too, for you to deploy), `docker/`, `.dockerignore`,
+  `scripts/vm/` or `.github/workflows/`, or that adds, changes or removes a
+  symlink anywhere, is not taken, at night or on Update now (which the
   container asks for, so it is no proof of you): it waits for your hand.
-  Settings, System says "Needs a hand update" with the commands, and you
-  are told once on your phone, the dashboard and Discord. Before it builds
-  and again before it starts KOS it reads the Compose project as resolved
-  (`kosc config`) and stops on anything KOS's own does not ask for:
-  `privileged`, `pid`, `ipc`, `userns_mode` or `network_mode` of the host,
-  devices, a capability (beyond the cloud browser's four), an unconfined
-  profile, a mount outside `/srv/kos`, a named volume, or build
-  entitlements, extra build contexts or a privileged build.
+  The paths come from `git diff --no-renames --raw -z`, so a rename or an
+  odd file name cannot hide one. Settings, System says "Needs a hand
+  update" with the commands, and you are told once on your phone, the
+  dashboard and Discord.
+- **The deployed project, as deployed.** Before it builds and again
+  before it starts KOS, the Compose project as Compose resolves it
+  (`kosc config`, parsed as KOS's uid) must be the one `setup.sh` sealed,
+  but for the version build arguments and the environment (keys rotate).
+  Anything else waits for your hand.
+- **Git as root, guarded.** Before any git command it checks that the
+  checkout's `.git`, `.git/config` and `.git/hooks` are root's and that the
+  config and hooks are as `setup.sh` sealed them; git then runs with no
+  system or global config, no fsmonitor, no hooks and no LFS filters, the
+  checkout alone trusted. A planted fsmonitor or hook never runs as root.
 - **Build while KOS runs.** `kosc build`. A build that fails leaves the
   checkout on the new commit, the running KOS as it was, and says so; the
   nightly update does not try that commit again, Update now does. The
@@ -186,13 +205,19 @@ What it does, each time it runs:
 sudo git -C /srv/kos/src fetch -q origin
 sudo git -C /srv/kos/src diff HEAD <commit> -- <the files it names>
 sudo git -C /srv/kos/src merge --ff-only <commit>
+# deploys the Compose file and the updater from the checkout, seals them, builds
+sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes
 kosc config | less        # what will run, as Compose reads it
-sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes   # when scripts/vm changed
-kosc build && kosc up -d
+kosc up -d
 ```
 
-**Going back.** Retagging alone is not enough: `kosc up` reads the
-Compose file of the checkout, which an update left on the new commit. The
+`setup.sh` refuses a `docker-compose.yml` in the checkout that is a
+symlink. It fast-forwards the branch itself when origin moved since you
+read the diff: read `git log HEAD..origin/main` first if a day passed.
+
+**Going back.** Retagging alone is not enough: the build reads the
+checkout, which an update left on the new commit (the deployed Compose
+file changes only by hand). The
 commit before is the last result's "from" in Settings, or the old image's
 label:
 
@@ -208,7 +233,8 @@ on a branch. Once a fixed commit is on `main`,
 nightly update off in Settings first, or `setup.sh --no-auto-update`).
 
 **The units.** The service runs with `ProtectSystem=strict` (writable:
-`/srv/kos`, Docker's socket, its own `/var/lib/kos-update` and
+`/srv/kos`, KOS's home under it (setup.sh refuses a `KOS_HOST_HOME`
+elsewhere), Docker's socket, its own `/var/lib/kos-update` and
 `/run/kos-update`), `ProtectHome`, `PrivateTmp`, `NoNewPrivileges` and
 `UMask=0077`, with git's and Docker's own files under `/var/lib/kos-update`
 (`HOME`, `DOCKER_CONFIG`). If `kosc build` or `up` fails there and not from

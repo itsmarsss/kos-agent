@@ -507,8 +507,14 @@ Compose reads where everything is from a small file that holds no secret,
 ```bash
 printf '%s\n' KOS_ENV_FILE=/srv/kos/env KOS_HOST_WORKSPACE=/srv/kos/workspace KOS_HOST_HOME=/srv/kos/home \
   | sudo tee /srv/kos/compose.env >/dev/null
-alias kosc='sudo docker compose --project-directory /srv/kos/src --env-file /srv/kos/compose.env'
+# What Compose runs: a root-owned copy outside the checkout, so no file a commit brings (an override) configures it.
+sudo install -d -m 0755 /srv/kos/deploy && sudo install -m 0644 /srv/kos/src/docker-compose.yml /srv/kos/deploy/
+alias kosc='sudo env KOS_BUILD_CONTEXT=/srv/kos/src docker compose -f /srv/kos/deploy/docker-compose.yml --project-directory /srv/kos/deploy --env-file /srv/kos/compose.env'
 ```
+
+Copy `docker-compose.yml` to `/srv/kos/deploy` again, by hand, after
+reading what changed, whenever an update changes it. `scripts/vm/setup.sh`
+does all of this, and its `kosc` passes the build's version too.
 
 (Put the alias in the admin user's `~/.bashrc`.)
 
@@ -661,10 +667,12 @@ shows it):
 sudo git -C /srv/kos/src symbolic-ref -q HEAD && \
 sudo git -C /srv/kos/src pull -q --ff-only && \
 sudo docker tag kos:local kos:previous && kosc up -d --build
+# when docker-compose.yml changed, after reading it: deploy it again
+sudo install -m 0644 /srv/kos/src/docker-compose.yml /srv/kos/deploy/
 ```
 
 The image before stays as `kos:previous`; to go back, put the checkout
-back on the commit before as well (`kosc up` reads its Compose file), then
+back on the commit before as well (the build reads it), then
 `sudo docker tag kos:previous kos:local && kosc up -d --no-build`
 ([vm.md](vm.md), Updates, Going back). Logs
 are Docker's `local` driver, five files of 20 MB. `kosc` passes the
@@ -678,8 +686,10 @@ systemd, never in the container. Every night at the hour Settings, System
 sets (04:00 at first), or when you press Update now there, it
 fast-forwards `main` only once every GitHub check on the new head passed,
 builds, and restarts KOS only when no chat is mid-turn; a failed build
-leaves KOS as it was. A commit that changes Compose, an image, the
-updater or a workflow waits for you to apply it by hand. You are told on
+leaves KOS as it was. Compose runs a root-owned copy in `/srv/kos/deploy`,
+never the checkout's files; a commit that changes a Compose file, an
+image, the updater, a workflow or a symlink waits for you to apply it by
+hand. You are told on
 your phone to unlock the vault after each update. The VM must hold no
 GitHub credential that can push. How and why: [vm.md](vm.md), Updates.
 
