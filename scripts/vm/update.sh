@@ -323,6 +323,20 @@ wait_healthy() {
   kos_get /api/health >/dev/null
 }
 
+# run_logged what command...: quiet when it works; the last lines of its output to journald when it fails.
+run_logged() {
+  local what="$1" out rc=0
+  shift
+  out="$(mktemp)"
+  "$@" >"$out" 2>&1 || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    log "$what failed ($rc); its last lines:"
+    tail -n 40 "$out" | sed 's/^/  | /'
+  fi
+  rm -f "$out"
+  return "$rc"
+}
+
 # ---------------------------------------------------------------------------
 # The status KOS shows: written into its home as KOS, whole or not at all.
 
@@ -454,7 +468,7 @@ update() {
     write_status
     log "building $(short "$head")"
     old_image="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
-    if ! "$KOSC" build >/dev/null 2>&1; then
+    if ! run_logged "kosc build" "$KOSC" build; then
       state_set failed_sha "$head"
       finish failed "$head" "the build of $(short "$head") failed; KOS runs as it was (journalctl -u kos-update)"
       return
@@ -499,7 +513,7 @@ update() {
   DETAIL="restarting KOS on $(short "$head")"
   write_status
   log "restarting KOS on $(short "$head")"
-  if ! "$KOSC" up -d --no-build >/dev/null 2>&1; then
+  if ! run_logged "kosc up -d" "$KOSC" up -d --no-build; then
     finish failed "$head" "kosc up -d failed after the build; KOS may be down (journalctl -u kos-update)"
     return
   fi

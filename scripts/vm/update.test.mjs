@@ -62,7 +62,7 @@ const KOSC = `#!/bin/sh
 state="$KOS_STUB_STATE"
 echo "kosc $*" >>"$state/calls"
 case "$1" in
-  build) [ -e "$state/build-fails" ] && exit 1; echo "sha256:image-of-$(cat "$state/head")" >"$state/local-image" ;;
+  build) [ -e "$state/build-fails" ] && { echo "ERR_PNPM_LOCKFILE: the lockfile is out of date"; exit 1; }; echo "sha256:image-of-$(cat "$state/head")" >"$state/local-image" ;;
   up) cp "$state/local-image" "$state/running-image"; cat "$state/head" >"$state/running-rev"; touch "$state/kos-healthy" ;;
 esac
 `;
@@ -287,13 +287,16 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     idle();
     put("build-fails", "");
     request();
-    tick();
+    const failed = tick();
     expect(calls()).not.toContain("kosc up");
     expect(existsSync(stub("tagged"))).toBe(false);
     expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(OLD);
     expect(status().last).toMatchObject({ result: "failed", to: NEW });
     expect(status().last.error).toContain("the build of 2222222 failed; KOS runs as it was");
+    // journald gets the build's last lines; the status, KOS's to read, only the updater's own words.
+    expect(failed.out).toContain("kosc build failed (1); its last lines:\n  | ERR_PNPM_LOCKFILE");
+    expect(JSON.stringify(status())).not.toContain("ERR_PNPM");
 
     config({ v: 1, enabled: true, hour: thisHour() });
     tick();
