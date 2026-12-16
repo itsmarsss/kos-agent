@@ -88,6 +88,7 @@ const MEASURE = `(() => {
     memoryCount: shown(".recall-count"),
     modelBrief: shown(".composer-model .sel-brief"),
     modeCaret: shown(".mode-chip-more"),
+    effortChip: shown(".composer-effort"),
     smallest: Math.round(Math.min(...[...bar.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))),
   };
 })()`;
@@ -104,6 +105,7 @@ interface Row {
   memoryCount: boolean;
   modelBrief: boolean;
   modeCaret: boolean;
+  effortChip: boolean;
   smallest: number;
 }
 
@@ -201,17 +203,20 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
     expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, meterBar: false, modeCaret: false, modelBrief: true });
   });
 
-  it("keeps the one row under a finger at a 390 px phone's width, every target 44", async () => {
+  it("keeps the one row under a finger in a 390 px phone, every target 44, thinking in the model's menu", async () => {
+    // Not `mobile`: this page has no viewport tag, so a mobile one would lay it out 980 wide.
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
     try {
-      // 390 less the gutters and the composer's border and padding.
-      const m = await row(358);
-      expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false });
+      // 390 less the phone's gutters and the composer's 2 px inside them.
+      const m = await row(366);
+      expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, effortChip: false });
       expect(m.smallest).toBeGreaterThanOrEqual(44);
     } finally {
       await raw("Emulation.setEmulatedMedia", { features: [] });
       await raw("Emulation.setTouchEmulationEnabled", { enabled: false, maxTouchPoints: 1 });
+      await raw("Emulation.setDeviceMetricsOverride", { width: 1800, height: 900, deviceScaleFactor: 1, mobile: false });
     }
   });
 

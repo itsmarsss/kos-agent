@@ -2851,8 +2851,9 @@ li:hover .chats-more,
    their short names; what each drops is in its hover card. A phone's
    composer keeps the one row: the meter's figure goes into memory's panel
    (TurnRecall), the mode in Ask is its chip alone (its press opens the menu
-   the caret would), the thinking chip goes, and the model's chip gives way,
-   cut at its end, down to a finger's width. Only a box too narrow for even that takes two rows:
+   the caret would), on a phone the thinking chip's choices join the
+   model's menu (ModelPicker), and the model's chip gives way, cut at its
+   end, down to a finger's width. Only a box too narrow for even that takes two rows:
    what is done (attach, voice, the mode, Send), then what it runs on. */
 .composer-box { container-type: inline-size; }
 .composer-box .sheet-composer-bar { flex-wrap: nowrap; }
@@ -2881,8 +2882,6 @@ li:hover .chats-more,
   .sheet-composer-bar > .composer-model .sel-button { min-width: 0; max-width: 100%; }
   .sheet-composer-bar > .composer-model .sel-value { min-width: 0; }
   .sheet-composer-bar > .composer-model .sel-caret { display: none; }
-  /* How hard it thinks has no room left on the row: the default (Settings, Models, the model chip's last item) holds. */
-  .sheet-composer-bar > .composer-effort { display: none; }
 }
 @container (max-width: 17rem) {
   .composer-box .sheet-composer-bar { flex-wrap: wrap; row-gap: 0.35rem; }
@@ -3183,12 +3182,25 @@ li:hover .chats-more,
 /* A phone's page already keeps the gutter: the thread and the composer take
    only room for a focus ring more, so the words start where a card's edge
    does rather than a second gutter in. The thread's scroller runs out over
-   the gutter, so its bar is at the window's edge and not on the bubbles. */
+   the gutter, so its bar is at the window's edge and not on the bubbles.
+   Messages are half as far apart, and a message's actions are not a row
+   under every one: the last message has them, and a tap on any other shows
+   its own (Timed's `.is-timed`), close under its words. The composer's
+   field sits close over its row, the thinking chip's choices in the model's
+   menu (ModelPicker). */
 @media (max-width: 640px) {
-  .chats-thread { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: calc(var(--page-gutter) + 0.25rem); }
-  .chats-composer { padding-inline: 0.25rem; }
-  .chats-composer { padding-bottom: 0.5rem; }
-  .composer-box { padding: 0.35rem 0.35rem 0.35rem 0.6rem; }
+  .chats-thread { --thread-gap: 0.3125rem; margin-inline: calc(-1 * var(--page-gutter)); padding-inline: calc(var(--page-gutter) + 2px); }
+  .chats-composer { padding-inline: 2px; padding-bottom: 0.375rem; }
+  .composer-box { gap: 0; padding: 0.375rem 0.375rem 0.375rem 0.5rem; }
+  .composer-box .hl-mirror,
+  .composer-box .hl textarea.hl-area { padding-block: 0.15rem; }
+  .sheet-composer-bar > .composer-effort { display: none; }
+}
+@media (max-width: 640px) and (hover: none) {
+  .turn > .acts { display: none; margin-block: -0.5rem -0.375rem; }
+  .turn:not(:has(~ .turn)) > .acts,
+  .turn.is-timed > .acts,
+  .turn > .acts:focus-within { display: flex; }
 }
 /* The head is not centred with the thread: its toggle has to stay at the
    list's edge however wide the window, so it takes a small, even inset on
@@ -5873,13 +5885,15 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
    words their size: only the room round them shrinks. */
 @media (max-width: 640px) {
   :root {
-    --page-gutter: 0.75rem;
-    --page-top: 0.5rem;
-    --stack-gap: 0.75rem;
-    --card-pad-y: 0.625rem;
-    --card-pad-x: 0.75rem;
-    --empty-pad: 1rem 0.75rem;
-    --sheet-x: 0.75rem;
+    --page-gutter: 0.625rem;
+    --page-top: 0.25rem;
+    --stack-gap: 0.5rem;
+    --card-pad-y: 0.5rem;
+    --card-pad-x: 0.625rem;
+    --empty-pad: 0.75rem 0.625rem;
+    --sheet-x: 0.625rem;
+    /* A finger's target and 2 px over and under it. */
+    --page-bar-h: 48px;
   }
 }
 
