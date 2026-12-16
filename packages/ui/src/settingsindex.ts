@@ -1,122 +1,236 @@
 /**
  * Settings, findable by name.
  *
- * Every section, and every setting the page writes out by hand, under the
- * section it lives in; the ones the host describes (keys, ports) are added
- * from its own words when the page has them. A query matches fuzzily, so
- * "bnd" finds Binding and "chrom" finds Chrome to run, and the best matches
+ * The nine tabs, the tabs inside two of them, every row each tab draws
+ * under the tab (and inner tab) it sits in, and where each address of the
+ * seventeen tabs before them now lands. A query matches fuzzily, so "bnd"
+ * finds Bind address and "chrom" finds Chrome to run, and the best matches
  * come first: the whole word, then where words begin, then letters in order.
- * settingsindex.test.ts keeps this list in step with the page.
+ * settingsindex.test.ts keeps this list in step with the tabs' files.
  */
 
-/** The rail, grouped by what you came to do. */
-export const SECTIONS = [
-  { id: "you", group: "Account", label: "You", blurb: "Who KOS thinks it is working for" },
-  { id: "providers", group: "Account", label: "Providers", blurb: "API keys and channel credentials" },
-  { id: "models", group: "Account", label: "Models", blurb: "The model for thinking, the cheap one, the screen one, and how to change them" },
-  { id: "conversation", group: "Conduct", label: "Conversation", blurb: "How much of a chat KOS rereads each time" },
-  { id: "behaviour", group: "Conduct", label: "Behaviour", blurb: "How KOS acts when you are not watching" },
-  { id: "appearance", group: "Conduct", label: "Appearance", blurb: "Light or dark for every surface, density for this browser" },
-  { id: "skills", group: "Extensions", label: "Skills", blurb: "What KOS knows how to do, and which are on" },
-  { id: "modules", group: "Extensions", label: "Modules", blurb: "Features built as servers, and which are running" },
-  { id: "connections", group: "Extensions", label: "Connections", blurb: "Your Google and Microsoft accounts: mail, calendars and files, read only" },
-  { id: "calendar", group: "Extensions", label: "Calendar", blurb: "Which of your accounts' calendars KOS reads, how often, and the reminders it sends" },
-  { id: "mcp", group: "Extensions", label: "MCP servers", blurb: "Outside tools, by the protocol they speak" },
-  { id: "browser", group: "Extensions", label: "KOS's browser", blurb: "The Chrome KOS keeps for itself on this computer, apart from yours" },
-  { id: "permissions", group: "Access", label: "Permissions", blurb: "Decisions you made at a prompt and kept" },
-  { id: "devices", group: "Access", label: "Devices", blurb: "Your computers and your own Chrome, for KOS to use, and pairing one" },
-  { id: "network", group: "Access", label: "Network", blurb: "Ports, the sites KOS may reach, and the dashboard token" },
-  { id: "spend", group: "Housekeeping", label: "Spend", blurb: "Tokens used and what they cost" },
-  { id: "workspace", group: "Housekeeping", label: "Workspace", blurb: "Where everything lives" },
+/** The rail, one flat list. */
+export const TABS = [
+  { id: "general", label: "General", blurb: "You, the look, and what needs you" },
+  { id: "models", label: "Models", blurb: "Engines, models and the keys they need" },
+  { id: "connections", label: "Connections", blurb: "Accounts, channels and calendars" },
+  { id: "devices", label: "Devices", blurb: "Macs, Chrome and phones KOS can work" },
+  { id: "behaviour", label: "Behaviour", blurb: "Limits for work nobody is watching" },
+  { id: "memory", label: "Memory & context", blurb: "What KOS rereads, remembers and can undo" },
+  { id: "security", label: "Security", blurb: "Who can reach KOS, and what it may reach" },
+  { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers and modules" },
+  { id: "system", label: "System", blurb: "Workspace, restart and halt" },
 ] as const;
 
-export type SettingsSection = (typeof SECTIONS)[number]["id"];
+export type SettingsTab = (typeof TABS)[number]["id"];
 
-export const GROUPS = [...new Set(SECTIONS.map((s) => s.group))];
+/** The tabs inside a tab, first the one it opens on. */
+export const INNER = {
+  connections: [
+    { id: "accounts", label: "Accounts" },
+    { id: "channels", label: "Channels" },
+    { id: "calendars", label: "Calendars" },
+  ],
+  extensions: [
+    { id: "skills", label: "Skills" },
+    { id: "mcp", label: "MCP servers" },
+    { id: "modules", label: "Modules" },
+  ],
+} as const;
 
-export function isSettingsSection(id: string | undefined): id is SettingsSection {
-  return SECTIONS.some((s) => s.id === id);
+export type InnerTab = { [K in keyof typeof INNER]: (typeof INNER)[K][number]["id"] }[keyof typeof INNER];
+
+const innerList = (tab: SettingsTab): readonly { id: InnerTab; label: string }[] | undefined => (INNER as Record<string, readonly { id: InnerTab; label: string }[]>)[tab];
+
+export function isSettingsTab(id: string | undefined): id is SettingsTab {
+  return TABS.some((t) => t.id === id);
 }
 
-/** One thing to find: a setting, or a heading over a few, in a section. */
+/** The inner tab an address names, else the tab's first; none for a tab without them. */
+export function innerOf(tab: SettingsTab, sub: string | undefined): InnerTab | undefined {
+  const list = innerList(tab);
+  if (!list) return undefined;
+  return list.find((s) => s.id === sub)?.id ?? list[0]!.id;
+}
+
+/** Where a setting lives: its tab, and its inner tab when the tab has them. */
+export interface SettingsPlace {
+  tab: SettingsTab;
+  sub?: InnerTab;
+}
+
+/**
+ * Every tab the page had before the nine, and where its settings went, so a
+ * link anyone kept (a bookmark, a chat, KOS for Mac's Devices link, a push's
+ * address) still lands on them. Spend left Settings for a page of its own.
+ */
+export const REDIRECTS: Readonly<Record<string, SettingsPlace | "usage">> = {
+  you: { tab: "general" },
+  appearance: { tab: "general" },
+  providers: { tab: "models" },
+  models: { tab: "models" },
+  conversation: { tab: "memory" },
+  behaviour: { tab: "behaviour" },
+  skills: { tab: "extensions", sub: "skills" },
+  mcp: { tab: "extensions", sub: "mcp" },
+  modules: { tab: "extensions", sub: "modules" },
+  connections: { tab: "connections", sub: "accounts" },
+  calendar: { tab: "connections", sub: "calendars" },
+  browser: { tab: "devices" },
+  devices: { tab: "devices" },
+  permissions: { tab: "security" },
+  network: { tab: "security" },
+  workspace: { tab: "system" },
+  spend: "usage",
+};
+
+/** Where an address under #/settings opens: a tab, the Usage page, or nothing for a name no tab ever had. */
+export function settingsPlace(section: string | undefined, sub?: string): SettingsPlace | "usage" | undefined {
+  if (section === undefined) return undefined;
+  const moved = REDIRECTS[section];
+  if (moved === "usage") return moved;
+  const tab = isSettingsTab(section) ? section : moved?.tab;
+  if (!tab) return undefined;
+  const inner = innerOf(tab, sub ?? moved?.sub);
+  return inner ? { tab, sub: inner } : { tab };
+}
+
+/**
+ * Where a setting means something. `mac-host`: only on a Mac host; on a VM
+ * it is hidden (`onVm: "hide"`) or greyed and explained (`"explain"`).
+ * `vm-config`: the VM's compose file sets it, so it is read-only there.
+ * `this-browser`: kept by this browser alone.
+ */
+export type RowScope = "mac-host" | "vm-config" | "this-browser";
+
+/** One thing to find: a setting, or a card over a few, in a tab. */
 export interface SettingEntry {
-  section: SettingsSection;
+  tab: SettingsTab;
+  sub?: InnerTab;
   label: string;
   /** More words it is known by: its hint, or what else it is called. */
   words?: string;
+  scope?: RowScope;
+  /** On a VM, a Mac-host row is left out (`hide`) or greyed with a line (`explain`). */
+  onVm?: "hide" | "explain";
 }
 
-/** The settings the page writes out by hand, by section. */
+/** Every row the tabs draw, by tab. */
 export const SETTINGS: SettingEntry[] = [
-  { section: "permissions", label: "Secrets", words: "passwords logins cards keys vault" },
-  { section: "calendar", label: "Tell KOS your schedule", words: "note each turn today agenda context" },
-  { section: "calendar", label: "Reminders for KOS's events", words: "default reminder minutes before event alert" },
-  { section: "calendar", label: "Calendars KOS reads", words: "google microsoft outlook account calendar id primary default shared team" },
-  { section: "calendar", label: "Reminders for your accounts' events", words: "google microsoft outlook reminder minutes before invite" },
-  { section: "calendar", label: "Read your accounts every, in minutes", words: "google microsoft refresh interval sync poll" },
-  { section: "calendar", label: "Days back KOS keeps", words: "google microsoft past cache window" },
-  { section: "calendar", label: "Days ahead KOS keeps", words: "google microsoft future cache window" },
-  { section: "connections", label: "Add account", words: "google microsoft outlook gmail school work personal sign in connect" },
-  { section: "connections", label: "Accounts", words: "mail calendar files reconnect primary rename colour color remove disconnect admin approval" },
-  { section: "connections", label: "App setup", words: "google oauth client json microsoft azure entra app registration client id redirect uri" },
-  { section: "you", label: "Name", words: "what KOS calls you" },
-  { section: "you", label: "Timezone", words: "schedules today time zone" },
-  { section: "you", label: "Owner id", words: "identifies you across channels" },
-  { section: "you", label: "Standing rules", words: "never always rule quiet hours remember memory brief" },
-  { section: "models", label: "Who does the thinking" },
-  { section: "models", label: "Chat engine", words: "sdk claude code subscription api key" },
-  { section: "models", label: "Which model answers", words: "thinking reasoning cheap screen fast model change" },
-  { section: "models", label: "Builds" },
-  { section: "models", label: "Build model", words: "coding agent builds" },
-  { section: "behaviour", label: "When something fails" },
-  { section: "behaviour", label: "Extract memory in the background", words: "memory extraction" },
-  { section: "behaviour", label: "Try to fix failures on its own", words: "autofix" },
-  { section: "behaviour", label: "Set big results aside once read", words: "context recall pdf page long results tokens" },
-  { section: "behaviour", label: "How hard it tries" },
-  { section: "behaviour", label: "Steps in a turn", words: "max steps" },
-  { section: "behaviour", label: "Steps on a screen, for one message", words: "screen steps computer chrome" },
-  { section: "behaviour", label: "Steps in a fix attempt" },
-  { section: "behaviour", label: "Unattended work" },
-  { section: "behaviour", label: "Check in on its own, every N minutes", words: "heartbeat" },
-  { section: "behaviour", label: "Read new chat for memory after this many characters", words: "memory extraction" },
-  { section: "behaviour", label: "Settle a memory question alone when at least N% sure", words: "confidence" },
-  { section: "behaviour", label: "Schedules that ask KOS, per hour", words: "budget self prompt" },
-  { section: "behaviour", label: "Hours a missed schedule may run late", words: "catch up missed late restart sleep skip" },
-  { section: "behaviour", label: "Minutes to wait for your approval", words: "approval timeout" },
-  { section: "behaviour", label: "Hours an unanswered ask keeps", words: "approval expiry expires" },
-  { section: "behaviour", label: "Minutes a build may run", words: "coding agent build timeout" },
-  { section: "behaviour", label: "Steps a build may take", words: "coding agent turns" },
-  { section: "behaviour", label: "Minutes of quiet before a build looks stuck", words: "stall" },
-  { section: "appearance", label: "Theme", words: "dark light system" },
-  { section: "appearance", label: "Density", words: "compact comfortable" },
-  { section: "appearance", label: "KOS's face", words: "blob avatar colour color icon" },
-  { section: "conversation", label: "Drop old messages", words: "trim history" },
-  { section: "conversation", label: "Chat length KOS rereads, in characters", words: "history budget tokens" },
-  { section: "conversation", label: "Messages KOS rereads", words: "exchanges kept" },
-  { section: "conversation", label: "Longest single result, in characters", words: "tool result cap" },
-  { section: "skills", label: "Show", words: "which skills filter project kind state" },
-  { section: "skills", label: "Could not be read", words: "broken skills" },
-  { section: "modules", label: "Built in", words: "features" },
-  { section: "modules", label: "Could not be read", words: "broken modules" },
-  { section: "browser", label: "The window" },
-  { section: "browser", label: "Show the window on this machine", words: "headed headless" },
-  { section: "browser", label: "Chrome to run", words: "binary chromium path" },
-  { section: "browser", label: "Extensions" },
-  { section: "browser", label: "Unpacked extension folders" },
-  { section: "browser", label: "Search" },
-  { section: "browser", label: "Where the address bar searches", words: "search engine duckduckgo google" },
-  { section: "devices", label: "KOS asks for", words: "session length minutes" },
-  { section: "devices", label: "Work you did not start may use a computer", words: "unattended schedules" },
-  { section: "devices", label: "KOS works in", words: "browser cloud chrome preferred default vm" },
-  { section: "devices", label: "Add a device", words: "pair pairing code kos device extension chrome cloud browser" },
-  { section: "devices", label: "Phone notifications", words: "push apns iphone lock screen key p8" },
-  { section: "devices", label: "Install KOS on this phone", words: "home screen app pwa add install android iphone" },
-  { section: "devices", label: "Notifications on this phone", words: "push web notify lock screen pwa" },
+  { tab: "general", label: "Needs you", words: "waiting sign in vault locked halted attention" },
+  { tab: "general", label: "Name", words: "what KOS calls you" },
+  { tab: "general", label: "Time zone", words: "timezone schedules today" },
+  { tab: "general", label: "Owner id", words: "identifies you across channels copy" },
+  { tab: "general", label: "Standing rules", words: "never always rule quiet hours remember memory brief" },
+  { tab: "general", label: "Theme", words: "dark light system appearance" },
+  { tab: "general", label: "Density", words: "compact comfortable standard spacing", scope: "this-browser" },
+  { tab: "general", label: "KOS's face", words: "blob avatar colour color icon look" },
+
+  { tab: "models", label: "Engine", words: "chat engine sdk claude code subscription api key provider who does the thinking" },
+  { tab: "models", label: "Default model", words: "engine model chat default" },
+  { tab: "models", label: "Thinking effort", words: "thinking reasoning effort" },
+  { tab: "models", label: "Build model", words: "coding agent builds" },
+  { tab: "models", label: "Main model", words: "reasoning thinking model provider token limit" },
+  { tab: "models", label: "Cheap model", words: "salience small fast model" },
+  { tab: "models", label: "Screen model", words: "computer chrome clicks vision" },
+  { tab: "models", label: "Anthropic", words: "api key provider" },
+  { tab: "models", label: "OpenAI", words: "api key provider gpt" },
+  { tab: "models", label: "Your own server", words: "custom endpoint base url ollama local gateway openai compatible" },
+  { tab: "models", label: "Classifier", words: "endpoint url memory sort messages" },
+  { tab: "models", label: "Usage and prices", words: "spend cost tokens rates money" },
+
+  { tab: "connections", sub: "accounts", label: "Accounts", words: "google microsoft outlook gmail mail calendar files reconnect primary rename colour color remove disconnect admin approval sign in" },
+  { tab: "connections", sub: "accounts", label: "Add account", words: "google microsoft outlook gmail school work personal sign in connect" },
+  { tab: "connections", sub: "accounts", label: "App setup", words: "google oauth client json microsoft azure entra app registration client id redirect uri" },
+  { tab: "connections", sub: "channels", label: "Bot token", words: "discord token bot" },
+  { tab: "connections", sub: "channels", label: "Your Discord id", words: "discord owner id user" },
+  { tab: "connections", sub: "channels", label: "Server", words: "discord guild server channels" },
+  { tab: "connections", sub: "channels", label: "Scheduled posts where only you read", words: "discord jobs post without asking unasked" },
+  { tab: "connections", sub: "channels", label: "Messages thread", words: "imessage messages sms", scope: "mac-host", onVm: "explain" },
+  { tab: "connections", sub: "channels", label: "Hook secret", words: "webhook hooks secret trigger" },
+  { tab: "connections", sub: "calendars", label: "Tell KOS your schedule", words: "note each turn today agenda context" },
+  { tab: "connections", sub: "calendars", label: "Reminders for KOS's events", words: "default reminder minutes before event alert" },
+  { tab: "connections", sub: "calendars", label: "Calendars KOS reads", words: "google microsoft outlook account calendar id primary default shared team" },
+  { tab: "connections", sub: "calendars", label: "Reminders for your accounts' events", words: "google microsoft outlook reminder minutes before invite" },
+  { tab: "connections", sub: "calendars", label: "Read your accounts every", words: "google microsoft refresh interval sync poll minutes" },
+  { tab: "connections", sub: "calendars", label: "Days back KOS keeps", words: "google microsoft past cache window" },
+  { tab: "connections", sub: "calendars", label: "Days ahead KOS keeps", words: "google microsoft future cache window" },
+
+  { tab: "devices", label: "Add a device", words: "pair pairing code kos device extension chrome mac" },
+  { tab: "devices", label: "Add the cloud browser", words: "pair cloud browser chromium vm" },
+  { tab: "devices", label: "Get the apps", words: "install build kos for mac chrome extension" },
+  { tab: "devices", label: "KOS asks for", words: "session length minutes" },
+  { tab: "devices", label: "Work you did not start may use a computer", words: "unattended schedules" },
+  { tab: "devices", label: "KOS works in", words: "browser cloud chrome preferred default vm" },
+  { tab: "devices", label: "Show the window on this machine", words: "headed headless kos's browser chrome", scope: "mac-host", onVm: "hide" },
+  { tab: "devices", label: "Chrome to run", words: "binary chromium path kos's browser", scope: "mac-host", onVm: "hide" },
+  { tab: "devices", label: "Unpacked extension folders", words: "extensions kos's browser", scope: "mac-host", onVm: "hide" },
+  { tab: "devices", label: "Where the address bar searches", words: "search engine duckduckgo google" },
+  { tab: "devices", label: "Restart the browser", words: "kos's browser chrome restart" },
+  { tab: "devices", label: "Phones on this Wi-Fi", words: "lan iphone network", scope: "mac-host", onVm: "explain" },
+  { tab: "devices", label: "Install KOS on this phone", words: "home screen app pwa add install android iphone" },
+  { tab: "devices", label: "Notifications on this phone", words: "push web notify lock screen pwa", scope: "this-browser" },
+  { tab: "devices", label: "Phone notifications", words: "push apns iphone lock screen key p8 team bundle" },
+  { tab: "devices", label: "Update devices on their own", words: "auto update rebuild" },
+
+  { tab: "behaviour", label: "Try to fix failures on its own", words: "autofix" },
+  { tab: "behaviour", label: "Check in on its own", words: "heartbeat minutes timer" },
+  { tab: "behaviour", label: "Schedules that ask KOS, per hour", words: "budget self prompt" },
+  { tab: "behaviour", label: "Run a missed schedule late, up to", words: "catch up missed late restart sleep skip hours" },
+  { tab: "behaviour", label: "Wait for your approval", words: "approval timeout minutes" },
+  { tab: "behaviour", label: "An unanswered ask keeps", words: "approval expiry expires hours" },
+  { tab: "behaviour", label: "Steps in a turn", words: "max steps effort" },
+  { tab: "behaviour", label: "Steps on a screen", words: "screen steps computer chrome" },
+  { tab: "behaviour", label: "Steps in a fix attempt", words: "fix steps" },
+  { tab: "behaviour", label: "A build may run", words: "coding agent build timeout minutes" },
+  { tab: "behaviour", label: "Steps a build may take", words: "coding agent turns" },
+  { tab: "behaviour", label: "A build looks stuck after", words: "stall quiet minutes" },
+
+  { tab: "memory", label: "Drop old messages", words: "trim history" },
+  { tab: "memory", label: "Chat length KOS rereads", words: "history budget tokens characters" },
+  { tab: "memory", label: "Messages KOS rereads", words: "exchanges kept" },
+  { tab: "memory", label: "Longest single result", words: "tool result cap characters" },
+  { tab: "memory", label: "Set big results aside once read", words: "context recall pdf page long results tokens smart" },
+  { tab: "memory", label: "Extract memory in the background", words: "memory extraction" },
+  { tab: "memory", label: "Read new chat after", words: "memory extraction characters every" },
+  { tab: "memory", label: "Settle a question alone when", words: "confidence percent sure memory decide" },
+  { tab: "memory", label: "Days a turn can be undone", words: "undo journal keep" },
+
+  { tab: "security", label: "Dashboard token", words: "token password sign in" },
+  { tab: "security", label: "Sign this browser in", words: "token remember browser" },
+  { tab: "security", label: "Remembered browsers", words: "sessions cookies sign out revoke" },
+  { tab: "security", label: "Bind address", words: "host listen network", scope: "vm-config" },
+  { tab: "security", label: "Dashboard port", words: "port network", scope: "vm-config" },
+  { tab: "security", label: "Sites port", words: "port network sites", scope: "vm-config" },
+  { tab: "security", label: "Sites KOS may reach", words: "allowed hosts fetch network" },
+  { tab: "security", label: "Remembered approvals", words: "permissions always rules revoke" },
+  { tab: "security", label: "Vault", words: "secrets passwords logins cards keys unlock" },
+  { tab: "security", label: "Unlock at login", words: "vault kos for mac keychain", scope: "mac-host", onVm: "explain" },
+  { tab: "security", label: "Revoke every remembered approval", words: "danger permissions all" },
+
+  { tab: "extensions", sub: "skills", label: "Skills", words: "skill prompt script installed remove update which filter project kind state" },
+  { tab: "extensions", sub: "skills", label: "Add a skill", words: "install skill catalogue github" },
+  { tab: "extensions", sub: "mcp", label: "MCP servers", words: "mcp tools protocol remove" },
+  { tab: "extensions", sub: "mcp", label: "Add a server", words: "mcp install registry" },
+  { tab: "extensions", sub: "modules", label: "Built in", words: "features modules calendar" },
+  { tab: "extensions", sub: "modules", label: "Your modules", words: "modules blueprint instances remove update" },
+  { tab: "extensions", sub: "modules", label: "Install a module", words: "git url folder" },
+
+  { tab: "system", label: "Workspace", words: "folder path where" },
+  { tab: "system", label: "Settings file", words: "env file .env" },
+  { tab: "system", label: "Sites served at", words: "sites url address" },
+  { tab: "system", label: "Show in Finder", words: "open folder finder", scope: "mac-host", onVm: "hide" },
+  { tab: "system", label: "Restart KOS", words: "restart host" },
+  { tab: "system", label: "Halt KOS", words: "kill stop halt resume danger" },
 ];
 
+/** The rows a VM leaves out: said on General, with Show them. */
+export const HIDDEN_ON_VM: readonly SettingEntry[] = SETTINGS.filter((e) => e.scope === "mac-host" && e.onVm === "hide");
+
 export interface SettingHit {
-  section: SettingsSection;
-  /** The setting, or nothing when the hit is the section itself. */
+  tab: SettingsTab;
+  sub?: InnerTab;
+  /** The setting, or nothing when the hit is the tab itself. */
   label?: string;
   score: number;
   /** Where the query's letters fell in what is shown, to mark them. */
@@ -154,16 +268,26 @@ export function fuzzy(query: string, text: string): { score: number; marks: numb
   return { score, marks };
 }
 
+export function tabLabel(tab: SettingsTab): string {
+  return TABS.find((t) => t.id === tab)!.label;
+}
+
+/** A place in words: "Connections · Channels". */
+export function placeLabel(tab: SettingsTab, sub?: InnerTab): string {
+  const inner = sub ? innerList(tab)?.find((s) => s.id === sub)?.label : undefined;
+  return inner ? `${tabLabel(tab)} · ${inner}` : tabLabel(tab);
+}
+
 /**
- * The settings and sections a query finds, best first. Each word of the
- * query must match the label, its words, or its section's name; a match on
- * the label itself counts most.
+ * The settings and tabs a query finds, best first. Each word of the query
+ * must match the label, its words, or its tab's name; a match on the label
+ * itself counts most. `hidden` leaves out the rows this host hides.
  */
-export function searchSettings(query: string, entries: SettingEntry[] = SETTINGS, limit = 12): SettingHit[] {
+export function searchSettings(query: string, entries: readonly SettingEntry[] = SETTINGS, limit = 12, hidden: (e: SettingEntry) => boolean = () => false): SettingHit[] {
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const hits: SettingHit[] = [];
-  const consider = (section: SettingsSection, label: string | undefined, shown: string, more: string): void => {
+  const consider = (place: SettingsPlace, label: string | undefined, shown: string, more: string): void => {
     let score = 0;
     const marks: number[] = [];
     for (const word of words) {
@@ -175,12 +299,12 @@ export function searchSettings(query: string, entries: SettingEntry[] = SETTINGS
         marks.push(...onShown.marks);
       } else score += onMore!.score;
     }
-    hits.push({ section, ...(label !== undefined ? { label } : {}), score, marks: [...new Set(marks)].sort((a, b) => a - b) });
+    hits.push({ ...place, ...(label !== undefined ? { label } : {}), score, marks: [...new Set(marks)].sort((a, b) => a - b) });
   };
-  for (const s of SECTIONS) consider(s.id, undefined, s.label, `${s.blurb} ${s.group}`);
+  for (const t of TABS) consider({ tab: t.id }, undefined, t.label, t.blurb);
   for (const e of entries) {
-    const section = SECTIONS.find((s) => s.id === e.section)!;
-    consider(e.section, e.label, e.label, `${e.words ?? ""} ${section.label}`);
+    if (hidden(e)) continue;
+    consider({ tab: e.tab, ...(e.sub ? { sub: e.sub } : {}) }, e.label, e.label, `${e.words ?? ""} ${placeLabel(e.tab, e.sub)}`);
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }

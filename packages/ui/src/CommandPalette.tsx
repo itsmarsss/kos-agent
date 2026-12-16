@@ -8,7 +8,7 @@ import { withParams } from "./hashparams.js";
 import { hrefFor, NAV, type Route } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import type { Theme } from "./theme.js";
-import { SECTIONS, searchSettings } from "./settingsindex.js";
+import { placeLabel, searchSettings, TABS } from "./settingsindex.js";
 
 /**
  * One box that gets you anywhere.
@@ -191,9 +191,8 @@ export function searchesNames(parsed: ReturnType<typeof parseQuery>): boolean {
 export function settingsHits(parsed: ReturnType<typeof parseQuery>): SearchHit[] {
   if (parsed.actionsOnly || (parsed.kind !== undefined && parsed.kind !== "settings")) return [];
   const narrowed = parsed.kind === "settings";
-  const label = (id: string): string => SECTIONS.find((s) => s.id === id)?.label ?? id;
   if (narrowed && !parsed.term) {
-    return SECTIONS.map((s, i) => ({ kind: "settings", id: s.id, title: s.label, hint: s.blurb, snippet: { text: "", marks: [] }, score: 1 - i / 100, target: { kind: "settings", section: s.id } }));
+    return TABS.map((t, i) => ({ kind: "settings", id: t.id, title: t.label, hint: t.blurb, snippet: { text: "", marks: [] }, score: 1 - i / 100, target: { kind: "settings", section: t.id } }));
   }
   if (parsed.term.length < FULL_TEXT_MIN) return [];
   const words = parsed.term.split(/\s+/).filter(Boolean).length;
@@ -201,15 +200,15 @@ export function settingsHits(parsed: ReturnType<typeof parseQuery>): SearchHit[]
     .filter((h) => narrowed || h.score >= 100 * words)
     .slice(0, narrowed ? 12 : SETTINGS_SHOWN)
     .map((h): SearchHit => {
-      const title = h.label ?? label(h.section);
+      const title = h.label ?? placeLabel(h.tab);
       return {
         kind: "settings",
-        id: `${h.section}:${h.label ?? ""}`,
+        id: `${h.tab}:${h.sub ?? ""}:${h.label ?? ""}`,
         title,
-        ...(h.label ? { hint: label(h.section) } : {}),
+        ...(h.label ? { hint: placeLabel(h.tab, h.sub) } : {}),
         snippet: { text: title, marks: marksOfLetters(h.marks) },
         score: h.score >= 100 * words ? 0.95 : 0.4,
-        target: { kind: "settings", section: h.section },
+        target: { kind: "settings", section: h.tab, ...(h.sub ? { sub: h.sub } : {}) },
       };
     });
 }

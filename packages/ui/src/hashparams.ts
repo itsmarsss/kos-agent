@@ -90,7 +90,7 @@ export function targetHref(target: SearchTarget, placeOf: (chat: string) => Rout
     case "secret":
       return withParams(hrefFor({ name: "secrets" }), { open: target.handle });
     case "settings":
-      return hrefFor({ name: "settings", section: target.section });
+      return hrefFor({ name: "settings", section: target.section, ...(target.sub ? { sub: target.sub } : {}) });
     case "run":
     case "call":
       return undefined;

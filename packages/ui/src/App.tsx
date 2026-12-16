@@ -27,7 +27,7 @@ import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute
 import { landOnHeading } from "./landing.js";
 import { Drawer } from "./Drawer.js";
 import { useFound } from "./found.js";
-import { isSettingsSection } from "./settingsindex.js";
+import { isSettingsTab } from "./settingsindex.js";
 import { targetHref, useCreateParam } from "./hashparams.js";
 import { CronEditor } from "./CronEditor.js";
 import { scheduleWords } from "./schedule.js";
@@ -43,6 +43,7 @@ import { FilesPage } from "./FilesPage.js";
 import { AgentsPage } from "./AgentsPage.js";
 import { BuildsPage } from "./BuildsPage.js";
 import { SettingsPage } from "./SettingsPage.js";
+import { UsagePage } from "./UsagePage.js";
 import { chooseTheme, heardDrawnTheme, reconcileTheme, reportDrawnTheme, themeStamp } from "./theme.js";
 import { ProjectsPage } from "./ProjectsPage.js";
 import { ArtifactViewer, ArtifactsPage, chatOf, chatOpen, settleOpenViewers } from "./ArtifactsPage.js";
@@ -425,6 +426,9 @@ export function App(): React.ReactElement {
     const show = (next: Route): void => {
       // A query of the page's own (a tab, a filter) is not another page: the route stays the one it was, so nothing keyed on it runs again.
       setRoute((now) => (hrefFor(now) === hrefFor(next) ? now : next));
+      // An old Settings address (#/settings/providers, #/settings/spend) is put in place of itself as its new home, so Back and a copy say where it is now.
+      const shown = window.location.hash.split("?")[0];
+      if ((next.name === "settings" || next.name === "usage") && shown !== hrefFor(next) && shown !== "#/settings") history.replaceState(history.state, "", hrefFor(next));
       if (next.name === "page") {
         setPageError(null);
         setActivePage(null);
@@ -1278,13 +1282,14 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "settings") {
-    if (route.section !== undefined && !isSettingsSection(route.section)) {
+    if (route.section !== undefined && !isSettingsTab(route.section)) {
       return shell(<NotFound what="setting" name={route.section} back={{ label: "Back to Settings", href: hrefFor({ name: "settings" }) }} />);
     }
     return shell(
       <SettingsPage
-        section={route.section}
-        onSection={(section) => go({ name: "settings", section })}
+        {...(route.section !== undefined ? { tab: route.section } : {})}
+        {...(route.sub !== undefined ? { sub: route.sub } : {})}
+        onPlace={(tab, sub) => go({ name: "settings", ...(tab ? { section: tab } : {}), ...(sub ? { sub } : {}) })}
       />,
     );
   }
@@ -1533,6 +1538,10 @@ export function App(): React.ReactElement {
         onChanged={() => void refresh()}
       />,
     );
+  }
+
+  if (route.name === "usage") {
+    return shell(<UsagePage />);
   }
 
   if (route.name === "secrets") {
