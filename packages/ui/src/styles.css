@@ -5846,6 +5846,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   white-space: pre;
   overflow-x: auto;
   user-select: all;
+  font-variant-ligatures: none;
 }
 
 /* The phone bar shows only below the width where the sidebar fits. */
