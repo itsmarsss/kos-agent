@@ -31,6 +31,12 @@ import type { ToolOutput } from "../agent/registry.js";
 
 export type Theme = "light" | "dark";
 export const WIDTHS = { desktop: { width: 1280, height: 800, mobile: false }, phone: { width: 390, height: 844, mobile: true } } as const;
+/**
+ * The gallery's thumbnail: the desktop render drawn again at 900 px, 16:10,
+ * kept at 0.6 scale. A 1280 px capture shrunk to a card's width is grey
+ * texture; at 900 px a page's title and figures still read.
+ */
+export const THUMB = { width: 900, height: 563, scale: 0.6 } as const;
 export type Width = keyof typeof WIDTHS;
 
 export interface Finding {
@@ -192,6 +198,8 @@ interface Render {
   jpeg: Buffer;
   /** Half size, for the model to look at. */
   small: Buffer;
+  /** The gallery's thumbnail (THUMB), for a desktop render. */
+  thumb?: Buffer;
 }
 
 export interface CheckerOptions {
@@ -227,6 +235,8 @@ export interface CheckBrowser {
 const SETTLE_MS = 6000;
 /** Quiet time after the last bridge call before measuring. */
 const QUIET_MS = 700;
+/** How long a page has to lay out again at the thumbnail's width: a resize, then its charts' redraw a frame later. */
+const THUMB_SETTLE_MS = 350;
 /** The longest one job (a check's four renders, an export) may hold the Chrome before it is stopped. */
 export const JOB_MS = 120_000;
 /** The Chrome goes once nothing has been checked for this long. */
@@ -448,6 +458,7 @@ export class ArtifactChecker {
       const file = join(dir, `${r.width}-${r.theme}.jpg`);
       writeFileSync(file, r.jpeg);
       writeFileSync(file.replace(/\.jpg$/, ".small.jpg"), r.small);
+      if (r.thumb) writeFileSync(join(dir, `thumb-${r.theme}.jpg`), r.thumb);
       captures[`${r.width}-${r.theme}`] = file;
     }
     return { id, title: got.title, findings: findingsOf(renders, declaresTokenPlan(got.page.html)), captures };
@@ -529,6 +540,7 @@ export class ArtifactChecker {
       });
       const shot = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 72 }, sessionId)) as { data: string };
       const small = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 60, clip: { x: 0, y: 0, width: size.width, height: size.height, scale: 0.5 } }, sessionId)) as { data: string };
+      const thumb = width === "desktop" ? await this.thumb(cdp, sessionId) : undefined;
       return {
         width,
         theme,
@@ -538,10 +550,24 @@ export class ArtifactChecker {
         left,
         jpeg: Buffer.from(shot.data, "base64"),
         small: Buffer.from(small.data, "base64"),
+        ...(thumb ? { thumb } : {}),
       };
     } finally {
       off();
       await cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
+    }
+  }
+
+  /** The render drawn again at the thumbnail's width, after the page has laid out and redrawn its charts for it. */
+  private async thumb(cdp: CdpClient, sessionId: string): Promise<Buffer | undefined> {
+    try {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: THUMB.width, height: THUMB.height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await sleep(THUMB_SETTLE_MS);
+      const shot = (await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 70, clip: { x: 0, y: 0, width: THUMB.width, height: THUMB.height, scale: THUMB.scale } }, sessionId)) as { data: string };
+      return Buffer.from(shot.data, "base64");
+    } catch {
+      // The full render is the check; a thumbnail missed falls back to its small capture.
+      return undefined;
     }
   }
 

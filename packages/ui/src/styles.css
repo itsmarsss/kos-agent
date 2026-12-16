@@ -7553,8 +7553,9 @@ html.has-presenter { overflow: hidden; }
   overflow: hidden;
   position: relative;
 }
-.artifact-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; transition: transform 200ms ease; }
-.artifact-card:hover .artifact-thumb img { transform: scale(1.015); }
+/* A capture sits on a matte, inset, its top corners round and a hairline round it, so a white page reads as a page and not as the card. */
+.artifact-thumb:has(img) { padding: 10px 10px 0; }
+.artifact-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; border-radius: var(--r-sm) var(--r-sm) 0 0; box-shadow: 0 0 0 1px var(--line); }
 .artifact-thumb-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); }
 .artifact-thumb-mark svg { width: 34px; height: 34px; }
 /* An older widget page's card: its spec's shape, sketched in the theme's lines (WidgetOutlineThumb). */

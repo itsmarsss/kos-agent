@@ -1903,8 +1903,9 @@ export async function handleApiRequest(
     if (!got || got.kind !== "html") return { status: 404, body: { error: "artifact not found" } };
     if (artifactRoute[2] === "thumb" && method === "GET") {
       const theme = new URL(req.url ?? "/", "http://x").searchParams.get("theme") === "dark" ? "dark" : "light";
-      const file = join(kernel.pages.capturesDir(id), `desktop-${theme}.small.jpg`);
-      if (!existsSync(file)) return { status: 404, body: { error: "no capture yet" } };
+      // The 900 px thumbnail where the check took one; an older capture's half-size desktop render until it is checked again.
+      const file = [`thumb-${theme}.jpg`, `desktop-${theme}.small.jpg`].map((f) => join(kernel.pages.capturesDir(id), f)).find((f) => existsSync(f));
+      if (!file) return { status: 404, body: { error: "no capture yet" } };
       const bytes = readFileSync(file);
       return { status: 200, body: bytes, headers: { "content-type": "image/jpeg", "content-length": String(bytes.byteLength), "cache-control": "no-cache", "x-content-type-options": "nosniff" } };
     }
