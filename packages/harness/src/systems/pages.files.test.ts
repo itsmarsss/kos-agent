@@ -1,0 +1,239 @@
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { sheetDataOf, type SheetBook } from "@kos/shared";
+
+import { Workspace } from "../store/workspace.js";
+import { ArtifactExporter } from "./artifactexport.js";
+import { assemble, type ArtifactFiles } from "./artifactfiles.js";
+import { ProjectManifest } from "./manifest.js";
+import { EDIT_GAP_MS, EditConflict, PageStore, VersionConflict } from "./pages.js";
+
+const DECK: ArtifactFiles = {
+  "deck.json": JSON.stringify({ slides: ["intro", "growth", "close"], notes: { growth: "Up 12% on Q2." } }),
+  "slides/intro.html": '<section class="title"><h1>Q3 review</h1></section>',
+  "slides/growth.html": "<section><h2>Growth</h2><p>12%</p></section>",
+  "slides/close.html": '<section class="closing"><h2>Thanks</h2></section>',
+};
+
+const DOC: ArtifactFiles = {
+  "doc.json": JSON.stringify({ sections: ["intro", "beds"] }),
+  "sections/intro.html": "<header><h1>Garden plan</h1><p class=\"lede\">What to plant.</p></header>",
+  "sections/beds.html": "<h2>Beds</h2><p>Four beds, two in sun.</p>",
+  "doc.css": "article { --gap: 1rem }",
+};
+
+const BOOK: SheetBook = { sheets: [{ name: "Spend", columns: [{ label: "Item" }, { label: "Cost", type: "currency" }], rows: [["Rent", 1800], ["Food", "=B1/4"]] }] };
+
+const LEGACY_DECK = `<main data-deck>
+  <section class="title"><h1>Old deck</h1></section>
+  <section id="plan"><h2>Plan</h2><aside class="notes">Say it slowly.</aside></section>
+</main>`;
+
+describe("artifacts kept as files", () => {
+  let root: string;
+  let ws: Workspace;
+  let pages: PageStore;
+  let clock: number;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-files-"));
+    ws = Workspace.open(root);
+    const manifest = new ProjectManifest(ws.db);
+    manifest.createProject({ name: "Demo", type: "tracker" });
+    clock = 1_000_000;
+    pages = new PageStore(ws.db, ws, manifest, () => (clock += EDIT_GAP_MS + 1));
+  });
+
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const at = (...parts: string[]): string => join(root, ...parts);
+  const html = (id: string): string => {
+    const got = pages.get(id);
+    if (got?.kind !== "html") throw new Error(`no ${id}`);
+    return got.page.html;
+  };
+
+  it("keeps a deck as its files in its own folder, with a manifest, and draws it from them", () => {
+    const record = pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    expect(record.path).toBe(join("artifacts", "q3", "manifest.json"));
+    expect(readdirSync(at("artifacts", "q3")).sort()).toEqual(["deck.json", "manifest.json", "slides"]);
+    expect(readFileSync(at("artifacts", "q3", "slides", "growth.html"), "utf8")).toBe(DECK["slides/growth.html"]);
+    const manifest = JSON.parse(readFileSync(at("artifacts", "q3", "manifest.json"), "utf8")) as { kind: string; title: string; version: number; files: Record<string, string> };
+    expect(manifest).toMatchObject({ kind: "deck", title: "Q3 review", version: 1 });
+    expect(Object.keys(manifest.files)).toEqual(["deck.json", "slides/close.html", "slides/growth.html", "slides/intro.html"]);
+    expect(html("q3")).toBe(assemble("deck", DECK));
+    expect(html("q3")).toContain('<section data-kos-part="growth"><h2>Growth</h2><p>12%</p><aside class="notes"><p>Up 12% on Q2.</p></aside></section>');
+    expect(pages.view("q3")).toMatchObject({ kind: "deck", version: 1, stored: "files", files: DECK });
+  });
+
+  it("refuses files a kind does not keep, and holds the assembled document to every check a write holds", () => {
+    expect(() => pages.writeFiles(null, { id: "x", kind: "deck", title: "X" }, { ...DECK, "../escape.html": "<p>x</p>" })).toThrow(/not a file a deck keeps/);
+    expect(() => pages.writeFiles(null, { id: "x", kind: "deck", title: "X" }, { ...DECK, "slides/growth.html": '<section><a href="https://example.com">x</a></section>' })).toThrow(/cannot leave its frame/);
+    expect(() => pages.writeFiles(null, { id: "x", kind: "doc", title: "X" }, { ...DOC, "sections/beds.html": "<h2>Beds</h2><script>alert(1)</script>" })).toThrow(/owner edits/);
+    expect(() => pages.writeFiles(null, { id: "x", kind: "sheet", title: "X" }, { "book.json": '{"sheets":[]}' })).toThrow(/book.json: the sheet's data needs sheets/);
+    expect(pages.record("x")).toBeUndefined();
+  });
+
+  it("changes one slide by path, on the version it read, and names what changed", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    const before = html("q3");
+    const { record, changed } = pages.change("q3", { "slides/growth.html": "<section><h2>Growth</h2><p>14%</p></section>" }, { base: 1 });
+    expect(changed).toEqual(["slides/growth.html"]);
+    expect(record.title).toBe("Q3 review");
+    expect(pages.latestVersion("q3")).toBe(2);
+    // Every other slide is as it was, byte for byte.
+    const slide = (doc: string, id: string): string => new RegExp(`<section data-kos-part="${id}"[\\s\\S]*?</section>`).exec(doc)![0];
+    for (const id of ["intro", "close"]) expect(slide(html("q3"), id)).toBe(slide(before, id));
+    expect(slide(html("q3"), "growth")).toContain("14%");
+    // Patched by path the same way.
+    const patched = pages.patch("q3", [{ find: "Thanks", replace: "Questions" }], { path: "slides/close.html", base: 2 });
+    expect(patched).toMatchObject({ path: "slides/close.html", before: DECK["slides/close.html"] });
+    expect(pages.history("q3").map((v) => v.changed)).toEqual([["deck.json", "slides/close.html", "slides/growth.html", "slides/intro.html"], ["slides/growth.html"], ["slides/close.html"]]);
+  });
+
+  it("refuses a change made on an older version, naming the live one and the files changed since", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    pages.change("q3", { "deck.json": JSON.stringify({ slides: ["intro", "growth", "close"] }) }, { base: 1 });
+    const stale = (() => {
+      try {
+        pages.change("q3", { "slides/intro.html": "<section><h1>Mine</h1></section>" }, { base: 1 });
+      } catch (err) {
+        return err;
+      }
+      return undefined;
+    })();
+    expect(stale).toBeInstanceOf(VersionConflict);
+    expect((stale as VersionConflict).live).toBe(2);
+    expect((stale as Error).message).toMatch(/at version 2, not 1: deck.json changed since.*base_version 2; never send back what you read before/);
+    expect(() => pages.patch("q3", [{ find: "Q3", replace: "Q4" }], { path: "slides/intro.html", base: 7 })).toThrow(/has no version 7/);
+    expect(() => pages.change("q3", { "slides/intro.html": "x" }, { base: undefined })).toThrow(/say which version/);
+    expect(html("q3")).toContain("<h1>Q3 review</h1>");
+  });
+
+  it("deletes a slide with its place in the order, in one change, and refuses an orphan", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    expect(() => pages.change("q3", { "slides/close.html": null }, { base: 1 })).toThrow(/close.html is not there/);
+    pages.change("q3", { "slides/close.html": null, "deck.json": JSON.stringify({ slides: ["intro", "growth"] }) }, { base: 1 });
+    expect(existsSync(at("artifacts", "q3", "slides", "close.html"))).toBe(false);
+    expect(html("q3")).not.toContain("Thanks");
+  });
+
+  it("takes the owner's doc edit into its sections, keeps the untouched ones, and the model reads it next", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    const drawn = html("plan");
+    const inner = /<article data-doc>([\s\S]*)<\/article>/.exec(drawn)![1]!;
+    expect(() => pages.applyEdit("plan", { doc: inner.replace("two in sun", "three in sun") }, 0)).toThrow(EditConflict);
+    pages.applyEdit("plan", { doc: inner.replace("two in sun", "three in sun") }, pages.record("plan")!.updatedAt);
+    expect(pages.history("plan").at(-1)!.changed).toEqual(["sections/beds.html"]);
+    const view = pages.view("plan")!;
+    expect(view.version).toBe(2);
+    expect(view.files["sections/beds.html"]).toBe("<h2>Beds</h2><p>Four beds, three in sun.</p>");
+    expect(view.files["sections/intro.html"]).toBe(DOC["sections/intro.html"]);
+    expect(view.files["doc.css"]).toBe(DOC["doc.css"]);
+    // KOS's change made on the version before the owner's edit is refused, not written over it.
+    expect(() => pages.change("plan", { "sections/beds.html": "<h2>Beds</h2><p>Mine.</p>" }, { base: 1 })).toThrow(/sections\/beds.html changed since/);
+  });
+
+  it("takes the owner's sheet edit into book.json, giving its tabs ids", () => {
+    pages.writeFiles(null, { id: "spend", kind: "sheet", title: "Spend" }, { "book.json": JSON.stringify(BOOK) });
+    const kept = JSON.parse(pages.view("spend")!.files["book.json"]!) as SheetBook;
+    expect(kept.sheets[0]!.id).toBe("spend");
+    const edited: SheetBook = { sheets: [{ ...kept.sheets[0]!, rows: [["Rent", 1900], ["Food", "=B1/4"]] }] };
+    pages.applyEdit("spend", { sheet: edited }, pages.record("spend")!.updatedAt);
+    expect(JSON.parse(pages.view("spend")!.files["book.json"]!)).toEqual(edited);
+    expect(JSON.parse(sheetDataOf(html("spend"))!)).toEqual(edited);
+    expect(() => pages.applyEdit("spend", { sheet: edited }, pages.record("spend")!.updatedAt)).toThrow(/nothing changed/);
+  });
+
+  it("splits an older deck into files on its first change by path, and Undo puts the document back", () => {
+    pages.writeHtml(null, { id: "old", kind: "deck", title: "Old", html: LEGACY_DECK });
+    expect(existsSync(at("artifacts", "old.html"))).toBe(true);
+    // Read as the files it would become, still kept as one document.
+    const view = pages.view("old")!;
+    expect(view.stored).toBe("document");
+    expect(Object.keys(view.files).sort()).toEqual(["deck.json", "shell.html", "slides/plan.html", "slides/slide-1.html"]);
+    // A whole-document patch keeps it one document, as before.
+    pages.patch("old", [{ find: "Old deck", replace: "Older deck" }], { base: 1 });
+    expect(existsSync(at("artifacts", "old.html"))).toBe(true);
+    const document = html("old");
+    pages.change("old", { "slides/plan.html": '<section id="plan"><h2>The plan</h2><aside class="notes">Say it slowly.</aside></section>' }, { base: 2 });
+    expect(existsSync(at("artifacts", "old.html"))).toBe(false);
+    expect(existsSync(at("artifacts", "old", "manifest.json"))).toBe(true);
+    // Nothing but the slide changed: the document is the old one, the slide's words new, each slide anchored.
+    expect(html("old").replace(/ data-kos-part="[^"]*"/g, "")).toBe(document.replace("<h2>Plan</h2>", "<h2>The plan</h2>"));
+    expect(pages.version("old", 2)!.html).toBe(document);
+    pages.rollback("old", 2);
+    expect(existsSync(at("artifacts", "old.html"))).toBe(true);
+    expect(existsSync(at("artifacts", "old"))).toBe(false);
+    expect(html("old")).toBe(document);
+  });
+
+  it("leaves as one document what does not split unchanged, and says to change it whole", () => {
+    pages.writeHtml(null, { id: "odd", kind: "deck", title: "Odd", html: "<main data-deck><section>a</section><div>b</div></main>" });
+    expect(pages.view("odd")).toMatchObject({ stored: "document", files: { "index.html": expect.any(String) } });
+    expect(() => pages.change("odd", { "slides/a.html": "<section>x</section>" }, { base: 1 })).toThrow(/does not split .* change it as index.html/);
+  });
+
+  it("goes back to any version across all its files", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    pages.change("q3", { "slides/growth.html": "<section><h2>Growth</h2><p>14%</p></section>", "slides/intro.html": '<section class="title"><h1>Q3</h1></section>' }, { base: 1 });
+    pages.change("q3", { "slides/close.html": null, "deck.json": JSON.stringify({ slides: ["intro", "growth"] }) }, { base: 2 });
+    pages.rollback("q3", 1);
+    expect(pages.view("q3")!.files).toEqual(DECK);
+    expect(pages.history("q3").at(-1)!.changed).toEqual(["deck.json", "slides/close.html", "slides/growth.html", "slides/intro.html"]);
+  });
+
+  it("moves, renames, copies, trashes and removes an artifact's folder with it", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    pages.rename("q3", { title: "Q3" });
+    expect(pages.view("q3")!.files).toEqual(DECK);
+    pages.move("q3", "demo");
+    expect(existsSync(at("artifacts", "q3"))).toBe(false);
+    expect(readFileSync(at("projects", "demo", "pages", "q3", "slides", "intro.html"), "utf8")).toBe(DECK["slides/intro.html"]);
+    expect(pages.recordAt("projects/demo/pages/q3/slides/intro.html")?.id).toBe("q3");
+    expect(pages.recordAt("projects/demo/pages/q3/slides/new.html")?.id).toBe("q3");
+    expect(pages.recordsUnder("projects/demo/pages").map((r) => r.id)).toEqual(["q3"]);
+    const copy = pages.duplicate("q3");
+    expect(pages.view(copy.id)!.files).toEqual(DECK);
+    pages.trash("q3");
+    pages.removeProject("demo");
+    expect(pages.record("q3")).toMatchObject({ projectSlug: null, path: join("artifacts", "q3", "manifest.json") });
+    expect(pages.view("q3")!.files).toEqual(DECK);
+    expect(pages.remove("q3")).toBe(true);
+    expect(existsSync(at("artifacts", "q3"))).toBe(false);
+  });
+
+  it("keeps a page's datasets beside it, and its code reads them", () => {
+    pages.writeHtml("demo", { id: "sales", title: "Sales", html: "<h1>Sales</h1><div id=total></div>" });
+    pages.change("sales", { "datasets/months.csv": "month,total\nJan,1200\nFeb,1350\n", "sources.json": '{"months":{"from":"the shop export, Dec 1"}}' }, { base: 1 });
+    expect(existsSync(at("projects", "demo", "pages", "sales", "index.html"))).toBe(true);
+    expect(html("sales")).toContain('<script type="application/json" data-kos-dataset="months">{"columns":["month","total"],"rows":[["Jan","1200"],["Feb","1350"]]}</script>');
+  });
+
+  it("exports a doc's Markdown and a sheet's CSV from their files", async () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    pages.writeFiles(null, { id: "spend", kind: "sheet", title: "Spend" }, { "book.json": JSON.stringify(BOOK) });
+    const exporter = new ArtifactExporter({
+      load: (id) => {
+        const got = pages.get(id);
+        if (got?.kind !== "html") throw new Error("not found");
+        return { page: got.page, title: got.record.title };
+      },
+      call: async () => ({ rows: [] }),
+      browser: () => Promise.reject(new Error("no Chrome here")),
+      pageLib: () => root,
+    });
+    const md = (await exporter.export("plan", "md")).body.toString("utf8");
+    expect(md).toContain("# Garden plan");
+    expect(md).toContain("## Beds\n\nFour beds, two in sun.");
+    expect(md).not.toContain("data-kos-part");
+    const csv = (await exporter.export("spend", "csv")).body.toString("utf8");
+    expect(csv).toBe("﻿Item,Cost\r\nRent,1800\r\nFood,450\r\n");
+  });
+});

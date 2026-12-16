@@ -49,10 +49,15 @@ export function unsavableDocText(html: string): string | undefined {
   }
 }
 
+/** The owner's edited doc text as it may be saved: within its length, parsed and checked (markup.ts), written back out from the parse. */
+export function docTextOf(text: string): string {
+  if (text.length > DOC_EDIT_MAX) throw new Error(`the edited text is ${text.length} characters; the most is ${DOC_EDIT_MAX}`);
+  return docEditOf(text);
+}
+
 /** The document with its doc's text replaced by the owner's edit, as parsed and checked (markup.ts). */
 export function withDocText(html: string, text: string): string {
-  if (text.length > DOC_EDIT_MAX) throw new Error(`the edited text is ${text.length} characters; the most is ${DOC_EDIT_MAX}`);
-  const edit = docEditOf(text);
+  const edit = docTextOf(text);
   const region = docRegion(html);
   if (!region) throw new Error("this doc has no <article data-doc> to edit");
   return html.slice(0, region.start) + edit + html.slice(region.end);
