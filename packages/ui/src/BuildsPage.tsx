@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, listItem, Pill, type Tone, SheetFoot } from "@kos/kit";
+import { Chips, EmptyState, listItem, PageBar, Pill, SheetFoot, type Tone } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
-import { PageHead } from "./PageHead.js";
 import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
 import { api, type BuildRecord } from "./api.js";
 
@@ -229,10 +228,9 @@ export function BuildsPage({
 
   return (
     <div className="builds">
-      <PageHead
+      <PageBar
         title="Runs"
-        tabs={<RunsTabs current="builds" />}
-        subtitle={RUNS_SUBTITLE.builds}
+        details={{ about: RUNS_SUBTITLE.builds }}
         actions={
           /* Starting one was only possible by asking KOS to, which is a long
              way round when you already know the folder and the job. */
@@ -245,6 +243,7 @@ export function BuildsPage({
           </button>
         }
       />
+      <RunsTabs current="builds" />
 
       {/* A drawer, like the build log it will become and like everything
           else with more than a field or two in it. */}

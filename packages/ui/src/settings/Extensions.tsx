@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo } from "../api.js";
 import { noteBuiltins } from "../calendar/enabled.js";
 import { McpAdd, SkillsAdd } from "../ExtensionBrowser.js";
-import { PageTabs } from "../PageHead.js";
+import { PageTabs } from "../PageTabs.js";
 import { hrefFor } from "../routes.js";
 import { Select } from "../Select.js";
 import { INNER, type InnerTab } from "../settingsindex.js";

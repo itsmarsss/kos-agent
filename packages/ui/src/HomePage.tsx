@@ -2,13 +2,12 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { HomeLayout, HomePanel, PanelKind } from "@kos/shared";
 
 import { AnimatePresence, m } from "motion/react";
-import { ease, EmptyState } from "@kos/kit";
+import { ease, EmptyState, PageBar } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
 import { HomeStrip } from "./calendar/HomeStrip.js";
 import { HomeGrid } from "./HomeGrid.js";
 import { Panel } from "./HomePanels.js";
-import { PageHead } from "./PageHead.js";
 
 /**
  * The first thing you see, arranged by you.
@@ -153,7 +152,7 @@ export function HomePage({
         ) : (
           <>
             {/* The page's head and its panels' places while they are read, not a line of text. */}
-            <PageHead title="Overview" subtitle="Drag a panel by its title to move it." />
+            <PageBar title="Overview" details={{ about: "Drag a panel by its title to move it." }} />
             <EmptyState loading shape="cards" itemHeight={220} />
           </>
         )}
@@ -165,9 +164,9 @@ export function HomePage({
 
   return (
     <div className="home">
-      <PageHead
+      <PageBar
         title="Overview"
-        subtitle={editing ? "Drag a panel to move it, its edge to resize it." : "Drag a panel by its title to move it."}
+        details={{ about: editing ? "Drag a panel to move it, its edge to resize it." : "Drag a panel by its title to move it." }}
         actions={
           <button
             type="button"

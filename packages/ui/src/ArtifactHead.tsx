@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, IconButton, MoreIcon, Tag, When, ease, float, useDismiss } from "@kos/kit";
+import { ChevronLeft, ChevronRight, ClockIcon, IconButton, MoreIcon, PageBar, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
@@ -8,28 +8,27 @@ import type { DeckPress, DeckView, EditState } from "./widgets/ArtifactPage.js";
 import type { EditTold } from "./widgets/frameheight.js";
 
 /**
- * The artifact viewer's head: one compact row that sticks over the artifact
- * as it scrolls by. Where it is (back, its owner, its title), what it is
- * (kind, when it changed), then what can be done with it. The artifact keeps
- * its own title, kicker and lede, so the head says them once, small.
+ * The artifact viewer's head: the page bar, which sticks over the artifact as
+ * it scrolls by. Where it is (Bakery / Artifacts / Ingredient costs), one
+ * chip while a doc is being edited, then what can be done with it, Edit last.
+ * What it is (kind, owner, saved, the description) is in the title's details.
  *
  * The frame's own controls live here too, posted up through the frame's
- * bridge: a doc's Edit, Undo, Redo, Discard and Done with how the save
- * stands, and a deck's slide, notes and grid. So there is one toolbar, not
- * one over another, and one Present. On a phone the row keeps one line: the
- * title, Done while editing, and the rest in the overflow menu.
+ * bridge: a doc's Undo, Redo, Discard and Done, and a deck's slide, notes
+ * and grid. So there is one toolbar, not one over another, and one Present.
+ * Narrow, the row keeps one line: the title, Done while editing, and the
+ * rest in the ⋯.
  */
 
 export interface ArtifactHeadProps {
   record: PageSummary;
-  /** The owner's mark and name, drawn by the caller (OwnerMark). */
-  owner: ReactNode;
+  /** The owner's mark (a project's tile, a blob's face) and name, for the crumbs. */
+  ownerMark?: ReactNode;
   ownerName: string;
   /** The kind as a word, or what an older widget page is. */
   kind: string;
-  /** Where back goes, as a place: "Artifacts", "Home", "the chat". */
-  backTo: string;
-  onBack: () => void;
+  /** Only when the viewer was opened from another page. */
+  back?: { label: string; onBack: () => void };
   /** Go to the owner's own page; absent when there is none to go to. */
   onOpenOwner?: () => void;
   onHistory: () => void;
@@ -37,7 +36,9 @@ export interface ArtifactHeadProps {
   /** Ask KOS for a change; absent where KOS no longer changes it (a removed blob's, an older widget page). */
   onAsk?: () => void;
   asking: boolean;
-  /** The owner's own handles on it (rename, duplicate, move, the trash), last in the menu. */
+  /** The title, renamed in place. */
+  onRename?: (title: string) => void;
+  /** The owner's own handles on it (duplicate, move, export, the trash), last in the menu. */
   manage?: MenuItem[];
   /** Show it full screen: a deck presents. */
   onPresent?: () => void;
@@ -65,126 +66,137 @@ export interface MenuItem {
   desk?: boolean;
 }
 
+/** Presenting with notes wants a screen and keys. */
+const atDesk = (): boolean => typeof window.matchMedia !== "function" || !window.matchMedia("(hover: none) and (pointer: coarse), (max-width: 900px)").matches;
+
+/** How a doc's editing stands, as the bar's one chip: only while it asks for attention. */
+function editStatus(edit: EditState | undefined): { tone: StatusTone; word: string } | undefined {
+  if (!edit) return undefined;
+  if (edit.bad) return { tone: "failed", word: edit.status || "Not saved" };
+  if (/saving/i.test(edit.status)) return { tone: "saving", word: edit.status };
+  if (edit.editing) return { tone: "editing", word: edit.status || (edit.pending ? "Editing, unsaved" : "Editing, all saved") };
+  return undefined;
+}
+
 export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
   const { record, edit, deck } = props;
   const editing = edit?.editing === true;
   const canEdit = edit !== undefined;
   const steering = deck !== undefined && !deck.reading;
-  const status = edit ? edit.status || (editing ? (edit.pending ? "Editing" : "Editing, all saved") : "") : "";
   // In the trash it is only looked at: no versions to restore, nothing to ask.
   const trashed = record.trashedAt !== undefined;
 
-  // What the menu holds: on a phone everything but Done, wider only what the row has no room for.
-  const items: MenuItem[] = [];
+  // The menu: what the row has no room for when narrow, then the rest.
+  const items: (OverflowItem & { confirm?: string })[] = [];
   if (editing) {
     items.push({ label: "Undo", act: () => props.onEdit("undo"), narrow: true }, { label: "Redo", act: () => props.onEdit("redo"), narrow: true }, { label: "Discard changes", act: () => props.onEdit("discard"), narrow: true });
     // While editing the row holds the editing; the rest waits here.
     items.push({ label: "History", act: props.onHistory });
   } else {
-    if (canEdit) items.push({ label: "Edit", act: () => props.onEdit("edit"), narrow: true });
-    if (steering) items.push({ label: "Notes", act: () => props.onDeck("notes"), narrow: true, pressed: deck.notes }, { label: "All slides", act: () => props.onDeck("grid"), narrow: true, pressed: deck.grid });
-    if (props.onPresent) items.push({ label: "Present", act: props.onPresent, narrow: true });
-    if (props.onPresentNotes) items.push({ label: "Present with notes", act: props.onPresentNotes, desk: true });
+    if (steering) items.push({ label: "Notes", act: () => props.onDeck("notes"), narrow: true, checked: deck.notes }, { label: "All slides", act: () => props.onDeck("grid"), narrow: true, checked: deck.grid });
+    if (props.onPresent && canEdit) items.push({ label: "Present", act: props.onPresent, narrow: true });
+    if (props.onPresentNotes && atDesk()) items.push({ label: "Present with notes", act: props.onPresentNotes });
     if (!trashed) items.push({ label: "History", act: props.onHistory, narrow: true });
-    // A doc's Edit is the owner's own hand; asking KOS is the second way, so it waits in the menu.
-    if (props.onAsk) items.push({ label: "Edit with KOS", act: props.onAsk, narrow: !canEdit });
+    if (props.onAsk) items.push({ label: "Ask KOS", act: props.onAsk, narrow: true });
   }
-  if (props.onOpenOwner) items.push({ label: `Open ${props.ownerName}`, act: props.onOpenOwner });
-  if (!editing && props.manage?.length) items.push(...props.manage.map((item, i) => (i === 0 && items.length ? { ...item, divided: true } : item)));
+  if (props.onOpenOwner) items.push({ label: `Open ${props.ownerName}`, act: props.onOpenOwner, divided: items.length > 0 });
+  const confirms = editing ? [] : (props.manage ?? []).filter((item) => item.confirm);
+  if (!editing && props.manage?.length) items.push(...props.manage.filter((item) => !item.confirm).map((item, i) => (i === 0 && items.length ? { ...item, divided: true } : item)));
+
+  const crumbs: Crumb[] = [
+    { label: props.ownerName, mark: props.ownerMark, ...(props.onOpenOwner ? { onClick: props.onOpenOwner } : {}) },
+    { label: "Artifacts", href: "#/artifacts" },
+  ];
+  const status = editStatus(edit);
 
   return (
-    <header className={`artifact-view-head${editing ? " is-editing" : ""}`} ref={props.ref}>
-      <IconButton className="artifact-view-back" label={`Back to ${props.backTo}`} onClick={props.onBack}>
-        <ChevronLeft size={15} title="" />
-      </IconButton>
-      <div className="artifact-view-crumbs">
-        {props.onOpenOwner ? (
-          <button type="button" className="artifact-view-owner" aria-label={`Open ${props.ownerName}`} title={`Open ${props.ownerName}`} onClick={props.onOpenOwner}>
-            {props.owner}
-          </button>
-        ) : (
-          <span className="artifact-view-owner">{props.owner}</span>
-        )}
-        <span className="artifact-view-sep" aria-hidden="true">
-          <ChevronRight size={12} title="" />
-        </span>
-        <h1 className="artifact-view-title">{record.title}</h1>
-        <span className="artifact-view-meta">
-          <Tag>{props.kind}</Tag>
-          <span className="artifact-view-time"><When at={record.updatedAt} /></span>
-        </span>
-      </div>
-      <div className="artifact-view-acts">
-        {status && (
-          <span className={`artifact-view-status${edit?.bad ? " is-bad" : ""}`} role="status" aria-live="polite">
-            {status}
-          </span>
-        )}
-        {steering && (
-          <span className="artifact-view-deck" role="group" aria-label="Slides">
-            <IconButton label="Previous slide" disabled={deck.index === 0} onClick={() => props.onDeck("prev")}>
-              <ChevronLeft size={14} title="" />
-            </IconButton>
-            <span className="artifact-view-count" aria-live="polite">
-              {Math.min(deck.index + 1, deck.count)} / {deck.count}
+    <PageBar
+      ref={props.ref}
+      className={`artifact-view-head${editing ? " is-editing" : ""}`}
+      title={record.title}
+      crumbs={crumbs}
+      {...(props.back ? { back: props.back } : {})}
+      {...(status ? { status } : {})}
+      details={{
+        about: record.description,
+        facts: [
+          { label: "Kind", value: props.kind },
+          { label: "Belongs to", value: props.ownerName },
+          { label: "Saved", value: <When at={record.updatedAt} /> },
+        ],
+      }}
+      {...(props.onRename && !trashed && !editing ? { onRename: props.onRename } : {})}
+      menu={items}
+      menuRows={confirms.map((item) => (
+        <ConfirmButton key={item.label} role="menuitem" className="kos-menu-row is-danger is-divided" label={item.label} text={item.confirm!} onConfirm={item.act} />
+      ))}
+      actions={
+        <>
+          {steering && (
+            <span className="artifact-view-deck" role="group" aria-label="Slides">
+              <IconButton label="Previous slide" disabled={deck.index === 0} onClick={() => props.onDeck("prev")}>
+                <ChevronLeft size={14} title="" />
+              </IconButton>
+              <span className="artifact-view-count" aria-live="polite">
+                {Math.min(deck.index + 1, deck.count)} / {deck.count}
+              </span>
+              <IconButton label="Next slide" disabled={deck.index >= deck.count - 1} onClick={() => props.onDeck("next")}>
+                <ChevronRight size={14} title="" />
+              </IconButton>
             </span>
-            <IconButton label="Next slide" disabled={deck.index >= deck.count - 1} onClick={() => props.onDeck("next")}>
-              <ChevronRight size={14} title="" />
-            </IconButton>
-          </span>
-        )}
-        {steering && (
-          <>
-            <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" aria-pressed={deck.notes} onClick={() => props.onDeck("notes")}>
-              Notes
-            </button>
-            <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" aria-pressed={deck.grid} onClick={() => props.onDeck("grid")}>
-              Grid
-            </button>
-          </>
-        )}
-        {editing ? (
-          <>
-            <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" title="Undo (Cmd+Z)" onClick={() => props.onEdit("undo")}>
-              Undo
-            </button>
-            <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" title="Redo (Shift+Cmd+Z)" onClick={() => props.onEdit("redo")}>
-              Redo
-            </button>
-            <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" title="Put back what is not yet saved, and stop editing" onClick={() => props.onEdit("discard")}>
-              Discard
-            </button>
-            <button type="button" className="btn btn--primary btn--sm" title="Save and stop editing (Cmd+S)" onClick={() => props.onEdit("done")}>
-              Done
-            </button>
-          </>
-        ) : (
-          <>
-            {!trashed && (
-              <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" aria-expanded={props.history} onClick={props.onHistory}>
-                History
+          )}
+          {steering && !editing && (
+            <>
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" aria-pressed={deck.notes} onClick={() => props.onDeck("notes")}>
+                Notes
               </button>
-            )}
-            {canEdit && (
-              <button type="button" className="btn btn--sm artifact-view-wide" title="Edit the text in place" onClick={() => props.onEdit("edit")}>
-                Edit
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" aria-pressed={deck.grid} onClick={() => props.onDeck("grid")}>
+                Grid
               </button>
-            )}
-            {!canEdit && props.onAsk && (
-              <button type="button" className="btn btn--ghost btn--sm artifact-view-wide" aria-expanded={props.asking} onClick={props.onAsk}>
-                Edit with KOS
+            </>
+          )}
+          {editing ? (
+            <>
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Undo (Cmd+Z)" onClick={() => props.onEdit("undo")}>
+                Undo
               </button>
-            )}
-            {props.onPresent && (
-              <button type="button" className="btn btn--sm artifact-view-wide" title="Present full screen (P)" onClick={props.onPresent}>
-                Present
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Redo (Shift+Cmd+Z)" onClick={() => props.onEdit("redo")}>
+                Redo
               </button>
-            )}
-          </>
-        )}
-        <ArtifactMenu about={record.description} items={items} />
-      </div>
-    </header>
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Put back what is not yet saved, and stop editing" onClick={() => props.onEdit("discard")}>
+                Discard
+              </button>
+              <button type="button" className="btn btn--primary btn--sm" title="Save and stop editing (Cmd+S)" onClick={() => props.onEdit("done")}>
+                Done
+              </button>
+            </>
+          ) : (
+            <>
+              {!trashed && (
+                <IconButton className="page-bar-wide" label="History" aria-expanded={props.history} onClick={props.onHistory}>
+                  <ClockIcon />
+                </IconButton>
+              )}
+              {props.onAsk && (
+                <button type="button" className="btn btn--ghost btn--sm page-bar-wide" aria-expanded={props.asking} onClick={props.onAsk}>
+                  Ask KOS
+                </button>
+              )}
+              {props.onPresent && (
+                <button type="button" className={`btn btn--sm${canEdit ? " page-bar-wide" : " btn--primary"}`} title="Present full screen (P)" onClick={props.onPresent}>
+                  Present
+                </button>
+              )}
+              {canEdit && (
+                <button type="button" className="btn btn--primary btn--sm" title="Edit the text in place" onClick={() => props.onEdit("edit")}>
+                  Edit
+                </button>
+              )}
+            </>
+          )}
+        </>
+      }
+    />
   );
 }
 

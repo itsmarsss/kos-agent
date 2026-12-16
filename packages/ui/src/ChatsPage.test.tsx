@@ -174,10 +174,11 @@ describe("a chat row, heard", () => {
     expect(chatRowWords("Lisbon", { activity: "idle", unread: true, updatedAt: now - 5_000 }, { queued: 2 })).toBe("Lisbon, unread, 2 queued, just now");
   });
 
-  it("names the landing's question as the page's heading", async () => {
+  it("heads the landing with the page's bar, its question the heading under it", async () => {
     serve(() => ({ events: [] }));
     page(null);
-    expect(await screen.findByRole("heading", { level: 1, name: "What do you want done?" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Chats" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "What do you want done?" })).toBeTruthy();
     expect(screen.getByRole("complementary", { name: "Chats" })).toBeTruthy();
   });
 });
@@ -285,8 +286,9 @@ describe("a blob's work for a project", () => {
           onDecide={() => undefined}
         />,
       );
-      const heading = await screen.findByRole("heading", { level: 1, name: new RegExp(c.title) });
-      expect(heading.textContent?.includes("Blob")).toBe(tagged);
+      // The role is said in the title's details, not beside the title.
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(c.title) }), { detail: 1 });
+      expect(screen.getByRole("dialog", { name: `About ${c.title}` }).textContent?.includes("Blob")).toBe(tagged);
       view.unmount();
     }
   });

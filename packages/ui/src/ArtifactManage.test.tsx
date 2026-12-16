@@ -52,7 +52,7 @@ describe("managing an artifact from its viewer", () => {
   it("renames it in a small dialog, title and description, and shows the new title", async () => {
     openViewer(BRIEF);
     const renamed = vi.spyOn(api, "renameArtifact").mockResolvedValue({ ...BRIEF, title: "Q4 decisions", description: "Each decision, with why.", updatedAt: Date.now() });
-    fireEvent.click(await menuItem("Rename…"));
+    fireEvent.click(await menuItem("Edit description…"));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
     const title = within(dialog).getByLabelText("Title") as HTMLInputElement;
     expect(title.value).toBe("Q4 brief");
@@ -67,10 +67,21 @@ describe("managing an artifact from its viewer", () => {
     expect(screen.getByRole("heading", { name: "Q4 decisions" })).toBeTruthy();
   });
 
+  it("renames its title in place from the bar, and shows the new title", async () => {
+    openViewer(BRIEF);
+    const renamed = vi.spyOn(api, "renameArtifact").mockResolvedValue({ ...BRIEF, title: "Q4 decisions", updatedAt: Date.now() });
+    fireEvent.doubleClick(await screen.findByRole("heading", { level: 1, name: /Q4 brief/ }));
+    const field = screen.getByRole("textbox", { name: "Title" });
+    fireEvent.change(field, { target: { value: "Q4 decisions" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(renamed).toHaveBeenCalledWith("brief", { title: "Q4 decisions" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Q4 decisions/ })).toBeTruthy();
+  });
+
   it("says a title too long under the field, keeps Save off, and puts the server's refusal there too", async () => {
     openViewer(BRIEF);
     const renamed = vi.spyOn(api, "renameArtifact").mockRejectedValue(new FieldError("Keep it to 120 characters; this is 121.", "name", "too_long"));
-    fireEvent.click(await menuItem("Rename…"));
+    fireEvent.click(await menuItem("Edit description…"));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
     const title = within(dialog).getByLabelText(/^Title/) as HTMLInputElement;
     fireEvent.change(title, { target: { value: "x".repeat(121) } });
@@ -100,7 +111,7 @@ describe("managing an artifact from its viewer", () => {
   it("sends only what changed", async () => {
     openViewer(BRIEF);
     const renamed = vi.spyOn(api, "renameArtifact").mockResolvedValue({ ...BRIEF, description: "New words." });
-    fireEvent.click(await menuItem("Rename…"));
+    fireEvent.click(await menuItem("Edit description…"));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
     fireEvent.change(within(dialog).getByLabelText(/Description/), { target: { value: "New words." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -187,7 +198,7 @@ describe("managing an artifact from its viewer", () => {
     fireEvent.click(await menuItem("Move to trash"));
     const notice = await screen.findByText(/This artifact is in the trash/);
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit with KOS" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask KOS" })).toBeNull();
     // The menu now holds the way back too.
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(expect.arrayContaining(["Restore", "Delete forever"]));
@@ -329,7 +340,9 @@ describe("the gallery's trash", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete forever" }));
     await waitFor(() => expect(gone).toHaveBeenCalledWith("old"));
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
-    expect(screen.getByText(/Nothing here is deleted until you empty the trash/)).toBeTruthy();
+    // What the trash is, said once in its title's details rather than under it.
+    fireEvent.click(document.querySelector<HTMLElement>(".page-bar-title-btn")!, { detail: 1 });
+    expect(screen.getByRole("dialog", { name: "About Trash" }).textContent).toMatch(/Nothing here is deleted until you empty the trash/);
   });
 
   it("brings one back from its row in the trash, into the gallery", async () => {

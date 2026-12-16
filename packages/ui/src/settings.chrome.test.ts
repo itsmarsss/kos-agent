@@ -159,12 +159,12 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     expect(await value(shown(".set-pane"))).toBe(false);
     await until(`document.querySelector('.set-index-list')?.textContent.includes("Vault locked")`);
     await tap('.set-index-list a[href="#/settings/security"]');
-    await until(`location.hash === "#/settings/security" && ${shown(".set-pane .list-title")}`);
+    await until(`location.hash === "#/settings/security" && ${shown(".set-pane .page-bar-title")}`);
     expect(await value(shown(".set-index-list"))).toBe(false);
-    expect(await value(shown(".set-back"))).toBe(true);
+    expect(await value(shown(".set-bar .page-bar-back"))).toBe(true);
     // Nothing runs off the right edge.
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
-    await tap(".set-back");
+    await tap(".set-bar .page-bar-back");
     await until(`location.hash === "#/settings" && ${shown(".set-index-list")}`);
   }, 30_000);
 

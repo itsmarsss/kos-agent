@@ -102,7 +102,7 @@ describe("the Projects page", () => {
     const own = screen.getByRole("region", { name: "KOS's upkeep" });
     expect(within(own).getByRole("link", { name: "Maintenance" })).toBeTruthy();
     expect(order().at(-1)).toBe("Maintenance");
-    expect(document.querySelector(".list-title .count")?.textContent).toBe("3");
+    expect(document.querySelector(".page-bar-title .count")?.textContent).toBe("3");
   });
 });
 

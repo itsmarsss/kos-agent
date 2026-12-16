@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
+import { AgentFaces, Announcer, PageBar, PageBarShell, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
 import { fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -52,7 +52,8 @@ import { MemoryPage } from "./MemoryPage.js";
 import { SecretsPage } from "./SecretsPage.js";
 import { InboxPage } from "./InboxPage.js";
 import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
-import { Sidebar } from "./Sidebar.js";
+import { PhoneMenuButton, Sidebar } from "./Sidebar.js";
+import { pageBack } from "./pageback.js";
 import { CalendarPage } from "./calendar/CalendarPage.js";
 import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
@@ -125,6 +126,8 @@ export function App(): React.ReactElement {
   const [cronFilter, setCronFilter] = useState<"all" | "on" | "off">("all");
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** The sidebar as a drawer, on a phone: opened from the page bar's menu button, or the phone bar's on a page with no bar. */
+  const [menuOpen, setMenuOpen] = useState(false);
   /** The quick-question window: the sidebar entry or Cmd/Ctrl+Shift+K. */
   const [askOpen, setAskOpen] = useState(false);
   /*
@@ -836,8 +839,11 @@ export function App(): React.ReactElement {
   /** The thread the quick question is asked beside, if one is open. */
   const askContext = chatShown(route);
 
+  const inboxCount = inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length;
+  const barShell = { menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} /> };
   const shell = (body: React.ReactNode): React.ReactElement => (
     <ErrorBoundary label="dashboard">
+      <PageBarShell.Provider value={barShell}>
       {/* The chat route owns the whole window: the shell's scroll padding is
           for pages that scroll, and with it the document ran past the viewport
           so the page moved behind the chat, top bar and all. */}
@@ -852,7 +858,9 @@ export function App(): React.ReactElement {
         status={status}
         {...(calendarOn === false ? { hidden: CALENDAR_HIDDEN } : {})}
         down={reach.down}
-        inboxCount={inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length}
+        inboxCount={inboxCount}
+        open={menuOpen}
+        setOpen={setMenuOpen}
         busy={busy}
         onSearch={() => setPaletteOpen(true)}
         onAsk={() => setAskOpen((v) => !v)}
@@ -1029,11 +1037,17 @@ export function App(): React.ReactElement {
       </KosLook.Provider>
       </DashboardRefs>
       </OpenTab.Provider>
+      </PageBarShell.Provider>
     </ErrorBoundary>
   );
 
   if (route.name === "missing") {
-    return shell(<NotFound what="page" name={route.path} back={{ label: "Back to Overview", href: hrefFor({ name: "home" }) }} />);
+    return shell(
+      <>
+        <PageBar title="Not found" />
+        <NotFound what="page" name={route.path} back={{ label: "Back to Overview", href: hrefFor({ name: "home" }) }} />
+      </>,
+    );
   }
 
   // —— agent page ——
@@ -1049,7 +1063,14 @@ export function App(): React.ReactElement {
       list.some((pg) => pg.id === route.id),
     );
     const back: Route = owner ? { name: "projects" } : { name: "home" };
-    if (pageFound === "gone") return shell(<NotFound what="page" name={route.id} back={{ label: owner ? "Back to Projects" : "Back to Overview", href: hrefFor(back) }} />);
+    const pageCrumbs = [{ label: owner ? "Projects" : "Overview", href: hrefFor(back) }];
+    if (pageFound === "gone")
+      return shell(
+        <>
+          <PageBar title="Not found" crumbs={pageCrumbs} />
+          <NotFound what="page" name={route.id} back={{ label: owner ? "Back to Projects" : "Back to Overview", href: hrefFor(back) }} />
+        </>,
+      );
     // An HTML artifact is shown as the Artifacts viewer shows it: one head, its versions in a drawer, drawn as part of the page.
     if (activePage?.kind === "html") {
       return shell(
@@ -1067,16 +1088,7 @@ export function App(): React.ReactElement {
     }
     return shell(
       <>
-        <a
-          className="ops-back"
-          href={hrefFor(back)}
-          onClick={(e) => {
-            e.preventDefault();
-            go(back);
-          }}
-        >
-          {owner ? "← Projects" : "← Home"}
-        </a>
+        <PageBar title={activePage?.record.title ?? ""} crumbs={pageCrumbs} {...(pageBack(hrefFor(back)) ? { back: pageBack(hrefFor(back))! } : {})} />
         {pageError && (
           <p className="ops-alert ops-alert--err" role="alert">
             {pageError}

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 
-import { PageTabs } from "./PageHead.js";
+import { PageTabs } from "./PageTabs.js";
 import { hrefFor, type Route } from "./routes.js";
 
 /**

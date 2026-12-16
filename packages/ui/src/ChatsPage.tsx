@@ -7,11 +7,12 @@ import {
   useState,
   type CSSProperties,
   type ReactElement,
+  type ReactNode,
 } from "react";
 
 import { AnimatePresence, m } from "motion/react";
 import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, toast, useAutoGrow } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -2152,6 +2153,7 @@ export function ChatsPage({
                 id={inline}
                 projects={projects}
                 backTo="the chat"
+                showBack
                 onBack={() => setInline(undefined)}
                 onOpenChat={(owner) => {
                   // The thread the request went to: the project's, the blob's, or KOS at the root.
@@ -2210,14 +2212,14 @@ export function ChatsPage({
           </Modal>
           {!active && loading && (activeId || project || agent) ? (
             <>
-              <div className="chats-view-path">{listToggle}</div>
+              <PageBar className="chats-view-head" lead={listToggle} title="" />
               <div className="chats-placeholder">
                 <EmptyState loading className="chats-loading" />
               </div>
             </>
           ) : !active && stray === "gone" ? (
             <>
-              <div className="chats-view-path">{listToggle}</div>
+              <PageBar className="chats-view-head" lead={listToggle} title="Not found" />
               <NotFound what="chat" name={activeId!} back={{ label: "Back to Chats", href: hrefFor({ name: "chats" }) }} />
             </>
           ) : !active && (project || agent) ? (
@@ -2225,7 +2227,7 @@ export function ChatsPage({
                orchestrator's by default, and it is being stood up if it is not
                there yet. Inside an agent, likewise its own thread. */
             <>
-              <div className="chats-view-path">{listToggle}</div>
+              <PageBar className="chats-view-head" lead={listToggle} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
               <div className="chats-placeholder">
                 <p className="ops-muted">
                   {agent
@@ -2242,7 +2244,7 @@ export function ChatsPage({
             <>
             {/* The toggle is here too: with the list folded and no chat open
                 there was no button to bring it back. */}
-            <div className="chats-view-path">{listToggle}</div>
+            <PageBar className="chats-view-head" lead={listToggle} title="Chats" />
             <div className="chats-placeholder">
               {/* Opening KOS lands here. It used to say "pick a chat"; a front
                   door should offer the way in. */}
@@ -2256,7 +2258,7 @@ export function ChatsPage({
                   <Face seed={KOS_SEED} look={faceLookOf(kos)} size={56} mood={moodOf(orchestrator?.activity)} label="KOS" />
                 </m.span>
                 <m.div className="chats-welcome-head" variants={card}>
-                  <h1 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h1>
+                  <h2 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h2>
                   <p className="chats-welcome-sub">{LANDING_WORDS[mode].sub}</p>
                 </m.div>
                 {/* The question has to be answerable here. A button that leads
@@ -2337,128 +2339,109 @@ export function ChatsPage({
             </>
           ) : (
             <>
-              <header className="chats-view-head">
-                <div className="chats-view-title">
-                  {/* The list toggle and the lineage share a row above the
-                      title: the toggle is the same panel glyph as the
-                      workspace's, mirrored, and the title line keeps only the
-                      title. A chevron in it, next to the crumbs' own, read as
-                      two kinds of arrow for two different things. */}
-                  <div className="chats-view-path">
-                    {listToggle}
-                    {(() => {
-                      const crumbs: { label: string; id: string }[] = [];
-                      if (orchestrator && active.id !== orchestrator.id) crumbs.push({ label: "KOS", id: orchestrator.id });
-                      const blob = active.blob;
-                      // A blob's work for a project sits under the blob; the project only asked.
-                      if (blob) {
-                        crumbs.push({ label: conversations.find((c) => c.id === `agent:${blob}`)?.title ?? blob, id: `agent:${blob}` });
-                      } else if (active.projectSlug && active.kind !== "project") {
-                        crumbs.push({
-                          label: projectName(active.projectSlug),
-                          id: `project:${active.projectSlug}`,
-                        });
-                      }
-                      return crumbs.length > 0 ? (
-                        <nav className="chats-crumbs" aria-label="Where this chat sits">
-                          {crumbs.map((c) => (
-                            <button key={c.id} type="button" className="link" onClick={() => onOpen(c.id)}>
-                              {c.label}
-                            </button>
-                          ))}
-                        </nav>
-                      ) : null;
-                    })()}
-                  </div>
-                  <h1 tabIndex={-1}>
-                    {active.role && <Face seed={active.role} size={30} mood={moodOf(active.activity)} label="" />}
-                    {active.kind === "orchestrator" && <Face seed={KOS_SEED} look={faceLookOf(kos)} size={30} mood={moodOf(active.activity)} label="" />}
-                    {active.title}
-                    {active.kind === "project" && <span className="chats-role"><span className="sr-only">, </span>Orchestrator</span>}
-                    {(active.kind === "agent" || active.blob) && <span className="chats-role"><span className="sr-only">, </span>Blob</span>}
-                  </h1>
-                  {/* Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning on a tooltip, and their actions. */}
-                  <ChatFlags
-                    key={active.id}
-                    tainted={active.tainted}
-                    browsing={active.browsing}
-                    onTrust={() => api.trustChat(active.id).then(() => onChanged())}
-                    onEndBrowsing={() => api.endBrowsing(active.id).then(() => onChanged())}
-                  />
-                  {active.blob && active.projectSlug && (
-                    <p className="chats-lineage">
-                      Asked by{" "}
+              {(() => {
+                /* The page bar: where the chat sits (KOS, its project or its
+                   blob) as crumbs ending in its title, one chip while it works
+                   or waits on you, then the workspace panel and Configure,
+                   Archive in the ⋯. What it is for (its brief, who asked, its
+                   role, its tools) is in the title's details. */
+                const crumbs: Crumb[] = [];
+                // A project's or a blob's own thread is the page of one of Projects or Blobs.
+                if (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type !== "system") crumbs.push({ label: "Projects", href: "#/projects" });
+                if (active.kind === "agent") crumbs.push({ label: "Blobs", href: "#/blobs" });
+                if (orchestrator && active.id !== orchestrator.id) crumbs.push({ label: "KOS", onClick: () => onOpen(orchestrator.id) });
+                const blob = active.blob;
+                // A blob's work for a project sits under the blob; the project only asked.
+                if (blob) crumbs.push({ label: conversations.find((c) => c.id === `agent:${blob}`)?.title ?? blob, onClick: () => onOpen(`agent:${blob}`) });
+                else if (active.projectSlug && active.kind !== "project") crumbs.push({ label: projectName(active.projectSlug), onClick: () => onOpen(`project:${active.projectSlug}`) });
+                const line = chatLine(active, projects);
+                const facts: { label: string; value: ReactNode }[] = [];
+                if (active.kind === "project") facts.push({ label: "Role", value: "Orchestrator" });
+                if (active.kind === "agent" || active.blob) facts.push({ label: "Role", value: "Blob" });
+                if (active.blob && active.projectSlug)
+                  facts.push({
+                    label: "Asked by",
+                    value: (
                       <button type="button" className="link" onClick={() => onOpen(`project:${active.projectSlug}`)}>
                         {projectName(active.projectSlug)}
                       </button>
-                    </p>
-                  )}
-                  {/* Inside the project the rail lists the agents, so the count
-                      would say what is already in view. */}
-                  {active.kind === "project" && !project && (
-                    <p className="chats-lineage">
-                      {projectSummary(tree.byProject.get(active.projectSlug ?? "") ?? [])}
-                    </p>
-                  )}
-                  {(() => {
-                    const line = chatLine(active, projects);
-                    return line ? <p className="chats-brief">{line}</p> : null;
-                  })()}
-                  {/* Counts are not something anyone came here to read. Only
-                      the tool scope is said, and only when it is not the
-                      default, because that is a capability the chat lacks. */}
-                  <div className="chats-meta">
-                    {active.toolAllow !== null && (
-                      <span>
-                        {active.toolAllow.length === 0
-                          ? "no tools"
-                          : `scoped to ${active.toolAllow.join(", ")}`}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <div className="chats-view-actions">
-                  {(project || agent) && (
-                    /* An icon, not words: beside Configure and Archive a third
-                       label squeezed the title into two lines. */
-                    <IconButton
-                      className={`chats-panel-toggle ${panelShown ? "is-on" : ""}`}
-                      aria-pressed={panelShown}
-                      label={panelShown ? "Hide the workspace panel" : "Show the workspace panel"}
-                      title={panelShown ? "Hide files, pages and tables" : "Show files, pages and tables"}
-                      onClick={togglePanel}
-                    >
-                      <PanelIcon on={panelShown} />
-                    </IconButton>
-                  )}
-                  <button
-                    type="button"
-                    className="head-act"
-                    onClick={() => setEditing((v) => !v)}
-                  >
-                    <GearIcon />
-                    <span className="head-act-label">{editing ? "Close" : "Configure"}</span>
-                  </button>
-                  {/* KOS's own thread and Maintenance are KOS's: neither is archived. */}
-                  {active.kind !== "orchestrator" && !(active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system") && (
-                    <button
-                      type="button"
-                      className="head-act"
-                      onClick={() => {
-                        const was = { id: active.id, title: active.title, reopen: true };
-                        void api.archiveConversation(active.id).then(() => {
-                          onChanged();
-                          sayArchived(was);
-                          window.location.hash = "#/";
-                        });
-                      }}
-                    >
-                      <ArchiveIcon />
-                      <span className="head-act-label">Archive</span>
-                    </button>
-                  )}
-                </div>
-              </header>
+                    ),
+                  });
+                // Inside the project the rail lists the agents, so the count would say what is already in view.
+                if (active.kind === "project" && !project) facts.push({ label: "Holds", value: projectSummary(tree.byProject.get(active.projectSlug ?? "") ?? []) });
+                // Only the tool scope is said, and only when it is not the default, because that is a capability the chat lacks.
+                if (active.toolAllow !== null) facts.push({ label: "Tools", value: active.toolAllow.length === 0 ? "None" : active.toolAllow.join(", ") });
+                const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
+                const status = waiting ? ({ tone: "needs" } as const) : active.activity === "working" || turnRunningHere ? ({ tone: "working" } as const) : active.browsing ? ({ tone: "live", word: "Browsing" } as const) : active.activity === "error" ? ({ tone: "failed" } as const) : undefined;
+                // KOS's own thread and Maintenance are KOS's: neither is archived nor renamed.
+                const kosOwn = active.kind === "orchestrator" || (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system");
+                return (
+                  <PageBar
+                    className="chats-view-head"
+                    lead={listToggle}
+                    crumbs={crumbs}
+                    title={active.title}
+                    mark={
+                      active.kind === "orchestrator" ? (
+                        <Face seed={KOS_SEED} look={faceLookOf(kos)} size={18} mood={moodOf(active.activity)} label="" />
+                      ) : active.role ? (
+                        <Face seed={active.role} size={18} mood={moodOf(active.activity)} label="" />
+                      ) : undefined
+                    }
+                    {...(status ? { status } : {})}
+                    details={{
+                      ...(line ? { about: line } : {}),
+                      facts,
+                      children: (
+                        /* Its history holds text you did not write, and a browsing grant that covers it: flags with their meaning, and their actions. */
+                        <ChatFlags
+                          key={active.id}
+                          tainted={active.tainted}
+                          browsing={active.browsing}
+                          onTrust={() => api.trustChat(active.id).then(() => onChanged())}
+                          onEndBrowsing={() => api.endBrowsing(active.id).then(() => onChanged())}
+                        />
+                      ),
+                    }}
+                    {...(kosOwn ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
+                    menu={
+                      kosOwn
+                        ? []
+                        : [
+                            {
+                              label: "Archive",
+                              act: () => {
+                                const was = { id: active.id, title: active.title, reopen: true };
+                                void api.archiveConversation(active.id).then(() => {
+                                  onChanged();
+                                  sayArchived(was);
+                                  window.location.hash = "#/";
+                                });
+                              },
+                            },
+                          ]
+                    }
+                    actions={
+                      <>
+                        {(project || agent) && (
+                          <IconButton
+                            className={`chats-panel-toggle ${panelShown ? "is-on" : ""}`}
+                            aria-pressed={panelShown}
+                            label={panelShown ? "Hide the workspace panel" : "Show the workspace panel"}
+                            title={panelShown ? "Hide files, pages and tables" : "Show files, pages and tables"}
+                            onClick={togglePanel}
+                          >
+                            <PanelIcon on={panelShown} />
+                          </IconButton>
+                        )}
+                        <IconButton label={editing ? "Close the chat's settings" : "Configure"} aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
+                          <GearIcon />
+                        </IconButton>
+                      </>
+                    }
+                  />
+                );
+              })()}
 
               <Modal
                 open={editing}

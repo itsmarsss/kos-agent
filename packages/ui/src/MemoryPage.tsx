@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 
-import { Chips, EmptyState, Pill, Switch, Tag, When } from "@kos/kit";
+import { Chips, EmptyState, PageBar, Pill, Switch, Tag, When } from "@kos/kit";
 import { kindWord, momentWords, slugWords, SYSTEM_SCHEDULE_ABOUT, timeWords } from "@kos/shared";
 
 import { api, type CallerInfo, type CronJob, type FactRow, type MemoryChange, type ReviewClaim, type ReviewItem, type Conversation } from "./api.js";
 import { KnowledgePage } from "./KnowledgePage.js";
-import { PageHead, PageTabs, tabId } from "./PageHead.js";
+import { PageTabs, tabId } from "./PageTabs.js";
 import { useCreateParam, useHashParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
@@ -87,9 +87,9 @@ export function MemoryPage({
   }, [tab]);
   return (
     <div className="mem">
-      <PageHead
+      <PageBar
         title="Memory"
-        subtitle={TABS.find((t) => t.id === tab)!.blurb}
+        details={{ about: TABS.find((t) => t.id === tab)!.blurb }}
         {...(tab === "claims"
           ? {
               search: { value: claimsQuery, onChange: setClaimsQuery, noun: "claims" },
@@ -102,23 +102,21 @@ export function MemoryPage({
           : tab === "log"
             ? { search: { value: logQuery, onChange: setLogQuery, noun: "the log" } }
             : {})}
-        tabs={
-          <PageTabs
-            label="Memory"
-            current={tab}
-            controls="mem-panel"
-            onChoose={(id) => choose(id as Tab)}
-            tabs={TABS.map((t) => ({
-              id: t.id,
-              label: (
-                <>
-                  {t.label}
-                  {t.id === "decisions" && pendingCount > 0 && <Pill tone="warn">{pendingCount}</Pill>}
-                </>
-              ),
-            }))}
-          />
-        }
+      />
+      <PageTabs
+        label="Memory"
+        current={tab}
+        controls="mem-panel"
+        onChoose={(id) => choose(id as Tab)}
+        tabs={TABS.map((t) => ({
+          id: t.id,
+          label: (
+            <>
+              {t.label}
+              {t.id === "decisions" && pendingCount > 0 && <Pill tone="warn">{pendingCount}</Pill>}
+            </>
+          ),
+        }))}
       />
       <div id="mem-panel" role="tabpanel" aria-labelledby={tabId("Memory", tab)} className="mem-panel">
       {tab === "claims" && <KnowledgePage facts={facts} tags={tags} adding={adding} onAdding={setAdding} query={claimsQuery} onQuery={setClaimsQuery} {...(projectNames ? { projectNames } : {})} loading={loading} onChanged={onChanged} {...(onNotice ? { onNotice } : {})} />}

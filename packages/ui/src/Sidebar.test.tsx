@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 
 import { Sidebar } from "./Sidebar.js";
 
@@ -14,9 +15,17 @@ afterEach(() => {
 /** The links the sidebar draws, by name, in order. */
 const links = (): string[] => screen.queryAllByRole("link").map((a) => a.getAttribute("title") ?? a.textContent ?? "");
 
-function show(route: Parameters<typeof Sidebar>[0]["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false) {
+type Props = Parameters<typeof Sidebar>[0];
+
+/** The sidebar with the drawer's state the shell keeps for it. */
+function Shell(props: Omit<Props, "open" | "setOpen">) {
+  const [open, setOpen] = useState(false);
+  return <Sidebar {...props} open={open} setOpen={setOpen} />;
+}
+
+function show(route: Props["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false) {
   render(
-    <Sidebar
+    <Shell
       route={route}
       status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } }, ...(engine ? { engine } : {}) }}
       down={down}

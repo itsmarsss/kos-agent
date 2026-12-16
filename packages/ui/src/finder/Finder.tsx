@@ -70,6 +70,8 @@ export interface FinderProps {
   onChanged?: () => void;
   /** Off screen: nothing is read until it is back. */
   paused?: boolean;
+  /** The Files page's own: its toolbar is the page's bar. */
+  page?: boolean;
 }
 
 /** The type a dragged row carries: workspace paths, so a drop from the desktop is not mistaken for one. */
@@ -121,7 +123,7 @@ function droppedPaths(e: DragEvent): string[] | undefined {
 }
 const carriesFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer.types).includes("Files");
 
-export function Finder({ root = ".", rootName = "Workspace", path, focus, focusLine, opened: openedAt, onNavigate, onOpenFile, sidebar = true, upload, onAsk, onOpenInFiles, onChanged, paused = false }: FinderProps): ReactElement {
+export function Finder({ root = ".", rootName = "Workspace", path, focus, focusLine, opened: openedAt, onNavigate, onOpenFile, sidebar = true, upload, onAsk, onOpenInFiles, onChanged, paused = false, page = false }: FinderProps): ReactElement {
   const start: Place = { kind: "folder", path: path && within(path, root) ? path : root };
   const [history, setHistory] = useState<{ list: Place[]; at: number }>({ list: [start], at: 0 });
   const place = history.list[history.at]!;
@@ -875,24 +877,37 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     );
   };
 
+  /** The places to go, as a menu: a narrow Finder's in place of its sidebar. */
+  const places = (
+    <Select
+      className="finder-places"
+      label="Go to"
+      value={place.kind === "folder" ? `f:${folder}` : place.kind}
+      options={[
+        { value: "f:.", label: rootName },
+        { value: "recents", label: "Recents" },
+        ...projects.map((p) => ({ value: `f:projects/${p.slug}`, label: p.name, icon: <ProjectMark slug={p.slug} name={p.name} colour={p.colour} /> })),
+        ...(place.kind === "folder" && folder !== "." && !projects.some((p) => `projects/${p.slug}` === folder) ? [{ value: `f:${folder}`, label: nameOf(folder) }] : []),
+        { value: "trash", label: "Trash" },
+      ]}
+      onChange={(v) => go(v === "recents" ? { kind: "recents" } : v === "trash" ? { kind: "trash" } : { kind: "folder", path: v.slice(2) })}
+    />
+  );
+  /** On the Files page: the path as the bar's crumbs, ending in where you are; a narrow page leads with its places. */
+  const pathSteps = opened ? openedCrumbs : place.kind === "folder" && !found ? crumbs : [];
+  const pageBar = {
+    crumbs: pathSteps.slice(0, -1).map((c) => ({ label: c.name, ...(c.go ? { onClick: c.go } : {}) })),
+    title: pathSteps.at(-1)?.name ?? title,
+    ...(sidebar && narrow ? { lead: places } : {}),
+  };
+
   return (
     <div ref={frame} className={`finder${sidebarShown ? " finder--sidebar" : ""}${narrow ? " finder--narrow" : ""}`}>
       <Toolbar
+        {...(page ? { page: pageBar } : {})}
         title={
           sidebar && narrow ? (
-            <Select
-              className="finder-places"
-              label="Go to"
-              value={place.kind === "folder" ? `f:${folder}` : place.kind}
-              options={[
-                { value: "f:.", label: rootName },
-                { value: "recents", label: "Recents" },
-                ...projects.map((p) => ({ value: `f:projects/${p.slug}`, label: p.name, icon: <ProjectMark slug={p.slug} name={p.name} colour={p.colour} /> })),
-                ...(place.kind === "folder" && folder !== "." && !projects.some((p) => `projects/${p.slug}` === folder) ? [{ value: `f:${folder}`, label: nameOf(folder) }] : []),
-                { value: "trash", label: "Trash" },
-              ]}
-              onChange={(v) => go(v === "recents" ? { kind: "recents" } : v === "trash" ? { kind: "trash" } : { kind: "folder", path: v.slice(2) })}
-            />
+            places
           ) : opened ? (
             <Crumbs items={openedCrumbs} label="Where you are" className="finder-where-crumbs" title={pathWords(openedCrumbs.map((c) => c.name))} />
           ) : place.kind === "folder" && !found ? (
