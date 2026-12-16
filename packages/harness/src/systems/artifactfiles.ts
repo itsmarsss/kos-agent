@@ -436,22 +436,32 @@ export function docParts(inner: string): { lead: string; parts: Part[]; trail: s
   return { lead: inner.slice(0, starts[0]!.at), parts, trail: inner.slice(end) };
 }
 
-/** What a note may hold to be kept as text in deck.json: paragraphs and words, nothing that draws. */
-const NOTE_TAGS = new Set(["p", "br", "strong", "em", "b", "i", "span", "code"]);
+/** What a note's words may be set in to be kept as text in deck.json: inline marks, nothing that breaks a line or draws. */
+const NOTE_INLINE = new Set(["strong", "em", "b", "i", "span", "code"]);
+
+/** Words with their spaces folded, as a reader sees them. */
+const folded = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
  * A slide's own notes as text, a paragraph a line, with where they were
- * written: its one <aside class="notes">, a child of the slide, holding words
- * and paragraphs only. Undefined for any other notes, which stay in the slide.
+ * written: its one <aside class="notes">, a child of the slide, holding
+ * either words alone or paragraphs alone, each of words and inline marks.
+ * Anything else (a list, a line break, words beside paragraphs) would not
+ * come back the same from deck.json, so those notes stay in the slide.
  */
 function slideNotes(section: Element): { text: string; start: number; end: number } | undefined {
   const asides = [...elements(section)].filter((el) => el.tagName === "aside" && /(^|\s)notes(\s|$)/.test(attrOf(el, "class") ?? ""));
   const aside = asides[0];
   const loc = aside?.sourceCodeLocation;
-  if (asides.length !== 1 || aside!.parentNode !== section || !loc?.endTag || [...elements(aside!)].some((el) => !NOTE_TAGS.has(el.tagName))) return undefined;
-  const paragraphs = aside!.childNodes.filter((n): n is Element => isElement(n) && n.tagName === "p");
-  const lines = (paragraphs.length ? paragraphs.map(textOf) : [textOf(aside!)]).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
-  return lines.length ? { text: lines.join("\n"), start: loc.startOffset, end: loc.endOffset } : undefined;
+  if (asides.length !== 1 || aside!.parentNode !== section || !loc?.endTag) return undefined;
+  const inline = (node: Node): boolean => [...elements(node)].every((el) => NOTE_INLINE.has(el.tagName));
+  const kids = aside!.childNodes.filter((n) => !blank(n) || isComment(n));
+  const paragraphs = kids.filter((n): n is Element => isElement(n) && n.tagName === "p");
+  let lines: string[];
+  if (paragraphs.length && paragraphs.length === kids.length && paragraphs.every(inline)) lines = paragraphs.map((p) => folded(textOf(p)));
+  else if (!paragraphs.length && kids.every((n) => !isComment(n)) && inline(aside!)) lines = [folded(textOf(aside!))];
+  else return undefined;
+  return lines.length && lines.every(Boolean) ? { text: lines.join("\n"), start: loc.startOffset, end: loc.endOffset } : undefined;
 }
 
 /**

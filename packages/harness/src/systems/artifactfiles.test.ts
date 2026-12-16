@@ -144,6 +144,16 @@ describe("one document as files and back", () => {
     expect([...drawn.matchAll(/data-kos-part="([^"]*)"/g)].map((m) => m[1])).toEqual(["intro", "revenue", "thanks"]);
   });
 
+  it("moves notes only when they come back word for word: never words beside paragraphs, nor a line break", () => {
+    const deck = (aside: string): string => `<main data-deck><section><h2>Plan</h2>${aside}</section></main>`;
+    for (const aside of ['<aside class="notes">Lead in.<p>First.</p></aside>', '<aside class="notes">One<br>two</aside>', '<aside class="notes"><p>One<br>two</p></aside>']) {
+      const files = decompose("deck", deck(aside))!;
+      expect(JSON.parse(files["deck.json"]!), aside).toEqual({ slides: ["plan"] });
+      expect(files["slides/plan.html"]).toContain(aside);
+    }
+    expect(JSON.parse(decompose("deck", deck('<aside class="notes"><p>Say <em>this</em>.</p></aside>'))!["deck.json"]!).notes).toEqual({ plan: "Say this." });
+  });
+
   it("leaves notes that draw more than words in their slide, and numbers slides with no title", () => {
     const deck = '<main data-deck><section><p>a</p><aside class="notes"><ul><li>one</li></ul></aside></section><section><h2>Plan</h2>\n<aside class="notes"><p>First.</p><p>Then.</p></aside>\n</section></main>';
     const files = decompose("deck", deck)!;

@@ -439,6 +439,9 @@ function defineSystemsTools(ctx: ModuleContext): void {
       const from = replaced ? { from: ownerOfRecord(replaced) } : {};
       if (input.spec !== undefined && input.html === undefined) {
         if (typeof owner !== "string") throw new Error("a widget spec page needs a project; write html instead");
+        // An older widget spec is a whole rewrite too: never over an artifact of HTML, and on the version read.
+        if (replaced?.kind === "html") throw new Error(`${replaced.id} is an artifact of HTML; it is not written over as an older widget spec. Change it with artifacts.patch or artifacts.write by path`);
+        if (replaced && id) pages.assertBase(id, input.base_version);
         return JSON.stringify(pages.write(owner, input.spec, from));
       }
       const { project: _project, spec: _spec, base_version: base, path, content, files, html, ...declared } = input;
@@ -558,10 +561,10 @@ function defineSystemsTools(ctx: ModuleContext): void {
       if (!record) throw new Error(`artifact not found: ${id}`);
       refuseOtherOwnersPage(ownerOfRecord(record), reachOf(ctx), "read");
       const view = pages.view(id);
-      if (!view) throw new Error(`${id} is an older widget page, which has no files; artifacts.get reads its spec`);
+      if (!view) throw new Error(record.kind === "spec" ? `${id} is an older widget page, which has no files; artifacts.get reads its spec` : `${id} cannot be read: ${pages.whyUnreadable(id) ?? "its files are not there"}`);
       const listed = Object.keys(view.files).sort();
       const wanted: unknown[] = input.all === true ? listed : Array.isArray(input.paths) ? input.paths : [];
-      for (const path of wanted) if (typeof path !== "string" || view.files[path] === undefined) throw new Error(`${id} has no ${String(path)}; its files are ${listed.join(", ")}`);
+      for (const path of wanted) if (typeof path !== "string" || !Object.hasOwn(view.files, path)) throw new Error(`${id} has no ${String(path)}; its files are ${listed.join(", ")}`);
       const split = view.stored === "document" && view.files[INDEX] === undefined;
       return JSON.stringify({
         id,
@@ -570,6 +573,7 @@ function defineSystemsTools(ctx: ModuleContext): void {
         version: view.version,
         stored: view.stored,
         ...(split ? { note: "kept as one document until its first change by path, which keeps it as these files" } : {}),
+        ...(view.changedOnDisk ? { changedOnDisk: view.changedOnDisk } : {}),
         files: listed.map((path) => ({ path, chars: view.files[path]!.length })),
         ...(wanted.length ? { read: Object.fromEntries((wanted as string[]).map((path) => [path, view.files[path]])) } : {}),
       });

@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync, rmSync, readdirSync, renameSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync, lstatSync, unlinkSync, rmSync, readdirSync, renameSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import {
   assertName,
@@ -118,8 +118,12 @@ export interface SaveOptions {
   by?: VersionAuthor;
 }
 
-/** Who made a version: the owner by hand, KOS in a chat, or a restore of an older version. */
-export type VersionAuthor = { kind: "owner" } | { kind: "kos"; chat?: string } | { kind: "restore"; from: number };
+/**
+ * Who made a version: the owner (by hand in the page, `via: "page"`, which a
+ * script in the page could also have sent under their gesture, or from the
+ * dashboard's own menus), KOS in a chat, or a restore of an older version.
+ */
+export type VersionAuthor = { kind: "owner"; via?: "page" } | { kind: "kos"; chat?: string } | { kind: "restore"; from: number };
 
 /** Who the writes made in a call are by, where the caller knows (the dashboard's routes: the owner). */
 export const authoring = new AsyncLocalStorage<VersionAuthor>();
@@ -197,6 +201,8 @@ export interface ArtifactView {
   /** How it is kept now: one document (index.html), or files in its own folder. */
   stored: "document" | "files";
   files: ArtifactFiles;
+  /** Files whose content is not what KOS kept (changed on disk outside KOS): read and drawn as they are. */
+  changedOnDisk?: string[];
 }
 
 /** One kept write of a page, newest last. */
@@ -240,12 +246,6 @@ interface Manifest {
 /** A row's path when the artifact is kept as files: its folder's manifest. */
 const isFolderPath = (path: string): boolean => basename(path) === MANIFEST;
 
-/** A file's place inside a folder, refused if it would be anywhere else. */
-function inside(root: string, path: string): string {
-  const abs = resolve(root, path);
-  if (!abs.startsWith(root + sep)) throw new Error(`${path} is not inside the artifact's folder`);
-  return abs;
-}
 
 interface Row {
   id: string;
@@ -336,6 +336,10 @@ const sourceColumns = (book: SheetBook): string =>
 export class PageStore {
   /** When each artifact last took one of the owner's edits. */
   private readonly lastEdit = new Map<string, number>();
+  /** Why an artifact could not be read, by id, the last time it was asked for. */
+  private readonly unreadable = new Map<string, string>();
+  /** Files changed on disk since KOS kept them (their hash is not the manifest's), by id: still drawn, and said. */
+  private readonly mismatched = new Map<string, string[]>();
   /** Who hears of each version as it is kept. */
   private readonly watchers = new Set<(event: ArtifactVersionEvent) => void>();
   /** Which blob is which, by id. */
@@ -361,6 +365,7 @@ export class PageStore {
     if (!cols.has("trashed_at")) this.db.exec(`ALTER TABLE pages ADD COLUMN trashed_at INTEGER`);
     this.blobIds = new BlobIds(db, now);
     this.giveBlobIds();
+    this.recoverFolders();
   }
 
   /**
@@ -468,8 +473,15 @@ export class PageStore {
     if (!row) return undefined;
     const record = recordOf(row);
     if (record.kind === "html") {
-      const files = this.readStored(row.path);
-      if (!files) return undefined;
+      const stored = this.readStored(row.path);
+      if ("error" in stored) {
+        this.unreadable.set(id, stored.error);
+        return undefined;
+      }
+      this.unreadable.delete(id);
+      const files = stored.files;
+      if (stored.mismatched.length) this.mismatched.set(id, stored.mismatched);
+      else this.mismatched.delete(id);
       const meta = metaOf(row);
       return { record, kind: "html", page: { id: row.id, title: row.title, html: assemble(meta.kind ?? "page", files), ...meta }, files };
     }
@@ -478,20 +490,48 @@ export class PageStore {
     return { record, kind: "spec", spec: JSON.parse(readFileSync(abs, "utf8")) as PageSpec };
   }
 
-  /** An HTML artifact's files as stored: its one document, or what its folder's manifest lists. Undefined when any is missing. */
-  private readStored(path: string): ArtifactFiles | undefined {
-    const abs = this.workspace.resolve(path);
-    if (!existsSync(abs)) return undefined;
-    if (!isFolderPath(path)) return { [INDEX]: readFileSync(abs, "utf8") };
-    const dir = dirname(abs);
-    const manifest = JSON.parse(readFileSync(abs, "utf8")) as Manifest;
+  /**
+   * An HTML artifact's files as stored: its one document, or what its
+   * folder's manifest lists, each read through the workspace's jail (no link
+   * anywhere on its path) and only as a plain file; with the files whose
+   * content is not what the manifest's hash says, which are still read. Why
+   * it cannot be read, in words, when a file is missing, linked or not a
+   * file, or the manifest is not one.
+   */
+  private readStored(path: string): { files: ArtifactFiles; mismatched: string[] } | { error: string } {
+    const read = (rel: string): string | undefined => {
+      try {
+        const abs = this.workspace.resolve(rel);
+        return lstatSync(abs).isFile() ? readFileSync(abs, "utf8") : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    if (!isFolderPath(path)) {
+      const text = read(path);
+      return text === undefined ? { error: `${path} is not there, or is not a plain file` } : { files: { [INDEX]: text }, mismatched: [] };
+    }
+    const index = read(path);
+    let manifest: Manifest | undefined;
+    try {
+      manifest = index === undefined ? undefined : (JSON.parse(index) as Manifest);
+    } catch {
+      manifest = undefined;
+    }
+    if (!manifest || typeof manifest.files !== "object" || manifest.files === null) return { error: `${path} is missing or is not KOS's index of the artifact's files` };
     const files: ArtifactFiles = {};
     for (const file of Object.keys(manifest.files)) {
-      const at = inside(dir, file);
-      if (!existsSync(at)) return undefined;
-      files[file] = readFileSync(at, "utf8");
+      const text = /^[a-z0-9][a-z0-9./-]*$/.test(file) && !file.split("/").includes("..") ? read(join(dirname(path), file)) : undefined;
+      if (text === undefined) return { error: `${file} is missing, or is a link or not a plain file, so the artifact is not read` };
+      files[file] = text;
     }
-    return files;
+    const hashes = fileHashes(files);
+    return { files, mismatched: Object.keys(files).filter((f) => hashes[f] !== manifest.files[f]).sort() };
+  }
+
+  /** Why an artifact could not be read the last time it was asked for, if it could not. */
+  whyUnreadable(id: string): string | undefined {
+    return this.unreadable.get(id);
   }
 
   /**
@@ -505,7 +545,8 @@ export class PageStore {
     const kind = got.page.kind ?? "page";
     const single = isSingle(got.files);
     const split = single ? decompose(kind, got.files[INDEX]!) : undefined;
-    return { kind, version: this.latestVersion(id) ?? 0, stored: single ? "document" : "files", files: split ?? got.files };
+    const changedOnDisk = this.mismatched.get(id);
+    return { kind, version: this.latestVersion(id) ?? 0, stored: single ? "document" : "files", files: split ?? got.files, ...(changedOnDisk ? { changedOnDisk } : {}) };
   }
 
   /** Hear of every version kept, from any road (KOS, the owner, a restore); the returned function stops. */
@@ -544,7 +585,9 @@ export class PageStore {
     const kind = got.page.kind ?? "page";
     const order = kind === "deck" ? "deck.json" : kind === "doc" ? "doc.json" : undefined;
     const deps = order && paths.some((p) => p.startsWith("slides/") || p.startsWith("sections/")) ? [order] : [];
-    this.assertBase(got.record.id, base, isSingle(got.files) ? undefined : paths, deps);
+    // One document, or index.html written whole over files, replaces everything: any change since overlaps it.
+    const whole = isSingle(got.files) || paths.includes(INDEX);
+    this.assertBase(got.record.id, base, whole ? undefined : paths, deps);
   }
 
   /** The files an artifact had at the version kept at this time (a record's updatedAt), while that version is kept. */
@@ -821,6 +864,7 @@ export class PageStore {
           if (mine[path] === undefined) delete files[path];
           else files[path] = mine[path]!;
         }
+        if (keep === "mine") files = keptOrder(was, mine, live, files);
         merged = partWords(since.filter((p) => !touched.includes(p)), was, live);
       }
     } else if ("sheet" in edit && page.kind === "sheet") {
@@ -839,7 +883,14 @@ export class PageStore {
     const now = this.now();
     const last = this.lastEdit.get(id);
     if (last !== undefined && now - last < EDIT_GAP_MS) throw new Error("saved a moment ago; wait a second and save again");
-    const record = this.writeFiles(ownerOfRecord(got.record), page, files, { by: { kind: "owner" } });
+    let record: PageRecord;
+    try {
+      record = this.writeFiles(ownerOfRecord(got.record), page, files, { by: { kind: "owner", via: "page" } });
+    } catch (err) {
+      // Put together on the owner's word, what still does not fit is said to them, not in a model's terms.
+      if (keep !== "mine" || !was) throw err;
+      throw new Error(`Your version could not be put together with KOS's, so nothing was saved: ${err instanceof Error ? err.message : String(err)}. Use the new one, then make your edit again.`);
+    }
     this.lastEdit.set(id, now);
     return merged.length ? { ...record, merged } : record;
   }
@@ -967,7 +1018,12 @@ export class PageStore {
     const rel = folder ? join(folderOf(owner), id, MANIFEST) : join(folderOf(owner), `${id}.${kind === "html" ? "html" : "json"}`);
     const abs = this.workspace.resolve(rel);
     const target = folder ? dirname(abs) : abs;
+    // A folder there that is not this artifact's own (a first split onto a name already taken) is never written over.
+    if (folder && existsSync(target) && previous?.path !== rel && !moving) throw new Error(`${dirname(rel)} is already there and is not this artifact's, so KOS does not write over it; give the artifact another id`);
     const undo: (() => void)[] = [];
+    const ts = this.now();
+    const by = opts.by ?? currentAuthor();
+    let kept: Snapshot & { version: number };
     try {
       // An artifact moved between owners takes its history and captures with it, before anything else changes.
       if (moving) {
@@ -983,17 +1039,18 @@ export class PageStore {
         if (existsSync(target)) throw new Error(`${folder ? dirname(rel) : rel} is already there, so the artifact ${id} is not moved over it`);
       }
       const version = (this.versionNumbers(this.historyDir(owner, id)).at(-1) ?? 0) + 1;
-      if (typeof body === "string") {
+      // Files first in a hidden folder, then the version, then the files in place: a crash leaves history at or ahead of what shows, never behind it.
+      const staged = folder ? this.stageFolder(owner, id, body as ArtifactFiles, { kind: meta?.kind ?? "page", title, version, files: fileHashes(body as ArtifactFiles) }) : undefined;
+      if (staged) undo.push(() => rmSync(this.workspace.resolve(staged), { recursive: true, force: true }));
+      kept = this.keepVersion(owner, id, { at: ts, title, kind, ...(typeof body === "string" ? { body } : isSingle(body) ? { body: body[INDEX]! } : { files: body }), meta, ...(by ? { by } : {}) });
+      undo.push(() => rmSync(join(this.historyDir(owner, id), `${kept.version}.json`), { force: true }));
+      if (staged) this.swapFolder(staged, dirname(rel));
+      else {
         mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, body);
-      } else if (!folder) {
-        mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, body[INDEX]!);
-      } else {
-        writeFolder(target, body, { kind: meta?.kind ?? "page", title, version, files: fileHashes(body) });
+        writeFileSync(abs, typeof body === "string" ? body : body[INDEX]!);
       }
       if (moving) undo.push(() => rmSync(target, { recursive: true, force: true }));
-      this.writeRow({ id, projectSlug: projectSlug ?? WORKSPACE, title, path: rel, ts: this.now(), kind, meta: meta ? JSON.stringify(meta) : null, blob: blob?.blob ?? null, blobId: blob?.id ?? null });
+      this.writeRow({ id, projectSlug: projectSlug ?? WORKSPACE, title, path: rel, ts, kind, meta: meta ? JSON.stringify(meta) : null, blob: blob?.blob ?? null, blobId: blob?.id ?? null });
     } catch (err) {
       for (const step of undo.reverse()) step();
       throw err;
@@ -1001,8 +1058,6 @@ export class PageStore {
     // A page that changed kind, owner or form (one document, or files) leaves its old file or folder behind otherwise.
     if (previous && previous.path !== rel) this.removeStored(previous.path);
     const saved = this.row(id)!;
-    const by = opts.by ?? currentAuthor();
-    const kept = this.keepVersion(owner, id, { at: saved.updated_at, title, kind, ...(typeof body === "string" ? { body } : isSingle(body) ? { body: body[INDEX]! } : { files: body }), meta, ...(by ? { by } : {}) });
     const event: ArtifactVersionEvent = { id, version: kept.version, at: saved.updated_at, changed: kept.changed ?? [], parts: kept.parts ?? [], ...(by ? { by } : {}) };
     for (const watcher of this.watchers) watcher(event);
     if (projectSlug) this.manifest.touchProject(projectSlug);
@@ -1036,6 +1091,64 @@ export class PageStore {
 
   private historyDir(owner: PageOwner, id: string): string {
     return this.workspace.resolve(join(folderOf(owner), ".history", id));
+  }
+
+  /** Where a folder is written before it is put in place: hidden beside it, and named so a start after a crash finds it (recoverFolders). */
+  private stageFolder(owner: PageOwner, id: string, files: ArtifactFiles, manifest: Manifest): string {
+    const staged = join(folderOf(owner), `.${id}.${process.pid}.${Date.now()}.tmp`);
+    try {
+      mkdirSync(this.workspace.resolve(staged), { recursive: true });
+      for (const [path, text] of Object.entries(files)) {
+        const at = this.workspace.resolve(join(staged, path));
+        mkdirSync(dirname(at), { recursive: true });
+        writeFileSync(at, text);
+      }
+      writeFileSync(this.workspace.resolve(join(staged, MANIFEST)), `${JSON.stringify(manifest, null, 2)}\n`);
+    } catch (err) {
+      rmSync(this.workspace.resolve(staged), { recursive: true, force: true });
+      throw err;
+    }
+    return staged;
+  }
+
+  /** A staged folder put in place of the artifact's: the old one set aside as `<staged>.old` first, then removed. */
+  private swapFolder(staged: string, dir: string): void {
+    const from = this.workspace.resolve(staged);
+    const to = this.workspace.resolve(dir);
+    if (!existsSync(to)) return void renameSync(from, to);
+    const old = `${from}.old`;
+    renameSync(to, old);
+    renameSync(from, to);
+    rmSync(old, { recursive: true, force: true });
+  }
+
+  /**
+   * What a crash part way through a write left in the owners' folders: a
+   * staged folder never put in place is let go (its version, if kept, is
+   * ahead of what shows, never behind), and one set aside whose replacement
+   * never landed is put back.
+   */
+  private recoverFolders(): void {
+    const folders = ["artifacts", ...["projects", "blobs"].flatMap((top) => {
+      const at = this.workspace.resolve(top);
+      return existsSync(at) ? readdirSync(at).map((name) => join(top, name, top === "projects" ? "pages" : "artifacts")) : [];
+    })];
+    for (const folder of folders) {
+      let abs: string;
+      try {
+        abs = this.workspace.resolve(folder);
+      } catch {
+        continue;
+      }
+      if (!existsSync(abs)) continue;
+      for (const name of readdirSync(abs)) {
+        const left = /^\.(.+)\.\d+\.\d+\.tmp(\.old)?$/.exec(name);
+        if (!left) continue;
+        const target = join(abs, left[1]!);
+        if (left[2] && !existsSync(target)) renameSync(join(abs, name), target);
+        else rmSync(join(abs, name), { recursive: true, force: true });
+      }
+    }
   }
 
   /** An artifact's stored file, or its folder, taken away. */
@@ -1318,33 +1431,6 @@ function trashMoves(row: Row): [string, string][] {
   return [file, ...[".history", ".captures"].map((sub): [string, string] => [join(folderOf(from), sub, row.id), join(folderOf(null), sub, row.id)])];
 }
 
-/**
- * An artifact's files written as its folder, whole or not at all: into a
- * hidden folder beside it first, then put in its place, so a failure part
- * way leaves the folder as it was.
- */
-function writeFolder(dir: string, files: ArtifactFiles, manifest: Manifest): void {
-  const tmp = join(dirname(dir), `.${basename(dir)}.${process.pid}.${Date.now()}.tmp`);
-  try {
-    mkdirSync(tmp, { recursive: true });
-    for (const [path, text] of Object.entries(files)) {
-      const at = inside(tmp, path);
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, text);
-    }
-    writeFileSync(join(tmp, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
-    if (existsSync(dir)) {
-      const old = `${tmp}.old`;
-      renameSync(dir, old);
-      renameSync(tmp, dir);
-      rmSync(old, { recursive: true, force: true });
-    } else {
-      renameSync(tmp, dir);
-    }
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-}
 
 /**
  * A deck.json written without its notes keeps the notes it had for the
@@ -1370,4 +1456,35 @@ function keptNotes(before: string | undefined, after: string | undefined): { tex
   const notes = Object.fromEntries(kept.map((id) => [id, was.notes![id]!]));
   const text = JSON.stringify({ ...now, ...(kept.length ? { notes } : {}) }, null, after.includes("\n") ? 2 : undefined);
   return { text, kept, dropped };
+}
+
+/** A doc.json's sections, or none when it has no list. */
+const sectionsOf = (files: ArtifactFiles): string[] => {
+  try {
+    const v = JSON.parse(files["doc.json"] ?? "{}") as { sections?: unknown };
+    return Array.isArray(v.sections) ? v.sections.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * A doc's sections when the owner keeps theirs over KOS's change: the
+ * owner's order, then each section KOS added since, in its place after;
+ * a section the owner edited stays even if KOS took it out, and a file no
+ * section names goes, so the order and the files agree.
+ */
+function keptOrder(was: ArtifactFiles, mine: ArtifactFiles, live: ArtifactFiles, merged: ArtifactFiles): ArtifactFiles {
+  const before = sectionsOf(was);
+  const ours = sectionsOf(mine);
+  const added = sectionsOf(live).filter((id) => !before.includes(id) && !ours.includes(id));
+  const order = [...ours, ...added];
+  const out: ArtifactFiles = Object.fromEntries(Object.entries(merged).filter(([path]) => !path.startsWith("sections/")));
+  for (const id of order) {
+    const path = `sections/${id}.html`;
+    const text = merged[path] ?? mine[path] ?? live[path];
+    if (text !== undefined) out[path] = text;
+  }
+  out["doc.json"] = JSON.stringify({ sections: order.filter((id) => out[`sections/${id}.html`] !== undefined) });
+  return out;
 }

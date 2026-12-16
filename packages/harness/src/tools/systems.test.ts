@@ -856,6 +856,16 @@ describe("systems.migrate risk", () => {
       expect(store.view("garden")!.files).not.toHaveProperty("slides/plan.html");
     });
 
+    it("writes no older widget spec over an artifact of HTML, nor over an older spec without the version read", async () => {
+      const { slug } = JSON.parse((await run("systems.project_create", { name: "Garden", type: "tracker" })).content) as { slug: string };
+      expect((await run("artifacts.write", { project: slug, id: "beds", kind: "deck", title: "Beds", files: deck })).isError).toBe(false);
+      const spec = { id: "beds", title: "Beds", widgets: [{ type: "markdown", content: "x" }] };
+      expect((await run("artifacts.write", { project: slug, id: "beds", spec })).content).toMatch(/not written over as an older widget spec/);
+      expect((await run("artifacts.write", { project: slug, id: "old", spec: { ...spec, id: "old" } })).isError).toBe(false);
+      expect((await run("artifacts.write", { project: slug, id: "old", spec: { ...spec, id: "old", title: "Old" } })).content).toMatch(/say which version/);
+      expect((await run("artifacts.write", { project: slug, id: "old", spec: { ...spec, id: "old", title: "Old" }, base_version: 1 })).isError).toBe(false);
+    });
+
     it("keeps files.* out of an artifact's folder and holds artifacts.files to who may read it", async () => {
       const { slug } = JSON.parse((await run("systems.project_create", { name: "Garden", type: "tracker" })).content) as { slug: string };
       expect((await run("artifacts.write", { project: slug, id: "beds", kind: "deck", title: "Beds", files: deck })).isError).toBe(false);

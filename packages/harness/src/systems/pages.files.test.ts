@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -145,12 +145,12 @@ describe("artifacts kept as files", () => {
     pages.rename("plan", { title: "Plan 2" });
     expect(pages.history("plan").map((v) => [v.by, v.parts])).toEqual([
       [{ kind: "kos", chat: "chat-1" }, ["Style", "Section order", "Beds", "Garden plan"]],
-      [{ kind: "owner" }, ["Beds"]],
+      [{ kind: "owner", via: "page" }, ["Beds"]],
       [{ kind: "restore", from: 1 }, ["Beds"]],
       [undefined, []],
     ]);
     expect(heard).toHaveLength(3);
-    expect(heard[1]).toMatchObject({ id: "plan", version: 2, changed: ["sections/beds.html"], parts: ["Beds"], by: { kind: "owner" }, at: pages.history("plan")[1]!.at });
+    expect(heard[1]).toMatchObject({ id: "plan", version: 2, changed: ["sections/beds.html"], parts: ["Beds"], by: { kind: "owner", via: "page" }, at: pages.history("plan")[1]!.at });
   });
 
   it("deletes a slide with its place in the order, in one change, and refuses an orphan", () => {
@@ -228,6 +228,87 @@ describe("artifacts kept as files", () => {
     expect(existsSync(at("artifacts", "old.html"))).toBe(true);
     expect(existsSync(at("artifacts", "old"))).toBe(false);
     expect(html("old")).toBe(document);
+  });
+
+  it("refuses index.html written whole on an older version once anything changed, so the owner's edit is not lost", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    const inner = /<article data-doc>([\s\S]*)<\/article>/.exec(html("plan"))![1]!;
+    pages.applyEdit("plan", { doc: inner.replace("two in sun", "three in sun") }, pages.record("plan")!.updatedAt);
+    expect(() => pages.change("plan", { "index.html": "<article data-doc><h1>Mine</h1></article>" }, { base: 1 })).toThrow(/sections\/beds.html changed since/);
+    expect(() => pages.patch("plan", [{ find: "x", replace: "y" }], { path: "index.html", base: 1 })).toThrow(VersionConflict);
+    expect(html("plan")).toContain("three in sun");
+  });
+
+  it("reads no file through a link, and says why it cannot be read", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    const outside = join(root, "..", `outside-${Date.now()}.html`);
+    writeFileSync(outside, "<h2>Secret</h2><p>the owner's file</p>");
+    try {
+      rmSync(at("artifacts", "plan", "sections", "beds.html"));
+      symlinkSync(outside, at("artifacts", "plan", "sections", "beds.html"));
+      expect(pages.get("plan")).toBeUndefined();
+      expect(pages.whyUnreadable("plan")).toMatch(/sections\/beds.html is missing, or is a link/);
+      // A linked folder on the way is refused the same.
+      rmSync(at("artifacts", "plan", "sections"), { recursive: true });
+      mkdirSync(join(root, "..", `outdir-${process.pid}`), { recursive: true });
+      symlinkSync(join(root, "..", `outdir-${process.pid}`), at("artifacts", "plan", "sections"));
+      expect(pages.get("plan")).toBeUndefined();
+    } finally {
+      rmSync(outside, { force: true });
+      rmSync(join(root, "..", `outdir-${process.pid}`), { recursive: true, force: true });
+    }
+  });
+
+  it("draws a file changed on disk and says so, and reads a broken manifest as a reason, not a throw", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    writeFileSync(at("artifacts", "plan", "sections", "beds.html"), "<h2>Beds</h2><p>Edited outside.</p>");
+    expect(html("plan")).toContain("Edited outside.");
+    expect(pages.view("plan")!.changedOnDisk).toEqual(["sections/beds.html"]);
+    writeFileSync(at("artifacts", "plan", "manifest.json"), "{not json");
+    expect(pages.get("plan")).toBeUndefined();
+    expect(pages.whyUnreadable("plan")).toMatch(/not KOS's index/);
+  });
+
+  it("puts back a folder a crash left set aside, lets a staged one go, and never splits over a folder that is not the artifact's", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    const dir = at("artifacts", "q3");
+    const aside = at("artifacts", ".q3.1.2.tmp.old");
+    renameSync(dir, aside);
+    mkdirSync(at("artifacts", ".q3.1.3.tmp"), { recursive: true });
+    pages = new PageStore(ws.db, ws, new ProjectManifest(ws.db), () => (clock += EDIT_GAP_MS + 1));
+    expect(existsSync(dir)).toBe(true);
+    expect(existsSync(aside)).toBe(false);
+    expect(existsSync(at("artifacts", ".q3.1.3.tmp"))).toBe(false);
+    expect(pages.view("q3")!.files).toEqual(DECK);
+    // A folder of the owner's own, named as a one-document deck's id, is not written over by its split.
+    pages.writeHtml(null, { id: "old", kind: "deck", title: "Old", html: LEGACY_DECK });
+    mkdirSync(at("artifacts", "old"), { recursive: true });
+    writeFileSync(at("artifacts", "old", "notes.txt"), "mine");
+    expect(() => pages.change("old", { "slides/plan.html": '<section id="plan"><h2>The plan</h2></section>' }, { base: 1 })).toThrow(/is already there and is not this artifact's/);
+    expect(readFileSync(at("artifacts", "old", "notes.txt"), "utf8")).toBe("mine");
+    expect(existsSync(at("artifacts", "old.html"))).toBe(true);
+    expect(pages.latestVersion("old")).toBe(1);
+  });
+
+  it("keeps the owner's version when both changed the order: their sections, then KOS's new one, and their edited section even if KOS took it out", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    const opened = pages.record("plan")!.updatedAt;
+    const inner = /<article data-doc>([\s\S]*)<\/article>/.exec(html("plan"))![1]!;
+    // KOS adds a section; the owner, on the version they opened, adds one of their own.
+    pages.change("plan", { "doc.json": JSON.stringify({ sections: ["intro", "beds", "water"] }), "sections/water.html": "<h2>Water</h2><p>Drip.</p>" }, { base: 1 });
+    const theirs = `${inner}<h2>Compost</h2><p>Two bins.</p>`;
+    expect(() => pages.applyEdit("plan", { doc: theirs }, opened)).toThrow(/Your draft is kept/);
+    pages.applyEdit("plan", { doc: theirs }, opened, { keep: "mine" });
+    expect(JSON.parse(pages.view("plan")!.files["doc.json"]!)).toEqual({ sections: ["intro", "beds", "compost", "water"] });
+    expect(html("plan")).toContain("Two bins.");
+    expect(html("plan")).toContain("Drip.");
+    // KOS takes out the section the owner is editing; keeping theirs brings it back.
+    const reopened = pages.record("plan")!.updatedAt;
+    const now = /<article data-doc>([\s\S]*)<\/article>/.exec(html("plan"))![1]!;
+    pages.change("plan", { "doc.json": JSON.stringify({ sections: ["intro", "compost", "water"] }), "sections/beds.html": null }, { base: pages.latestVersion("plan") });
+    pages.applyEdit("plan", { doc: now.replace("two in sun", "all in sun") }, reopened, { keep: "mine" });
+    expect(JSON.parse(pages.view("plan")!.files["doc.json"]!).sections).toEqual(["intro", "beds", "compost", "water"]);
+    expect(html("plan")).toContain("all in sun");
   });
 
   it("leaves as one document what does not split unchanged, and says to change it whole", () => {
