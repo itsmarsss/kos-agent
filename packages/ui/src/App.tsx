@@ -9,7 +9,6 @@ import {
   type BrowserTabInfo,
   type BuildRecord,
   type CronJob,
-  type FactRow,
   type AnyPagePayload,
   type PageSummary,
   type PendingAction,
@@ -71,7 +70,7 @@ import { jobTitle, lastRunWords } from "./schedulewords.js";
 
 
 /** The poll's feeds a page waits on before it may say it is empty. */
-type Feed = "projects" | "crons" | "activity" | "memory" | "runs" | "conversations";
+type Feed = "projects" | "crons" | "activity" | "runs" | "conversations";
 
 /** The nav entries a switched-off calendar takes away. */
 const CALENDAR_HIDDEN: ReadonlySet<Route["name"]> = new Set(["calendar"]);
@@ -119,8 +118,6 @@ export function App(): React.ReactElement {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [pages, setPages] = useState<PageSummary[]>([]);
   const [activity, setActivity] = useState<AuditRecord[]>([]);
-  const [facts, setFacts] = useState<FactRow[]>([]);
-  const [factTags, setFactTags] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   /** Pending actions being decided right now. */
   const [deciding, setDeciding] = useState<ReadonlySet<number>>(new Set());
@@ -300,7 +297,6 @@ export function App(): React.ReactElement {
       api.crons(),
       api.pages(),
       api.activity(200),
-      api.memory(300),
       api.runs(200, false),
       api.conversations(),
       api.builds(),
@@ -310,13 +306,12 @@ export function App(): React.ReactElement {
     run.end();
     // A later refresh (decide's, say) has answered already: what this one read is older.
     if (!run.newest()) return;
-    const [s, a, p, c, pg, act, mem, r, convos, ag, ib, br] = settled;
+    const [s, a, p, c, pg, act, r, convos, ag, ib, br] = settled;
     const answered = (
       [
         ["projects", p],
         ["crons", c],
         ["activity", act],
-        ["memory", mem],
         ["runs", r],
         ["conversations", convos],
       ] as const
@@ -339,10 +334,6 @@ export function App(): React.ReactElement {
     apply(c, setCrons);
     apply(pg, setPages);
     apply(act, (v) => setActivity(v.tools));
-    apply(mem, (v) => {
-      setFacts(v.facts ?? []);
-      setFactTags(v.tags ?? []);
-    });
     apply(r, setRuns);
     apply(convos, setConversations);
     // The sheet's transcript is the orchestrator's own thread, not whichever
@@ -1595,10 +1586,6 @@ export function App(): React.ReactElement {
   if (route.name === "memory") {
     return shell(
       <MemoryPage
-        onNotice={(text) => toast.success(text)}
-        facts={facts}
-        loading={!read.has("memory")}
-        tags={factTags}
         {...(projectNames ? { projectNames } : {})}
         conversations={conversations}
         onChanged={() => void refresh()}

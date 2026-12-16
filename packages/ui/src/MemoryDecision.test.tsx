@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ReviewItem } from "./api.js";
-import { MemoryDecision } from "./MemoryPage.js";
+import { MemoryDecision } from "./memorydecide.js";
 
 /**
  * A decision shows what each claim says, not only what it is called, and

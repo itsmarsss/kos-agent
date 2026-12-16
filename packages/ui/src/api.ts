@@ -1483,6 +1483,38 @@ export interface FactRow {
   pinned?: boolean;
   updatedAt?: number;
   createdAt?: number;
+  /** How many turns it was put in front of the model, and when last. */
+  useCount?: number;
+  lastUsedAt?: number | null;
+}
+
+/** One line of the log a claim was drawn from: who said it, where, and whether it came from outside. */
+export interface MemoryEvidence {
+  id: number;
+  ts: number;
+  role: string;
+  text: string;
+  conversationId: string | null;
+  projectSlug: string | null;
+  caller: string;
+  trust: string;
+}
+
+/** What was done to a claim: added, superseded, pinned, merged, archived; by whom and when. */
+export interface MemoryRevision {
+  action: string;
+  actor: string | null;
+  at: number;
+  detail: string | null;
+}
+
+/** Where a claim came from and what came before it; `claim` is null once it is gone. */
+export interface MemoryTrace {
+  key: string;
+  claim: FactRow | null;
+  before?: FactRow[];
+  revisions?: MemoryRevision[];
+  evidence?: MemoryEvidence[];
 }
 
 /** The server's own sentence when it sent one, else something serviceable. */
@@ -2344,8 +2376,11 @@ export const api = {
     post<{ id: string; removed: boolean }>("/api/conversations/delete", { id }),
   memory: (limit = 200) =>
     get<{ facts: FactRow[]; tags: string[] }>(`/api/memory?limit=${limit}`),
-  pinMemory: (key: string, pinned: boolean) =>
-    post<FactRow>("/api/memory/pin", { key, pinned }),
+  /** Where a claim came from, what it replaced, and what was done to it. */
+  memoryTrace: (key: string, scope?: string) =>
+    get<MemoryTrace>(`/api/memory/trace?key=${encodeURIComponent(key)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}`),
+  pinMemory: (key: string, pinned: boolean, scope?: string) =>
+    post<FactRow>("/api/memory/pin", { key, pinned, ...(scope ? { scope } : {}) }),
   memoryReview: () =>
     get<{ pending: ReviewItem[]; recent: ReviewItem[]; pages: { name: string; path: string; updatedAt: number }[]; edited: string[] }>("/api/memory/review"),
   memoryChanges: (limit = 50) => get<{ changes: MemoryChange[] }>(`/api/memory/changes?limit=${limit}`),
@@ -2364,15 +2399,19 @@ export const api = {
     value: string,
     kind: "fact" | "preference" = "fact",
     tags?: string[],
+    scope?: string,
   ) =>
     post<FactRow>("/api/memory", {
       key,
       value,
       kind,
-      ...(tags?.length ? { tags } : {}),
+      // Given, even empty: an edit that clears the tags clears them; left out, they are kept.
+      ...(tags ? { tags } : {}),
+      ...(scope ? { scope } : {}),
     }),
-  deleteMemory: (key: string) =>
-    post<{ key: string; removed: boolean }>("/api/memory/delete", { key }),
+  /** Forget a claim for good: in its scope when given, else every claim under the key. */
+  deleteMemory: (key: string, scope?: string) =>
+    post<{ key: string; removed: boolean }>("/api/memory/delete", { key, ...(scope ? { scope } : {}) }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card. */
   approve: (id: number, remember = false, code?: string) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {
