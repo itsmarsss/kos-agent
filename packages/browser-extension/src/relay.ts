@@ -129,6 +129,43 @@ export function isWebPage(url: string): boolean {
   return isWebUrl(url) || /^blob:https?:\/\//i.test(url) || url.startsWith("chrome-error://chromewebdata/");
 }
 
+/** A url's host as compared, and its port, its scheme's when it names none; undefined for one that is not http(s). */
+function placeOf(url: string): { host: string; port: number } | undefined {
+  let at: URL;
+  try {
+    at = new URL(url.replace(/^(blob|filesystem):/i, ""));
+  } catch {
+    return undefined;
+  }
+  if (at.protocol !== "http:" && at.protocol !== "https:") return undefined;
+  return { host: at.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, ""), port: Number(at.port || (at.protocol === "https:" ? 443 : 80)) };
+}
+
+/** A loopback name or an address: many programs answer on one, each on its own port. */
+function sharedHost(host: string): boolean {
+  return host === "localhost" || host.endsWith(".localhost") || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":");
+}
+
+/**
+ * Whether a page is a paired KOS's own: its dashboard, its API or its
+ * sites. A name KOS is reached by (a tailnet's, a tunnel's) is KOS's on
+ * every port, its sites beside its dashboard. On a loopback name or an
+ * address, where the owner's other programs answer too, only KOS's own
+ * ports are: the dashboard and the sites after it, and from a pairing by
+ * the Wi-Fi listener (the dashboard's port plus two) the two before it.
+ * KOS never drives its own pages in the owner's Chrome, where the owner is
+ * signed in to them: an injected step could approve its own asks.
+ */
+export function isKosPage(url: string, kos: readonly string[]): boolean {
+  const page = placeOf(url);
+  if (!page) return false;
+  return kos.some((k) => {
+    const paired = placeOf(k);
+    if (!paired || paired.host !== page.host) return false;
+    return !sharedHost(page.host) || (page.port >= paired.port - 2 && page.port <= paired.port + 1);
+  });
+}
+
 /** The world KOS's hands make for their page-side scripts (WORLD in packages/browser/src/page.ts): the one world KOS may make. */
 export const HANDS_WORLD = "kos-hands";
 

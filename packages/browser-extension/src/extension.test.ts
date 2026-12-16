@@ -15,7 +15,7 @@ import { CURSOR } from "./cursorlook.js";
 import { installOverlay } from "./overlay.js";
 import { aimOf, middleOf } from "./pointer.js";
 import { adding, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
-import { checkCommand, checkFrameCommand, forwarded, isWebPage, isWebUrl, Worlds } from "./relay.js";
+import { checkCommand, checkFrameCommand, forwarded, isKosPage, isWebPage, isWebUrl, Worlds } from "./relay.js";
 import { GRACE_MS, Session } from "./session.js";
 import { DEFAULTS, DEFAULT_HIDDEN, asksFirst, isHidden, readSettings, siteOf, themeOf } from "./settings.js";
 
@@ -115,6 +115,17 @@ describe("what reaches a tab", () => {
   it("drives a tab only while it is on a web page, a web page's blob or Chrome's page for one that would not load", () => {
     for (const url of ["https://example.com/", "about:blank", "blob:https://example.com/0f1e", "chrome-error://chromewebdata/"]) expect(isWebPage(url)).toBe(true);
     for (const url of ["chrome://settings/", "chrome-extension://abc/popup.html", "file:///etc/passwd", "devtools://devtools/x", "view-source:https://example.com", "blob:chrome-extension://abc/1"]) expect(isWebPage(url)).toBe(false);
+  });
+
+  it("knows a paired KOS's own pages, its dashboard and its sites, and nothing else", () => {
+    const kos = ["https://kos.example.ts.net", "http://127.0.0.1:4317"];
+    for (const url of ["https://kos.example.ts.net/#/inbox", "https://KOS.example.ts.net.:8443/apps/x", "http://kos.example.ts.net/", "blob:https://kos.example.ts.net/0f1e", "http://127.0.0.1:4317/", "http://127.0.0.1:4318/site/", "http://127.0.0.1:4315/"]) {
+      expect(isKosPage(url, kos), url).toBe(true);
+    }
+    for (const url of ["https://example.ts.net/", "https://evil.kos.example.ts.net/", "http://127.0.0.1:5173/", "http://localhost:4317/", "about:blank", "chrome://settings/", "not a url"]) {
+      expect(isKosPage(url, kos), url).toBe(false);
+    }
+    expect(isKosPage("https://kos.example.ts.net/", [])).toBe(false);
   });
 
   it("never finds a node inside the browser's own shadow roots, which hold each field's text", () => {
