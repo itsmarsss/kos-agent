@@ -168,6 +168,7 @@ describe("an app the agent wrote, on the sites' origin", () => {
     const heard: { method: string; headers: Record<string, unknown> }[] = [];
     const app = createServer((req, res) => {
       heard.push({ method: req.method ?? "", headers: req.headers });
+      res.setHeader("set-cookie", "__Host-kos-session=planted.x; Path=/; Secure");
       res.end("app");
     });
     await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
@@ -182,6 +183,8 @@ describe("an app the agent wrote, on the sites' origin", () => {
     try {
       const res = await fetch(`${base}/apps/shop/api/items`, { method: "POST", headers: { authorization: "Bearer t", "x-kos-token": "t", "x-kos-write": "k", cookie: "a=b", "x-app": "1" }, body: "{}" });
       expect(await res.text()).toBe("app");
+      // Nor sets one: cookies are not kept apart by port, so it would land on the dashboard's host.
+      expect(res.headers.get("set-cookie")).toBeNull();
       expect(heard[0]!.method).toBe("POST");
       for (const proof of ["authorization", "x-kos-token", "x-kos-write", "cookie"]) expect(heard[0]!.headers[proof], proof).toBeUndefined();
       expect(heard[0]!.headers["x-app"]).toBe("1");

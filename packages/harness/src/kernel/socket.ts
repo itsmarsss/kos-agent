@@ -6,7 +6,7 @@ import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
 import type { Kernel } from "./kernel.js";
 import type { BrowserSessions } from "./browsersessions.js";
-import { holdsToken, ownHost, sameSecret } from "./server.js";
+import { authorized, browserSessionOf, ownHost, sameSecret } from "./server.js";
 import { SOCKET_TICKET_TTL_MS, validSignature } from "./signedurl.js";
 
 /**
@@ -80,6 +80,14 @@ export function originAllowed(req: IncomingMessage, allowedOrigins: string[] = [
 export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOptions = {}): DashboardSocket {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   let next = 1;
+  /** Sockets a remembered browser's cookie opened, by its session: closed when it is revoked or signed out. */
+  const bySession = new Map<string, Set<WebSocket>>();
+  const stopWatching = options.sessions?.onRevoked((ids) => {
+    for (const id of ids) {
+      for (const ws of bySession.get(id) ?? []) ws.close(4001, "signed out");
+      bySession.delete(id);
+    }
+  });
   /** Tickets already spent, kept until they would have lapsed anyway. */
   const spent = new Map<string, number>();
   /**
@@ -102,7 +110,10 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
       if (url.split("?")[0] !== SOCKET_PATH) return false;
       const params = new URL(url, "http://kos").searchParams;
       const ours = ownHost(req.headers.host, options.hostNames ?? []) && originAllowed(req, options.allowedOrigins);
-      const holder = options.token !== undefined && ours && (holdsToken({ method: "GET", path: SOCKET_PATH, headers: req.headers }, options) || ticketed(url, options.token));
+      const asked = { method: "GET", path: SOCKET_PATH, headers: req.headers };
+      const byToken = options.token !== undefined && ours && (authorized(asked, options.token) || ticketed(url, options.token));
+      const session = options.token !== undefined && ours && !byToken ? browserSessionOf(asked, options.sessions) : undefined;
+      const holder = byToken || session !== undefined;
       if (!ours || (options.token !== undefined && !holder)) {
         socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
         return true;
@@ -110,10 +121,19 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
       // A hand on the browser is the page's that holds this boot's key, or the token's.
       const key = params.get("key") ?? undefined;
       const hands = holder || (options.writeKey !== undefined && sameSecret(key, options.writeKey));
-      wss.handleUpgrade(req, socket, head, (ws) => serve(kernel, ws, `window-${next++}`, hands));
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        if (session) {
+          const open = bySession.get(session.id) ?? new Set<WebSocket>();
+          open.add(ws);
+          bySession.set(session.id, open);
+          ws.on("close", () => open.delete(ws));
+        }
+        serve(kernel, ws, `window-${next++}`, hands);
+      });
       return true;
     },
     close() {
+      stopWatching?.();
       for (const client of wss.clients) client.terminate();
       wss.close();
     },

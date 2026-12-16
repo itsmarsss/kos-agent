@@ -26,7 +26,7 @@ import { ArtifactTrashed, EditConflict, type PageStore } from "../systems/pages.
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
-import { browserLabel, overHttps, sessionCookie, sessionCookieOf, type BrowserSession, type BrowserSessions } from "./browsersessions.js";
+import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
 import { signUrl, signedUrlValid, signingTtl } from "./signedurl.js";
 import { MAINTENANCE } from "./caretaker.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
@@ -772,6 +772,9 @@ export async function handleApiRequest(
     return { status: 403, body: { error: "a change to KOS is asked from the dashboard itself, not from another site" } };
   }
 
+  // Signing a browser out takes no token: it revokes only the session its cookie proves, and clears a stale one.
+  if (method === "POST" && path === SIGN_OUT_ROUTE) return signOutBrowser(req, options);
+
   // A configured token guards every route. Reads leak workspace state just as
   // surely as writes change it. With no token the server is loopback-only.
   if (options.token && !holdsToken(req, options) && !signedRead(req, options.token)) {
@@ -787,6 +790,8 @@ export async function handleApiRequest(
 
   // An address for a browser to fetch by itself (an image, a player, a framed PDF), signed for a holder of the token.
   if (method === "GET" && path === SIGN_ROUTE) {
+    // A tab holding the token signs; a remembered browser's cookie goes with each fetch itself, and a ticket made by it would outlive a revoke.
+    if (options.token && !authorized(req, options.token)) return { status: 403, body: { error: "an address is signed for a tab holding the dashboard token" } };
     const url = queryParams(req.url).get("url") ?? "";
     if (signingTtl(url) === undefined) return { status: 400, body: { error: "only a file, a picture, a thumbnail or the socket is signed" } };
     return ok(options.token ? signUrl(url, options.token) : { url, expiresAt: null });
@@ -3705,22 +3710,19 @@ function browserSessionsRoute(req: ApiRequest, body: Record<string, unknown>, op
   const { method, path } = req;
   const sessions = options.sessions;
   const headers = req.headers ?? {};
-  const held = sessionCookieOf(header(headers, "cookie"));
   const secure = overHttps(header(headers, "x-forwarded-proto"), header(headers, "origin"));
-  const current = sessions?.idOf(held?.value);
-  // Taken back under the name the browser holds it by.
-  const signOut = { "set-cookie": sessionCookie(null, held?.secure ?? secure) };
+  const current = heldSession(req, sessions)?.session.id;
+  const signOut = signOutCookie(req);
   if (method === "GET" && path === SESSIONS_ROUTE) {
     return { status: 200, body: { on: sessions !== undefined, current: current ?? null, sessions: sessions?.list() ?? [] } };
   }
   if (method !== "POST") return undefined;
-  if (path === `${SESSIONS_ROUTE}/sign-out`) {
-    if (current) sessions?.revoke(current);
-    return { status: 200, body: { signedOut: current ?? null }, headers: signOut };
-  }
+  if (path === SIGN_OUT_ROUTE) return signOutBrowser(req, options);
   if (!sessions) return { status: 400, body: { error: "KOS has no dashboard token, so there is no browser to remember: set KOS_DASHBOARD_TOKEN first." } };
   if (path === SESSIONS_ROUTE) {
     if (options.token === undefined || !authorized(req, options.token)) return { status: 403, body: { error: "Remembering a browser takes the dashboard token itself, typed in Settings." } };
+    // Over plain http beyond this machine anyone on the way could read the cookie, and with it the dashboard.
+    if (!secure && !loopbackName(header(headers, "host"))) return { status: 400, body: { error: "A browser is remembered only over https, or on this machine; this one keeps the token for the tab instead." } };
     const { session, cookie } = sessions.create(browserLabel(header(headers, "user-agent")));
     return { status: 200, body: { session }, headers: { "set-cookie": sessionCookie(cookie, secure) } };
   }
@@ -3739,14 +3741,35 @@ function browserSessionsRoute(req: ApiRequest, body: Record<string, unknown>, op
   return undefined;
 }
 
+const SIGN_OUT_ROUTE = `${SESSIONS_ROUTE}/sign-out`;
+
+/** The Set-Cookie that takes the browser's cookie back, under the name it holds it by. */
+function signOutCookie(req: ApiRequest): Record<string, string> {
+  const headers = req.headers ?? {};
+  const held = sessionCookiesOf(header(headers, "cookie"))[0];
+  return { "set-cookie": sessionCookie(null, held?.secure ?? overHttps(header(headers, "x-forwarded-proto"), header(headers, "origin"))) };
+}
+
+/**
+ * Sign this browser out: its session revoked when its cookie opens one, and
+ * the cookie taken back either way. Answered without the token, so a browser
+ * holding a stale cookie can be rid of it; it reveals nothing, and revokes
+ * only the session the cookie itself proves.
+ */
+function signOutBrowser(req: ApiRequest, options: DashboardServerOptions): ApiResponse {
+  const current = heldSession(req, options.sessions)?.session.id;
+  if (current) options.sessions?.revoke(current);
+  return { status: 200, body: { signedOut: current ?? null }, headers: signOutCookie(req) };
+}
+
 /**
  * A remembered browser's cookie sent again once a day, its lifetime moved on
  * with the session's, so a browser in use stays signed in.
  */
 function renewedCookie(req: ApiRequest, options: DashboardServerOptions): Record<string, string> {
-  const held = sessionCookieOf(header(req.headers ?? {}, "cookie"));
-  if (!held || !options.sessions || !browserSessionOf(req, options.sessions) || !options.sessions.renew(held.value)) return {};
-  return { "set-cookie": sessionCookie(held.value, held.secure) };
+  const held = heldSession(req, options.sessions);
+  if (!held || !options.sessions?.renew(held.cookie.value)) return {};
+  return { "set-cookie": sessionCookie(held.cookie.value, held.cookie.secure) };
 }
 
 /** Two secrets compared in constant time, so the time an answer takes says nothing of how much of one was right. */
@@ -3771,20 +3794,52 @@ export function holdsToken(req: ApiRequest, options: { token?: string; sessions?
   return authorized(req, options.token) || browserSessionOf(req, options.sessions) !== undefined;
 }
 
-/**
- * The remembered browser a request comes from, if its cookie opens one and
- * it comes from the dashboard's own page or the address bar. A frame on an
- * opaque origin (an artifact's), a site on the sites port and any other
- * page get nothing for it, whatever their browser sends. A change by cookie
- * must name its Origin, which crossSiteWrite has held to the dashboard's.
- */
+/** The remembered browser a request comes from, by the session its cookie opens (browserSessionOf). */
 export function browserSessionOf(req: ApiRequest, sessions: BrowserSessions | undefined): BrowserSession | undefined {
+  return heldSession(req, sessions)?.session;
+}
+
+/**
+ * The remembered browser a request comes from, and the cookie that opened
+ * it, when the request comes from the dashboard's own page or the address
+ * bar. A frame on an opaque origin (an artifact's), a site on the sites port
+ * and any other page get nothing for it, whatever their browser sends: by
+ * Sec-Fetch-Site where the browser sends it, and by an Origin or Referer
+ * naming another origin, host and port, where it does not (plain http on a
+ * LAN name). A change by cookie must name its Origin, which crossSiteWrite
+ * has held to the dashboard's. A cookie set over plain http counts only on
+ * this machine.
+ */
+function heldSession(req: ApiRequest, sessions: BrowserSessions | undefined): { session: BrowserSession; cookie: HeldCookie } | undefined {
   if (!sessions) return undefined;
   const headers = req.headers ?? {};
   const site = header(headers, "sec-fetch-site")?.toLowerCase();
   if (site !== undefined && site !== "same-origin" && site !== "none") return undefined;
   if (changes(req) && header(headers, "origin") === undefined) return undefined;
-  return sessions.verify(sessionCookieOf(header(headers, "cookie"))?.value);
+  if (namesAnotherOrigin(headers)) return undefined;
+  const local = loopbackName(header(headers, "host"));
+  for (const cookie of sessionCookiesOf(header(headers, "cookie"))) {
+    if (!cookie.secure && !local) continue;
+    const session = sessions.verify(cookie.value);
+    if (session) return { session, cookie };
+  }
+  return undefined;
+}
+
+/** Whether a request's Origin or Referer names an origin other than the dashboard's, as the request or a proxy in front names its host. */
+function namesAnotherOrigin(headers: Record<string, string | string[] | undefined>): boolean {
+  const own = [header(headers, "host"), header(headers, "x-forwarded-host")].filter((h): h is string => !!h).map((h) => h.toLowerCase());
+  for (const from of [header(headers, "origin"), header(headers, "referer")]) {
+    if (from === undefined) continue;
+    let host: string;
+    try {
+      host = new URL(from).host.toLowerCase();
+    } catch {
+      return true;
+    }
+    if (!own.includes(host)) return true;
+  }
+  return false;
 }
 
 /** Whether a request carries the dashboard's token, as a bearer or as x-kos-token. */
@@ -4281,10 +4336,14 @@ const MIME: Record<string, string> = {
  * only a browser's word is worth checking here.
  */
 export function servesWriteKey(headers: Record<string, string | string[] | undefined>): boolean {
-  const host = (header(headers, "host") ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
-  const loopback = host === "localhost" || host === "::1" || (isIP(host) === 4 && host.startsWith("127."));
   const site = header(headers, "sec-fetch-site")?.toLowerCase();
-  return loopback && (site === undefined || site === "same-origin" || site === "none");
+  return loopbackName(header(headers, "host")) && (site === undefined || site === "same-origin" || site === "none");
+}
+
+/** Whether a Host header names this machine by a loopback name or address. */
+function loopbackName(hostHeader: string | undefined): boolean {
+  const host = (hostHeader ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "::1" || (isIP(host) === 4 && host.startsWith("127."));
 }
 
 /** The dashboard's page with this boot's write key in a meta, before its head ends. */

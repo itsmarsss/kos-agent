@@ -63,6 +63,7 @@ export class BrowserSessions {
   private readonly dir: string;
   private readonly tag: string;
   private sessions: Kept[];
+  private readonly revokedListeners = new Set<(ids: readonly string[]) => void>();
 
   constructor(
     private readonly token: string,
@@ -111,11 +112,6 @@ export class BrowserSessions {
     return true;
   }
 
-  /** The session a cookie's value names, unchecked for use; for saying which row is this browser. */
-  idOf(cookie: string | undefined): string | undefined {
-    return this.match(cookie)?.id;
-  }
-
   list(): BrowserSession[] {
     const at = this.now();
     return this.sessions.filter((s) => s.expiresAt > at).sort((a, b) => b.lastUsedAt - a.lastUsedAt).map(shown);
@@ -126,7 +122,18 @@ export class BrowserSessions {
     this.sessions = this.sessions.filter((s) => s.id !== id);
     if (this.sessions.length === before) return false;
     this.write();
+    this.revoked([id]);
     return true;
+  }
+
+  /** Told the ids of sessions as they are revoked, so what each opened (a socket) closes with it. Returns what stops telling. */
+  onRevoked(listener: (ids: readonly string[]) => void): () => void {
+    this.revokedListeners.add(listener);
+    return () => this.revokedListeners.delete(listener);
+  }
+
+  private revoked(ids: readonly string[]): void {
+    for (const listener of this.revokedListeners) listener(ids);
   }
 
   /** Give a remembered browser a name of the owner's; undefined when there is none by that id. */
@@ -140,10 +147,11 @@ export class BrowserSessions {
   }
 
   revokeAll(): number {
-    const count = this.sessions.length;
+    const ids = this.sessions.map((s) => s.id);
     this.sessions = [];
     this.write();
-    return count;
+    this.revoked(ids);
+    return ids.length;
   }
 
   private match(cookie: string | undefined): Kept | undefined {
@@ -186,15 +194,23 @@ function shown(kept: Kept): BrowserSession {
   return { id: kept.id, label: kept.label, createdAt: kept.createdAt, lastUsedAt: kept.lastUsedAt, expiresAt: kept.expiresAt };
 }
 
-/** The remembered browser's cookie a request carries, if any, and whether it is the __Host- one, which wins. */
-export function sessionCookieOf(cookieHeader: string | undefined): { value: string; secure: boolean } | undefined {
-  if (!cookieHeader) return undefined;
+/** A session cookie a request carries, and whether it came under the __Host- name. */
+export interface HeldCookie {
+  value: string;
+  secure: boolean;
+}
+
+/**
+ * Every remembered browser's cookie a request carries, the __Host- ones
+ * first. Each is tried: a page on another port of the same host (the sites)
+ * can set a cookie of the same name, and the browser may send it first, so
+ * taking only the first would let it hide the owner's.
+ */
+export function sessionCookiesOf(cookieHeader: string | undefined): HeldCookie[] {
+  if (!cookieHeader) return [];
   const pairs = cookieHeader.split(";").map((p) => p.trim().split("="));
-  const named = (name: string): string | undefined => pairs.find(([k]) => k === name)?.slice(1).join("=");
-  const secure = named(SECURE_COOKIE);
-  if (secure) return { value: secure, secure: true };
-  const plain = named(PLAIN_COOKIE);
-  return plain ? { value: plain, secure: false } : undefined;
+  const named = (name: string, secure: boolean): HeldCookie[] => pairs.filter(([k]) => k === name).map((p) => ({ value: p.slice(1).join("="), secure })).filter((c) => c.value !== "");
+  return [...named(SECURE_COOKIE, true), ...named(PLAIN_COOKIE, false)];
 }
 
 /**

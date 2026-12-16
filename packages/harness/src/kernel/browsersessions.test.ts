@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import type { Server } from "node:http";
+import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { BrowserSessions, SESSION_TTL_MS, browserLabel, overHttps, sessionCookie, sessionCookieOf } from "./browsersessions.js";
+import { BrowserSessions, SESSION_TTL_MS, browserLabel, overHttps, sessionCookie, sessionCookiesOf } from "./browsersessions.js";
 import { Kernel } from "./kernel.js";
 import { createDashboardServer, holdsToken } from "./server.js";
+import { createDashboardSocket } from "./socket.js";
+import WebSocket from "ws";
 
 const TOKEN = "a".repeat(64);
 const DAY = 24 * 60 * 60 * 1000;
@@ -99,9 +101,9 @@ describe("remembered browsers", () => {
     expect(sessionCookie("id.s", true)).toBe(`__Host-kos-session=id.s; Path=/; Max-Age=${SESSION_TTL_MS / 1000}; HttpOnly; SameSite=Strict; Secure`);
     expect(sessionCookie("id.s", false)).toBe(`kos-session=id.s; Path=/; Max-Age=${SESSION_TTL_MS / 1000}; HttpOnly; SameSite=Strict`);
     expect(sessionCookie(null, true)).toMatch(/^__Host-kos-session=; Path=\/; Max-Age=0;/);
-    expect(sessionCookieOf("a=b; kos-session=p.q; __Host-kos-session=s.t")).toEqual({ value: "s.t", secure: true });
-    expect(sessionCookieOf("kos-session=p.q")).toEqual({ value: "p.q", secure: false });
-    expect(sessionCookieOf("other=1")).toBeUndefined();
+    expect(sessionCookiesOf("a=b; kos-session=p.q; __Host-kos-session=s.t; __Host-kos-session=u.v")).toEqual([{ value: "s.t", secure: true }, { value: "u.v", secure: true }, { value: "p.q", secure: false }]);
+    expect(sessionCookiesOf("kos-session=p.q")).toEqual([{ value: "p.q", secure: false }]);
+    expect(sessionCookiesOf("other=1")).toEqual([]);
     expect(overHttps("https", undefined)).toBe(true);
     expect(overHttps(undefined, "https://kos.example.ts.net")).toBe(true);
     expect(overHttps("http", "http://127.0.0.1:4317")).toBe(false);
@@ -229,6 +231,92 @@ describe("a remembered browser's cookie, at the server", () => {
     expect(sessions.list()[0]!.label).toBe("Work laptop");
     expect((await rename({ id, label: " " })).status).toBe(400);
     expect((await rename({ id: "nobody", label: "x" })).status).toBe(400);
+  });
+
+  it("opens nothing for a request whose Origin or Referer names another origin, as a plain-http page sends no Sec-Fetch-Site", async () => {
+    const cookie = await signIn();
+    const other = base.replace(/:(\d+)$/, (_, p: string) => `:${Number(p) + 1}`);
+    expect(await status({ cookie, referer: `${base}/#/inbox` })).toBe(200);
+    expect(await status({ cookie, referer: `${other}/site/` })).toBe(401);
+    expect(await status({ cookie, origin: other })).toBe(401);
+    expect(await status({ cookie, origin: "null" })).toBe(401);
+  });
+
+  /** A request by Node's own client, which may name any Host. */
+  const asHost = (host: string, path: string, method: string, headers: Record<string, string>): Promise<{ status: number; setCookie: string[] }> =>
+    new Promise((done, fail) => {
+      const req = request(`${base}${path}`, { method, headers: { ...headers, host } }, (res) => {
+        res.resume();
+        res.on("end", () => done({ status: res.statusCode ?? 0, setCookie: res.headers["set-cookie"] ?? [] }));
+      });
+      req.on("error", fail);
+      req.end(method === "POST" ? "{}" : undefined);
+    });
+
+  it("remembers a browser over plain http only on this machine, and honours a plain cookie only there", async () => {
+    const plain = cookieOf(await remember({ "x-kos-token": TOKEN }));
+    expect(plain).toMatch(/^kos-session=/);
+    expect(await status({ cookie: plain })).toBe(200);
+    const lan = await asHost(`192.168.1.5:${base.split(":").at(-1)}`, "/api/browser-sessions", "POST", { "x-kos-token": TOKEN, "content-type": "application/json" });
+    expect(lan.status).toBe(400);
+    expect(lan.setCookie).toEqual([]);
+    expect((await asHost(`192.168.1.5:${base.split(":").at(-1)}`, "/api/status", "GET", { cookie: plain })).status).toBe(401);
+  });
+
+  it("is not hidden by a cookie of the same name a page on another port planted first", async () => {
+    const cookie = await signIn();
+    expect(await status({ cookie: `__Host-kos-session=planted.x; ${cookie}; kos-session=also.y` })).toBe(200);
+  });
+
+  it("signs a browser with a stale cookie out without the token", async () => {
+    const cookie = await signIn();
+    sessions.revokeAll();
+    const out = await fetch(`${base}/api/browser-sessions/sign-out`, { method: "POST", headers: { cookie, origin } });
+    expect(out.status).toBe(200);
+    expect(out.headers.get("set-cookie")).toMatch(/^__Host-kos-session=; Path=\/; Max-Age=0;/);
+    expect(await out.json()).toEqual({ signedOut: null });
+  });
+
+  it("signs no address for a cookie: a ticket would outlive a revoke", async () => {
+    const cookie = await signIn();
+    expect((await fetch(`${base}/api/sign?url=${encodeURIComponent("/api/socket")}`, { headers: { cookie } })).status).toBe(403);
+    expect((await fetch(`${base}/api/sign?url=${encodeURIComponent("/api/socket")}`, { headers: { "x-kos-token": TOKEN } })).status).toBe(200);
+  });
+
+  it("closes the sockets a session opened when it is revoked, and only those", async () => {
+    const live = createDashboardSocket(kernel, { token: TOKEN, sessions });
+    server.on("upgrade", (req, socket, head) => {
+      if (!live.upgrade(req, socket, head)) socket.destroy();
+    });
+    const open = async (headers: Record<string, string>): Promise<WebSocket> => {
+      const ws = new WebSocket(`${base.replace("http", "ws")}/api/socket`, { headers: { origin, ...headers } });
+      await new Promise<void>((resolve, reject) => {
+        ws.once("open", () => resolve());
+        ws.once("error", reject);
+      });
+      return ws;
+    };
+    const closed = (ws: WebSocket): Promise<number> => new Promise((r) => (ws.readyState === WebSocket.CLOSED ? r(-1) : ws.once("close", (code) => r(code))));
+    try {
+      const first = await signIn();
+      const second = await signIn();
+      const a = await open({ cookie: first });
+      const b = await open({ cookie: second });
+      const byToken = await open({ "x-kos-token": TOKEN });
+      sessions.revoke(first.split("=")[1]!.split(".")[0]!);
+      expect(await closed(a)).toBe(4001);
+      expect(b.readyState).toBe(WebSocket.OPEN);
+      await fetch(`${base}/api/browser-sessions/sign-out`, { method: "POST", headers: { cookie: second, origin } });
+      expect(await closed(b)).toBe(4001);
+      await expect(open({ cookie: first })).rejects.toThrow(/403/);
+      const c = await open({ cookie: await signIn() });
+      sessions.revokeAll();
+      expect(await closed(c)).toBe(4001);
+      expect(byToken.readyState).toBe(WebSocket.OPEN);
+      byToken.close();
+    } finally {
+      live.close();
+    }
   });
 
   it("lists the browsers and says which is this one", async () => {
