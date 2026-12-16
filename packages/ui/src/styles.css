@@ -2471,7 +2471,9 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
     right: 0;
     bottom: 0;
     width: min(340px, calc(100% - 2.5rem));
-    padding: 12px 12px 12px 14px;
+    --panel-inset-l: 14px;
+    --panel-inset-r: 12px;
+    padding: 12px var(--panel-inset-r) 12px var(--panel-inset-l);
     border-left: 1px solid var(--line-strong);
     background: var(--bg);
     box-shadow: var(--float);
@@ -2505,7 +2507,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 /* The same on the right: the panel shut, the view runs to the window's
    edge, and its handle is a strip in the page's own margin. */
 .chats.panel-hidden { column-gap: 0.25rem; }
-.chats.panel-hidden .project-panel { padding-left: 0; }
+.chats.panel-hidden .project-panel { --panel-inset-l: 0px; }
 .chats.panel-hidden .chats-gutter--panel { right: -0.3rem; width: 2px; }
 .chats.panel-hidden .chats-gutter--panel::after { left: 0; width: 2px; }
 .chats-list {
@@ -6854,7 +6856,10 @@ a.health {
   /* Scrolls down only: the drop target's negative margin would otherwise
      put a horizontal scrollbar under the column. */
   overflow: hidden auto;
-  padding: 0 0 0.75rem 0.75rem;
+  /* Its inset each side, which a section running to its edges (the files) takes as its lead. */
+  --panel-inset-l: 0.75rem;
+  --panel-inset-r: 0px;
+  padding: 0 var(--panel-inset-r) 0.75rem var(--panel-inset-l);
   border-left: 1px solid var(--line);
   transition: opacity 200ms ease, border-color 200ms ease;
 }
@@ -7849,6 +7854,11 @@ button.artifact-view-owner:focus-visible { outline: 2px solid var(--accent); out
   /* How far each of the first levels of a folder opened in place steps in;
      deeper ones step less (finder/indent.ts). */
   --finder-indent: 1.15rem;
+  /* A row's own margin in the list, and its content's inset inside it: a
+     finder set in a panel runs its rows to the panel's edges and takes the
+     panel's inset as the lead (.project-files below). */
+  --finder-gutter: 0.35rem;
+  --finder-lead: 0.35rem;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -8001,7 +8011,7 @@ button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, trans
   display: grid;
   grid-template-columns: var(--finder-cols);
   height: var(--finder-row);
-  padding: 0 0.35rem;
+  padding: 0 var(--finder-gutter);
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -8074,7 +8084,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   grid-template-columns: var(--finder-cols);
   align-items: center;
   height: var(--finder-row);
-  margin: 0 0.35rem;
+  margin: 0 var(--finder-gutter);
   border-radius: var(--r-sm);
   font-size: var(--text-base);
   cursor: default;
@@ -8093,17 +8103,17 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    triangle, the icon, the gaps and the cell's padding. 100% is the
    column's width both in the cell's padding and in its guides' offsets. */
 .finder-row .finder-col--name {
-  --finder-name-chrome: calc(0.35rem + 0.95rem + 16px + 0.8rem + 0.6rem);
+  --finder-name-chrome: calc(var(--finder-lead) + 0.95rem + 16px + 0.8rem + 0.6rem);
   --finder-step: max(0px, min(var(--finder-indent), 100% * 0.25 / var(--finder-units, 1), (100% - var(--finder-name-chrome) - var(--finder-keep, 0ch)) / var(--finder-units, 1)));
   position: relative;
-  padding-left: calc(0.35rem + var(--finder-level, 0) * var(--finder-step));
+  padding-left: calc(var(--finder-lead) + var(--finder-level, 0) * var(--finder-step));
 }
 /* A faint line under a row's parent's triangle: its children's run of it. */
 .finder-guide {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(0.35rem + var(--finder-level) * var(--finder-step) + 0.475rem - 0.5px);
+  left: calc(var(--finder-lead) + var(--finder-level) * var(--finder-step) + 0.475rem - 0.5px);
   width: 1px;
   background: color-mix(in srgb, var(--text) 11%, transparent);
   pointer-events: none;
@@ -8324,6 +8334,21 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    scrolls rather than growing the panel: a fixed height left a folder of two
    files a box of empty rows that pushed the artifacts and tables out of view. */
 .project-files .finder { height: auto; min-height: 13rem; max-height: clamp(18rem, 62vh, 34rem); border: 0; border-radius: 0; background: transparent; }
+/* One inset, the panel's: the finder runs to the panel's edges, so its
+   toolbar's divider spans the panel and a row's hover reaches both sides,
+   and its toolbar and rows lead from the edge every other section's
+   content does (the card's own 2px included). */
+.project-files {
+  --files-lead: calc(var(--panel-inset-l, 0px) + 2px);
+  --files-trail: calc(var(--panel-inset-r, 0px) + 2px);
+}
+.project-files .finder {
+  --finder-gutter: 0px;
+  --finder-lead: var(--files-lead);
+  margin-inline: calc(-1 * var(--files-lead)) calc(-1 * var(--files-trail));
+}
+.project-files .finder-toolbar { padding-inline: calc(var(--files-lead) - 0.35rem) var(--files-trail); }
+.project-files .finder-row { border-radius: 0; padding-right: var(--files-trail); }
 
 /* —— Office files, drawn (OfficeView.tsx) —— */
 /* An Office file fills the window: the grid, the slides or the page scroll in themselves, under their own heads. */
