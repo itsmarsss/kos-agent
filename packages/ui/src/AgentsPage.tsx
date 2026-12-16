@@ -458,7 +458,7 @@ function BlobRow({ view, open, chosen, current, busy, onOpen, onChoose, onOpenCh
       label={title}
       title={
         <>
-          <span className="row-title-text">{title}</span>
+          <span className="list-row-title-text">{title}</span>
           {a.thread?.unread && <span className="unread-dot" aria-label="unread" />}
         </>
       }

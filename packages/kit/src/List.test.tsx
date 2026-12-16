@@ -25,18 +25,18 @@ describe("Row", () => {
         <Row id="recap" title="Recap" meta={["Writes a recap", null, "Every day"]} status={<span className="st">Working</span>} time="now" />
       </ul>,
     );
-    expect(container.querySelector(".row")?.classList.contains("row--two")).toBe(true);
-    expect([...container.querySelectorAll(".row-bit")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
-    expect(container.querySelector(".row-trail .st")?.textContent).toBe("Working");
-    expect(container.querySelector(".row-time")?.textContent).toBe("now");
+    expect(container.querySelector(".list-row")?.classList.contains("list-row--two")).toBe(true);
+    expect([...container.querySelectorAll(".list-row-bit")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
+    expect(container.querySelector(".list-row-trail .st")?.textContent).toBe("Working");
+    expect(container.querySelector(".list-row-time")?.textContent).toBe("now");
   });
 
   it("is one line without meta, and the size it is given otherwise", () => {
     const { container, rerender } = render(<ul><Row id="a" title="A" /></ul>);
-    expect(container.querySelector(".row--one")).not.toBeNull();
+    expect(container.querySelector(".list-row--one")).not.toBeNull();
     rerender(<ul><Row id="a" title="A" size="compact" meta={["hidden"]} /></ul>);
-    expect(container.querySelector(".row--compact")).not.toBeNull();
-    expect(container.querySelector(".row-meta")).toBeNull();
+    expect(container.querySelector(".list-row--compact")).not.toBeNull();
+    expect(container.querySelector(".list-row-meta")).toBeNull();
   });
 
   it("opens on a press, says it is open, and is the one tab stop when current", () => {
@@ -63,7 +63,7 @@ describe("Row", () => {
     expect(onChoose).toHaveBeenCalledWith("recap", true);
     rerender(<ul><Row id="recap" title="Recap" lead={<i className="face" />} chosen onChoose={onChoose} /></ul>);
     expect(box.getAttribute("aria-checked")).toBe("true");
-    expect(container.querySelector(".row-box")).not.toBeNull();
+    expect(container.querySelector(".list-row-box")).not.toBeNull();
     expect(container.querySelector(".face")).toBeNull();
   });
 
@@ -83,9 +83,9 @@ describe("Row", () => {
 
   it("keeps its actions in the time's box, so they take its place without moving the row", () => {
     const { container } = render(<ul><Row id="a" title="A" time="2d" actions={<button type="button">Run</button>} /></ul>);
-    const end = container.querySelector(".row-end")!;
-    expect(end.querySelector(".row-time")?.textContent).toBe("2d");
-    expect(end.querySelector(".row-acts button")?.textContent).toBe("Run");
+    const end = container.querySelector(".list-row-end")!;
+    expect(end.querySelector(".list-row-time")?.textContent).toBe("2d");
+    expect(end.querySelector(".list-row-acts button")?.textContent).toBe("Run");
   });
 });
 
@@ -105,7 +105,7 @@ describe("RowGroup", () => {
       </RowGroup>,
     );
     expect(container.querySelector(".group-head")).toBeNull();
-    expect(screen.getByRole("list", { name: "Last runs" }).classList.contains("row-group--bare")).toBe(true);
+    expect(screen.getByRole("list", { name: "Last runs" }).classList.contains("list-rows--bare")).toBe(true);
   });
 });
 
@@ -114,7 +114,7 @@ describe("RowsLoading", () => {
     const { container } = render(<RowsLoading rows={2} label="Blobs" />);
     const group = screen.getByRole("list", { name: "Blobs" });
     expect(group.getAttribute("aria-busy")).toBe("true");
-    expect(container.querySelectorAll(".row.row--two[aria-hidden='true']")).toHaveLength(2);
+    expect(container.querySelectorAll(".list-row.list-row--two[aria-hidden='true']")).toHaveLength(2);
   });
 });
 
@@ -137,7 +137,7 @@ describe("FilterBar and BulkBar", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Working 1" }));
     expect(onChip).toHaveBeenCalledWith("working");
     expect(screen.getByRole("combobox", { name: "Project" })).toBeTruthy();
-    expect(screen.getByText("4 blobs").className).toBe("filter-tail");
+    expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
   });
 
   it("says how many are chosen, holds the verbs and clears", () => {
@@ -346,12 +346,12 @@ describe("DetailPane", () => {
     const { container } = render(<Pane mode="beside" onClose={onClose} />);
     const split = container.querySelector(".list-split")!;
     expect(split.querySelector(".the-list")).not.toBeNull();
-    const pane = split.querySelector(".detail-pane--beside")!;
+    const pane = split.querySelector(".list-pane--beside")!;
     expect(pane.getAttribute("role")).toBeNull();
     expect(container.querySelector(".the-bar")).not.toBeNull();
     expect(container.querySelector(".the-filter")).not.toBeNull();
-    expect([...pane.querySelectorAll(".detail-acts button")].map((b) => b.textContent)).toEqual(["Open its chat", "Pause"]);
-    expect(pane.querySelector(".detail-danger button")?.textContent).toBe("Delete");
+    expect([...pane.querySelectorAll(".list-pane-acts button")].map((b) => b.textContent)).toEqual(["Open its chat", "Pause"]);
+    expect(pane.querySelector(".list-pane-danger button")?.textContent).toBe("Delete");
     expect(within(pane as HTMLElement).getByRole("region", { name: "Now" })).toBeTruthy();
     fireEvent.click(within(pane as HTMLElement).getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledOnce();
@@ -366,7 +366,7 @@ describe("DetailPane", () => {
     expect(container.contains(dialog)).toBe(false);
     press("Escape", {}, dialog);
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(document.querySelector(".detail-backdrop")!);
+    fireEvent.click(document.querySelector(".list-pane-backdrop")!);
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
@@ -377,8 +377,8 @@ describe("DetailPane", () => {
     expect(container.querySelector(".the-bar")).toBeNull();
     const page = screen.getByRole("region", { name: "Recap" });
     expect(page.querySelector(".page-bar")).not.toBeNull();
-    expect(page.querySelector(".detail-bottom button")?.textContent).toBe("Open its chat");
-    expect(page.querySelector(".detail-acts")).toBeNull();
+    expect(page.querySelector(".list-pane-bottom button")?.textContent).toBe("Open its chat");
+    expect(page.querySelector(".list-pane-acts")).toBeNull();
     expect(within(page).queryByRole("button", { name: "Close" })).toBeNull();
     fireEvent.click(within(page).getByRole("button", { name: "Back to Blobs" }));
     expect(onClose).toHaveBeenCalledOnce();
@@ -394,7 +394,7 @@ describe("DetailPane", () => {
       </ListLayout>,
     );
     expect(container.querySelector(".the-list")).not.toBeNull();
-    expect(container.querySelector(".detail-pane")).toBeNull();
+    expect(container.querySelector(".list-pane")).toBeNull();
   });
 });
 

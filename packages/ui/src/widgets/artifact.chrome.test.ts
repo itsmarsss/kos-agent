@@ -849,6 +849,24 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   });
 
   /*
+   * The kit's CSS is in every frame beside page.css, so the dashboard's list
+   * rows must not answer to an artifact's own class names: page.css's `.row`
+   * (a wrapping flex line) keeps its height and gets no hairline over it.
+   */
+  it("leaves an artifact's own .row to page.css, untouched by the kit's list rows", async () => {
+    const html = `<div class="row" id="a"><span class="pill">One</span><span class="pill">Two</span></div><div class="row" id="b"><span class="tag">Three</span></div>`;
+    const rows = `() => ["a", "b"].map((id) => { const el = document.getElementById(id); const cs = getComputedStyle(el); return { h: el.getBoundingClientRect().height, border: cs.borderTopWidth, display: cs.display, min: cs.minHeight }; })`;
+    await sheetPage("/artifact-row.html", html, { rows });
+    const got = await ask<{ h: number; border: string; display: string; min: string }[]>("rows", (v) => v.length === 2 && v[0]!.h > 0);
+    for (const r of got) {
+      expect(r.display).toBe("flex");
+      expect(r.border).toBe("0px");
+      expect(["auto", "0px"]).toContain(r.min);
+      expect(r.h).toBeLessThan(40);
+    }
+  });
+
+  /*
    * A sheet wider than a phone: the page never scrolls sideways, only each
    * grid does, inside its own box, with the row numbers and the frozen first
    * column held while it does. Twice: on the page, and in a flex row, which

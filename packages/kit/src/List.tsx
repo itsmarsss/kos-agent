@@ -56,19 +56,19 @@ export interface RowProps {
 export function Row(props: RowProps): ReactElement {
   const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false } = props;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["row", `row--${size}`, open && "is-open", chosen && "is-chosen", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
-    <span className={`row-tile${props.bareLead ? " row-tile--bare" : ""}`} data-tone={props.tone}>
+    <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
     </span>
   );
   const words = (
     <>
-      <span className="row-title">{typeof title === "string" ? <span className="row-title-text">{title}</span> : title}</span>
+      <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>
       {size !== "compact" && shown.length > 0 && (
-        <span className="row-meta">
+        <span className="list-row-meta">
           {shown.map((bit, i) => (
-            <span key={i} className="row-bit">
+            <span key={i} className="list-row-bit">
               {bit}
             </span>
           ))}
@@ -81,22 +81,22 @@ export function Row(props: RowProps): ReactElement {
       {props.onChoose ? (
         <button
           type="button"
-          className="row-lead"
+          className="list-row-lead"
           role="checkbox"
           aria-checked={chosen}
           aria-label={`Choose ${props.label ?? (typeof title === "string" ? title : id)}`}
           tabIndex={-1}
           onClick={(e) => props.onChoose?.(id, e.shiftKey)}
         >
-          {chosen ? <span className="row-box" aria-hidden="true" /> : leadTile}
+          {chosen ? <span className="list-row-box" aria-hidden="true" /> : leadTile}
         </button>
       ) : (
-        leadTile !== false && <span className="row-lead">{leadTile}</span>
+        leadTile !== false && <span className="list-row-lead">{leadTile}</span>
       )}
       {props.onOpen ? (
         <button
           type="button"
-          className="row-main"
+          className="list-row-main"
           data-row-main=""
           tabIndex={props.current ? 0 : -1}
           {...(open ? { "aria-current": "true" as const } : {})}
@@ -114,14 +114,14 @@ export function Row(props: RowProps): ReactElement {
           {words}
         </button>
       ) : (
-        <span className="row-main row-main--still">{words}</span>
+        <span className="list-row-main list-row-main--still">{words}</span>
       )}
-      <span className="row-trail">
+      <span className="list-row-trail">
         {props.status}
         {(props.time !== undefined || props.actions !== undefined) && (
-          <span className="row-end">
-            {props.time !== undefined && <span className="row-time">{props.time}</span>}
-            {props.actions !== undefined && <span className="row-acts">{props.actions}</span>}
+          <span className="list-row-end">
+            {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
+            {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
           </span>
         )}
       </span>
@@ -136,13 +136,13 @@ export function Row(props: RowProps): ReactElement {
  */
 export function RowGroup({ title, count, action, label, bare = false, children }: { title?: ReactNode; count?: number; action?: ReactNode; label?: string; bare?: boolean; children: ReactNode }): ReactElement {
   const list = (
-    <ul className={`row-group${bare ? " row-group--bare" : ""}`} aria-label={label ?? (typeof title === "string" ? title : undefined)}>
+    <ul className={`list-rows${bare ? " list-rows--bare" : ""}`} aria-label={label ?? (typeof title === "string" ? title : undefined)}>
       {children}
     </ul>
   );
   if (title === undefined) return list;
   return (
-    <section className="row-section">
+    <section className="list-rows-section">
       <GroupHead title={title} {...(count !== undefined ? { count } : {})} {...(action ? { action } : {})} />
       {list}
     </section>
@@ -152,15 +152,15 @@ export function RowGroup({ title, count, action, label, bare = false, children }
 /** A list being read: its group's frame with a few rows' skeletons at the rows' own height, so nothing moves when they come. */
 export function RowsLoading({ rows = 3, label = "Loading" }: { rows?: number; label?: string }): ReactElement {
   return (
-    <ul className="row-group row-group--loading" aria-label={label} aria-busy="true">
+    <ul className="list-rows list-rows--loading" aria-label={label} aria-busy="true">
       {Array.from({ length: rows }, (_, i) => (
-        <li key={i} className="row row--two" aria-hidden="true">
-          <span className="row-lead">
-            <span className="skeleton row-skel-lead" />
+        <li key={i} className="list-row list-row--two" aria-hidden="true">
+          <span className="list-row-lead">
+            <span className="skeleton list-row-skel-lead" />
           </span>
-          <span className="row-main row-main--still">
-            <span className="skeleton row-skel-line" />
-            <span className="skeleton row-skel-line row-skel-line--meta" />
+          <span className="list-row-main list-row-main--still">
+            <span className="skeleton list-row-skel-line" />
+            <span className="skeleton list-row-skel-line list-row-skel-line--meta" />
           </span>
         </li>
       ))}
@@ -186,9 +186,9 @@ export interface ListChoice<V extends string> {
  */
 export function FilterBar<T extends string, F extends string>({ tabs, chips, select, tail }: { tabs?: ListChoice<T>; chips?: ListChoice<F>; select?: ReactNode; tail?: ReactNode }): ReactElement {
   return (
-    <div className="filter-bar">
+    <div className="list-filter-bar">
       {tabs && (
-        <div className="filter-tabs" role="group" aria-label={tabs.label}>
+        <div className="list-filter-tabs" role="group" aria-label={tabs.label}>
           {tabs.options.map(([value, text, title]) => (
             <button key={value} type="button" aria-pressed={value === tabs.value} title={title} onClick={() => tabs.onChange(value)}>
               {text}
@@ -198,7 +198,7 @@ export function FilterBar<T extends string, F extends string>({ tabs, chips, sel
       )}
       {chips && <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />}
       {select}
-      {tail !== undefined && <span className="filter-tail">{tail}</span>}
+      {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
     </div>
   );
 }
@@ -211,11 +211,11 @@ export function FilterBar<T extends string, F extends string>({ tabs, chips, sel
 export function BulkBar({ count, noun, onClear, children }: { count: number; noun: { one: string; many: string }; onClear: () => void; children?: ReactNode }): ReactElement {
   const words = `${count} ${count === 1 ? noun.one : noun.many} chosen`;
   return (
-    <div className="bulk-bar" role="toolbar" aria-label={words}>
-      <span className="bulk-count" aria-live="polite">
+    <div className="list-bulk" role="toolbar" aria-label={words}>
+      <span className="list-bulk-count" aria-live="polite">
         {words}
       </span>
-      <span className="bulk-verbs">{children}</span>
+      <span className="list-bulk-verbs">{children}</span>
       <IconButton tone="bare" label="Clear the choice" onClick={onClear}>
         <CloseIcon size={14} title="" />
       </IconButton>

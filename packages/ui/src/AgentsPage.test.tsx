@@ -196,7 +196,7 @@ describe("the Blobs page", () => {
     expect(pane.querySelector(".pane-head .status-chip")?.textContent).toBe("Failed");
     expect(within(pane).queryByText("On")).toBeNull();
     expect(pane.querySelector(".blob-now")?.textContent).toBe("Its last run failed: The model route answered 529, overloaded");
-    expect(pane.querySelector(".facts")?.textContent).toMatch(/Last run.*failed/);
+    expect(pane.querySelector(".list-facts")?.textContent).toMatch(/Last run.*failed/);
   });
 
   it("opens a row in the pane: what it is doing, its schedule, its last runs, its verbs and the danger line", async () => {
@@ -207,7 +207,7 @@ describe("the Blobs page", () => {
     expect(within(pane).getByText("The model route answered 529, overloaded")).toBeTruthy();
     expect(within(pane).getByRole("button", { name: "Run now" })).toBeTruthy();
     expect(within(pane).getByRole("button", { name: "Pause" })).toBeTruthy();
-    expect(pane.querySelector(".detail-danger")?.textContent).toContain("Delete");
+    expect(pane.querySelector(".list-pane-danger")?.textContent).toContain("Delete");
     fireEvent.click(within(pane).getByRole("button", { name: "Open its chat" }));
     expect(onOpen).toHaveBeenCalledWith("recap");
     fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
@@ -254,7 +254,7 @@ describe("the Blobs page", () => {
     await page();
     fireEvent.click(screen.getByRole("button", { name: "Inbox sorter" }));
     const pane = screen.getByRole("complementary", { name: "Inbox sorter" });
-    fireEvent.click(within(pane.querySelector(".detail-danger") as HTMLElement).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(pane.querySelector(".list-pane-danger") as HTMLElement).getByRole("button", { name: "Delete" }));
     expect(del).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.click(await screen.findByRole("button", { name: "Delete for good" }));

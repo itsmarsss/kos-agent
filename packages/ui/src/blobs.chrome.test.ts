@@ -76,7 +76,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
   const open = async (width: number, height: number): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await raw("Page.navigate", { url: `${base}/?w=${width}` });
-    await until(`document.querySelectorAll(".row").length === 4`, "the rows");
+    await until(`document.querySelectorAll(".list-row").length === 4`, "the rows");
     await pause(200);
   };
 
@@ -128,102 +128,102 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
 
   it("at a desk, draws every row at one height and lets the actions take the time's place without moving it", async () => {
     await open(1280, 800);
-    const heights = await value<number[]>(`[...document.querySelectorAll(".row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
+    const heights = await value<number[]>(`[...document.querySelectorAll(".list-row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
     expect(new Set(heights)).toEqual(new Set([56]));
-    const end = '[data-row-id="recap"] .row-end';
+    const end = '[data-row-id="recap"] .list-row-end';
     const before = await rect(end);
-    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .row-acts')).visibility`)).toBe("hidden");
-    const main = await rect('[data-row-id="recap"] .row-main');
+    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-acts')).visibility`)).toBe("hidden");
+    const main = await rect('[data-row-id="recap"] .list-row-main');
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: main!.left + 20, y: main!.top + main!.height / 2, button: "none", buttons: 0 });
     await pause(200);
-    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .row-acts')).visibility`)).toBe("visible");
-    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .row-time')).visibility`)).toBe("hidden");
+    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-acts')).visibility`)).toBe("visible");
+    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-time')).visibility`)).toBe("hidden");
     expect(await rect(end)).toEqual(before);
     // A press on the row's words opens it.
     await raw("Input.dispatchMouseEvent", { type: "mousePressed", x: main!.left + 20, y: main!.top + 10, button: "left", buttons: 1, clickCount: 1 });
     await raw("Input.dispatchMouseEvent", { type: "mouseReleased", x: main!.left + 20, y: main!.top + 10, button: "left", buttons: 0, clickCount: 1 });
-    await until(`!!document.querySelector(".detail-pane--beside")`, "the pane");
+    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
     await key("Escape");
-    await until(`!document.querySelector(".detail-pane")`, "the pane shutting");
+    await until(`!document.querySelector(".list-pane")`, "the pane shutting");
   });
 
   it("walks the rows with j and k, the focus on the row, and opens the 380 px pane down to the window's foot", async () => {
     await open(1280, 800);
     await key("j");
     await key("j");
-    expect(await value<string>(`document.activeElement.closest(".row")?.dataset.rowId`)).toBe("price-watch");
+    expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("price-watch");
     await key("k");
-    expect(await value<string>(`document.activeElement.closest(".row")?.dataset.rowId`)).toBe("recap");
+    expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("recap");
     await key("Enter");
-    await until(`!!document.querySelector(".detail-pane--beside")`, "the pane");
-    const pane = await rect(".detail-pane--beside");
+    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
     expect(Math.round(pane!.right)).toBeLessThanOrEqual(1280);
     expect(Math.round(pane!.bottom)).toBe(800);
-    const danger = await rect(".detail-danger");
+    const danger = await rect(".list-pane-danger");
     expect(danger!.bottom).toBeLessThanOrEqual(800);
     expect(await value<boolean>(`document.querySelector('[data-row-id="recap"]').classList.contains("is-open")`)).toBe(true);
     // The keys still walk the list with the pane open, and the next row's pane takes its place.
     await key("j");
     await key("Enter");
-    await until(`document.querySelector(".detail-pane .pane-head h2")?.textContent === "Price watch"`, "the next pane");
+    await until(`document.querySelector(".list-pane .pane-head h2")?.textContent === "Price watch"`, "the next pane");
     await key("x");
-    await until(`!!document.querySelector(".bulk-bar")`, "the bulk bar");
-    expect(Math.round((await rect(".bulk-bar"))!.height)).toBe(40);
+    await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+    expect(Math.round((await rect(".list-bulk"))!.height)).toBe(40);
     await key("Escape");
     await key("Escape");
-    await until(`!document.querySelector(".bulk-bar") && !!document.querySelector(".filter-bar")`, "the filters back");
+    await until(`!document.querySelector(".list-bulk") && !!document.querySelector(".list-filter-bar")`, "the filters back");
   });
 
   it("between 640 and 1100, opens the pane as a sheet over the list that Escape shuts", async () => {
     await open(900, 800);
     await key("j");
     await key("Enter");
-    await until(`!!document.querySelector('.detail-pane--sheet[role="dialog"]')`, "the sheet");
-    expect(await value<boolean>(`document.querySelector(".detail-pane--sheet").contains(document.activeElement)`)).toBe(true);
-    const sheet = await rect(".detail-pane--sheet");
+    await until(`!!document.querySelector('.list-pane--sheet[role="dialog"]')`, "the sheet");
+    expect(await value<boolean>(`document.querySelector(".list-pane--sheet").contains(document.activeElement)`)).toBe(true);
+    const sheet = await rect(".list-pane--sheet");
     expect(Math.round(sheet!.right)).toBe(900);
     expect(Math.round(sheet!.height)).toBe(800);
     await key("Escape");
-    await until(`!document.querySelector(".detail-pane")`, "the sheet shutting");
-    expect(await value<number>(`document.querySelectorAll(".row").length`)).toBe(4);
+    await until(`!document.querySelector(".list-pane")`, "the sheet shutting");
+    expect(await value<number>(`document.querySelectorAll(".list-row").length`)).toBe(4);
   });
 
   it("on a phone, keeps 60 px rows inside the window and opens the pane as the page with its primary pair at the thumb", async () => {
     await open(390, 844);
     expect(await value<number>("innerWidth")).toBe(390);
-    const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
+    const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
     for (const r of rows) {
       expect(r.h).toBe(60);
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     // A row with a state still says when, and its title keeps room to read.
-    const recap = await value<{ time: number; title: number; chip: string }>(`(() => { const r = document.querySelector('[data-row-id="recap"]'); return { time: r.querySelector(".row-time").getBoundingClientRect().width, title: r.querySelector(".row-title").getBoundingClientRect().width, chip: r.querySelector(".status-chip").textContent }; })()`);
+    const recap = await value<{ time: number; title: number; chip: string }>(`(() => { const r = document.querySelector('[data-row-id="recap"]'); return { time: r.querySelector(".list-row-time").getBoundingClientRect().width, title: r.querySelector(".list-row-title").getBoundingClientRect().width, chip: r.querySelector(".status-chip").textContent }; })()`);
     expect(recap.chip).toBe("Working");
     expect(recap.time).toBeGreaterThan(0);
     expect(recap.title).toBeGreaterThan(90);
     await key("j");
     await key("Enter");
-    await until(`!!document.querySelector(".detail-pane--page")`, "the page");
-    expect(await value<number>(`document.querySelectorAll(".row-group:not(.row-group--bare) .row").length`)).toBe(0);
-    const bottom = await rect(".detail-bottom");
+    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    expect(await value<number>(`document.querySelectorAll(".list-rows:not(.list-rows--bare) .list-row").length`)).toBe(0);
+    const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(844);
-    expect(await value<string[]>(`[...document.querySelectorAll(".detail-bottom button")].map((b) => b.textContent)`)).toEqual(["Run now", "Open its chat"]);
-    const danger = await rect(".detail-danger");
+    expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent)`)).toEqual(["Run now", "Open its chat"]);
+    const danger = await rect(".list-pane-danger");
     await value(`window.scrollTo(0, document.documentElement.scrollHeight)`);
     await pause(100);
-    expect((await rect(".detail-danger"))!.bottom).toBeLessThanOrEqual(bottom!.top);
+    expect((await rect(".list-pane-danger"))!.bottom).toBeLessThanOrEqual(bottom!.top);
     expect(danger).not.toBeNull();
     // The bar says the title and the state in a word; the head does not repeat the title.
-    expect(await value<string>(`document.querySelector(".detail-pane--page .page-bar .status-chip-word")?.textContent ?? ""`)).toBe("Working");
-    expect(await value<boolean>(`!document.querySelector(".detail-pane--page .pane-head h2")`)).toBe(true);
-    expect(await value<number>(`document.querySelectorAll(".detail-pane--page .status-chip").length`)).toBe(1);
+    expect(await value<string>(`document.querySelector(".list-pane--page .page-bar .status-chip-word")?.textContent ?? ""`)).toBe("Working");
+    expect(await value<boolean>(`!document.querySelector(".list-pane--page .pane-head h2")`)).toBe(true);
+    expect(await value<number>(`document.querySelectorAll(".list-pane--page .status-chip").length`)).toBe(1);
     await key("Escape");
-    await until(`document.querySelectorAll(".row").length === 4`, "the list again, by Escape");
+    await until(`document.querySelectorAll(".list-row").length === 4`, "the list again, by Escape");
     await key("Enter");
-    await until(`!!document.querySelector(".detail-pane--page")`, "the page again");
-    await value(`document.querySelector('.detail-pane--page .page-bar button[aria-label="Back to Blobs"]').click()`);
-    await until(`document.querySelectorAll(".row").length === 4`, "the list again");
+    await until(`!!document.querySelector(".list-pane--page")`, "the page again");
+    await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Blobs"]').click()`);
+    await until(`document.querySelectorAll(".list-row").length === 4`, "the list again");
   });
 });

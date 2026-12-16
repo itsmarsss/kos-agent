@@ -130,23 +130,23 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
   const head = <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
   const acts = mode !== "page" && (props.primary || props.actions) && (
-    <div className="detail-acts">
+    <div className="list-pane-acts">
       {props.primary}
       {props.actions}
     </div>
   );
-  const danger = props.danger && <div className="detail-danger">{props.danger}</div>;
+  const danger = props.danger && <div className="list-pane-danger">{props.danger}</div>;
 
   if (mode === "page") {
     return (
-      <section className="detail-pane detail-pane--page" aria-label={props.title}>
+      <section className="list-pane list-pane--page" aria-label={props.title}>
         <PageBar title={props.title} back={{ label: `Back to ${props.backLabel}`, onBack: props.onClose }} {...(props.status ? { status: props.status } : {})} {...(props.menu ? { menu: props.menu } : {})} />
-        <div className="detail-body">
+        <div className="list-pane-body">
           {head}
           {props.children}
         </div>
         {danger}
-        {props.primary && <div className="detail-bottom">{props.primary}</div>}
+        {props.primary && <div className="list-pane-bottom">{props.primary}</div>}
       </section>
     );
   }
@@ -154,12 +154,12 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const pane = (
     <aside
       ref={box}
-      className={`detail-pane detail-pane--${mode}`}
+      className={`list-pane list-pane--${mode}`}
       aria-label={props.title}
       {...(mode === "sheet" ? { role: "dialog", "aria-modal": "true" as const } : {})}
       {...(top !== null ? { style: { "--pane-top": `${top}px` } as CSSProperties } : {})}
     >
-      <div className="detail-body">
+      <div className="list-pane-body">
         {head}
         {props.children}
         {acts}
@@ -169,8 +169,8 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   );
   if (mode === "beside") return pane;
   return createPortal(
-    <div className="detail-backdrop" onClick={props.onClose}>
-      <div className="detail-sheet" onClick={(e) => e.stopPropagation()}>
+    <div className="list-pane-backdrop" onClick={props.onClose}>
+      <div className="list-pane-sheet" onClick={(e) => e.stopPropagation()}>
         {pane}
       </div>
     </div>,
@@ -232,9 +232,9 @@ function usePaneTop(box: RefObject<HTMLElement | null>, on: boolean): number | n
 /** A section of a pane: its small label, then what it holds. */
 export function PaneSection({ label, action, children }: { label?: string; action?: ReactNode; children: ReactNode }): ReactElement {
   return (
-    <section className="pane-section" {...(label ? { "aria-label": label } : {})}>
+    <section className="list-pane-section" {...(label ? { "aria-label": label } : {})}>
       {label && (
-        <div className="pane-section-head">
+        <div className="list-pane-section-head">
           <h3 className="label">{label}</h3>
           {action}
         </div>
@@ -247,7 +247,7 @@ export function PaneSection({ label, action, children }: { label?: string; actio
 /** A pane's facts: a word at the left, its value at the right. */
 export function Facts({ facts }: { facts: readonly { label: string; value: ReactNode }[] }): ReactElement {
   return (
-    <dl className="facts">
+    <dl className="list-facts">
       {facts.map((f) => (
         <div key={f.label}>
           <dt>{f.label}</dt>
