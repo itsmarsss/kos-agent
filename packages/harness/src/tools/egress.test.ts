@@ -137,5 +137,11 @@ describe("KOS's own page in a browser", () => {
     expect(reachesKos("https://kos.example.ts.net:8443/", [4317], ["kos.example.ts.net"])).toBe(true);
     expect(reachesKos("https://public.example:443/", [4317], ["public.example:443"])).toBe(true);
     expect(reachesKos("https://public.example:8443/", [4317], ["public.example:443"])).toBe(false);
+    // Entries as an owner may write them: capitals, a trailing dot, an IPv6 address in brackets.
+    expect(reachesKos("https://kos.example.ts.net/", [4317], ["KOS.Example.ts.net."])).toBe(true);
+    expect(reachesKos("https://kos.example.ts.net:8443/", [4317], ["Kos.Example.TS.net.:8443"])).toBe(true);
+    expect(reachesKos("http://[fd7a:115c::1]:4317/", [9], ["[FD7A:115C::1]:4317"])).toBe(true);
+    expect(reachesKos("http://[fd7a:115c::1]:4318/", [9], ["[fd7a:115c::1]:4317"])).toBe(false);
+    expect(refusedUrl("https://kos.example.ts.net/x", ["KOS.example.ts.net."])).toMatch(/KOS itself/);
   });
 });

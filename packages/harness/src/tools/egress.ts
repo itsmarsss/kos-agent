@@ -191,9 +191,18 @@ export const lookupFor = (port: number, allow?: LanAllow): LookupFunction => (ho
   });
 };
 
-/** Whether a host and port are one of KOS's own (`own`, host or host:port as it is reached; a bare name on any port). */
+/**
+ * Whether a host and port are one of KOS's own (`own`, host or host:port as
+ * it is reached; a bare name on any port). Each entry is read as a url's host
+ * is: lower case, no brackets, one trailing dot gone.
+ */
 function ownHostOf(host: string, port: number, own: readonly string[]): boolean {
-  return own.some((o) => o.toLowerCase() === host || o.toLowerCase() === `${host}:${port}`);
+  return own.some((entry) => {
+    const o = entry.trim().toLowerCase();
+    const parts = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(o);
+    const name = (parts ? parts[1]! : o).replace(/^\[|\]$/g, "").replace(/\.$/, "");
+    return name === host && (!parts || Number(parts[2]) === port);
+  });
 }
 
 /**
