@@ -1294,4 +1294,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 /* A phone wraps the chips rather than cutting the last one at the window's edge. */
 @media (max-width: 640px) {
   .list-filter-bar .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
+  /* Under the sub-pages, the chips take a row of their own. */
+  .list-filter-bar:has(> .list-seg + .chips) { flex-wrap: wrap; row-gap: 8px; }
+  .list-seg + .chips { flex: 1 1 100%; padding-left: 0; border-left: 0; }
 }
