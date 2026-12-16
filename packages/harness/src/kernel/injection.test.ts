@@ -239,7 +239,9 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
     kernel.modes.set(chat, { mode: "auto" });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // A turn's memory pass runs on the queue after its reply: closing the store under it is a write to a closed database.
+    await kernel.queue.drain();
     kernel.close();
     rmSync(root, { recursive: true, force: true });
   });

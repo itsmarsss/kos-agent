@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { pageDocument, tokenRule, wrapperDocument } from "@kos/shared";
 import { FRAME_CSS } from "./framecss.js";
@@ -111,6 +111,9 @@ describe.skipIf(!CHROME)("an artifact frame's scrollbar in a real Chrome", () =>
     })`);
   };
 
+  /** The lane's colour at a height once the hover's transition has run its course: read again until it is the one expected. */
+  const settles = (y: number | undefined, expected: [number, number, number]): Promise<void> => vi.waitFor(async () => expect(await lane(y)).toEqual(expected), { timeout: 5_000, interval: 100 });
+
   beforeAll(async () => {
     host = createServer((req, res) => {
       const { ground, mode, doc } = docs.get((req.url ?? "/").slice(1)) ?? { ground: "#000", mode: "dark", doc: "" };
@@ -159,8 +162,8 @@ describe.skipIf(!CHROME)("an artifact frame's scrollbar in a real Chrome", () =>
   for (const mode of ["dark", "light"] as const) {
     it(`draws the kit's lane, its thumb in --line-strong under the pointer and its track the dashboard's ground (${mode})`, async () => {
       expect(await load(`plain-${mode}`, TALL(), mode)).toBe(6);
-      expect(await lane()).toEqual(hex(tokens(mode)["--line-strong"]!));
-      expect(await lane(FRAME_H - 20)).toEqual(hex(tokens(mode)["--bg"]!));
+      await settles(undefined, hex(tokens(mode)["--line-strong"]!));
+      await settles(FRAME_H - 20, hex(tokens(mode)["--bg"]!));
     }, 60_000);
   }
 
@@ -177,12 +180,12 @@ describe.skipIf(!CHROME)("an artifact frame's scrollbar in a real Chrome", () =>
       document.body.style.background = document.documentElement.style.background = "${light["--bg"]}";
     })()`);
     await pause(100);
-    expect(await lane()).toEqual(hex(light["--line-strong"]!));
-    expect(await lane(FRAME_H - 20)).toEqual(hex(light["--bg"]!));
+    await settles(undefined, hex(light["--line-strong"]!));
+    await settles(FRAME_H - 20, hex(light["--bg"]!));
   }, 60_000);
 
   it("leaves a page that styles its own scrollbar with its own, over the kit's hover rule", async () => {
     expect(await load("own", TALL("::-webkit-scrollbar{width:14px}::-webkit-scrollbar-thumb{background:#00c800}"), "dark")).toBe(14);
-    expect(await lane()).toEqual([0, 200, 0]);
+    await settles(undefined, [0, 200, 0]);
   }, 60_000);
 });

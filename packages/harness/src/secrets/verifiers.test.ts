@@ -28,7 +28,9 @@ describe("verifiers", () => {
       expect(statSync(join(dir, file)).mode & 0o777).toBe(0o600);
     }
     // Another host's pepper makes another check: a copy of the file alone opens nothing.
-    expect(new Verifiers(mkdtempSync(join(tmpdir(), "kos-verifiers-other-"))).matches("hook", "hook-secret-canary-0123")).toBe(false);
+    const other = mkdtempSync(join(tmpdir(), "kos-verifiers-other-"));
+    expect(new Verifiers(other).matches("hook", "hook-secret-canary-0123")).toBe(false);
+    rmSync(other, { recursive: true, force: true });
     verifiers.set("hook", null);
     expect(verifiers.has("hook")).toBe(false);
   });

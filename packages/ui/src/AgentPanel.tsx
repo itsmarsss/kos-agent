@@ -240,10 +240,10 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
         <Card className="project-panel-section" title="Chats">
           <RowGroup bare label="Its chats">
             {chats.own && (
-              <Row id={chats.own.id} size="one" label="Its own chat" title={<>Its own chat{chats.mark?.(chats.own)}</>} open={chats.activeId === chats.own.id} time={<When at={chats.own.updatedAt} />} onOpen={chats.onOpen} />
+              <Row id={chats.own.id} size="one" title="Its own chat" status={chats.mark?.(chats.own)} open={chats.activeId === chats.own.id} time={<When at={chats.own.updatedAt} />} onOpen={chats.onOpen} />
             )}
             {chats.asked.map(({ chat, project }) => (
-              <Row key={chat.id} id={chat.id} label={project} title={<>{project}{chats.mark?.(chat)}</>} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
+              <Row key={chat.id} id={chat.id} title={project} status={chats.mark?.(chat)} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
             ))}
           </RowGroup>
           {chats.asked.length === 0 && <p className="hint">No project has asked it for help yet. A project's orchestrator can ask it, and its work shows here.</p>}

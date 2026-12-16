@@ -15,13 +15,18 @@ const ended = (pid: number): boolean => {
   } catch {
     return true;
   }
-  try {
-    return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim().startsWith("Z");
-  } catch {
-    // ps exits non-zero when the process is gone by the time it looks.
-    return true;
-  }
+  const state = stateOf(pid);
+  return state === undefined || state.startsWith("Z");
 };
+
+/** ps's state letters for a process; undefined when it is gone, which ps reports by exiting 1. */
+function stateOf(pid: number): string | undefined {
+  try {
+    return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
+  } catch {
+    return undefined;
+  }
+}
 
 describe.runIf(process.platform !== "win32")("a program stopped under its turn", () => {
   it("ends at once with what it printed, and takes what it started with it", async () => {
@@ -46,7 +51,8 @@ describe.runIf(process.platform !== "win32")("a program stopped under its turn",
     const parent = spawn("/bin/sh", ["-c", "sleep 0 & echo $!; exec sleep 5"], { stdio: ["ignore", "pipe", "ignore"] });
     try {
       const zombie = await new Promise<number>((resolve) => parent.stdout.once("data", (d: Buffer) => resolve(Number(d.toString().trim()))));
-      await vi.waitFor(() => expect(execFileSync("ps", ["-o", "stat=", "-p", String(zombie)], { encoding: "utf8" })).toMatch(/^Z/), { timeout: 2_000 });
+      // Dead and unreaped, or already reaped by whoever inherited it: either way it is no longer running.
+      await vi.waitFor(() => expect(stateOf(zombie) ?? "Z").toMatch(/^Z/), { timeout: 2_000 });
       expect(ended(zombie)).toBe(true);
     } finally {
       parent.kill("SIGKILL");
