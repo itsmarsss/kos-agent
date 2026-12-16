@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DetailPane, ListLayout, paneModeOf, PaneSection, type PaneMode } from "./DetailPane.js";
 import { Figure } from "./Figure.js";
-import { BulkBar, FilterBar, Row, RowGroup, useChoice } from "./List.js";
+import { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
 
 beforeAll(() => {
@@ -67,6 +67,20 @@ describe("Row", () => {
     expect(container.querySelector(".face")).toBeNull();
   });
 
+  it("chooses rather than opens on a Cmd or Ctrl press, and extends on a Shift one", () => {
+    const onOpen = vi.fn();
+    const onChoose = vi.fn();
+    render(<ul><Row id="recap" title="Recap" onOpen={onOpen} onChoose={onChoose} /></ul>);
+    const main = screen.getByRole("button", { name: "Recap" });
+    fireEvent.click(main, { metaKey: true });
+    fireEvent.click(main, { ctrlKey: true });
+    fireEvent.click(main, { shiftKey: true });
+    expect(onChoose.mock.calls).toEqual([["recap", false], ["recap", false], ["recap", true]]);
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(main);
+    expect(onOpen).toHaveBeenCalledWith("recap");
+  });
+
   it("keeps its actions in the time's box, so they take its place without moving the row", () => {
     const { container } = render(<ul><Row id="a" title="A" time="2d" actions={<button type="button">Run</button>} /></ul>);
     const end = container.querySelector(".row-end")!;
@@ -92,6 +106,15 @@ describe("RowGroup", () => {
     );
     expect(container.querySelector(".group-head")).toBeNull();
     expect(screen.getByRole("list", { name: "Last runs" }).classList.contains("row-group--bare")).toBe(true);
+  });
+});
+
+describe("RowsLoading", () => {
+  it("is the group's frame with its rows' shapes, busy and hidden from a screen reader row by row", () => {
+    const { container } = render(<RowsLoading rows={2} label="Blobs" />);
+    const group = screen.getByRole("list", { name: "Blobs" });
+    expect(group.getAttribute("aria-busy")).toBe("true");
+    expect(container.querySelectorAll(".row.row--two[aria-hidden='true']")).toHaveLength(2);
   });
 });
 
@@ -146,6 +169,14 @@ describe("useChoice", () => {
     expect(result.current.chosen.size).toBe(0);
   });
 
+  it("extends from the last chosen, or from where the move began, letting none go", () => {
+    const { result } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b", "c", "d"] } });
+    act(() => result.current.extend("b", "a"));
+    expect([...result.current.chosen].sort()).toEqual(["a", "b"]);
+    act(() => result.current.extend("d", "c"));
+    expect([...result.current.chosen].sort()).toEqual(["a", "b", "c", "d"]);
+  });
+
   it("lets go of rows no longer shown", () => {
     const { result, rerender } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b"] } });
     act(() => result.current.toggle("a"));
@@ -174,6 +205,7 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
     ...(onPreview ? { onPreview } : {}),
     ...(onEdit ? { onEdit } : {}),
     onChoose: choice.toggle,
+    onExtend: choice.extend,
     onChooseAll: choice.all,
     onEscape: () => {
       if (open) {
@@ -246,6 +278,15 @@ describe("useListKeys", () => {
     expect(state()).toBe("c|-|a,b,c");
     press("Escape");
     press("a", { metaKey: true });
+    expect(state()).toBe("c|-|a,b,c");
+  });
+
+  it("chooses as it moves with Shift+j and Shift+k", () => {
+    render(<Keyed />);
+    press("j");
+    press("J", { shiftKey: true });
+    expect(state()).toBe("b|-|a,b");
+    press("J", { shiftKey: true });
     expect(state()).toBe("c|-|a,b,c");
   });
 
@@ -341,6 +382,9 @@ describe("DetailPane", () => {
     expect(within(page).queryByRole("button", { name: "Close" })).toBeNull();
     fireEvent.click(within(page).getByRole("button", { name: "Back to Blobs" }));
     expect(onClose).toHaveBeenCalledOnce();
+    press("Escape");
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(page.querySelector(".pane-head h2")).toBeNull();
   });
 
   it("leaves the list whole when nothing is open", () => {

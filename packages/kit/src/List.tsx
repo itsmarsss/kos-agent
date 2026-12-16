@@ -101,7 +101,15 @@ export function Row(props: RowProps): ReactElement {
           tabIndex={props.current ? 0 : -1}
           {...(open ? { "aria-current": "true" as const } : {})}
           {...(props.label ? { "aria-label": props.label } : {})}
-          onClick={() => props.onOpen?.(id)}
+          onClick={(e) => {
+            // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen.
+            if (props.onChoose && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+              e.preventDefault();
+              props.onChoose(id, e.shiftKey);
+              return;
+            }
+            props.onOpen?.(id);
+          }}
         >
           {words}
         </button>
@@ -138,6 +146,25 @@ export function RowGroup({ title, count, action, label, bare = false, children }
       <GroupHead title={title} {...(count !== undefined ? { count } : {})} {...(action ? { action } : {})} />
       {list}
     </section>
+  );
+}
+
+/** A list being read: its group's frame with a few rows' skeletons at the rows' own height, so nothing moves when they come. */
+export function RowsLoading({ rows = 3, label = "Loading" }: { rows?: number; label?: string }): ReactElement {
+  return (
+    <ul className="row-group row-group--loading" aria-label={label} aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="row row--two" aria-hidden="true">
+          <span className="row-lead">
+            <span className="skeleton row-skel-lead" />
+          </span>
+          <span className="row-main row-main--still">
+            <span className="skeleton row-skel-line" />
+            <span className="skeleton row-skel-line row-skel-line--meta" />
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -201,6 +228,8 @@ export interface Choice {
   chosen: ReadonlySet<string>;
   /** Choose or unchoose one; `extend` chooses every row from the last one chosen to this. */
   toggle: (id: string, extend?: boolean) => void;
+  /** Shift and a move: every row from the last one chosen (or `from`, when none is) to this, chosen, none let go. */
+  extend: (id: string, from: string) => void;
   all: () => void;
   clear: () => void;
 }
@@ -236,10 +265,21 @@ export function useChoice(ids: readonly string[]): Choice {
     },
     [ids, shown],
   );
+  const extend = useCallback(
+    (id: string, from: string): void => {
+      if (anchor.current === null || !shown.has(anchor.current)) anchor.current = from;
+      const a = ids.indexOf(anchor.current);
+      const b = ids.indexOf(id);
+      if (a < 0 || b < 0) return;
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      setPicked((prev) => new Set([...[...prev].filter((p) => shown.has(p)), ...ids.slice(lo, hi + 1)]));
+    },
+    [ids, shown],
+  );
   const all = useCallback(() => setPicked(new Set(ids)), [ids]);
   const clear = useCallback(() => {
     anchor.current = null;
     setPicked(new Set());
   }, []);
-  return { chosen, toggle, all, clear };
+  return { chosen, toggle, extend, all, clear };
 }

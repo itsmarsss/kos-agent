@@ -68,6 +68,7 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: "↵", does: "Open the row in the pane" },
       { keys: "Space", does: "Open or shut the pane" },
       { keys: "X  ⇧X", does: "Choose the row; extend from the last chosen" },
+      { keys: "⇧J  ⇧K", does: "Move and choose on the way" },
       { keys: "⌘A", does: "Choose every row shown" },
       { keys: "E", does: "Edit" },
       { keys: "O", does: "Open its chat" },

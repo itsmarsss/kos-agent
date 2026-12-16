@@ -1132,6 +1132,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .status-chip .status-dot { width: 6px; height: 6px; }
 .status-chip--editing, .status-chip--saving { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: var(--accent-dim); }
 .status-chip--live { color: var(--ok); }
+.status-chip--working { color: var(--accent); }
 .status-chip--needs { color: var(--warn); }
 .status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
 .page-bar[data-narrow] .status-chip-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -1187,9 +1188,8 @@ button.row-lead:focus-visible { outline: 2px solid var(--accent); outline-offset
 .row-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-md); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .row--compact .row-title, .row-group--bare .row-title { font-weight: 400; font-size: var(--text-base); }
 .row-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-meta { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
-.row-bit { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-bit:first-child { flex-shrink: 3; }
+/* One line that ends in one ellipsis where the room does: the first bits whole, the last ones gone first. */
+.row-meta { display: block; min-width: 0; overflow: hidden; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; }
 .row-bit + .row-bit::before { content: "·"; padding: 0 6px; opacity: 0.6; }
 .row-trail { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; pointer-events: none; }
 .row-trail > * { pointer-events: auto; }
@@ -1261,7 +1261,7 @@ button.row-lead:focus-visible { outline: 2px solid var(--accent); outline-offset
 /* Below 640 the pane is the page: its own bar, its body, the primary pair at the thumb. */
 .list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(100dvh - var(--page-top, 0px)); }
 .detail-pane--page { flex: 1; background: none; }
-.detail-pane--page:has(> .detail-bottom) { padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+.detail-pane--page:has(> .detail-bottom) { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
 .detail-pane--page .detail-body { overflow: visible; }
 .detail-pane--page .detail-body > .pane-head { padding-inline: 0; }
 .detail-pane--page .pane-section { padding-inline: 0; }
@@ -1278,3 +1278,11 @@ button.row-lead:focus-visible { outline: 2px solid var(--accent); outline-offset
 .row-main--still { cursor: default; }
 .row-main--still::after { content: none; }
 .row:has(> .row-main--still):hover { background: none; }
+
+/* A list being read: its rows' shapes in the group's frame. */
+.row-group--loading .row:hover { background: none; }
+.row-skel-lead { display: block; width: 30px; height: 30px; border-radius: 50%; }
+.row-skel-line { display: block; width: 40%; height: 12px; border-radius: var(--r-xs); }
+.row-skel-line--meta { width: 65%; height: 10px; }
+/* A filter with nothing under it, quieter than the rest until chosen. */
+.filter-bar .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"]) { color: var(--faint); }

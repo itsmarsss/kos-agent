@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
+import { sheetOpen } from "./layers.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
 import { PaneHead } from "./PageParts.js";
 import { useFocusTrap } from "./useFocusTrap.js";
@@ -124,8 +125,10 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const box = useRef<HTMLElement>(null);
   useFocusTrap(box, mode === "sheet", { onEscape: props.onClose });
   const top = usePaneTop(box, mode === "beside");
+  usePageEscape(mode === "page", props.onClose);
 
-  const head = <PaneHead mark={props.mark} title={props.title} sub={props.sub} pill={props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
+  // As the page, its bar says the title: the head keeps the face and the line under it.
+  const head = <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
   const acts = mode !== "page" && (props.primary || props.actions) && (
     <div className="detail-acts">
       {props.primary}
@@ -173,6 +176,24 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
     </div>,
     document.body,
   );
+}
+
+/** As the page, Escape is back to the list, as the sheet's is; not while typing or under a sheet of its own. */
+function usePageEscape(on: boolean, onClose: () => void): void {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape" || e.defaultPrevented || sheetOpen()) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='dialog']")) return;
+      e.preventDefault();
+      latest.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [on]);
 }
 
 /**

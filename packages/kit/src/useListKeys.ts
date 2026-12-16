@@ -4,8 +4,8 @@ import { sheetOpen } from "./layers.js";
 
 /**
  * The one keyboard model for a list (docs/components.md, Lists): j and k
- * (or the arrows) move, Enter opens in the pane, Space previews, x chooses
- * and Shift+X extends, Cmd+A chooses every row shown, Escape closes the pane and then clears the choice,
+ * (or the arrows) move, Shift with them chooses as it goes, Enter opens in
+ * the pane, Space previews, x chooses and Shift+X extends, Cmd+A chooses every row shown, Escape closes the pane and then clears the choice,
  * / searches, e edits, and a page's own verbs by their letter.
  *
  * A key counts only when nothing is being typed into, no modifier but Shift
@@ -24,6 +24,8 @@ export interface ListKeys {
   onOpen?: (id: string) => void;
   onPreview?: (id: string) => void;
   onChoose?: (id: string, extend: boolean) => void;
+  /** Shift+j or k: choose from the last row chosen, or the row left, to the row moved to. */
+  onExtend?: (to: string, from: string) => void;
   /** Cmd+A (Ctrl+A): every row shown. */
   onChooseAll?: () => void;
   /** Escape: says whether it shut or cleared something, so an unused Escape goes on to what is under it. */
@@ -86,6 +88,7 @@ export function useListKeys(keys: ListKeys): void {
         if (k.ids.length === 0) return;
         const next = at < 0 ? (by > 0 ? 0 : k.ids.length - 1) : Math.min(k.ids.length - 1, Math.max(0, at + by));
         const id = k.ids[next]!;
+        if (e.shiftKey && k.onExtend) k.onExtend(id, here ?? id);
         k.setCurrent(id);
         focusRow(id);
       };

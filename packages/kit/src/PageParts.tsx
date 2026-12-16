@@ -177,7 +177,7 @@ export function PaneHead({ mark, title, sub, pill, desc, onClose, children }: { 
       <div className="pane-head-top">
         <span className="pane-head-mark">{mark}</span>
         <div className="pane-head-titles">
-          <h2>{title}</h2>
+          {title && <h2>{title}</h2>}
           {sub && <span className="pane-head-sub">{sub}</span>}
         </div>
         {pill}
