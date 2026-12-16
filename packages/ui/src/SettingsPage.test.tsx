@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Behaviour, type HostFacts, type SettingsPayload } from "./api.js";
 import { pushApi } from "./pwa.js";
 import { secretsApi } from "./secrets.js";
+import { useSettingsData } from "./settings/data.js";
 import { SettingsPage } from "./SettingsPage.js";
 import { TABS, type SettingsTab } from "./settingsindex.js";
 
@@ -192,6 +193,34 @@ describe("one save model", () => {
     fireEvent.keyDown(steps, { key: "Enter" });
     await waitFor(() => expect(api.saveBehaviour).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.saveBehaviour).mock.calls.map((c) => c[0])).toEqual([{ autoFix: true }, { maxSteps: 12 }]);
+  });
+
+  it("keeps the newer of two saves of one value when the older answers last, and an older one when the newer failed", async () => {
+    const answers: (() => void)[] = [];
+    const fails: ((e: Error) => void)[] = [];
+    let how = { ...HOW };
+    vi.spyOn(api, "saveBehaviour").mockImplementation((b) => {
+      const next = { ...how, ...b };
+      return new Promise((resolve, reject) => {
+        answers.push(() => resolve({ behaviour: (how = next) }));
+        fails.push(reject);
+      });
+    });
+    const { result } = renderHook(() => useSettingsData());
+    await waitFor(() => expect(result.current.data?.how).toBeTruthy());
+    const save = (n: number): Promise<unknown> => result.current.data!.saveHow("maxSteps", n).catch(() => undefined);
+    const saves = [save(20), save(30)];
+    await act(async () => answers[1]!());
+    await act(async () => answers[0]!());
+    await act(async () => Promise.all(saves));
+    // The host holds 30, the last it was sent: the answer to 20, arriving late, does not lay 20 over it.
+    expect(result.current.data!.how!.maxSteps).toBe(30);
+    const again = [save(40), save(50)];
+    await act(async () => fails[3]!(new Error("refused")));
+    await act(async () => answers[2]!());
+    await act(async () => Promise.all(again));
+    // The newer failed: the host holds 40, from the one it took.
+    expect(result.current.data!.how!.maxSteps).toBe(40);
   });
 
   it("sends a name alone, never a stale time zone with it", async () => {

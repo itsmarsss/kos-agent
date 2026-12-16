@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -165,6 +165,12 @@ describe("a blueprint", () => {
     expect(() => instantiateBlueprint({ db: ws.db, manifest, migrator, pages, crons }, "b", blueprint, "More biz")).toThrow(/more_biz_board is already there/);
     const mine = pages.get("more_biz_board");
     expect(mine?.kind === "html" && mine.page.html).toBe("<h1>Mine</h1>");
+    // Refused before any page is written: a taken id last in the import leaves no file of the pages before it.
+    const last = `third_biz_${blueprint.pages.at(-1)!.id}`;
+    expect(blueprint.pages.length).toBeGreaterThan(1);
+    pages.writeHtml(null, { id: last, title: "Mine", html: "<h1>Mine</h1>" });
+    expect(() => instantiateBlueprint({ db: ws.db, manifest, migrator, pages, crons }, "b", blueprint, "Third biz")).toThrow(new RegExp(`${last} is already there`));
+    expect(readdirSync(root, { recursive: true }).map(String).filter((f) => f.includes("third_biz_") && !f.includes(last))).toEqual([]);
   });
 
   /*

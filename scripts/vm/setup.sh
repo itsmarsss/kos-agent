@@ -583,6 +583,10 @@ clone_src() {
   fi
 }
 
+# The checkout is a real folder: a link there would have the chown and chmod
+# below, and every build, act on wherever it points.
+[[ ! -L "$SRC" ]] || die "$KOS_DIR/src is a symlink; it must be a real folder, so move the link away first"
+
 # The checkout is root's: one cloned as the admin user would let that user
 # change what the updater builds, and the updater refuses it.
 if [[ -d "$SRC" && -n "$(find "$SRC" -not -user 0 -print -quit 2>/dev/null)" ]]; then
@@ -971,12 +975,17 @@ TODO+=(
   "Pair KOS for Chrome and KOS for Mac again: Settings, Devices, Add a device"
 )
 
-# A kosc alias of the admin user's shell shadows the installed kosc.
+# A kosc alias of the admin user's shell shadows the installed kosc. Read as
+# that user, so an rc file linked elsewhere (a dotfile manager's) is still
+# read, and one linked to a file only root may read reveals nothing.
 alias_files=()
-if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && have sudo; then
   user_home="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)"
   for rc in .bashrc .zshrc .profile .bash_aliases; do
-    [[ -z "$user_home" || -L "$ROOT$user_home/$rc" ]] || ! grep -Eqs '^[[:space:]]*alias[[:space:]]+kosc=' "$ROOT$user_home/$rc" || alias_files+=("$user_home/$rc")
+    [[ -n "$user_home" ]] || continue
+    if sudo -n -u "$SUDO_USER" -- grep -Eqs '^[[:space:]]*alias[[:space:]]+kosc=' "$ROOT$user_home/$rc" 2>/dev/null; then
+      alias_files+=("$user_home/$rc")
+    fi
   done
 fi
 if [[ ${#alias_files[@]} -gt 0 ]]; then

@@ -137,4 +137,35 @@ describe("an instant setting", () => {
     // The host keeps 20, from the first write: never the 10 from before both.
     expect(shown()).toBe("20");
   });
+
+  it("shows an older write's answer that lands after the newest failed", async () => {
+    let first: (n: number) => void = () => undefined;
+    let fail: (e: Error) => void = () => undefined;
+    const save = vi
+      .fn<(n: number) => Promise<number>>()
+      .mockImplementationOnce(() => new Promise<number>((resolve) => (first = resolve)))
+      .mockImplementationOnce(() => new Promise<number>((_, reject) => (fail = reject)));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    fireEvent.click(screen.getByText("Thirty"));
+    await act(async () => fail(new Error("refused")));
+    await settle();
+    expect(shown()).toBe("10");
+    await act(async () => first(20));
+    await settle();
+    // The host now keeps 20: shown, though the write that set it was not the newest.
+    expect(shown()).toBe("20");
+  });
+
+  it("keeps the newest answer when an older one lands after it", async () => {
+    const answers: ((n: number) => void)[] = [];
+    const save = vi.fn((_n: number) => new Promise<number>((r) => answers.push(r)));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    fireEvent.click(screen.getByText("Thirty"));
+    await act(async () => answers[1]!(30));
+    await act(async () => answers[0]!(20));
+    await settle();
+    expect(shown()).toBe("30");
+  });
 });

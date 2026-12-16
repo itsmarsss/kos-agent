@@ -58,7 +58,8 @@ names it as the artifact's path (`<owner folder>/<id>/manifest.json`); one
 kept as one document is `<owner folder>/<id>.html` as before.
 
 **Writing a folder.** The files go first into a hidden folder beside it
-(`.<id>.<pid>.<time>.tmp`), then the version is kept in `.history`, then the
+(`.<id>.<pid>.<time>.tmp`, `<time>` the write's own, which its row carries;
+a name already there gets `-<n>` after the time), then the version is kept in `.history`, then the
 folder is put in place: the old one renamed aside (`….tmp.old`), the new one
 renamed in, the old one removed. So a crash leaves history at or ahead of
 what shows, never behind it. A second rename that fails puts the old folder
@@ -66,8 +67,12 @@ back, and a row that fails to be written after the swap swaps back; the old
 folder is removed only once the row names the new one. At start KOS puts
 back a folder set aside (`recoverFolders`) only where the artifact's row
 names that folder, it is gone, and what was set aside is a real folder (no
-link) with a manifest KOS reads; and lets go of a staged folder once its
-writer's process is gone or it is an hour old. Anything else is left alone.
+link) with a manifest KOS reads; lets go of one whose row names the folder
+there now and was written at or after its time (the crash came after the
+row); and lets go of a staged folder once its writer's process is gone or it
+is an hour old. A staged folder is this process's own only if it was made
+after the process started, since a container's pid repeats across restarts.
+Anything else is left alone.
 Between keeping the version and the swap, a crash leaves the version kept and
 the old files showing, until the next write. A folder already there that is not the
 artifact's own (one of the owner's, named as an artifact's id) is never

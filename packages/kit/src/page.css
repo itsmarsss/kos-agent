@@ -85,9 +85,9 @@ img, svg, canvas, video { max-width: 100%; }
 
 /* A box: the panel, a hairline, a small corner, no shadow. Its title is a sans line, its note a grey one under it. */
 .card { padding: var(--a-pad); gap: 8px; border-radius: var(--r-sm); }
-/* Zero specificity, like the rest of the runtime: an artifact's own h2 or p rule still wins. */
-:where(.card > h2, .card > h3) { font-size: var(--a-body); font-weight: 600; margin: 0; }
-:where(.card > h2, .card > h3) + :where(p, .hint) { color: var(--muted); font-size: var(--a-small); margin: -4px 0 4px; }
+/* One element's weight, later than the page's own h2, h3 and p rules so it beats them; an artifact's own sheet, later still, wins. */
+:where(.card) > h2, :where(.card) > h3 { font-size: var(--a-body); font-weight: 600; margin: 0; }
+:where(.card > :is(h2, h3)) + p, :where(.card > :is(h2, h3) + .hint) { color: var(--muted); font-size: var(--a-small); margin: -4px 0 4px; }
 
 /*
  * A bar's measure: a track and its fill, the fill as wide as --value (a

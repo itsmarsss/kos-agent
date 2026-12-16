@@ -762,19 +762,18 @@ update() {
 }
 
 # prune_images: once KOS runs well on the new image, the image before
-# kos:previous goes; kos:local and kos:previous stay. One in use stays too.
+# kos:previous goes; an image any tag names stays, and one in use too.
 prune_images() {
-  local image
+  local image tags
   image="$(state_get prune_image)"
   [[ -n "$image" ]] || return 0
-  # Never the image kos:local or kos:previous names now: after a hand rollback the stale id may be one of them.
-  local tagged
-  for tagged in kos:local kos:previous; do
-    if [[ "$(docker image inspect -f '{{.Id}}' "$tagged" 2>/dev/null || true)" == "$image" ]]; then
-      state_set prune_image ""
-      return 0
-    fi
-  done
+  # Never an image a tag names now: kos:local or kos:previous after a hand
+  # rollback, or one the owner tagged; rm by id would take its one tag with it.
+  tags="$(docker image inspect -f '{{len .RepoTags}}' "$image" 2>/dev/null || true)"
+  if [[ "$tags" != "0" ]]; then
+    state_set prune_image ""
+    return 0
+  fi
   if docker image rm "$image" >/dev/null 2>&1; then
     log "removed the image before kos:previous"
   fi
