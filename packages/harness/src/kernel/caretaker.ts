@@ -212,7 +212,8 @@ export class Caretaker {
     opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string; surface?: string; noPreviews?: boolean; origin?: MessageOrigin } = {},
   ): void {
     const { from, place, ping, silent, notice, surface, noPreviews, origin } = opts;
-    if (!silent) this.deps.onNotice?.({ text, kind: "notice", ...(from ? { from: from.name } : {}), ...(place ? { place } : origin?.from?.kind === "chat" ? { place: origin.from.id } : {}) });
+    const speaker = from?.name ?? origin?.from?.name;
+    if (!silent) this.deps.onNotice?.({ text, kind: "notice", ...(speaker ? { from: speaker } : {}), ...(place ? { place } : origin?.from?.kind === "chat" ? { place: origin.from.id } : {}), ...(noPreviews ? { outside: true } : {}) });
     if (this.deps.notify) {
       void this.deps
         .notify({

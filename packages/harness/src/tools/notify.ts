@@ -542,6 +542,8 @@ export interface OwnerNotice {
   /** The conversation it is about, for the notification to open. */
   place?: string;
   kind: "notice" | "reminder";
+  /** Written by a turn that read text the owner did not write: said as its speaker's, never as KOS's own. */
+  outside?: boolean;
 }
 
 export function noticeText(payload: NotifyPayload): string {

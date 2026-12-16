@@ -197,7 +197,7 @@ describe("looking after failures", () => {
     expect(broken.store.get("primary:owner")?.[0]?.content[0]).toMatchObject({ text: "hello again" });
   });
 
-  it("tells the owner's devices too, unless the notice is silent, surface or none", () => {
+  it("tells the owner's devices too, with a surface or none, unless the notice is silent", () => {
     const told: unknown[] = [];
     for (const notify of [undefined, async () => undefined]) {
       const c = new Caretaker(deps({ notify, onNotice: (n) => void told.push(n) }));
@@ -208,6 +208,10 @@ describe("looking after failures", () => {
       { text: "Nightly failed", kind: "notice", from: "Garden", place: "cron:7" },
       { text: "Nightly failed", kind: "notice", from: "Garden", place: "cron:7" },
     ]);
+    // Words from a turn that read outside text say so, under the chat that wrote them.
+    told.length = 0;
+    new Caretaker(deps({ onNotice: (n) => void told.push(n) })).tell("Answer", { noPreviews: true, origin: { via: "answer", from: { kind: "chat", id: "c1", name: "Research" } } });
+    expect(told).toEqual([{ text: "Answer", kind: "notice", from: "Research", place: "c1", outside: true }]);
   });
 
   it("points the fix at the job by name or id, else at the longest matching project", async () => {
