@@ -30,6 +30,9 @@ usage: sudo bash setup.sh [options]
   --ref REF          branch, tag or commit to check out (default: the default
                      branch); on a checkout pinned to a tag or commit, moves it there
   --no-ts-ssh        log Tailscale in without Tailscale SSH (default: with it)
+  --auto-update      install the updater: KOS updates itself at night, or when
+                     Settings asks, once main's checks passed (docs/vm.md, Updates)
+  --no-auto-update   turn the updater off (its files stay)
   --dry-run          print what would be done, change nothing
   --yes              do not ask before changing anything
   -h, --help         this help
@@ -63,6 +66,10 @@ YES=0
 START=0
 SERVE=0
 TS_SSH=1
+# 1 installs the updater, 0 turns it off, empty leaves it as it is.
+AUTO_UPDATE=""
+UPDATER=/usr/local/sbin/kos-update
+UNITS=/etc/systemd/system
 # Optional services are flags of their own, each mapping to a Compose profile
 # written to compose.env (COMPOSE_PROFILES) when one exists.
 
@@ -79,6 +86,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --serve) SERVE=1 ;;
     --no-ts-ssh) TS_SSH=0 ;;
+    --auto-update) AUTO_UPDATE=1 ;;
+    --no-auto-update) AUTO_UPDATE=0 ;;
     --start) START=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --yes | -y) YES=1 ;;
@@ -284,6 +293,16 @@ ts_dns_name() {
 
 compose() {
   docker compose --project-directory "$ROOT$KOS_DIR/src" --env-file "$ROOT$KOS_DIR/compose.env" "$@"
+}
+
+# The commit the image is built from, baked in as KOS's version (the Dockerfile's build args), as kosc does.
+export_version() {
+  local src="$ROOT$KOS_DIR/src"
+  KOS_VERSION_SHA="$(git -C "$src" rev-parse -q --verify HEAD 2>/dev/null || true)"
+  KOS_VERSION_DATE="$(git -C "$src" log -1 --format=%cI 2>/dev/null || true)"
+  KOS_VERSION_BRANCH="$(git -C "$src" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  KOS_VERSION_REPO="$(git -C "$src" remote get-url origin 2>/dev/null || true)"
+  export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO
 }
 
 # ---------------------------------------------------------------------------
@@ -615,9 +634,15 @@ fi
 kosc_script="#!/bin/sh
 # KOS's Compose project on this machine (scripts/vm/setup.sh). Docker needs
 # root here: through sudo, or directly when already root.
-set -- docker compose --project-directory $KOS_DIR/src --env-file $KOS_DIR/compose.env \"\$@\"
-[ \"\$(id -u)\" -eq 0 ] && exec \"\$@\"
-exec sudo \"\$@\""
+[ \"\$(id -u)\" -eq 0 ] || exec sudo \"\$0\" \"\$@\"
+# The commit a build is made from, baked into the image as KOS's version.
+src=$KOS_DIR/src
+KOS_VERSION_SHA=\$(git -C \$src rev-parse -q --verify HEAD 2>/dev/null)
+KOS_VERSION_DATE=\$(git -C \$src log -1 --format=%cI 2>/dev/null)
+KOS_VERSION_BRANCH=\$(git -C \$src symbolic-ref -q --short HEAD 2>/dev/null)
+KOS_VERSION_REPO=\$(git -C \$src remote get-url origin 2>/dev/null)
+export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO
+exec docker compose --project-directory \$src --env-file $KOS_DIR/compose.env \"\$@\""
 if [[ -f "$ROOT$KOSC" && "$(cat "$ROOT$KOSC")" == "$kosc_script" ]]; then
   ok "$KOSC"
 else
@@ -644,6 +669,7 @@ else
   if image_exists; then
     act "keep the current image as kos:previous" docker tag kos:local kos:previous
   fi
+  export_version
   act "build kos:local (kosc build; a few minutes the first time)" compose build
   act "record the built commit in $KOS_DIR/.built-commit" sh -c 'git -C "$1" rev-parse HEAD >"$2"' _ "$SRC" "$BUILT_MARK"
   REBUILT=1
@@ -670,6 +696,97 @@ elif [[ "$ENV_READY" -eq 0 ]]; then
 else
   act "start KOS (kosc up -d)" compose up -d
   STARTED=1
+fi
+
+# ---------------------------------------------------------------------------
+header "Updates"
+
+# The updater runs on this machine as root, never in the container, which
+# has no Docker socket (docs/vm.md, Updates). It is a copy of the checkout's
+# scripts/vm/update.sh, so a commit's own updater runs only once this script
+# installs it again.
+kos_home="$(sed -n 's/^KOS_HOST_HOME=//p' "$ROOT$KOS_DIR/compose.env" 2>/dev/null | head -n 1 || true)"
+[[ "$kos_home" == /* ]] || kos_home="$KOS_DIR/home"
+update_service="[Unit]
+Description=KOS updater (docs/vm.md, Updates)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$UPDATER tick
+# A build takes minutes; a stuck one is ended, and its lock taken over.
+TimeoutStartSec=2h
+Nice=10"
+update_timer="[Unit]
+Description=KOS updater, every five minutes: the nightly update and an Update now
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target"
+update_path="[Unit]
+Description=KOS updater, at once when Settings asks for an update
+
+[Path]
+PathExists=$kos_home/.kos/update/request.json
+Unit=kos-update.service
+
+[Install]
+WantedBy=paths.target"
+
+unit_on() {
+  have systemctl && systemctl is-enabled --quiet "$1" 2>/dev/null && systemctl is-active --quiet "$1" 2>/dev/null
+}
+
+# install_file path mode "what" content: written only when it differs.
+install_file() {
+  local path="$1" mode="$2" what="$3" content="$4"
+  if [[ -f "$ROOT$path" && "$(cat "$ROOT$path")" == "$content" ]]; then
+    ok "$path"
+    return 1
+  fi
+  printf '%s\n' "$content" | write_file "$ROOT$path" "$mode" "$what"
+}
+
+if [[ "$AUTO_UPDATE" == 1 ]]; then
+  have setpriv || die "the updater needs setpriv (util-linux), which is not installed"
+  updater_src="$ROOT$KOS_DIR/src/scripts/vm/update.sh"
+  if [[ ! -f "$updater_src" ]]; then
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      act "install $UPDATER from $KOS_DIR/src/scripts/vm/update.sh" true
+    else
+      die "$KOS_DIR/src has no scripts/vm/update.sh; check out a newer --ref"
+    fi
+  else
+    changed=0
+    install_file "$UPDATER" 0755 "$UPDATER (from $KOS_DIR/src/scripts/vm/update.sh)" "$(cat "$updater_src")" && changed=1
+    install_file "$UNITS/kos-update.service" 0644 "$UNITS/kos-update.service" "$update_service" && changed=1
+    install_file "$UNITS/kos-update.timer" 0644 "$UNITS/kos-update.timer" "$update_timer" && changed=1
+    install_file "$UNITS/kos-update.path" 0644 "$UNITS/kos-update.path" "$update_path" && changed=1
+    [[ "$changed" -eq 0 ]] || act "reload systemd's units" systemctl daemon-reload
+    for unit in kos-update.timer kos-update.path; do
+      if unit_on "$unit"; then
+        ok "$unit is on"
+      else
+        act "turn on $unit" systemctl enable --now "$unit"
+      fi
+    done
+  fi
+elif [[ "$AUTO_UPDATE" == 0 ]]; then
+  for unit in kos-update.timer kos-update.path; do
+    if unit_on "$unit"; then
+      act "turn off $unit" systemctl disable --now "$unit"
+    else
+      ok "$unit is off"
+    fi
+  done
+elif unit_on kos-update.timer; then
+  ok "the updater is on (--no-auto-update turns it off)"
+else
+  note "no updater: KOS is updated by hand (--auto-update installs one)"
 fi
 
 # ---------------------------------------------------------------------------

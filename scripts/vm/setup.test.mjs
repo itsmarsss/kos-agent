@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "setup.sh");
+const UPDATER = join(dirname(fileURLToPath(import.meta.url)), "update.sh");
 const DOCKER_FPR = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88";
 const TAILSCALE_FPR = "2596A99EAAB33821893C0A79458CA832957F5868";
 const AUTHKEY = "tskey-auth-k3epTh1sSecret";
@@ -38,7 +39,15 @@ case "$mode" in
   --import) cat "$f" >>"$GNUPGHOME/ring" ;;
   --export) grep -x "KEY $f" "$GNUPGHOME/ring" ;;
 esac`,
-  systemctl: `case "$1" in is-active) [ -e "$state/docker-active" ] ;; enable) touch "$state/docker-active" ;; esac`,
+  // Units are on while <state>/unit-<name> exists; Docker is the bare name.
+  systemctl: `for a; do u="$a"; done
+case "$1" in
+  is-active|is-enabled) [ -e "$state/unit-$u" ] ;;
+  enable) touch "$state/unit-$u" ;;
+  disable) rm -f "$state/unit-$u" ;;
+  daemon-reload) true ;;
+esac`,
+  setpriv: `true`,
   getent: `echo "docker:x:999:"`,
   timedatectl: `echo Europe/Berlin`,
   ss: `true`,
@@ -83,7 +92,7 @@ esac`,
   // Tags: <state>/git-remote-tags/<tag> holds the commit; fetch --tags makes them local.
   git: `[ "$1" = -C ] && { dir="$2"; shift 2; }
 case "$1" in
-  clone) for a; do d="$a"; done; mkdir -p "$d/.git" ;;
+  clone) for a; do d="$a"; done; mkdir -p "$d/.git" "$d/scripts/vm"; cp "$KOS_UPDATER_SRC" "$d/scripts/vm/update.sh" ;;
   remote) cat "$state/git-origin" 2>/dev/null || echo ${REPO} ;;
   status) [ -n "\${FAKE_GIT_DIRTY:-}" ] && echo " M package.json" || true ;;
   symbolic-ref) [ -z "\${FAKE_GIT_DETACHED:-}" ] && [ ! -e "$state/git-detached" ] && echo main ;;
@@ -117,6 +126,7 @@ function setup(args, env = {}) {
       HOME: root,
       KOS_SETUP_ROOT: root,
       KOS_STUB_STATE: join(root, ".stub"),
+      KOS_UPDATER_SRC: UPDATER,
       ...env,
     },
   });
@@ -216,8 +226,10 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(env).toContain("TZ=Europe/Berlin\n");
     expect(modeOf("srv/kos/env")).toBe("600");
     const kosc = readFileSync(join(root, "usr/local/bin/kosc"), "utf8");
-    expect(kosc).toContain('set -- docker compose --project-directory /srv/kos/src --env-file /srv/kos/compose.env "$@"');
-    expect(kosc).toContain('[ "$(id -u)" -eq 0 ] && exec "$@"\nexec sudo "$@"');
+    expect(kosc).toContain('exec docker compose --project-directory $src --env-file /srv/kos/compose.env "$@"');
+    expect(kosc).toContain('[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"');
+    // The commit it builds from goes to Compose as the image's version.
+    expect(kosc).toContain("KOS_VERSION_SHA=$(git -C $src rev-parse -q --verify HEAD 2>/dev/null)");
     // As root it runs Docker directly, so it works where sudo is not installed.
     spawnSync("sh", [join(root, "usr/local/bin/kosc"), "ps"], {
       env: { PATH: `${stubDir}:/usr/bin:/bin`, KOS_STUB_STATE: join(root, ".stub") },
@@ -424,6 +436,34 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     const silent = setup(["--dry-run", "--serve"], { FAKE_TS_SILENT: "1" });
     expect(silent.code, silent.out).toBe(0);
     expect(silent.out).toContain("not served: Tailscale is not logged in");
+  });
+
+  it("installs the updater with --auto-update, changes nothing the second time, and turns it off", () => {
+    const first = setup(["--yes", "--host", "kos.example.net", "--auto-update"]);
+    expect(first.code, first.out).toBe(0);
+    expect(readFileSync(join(root, "usr/local/sbin/kos-update"), "utf8")).toBe(readFileSync(UPDATER, "utf8"));
+    expect(modeOf("usr/local/sbin/kos-update")).toBe("755");
+    expect(readFileSync(join(root, "etc/systemd/system/kos-update.service"), "utf8")).toContain("ExecStart=/usr/local/sbin/kos-update tick\n");
+    expect(readFileSync(join(root, "etc/systemd/system/kos-update.timer"), "utf8")).toContain("OnCalendar=*:0/5\n");
+    expect(readFileSync(join(root, "etc/systemd/system/kos-update.path"), "utf8")).toContain("PathExists=/srv/kos/home/.kos/update/request.json\n");
+    expect(existsSync(join(root, ".stub/unit-kos-update.timer"))).toBe(true);
+    expect(existsSync(join(root, ".stub/unit-kos-update.path"))).toBe(true);
+    expect(calls()).toContain("systemctl daemon-reload");
+
+    const again = setup(["--dry-run", "--host", "kos.example.net", "--auto-update"]);
+    expect(again.code, again.out).toBe(0);
+    expect(planned(again.out)).toEqual([]);
+    expect(setup(["--dry-run", "--host", "kos.example.net"]).out).toContain("the updater is on");
+
+    // A changed updater in the checkout is installed again, and systemd told.
+    writeFileSync(join(root, "srv/kos/src/scripts/vm/update.sh"), "#!/bin/sh\necho newer\n");
+    const newer = setup(["--dry-run", "--host", "kos.example.net", "--auto-update"]);
+    expect(planned(newer.out).join("\n")).toMatch(/write \/usr\/local\/sbin\/kos-update[\s\S]*reload systemd's units/);
+
+    const off = setup(["--yes", "--host", "kos.example.net", "--no-auto-update"]);
+    expect(off.code, off.out).toBe(0);
+    expect(existsSync(join(root, ".stub/unit-kos-update.timer"))).toBe(false);
+    expect(existsSync(join(root, ".stub/unit-kos-update.path"))).toBe(false);
   });
 
   it("refuses to run unattended without --yes", () => {
