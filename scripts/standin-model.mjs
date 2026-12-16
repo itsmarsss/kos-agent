@@ -9,8 +9,9 @@
  * Point a scratch host at it (Settings, Models: own endpoint
  * http://127.0.0.1:<port>/v1, reasoning and cheap on provider "custom").
  * What it does, by what it was sent:
- * - "seed demo artifacts": makes the project Bakery and four made-up
- *   artifacts in it (a deck, a doc, a sheet and a page);
+ * - "seed demo project" (at KOS's root): makes the project Bakery;
+ * - "seed demo artifacts" (in a project's chat): four made-up artifacts
+ *   there (a deck, a doc, a sheet and a page);
  * - a request from the Ask bar or a note (it names @page:<id>): reads the
  *   file the owner pointed at with artifacts.files, then patches it with
  *   artifacts.patch (its first heading gains " (edited)", or a sheet's first
@@ -44,7 +45,6 @@ const PAGE = {
 };
 
 const SEED = [
-  ["systems.project_create", { name: "Bakery", type: "tracker" }],
   ["artifacts.write", { project: "bakery", id: "december-review", kind: "deck", title: "December review", description: "The bakery's December so far.", files: DECK }],
   ["artifacts.write", { project: "bakery", id: "winter-hours", kind: "doc", title: "Winter hours", description: "Opening hours for the winter.", files: DOC }],
   ["artifacts.write", { project: "bakery", id: "costs", kind: "sheet", title: "Costs", description: "What the bakery spends each month.", files: BOOK }],
@@ -69,22 +69,27 @@ function jsonIn(text) {
 
 /** What to do next, from the conversation so far: a tool call, or words. */
 function next(messages) {
-  const lastUser = [...messages].reverse().find((m) => m.role === "user" && textOf(m).trim());
-  const asked = lastUser ? textOf(lastUser) : "";
+  const users = messages.filter((m) => m.role === "user" && textOf(m).trim());
+  const lastUser = users.at(-1);
+  // The turn's message: KOS puts what it recalled first and the owner's words last, in one message or two.
+  const asked = lastUser ? textOf(lastUser).trimEnd() : "";
   const since = messages.slice(messages.lastIndexOf(lastUser) + 1);
   const calls = since.flatMap((m) => m.tool_calls ?? []);
   const results = since.filter((m) => m.role === "tool").map((m) => textOf(m));
 
-  if (/seed demo artifacts/i.test(asked)) {
+  const ask = asked.lastIndexOf("\n\nThis is about the ");
+  const id = ask >= 0 ? /@page:([a-z][\w-]*)/i.exec(asked.slice(ask))?.[1] : undefined;
+  if (!id && /seed demo project$/i.test(asked)) return calls.length ? { text: "Made the Bakery project. Send \"seed demo artifacts\" in its chat." } : { tool: "systems.project_create", input: { name: "Bakery", type: "tracker" } };
+  if (!id && /seed demo artifacts$/i.test(asked)) {
     const step = SEED[calls.length];
-    return step ? { tool: step[0], input: step[1] } : { text: "Made the Bakery project with a deck, a doc, a sheet and a page." };
+    return step ? { tool: step[0], input: step[1] } : { text: "Made a deck, a doc, a sheet and a page here." };
   }
-  const id = /@page:([a-z][\w-]*)/i.exec(asked)?.[1];
   if (!id) return { text: "This is the stand-in model: it only seeds demo artifacts and answers the Ask bar." };
-  const words = asked.split("\n\nThis is about")[0].trim();
+  const words = asked.slice(0, ask).split("\n\n").pop().trim();
   if (words.endsWith("?")) return { text: `Stand-in answer to "${words}": nothing was changed.` };
-  const path = /kept as ([\w./-]+)\)/.exec(asked)?.[1] ?? (/\(in book\.json\)/.test(asked) ? "book.json" : /\(in index\.html\)/.test(asked) ? "index.html" : undefined);
-  const note = /note: (\d+), text/.exec(asked)?.[1];
+  const req = asked.slice(ask);
+  const path = /kept as ([\w./-]+)\)/.exec(req)?.[1] ?? (/\(in book\.json\)/.test(req) ? "book.json" : /\(in index\.html\)/.test(req) ? "index.html" : undefined);
+  const note = /note: (\d+), text/.exec(req)?.[1];
   if (calls.length === 0) return { tool: "artifacts.files", input: { id, ...(path ? { paths: [path] } : { all: true }) } };
   if (calls.length === 1) {
     const read = jsonIn(results[0] ?? "");

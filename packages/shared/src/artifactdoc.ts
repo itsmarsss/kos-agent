@@ -260,8 +260,11 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
 /**
  * Picking a part for KOS, inside the bridge, so it runs before the page's own
  * code and its listeners come first. The dashboard turns it on (`pick`); then
- * the owner's press on the page picks the part under it and nothing of the
- * page's own runs for that press (its default is kept only for the press
+ * the owner's press on the page picks the part under it, on the press's
+ * release (a click can be cancelled by a page's touch handling, a deck's
+ * swipe) and nothing of the
+ * page's own runs for that press (a press on what holds one part, a
+ * deck's slide frame, picks that part; its default is kept only for the press
  * itself, which is what focuses the frame for the owner's hand): a slide or a doc's section by its
  * `data-kos-part`, a sheet's tab (`data-kos-tab`, which the sheet runtime
  * sets) or a cell or range on it (shift extends one), or, on a page, the
@@ -280,7 +283,7 @@ function under(node,shift){var e=node&&node.nodeType===1?node:node&&node.parentE
 if(kind==="sheet"){var sh=e.closest(".sheet[data-kos-tab]"),tab=sh&&sh.getAttribute("data-kos-tab");if(!sh||!PART.test(tab))return null;var td=e.closest("td[data-row][data-col]");
 if(td&&sh.contains(td)){var at={r:+td.dataset.row,c:+td.dataset.col,tab:tab};if(!(at.r>=1&&at.c>=0))return null;var base=shift&&from&&from.tab===tab?from:at;var got=cellsOf(sh,base,at);if(!shift||!from||from.tab!==tab)from=at;return{anchor:{tab:tab,range:got.range},els:got.els}}
 from=null;return{anchor:{tab:tab},els:[sh]}}
-var p=e.closest("[data-kos-part]");if(p&&PART.test(p.getAttribute("data-kos-part")||""))return{anchor:{part:p.getAttribute("data-kos-part")},els:[p]};
+var p=e.closest("[data-kos-part]");if(!p){var inside=e.querySelectorAll("[data-kos-part]");if(inside.length===1)p=inside[0]}if(p&&PART.test(p.getAttribute("data-kos-part")||""))return{anchor:{part:p.getAttribute("data-kos-part")},els:[p]};
 if(kind==="page")for(var x=e;x&&x!==root&&x!==document.body;x=x.parentElement)if(x.id&&EL.test(x.id)&&x.id.indexOf("kos-")!==0)return{anchor:{el:x.id},els:[x]};
 return null}
 function place(){loop=0;if(!picked.length||!tag)return;var r=picked[0].getBoundingClientRect(),shown=r.width>0&&r.height>0;tag.style.display=shown?"":"none";
@@ -293,9 +296,10 @@ if(typeof a.part==="string"&&PART.test(a.part)){var p=document.querySelector('[d
 if(typeof a.tab==="string"&&PART.test(a.tab)){var sh=document.querySelector('.sheet[data-kos-tab="'+a.tab+'"]');if(!sh)return[];var m=typeof a.range==="string"&&/^([A-Z]{1,3})(\d+)(?::([A-Z]{1,3})(\d+))?$/.exec(a.range);if(!m)return[sh];
 function col(s){var n=0;for(var i=0;i<s.length;i++)n=n*26+s.charCodeAt(i)-64;return n-1}var b={r:+m[2],c:col(m[1])};return cellsOf(sh,b,m[3]?{r:+m[4],c:col(m[3])}:b).els}
 if(typeof a.el==="string"&&EL.test(a.el)){var x=document.getElementById(a.el);return x?[x]:[]}return[]}
-function swallow(e){if(!picking)return;if(e.type!=="pointerdown"&&e.type!=="mousedown"&&e.type!=="pointerup"&&e.type!=="mouseup")e.preventDefault();e.stopImmediatePropagation()}
-["pointerdown","mousedown","pointerup","mouseup","dblclick","auxclick","contextmenu"].forEach(function(t){apply(listen,window,[t,swallow,true])});
-apply(listen,window,["click",function(e){if(!picking)return;swallow(e);if(!e.isTrusted)return;var got=under(e.target,e.shiftKey);mark(got?got.els:[]);top.postMessage({__kos:"picked",anchor:got?got.anchor:null},"*")},true]);
+var KEEP={pointerdown:1,mousedown:1,pointerup:1,mouseup:1,touchstart:1,touchend:1};
+function swallow(e){if(!picking)return;if(!KEEP[e.type])e.preventDefault();e.stopImmediatePropagation()}
+["pointerdown","mousedown","mouseup","click","dblclick","auxclick","contextmenu","touchstart","touchend"].forEach(function(t){apply(listen,window,[t,swallow,true])});
+apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(document.elementFromPoint(e.clientX,e.clientY)||e.target,e.shiftKey);mark(got?got.els:[]);top.postMessage({__kos:"picked",anchor:got?got.anchor:null},"*")},true]);
 apply(listen,window,["pointerover",function(e){if(!picking)return;var got=under(e.target,false);hover(got&&got.els.length===1?got.els[0]:null)},true]);
 apply(listen,window,["keydown",function(e){if(picking&&e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();top.postMessage({__kos:"pick-off"},"*")}},true]);
 apply(listen,window,["message",function(e){if(e.source!==top)return;var m=e.data||{};

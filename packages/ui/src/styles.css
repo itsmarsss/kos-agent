@@ -7440,6 +7440,8 @@ html.has-presenter { overflow: hidden; }
 .artifact-note-text { margin: 0.1rem 0 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .artifact-note-answer { display: flex; gap: 0.35rem; }
 .artifact-note-answer .kos-input { flex: 1; min-width: 0; }
+/* The reply's field and its button on one height. */
+.artifact-note-answer > :is(.kos-input, .btn) { height: var(--control-h-sm); min-height: 0; box-sizing: border-box; padding-block: 0; }
 .artifact-note-acts { display: flex; gap: 0.25rem; margin-left: -0.4rem; }
 @container artifact-view (max-width: 56rem) {
   .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr); }
