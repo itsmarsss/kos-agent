@@ -6,9 +6,17 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="{{dark-bg}}" />
     <title>KOS can't be reached</title>
+    <script>
+      // In the theme the dashboard was last drawn in on this phone, when the owner chose one.
+      try {
+        const theme = localStorage.getItem("kos.theme");
+        if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
     <style>
       :root { --bg: {{dark-bg}}; --text: {{dark-text}}; --muted: {{dark-muted}}; }
-      @media (prefers-color-scheme: light) { :root { --bg: {{light-bg}}; --text: {{light-text}}; --muted: {{light-muted}}; } }
+      @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg: {{light-bg}}; --text: {{light-text}}; --muted: {{light-muted}}; } }
+      :root[data-theme="light"] { --bg: {{light-bg}}; --text: {{light-text}}; --muted: {{light-muted}}; }
       html, body { height: 100%; margin: 0; }
       body {
         display: flex; align-items: center; justify-content: center;

@@ -613,6 +613,11 @@ until then, add or renew accounts on the Mac before the move.
 6. Keep the Mac's `~/kos-workspace` and `~/.kos` as they are for a while:
    they are the way back.
 
+**On the phone.** Over `https://<vm>.<tailnet>.ts.net` the dashboard
+installs to the phone's Home Screen and can notify: [pwa.md](pwa.md). With
+Tailscale on the phone, open that address, sign in, then Settings, Devices,
+KOS on this phone.
+
 **Rollback.** `kosc down` on the VM first, so it never runs beside the
 Mac, then `kos service install` on the Mac. The Mac comes back as it was
 at the cutover; what happened on the VM since stays on the VM and is
