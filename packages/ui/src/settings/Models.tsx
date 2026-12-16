@@ -1,15 +1,15 @@
 import { engineModel, providerWord, type EngineChoice, type ModelPick } from "@kos/shared";
-import { Chips, Pill, SettingRow, SettingsCard, SheetFoot, StatusStrip, toast, useInstantSetting } from "@kos/kit";
+import { Chips, Pill, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type ModelSettings, type TaskModelSetting } from "../api.js";
-import { Drawer } from "../Drawer.js";
 import { ConfirmButton } from "../kit.js";
 import { hrefFor } from "../routes.js";
 import { Select } from "../Select.js";
 import { money } from "../SpendPanel.js";
 import { useSettings } from "./data.js";
 import { SecretRow, TextRow } from "./rows.js";
+import { TaskSheet, type TaskKey } from "./TaskSheet.js";
 
 /**
  * Which models KOS thinks with. The chat engine first, since it decides what
@@ -17,8 +17,6 @@ import { SecretRow, TextRow } from "./rows.js";
  * the keys the providers need. No model is named here: every list is read
  * from the engine or the provider, so a change of provider is a setting.
  */
-
-type TaskKey = "reasoning" | "cheap" | "screen";
 
 const TASKS: { key: TaskKey; label: string; hint: string }[] = [
   { key: "reasoning", label: "Main model", hint: "Schedules, and chats on a model provider." },
@@ -77,6 +75,8 @@ export function ModelsTab(): ReactElement {
     save: (v) => api.saveModelSettings(v).then((r) => r.saved),
     words: () => "Models by task saved",
     note: () => "Used from the next message.",
+    // What is in force follows the save: the Changed pills and each task's model read again.
+    onKept: () => void api.modelSettings().then(setRead, () => undefined),
     same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   const custom = useInstantSetting<string>({
@@ -126,7 +126,7 @@ export function ModelsTab(): ReactElement {
             label: "Last 30 days",
             value: month === null ? "…" : money(month),
             detail: (
-              <a className="link" href={hrefFor({ name: "usage" })}>
+              <a className="link" href={hrefFor({ name: "usage" })} data-field="Usage and prices">
                 Usage and prices
               </a>
             ),
@@ -151,7 +151,7 @@ export function ModelsTab(): ReactElement {
             )}
           </SettingRow>
         )}
-        <SettingRow label="Build model" description={`Writes code when KOS starts a build. From ${engineName}'s own list.`} wide>
+        <SettingRow label="Build model" description={engineList?.models.length ? `Writes code when KOS starts a build. From ${engineName}'s own list.` : `Writes code when KOS starts a build. ${EngineName}'s own list shows here once it has run.`} wide>
           <Select label="Build model" value={build.value} options={buildOptions} onChange={build.set} />
         </SettingRow>
         {engineList?.error && <div className="settings-card-note">{engineList.error}</div>}
@@ -204,44 +204,5 @@ export function ModelsTab(): ReactElement {
         />
       )}
     </>
-  );
-}
-
-/** One task's model, edited in a sheet: provider, model, thinking and token limit, saved together. */
-function TaskSheet({ task, setting, route, providers, efforts, models, onClose, onSave }: { task: { key: TaskKey; label: string }; setting: TaskModelSetting; route: { provider: string; model: string } | undefined; providers: string[]; efforts: string[]; models: string[]; onClose: () => void; onSave: (next: TaskModelSetting) => void }): ReactElement {
-  const [draft, setDraft] = useState<TaskModelSetting>(setting);
-  const put = (patch: TaskModelSetting): void => setDraft((d) => {
-    const next = { ...d, ...patch };
-    for (const k of Object.keys(next) as (keyof TaskModelSetting)[]) if (next[k] === undefined || next[k] === "") delete next[k];
-    return next;
-  });
-  return (
-    <Drawer
-      open
-      title={task.label}
-      subtitle={route ? `In use now: ${providerWord(route.provider)}, ${route.model}` : "Left blank, each uses its provider's usual."}
-      onClose={onClose}
-      footer={<SheetFoot onCancel={onClose} primary={<button type="button" className="btn btn--primary" onClick={() => onSave(draft)}>Save</button>} />}
-    >
-      <div className="task-sheet">
-        <SettingRow label="Provider" wide>
-          <Select label="Provider" value={draft.provider ?? ""} options={[{ value: "", label: route ? `As now (${providerWord(route.provider)})` : "The usual one" }, ...providers.map((p) => ({ value: p, label: providerWord(p) }))]} onChange={(provider) => put({ provider })} />
-        </SettingRow>
-        <SettingRow label="Model" description="The provider's name for it." wide>
-          <input className="kos-input" list={`models-${task.key}`} aria-label="Model" placeholder={route ? `${route.model}, as now` : "The provider's usual model"} value={draft.model ?? ""} onChange={(e) => put({ model: e.target.value })} />
-          <datalist id={`models-${task.key}`}>
-            {models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </SettingRow>
-        <SettingRow label="Thinking" wide>
-          <Select label="Thinking" value={draft.effort ?? ""} options={[{ value: "", label: "Usual" }, ...efforts.map((e) => ({ value: e, label: e }))]} onChange={(effort) => put({ effort })} />
-        </SettingRow>
-        <SettingRow label="Token limit" description="The most it may write in one answer." wide>
-          <input className="kos-input setting-num" inputMode="numeric" aria-label="Token limit" placeholder="Usual" value={draft.maxTokens ?? ""} onChange={(e) => put({ maxTokens: e.target.value ? Number(e.target.value) : undefined })} />
-        </SettingRow>
-      </div>
-    </Drawer>
   );
 }

@@ -47,14 +47,14 @@ export function GeneralTab(): ReactElement {
     value: payload.profile.name,
     save: (v: string) => {
       if (!v) return Promise.reject(new Error("A name is needed: KOS calls you by it."));
-      return api.saveProfile(v, payload.profile.timezone).then((r) => r.profile.name);
+      return api.saveProfile({ name: v }).then((r) => r.profile.name);
     },
     words: (v) => `Name set to ${v}`,
     onKept: s.reload,
   });
   const zone = useInstantSetting({
     value: payload.profile.timezone,
-    save: (v: string) => api.saveProfile(payload.profile.name, v).then((r) => r.profile.timezone),
+    save: (v: string) => api.saveProfile({ timezone: v }).then((r) => r.profile.timezone),
     words: (v) => `Time zone set to ${v}`,
     note: () => "Schedules follow it from now.",
     onKept: s.reload,

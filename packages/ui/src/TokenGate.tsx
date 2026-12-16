@@ -3,7 +3,6 @@ import { Field, Pill, SettingRow } from "@kos/kit";
 import { Fragment, useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { api, dashboardToken, kosFetch, onUnauthorized, setDashboardToken, type BrowserSessions, type RememberedBrowser } from "./api.js";
-import { ConfirmButton } from "./kit.js";
 import { MenuRow } from "./settings/rows.js";
 
 /**
@@ -117,9 +116,22 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
     setName(null);
     if (next && next !== session.label) void api.renameBrowser(session.id, next).then(onChanged, onChanged);
   };
+  // Every action in the row's menu, so a long name keeps its line on a phone; the one that signs out asks first.
+  const leave = current
+    ? {
+        label: "Sign out this browser",
+        danger: true,
+        act: () =>
+          void api.signOutBrowser().then(() => {
+            setDashboardToken("");
+            location.reload();
+          }, onChanged),
+        confirm: { text: "Sign this browser out? KOS forgets it, and this tab asks for the token again.", yes: "Sign out" },
+      }
+    : { label: "Revoke", danger: true, act: () => void api.revokeBrowser(session.id).then(onChanged, onChanged), confirm: { text: `Revoke ${session.label}? It asks for the token on its next request.`, yes: "Revoke" } };
   return (
-    <MenuRow label={session.label} field="Remembered browsers" actions={[{ label: "Rename", act: () => setName(session.label) }]} mark={session.label.charAt(0).toUpperCase()} pills={current ? <Pill tone="accent">This browser</Pill> : undefined} description={rememberedWords(session)}>
-      {name !== null ? (
+    <MenuRow label={session.label} field="Remembered browsers" actions={[{ label: "Rename", act: () => setName(session.label) }, leave]} mark={session.label.charAt(0).toUpperCase()} pills={current ? <Pill tone="accent">This browser</Pill> : undefined} description={rememberedWords(session)}>
+      {name !== null && (
         <input
           className="kos-input"
           value={name}
@@ -132,22 +144,6 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
             if (e.key === "Escape") setName(null);
           }}
         />
-      ) : (
-        <>
-          {current ? (
-            <ConfirmButton
-              label="Sign out this browser"
-              className="btn btn--sm btn--ghost"
-              text="Sign this browser out? KOS forgets it, and this tab asks for the token again."
-              onConfirm={() => void api.signOutBrowser().then(() => {
-                setDashboardToken("");
-                location.reload();
-              }, onChanged)}
-            />
-          ) : (
-            <ConfirmButton label="Revoke" className="btn btn--sm btn--ghost" text={`Revoke ${session.label}? It asks for the token on its next request.`} onConfirm={() => void api.revokeBrowser(session.id).then(onChanged, onChanged)} />
-          )}
-        </>
       )}
     </MenuRow>
   );

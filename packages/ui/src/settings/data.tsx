@@ -23,8 +23,8 @@ export interface SettingsData {
   how: Behaviour | null;
   defaults: Behaviour | null;
   limits: Record<string, [number, number]>;
-  /** Writes one of Behaviour's values, the rest as kept; resolves to what was kept. */
-  saveHow: <K extends keyof Behaviour>(key: K, value: Behaviour[K], also?: Partial<Behaviour>) => Promise<Behaviour[K]>;
+  /** Writes one of Behaviour's values alone, the host keeping the rest; resolves to what was kept. */
+  saveHow: <K extends keyof Behaviour>(key: K, value: Behaviour[K]) => Promise<Behaviour[K]>;
   vault: VaultStatus | null;
   reloadVault: () => void;
   /** The connected accounts, kept live as their standing changes; null until read. */
@@ -112,10 +112,10 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
   // An account's standing changes as a sign-in lands or lapses: the rail's dot and Needs you follow.
   useEffect(() => socket.watch("connections", {}, () => readAccounts()), [readAccounts]);
 
-  const saveHow = useCallback(async <K extends keyof Behaviour>(key: K, value: Behaviour[K], also: Partial<Behaviour> = {}): Promise<Behaviour[K]> => {
-    const now = howRef.current;
-    if (!now) throw new Error("Behaviour is not read yet");
-    const r = await api.saveBehaviour({ ...now, ...also, [key]: value });
+  const saveHow = useCallback(async <K extends keyof Behaviour>(key: K, value: Behaviour[K]): Promise<Behaviour[K]> => {
+    if (!howRef.current) throw new Error("Behaviour is not read yet");
+    // Only what changed: the host merges it over what it keeps, so a change made while another is on its way never undoes it.
+    const r = await api.saveBehaviour({ [key]: value });
     howRef.current = r.behaviour;
     setHowState(r.behaviour);
     return r.behaviour[key];

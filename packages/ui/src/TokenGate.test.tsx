@@ -85,8 +85,10 @@ describe("remember this browser", () => {
     await screen.findByText("Safari on iOS");
     expect(screen.getByText("remembered")).toBeTruthy();
     expect(screen.getByText("This browser")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sign out this browser" })).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "More for Chrome on macOS" }));
+    expect(screen.getByRole("menuitem", { name: "Sign out this browser…" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More for Safari on iOS" }));
+    expect(screen.getByRole("menuitem", { name: "Revoke…" })).toBeTruthy();
     expect(rememberedWords({ id: "aaa", label: "x", ...at }, now)).toBe("Signed in 3d ago · last used 2h ago · lapses in 90d unused · aaa");
     expect((screen.getByLabelText("Dashboard token") as HTMLInputElement).placeholder).toBe("Signed in on this browser");
     expect((screen.getByRole("button", { name: "Forget this tab's token" }) as HTMLButtonElement).disabled).toBe(true);

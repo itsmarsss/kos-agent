@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, type InstantControl } from "@kos/kit";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, type InstantControl, type ToastHandle } from "@kos/kit";
 
 import { api, HttpError, type AccountView, type CalendarSettings } from "../api.js";
 import { hrefFor } from "../routes.js";
@@ -61,11 +61,15 @@ function useCalendarNumber(saved: CalendarSettings | null, write: (change: Chang
 /** Settings, Connections, Calendars: the calendar's rows, each saved as it changes. */
 export function CalendarRows(): ReactElement {
   const [saved, setSaved] = useState<CalendarSettings | null>(null);
+  /** What is kept, for an Undo made earlier; and each account's one live Undo. */
+  const keptRef = useRef<CalendarSettings | null>(null);
+  const live = useRef(new Map<string, ToastHandle>());
   const [accounts, setAccounts] = useState<SettingsAccount[]>([]);
   const [off, setOff] = useState(false);
   useEffect(() => {
     void Promise.all([api.calendarSettings(), api.connections().then((v) => v.accounts, () => [] as AccountView[])])
       .then(([s, list]) => {
+        keptRef.current = s;
         setSaved(s);
         setAccounts(list);
         setOff(false);
@@ -79,6 +83,7 @@ export function CalendarRows(): ReactElement {
       });
   }, []);
   const write = useCallback((change: Change) => api.saveCalendarSettings(change).then((next) => {
+    keptRef.current = next;
     setSaved(next);
     return next;
   }), []);
@@ -106,15 +111,21 @@ export function CalendarRows(): ReactElement {
   const lists = saved ? accountCalendars(saved, connected) : {};
   const setCalendars = (a: SettingsAccount, list: string[]): void => {
     const before = lists[a.id] ?? [];
+    live.current.get(a.id)?.dismiss();
     void write({ accounts: { [a.id]: { calendars: list } } }).then(
-      () => {
+      (next) => {
         const handle = toast.success(`${a.label} reads ${list.length} calendar${list.length === 1 ? "" : "s"}`, {
           description: "Read again now.",
-          action: { label: "Undo", run: () => {
-            handle.dismiss();
-            void write({ accounts: { [a.id]: { calendars: before } } }).then(() => toast.success(`Put back: ${a.label}'s calendars`), (err: unknown) => toast.error(err));
-          } },
+          action: {
+            label: "Undo",
+            // Only while what it set is still what is kept.
+            run: () => {
+              if ((accountCalendars(keptRef.current ?? next, [a])[a.id] ?? []).join("|") !== list.join("|")) return;
+              void write({ accounts: { [a.id]: { calendars: before } } }).then(() => toast.success(`Put back: ${a.label}'s calendars`), (err: unknown) => toast.error(err));
+            },
+          },
         });
+        live.current.set(a.id, handle);
       },
       (err: unknown) => toast.error(err),
     );

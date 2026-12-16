@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -14,27 +14,33 @@ import { INNER, REDIRECTS, SETTINGS, TABS, fuzzy, searchSettings, settingsPlace 
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** The tab each file of settings/ draws. */
+/** The tab each file that draws Settings' rows draws them in, by its path under src. */
 const FILES: Record<string, string> = {
-  "General.tsx": "general",
-  "Models.tsx": "models",
-  "Connections.tsx": "connections",
-  "Devices.tsx": "devices",
-  "Behaviour.tsx": "behaviour",
-  "Memory.tsx": "memory",
-  "Security.tsx": "security",
-  "Extensions.tsx": "extensions",
-  "System.tsx": "system",
+  "settings/General.tsx": "general",
+  "settings/Models.tsx": "models",
+  "settings/Connections.tsx": "connections",
+  "settings/Devices.tsx": "devices",
+  "settings/Behaviour.tsx": "behaviour",
+  "settings/Memory.tsx": "memory",
+  "settings/Security.tsx": "security",
+  "settings/Extensions.tsx": "extensions",
+  "settings/System.tsx": "system",
+  "ConnectionsPanel.tsx": "connections",
+  "calendar/CalendarSettings.tsx": "connections",
+  "DevicesPanel.tsx": "devices",
+  "PhoneApp.tsx": "devices",
+  "TokenGate.tsx": "security",
 };
 
-/** Every literal row label a tab's own file writes. */
+/** Rows that say a list is empty: nothing to find, so not in the index. */
+const EMPTY = new Set(["Nothing installed yet", "Nothing connected yet", "None of your own yet", "No accounts yet", "No account connected", "Nothing kept yet", "The calendar is switched off", "Nothing paired yet"]);
+
+/** Every literal row label the files write, of any kind of row. */
 function labelsInTabs(): { tab: string; label: string }[] {
   const out: { tab: string; label: string }[] = [];
-  for (const file of readdirSync(join(here, "settings"))) {
-    const tab = FILES[file];
-    if (!tab) continue;
-    const source = readFileSync(join(here, "settings", file), "utf8");
-    for (const m of source.matchAll(/<(?:Row|TextRow|NumberRow|SwitchRow|BehaviourNumber|BehaviourSwitch|SecretRow)\b[^>]*?\blabel="([^"]+)"/gs)) out.push({ tab, label: m[1]! });
+  for (const [file, tab] of Object.entries(FILES)) {
+    const source = readFileSync(join(here, file), "utf8");
+    for (const m of source.matchAll(/<(?:Row|SettingRow|MenuRow|TextRow|NumberRow|SwitchRow|BehaviourNumber|BehaviourSwitch|SecretRow|PushText)\b[^>]*?\blabel="([^"]+)"/gs)) if (!EMPTY.has(m[1]!)) out.push({ tab, label: m[1]! });
   }
   return out;
 }

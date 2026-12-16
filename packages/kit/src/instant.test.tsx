@@ -20,6 +20,7 @@ function Steps({ save, value = 10 }: { save: (n: number) => Promise<number | voi
       <button type="button" onClick={() => steps.set(20)}>Twenty</button>
       <button type="button" onClick={() => steps.set(500)}>Five hundred</button>
       <button type="button" onClick={() => steps.set(10)}>Ten</button>
+      <button type="button" onClick={() => steps.set(30)}>Thirty</button>
       <ToastHost />
     </>
   );
@@ -82,6 +83,35 @@ describe("an instant setting", () => {
     fireEvent.click(screen.getByText("Ten"));
     await settle();
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps one Undo live: a later change puts the earlier toast away, and Undo goes back one step", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    await settle();
+    fireEvent.click(screen.getByText("Thirty"));
+    await settle();
+    expect(shown()).toBe("30");
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(save).toHaveBeenLastCalledWith(20);
+    expect(shown()).toBe("20");
+  });
+
+  it("settles on the last of two changes in flight, whichever answers first", async () => {
+    const answers: ((n: number) => void)[] = [];
+    const save = vi.fn((_n: number) => new Promise<number>((r) => answers.push(r)));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    fireEvent.click(screen.getByText("Thirty"));
+    expect(shown()).toBe("30");
+    await act(async () => answers[1]!(30));
+    await act(async () => answers[0]!(20));
+    await settle();
+    // The earlier answer arriving late is still put away: one Undo, for the change made last.
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
   });
 
   it("follows a new value read from where it is kept", () => {

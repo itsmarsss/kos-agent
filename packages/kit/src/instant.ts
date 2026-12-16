@@ -43,6 +43,10 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
   // What is kept, as this hook last knew it, read in callbacks made earlier.
   const kept = useRef(value);
   const pending = useRef(0);
+  /** The one toast whose Undo is live: a newer change puts it away, so an older Undo never wipes a later change. */
+  const live = useRef<ToastHandle | null>(null);
+  /** The latest write's number: an answer to an earlier one, arriving late, is not shown or said. */
+  const latestWrite = useRef(0);
   // A new value from where it is kept replaces what is shown, unless a write of this hook's own is still on its way.
   if (!same(value, synced)) {
     setSynced(value);
@@ -57,11 +61,15 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
   const write = useCallback((next: T, before: T, undoing: boolean, said?: ToastHandle): void => {
     const { save: store, words: say, note: line, onKept: tell } = latest.current;
     pending.current += 1;
+    const mine = ++latestWrite.current;
     setBusy(true);
     setShown(next);
     said?.dismiss();
+    live.current?.dismiss();
+    live.current = null;
     void store(next).then(
       (answer) => {
+        if (mine !== latestWrite.current) return;
         const now = answer === undefined ? next : answer;
         kept.current = now;
         setShown(now);
@@ -72,10 +80,18 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
           toast.success(`Put back: ${say(now, next)}`, options);
           return;
         }
-        const handle: ToastHandle = toast.success(say(now, next), { ...options, action: { label: "Undo", run: () => write(before, now, true, handle) } });
+        const handle: ToastHandle = toast.success(say(now, next), {
+          ...options,
+          action: {
+            label: "Undo",
+            // Only while what it set is still what is kept: a change since is the owner's, and stays.
+            run: () => (latest.current.same(kept.current, now) ? write(before, now, true, handle) : undefined),
+          },
+        });
+        live.current = handle;
       },
       (err: unknown) => {
-        setShown(kept.current);
+        if (mine === latestWrite.current) setShown(kept.current);
         toast.error(err);
       },
     ).finally(() => {

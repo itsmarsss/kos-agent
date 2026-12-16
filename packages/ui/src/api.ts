@@ -1893,7 +1893,8 @@ export const api = {
       defaults: Behaviour;
       limits: Record<string, [number, number]>;
     }>("/api/settings/behaviour"),
-  saveBehaviour: (behaviour: Behaviour) =>
+  /** A patch: only the values sent change, the rest stay as kept. */
+  saveBehaviour: (behaviour: Partial<Behaviour>) =>
     post<{ behaviour: Behaviour }>("/api/settings/behaviour", { behaviour }),
   dismissFailure: (key: string) =>
     post<{ dismissed: string }>("/api/health/dismiss", { key }),
@@ -2143,11 +2144,9 @@ export const api = {
   /** The palette this tab draws the theme in, for the devices that follow the dashboard. */
   saveDrawnTheme: (drawn: DrawnTheme) => post<{ drawn: DrawnTheme }>("/api/settings/theme/drawn", { drawn }),
   settings: () => get<SettingsPayload>("/api/settings"),
-  saveProfile: (name: string, timezone: string) =>
-    post<{ profile: { name: string; timezone: string } }>(
-      "/api/settings/profile",
-      { name, timezone },
-    ),
+  /** One or both: what is not sent stays as kept. */
+  saveProfile: (change: { name?: string; timezone?: string }) =>
+    post<{ profile: { name: string; timezone: string } }>("/api/settings/profile", change),
   saveBuildModel: (buildModel: string) =>
     post<{ buildModel: string | null }>("/api/settings/builds", { buildModel }),
   saveRetention: (retention: Partial<Retention>) =>

@@ -143,11 +143,14 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
         target.focus({ preventScroll: true });
         return;
       }
+      // A row folded away (Advanced) is opened first, so what was found can be seen.
+      for (let fold = target.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null) fold.open = true;
       target.scrollIntoView({ block: "center", behavior: "smooth" });
       target.classList.remove("is-found");
       void target.offsetWidth;
       target.classList.add("is-found");
-      target.querySelector<HTMLElement>("input, select, textarea, button, [role=switch]")?.focus({ preventScroll: true });
+      // A button or a link found is itself what to press; a row's own control otherwise.
+      (target.matches("a, button, input") ? target : target.querySelector<HTMLElement>("input, select, textarea, button, [role=switch]"))?.focus({ preventScroll: true });
     };
     timer = window.setTimeout(look, 60);
     return () => window.clearTimeout(timer);

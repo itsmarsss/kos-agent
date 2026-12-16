@@ -370,6 +370,8 @@ could have triggered.
 | Dec 16 | cloud browser | M | A viewer on the VM could hand the browser, and the sessions in it, to anyone who reaches it. | websockify basic auth on page and socket, password from a root-owned file, published on 127.0.0.1, `tailscale serve` HTTPS, owner-only policy; VNC on a 0600 socket, no port. |
 | Dec 16 | cloud browser | M, injection | A page KOS opens in the cloud browser could reach the cloud metadata service, the Docker host, other containers, KOS's sites or the tailnet. | Firewall before the capabilities drop: KOS's 4317 alone among private addresses, IPv6 off, `file://` blocked; `tag:kos` given no grant as a source. |
 | Dec 16 | cloud browser | L | A Chrome could claim to be the cloud browser. | Superseded by #666 audit H: the role is the pairing code's, never the device's word. |
+| Dec 16 | #670 | M | Settings saved a Behaviour value by posting the whole object the page held, which the host stored over what it kept: two changes in quick succession, the second carried a stale copy of the first, so a safety switch (try to fix failures, scheduled posts unasked, background memory, the engine) could flip back while both toasts said saved. The profile's name and time zone the same. | `POST /api/settings/behaviour` and `/api/settings/profile` merge a patch over what is kept; the page sends the one value changed. Tests: two changes in flight both hold. |
+| Dec 16 | #670 | L | An older toast's Undo put back the value from before its change, wiping a later change to the same setting. | One live Undo per setting: a newer change puts the older toast away, an answer to an earlier write arriving late is not shown, and Undo acts only while what it set is still what is kept. |
 
 ## Connected accounts
 

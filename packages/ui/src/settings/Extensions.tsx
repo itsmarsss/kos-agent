@@ -1,4 +1,4 @@
-import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast } from "@kos/kit";
+import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo } from "../api.js";
@@ -14,25 +14,13 @@ import { MenuRow, type RowAction } from "./rows.js";
 type Listed<T> = { list: T[]; invalid: { name: string; reason: string }[] } | null;
 
 /**
- * A switch on a thing in a list, written at once: the toast says what
- * changed, with Undo, and the list is read again either way so what is shown
- * is what the host has.
+ * A thing in a list switched on or off: it moves at once and holds still
+ * while it is written, its toast has the one live Undo, and the list is read
+ * again after, so what is shown is what the host has.
  */
-function flip(what: string, on: boolean, write: (on: boolean) => Promise<unknown>, reload: () => void): void {
-  void write(on).then(
-    () => {
-      const said = toast.success(`${what}: ${on ? "on" : "off"}`, {
-        action: {
-          label: "Undo",
-          run: () => {
-            said.dismiss();
-            void write(!on).then(() => toast.success(`Put back: ${what} ${on ? "off" : "on"}`), (err: unknown) => toast.error(err)).finally(reload);
-          },
-        },
-      });
-    },
-    (err: unknown) => toast.error(err),
-  ).finally(reload);
+function EnabledSwitch({ name, on, write, reload }: { name: string; on: boolean; write: (on: boolean) => Promise<unknown>; reload: () => void }): ReactElement {
+  const control = useInstantSetting({ value: on, save: (v: boolean) => write(v).then(() => v), words: (v) => `${name}: ${v ? "on" : "off"}`, onKept: reload });
+  return <Switch label={name} on={control.value} disabled={control.busy} onChange={control.set} />;
 }
 
 /** Done, said; failed, said why; the list read again. */
@@ -123,7 +111,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
               {...(sk.origin ? { more: <span className="setting-value--mono">{sk.origin}</span> } : {})}
               actions={actions}
             >
-              <Switch label={sk.name} on={sk.enabled} onChange={(on) => flip(sk.name, on, (v) => api.setSkillEnabled(sk.name, v), reload)} />
+              <EnabledSwitch name={sk.name} on={sk.enabled} write={(v) => api.setSkillEnabled(sk.name, v)} reload={reload} />
             </MenuRow>
           );
         })}
@@ -156,7 +144,7 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
             }
             actions={[{ label: "Remove", danger: true, act: () => act(api.removeMcpServer(s.name), `Removed ${s.name}`, reload), confirm: { text: `Remove ${s.name} from mcp.json? Its tools go at once.`, yes: `Remove ${s.name}` } }]}
           >
-            <Switch label={s.name} on={s.enabled} onChange={(on) => flip(s.name, on, (v) => api.setMcpServerEnabled(s.name, v), reload)} />
+            <EnabledSwitch name={s.name} on={s.enabled} write={(v) => api.setMcpServerEnabled(s.name, v)} reload={reload} />
           </MenuRow>
         ))}
       </SettingsCard>
@@ -193,7 +181,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
         <SettingsCard title="Built in" sub="Parts of KOS you can do without. Off takes their tools away at once.">
           {builtins.map((b) => (
             <SettingRow key={b.name} label={b.name} description={b.description}>
-              <Switch label={b.name} on={b.enabled} onChange={(on) => flip(b.name, on, (v) => api.setModuleEnabled(b.name, v), reload)} />
+              <EnabledSwitch name={b.name} on={b.enabled} write={(v) => api.setModuleEnabled(b.name, v)} reload={reload} />
             </SettingRow>
           ))}
         </SettingsCard>
@@ -240,7 +228,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
               { label: "Remove", danger: true, act: () => act(api.removeModule(m.name), `Removed ${m.name}`, reload), confirm: { text: `Remove the module ${m.name}? Its code goes; what it made stays.`, yes: `Remove ${m.name}` } },
             ]}
           >
-            {!m.blueprint && <Switch label={m.name} on={m.enabled} onChange={(on) => flip(m.name, on, (v) => api.setModuleEnabled(m.name, v), reload)} />}
+            {!m.blueprint && <EnabledSwitch name={m.name} on={m.enabled} write={(v) => api.setModuleEnabled(m.name, v)} reload={reload} />}
           </MenuRow>
         ))}
       </SettingsCard>

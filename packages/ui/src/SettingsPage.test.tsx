@@ -60,11 +60,15 @@ beforeEach(() => {
   vi.spyOn(api, "settings").mockImplementation(() => Promise.resolve(payload(host, stored)));
   vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0 });
   vi.spyOn(api, "behaviour").mockResolvedValue({ behaviour: HOW, defaults: HOW, limits: LIMITS });
-  vi.spyOn(api, "saveBehaviour").mockImplementation((b) => Promise.resolve({ behaviour: { ...b, maxSteps: Math.min(b.maxSteps, 100) } }));
+  let how = { ...HOW };
+  vi.spyOn(api, "saveBehaviour").mockImplementation((b) => {
+    how = { ...how, ...b, maxSteps: Math.min(b.maxSteps ?? how.maxSteps, 100) };
+    return Promise.resolve({ behaviour: how });
+  });
   vi.spyOn(api, "connections").mockResolvedValue({ accounts: [], primary: null, clients: { google: { problem: "not set" }, microsoft: { problem: "not set" } }, redirectUris: { google: "", microsoft: "" } } as unknown as Awaited<ReturnType<typeof api.connections>>);
   vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
   vi.spyOn(api, "kosFace").mockResolvedValue({ face: {} });
-  vi.spyOn(api, "saveProfile").mockImplementation((name: string, timezone: string) => {
+  vi.spyOn(api, "saveProfile").mockImplementation(({ name = stored, timezone = "UTC" }) => {
     stored = name;
     return Promise.resolve({ profile: { name, timezone } });
   });
@@ -170,12 +174,32 @@ describe("one save model", () => {
     await waitFor(() => expect(steps.value).toBe("10"));
     fireEvent.change(steps, { target: { value: "500" } });
     fireEvent.keyDown(steps, { key: "Enter" });
-    await waitFor(() => expect(api.saveBehaviour).toHaveBeenCalledWith(expect.objectContaining({ maxSteps: 500, catchUpHours: 3 })));
+    await waitFor(() => expect(api.saveBehaviour).toHaveBeenCalledWith({ maxSteps: 500 }));
     expect(await screen.findByText("Steps in a turn set to 100, the most allowed")).toBeTruthy();
     await waitFor(() => expect(steps.value).toBe("100"));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(api.saveBehaviour).toHaveBeenLastCalledWith(expect.objectContaining({ maxSteps: 10 })));
+    await waitFor(() => expect(api.saveBehaviour).toHaveBeenLastCalledWith({ maxSteps: 10 }));
     await waitFor(() => expect(steps.value).toBe("10"));
+  });
+
+  it("sends each Behaviour change alone, so two in quick succession both hold", async () => {
+    page("behaviour");
+    const fix = await screen.findByRole("switch", { name: "Try to fix failures on its own" });
+    await waitFor(() => expect((fix as HTMLButtonElement).disabled).toBe(false));
+    const steps = screen.getByRole("textbox", { name: "Steps in a turn" });
+    fireEvent.click(fix);
+    fireEvent.change(steps, { target: { value: "12" } });
+    fireEvent.keyDown(steps, { key: "Enter" });
+    await waitFor(() => expect(api.saveBehaviour).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.saveBehaviour).mock.calls.map((c) => c[0])).toEqual([{ autoFix: true }, { maxSteps: 12 }]);
+  });
+
+  it("sends a name alone, never a stale time zone with it", async () => {
+    page("general");
+    const name = (await screen.findByRole("textbox", { name: "Name" })) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "Grace" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(api.saveProfile).toHaveBeenCalledWith({ name: "Grace" }));
   });
 
   it("puts a name back when the host refuses it", async () => {

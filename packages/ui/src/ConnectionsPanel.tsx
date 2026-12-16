@@ -315,8 +315,10 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
     { label: "Rename", act: () => setRenaming(a.label), disabled: busy },
     { label: "Colour", act: () => setColouring(true), disabled: busy },
     ...(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c, i) => ({ label: `Read ${CAPABILITY_WORDS[c].toLowerCase()}`, checked: a.capabilities[c], divided: i === 0, disabled: busy, act: () => act.patch(a, { capabilities: { [c]: !a.capabilities[c] } }) })),
-    ...(!a.primary && a.address ? [{ label: "Make primary", act: () => act.primary(a), disabled: busy, divided: true }] : []),
-    { label: "Remove", danger: true, divided: a.primary || !a.address, disabled: busy, act: () => setRemoving(true) },
+    // Signing in again on a healthy account grants what KOS reads now, after a change of scopes.
+    ...(a.address && !waiting && a.status !== "signing_in" && a.status !== "off" ? [{ label: "Reconnect", act: () => act.signIn(a), disabled: busy, divided: true }] : []),
+    ...(!a.primary && a.address ? [{ label: "Make primary", act: () => act.primary(a), disabled: busy }] : []),
+    { label: "Remove", danger: true, divided: true, disabled: busy, act: () => setRemoving(true) },
   ];
   return (
     <article className={`conn-card setting-row setting-row--item cal-tone--${a.color}`} aria-label={`${a.label}, ${providerWord(a.provider)}, ${state.word}`} data-field="Accounts">

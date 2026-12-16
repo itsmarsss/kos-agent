@@ -35,6 +35,8 @@ export function SecurityTab(): ReactElement {
   }, []);
   useEffect(loadRules, [loadRules]);
   const onRead = useCallback((l: BrowserSessions | null) => setListed(l), []);
+  /** Read the browsers again: a sign-out from here changes the list and the strip. */
+  const [browsersRead, setBrowsersRead] = useState(0);
 
   const env = payload.settings;
   const token = payload.secrets["KOS_DASHBOARD_TOKEN"];
@@ -67,7 +69,7 @@ export function SecurityTab(): ReactElement {
     void Promise.all(others.map((x) => api.revokeBrowser(x.id))).then(
       () => toast.success("Signed out every other browser", { description: "Each asks for the token on its next request." }),
       (err: unknown) => toast.error(err),
-    );
+    ).finally(() => setBrowsersRead((n) => n + 1));
   };
   const shownRules = allRules ? (rules ?? []) : (rules ?? []).slice(0, SHOWN_RULES);
   const vaultWord = vault?.state === "locked" ? "Locked" : vault?.state === "ready" ? "Open" : "None yet";
@@ -88,7 +90,7 @@ export function SecurityTab(): ReactElement {
           description="Every request must carry it. Needed wherever KOS is reachable beyond one computer. A new one signs out every remembered browser."
           save={(v) => saveEnv("KOS_DASHBOARD_TOKEN", v).then(() => toast.success("Dashboard token saved", { description: "Every other browser asks for it again." }))}
         />
-        <DashboardAccess onRead={onRead} />
+        <DashboardAccess key={browsersRead} onRead={onRead} />
       </SettingsCard>
       <SettingsCard title="Network" {...(host.contained ? { note: <Note>The VM's compose file decides these. Change them there and redeploy.</Note> } : {})}>
         {NETWORK.filter((k) => env[k]).map((k) => (

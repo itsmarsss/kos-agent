@@ -1,6 +1,6 @@
 import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { Pill, SettingRow, SettingsCard, StatusStrip, Switch, toast, type Tone } from "@kos/kit";
+import { Pill, SettingRow, SettingsCard, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
 
 import type { SecretSummary } from "@kos/shared";
 
@@ -414,6 +414,8 @@ export function DevicesPanel({ browser, phone }: { browser?: ReactElement; phone
   const [joined, setJoined] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
   const kept = useRef<ComputerSettings | null>(null);
+  /** Each setting's one live Undo: a newer change to it puts the older toast away. */
+  const live = useRef(new Map<keyof ComputerSettings, ToastHandle>());
 
   const load = useCallback(() => {
     void api.devices().then(
@@ -451,7 +453,12 @@ export function DevicesPanel({ browser, phone }: { browser?: ReactElement; phone
     const before = kept.current;
     if (!before) return;
     const undo = Object.fromEntries(Object.keys(patch).map((k) => [k, before[k as keyof ComputerSettings]])) as Partial<ComputerSettings>;
+    const keys = Object.keys(patch) as (keyof ComputerSettings)[];
     const write = (p: Partial<ComputerSettings>, back?: Partial<ComputerSettings>): void => {
+      for (const k of keys) {
+        live.current.get(k)?.dismiss();
+        live.current.delete(k);
+      }
       setSettings((s) => (s ? { ...s, ...p } : s));
       void api.setComputerSettings(p).then(
         (next) => {
@@ -460,10 +467,16 @@ export function DevicesPanel({ browser, phone }: { browser?: ReactElement; phone
           // The listener follows the setting at once; its address and words come with the next read.
           if (p.lan !== undefined) load();
           if (back) {
-            const said = toast.success(words, { action: { label: "Undo", run: () => {
-              said.dismiss();
-              write(back);
-            } } });
+            const said = toast.success(words, {
+              action: {
+                label: "Undo",
+                // Only while what it set is still what is kept.
+                run: () => {
+                  if (keys.every((k) => kept.current?.[k] === p[k])) write(back);
+                },
+              },
+            });
+            for (const k of keys) live.current.set(k, said);
           } else toast.success(`Put back: ${words}`);
         },
         (err: unknown) => {
@@ -512,10 +525,10 @@ export function DevicesPanel({ browser, phone }: { browser?: ReactElement; phone
         action={
           code ? undefined : (
             <>
-              <button type="button" className="btn btn--sm btn--ghost" onClick={() => add(true)}>
+              <button type="button" className="btn btn--sm btn--ghost" data-field="Add the cloud browser" onClick={() => add(true)}>
                 Add the cloud browser
               </button>
-              <button type="button" className="btn btn--sm" onClick={() => add(false)}>
+              <button type="button" className="btn btn--sm" data-field="Add a device" onClick={() => add(false)}>
                 Add a device
               </button>
             </>

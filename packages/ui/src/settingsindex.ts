@@ -171,6 +171,10 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "devices", label: "Install KOS on this phone", words: "home screen app pwa add install android iphone" },
   { tab: "devices", label: "Notifications on this phone", words: "push web notify lock screen pwa", scope: "this-browser" },
   { tab: "devices", label: "Phone notifications", words: "push apns iphone lock screen key p8 team bundle" },
+  { tab: "devices", label: "APNs key", words: "push apple p8 vault" },
+  { tab: "devices", label: "Key ID", words: "push apns apple" },
+  { tab: "devices", label: "Team ID", words: "push apns apple developer" },
+  { tab: "devices", label: "Bundle ID", words: "push apns iphone xcode topic" },
   { tab: "devices", label: "Update devices on their own", words: "auto update rebuild" },
 
   { tab: "behaviour", label: "Try to fix failures on its own", words: "autofix" },
@@ -206,6 +210,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "security", label: "Remembered approvals", words: "permissions always rules revoke" },
   { tab: "security", label: "Vault", words: "secrets passwords logins cards keys unlock" },
   { tab: "security", label: "Unlock at login", words: "vault kos for mac keychain", scope: "mac-host", onVm: "explain" },
+  { tab: "security", label: "Sign out every other browser", words: "danger sessions revoke all" },
   { tab: "security", label: "Revoke every remembered approval", words: "danger permissions all" },
 
   { tab: "extensions", sub: "skills", label: "Skills", words: "skill prompt script installed remove update which filter project kind state" },

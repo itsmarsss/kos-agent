@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { api } from "../api.js";
 import { CalendarRows } from "../calendar/CalendarSettings.js";
 import { ConnectionsPanel } from "../ConnectionsPanel.js";
+import { ConfirmButton } from "../kit.js";
 import { ownerOnlyWords } from "../owneronly.js";
 import { PageTabs } from "../PageHead.js";
 import { hrefFor } from "../routes.js";
@@ -51,6 +52,10 @@ function Channels(): ReactElement {
       if (r.stored === "vault") toast.success(`${payload.secrets[key]?.label ?? "Saved"} kept in the vault`);
       return value;
     });
+  /** Clear, asked first: what goes, and what stops without it. */
+  const clear = (key: string, label: string, stops: string): ReactElement => (
+    <ConfirmButton label="Clear" className="btn btn--sm btn--ghost" text={`Clear the ${label}? ${stops}`} onConfirm={() => void saveEnv(key, "").then(() => toast.success(`${label} cleared`), (err: unknown) => toast.error(err))} />
+  );
   const guild = payload.settings["KOS_DISCORD_GUILD"];
   const server = useInstantSetting<string>({ value: guild?.value ?? "", save: (v) => saveEnv("KOS_DISCORD_GUILD", v), words: (v) => (v ? `Discord server set to ${v}` : "Discord server cleared"), note: () => "Applies when KOS next starts." });
   const posts = useBehaviour("jobsPostUnasked", switchWords("Scheduled posts where only you read"));
@@ -62,8 +67,8 @@ function Channels(): ReactElement {
   return (
     <>
       <SettingsCard title="Discord" action={<Pill tone={discord ? "ok" : "muted"}>{discord ? "Online" : "Off"}</Pill>}>
-        {token && <SecretRow label="Bot token" masked={token.masked} description="Kept in the vault where there is one. KOS shows the last four only." save={(v) => saveEnv("KOS_SECRET_DISCORD", v)} />}
-        {owner && <SecretRow label="Your Discord id" masked={owner.masked} description="Your numeric user id, so KOS knows your DMs from anyone else's." save={(v) => saveEnv("KOS_OWNER_DISCORD", v)} placeholder="123456789012345678" />}
+        {token && <SecretRow label="Bot token" masked={token.masked} description="Kept in the vault where there is one. KOS shows the last four only." save={(v) => saveEnv("KOS_SECRET_DISCORD", v)} clear={clear("KOS_SECRET_DISCORD", "Discord bot token", "KOS leaves Discord when it next starts.")} />}
+        {owner && <SecretRow label="Your Discord id" masked={owner.masked} description="Your numeric user id, so KOS knows your DMs from anyone else's." save={(v) => saveEnv("KOS_OWNER_DISCORD", v)} clear={clear("KOS_OWNER_DISCORD", "Discord id", "KOS no longer knows your DMs from anyone else's.")} placeholder="123456789012345678" />}
         {guild && <TextRow label="Server" mono pills={<Pill tone="warn">Applies after restart</Pill>} description="A server of yours: KOS lays out a channel per project and per blob in it." placeholder="Its numeric id" control={server} />}
         <SwitchRow label="Scheduled posts where only you read" control={posts} description="Post without asking to you and channels only you can see. Anywhere others read always asks." {...(ownerOnly ? { more: ownerOnly } : {})} />
       </SettingsCard>
@@ -79,7 +84,7 @@ function Channels(): ReactElement {
       </SettingsCard>
       {hook && (
         <SettingsCard title="Webhooks">
-          <SecretRow label="Hook secret" masked={hook.masked} description="What a webhook sends to start a job. KOS keeps only a check of it." save={(v) => saveEnv("KOS_HOOK_SECRET", v)} />
+          <SecretRow label="Hook secret" masked={hook.masked} description="What a webhook sends to start a job. KOS keeps only a check of it." save={(v) => saveEnv("KOS_HOOK_SECRET", v)} clear={clear("KOS_HOOK_SECRET", "hook secret", "Webhooks can no longer start a job.")} />
         </SettingsCard>
       )}
     </>
