@@ -1,132 +1,335 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ASK_SETTLE_MS, clearToasts, ToastHost } from "@kos/kit";
 
-import { ASK_SETTLE_MS } from "@kos/kit";
+import { api, type InboxData, type PendingAction } from "./api.js";
+import { InboxPage, type InboxPageProps } from "./InboxPage.js";
 
-import { api, type DecidedAction, type InboxData, type PendingAction } from "./api.js";
-import { InboxPage } from "./InboxPage.js";
-
-// jsdom has no ResizeObserver; rows that scroll sideways watch their width with one.
-beforeAll(() => {
-  vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
-});
 /**
- * The Inbox as a whole: what waits leads and is decided in place, what was
- * decided comes last, and the poll that redraws the page does not read the
- * history again unless something new was decided.
+ * The Inbox as the owner uses it: one list of what waits, a row's pane with
+ * the ask, the keys that decide only the ask the pane shows (never one that
+ * places a secret or may spend money), Deny for many at once with what
+ * failed said, and Decided as the other sub-page.
  */
 
 beforeAll(() => {
+  // A desk: the pane beside the list.
+  window.matchMedia = ((q: string) => ({ matches: /min-width/.test(q), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
 });
 
-const decided: DecidedAction[] = Array.from({ length: 12 }, (_, i) => ({
-  id: 500 - i,
-  tool: "files.rm",
-  reason: null,
-  summary: `Delete old-${i}.txt`,
-  conversationId: "c1",
-  requestedAt: 1_000 + i,
-  status: i % 3 === 0 ? "denied" : "approved",
-  decidedAt: 2_000 - i,
-  decidedBy: "owner",
-}));
-
-const ask: PendingAction = { id: 900, tool: "shell.run", args: "{}", reason: "a command that may write", summary: "Run: ls", conversationId: "c2", requestedAt: Date.now() - 60_000, asker: "KOS" };
-
-function inbox(over: Partial<InboxData> = {}): InboxData {
-  return { approvals: [ask], decisions: [], failures: [], suggestions: [], decided: { total: decided.length, latest: decided[0]!.id }, ...over };
-}
-
-let history: { mock: { calls: unknown[] } };
+const REAL_NOW = Date.now.bind(Date);
+let later = 0;
 beforeEach(() => {
-  history = vi.spyOn(api, "approvalHistory").mockImplementation(async ({ limit }) => decided.slice(0, limit));
-  vi.spyOn(api, "approvalCounts").mockResolvedValue({ approved: 8, denied: 4, expired: 0 });
-  vi.spyOn(api, "approval").mockImplementation(async (id: number) => decided.find((d) => d.id === id)!);
+  later = 0;
+  vi.spyOn(Date, "now").mockImplementation(() => REAL_NOW() + later);
+  vi.spyOn(api, "approvalHistory").mockResolvedValue([]);
+  vi.spyOn(api, "approvalCounts").mockResolvedValue({ approved: 0, denied: 0, expired: 0 });
 });
 afterEach(() => {
   cleanup();
+  clearToasts();
   vi.restoreAllMocks();
 });
 
-/** The card has sat on screen long enough for a press to be meant for it (AskCard waits ASK_SETTLE_MS). */
+/** Time enough for a press to be meant for what is shown (AskCard and the pane wait ASK_SETTLE_MS). */
 function settle(): void {
-  const later = Date.now() + ASK_SETTLE_MS;
-  vi.spyOn(Date, "now").mockReturnValue(later);
+  later += ASK_SETTLE_MS + 10;
 }
 
-function page(data: InboxData | null, onDecide = vi.fn(), highlight?: number) {
+const at = REAL_NOW();
+const ask = (over: Partial<PendingAction>): PendingAction => ({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", ...over });
+const PLAIN = ask({ id: 31, title: "List the menus folder", requestedAt: at - 5 * 60_000 });
+const FILE = ask({ id: 32, tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", conversationId: "c2", requestedAt: at - 2 * 60_000 });
+const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", requestedAt: at - 3 * 60_000 });
+const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
+
+function inbox(over: Partial<InboxData> = {}): InboxData {
+  return { approvals: [PLAIN, FILE, SECRET, SPEND], decisions: [], failures: [], suggestions: [], decided: { total: 0, latest: null }, ...over };
+}
+
+function props(over: Partial<InboxPageProps> = {}): InboxPageProps {
+  return {
+    data: inbox(),
+    deciding: new Set(),
+    onDecide: vi.fn(),
+    onOpenChat: vi.fn(),
+    onDismissFailure: vi.fn(),
+    onOpenFailure: vi.fn(),
+    onFixFailure: vi.fn(),
+    onChanged: vi.fn(),
+    ...over,
+  };
+}
+
+function page(p: InboxPageProps): ReactElement {
   return (
-    <InboxPage
-      data={data}
-      {...(highlight !== undefined ? { highlight } : {})}
-      deciding={new Set()}
-      onDecide={onDecide}
-      onOpenChat={() => {}}
-      onDismissFailure={() => {}}
-      onOpenFailure={() => {}}
-      onFixFailure={() => {}}
-      onChanged={() => {}}
-    />
+    <>
+      <InboxPage {...p} />
+      <ToastHost />
+    </>
   );
 }
 
-describe("the Inbox", () => {
-  it("leads with what waits, decided in place, and puts what was decided last", async () => {
-    const onDecide = vi.fn();
-    render(page(inbox(), onDecide));
-    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings[0]).toMatch(/^Approvals/);
-    expect(headings.at(-1)).toMatch(/^Decided/);
-    const asks = screen.getByRole("heading", { name: /^Approvals/ }).closest("section")!;
-    settle();
-    fireEvent.click(within(asks).getByRole("button", { name: "Approve" }));
-    expect(onDecide).toHaveBeenCalledWith(900, true);
-    await waitFor(() => expect(document.querySelectorAll(".inbox-decided-line")).toHaveLength(5));
-    expect(document.querySelector("#inbox-decided-title .count")!.textContent).toBe("12");
+/** The ask and the answer a decision was sent with. */
+const sent = (onDecide: ReturnType<typeof vi.fn>): unknown[][] => onDecide.mock.calls.map((c) => c.slice(0, 2));
+
+const press = (key: string, init: KeyboardEventInit = {}, target: Element | Document = document.body): void => {
+  fireEvent.keyDown(target, { key, ...init });
+};
+const rowIds = (): string[] => [...document.querySelectorAll<HTMLElement>(".inbox-rows [data-row-id]")].map((r) => r.dataset.rowId!);
+const rowOf = (key: string): HTMLElement => document.querySelector<HTMLElement>(`.inbox-rows [data-row-id="${key}"]`)!;
+const openRow = (key: string): void => {
+  fireEvent.click(rowOf(key).querySelector("[data-row-main]")!);
+};
+const pane = (): HTMLElement | null => document.querySelector(".list-pane");
+
+describe("what waits", () => {
+  it("is one list, the soonest to lapse first, each kind by its row, with its kinds as filters", () => {
+    const data = inbox({
+      decisions: [{ id: 7, kind: "contradiction", keys: ["global/hours"], note: "", createdAt: at - 3 * 3_600_000, resolvedAt: null, resolution: null }],
+      failures: [{ key: "cron:4", label: "Invoice check", streak: 2, error: "timeout", since: at - 2 * 3_600_000, lastAt: at }],
+      suggestions: [{ id: 9, kind: "skill", title: "Make the invoice summary a skill", detail: "Asked three times", action: null, createdAt: at - 5 * 3_600_000 }],
+    });
+    render(page(props({ data })));
+    expect(rowIds()).toEqual(["ask:34", "idea:9", "memory:7", "failure:cron:4", "ask:31", "ask:33", "ask:32"]);
+    expect(rowOf("ask:34").textContent).toContain("49 m left");
+    expect(rowOf("failure:cron:4").textContent).toContain("Failed");
+    const kinds = screen.getByRole("group", { name: "Kind" });
+    expect(within(kinds).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 7", "Approvals 4", "Memory 1", "Failures 1", "Ideas 1"]);
+    fireEvent.click(within(kinds).getByRole("button", { name: /Memory/ }));
+    expect(rowIds()).toEqual(["memory:7"]);
+    expect(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: /Waiting/ }).textContent).toBe("Waiting 7");
   });
 
-  it("offers KOS's browser for a handoff there, and not for one in the owner's Chrome", async () => {
-    const handoff = (id: number, yours?: true): PendingAction => ({ ...ask, id, tool: "browser.handoff", summary: "Sign in", ...(yours ? { yours } : {}) });
-    const onOpenBrowser = vi.fn();
-    const { rerender } = render(<InboxPage {...page(inbox({ approvals: [handoff(901)] })).props} onOpenBrowser={onOpenBrowser} />);
-    fireEvent.click(screen.getByRole("button", { name: "Open the browser" }));
-    expect(onOpenBrowser).toHaveBeenCalledOnce();
-    rerender(<InboxPage {...page(inbox({ approvals: [handoff(902, true)] })).props} onOpenBrowser={onOpenBrowser} />);
-    expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
-    await act(async () => {});
+  it("draws a model's words as text, cut to a line's worth", () => {
+    render(page(props({ data: inbox({ approvals: [ask({ id: 50, title: `<img src=x onerror=alert(1)> ${"long ".repeat(200)}` })] }) })));
+    expect(document.querySelector(".inbox-rows img")).toBeNull();
+    expect(rowOf("ask:50").querySelector(".list-row-title")!.textContent!.length).toBeLessThanOrEqual(200);
   });
 
-  it("does not read the history again on a poll that changed nothing decided", async () => {
-    const { rerender } = render(page(inbox()));
-    await waitFor(() => expect(document.querySelectorAll(".inbox-decided-line")).toHaveLength(5));
-    const before = history.mock.calls.length;
-    // A poll: a fresh object with the same contents.
-    rerender(page(inbox()));
-    rerender(page(inbox({ approvals: [] })));
-    await act(async () => {});
-    expect(history.mock.calls.length).toBe(before);
-    rerender(page(inbox({ approvals: [], decided: { total: 13, latest: 900 } })));
-    await waitFor(() => expect(history.mock.calls.length).toBe(before + 1));
-  });
-
-  it("draws what was decided only once what waits has arrived, so a link's row stays where it was scrolled to", async () => {
-    const scroll = vi.mocked(Element.prototype.scrollIntoView);
-    scroll.mockClear();
-    const { rerender } = render(page(null, vi.fn(), decided[2]!.id));
-    await act(async () => {});
-    expect(document.querySelector(".inbox-decided")).toBeNull();
-    expect(scroll).not.toHaveBeenCalled();
-    rerender(page(inbox(), vi.fn(), decided[2]!.id));
-    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
-    expect(scroll.mock.contexts[0]).toBe(document.querySelector(".inbox-decided-row.is-highlit"));
-  });
-
-  it("says when nothing is waiting", async () => {
-    render(page(inbox({ approvals: [], decided: { total: 0, latest: null } })));
-    // Once: the box says it, the head adds no second line.
+  it("says when nothing waits", () => {
+    render(page(props({ data: inbox({ approvals: [] }) })));
     expect(screen.getAllByText("Nothing is waiting on you.")).toHaveLength(1);
-    await act(async () => {});
+  });
+});
+
+describe("an ask, open", () => {
+  it("shows its card in the pane under one head, and the row and pane say one state", () => {
+    const { rerender } = render(page(props()));
+    openRow("ask:34");
+    const p = pane()!;
+    expect(within(p).getByRole("heading", { name: "Click “Place order” on portal.example.com" })).toBeTruthy();
+    // The pane's head says who asks and the title; the card does not say them again.
+    expect(p.querySelector(".kos-ask-who")).toBeNull();
+    expect(p.querySelector(".kos-ask-title")).toBeNull();
+    expect(rowOf("ask:34").classList.contains("is-open")).toBe(true);
+    expect(p.querySelector(".status-chip")?.textContent).toBe(rowOf("ask:34").querySelector(".status-chip")?.textContent);
+    rerender(page(props({ deciding: new Set([34]) })));
+    expect(rowOf("ask:34").querySelector(".status-chip")?.textContent).toBe("Deciding");
+    expect(pane()!.querySelector(".pane-head .status-chip")?.textContent).toBe("Deciding");
+  });
+
+  it("is decided by a and d once it has been there a moment, through its card", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:31");
+    press("a");
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(within(pane()!).getByRole("status").textContent).toMatch(/Just shown/);
+    settle();
+    press("a");
+    expect(sent(onDecide)).toEqual([[31, true]]);
+  });
+
+  it("is denied by d", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:32");
+    settle();
+    press("d");
+    expect(sent(onDecide)).toEqual([[32, false]]);
+  });
+
+  it("is never decided by a key held down", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:31");
+    settle();
+    press("a", { repeat: true });
+    expect(onDecide).not.toHaveBeenCalled();
+  });
+
+  it("is the only ask a and d act on: on another row they open it and decide nothing", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:31");
+    settle();
+    // The keys move to the next row; the pane still shows the first.
+    press("j");
+    const moved = rowIds()[rowIds().indexOf("ask:31") + 1]!;
+    press("a");
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(rowOf(moved).classList.contains("is-open")).toBe(true);
+    expect(rowOf("ask:31").classList.contains("is-open")).toBe(false);
+  });
+
+  it("with no row open, a and d decide nothing", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    settle();
+    press("a");
+    press("d");
+    expect(onDecide).not.toHaveBeenCalled();
+  });
+
+  it("that places a secret or may spend money is never decided by a key, and says so; its buttons still decide it", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    for (const key of ["ask:33", "ask:34"]) {
+      openRow(key);
+      settle();
+      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button decides it/);
+      press("a");
+      press("d");
+      expect(onDecide).not.toHaveBeenCalled();
+    }
+    settle();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Deny" }));
+    expect(sent(onDecide)).toEqual([[34, false]]);
+  });
+
+  it("takes no key typed into the search or anything editable", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:31");
+    settle();
+    press("a", {}, screen.getByRole("searchbox"));
+    const note = document.createElement("div");
+    note.setAttribute("contenteditable", "true");
+    document.body.append(note);
+    press("a", {}, note);
+    press("a", { isComposing: true });
+    note.remove();
+    expect(onDecide).not.toHaveBeenCalled();
+  });
+
+  it("once decided here and gone, gives its place to the next, the focus on that row; gone otherwise, shuts", async () => {
+    const p = props();
+    const { rerender } = render(page(p));
+    openRow("ask:31");
+    settle();
+    press("a");
+    const next = rowIds()[rowIds().indexOf("ask:31") + 1]!;
+    rerender(page({ ...p, data: inbox({ approvals: [FILE, SECRET, SPEND] }) }));
+    expect(rowOf(next).classList.contains("is-open")).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(rowOf(next).querySelector("[data-row-main]")));
+    // Decided on the phone, not here: the pane shuts rather than put another ask under the keys.
+    rerender(page({ ...p, data: inbox({ approvals: [FILE, SECRET, SPEND].filter((a) => `ask:${a.id}` !== next) }) }));
+    expect(pane()).toBeNull();
+  });
+
+  it("shuts on Escape, the focus back on its row; o opens its chat", async () => {
+    const onOpenChat = vi.fn();
+    render(page(props({ onOpenChat })));
+    openRow("ask:32");
+    press("o");
+    expect(onOpenChat).toHaveBeenCalledWith("c2");
+    press("Escape");
+    expect(pane()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(rowOf("ask:32").querySelector("[data-row-main]")));
+  });
+
+  it("is opened by a link to it, and a link to one decided goes to Decided", async () => {
+    const { unmount } = render(page(props({ highlight: 32 })));
+    expect(rowOf("ask:32").classList.contains("is-open")).toBe(true);
+    unmount();
+    render(page(props({ highlight: 7 })));
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Decided" }).getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("offers KOS's browser for a handoff there, and not for one in the owner's Chrome", () => {
+    const handoff = (id: number, yours?: true): PendingAction => ask({ id, tool: "browser.handoff", args: "{}", summary: "Sign in", ...(yours ? { yours } : {}) });
+    const onOpenBrowser = vi.fn();
+    const { rerender } = render(page(props({ data: inbox({ approvals: [handoff(901)] }), onOpenBrowser })));
+    openRow("ask:901");
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Open the browser" }));
+    expect(onOpenBrowser).toHaveBeenCalledOnce();
+    rerender(page(props({ data: inbox({ approvals: [handoff(902, true)] }), onOpenBrowser })));
+    openRow("ask:902");
+    expect(screen.queryByRole("button", { name: "Open the browser" })).toBeNull();
+  });
+});
+
+describe("asks chosen together", () => {
+  it("are chosen by x and Cmd+A from the list, never from the search", () => {
+    render(page(props({ data: inbox({ suggestions: [{ id: 9, kind: "skill", title: "Make it a skill", detail: "x", action: null, createdAt: at }] }) })));
+    press("a", { metaKey: true }, screen.getByRole("searchbox"));
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    press("a", { metaKey: true });
+    // Only asks are chosen: the suggestion is not one to deny.
+    expect(screen.getByRole("toolbar", { name: "4 asks chosen" })).toBeTruthy();
+    press("Escape");
+    press("j");
+    press("x");
+    expect(screen.getByRole("toolbar", { name: "1 ask chosen" })).toBeTruthy();
+  });
+
+  it("are denied each on its own, the toast saying how many were and why the rest were not, and those stay chosen", async () => {
+    const onChanged = vi.fn();
+    const deny = vi.spyOn(api, "deny").mockImplementation(async (id: number) => {
+      if (id === 32) throw new Error("the ask was decided already");
+      return { ok: true, message: "denied" };
+    });
+    const p = props({ data: inbox({ approvals: [PLAIN, FILE] }), onChanged });
+    const { rerender } = render(page(p));
+    press("a", { metaKey: true });
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "2 asks chosen" })).getByRole("button", { name: "Deny" }));
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Deny all 2" }));
+    });
+    expect(deny.mock.calls.map(([id]) => id).sort()).toEqual([31, 32]);
+    expect(await screen.findByText("Denied 1 of 2; 1 failed")).toBeTruthy();
+    expect(screen.getByText(/decided already/)).toBeTruthy();
+    // No Undo: a decided ask stays decided.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(onChanged).toHaveBeenCalled();
+    rerender(page({ ...p, data: inbox({ approvals: [FILE] }) }));
+    expect(screen.getByRole("toolbar", { name: "1 ask chosen" })).toBeTruthy();
+    expect(rowOf("ask:32").classList.contains("is-chosen")).toBe(true);
+  });
+});
+
+describe("what else waits", () => {
+  it("opens a failure with KOS to put on it, and a suggestion with what a yes runs in full", async () => {
+    const onFixFailure = vi.fn();
+    const failure = { key: "cron:4", label: "Invoice check", streak: 2, error: "The portal asked for a sign-in", since: at - 3_600_000, lastAt: at };
+    const resolve = vi.spyOn(api, "resolveImprovement").mockResolvedValue({ dismissed: 9 });
+    const onChanged = vi.fn();
+    render(page(props({ data: inbox({ approvals: [], failures: [failure], suggestions: [{ id: 9, kind: "skill", title: "Make it a skill", detail: "Asked thrice", action: "Write a skill that sums invoices", createdAt: at }] }), onFixFailure, onChanged })));
+    openRow("failure:cron:4");
+    expect(within(pane()!).getByText("The portal asked for a sign-in")).toBeTruthy();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Put KOS on it" }));
+    expect(onFixFailure).toHaveBeenCalledWith(failure);
+    openRow("idea:9");
+    expect(within(pane()!).getByText("Write a skill that sums invoices")).toBeTruthy();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(resolve).toHaveBeenCalledWith(9, "dismiss");
+    expect(await screen.findByText("Dismissed: Make it a skill")).toBeTruthy();
+  });
+
+  it("says when a suggestion could not be settled, and no success", async () => {
+    vi.spyOn(api, "resolveImprovement").mockRejectedValue(new Error("the host is down"));
+    const onChanged = vi.fn();
+    render(page(props({ data: inbox({ approvals: [], suggestions: [{ id: 9, kind: "skill", title: "Make it a skill", detail: "x", action: null, createdAt: at }] }), onChanged })));
+    openRow("idea:9");
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Do it" }));
+    await waitFor(() => expect(document.querySelector(".kos-toast--error")).toBeTruthy());
+    expect(document.querySelector(".kos-toast--success")).toBeNull();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });

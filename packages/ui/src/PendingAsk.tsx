@@ -1,8 +1,8 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useState, type ReactElement, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { askView, SECRET_KINDS, type AskView, type KeyPlatform, type SecretKind } from "@kos/shared";
-import { AskCard } from "@kos/kit";
+import { AskCard, type AskPress } from "@kos/kit";
 
 import type { PendingAction } from "./api.js";
 import { SecretSheet } from "./SecretSheet.js";
@@ -60,6 +60,8 @@ export function PendingAsk({
   meta,
   extra,
   children,
+  headless,
+  pressRef,
 }: {
   ask: PendingAction;
   deciding: ReadonlySet<number>;
@@ -68,6 +70,10 @@ export function PendingAsk({
   meta?: ReactNode;
   extra?: ReactNode;
   children?: ReactNode;
+  /** The surface's head says who asks and the title (the Inbox's pane). */
+  headless?: boolean;
+  /** The card's own press, for the surface's keys. */
+  pressRef?: Ref<AskPress | null>;
 }): ReactElement {
   const view = useMemo(() => pendingView(ask), [ask]);
   const handoff = ask.tool === "browser.handoff";
@@ -106,6 +112,8 @@ export function PendingAsk({
         {...(handoff ? { labels: { yes: "Done", no: "Can't" }, noRemember: true } : {})}
         {...(request ? { labels: { yes: "Add it", no: "Not now" }, noRemember: true } : {})}
         {...(bare ? { bare } : {})}
+        {...(headless ? { headless } : {})}
+        {...(pressRef ? { pressRef } : {})}
         meta={meta}
         extra={extra}
       >

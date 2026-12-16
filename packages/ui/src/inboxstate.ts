@@ -1,0 +1,173 @@
+import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
+import { errorWords, kindWord, toolWords, usesSecret } from "@kos/shared";
+
+import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
+import { capWords } from "./blobstate.js";
+import { jobTitle } from "./schedulewords.js";
+
+/**
+ * What waits on the owner, read one way for every place that says it: the
+ * row, the pane, the page's counts and the keys. One list of every kind,
+ * the soonest to lapse first, then the longest waiting; and the rule for
+ * which asks a key may decide.
+ */
+
+/** The Inbox's two sub-pages. */
+export type InboxSub = "waiting" | "decided";
+
+export type WaitKind = "ask" | "memory" | "failure" | "idea";
+
+export type Waiting =
+  | { kind: "ask"; key: string; at: number; ask: PendingAction }
+  | { kind: "memory"; key: string; at: number; item: ReviewItem }
+  | { kind: "failure"; key: string; at: number; failure: FailingJob }
+  | { kind: "idea"; key: string; at: number; suggestion: Suggestion };
+
+export const askKey = (id: number): string => `ask:${id}`;
+
+/** The ask a row's key names, or null for a row of another kind. */
+export function askIdOf(key: string | null): number | null {
+  const m = key === null ? null : /^ask:(\d+)$/.exec(key);
+  return m ? Number(m[1]) : null;
+}
+
+/** Everything waiting, as one list: what lapses first, by when, then the rest by how long it has waited. */
+export function waitingOf(data: InboxData | null): Waiting[] {
+  if (!data) return [];
+  const all: Waiting[] = [
+    ...data.approvals.map((ask): Waiting => ({ kind: "ask", key: askKey(ask.id), at: ask.requestedAt, ask })),
+    ...data.decisions.map((item): Waiting => ({ kind: "memory", key: `memory:${item.id}`, at: item.createdAt, item })),
+    ...data.failures.map((failure): Waiting => ({ kind: "failure", key: `failure:${failure.key}`, at: failure.since, failure })),
+    ...data.suggestions.map((suggestion): Waiting => ({ kind: "idea", key: `idea:${suggestion.id}`, at: suggestion.createdAt, suggestion })),
+  ];
+  const lapses = (w: Waiting): number => (w.kind === "ask" && w.ask.expiresAt !== undefined ? w.ask.expiresAt : Number.POSITIVE_INFINITY);
+  return all.sort((a, b) => lapses(a) - lapses(b) || a.at - b.at || a.key.localeCompare(b.key));
+}
+
+/** What a memory question asks, in the owner's terms. */
+const MEMORY_TITLE: Record<ReviewItem["kind"], string> = {
+  contradiction: "Two claims disagree",
+  promotion: "True everywhere, not just in the project?",
+  other: "Memory KOS could not settle",
+};
+
+/**
+ * A row's and its pane's title. Every one of these is text a model or a
+ * page may have written, so it is cut to a line's worth here and drawn as
+ * text, never as markup.
+ */
+export function waitTitle(w: Waiting): string {
+  if (w.kind === "ask") return capWords(w.ask.title ?? w.ask.summary ?? toolWords(w.ask.tool));
+  if (w.kind === "memory") return MEMORY_TITLE[w.item.kind];
+  if (w.kind === "failure") return capWords(`${w.failure.key.startsWith("cron:") ? jobTitle(w.failure.label) : w.failure.label} failed${w.failure.streak > 1 ? ` ${w.failure.streak} times` : ""}`);
+  return capWords(w.suggestion.title);
+}
+
+/** The faint line under a row's title. */
+export function waitMeta(w: Waiting): string[] {
+  if (w.kind === "ask") return [`${capWords(w.ask.asker ?? "KOS", 60)} asks`, `#${w.ask.id}`];
+  if (w.kind === "memory") return ["Memory", capWords(w.item.claims?.[0]?.key ?? w.item.keys[0] ?? "", 80)].filter(Boolean);
+  if (w.kind === "failure") return [w.failure.key.startsWith("cron:") ? "Schedule" : "Job", capWords(w.failure.error ? errorWords(w.failure.error) : "Failed", 120)];
+  return ["Suggestion", kindWord(w.suggestion.kind)];
+}
+
+export type WaitFilter = "all" | WaitKind;
+
+/** The words a search reads a row by. */
+function wordsOf(w: Waiting): string {
+  if (w.kind === "ask") return `${waitTitle(w)} ${w.ask.summary ?? ""} ${w.ask.asker ?? ""} ${w.ask.tool} #${w.ask.id}`;
+  if (w.kind === "memory") return `${waitTitle(w)} ${w.item.note} ${w.item.keys.join(" ")}`;
+  if (w.kind === "failure") return `${waitTitle(w)} ${w.failure.error ?? ""}`;
+  return `${waitTitle(w)} ${w.suggestion.detail}`;
+}
+
+export function waitShown(w: Waiting, filter: WaitFilter, query: string): boolean {
+  if (filter !== "all" && w.kind !== filter) return false;
+  const q = query.trim().toLowerCase();
+  return !q || wordsOf(w).toLowerCase().includes(q);
+}
+
+/** Under this long left, an ask's row says how long. */
+export const LAPSE_SOON_MS = 60 * 60_000;
+
+/** How long an ask has left, in a few words: "49 m left", "under 1 m left". */
+export function leftWords(ms: number): string {
+  if (ms < 60_000) return "under 1 m left";
+  return `${Math.floor(ms / 60_000)} m left`;
+}
+
+/**
+ * The one state a row, its pane and the page say: an ask being decided, an
+ * ask about to lapse, a failure KOS is looking into or not. A quiet row (a
+ * memory question, an idea, an ask with time) draws none.
+ */
+export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): { tone: StatusTone; word: string } | null {
+  if (w.kind === "ask") {
+    if (busy.has(w.ask.id)) return { tone: "working", word: "Deciding" };
+    const left = w.ask.expiresAt !== undefined ? w.ask.expiresAt - now : Number.POSITIVE_INFINITY;
+    return left < LAPSE_SOON_MS ? { tone: "needs", word: leftWords(Math.max(0, left)) } : null;
+  }
+  if (w.kind === "failure") return w.failure.fixing ? { tone: "working", word: "KOS is on it" } : { tone: "failed", word: "Failed" };
+  return null;
+}
+
+/** A tool whose name says it pays, as the host's Auto rule reads a name it did not write. */
+const PAYS_BY_NAME = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|transfer|send_money|refund|donate|subscribe)(?![a-z])/;
+/** Words of paying anywhere in what the ask would do or why it asks: a checkout, a card, an amount. */
+const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
+
+/** Why a key may not decide an ask, in a sentence the pane says; null for one it may. */
+export function buttonOnly(a: PendingAction): string | null {
+  let args: unknown = a.args;
+  try {
+    args = JSON.parse(a.args) as unknown;
+  } catch {
+    // Text that is not JSON is read as it came.
+  }
+  if (a.secret || a.asksAlways || usesSecret(a.tool, args)) return "It places a secret or shows your private data, so only its button decides it.";
+  const name = a.tool.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+  const words = [a.args, a.title, a.summary, a.reason, a.notice, a.detail, a.always].filter(Boolean).join("\n");
+  if (PAYS_BY_NAME.test(name) || PAYS_IN_WORDS.test(words)) return "It may spend money, so only its button decides it.";
+  if (a.beyondAuto) return "It is beyond what Auto covers, so only its button decides it.";
+  if (a.tool === "browser.handoff") return "Say it is done with its button, once you have done it.";
+  return null;
+}
+
+/** What a or d does, given where the keys are and what the pane shows. */
+export type AskKeyVerdict =
+  /** Decide the ask open in the pane. */
+  | { act: "decide"; id: number; approved: boolean }
+  /** The row under the keys is an ask the pane does not show: show it, decide nothing. */
+  | { act: "open"; key: string }
+  /** The open ask is one only its button decides. */
+  | { act: "button"; why: string }
+  /** The open ask has only just been shown, or is being decided: nothing, yet. */
+  | { act: "wait" }
+  | { act: "none" };
+
+export interface AskKeyState {
+  /** The row the keys are on. */
+  current: string | null;
+  /** The row shown in the pane. */
+  open: string | null;
+  /** The ask the pane shows, when what it shows is an ask still waiting. */
+  openAsk: PendingAction | undefined;
+  /** When the pane came to show what it shows now. */
+  shownAt: number;
+  busy: boolean;
+  now: number;
+}
+
+/**
+ * The key model's one rule: a and d decide only the ask the pane shows,
+ * only once it has been there a moment, and never one only its button may
+ * decide. On a row the pane does not show, they show it.
+ */
+export function askKeyVerdict(approved: boolean, s: AskKeyState): AskKeyVerdict {
+  if (s.current !== null && s.current !== s.open) return askIdOf(s.current) !== null ? { act: "open", key: s.current } : { act: "none" };
+  if (s.open === null || !s.openAsk || askKey(s.openAsk.id) !== s.open) return { act: "none" };
+  const why = buttonOnly(s.openAsk);
+  if (why) return { act: "button", why };
+  if (s.busy || s.now - s.shownAt < ASK_SETTLE_MS) return { act: "wait" };
+  return { act: "decide", id: s.openAsk.id, approved };
+}

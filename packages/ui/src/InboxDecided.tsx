@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { m } from "motion/react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { AUTO_DECIDER, decidedWords, momentWords, toolWords } from "@kos/shared";
-import { ChevronDown, Chips, Collapse, Count, EmptyState, ListHead, SearchField, spring, StatusPill, Tag, When } from "@kos/kit";
+import { AUTO_DECIDER, dayWords, decidedWords, momentWords, toolWords } from "@kos/shared";
+import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, usePaneMode, When, type ChipOption, type ListChoice } from "@kos/kit";
 
 import { api, type DecidedAction, type DecidedStatus, type InboxData } from "./api.js";
-import { useEdgeFade } from "./edgefade.js";
+import { useBackCloses } from "./backcloses.js";
+import { capWords } from "./blobstate.js";
+import { askMark } from "./InboxPanes.js";
+import type { InboxSub } from "./inboxstate.js";
 
 /**
- * What the Inbox has already settled, kept so a link to an old ask lands.
- *
- * It listed fifty at full height under the asks still waiting, which pushed
- * those (and the memory questions) off the screen, and it read the latest
- * 500 whole on every poll. It is history, so it is quiet: the latest few,
- * one line each, older ones a page at a time, read again only when
- * something new was decided.
+ * What the Inbox has already settled, on the same rows as what waits, so a
+ * link to an old ask lands. History is quiet: the latest few, a day at a
+ * time, older ones a page at a time, read again only when something new
+ * was decided. A row opens its facts in the pane.
  */
 
 /** Rows shown before any "Load older". */
@@ -23,12 +22,8 @@ export const DECIDED_FIRST = 5;
 export const DECIDED_PAGE = 25;
 /** The most rows the server sends in one read; a first page is asked for with one more than it shows. */
 const SERVER_MAX = 500;
-/** Past this many, a search box earns its place. */
-const SEARCH_FROM = 20;
 
 type Filter = "all" | DecidedStatus;
-
-
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
@@ -47,35 +42,57 @@ function useSettled(value: string, ms = 250): string {
   return settled;
 }
 
-export function InboxDecided({
-  mark,
-  highlight,
-  onOpenChat,
-}: {
+const decidedKey = (id: number): string => `decided:${id}`;
+const whenOf = (a: DecidedAction): number => a.decidedAt ?? a.requestedAt;
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** How it was decided and where, without when: the row's time says that. */
+export function outcomeWords(a: DecidedAction): string {
+  if (a.decidedBy === AUTO_DECIDER) return "by Auto mode";
+  return lowerFirst(decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: null, requestedAt: a.requestedAt }));
+}
+
+/** The rows by the day they were decided on, in the order they came. */
+function byDay(rows: readonly DecidedAction[]): { day: string; rows: DecidedAction[] }[] {
+  const groups: { day: string; rows: DecidedAction[] }[] = [];
+  for (const a of rows) {
+    const day = dayWords(whenOf(a));
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.rows.push(a);
+    else groups.push({ day, rows: [a] });
+  }
+  return groups;
+}
+
+export interface InboxDecidedProps {
+  /** The Inbox's bar, whose search this list is searched by. */
+  bar: ReactNode;
+  /** Waiting and Decided, first in the filter row. */
+  pages: ListChoice<InboxSub>;
+  query: string;
   /** How many were decided and the latest: the list is read again only when this changes. */
   mark?: InboxData["decided"];
-  /** An approval a link pointed at: shown, opened and scrolled to. */
+  /** An approval a link pointed at: shown and opened. */
   highlight?: number;
   onOpenChat: (id: string) => void;
-}): ReactElement | null {
+}
+
+export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }: InboxDecidedProps): ReactElement {
   const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
   const q = useSettled(query);
   const [rows, setRows] = useState<DecidedAction[]>([]);
   const [more, setMore] = useState(false);
   const [counts, setCounts] = useState<Record<DecidedStatus, number> | null>(null);
-  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
   /** The ask a link points at, read on its own when it is not among the rows loaded. */
   const [linked, setLinked] = useState<DecidedAction | null>(null);
   /** A link to an ask there is no record of. */
   const [missing, setMissing] = useState<number | null>(null);
-  /** Rows whose words were cut on their line, measured when drawn, so only those say them again opened. */
-  const [cut, setCut] = useState<ReadonlySet<number>>(() => new Set());
-  const listRef = useRef<HTMLUListElement>(null);
-  const chipsRef = useEdgeFade<HTMLDivElement>(".chips");
+  const [shown, setShown] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const mode = usePaneMode();
   /** How many rows the owner has paged to, kept when the list is read again. */
   const wanted = useRef(DECIDED_FIRST);
-  const highlit = useRef<HTMLLIElement | null>(null);
   const markKey = mark ? `${mark.total}:${mark.latest ?? ""}` : "";
 
   // One more than asked for, so a page knows whether there is another after it.
@@ -100,7 +117,7 @@ export function InboxDecided({
   // Until the first page is in, the list is being read, not empty.
   const [pageRead, setPageRead] = useState(false);
 
-  // The first pages, again whenever something new is decided or the filter changes.
+  // The first pages, again whenever something new is decided, the filter changes or the search does.
   useEffect(() => {
     const read = ++reading.current;
     setLoadingOlder(false);
@@ -127,16 +144,15 @@ export function InboxDecided({
     };
   }, [markKey]);
 
-  // A link to a decided ask: clear what would hide it, read it if it is not here, open it.
-  // Once per ask linked to: what the owner does after that (a filter, a search) stands.
+  // A link to a decided ask: clear the filter, read it if it is not here, open it. Once per ask linked to.
   const applied = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (highlight === undefined || applied.current === highlight) return;
     applied.current = highlight;
     setFilter("all");
-    setQuery("");
-    setOpen((s) => new Set(s).add(highlight));
     setMissing(null);
+    setShown(decidedKey(highlight));
+    setCurrent(decidedKey(highlight));
     void api
       .approval(highlight)
       .then((a) => {
@@ -179,172 +195,185 @@ export function InboxDecided({
 
   const total = counts ? counts.approved + counts.denied + counts.expired : (mark?.total ?? rows.length);
   // The linked ask heads the list while nothing is filtered; once the owner filters, the list is theirs.
-  const shown = useMemo(
-    () => (!linked || filter !== "all" || q || rows.some((r) => r.id === linked.id) ? rows : [linked, ...rows]),
-    [rows, linked, filter, q],
-  );
-  useLayoutEffect(() => {
-    const found = new Set<number>();
-    for (const el of listRef.current?.querySelectorAll<HTMLElement>(".inbox-decided-what") ?? []) {
-      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) found.add(Number(el.dataset.id));
-    }
-    setCut((was) => (was.size === found.size && [...found].every((id) => was.has(id)) ? was : found));
-  }, [shown]);
+  const listed = useMemo(() => (!linked || filter !== "all" || q || rows.some((r) => r.id === linked.id) ? rows : [linked, ...rows]), [rows, linked, filter, q]);
+  const ids = useMemo(() => listed.map((a) => decidedKey(a.id)), [listed]);
+  const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
+  const open = shown === null ? undefined : (listed.find((a) => decidedKey(a.id) === shown) ?? (linked && decidedKey(linked.id) === shown ? linked : undefined));
 
-  // Scrolled to once its row is drawn, which may be a page or a read after the link arrived.
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
+  const focusRow = useCallback((id: string | null): void => {
+    cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
+      const box = list.current;
+      const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
+      (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
+    });
+  }, []);
+  const openRow = useCallback((key: string): void => {
+    setCurrent(key);
+    setShown(key);
+  }, []);
+  const close = useCallback((): void => {
+    if (shown !== null) {
+      setCurrent(shown);
+      focusRow(shown);
+    }
+    setShown(null);
+  }, [shown, focusRow]);
+  useBackCloses(open !== undefined && mode !== "beside", close);
+
+  // A linked row is scrolled to once it is drawn, which may be a page or a read after the link came.
   const scrolledTo = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (highlight === undefined || scrolledTo.current === highlight || !highlit.current) return;
+    if (highlight === undefined || scrolledTo.current === highlight) return;
+    const row = list.current?.querySelector(`[data-row-id="${decidedKey(highlight)}"]`);
+    if (!row) return;
     scrolledTo.current = highlight;
-    highlit.current.scrollIntoView({ block: "center" });
-  }, [highlight, shown]);
+    row.scrollIntoView({ block: "center" });
+  }, [highlight, listed]);
 
-  if (total === 0 && shown.length === 0) return null;
-  const toggle = (id: number): void =>
-    setOpen((s) => {
-      const next = new Set(s);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  useListKeys({
+    ids,
+    current,
+    setCurrent,
+    list,
+    enabled: !(mode === "page" && open),
+    onOpen: openRow,
+    onPreview: (key) => (shown === key ? close() : openRow(key)),
+    onEscape: () => {
+      if (shown === null) return false;
+      close();
+      return true;
+    },
+    verbs: {
+      o: (key) => {
+        const chat = listed.find((a) => decidedKey(a.id) === key)?.conversationId;
+        if (chat) onOpenChat(chat);
+      },
+    },
+  });
+
   const countOf = (f: Filter): number => (f === "all" ? total : (counts?.[f] ?? 0));
+  // With words to match, the total is not known: how many are here, and whether there are more.
+  const chips: ChipOption<Filter>[] = FILTERS.filter((f) => f.id === "all" || f.id === filter || countOf(f.id) > 0).map((f) => [f.id, <>{f.label} {q && f.id === filter ? <Count n={rows.length} more={more} /> : <Count n={countOf(f.id)} />}</>] as const);
+  const choose = (f: Filter): void => {
+    setFilter(f);
+    wanted.current = DECIDED_FIRST;
+  };
 
   return (
-    <section className="inbox-group inbox-group--decided" aria-labelledby="inbox-decided-title">
-      <div className="inbox-group-head">
-        <h2 className="group-title" id="inbox-decided-title">
-          {/* With words to match, the total is not known: how many are here, and whether there are more. */}
-          Decided {q ? <Count n={rows.length} more={more} /> : <Count n={countOf(filter)} />}
-        </h2>
-        <div className="inbox-decided-tools">
-          {total > SEARCH_FROM && (
-            <SearchField
-              className="inbox-decided-search"
-              noun="what was decided"
-              value={query}
-              onChange={(v) => {
-                setQuery(v);
-                wanted.current = DECIDED_FIRST;
-              }}
-            />
-          )}
-          <div className="inbox-decided-chips" ref={chipsRef}>
-            <Chips
-              small
-              scroll
-              label="Show decided"
-              options={FILTERS.filter((f) => f.id === "all" || countOf(f.id) > 0).map((f) => [f.id, <>{f.label} <Count n={countOf(f.id)} /></>] as const)}
-              selected={filter}
-              onChoose={(f) => {
-                setFilter(f);
-                wanted.current = DECIDED_FIRST;
-              }}
-            />
+    <ListLayout bar={bar} filter={<FilterBar pages={pages} chips={{ options: chips, value: filter, onChange: choose, label: "Outcome" }} />} mode={mode} pane={open && <DecidedPane key={open.id} a={open} onClose={close} onOpenChat={onOpenChat} />}>
+      <div ref={list} className="inbox-rows" tabIndex={-1}>
+        {missing !== null && <p className="hint inbox-missing">No ask #{missing}.</p>}
+        {!pageRead && listed.length === 0 && <RowsLoading label="What was decided" />}
+        {pageRead && listed.length === 0 && (filter === "all" && !q ? <EmptyState title="Nothing decided yet.">Every approval you or KOS settle is kept here, with where it was decided.</EmptyState> : <EmptyState query={{ noun: "decisions", words: q, onClear: () => choose("all") }} />)}
+        {byDay(listed).map((g) => (
+          <RowGroup key={g.day} title={g.day} count={g.rows.length}>
+            {g.rows.map((a) => (
+              <DecidedRow key={a.id} a={a} linked={a.id === linked?.id && !rows.some((r) => r.id === a.id)} open={decidedKey(a.id) === shown} current={decidedKey(a.id) === keyAt} onOpen={openRow} onFocus={setCurrent} />
+            ))}
+          </RowGroup>
+        ))}
+        {(more || rows.length > DECIDED_FIRST) && (
+          <div className="inbox-more">
+            {more && (
+              <button type="button" className="btn btn--sm btn--ghost" disabled={loadingOlder} aria-busy={loadingOlder} onClick={loadOlder}>
+                {loadingOlder ? "Loading…" : "Load older"}
+              </button>
+            )}
+            {rows.length > DECIDED_FIRST && (
+              <button type="button" className="btn btn--sm btn--ghost" onClick={showFewer}>
+                Show fewer
+              </button>
+            )}
           </div>
-        </div>
+        )}
       </div>
+    </ListLayout>
+  );
+}
 
-      {missing !== null && <p className="hint inbox-decided-missing">No ask #{missing}.</p>}
-      {shown.length === 0 && (!pageRead || (filter === "all" && !query.trim())) ? (
-        <EmptyState variant="inline" loading={!pageRead}>
-          Nothing decided yet.
-        </EmptyState>
-      ) : shown.length === 0 ? (
-        <EmptyState
-          variant="inline"
-          query={{
-            noun: "decisions",
-            onClear: () => {
-              setFilter("all");
-              setQuery("");
-              wanted.current = DECIDED_FIRST;
-            },
-          }}
-        />
-      ) : (
-        <div className="inbox-decided">
-        <ListHead columns={[{ label: "Outcome", width: "5.4rem" }, { label: "What" }, { label: "Asked by", width: "9rem" }, { label: "When", width: "3.6rem", align: "end" }, { label: "", width: "12px" }]} />
-        <ul className="inbox-decided-list" ref={listRef}>
-          {shown.map((a) => {
-            const isOpen = open.has(a.id);
-            const when = a.decidedAt ?? a.requestedAt;
-            return (
-              <li key={a.id} ref={a.id === highlight ? highlit : undefined} className={`inbox-decided-row${a.id === highlight ? " is-highlit" : ""}`}>
-                <button type="button" className="inbox-decided-line" aria-expanded={isOpen} onClick={() => toggle(a.id)}>
-                  <span className="inbox-decided-outcome">
-                    <StatusPill state={a.status} />
-                  </span>
-                  <span className="inbox-decided-num">#{a.id}</span>
-                  <span className="inbox-decided-what" data-id={a.id}>
-                    {a.summary}
-                  </span>
-                  {a.decidedBy === AUTO_DECIDER && <Tag title="This chat was set to Auto, so KOS went ahead without asking you">Auto mode</Tag>}
-                  {a.id === linked?.id && !rows.some((r) => r.id === a.id) && <Tag>Linked</Tag>}
-                  <span className="inbox-decided-where">{a.asker}</span>
-                  <span className="inbox-decided-when">
-                    <When at={when} />
-                  </span>
-                  <m.span className="chev" animate={{ rotate: isOpen ? 180 : 0 }} transition={spring}>
-                    <ChevronDown size={12} />
-                  </m.span>
-                </button>
-                <Collapse open={isOpen}>
-                  <div className="inbox-decided-detail">
-                    {cut.has(a.id) && <p className="inbox-decided-full">{a.summary}</p>}
-                    <dl className="inbox-decided-facts">
-                      <dt>Step</dt>
-                      <dd>{toolWords(a.tool)}</dd>
-                      {a.asker && (
-                        <>
-                          <dt>Asked by</dt>
-                          <dd>{a.asker}</dd>
-                        </>
-                      )}
-                      <dt>Asked</dt>
-                      <dd>{momentWords(a.requestedAt)}</dd>
-                      <dt>Decided</dt>
-                      <dd>{decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: a.decidedAt, requestedAt: a.requestedAt })}</dd>
-                      {a.decidedDevice && (
-                        <>
-                          <dt>Device</dt>
-                          <dd>{a.decidedDevice}</dd>
-                        </>
-                      )}
-                      {a.reason && (
-                        <>
-                          <dt>Why it asked</dt>
-                          <dd>{a.reason}</dd>
-                        </>
-                      )}
-                    </dl>
-                    {a.why && <p className="inbox-said">{a.why}</p>}
-                    {a.conversationId && (
-                      <button type="button" className="btn btn--sm inbox-decided-open" onClick={() => onOpenChat(a.conversationId!)}>
-                        Open the chat
-                      </button>
-                    )}
-                  </div>
-                </Collapse>
-              </li>
-            );
-          })}
-        </ul>
-        </div>
-      )}
+interface DecidedRowProps {
+  a: DecidedAction;
+  /** Read on its own for a link, not among the rows loaded. */
+  linked: boolean;
+  open: boolean;
+  current: boolean;
+  onOpen: (key: string) => void;
+  onFocus: (key: string) => void;
+}
 
-      {(more || rows.length > DECIDED_FIRST) && (
-        <div className="inbox-decided-more">
-          {more && (
-            <button type="button" className="btn btn--sm btn--ghost" disabled={loadingOlder} aria-busy={loadingOlder} onClick={loadOlder}>
-              {loadingOlder ? "Loading…" : "Load older"}
-            </button>
-          )}
-          {rows.length > DECIDED_FIRST && (
-            <button type="button" className="btn btn--sm btn--ghost" onClick={showFewer}>
-              Show fewer
-            </button>
-          )}
-        </div>
+/** A decided ask: what it touched, what it was, who asked and how it was decided; its outcome and when. */
+const DecidedRow = memo(function DecidedRow({ a, linked, open, current, onOpen, onFocus }: DecidedRowProps): ReactElement {
+  return (
+    <Row
+      id={decidedKey(a.id)}
+      title={capWords(a.summary)}
+      lead={askMark(a.tool, "{}")}
+      tone="muted"
+      meta={[a.asker ? capWords(a.asker, 60) : null, outcomeWords(a), `#${a.id}`, linked ? "Linked" : null]}
+      status={<StatusPill state={a.status} />}
+      time={<When at={whenOf(a)} say="clock" />}
+      open={open}
+      current={current}
+      onOpen={onOpen}
+      onFocus={onFocus}
+    />
+  );
+});
+
+/** A decided ask's facts: what it was, who asked, when, how it was decided and where, and what KOS said. */
+function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: () => void; onOpenChat: (id: string) => void }): ReactElement {
+  const facts = [
+    { label: "Step", value: toolWords(a.tool) },
+    ...(a.asker ? [{ label: "Asked by", value: capWords(a.asker, 60) }] : []),
+    { label: "Asked", value: momentWords(a.requestedAt) },
+    { label: "Decided", value: decidedWords({ status: a.status, decidedVia: a.decidedVia ?? null, decidedAt: a.decidedAt, requestedAt: a.requestedAt }) },
+    ...(a.decidedDevice ? [{ label: "Device", value: a.decidedDevice }] : []),
+    ...(a.reason ? [{ label: "Why it asked", value: capWords(a.reason, 400) }] : []),
+  ];
+  return (
+    <DetailPane
+      title={capWords(a.summary)}
+      mark={
+        <span className="list-row-tile inbox-mark" data-tone="muted">
+          {askMark(a.tool, "{}")}
+        </span>
+      }
+      sub={
+        <>
+          #{a.id} · {outcomeWords(a)}
+        </>
+      }
+      pill={<StatusPill state={a.status} />}
+      backLabel="Inbox"
+      onClose={onClose}
+      {...(a.conversationId
+        ? {
+            primary: (
+              <button type="button" className="btn btn--primary" onClick={() => onOpenChat(a.conversationId!)}>
+                Open the chat
+              </button>
+            ),
+          }
+        : {})}
+    >
+      {a.decidedBy === AUTO_DECIDER && (
+        <PaneSection>
+          <p className="inbox-pane-text">
+            <Tag>Auto mode</Tag> This chat was set to Auto, so KOS went ahead without asking you.
+          </p>
+        </PaneSection>
       )}
-    </section>
+      <PaneSection>
+        <Facts facts={facts} />
+      </PaneSection>
+      {a.why && (
+        <PaneSection label="KOS said">
+          <p className="inbox-pane-text inbox-pane-quote">{capWords(a.why, 1000)}</p>
+        </PaneSection>
+      )}
+    </DetailPane>
   );
 }
