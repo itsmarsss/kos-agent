@@ -1,4 +1,4 @@
-import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
+import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type OffLimits, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
 import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite } from "@kos/shared";
 
 import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
@@ -96,13 +96,15 @@ export interface BrowserToolsDeps {
   /** A new tab of the caller's own, which it is then on. Returns its id. */
   newTab?: () => Promise<string>;
   /** Read a page in the caller's tab and compare it with the last reading under the same name. */
-  watch?: (input: { url: string; name?: string; selector?: string }) => Promise<WatchLook>;
+  watch?: (input: { url: string; name?: string; selector?: string; offLimits?: OffLimits }) => Promise<WatchLook>;
   /** Which browser the caller's tab is in, in words: KOS's own, or the owner's Chrome. */
   where?: () => string;
   /** Whether KOS's own browser can run on this host; read when the tools are registered, so their descriptions say where they work. */
   ownBrowser?: () => boolean;
   /** Give the calling chat a browsing grant, once the owner approved it; the words the model is told. */
   grant?: (grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }) => string;
+  /** The names KOS is reached by (a tailnet's, a tunnel's, its public URL's), which no step opens or works on. */
+  ownHosts?: () => readonly string[];
   /** Of these hosts, those the owner never named in the calling chat: the card marks them as KOS's choice. */
   unnamed?: (sites: readonly string[]) => string[];
   /** Of these searches and hosts, those holding words of private data the chat read, and whether all were chosen after reading outside text with it: the card marks them. */
@@ -110,16 +112,29 @@ export interface BrowserToolsDeps {
 }
 
 /** A grant's sites as the model wrote them, each its registrable domain, or why one cannot be granted. */
-function grantSitesOf(input: Record<string, unknown>): { sites: string[] } | { refused: string } {
+function grantSitesOf(input: Record<string, unknown>, own: readonly string[] = []): { sites: string[] } | { refused: string } {
   const raw = Array.isArray(input["sites"]) ? input["sites"].filter((s): s is string => typeof s === "string" && s.trim() !== "") : [];
   if (raw.length === 0) return { refused: "name the sites the task will browse, as domains" };
   const sites: string[] = [];
   for (const one of raw) {
     const got = grantSite(one);
     if ("refused" in got) return { refused: got.refused };
+    if (kosSite(got.site, own)) return { refused: `${got.site} is KOS itself, which a browsing grant never covers` };
     if (!sites.includes(got.site)) sites.push(got.site);
   }
   return sites.length > GRANT_SITES_MAX ? { refused: `a grant names at most ${GRANT_SITES_MAX} sites` } : { sites };
+}
+
+/** Whether a grant's site (it, or it with or without "www.") is a name KOS is reached by, on any port. */
+function kosSite(site: string, own: readonly string[]): boolean {
+  const bare = site.startsWith("www.") ? site.slice(4) : site;
+  const names = new Set([site, bare, `www.${bare}`]);
+  return [...names].some((name) => reachesKos(`https://${name}`, kosPorts(), own)) || own.some((o) => names.has(hostPart(o)));
+}
+
+/** An own-host entry's host, without its port. */
+function hostPart(entry: string): string {
+  return entry.trim().toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "").replace(/\.$/, "");
 }
 
 /** A grant's searches as the model wrote them, each as KOS keeps it, or why they cannot be granted. */
@@ -145,9 +160,9 @@ function grantPurposeOf(input: Record<string, unknown>): string {
  * turn, never a guest's, a schedule's or work passed on from elsewhere, and
  * named in words the card shows whole.
  */
-function grantRefusal(input: Record<string, unknown>): string | false {
+function grantRefusal(input: Record<string, unknown>, own: readonly string[]): string | false {
   if (!isOwnerTurn() || guestOrigin() !== undefined || scheduledJob() !== undefined) return "A browsing grant is asked for only in a chat the owner is in, in their own turn.";
-  const sites = grantSitesOf(input);
+  const sites = grantSitesOf(input, own);
   if ("refused" in sites) return `Not asked: ${sites.refused}.`;
   const searches = grantSearchesOf(input);
   if ("refused" in searches) return `Not asked: ${searches.refused}.`;
@@ -160,33 +175,45 @@ function grantRefusal(input: Record<string, unknown>): string | false {
 /** Said to a step that would open KOS's own dashboard or API in a browser. */
 export const KOS_PAGE_REFUSED = "That address is KOS itself, on this machine: its dashboard is the owner's, and a browser step never opens it.";
 
-/** A browser call refused when one of the addresses it would open is KOS's own. */
-function notKos(input: Record<string, unknown>): string | false {
-  const ports = kosPorts();
-  const urls = [...addressesIn(input), ...(Array.isArray(input["urls"]) ? input["urls"].filter((u): u is string => typeof u === "string") : [])];
-  return urls.some((u) => reachesKos(u, ports)) ? KOS_PAGE_REFUSED : false;
-}
-const NOT_KOS: ToolRisk = { floor: "safe", refuse: notKos };
-
-/** Whether a tab is on KOS's own dashboard or API now, by where the browser says it is: a redirect or a typed address alike. Throws when it does not say. */
-async function onKos(tab: Tab): Promise<boolean> {
-  const { url } = await tab.page.whereAmI().catch(() => {
-    throw new Error("could not confirm the tab is off KOS's dashboard; try again");
-  });
-  return reachesKos(url, kosPorts());
-}
-
-/** Refused while the tab is on KOS itself. */
-async function awayFromKos(tab: Tab): Promise<Tab> {
-  if (await onKos(tab)) throw new Error(KOS_PAGE_REFUSED);
-  return tab;
-}
-
-/** A tab that ended up on KOS itself is taken off it, and nothing it saw there is handed back. */
-async function leaveKos<T>(tab: Tab, seen: T): Promise<T> {
-  if (!(await onKos(tab))) return seen;
-  await tab.page.goto("about:blank").catch(() => undefined);
-  throw new Error(KOS_PAGE_REFUSED);
+/**
+ * The guard that keeps a browser step off KOS itself: the addresses it
+ * would open, and the tab it would work in, by where the browser says the
+ * tab is. KOS is a local host at one of its ports, or any name it is
+ * reached by (`own`), so a dashboard on a tailnet name, where the owner's
+ * Chrome is signed in, is as closed as one on loopback.
+ */
+function kosGuard(own: () => readonly string[]): {
+  /** For the hands: why a page is KOS's, checked at each step and each landing. */
+  offLimits: OffLimits;
+  notKos: (input: Record<string, unknown>) => string | false;
+  awayFromKos: (tab: Tab) => Promise<Tab>;
+  leaveKos: <T>(tab: Tab, seen: T) => Promise<T>;
+} {
+  const reaches = (url: string): boolean => reachesKos(url, kosPorts(), own());
+  /** Whether a tab is on KOS now, by where the browser says it is: a redirect or a typed address alike. Throws when it does not say. */
+  const onKos = async (tab: Tab): Promise<boolean> => {
+    const { url } = await tab.page.whereAmI().catch(() => {
+      throw new Error("could not confirm the tab is off KOS's dashboard; try again");
+    });
+    return reaches(url);
+  };
+  return {
+    offLimits: (url) => (reaches(url) ? KOS_PAGE_REFUSED : undefined),
+    notKos: (input) => {
+      const urls = [...addressesIn(input), ...(Array.isArray(input["urls"]) ? input["urls"].filter((u): u is string => typeof u === "string") : [])];
+      return urls.some(reaches) ? KOS_PAGE_REFUSED : false;
+    },
+    awayFromKos: async (tab) => {
+      if (await onKos(tab)) throw new Error(KOS_PAGE_REFUSED);
+      return tab;
+    },
+    // A tab that ended up on KOS itself is taken off it, and nothing it saw there is handed back.
+    leaveKos: async (tab, seen) => {
+      if (!(await onKos(tab))) return seen;
+      await tab.page.goto("about:blank").catch(() => undefined);
+      throw new Error(KOS_PAGE_REFUSED);
+    },
+  };
 }
 
 /**
@@ -242,6 +269,8 @@ function answer(seen: Seen): ToolOutput {
 }
 
 export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
+  const { offLimits, notKos, awayFromKos, leaveKos } = kosGuard(() => deps.ownHosts?.() ?? []);
+  const NOT_KOS: ToolRisk = { floor: "safe", refuse: notKos };
   /**
    * The last picture each chat was shown, so a page that has not changed
    * since goes as words and its index: the kernel's one memory for every
@@ -323,7 +352,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         async (input) => {
           const scope = str(input, "scope");
           const tab = await deps.tab();
-          return placed(await leaveKos(tab, await visit(tab, urlsOf(input), { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", ...always() })));
+          return placed(await leaveKos(tab, await visit(tab, urlsOf(input), { then: thenOf(input, "look"), ...(scope ? { scope } : {}), until: input["wait"] === "load" ? "load" : "dom", offLimits, ...always() })));
         },
         NOT_KOS,
       );
@@ -368,7 +397,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           const before = new Set(deps.mine?.() ?? []);
           const site = onSite.getStore();
           const grant = onGrant.getStore();
-          const seen = await leaveKos(tab, await act(tab, steps, thenOf(input, "look"), turnStop.getStore(), { ...ifChanged(), ...(site ? { site } : {}), ...(grant ? { grant } : {}) }));
+          const seen = await leaveKos(tab, await act(tab, steps, thenOf(input, "look"), turnStop.getStore(), { ...ifChanged(), offLimits, ...(site ? { site } : {}), ...(grant ? { grant } : {}) }));
           const opened = (deps.mine?.() ?? []).filter((t) => !before.has(t));
           const note = opened.length ? `\nIt opened ${opened.length === 1 ? `a tab, ${opened[0]}` : `tabs ${opened.join(", ")}`}; browser.use_tab works there.` : "";
           return placed({ ...seen, text: `${seen.text}${note}` });
@@ -410,7 +439,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             },
           },
           (input) => {
-            const sites = grantSitesOf(input);
+            const sites = grantSitesOf(input, deps.ownHosts?.() ?? []);
             const searches = grantSearchesOf(input);
             if ("refused" in sites) throw new Error(sites.refused);
             if ("refused" in searches) throw new Error(searches.refused);
@@ -421,11 +450,11 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             why: "lets KOS browse these sites in this chat without asking each step",
             held: () => "a browsing grant is the owner's to give for each task",
             detached: "never",
-            refuse: grantRefusal,
+            refuse: (input) => grantRefusal(input, deps.ownHosts?.() ?? []),
             // What the owner says yes to is what is kept: the hosts and searches as granted, the minutes as bounded.
             // `unnamed`, `exposes` and `chosenAfter` are KOS's, never the model's: always set here.
             stamp: (input) => {
-              const sites = grantSitesOf(input);
+              const sites = grantSitesOf(input, deps.ownHosts?.() ?? []);
               const searches = grantSearchesOf(input);
               const hosts = "sites" in sites ? sites.sites : [];
               const qs = "searches" in searches ? searches.searches : [];
@@ -573,7 +602,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           const id = await deps.newTab();
           if (!url) return placedText(`Opened tab ${id}; it is blank, and yours.`);
           const opened = await deps.tab();
-          const seen = await leaveKos(opened, await visit(opened, [url], { then: thenOf(input, "look"), ...always() }));
+          const seen = await leaveKos(opened, await visit(opened, [url], { then: thenOf(input, "look"), offLimits, ...always() }));
           return placed({ ...seen, text: `Opened tab ${id}.\n${seen.text}`.trim() });
         },
         NOT_KOS,
@@ -610,7 +639,8 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           if (!deps.watch) throw new Error("no browser to watch with");
           const name = str(input, "name");
           const selector = str(input, "selector");
-          const seen = await deps.watch({ url, ...(name ? { name } : {}), ...(selector ? { selector } : {}) });
+          // KOS's own page is refused where the watch lands, before it is read or kept (readAt).
+          const seen = await deps.watch({ url, offLimits, ...(name ? { name } : {}), ...(selector ? { selector } : {}) });
           const when = new Date(seen.changedAt).toISOString();
           if (seen.first) return `First look at ${seen.key}: kept for next time.`;
           if (!seen.changed) return `No change at ${seen.key} since ${when}.`;

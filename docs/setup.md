@@ -345,8 +345,10 @@ docker compose up -d --build
 
 The env file is `.env` in the checkout unless `KOS_ENV_FILE` names another
 (5d keeps it outside the checkout). The user then copies the token from it
-into the dashboard, Settings, Network, Dashboard token (the tab keeps it
-for the session). Check:
+into the dashboard, Settings, Network, Sign this browser in (or the prompt
+a new tab shows). With Remember this browser ticked, as it is by default,
+KOS keeps that browser signed in (5d, Signing in); unticked, the tab keeps
+the token until it closes. Check:
 
 ```bash
 docker compose ps        # healthy, once /api/health answers the token
@@ -387,6 +389,9 @@ docker run --rm -v <folder>_kos-state:/from -v kos_kos-home:/to alpine sh -c \
 ```
 
 ### 5d. A VM over Tailscale
+
+The quick path is [vm.md](vm.md): `scripts/vm/setup.sh` does the steps
+below on a fresh VM. This section is the reasoning and the manual way.
 
 KOS on a cloud VM of the owner's, reached only over their tailnet: nothing
 is published on the VM's public address. Written for an Oracle Cloud
@@ -560,6 +565,26 @@ In Claude Code type `/login`, choose the Claude account, open the link it
 prints on the Mac, paste the code back, then `/exit`. Check:
 `kosc exec kos test -s /home/kos/.claude/.credentials.json && echo signed in`.
 
+**Signing in.** The dashboard asks for the token once per browser, not
+per tab. Over https (the tailnet name) or on the Mac itself, paste it with
+Remember this browser ticked (the default) and KOS
+gives the browser a cookie of its own, never the token: a random secret,
+HttpOnly, SameSite=Strict, and over https Secure under the `__Host-` name.
+KOS keeps only an HMAC of it, keyed by the token, in
+`~/.kos/browser-sessions.json` (`/srv/kos/home/.kos` on the VM), with the
+browser's name and when it was last used. A remembered browser stays signed
+in until 90 days after its last use. Settings, Network lists them: Revoke
+signs one out, Sign out this browser signs out the one in use. From the
+VM: `kosc exec kos node packages/cli/dist/main.js sessions list`, `sessions
+revoke <id>` or `sessions revoke-all`. A new `KOS_DASHBOARD_TOKEN` (in
+`/srv/kos/env`, then `kosc up -d`) signs every browser out. A wrong token
+never gets a cookie. The cookie stands in for the token in that browser
+only: the CLI, scripts, the healthcheck and devices still send the token
+or their own keys. Untick Remember on a computer that is not the owner's.
+Over plain http on a network name the box is not offered, and the tab
+keeps the token until it closes.
+On the Mac with no token nothing changes: there is nothing to sign in to.
+
 **The vault after every start.** KOS starts with the vault locked: open
 the dashboard, Secrets, and unlock it with the passphrase. Until then
 anything that needs a saved secret waits or fails, and a channel whose key
@@ -609,7 +634,8 @@ until then, add or renew accounts on the Mac before the move.
    From the Mac: `curl -s -o /dev/null -w '%{http_code}\n'
    https://<vm>.<tailnet>.ts.net/api/health` prints 401 (up, and wants the
    token); against the VM's public address it does not connect. Open the
-   dashboard, give it the token, and make one change there (rename a chat,
+   dashboard, give it the token with Remember this browser ticked, open a
+   new tab (it should not ask again), and make one change there (rename a chat,
    then rename it back): it must succeed, which shows a write through
    `tailscale serve` passes KOS's host and origin checks. Unlock the vault,
    sign Claude in if this
@@ -1052,9 +1078,10 @@ machine needs `KOS_BROWSER_PORT`.
 
 **Dashboard 403 after a restart.** "A change to KOS needs this boot's write
 key": reload the tab. With `KOS_DASHBOARD_TOKEN` set (always in Docker),
-enter the token in Settings, Network, Dashboard token. A 401
+enter the token in Settings, Network, Sign this browser in. A 401
 "unauthorized" means a token is set and this tab or script does not send
-it.
+it, or this browser's remembered session was revoked, lapsed or made under
+an older token: enter the token again.
 
 **Vault locked after a restart.** A passphrase vault is locked after every
 start by design: `kos secrets status` says `host: locked`. The user

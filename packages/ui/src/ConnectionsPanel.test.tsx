@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type AccountView, type ConnectionsView } from "./api.js";
 import { ConnectionsPanel, removeWords, servedLocally, standing } from "./ConnectionsPanel.js";
-import { ToastHost } from "./Toast.js";
+import { clearToasts, ToastHost } from "@kos/kit";
 
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?client_id=1&state=s";
 const MS_CLIENT = "00000000-0000-0000-0000-000000000001";
@@ -46,6 +46,7 @@ const card = (name: RegExp): HTMLElement => screen.getByRole("article", { name }
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
 afterEach(() => {
+  clearToasts();
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -180,7 +181,8 @@ describe("adding an account", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2100);
     });
-    expect(await screen.findByText("Personal is signed in as me@gmail.com")).toBeTruthy();
+    expect(await screen.findByText("Personal is signed in")).toBeTruthy();
+    expect(screen.getByText("me@gmail.com").className).toBe("kos-toast-desc");
   });
 
   it("knows a page served from this machine from one reached over the network", () => {

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api.js";
-import { TokenGate } from "./TokenGate.js";
+import { DashboardAccess, TokenGate, rememberable, rememberedWords } from "./TokenGate.js";
 
 /** A KOS started with KOS_DASHBOARD_TOKEN=s3cret: every route is 401 without it. */
 function tokenKos(): ReturnType<typeof vi.fn> {
@@ -52,5 +52,66 @@ describe("a KOS that asks for its token", () => {
       await api.tools().catch(() => undefined);
     });
     await waitFor(() => expect(screen.getByText("KOS asks for its token")).toBeTruthy());
+  });
+});
+
+describe("remember this browser", () => {
+  const remembers = (): RequestInit[] => kos.mock.calls.filter(([path]) => path === "/api/browser-sessions").map(([, init]) => init as RequestInit);
+
+  it("asks KOS to remember the browser with the token just typed, by default", async () => {
+    render(<TokenGate><p>the app</p></TokenGate>);
+    await screen.findByText("KOS asks for its token");
+    expect((screen.getByRole("checkbox", { name: "Remember this browser" }) as HTMLInputElement).checked).toBe(true);
+    enter("s3cret");
+    await screen.findByText("the app");
+    expect(remembers()).toHaveLength(1);
+    expect(remembers()[0]).toMatchObject({ method: "POST", headers: { "x-kos-token": "s3cret" } });
+  });
+
+  it("asks nothing when unticked", async () => {
+    render(<TokenGate><p>the app</p></TokenGate>);
+    await screen.findByText("KOS asks for its token");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Remember this browser" }));
+    enter("s3cret");
+    await screen.findByText("the app");
+    expect(remembers()).toHaveLength(0);
+  });
+
+  it("lists the browsers, this one with Sign out and the rest with Revoke", async () => {
+    const now = Date.now();
+    const at = { createdAt: now - 3 * 864e5, lastUsedAt: now - 7_200_000, expiresAt: now + 90 * 864e5 };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ on: true, current: "aaa", sessions: [{ id: "aaa", label: "Chrome on macOS", ...at }, { id: "bbb", label: "Safari on iOS", ...at }] }))));
+    render(<DashboardAccess />);
+    await screen.findByText("Safari on iOS");
+    expect(screen.getByText("remembered")).toBeTruthy();
+    expect(screen.getByText("this browser")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out this browser" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
+    expect(rememberedWords({ id: "aaa", label: "x", ...at }, now)).toBe("Signed in 3d ago · last used 2h ago · lapses in 90d unused · aaa");
+    expect((screen.getByLabelText("Dashboard token") as HTMLInputElement).placeholder).toBe("Signed in on this browser");
+    expect((screen.getByRole("button", { name: "Forget this tab's token" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getAllByRole("button", { name: "Rename" })).toHaveLength(2);
+  });
+
+  it("lists nothing when KOS has no token", async () => {
+    const none = vi.fn(async () => new Response(JSON.stringify({ on: false, current: null, sessions: [] })));
+    const kosCalls = (): number => none.mock.calls.length;
+    vi.stubGlobal("fetch", none);
+    render(<DashboardAccess />);
+    await waitFor(() => expect(kosCalls()).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText("Remembered browsers")).toBeNull();
+    expect(screen.getByText("Sign this browser in")).toBeTruthy();
+  });
+
+  it("offers to remember only over https or on this machine", () => {
+    expect(rememberable({ protocol: "https:", hostname: "kos.example.ts.net" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "localhost" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "127.0.0.1" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "[::1]" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "kos.home" })).toBe(false);
+    expect(rememberable({ protocol: "http:", hostname: "192.168.1.5" })).toBe(false);
   });
 });

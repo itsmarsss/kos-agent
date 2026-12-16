@@ -55,6 +55,7 @@ import {
   type BrowserStatus,
   type ChromeOptions,
   type FieldSpot,
+  type OffLimits,
   type Page,
   type SecretFill,
   type Seen,
@@ -1767,18 +1768,19 @@ export class Kernel {
           /** The calls this turn has written to the chat so far, by id. */
           const told = new Set<string>();
           // The owner's reasoning model when the engine runs that provider; the engine's own default otherwise.
-          // A cheap task (the memory jobs, a role set to cheap) runs on the cheap route's model when the
+          // A cheap task (the memory jobs, a role set to cheap) runs on the cheap model the owner chose when the
           // engine can run it, else the engine's smallest: it ran on the engine's default, the largest,
           // and the three memory jobs spent close to half of everything KOS spent.
           const cheapRoute = opts.task === "cheap" ? this.inference.routeFor?.("cheap") : undefined;
+          const cheapModel = opts.task === "cheap" ? sdkModelFor(cheapRoute, parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).cheap) : undefined;
           // Any other turn runs on the chat's own pick, else the owner's default for the engine, else the engine's own.
           // An aside runs on the chat it is asked beside.
-          const { from, ...chosen } = opts.task === "cheap" ? { model: sdkModelFor(cheapRoute) } : this.sdkTurnPick(opts.contextFrom ?? sessionId);
+          const { from, ...chosen } = cheapModel ? { model: cheapModel } : this.sdkTurnPick(opts.contextFrom ?? sessionId);
           // Where the chosen model cannot run: the engine's own default, keeping the thinking level when that model takes it.
           const onDefault = (): { effort?: Effort } => effectivePick(chosen.effort ? { effort: chosen.effort } : undefined, {}, this.engineModels.peek());
           // Told to the owner only when it is a model they chose: the engine's smallest stands in for another provider's.
           const chosenLabel: UnavailableLabel =
-            from === "chat" ? { chat: sessionId } : from === "saved" ? "default" : opts.task !== "cheap" ? "reasoning" : cheapRoute?.provider === SDK_PROVIDER ? "cheap" : undefined;
+            from === "chat" ? { chat: sessionId } : from === "saved" ? "default" : opts.task !== "cheap" ? "reasoning" : cheapRoute && cheapModel === cheapRoute.spec.model ? "cheap" : undefined;
           const runOn = async (pick: { model?: string; effort?: Effort }): Promise<SdkChatResult> => runSdkChat({
             signal: stop.signal,
             // An aside reads the context chat's history (plus its own earlier
@@ -3086,7 +3088,7 @@ export class Kernel {
    */
   private engineAsk(): EngineAsk | undefined {
     if (this.behaviour().engine !== "sdk") return undefined;
-    const model = sdkModelFor(this.inference.routeFor?.("cheap"));
+    const model = sdkModelFor(this.inference.routeFor?.("cheap"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).cheap);
     return (ask) => this.askSdk({ ...ask, model });
   }
 
@@ -5745,8 +5747,9 @@ export class Kernel {
    * reading is the page's text, or one part's when a selector narrows it;
    * the comparison is the watch store's.
    */
-  async watchPage(input: { url: string; name?: string; selector?: string }): Promise<WatchLook> {
-    const text = await readAt(await this.browserTab(), input.url, input.selector);
+  async watchPage(input: { url: string; name?: string; selector?: string; offLimits?: OffLimits }): Promise<WatchLook> {
+    // A page the caller keeps off (KOS's own) is refused before it is read, so no reading of it is kept.
+    const text = await readAt(await this.browserTab(), input.url, input.selector, input.offLimits);
     return this.watches.look(input.name ?? input.url, input.url, text);
   }
 

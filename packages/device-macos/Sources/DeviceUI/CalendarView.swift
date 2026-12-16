@@ -54,7 +54,7 @@ public struct CalendarView: View {
         }
       }
     }
-    .overlay(alignment: .bottom) { note }
+    .overlay(alignment: .bottomTrailing) { note }
     .background(Theme.bg)
     .animation(Theme.spring, value: editing != nil || model.opened != nil)
     .sheet(item: Binding(get: { model.pendingMove }, set: { if $0 == nil { model.cancelMove() } })) { move in
@@ -64,7 +64,8 @@ public struct CalendarView: View {
     .onChange(of: model.said) { _, now in said = now }
     .task(id: said?.id) {
       guard said != nil else { return }
-      try? await Task.sleep(for: .seconds(3.2))
+      guard let lasting = (said?.failed == true ? ToastVariant.error : .success).lasting else { return }
+      try? await Task.sleep(for: lasting)
       said = nil
     }
   }
@@ -230,17 +231,10 @@ public struct CalendarView: View {
   @ViewBuilder
   private var note: some View {
     if let said {
-      HStack(spacing: 8) {
-        Image(systemName: said.failed ? "exclamationmark.triangle.fill" : "checkmark.circle.fill").foregroundStyle(said.failed ? Theme.warn : Theme.ok)
-        Text(verbatim: said.words).font(.kos(.dense, .medium)).foregroundStyle(Theme.text).lineLimit(2)
-      }
-      .padding(.horizontal, 14)
-      .padding(.vertical, 9)
-      .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusMd, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: Theme.radiusMd, style: .continuous).strokeBorder(Theme.line))
-      .padding(.bottom, 16)
-      .transition(.move(edge: .bottom).combined(with: .opacity))
-      .onTapGesture { self.said = nil }
+      ToastCard(said.words, variant: said.failed ? .error : .success) { self.said = nil }
+        .frame(maxWidth: 360)
+        .padding(16)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
   }
 }

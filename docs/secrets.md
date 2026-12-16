@@ -120,7 +120,9 @@ while the vault is locked. Each key says where its live value is read from
 (`in .env`, `in the vault`).
 
 The dashboard token stays in `.env`: the kos CLI sends it and it signs short
-links, so KOS needs the value.
+links, so KOS needs the value. A browser the owner asked KOS to remember
+holds a cookie of its own instead, and KOS keeps only an HMAC of it keyed
+by the token ([security.md](security.md), Remembered browsers).
 
 ### Verifiers
 

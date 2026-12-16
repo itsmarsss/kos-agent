@@ -77,9 +77,12 @@ scrubs it like any credential, so a pasted copy is masked. In the container, whe
 agent's programs share loopback with KOS, there is no key: every change
 needs `KOS_DASHBOARD_TOKEN`. A tab without it is asked for it before the
 dashboard draws (and again whenever KOS answers 401); it is also in
-Settings, Network, Dashboard token. The tab keeps it in session storage
-(gone when it closes, never on disk) and sends it as `x-kos-token` with
-every request. What the browser fetches by itself (an image, a player, a
+Settings, Network, Sign this browser in. The tab keeps it in session
+storage (gone when it closes, never on disk) and sends it as `x-kos-token`
+with every request. With Remember this browser ticked (the default) KOS
+also sets a cookie of the browser's own, never the token, which counts as
+the token from the dashboard's own page until it is revoked or 90 days
+pass unused (security.md, Remembered browsers; `kos sessions`). What the browser fetches by itself (an image, a player, a
 framed PDF) goes by an address KOS signs for the holder through
 `/api/sign`, so the token never goes into a URL: only those routes are
 signed, a picture's for 15 minutes (signed again before it lapses or when

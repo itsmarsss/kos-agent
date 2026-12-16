@@ -447,6 +447,106 @@ public struct WarnNote: View {
   }
 }
 
+/// How a toast went, the web kit's `ToastVariant`: done, not done, done with something that did not follow, a fact
+/// worth a glance, a plain acknowledgement, or still under way.
+public enum ToastVariant: Sendable, Equatable {
+  case success, error, warning, info, neutral, progress
+
+  /// Its mark, outlined as the web kit's are; none for progress, which spins.
+  var symbol: String? {
+    switch self {
+    case .success: "checkmark.circle"
+    case .error: "xmark.circle"
+    case .warning: "exclamationmark.triangle"
+    case .info: "info.circle"
+    case .neutral: "bell"
+    case .progress: nil
+    }
+  }
+
+  /// Its accent, on the left edge and the mark, never as a fill.
+  var accent: Color {
+    switch self {
+    case .success: Theme.ok
+    case .error: Theme.danger
+    case .warning: Theme.warn
+    case .info, .progress: Theme.accent
+    case .neutral: Theme.lineStrong
+    }
+  }
+
+  /// How long it stays with nothing to press, the web kit's `TOAST_MS`: nil, until it resolves.
+  public var lasting: Duration? {
+    switch self {
+    case .success, .neutral: .seconds(4)
+    case .info: .seconds(6)
+    case .warning: .seconds(8)
+    case .error: .seconds(10)
+    case .progress: nil
+    }
+  }
+}
+
+/// The web kit's toast: on the panel with a strong hairline and a soft shadow, the variant only as the accent at its
+/// left edge and its mark, the title over a muted line, then an action and the close. KOS for Mac sets it at the
+/// bottom right of its window; KOS for iPhone across the top, clear of the tabs and the composer.
+public struct ToastCard: View {
+  private let title: String
+  private let variant: ToastVariant
+  private let description: String?
+  private let action: (label: String, run: () -> Void)?
+  private let dismiss: (() -> Void)?
+
+  public init(_ title: String, variant: ToastVariant, description: String? = nil, action: (label: String, run: () -> Void)? = nil, dismiss: (() -> Void)? = nil) {
+    self.title = title
+    self.variant = variant
+    self.description = description
+    self.action = action
+    self.dismiss = dismiss
+  }
+
+  public var body: some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.radiusMd, style: .continuous)
+    HStack(spacing: 10) {
+      Group {
+        if let symbol = variant.symbol {
+          Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(variant == .neutral ? Theme.muted : variant.accent)
+        } else {
+          ProgressView().controlSize(.small).tint(variant.accent)
+        }
+      }
+      .frame(width: 16, height: 16)
+      .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(verbatim: title).font(.kos(.dense, .medium)).foregroundStyle(Theme.text)
+        if let description {
+          Text(verbatim: description).font(.kos(.detail)).foregroundStyle(Theme.muted)
+        }
+      }
+      .lineLimit(3)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if let action {
+        Button(action.label, action: action.run).buttonStyle(KOSButtonStyle(.secondary, small: true)).fixedSize()
+      }
+      if let dismiss {
+        IconButton(symbol: "xmark", label: "Dismiss", action: dismiss)
+      }
+    }
+    .padding(.leading, 13)
+    .padding(.trailing, dismiss == nil ? 13 : 8)
+    .padding(.vertical, 8)
+    .frame(minHeight: 44)
+    .background(Theme.panel)
+    .overlay(alignment: .leading) { Rectangle().fill(variant.accent).frame(width: 3) }
+    .clipShape(shape)
+    .overlay(shape.strokeBorder(Theme.lineStrong))
+    .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(description.map { "\(title). \($0)" } ?? title)
+  }
+}
+
 /// Why an ask asks when nothing about it warns, quietly: the web kit's `.kos-ask-notice` on the raised panel, muted.
 public struct QuietNote: View {
   private let text: String

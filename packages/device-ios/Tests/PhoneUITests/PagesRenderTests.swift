@@ -98,7 +98,7 @@ extension RenderTests {
     }
     phone.board.toasts.say(.init("Couldn't approve email.send. KOS didn't answer in time. Try again.", tone: .warn))
     try render("inbox-toast", only: ["390"]) {
-      Tabbed(tab: .inbox, badges: [.inbox: 2]) { InboxScreen(inbox: phone.board.inbox).overlay(alignment: .bottom) { ToastLine(toasts: phone.board.toasts) } }
+      Tabbed(tab: .inbox, badges: [.inbox: 2]) { InboxScreen(inbox: phone.board.inbox).overlay(alignment: .top) { ToastLine(toasts: phone.board.toasts) } }
     }
   }
 

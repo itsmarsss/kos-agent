@@ -1602,6 +1602,23 @@ export function changeHeaders(): Record<string, string> {
   return { "content-type": "application/json", ...(key ? { [WRITE_HEADER]: key } : {}), ...tokenHeaders() };
 }
 
+/** A browser kept signed in by its cookie, as KOS lists it (never the cookie itself). */
+export interface RememberedBrowser {
+  id: string;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number;
+  expiresAt: number;
+}
+
+export interface BrowserSessions {
+  /** Whether KOS has a token, and so remembers browsers at all. */
+  on: boolean;
+  /** This browser's session, when it has one. */
+  current: string | null;
+  sessions: RememberedBrowser[];
+}
+
 /** Where this tab keeps the dashboard token the owner entered: for the tab's life, never on disk. */
 const TOKEN_KEY = "kos.dashboardToken";
 
@@ -2260,6 +2277,14 @@ export const api = {
   deviceCode: (cloud = false) => post<DeviceCode>("/api/devices/pairings", cloud ? { cloud: true } : {}),
   renameDevice: (id: string, name: string) => post<PairedDevice>("/api/devices/rename", { id, name }),
   removeDevice: (id: string) => post<{ removed: string }>("/api/devices/remove", { id }),
+  /** The browsers kept signed in with the token, and which is this one. */
+  browserSessions: () => get<BrowserSessions>("/api/browser-sessions"),
+  /** Keep this browser signed in: KOS sets its cookie for the token this tab just sent, and never for a wrong one. */
+  rememberBrowser: () => post<{ session: RememberedBrowser }>("/api/browser-sessions", {}),
+  renameBrowser: (id: string, label: string) => post<{ session: RememberedBrowser }>("/api/browser-sessions/rename", { id, label }),
+  revokeBrowser: (id: string) => post<{ revoked: string }>("/api/browser-sessions/revoke", { id }),
+  /** Forget this browser: KOS revokes its session and takes its cookie back. */
+  signOutBrowser: () => post<{ signedOut: string | null }>("/api/browser-sessions/sign-out", {}),
   stopDevice: (id: string) => post<{ stopped: boolean }>("/api/devices/stop", { id }),
   updateDevice: (id: string) => post<{ update: DeviceUpdate }>("/api/devices/update", { id }),
   permissions: () => get<{ rules: PermissionRule[] }>("/api/permissions"),
