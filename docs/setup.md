@@ -509,14 +509,14 @@ printf '%s\n' KOS_ENV_FILE=/srv/kos/env KOS_HOST_WORKSPACE=/srv/kos/workspace KO
   | sudo tee /srv/kos/compose.env >/dev/null
 # What Compose runs: a root-owned copy outside the checkout, so no file a commit brings (an override) configures it.
 sudo install -d -m 0755 /srv/kos/deploy && sudo install -m 0644 /srv/kos/src/docker-compose.yml /srv/kos/deploy/
-alias kosc='sudo env KOS_BUILD_CONTEXT=/srv/kos/src docker compose -f /srv/kos/deploy/docker-compose.yml --project-directory /srv/kos/deploy --env-file /srv/kos/compose.env'
 ```
 
 Copy `docker-compose.yml` to `/srv/kos/deploy` again, by hand, after
 reading what changed, whenever an update changes it. `scripts/vm/setup.sh`
-does all of this, and its `kosc` passes the build's version too.
-
-(Put the alias in the admin user's `~/.bashrc`.)
+does all of this and installs `/usr/local/bin/kosc` (Compose through sudo,
+with the build's version); use that, not an alias. Clone the checkout as
+root (`sudo git clone ... /srv/kos/src`), never as your own user: the
+updater refuses a checkout that is not root's.
 
 **The env file.** `/srv/kos/env`, root's, mode 0600, outside the checkout:
 

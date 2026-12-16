@@ -52,6 +52,7 @@ esac`,
   flock: `true`,
   getent: `case "$1 $2" in
   "group docker") echo "docker:x:999:" ;;
+  "passwd alice") echo "alice:x:1000:1000::/home/alice:/bin/bash" ;;
   "passwd 10001"|"group 10001") [ -e "$state/user-10001" ] && echo "kosupd:x:10001:10001::/nonexistent:/usr/sbin/nologin" || exit 2 ;;
   *) exit 2 ;;
 esac`,
@@ -64,7 +65,10 @@ esac`,
   fallocate: `for a; do f="$a"; done; : >"$f"`,
   "mkfs.ext4": `[ -z "\${FAKE_MKFS_FAIL:-}" ] || exit 1; for a; do f="$a"; done; echo EXT4 >"$f"`,
   blkid: `for a; do f="$a"; done; grep -q EXT4 "$f" 2>/dev/null && echo ext4 || exit 2`,
-  chown: `mkdir -p "$state/owner"; echo "$1" >"$state/owner/$(echo "$2" | tr / _)"`,
+  // A -R chown makes the checkout root's whole: it is foreign while <state>/foreign-src exists.
+  find: `[ -e "$state/foreign-src" ] && echo "$1/.git"; true`,
+  chown: `{ [ "$1" = -R ] || [ "$1" = -hR ]; } && { rm -f "$state/foreign-src"; shift; }
+mkdir -p "$state/owner"; echo "$1" >"$state/owner/$(echo "$2" | tr / _)"`,
   stat: `for a; do p="$a"; done
 owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
 mode=$(/usr/bin/stat -c %a "$p" 2>/dev/null || /usr/bin/stat -f %Lp "$p")
@@ -536,6 +540,36 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(out).toContain('"context": "/srv/kos/src"');
     expect(readFileSync(join(root, "srv/kos/deploy/docker-compose.yml"), "utf8")).toBe(before);
     expect(planned(out)).toEqual([]);
+  });
+
+  it("gives a checkout cloned as the admin user to root, before anything reads it", () => {
+    expect(setup(["--yes"]).code).toBe(0);
+    writeFileSync(join(root, ".stub/foreign-src"), "");
+    const dry = setup(["--dry-run"]);
+    expect(dry.out).toContain("[dry-run] give /srv/kos/src to root");
+    const run = setup(["--yes"]);
+    expect(run.code, run.out).toBe(0);
+    expect(run.out).toContain("[do] give /srv/kos/src to root");
+    expect(calls()).toMatch(/^chown -hR root:root .*\/srv\/kos\/src$/m);
+    expect(setup(["--yes"]).out).not.toContain("give /srv/kos/src to root");
+  });
+
+  it("warns, with the sed to remove it, about a kosc alias of the admin user", () => {
+    mkdirSync(join(root, "home/alice"), { recursive: true });
+    writeFileSync(join(root, "home/alice/.bashrc"), "export A=1\nalias kosc='sudo docker compose'\n");
+    const { out } = setup(["--yes"], { SUDO_USER: "alice" });
+    expect(out).toContain("WARNING: alice's shell has a kosc alias");
+    expect(out).toContain("sed -i '/^[[:space:]]*alias[[:space:]]\\+kosc=/d' /home/alice/.bashrc");
+    expect(readFileSync(join(root, "home/alice/.bashrc"), "utf8")).toContain("alias kosc=");
+    expect(setup(["--yes"], { SUDO_USER: "bob" }).out).not.toContain("WARNING");
+  });
+
+  it("makes kosc say so when it cannot read the checkout's commit, and still run", () => {
+    expect(setup(["--yes"]).code).toBe(0);
+    // The stub git answers a plain `git -C` only, so kosc's own lookups come back empty.
+    const res = spawnSync("sh", [join(root, "usr/local/bin/kosc"), "ps"], { encoding: "utf8", env: { PATH: `${stubDir}:/usr/bin:/bin`, KOS_STUB_STATE: join(root, ".stub") } });
+    expect(res.stderr).toContain("kosc: could not read the checkout's commit; run as root via sudo, check /srv/kos/src is root's");
+    expect(calls()).toMatch(/^docker compose -f \/srv\/kos\/deploy\/docker-compose.yml/m);
   });
 
   it("refuses to run unattended without --yes", () => {

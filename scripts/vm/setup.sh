@@ -583,6 +583,12 @@ clone_src() {
   fi
 }
 
+# The checkout is root's: one cloned as the admin user would let that user
+# change what the updater builds, and the updater refuses it.
+if [[ -d "$SRC" && -n "$(find "$SRC" -not -user 0 -print -quit 2>/dev/null)" ]]; then
+  act "give $KOS_DIR/src to root (some of it was not root's)" sh -c 'chown -hR root:root "$1" && chmod 0700 "$1"' _ "$SRC"
+fi
+
 if [[ ! -e "$SRC/.git" ]]; then
   [[ ! -e "$SRC" || -z "$(ls -A "$SRC")" ]] || die "$KOS_DIR/src exists but is no git checkout; move it away first"
   act "clone $REPO (${REF:-default branch}) into $KOS_DIR/src" clone_src
@@ -673,12 +679,13 @@ kosc_script="#!/bin/sh
 # a commit cannot change what runs as root. Only the build reads the checkout.
 src=$KOS_DIR/src
 deploy=$KOS_DIR/deploy
-g() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor= -c core.hooksPath=/dev/null -c safe.directory=\$src -C \$src \"\$@\" 2>/dev/null; }
+g() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor= -c core.hooksPath=/dev/null -c safe.directory=\$src -C \$src \"\$@\"; }
 # The commit a build is made from, baked into the image as KOS's version; the origin without any user or token.
 KOS_VERSION_SHA=\$(g rev-parse -q --verify HEAD)
 KOS_VERSION_DATE=\$(g log -1 --format=%cI)
-KOS_VERSION_BRANCH=\$(g symbolic-ref -q --short HEAD)
+KOS_VERSION_BRANCH=\$(g symbolic-ref -q --short HEAD 2>/dev/null)
 KOS_VERSION_REPO=\$(g remote get-url origin | sed -E 's#^([a-z]+://)[^/@]*@#\\1#')
+[ -n \"\$KOS_VERSION_SHA\" ] || echo \"kosc: could not read the checkout's commit; run as root via sudo, check $KOS_DIR/src is root's\" >&2
 KOS_BUILD_CONTEXT=\$src
 export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO KOS_BUILD_CONTEXT
 exec docker compose -f \$deploy/docker-compose.yml --project-directory \$deploy --env-file $KOS_DIR/compose.env \"\$@\""
@@ -963,6 +970,24 @@ TODO+=(
   "Unlock the vault on the dashboard (Secrets), after every start of the container"
   "Pair KOS for Chrome and KOS for Mac again: Settings, Devices, Add a device"
 )
+
+# A kosc alias of the admin user's shell shadows the installed kosc.
+alias_files=()
+if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+  user_home="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)"
+  for rc in .bashrc .zshrc .profile .bash_aliases; do
+    [[ -z "$user_home" || -L "$ROOT$user_home/$rc" ]] || ! grep -Eqs '^[[:space:]]*alias[[:space:]]+kosc=' "$ROOT$user_home/$rc" || alias_files+=("$user_home/$rc")
+  done
+fi
+if [[ ${#alias_files[@]} -gt 0 ]]; then
+  echo
+  echo "WARNING: $SUDO_USER's shell has a kosc alias, which overrides $KOSC: builds then skip the version and read Compose from the checkout."
+  echo "Remove it, then open a new shell (or run: unalias kosc):"
+  for f in "${alias_files[@]}"; do
+    echo "   sed -i '/^[[:space:]]*alias[[:space:]]\+kosc=/d' $f"
+  done
+  echo
+fi
 
 echo "Left for you:"
 i=0
