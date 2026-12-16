@@ -73,7 +73,7 @@ short() {
 
 state_get() {
   [[ -f "$STATE" ]] || return 0
-  sed -n "s/^$1=//p" "$STATE" | head -n 1
+  sed -n "s/^$1=//p" "$STATE" | head -n 1 || true
 }
 
 # state_set key value: one line per key; values are this script's own, single-line.
@@ -115,7 +115,7 @@ have timeout && LIMIT=(timeout 10)
 
 # compose_value key: a value of compose.env, root's own file.
 compose_value() {
-  sed -n "s/^$1=//p" "$COMPOSE_ENV" 2>/dev/null | head -n 1
+  { sed -n "s/^$1=//p" "$COMPOSE_ENV" 2>/dev/null || true; } | head -n 1
 }
 
 kos_home="$(compose_value KOS_HOST_HOME)"
@@ -159,7 +159,7 @@ load_config() {
 # The zone KOS runs in, so 04:00 means the owner's 04:00: KOS's TZ, else the machine's.
 zone() {
   local tz
-  tz="$(sed -n 's/^TZ=//p' "$ENV_FILE" 2>/dev/null | head -n 1 | tr -d '"'"'")"
+  tz="$({ sed -n 's/^TZ=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
   [[ -n "$tz" ]] || tz="$(cat "$ROOT/etc/timezone" 2>/dev/null || true)"
   [[ "$tz" =~ ^[A-Za-z0-9_+/-]+$ ]] || tz=UTC
   printf '%s' "$tz"
@@ -291,7 +291,7 @@ runs_built_image() {
 # kos_get path: a loopback route of KOS's, the token sent in curl's config on stdin, never in argv.
 kos_get() {
   local token
-  token="$(sed -n 's/^KOS_DASHBOARD_TOKEN=//p' "$ENV_FILE" 2>/dev/null | head -n 1 | tr -d '"'"'")"
+  token="$({ sed -n 's/^KOS_DASHBOARD_TOKEN=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
   printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -f -m 10 -K - "$API$1" 2>/dev/null
 }
 
