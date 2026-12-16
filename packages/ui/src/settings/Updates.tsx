@@ -54,14 +54,16 @@ function lastWords(status: UpdateStatus): string | null {
  */
 export function handSteps(sha: string, files: string[], host: string): string {
   const src = "sudo git -C /srv/kos/src";
+  const plain = files.map((f) => f.replace(/ \(a symlink\)$/, "")).filter((f) => /^[A-Za-z0-9._/-]+$/.test(f));
   return [
     `ssh <you>@${host}`,
     `${src} fetch -q origin`,
-    files.length ? `${src} diff HEAD ${sha} -- ${files.join(" ")}` : `${src} log --stat HEAD..${sha}`,
+    plain.length === files.length && files.length ? `${src} diff HEAD ${sha} -- ${plain.join(" ")}` : `${src} diff --stat HEAD ${sha}`,
     `${src} merge --ff-only ${sha}`,
+    // Deploys the Compose file and the updater from the checkout, seals them, builds.
+    "sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes",
     "kosc config | less",
-    ...(files.some((f) => f.startsWith("scripts/vm/")) ? ["sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes"] : []),
-    "kosc build && kosc up -d",
+    "kosc up -d",
   ].join("\n");
 }
 
@@ -159,7 +161,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                       <p>
                         {heldFiles.length
                           ? `It changes ${heldFiles.join(", ")}: what runs as root on the VM, or the checks that let an update through. KOS does not take that by itself. Read it, then on the VM:`
-                          : "The VM's updater refused its Compose project. Read it, then on the VM:"}
+                          : "The VM's updater found the deployed Compose project or the checkout's git config changed. Read them, then on the VM:"}
                       </p>
                       <pre className="update-hand-steps">{handSteps(heldSha, heldFiles, window.location.hostname)}</pre>
                     </div>

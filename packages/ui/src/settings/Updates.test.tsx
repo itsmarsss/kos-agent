@@ -96,7 +96,7 @@ describe("Settings, System's version and updates", () => {
     expect(steps).toContain(`sudo git -C /srv/kos/src diff HEAD ${NEW} -- docker-compose.yml scripts/vm/update.sh`);
     expect(steps).toContain(`sudo git -C /srv/kos/src merge --ff-only ${NEW}`);
     expect(steps).toContain("setup.sh --auto-update --yes");
-    expect(steps).toContain("kosc build && kosc up -d");
+    expect(steps).toContain("kosc up -d");
   });
 
   it("says when the updater has gone quiet", async () => {

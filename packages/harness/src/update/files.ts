@@ -70,8 +70,10 @@ export interface UpdateConfig {
 const SHA = /^[0-9a-f]{40}$/;
 const STATES: readonly UpdaterState[] = ["idle", "waiting", "building", "starting"];
 const RESULTS: readonly UpdateResult[] = ["updated", "built", "refused", "failed", "skipped", "held"];
-/** A file of the repository, as the host names one an update would change. */
-const REPO_FILE = /^[A-Za-z0-9._/-]{1,200}$/;
+/** A file of the repository, as the host names one an update would change; a symlink is marked so. */
+const REPO_FILE = /^[A-Za-z0-9._/-]{1,200}( \(a symlink\))?$/;
+/** What stands for a held file whose name is not plain: it is still held, and still counted. */
+export const ODD_NAME = "(a file with an unusual name)";
 const CHECKS: readonly ChecksState[] = ["success", "pending", "failure", "none", "unreachable"];
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
@@ -124,7 +126,7 @@ export function readUpdateStatus(dir: string): UpdateStatus | null {
           sha: availSha,
           count: typeof avail?.count === "number" && Number.isInteger(avail.count) && avail.count >= 0 ? avail.count : null,
           ci: oneOf(CHECKS, avail?.ci) ?? "unreachable",
-          held: Array.isArray(avail?.held) ? avail.held.filter((f): f is string => typeof f === "string" && REPO_FILE.test(f)).slice(0, 20) : [],
+          held: Array.isArray(avail?.held) ? avail.held.slice(0, 20).map((f) => (typeof f === "string" && REPO_FILE.test(f) ? f : ODD_NAME)) : [],
         }
       : null,
     last: result

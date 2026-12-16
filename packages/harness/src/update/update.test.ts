@@ -147,9 +147,9 @@ describe("the updater's files, on KOS's side", () => {
 
 describe("an update that waits for the owner's hand", () => {
   it("is told once a commit, with the files it changes", () => {
-    hostStatus({ available: { sha: NEW, count: 2, ci: "success", held: ["docker-compose.yml", "bad name;rm", "scripts/vm/update.sh"] } });
-    expect(readUpdateStatus(dir)?.available?.held).toEqual(["docker-compose.yml", "scripts/vm/update.sh"]);
-    expect(heldNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 waits for you: it changes docker-compose.yml, scripts/vm/update.sh. Settings, System has the steps.");
+    hostStatus({ available: { sha: NEW, count: 2, ci: "success", held: ["docker-compose.yml", "docker/brö\nwser", "scripts/vm/update.sh", "kos.pass (a symlink)"] } });
+    expect(readUpdateStatus(dir)?.available?.held).toEqual(["docker-compose.yml", "(a file with an unusual name)", "scripts/vm/update.sh", "kos.pass (a symlink)"]);
+    expect(heldNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 waits for you: it changes docker-compose.yml, (a file with an unusual name), scripts/vm/update.sh, kos.pass (a symlink). Settings, System has the steps.");
     expect(heldNotice(readUpdateStatus(dir), dir)).toBeNull();
   });
 
