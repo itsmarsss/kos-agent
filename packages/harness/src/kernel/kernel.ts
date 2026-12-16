@@ -2858,14 +2858,17 @@ export class Kernel {
       void runs.reduce<Promise<unknown>>(
         (prev, r) =>
           prev.then(async () => {
-            const note = r.opts?.replyNote;
-            const key = note ? `note:${note.artifact}#${note.note}` : undefined;
+            const asked = r.opts?.replyNote;
+            const key = asked ? `note:${asked.artifact}#${asked.note}` : undefined;
             const took = key !== undefined && this.askTurns.begin(key);
+            // Another turn holds that comment now: this one runs without the leave to reply in it, and lets go of nothing of that turn's.
+            const note = took ? asked : undefined;
+            const opts = asked && !took ? (({ replyNote: _dropped, ...rest }) => rest)(r.opts!) : r.opts;
             const over = (): void => {
               if (note) this.askTurns.forgetNote(note.artifact, note.note);
               if (took) this.askTurns.end(key!);
             };
-            const res = await this.handleMessage(r.text, r.opts).catch(() => undefined);
+            const res = await this.handleMessage(r.text, opts).catch(() => undefined);
             if (res?.ended) void res.ended.then(over, over);
             else over();
           }),

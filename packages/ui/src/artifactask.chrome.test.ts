@@ -387,5 +387,19 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     await pause(300);
     const where = await value<string>("document.activeElement?.className + ' | ' + document.querySelector('.ask-bar-input').value");
     expect(where).toBe("ask-bar-input | ab");
+    // Space on a focused button presses it, and nothing goes to the bar.
+    await value("document.querySelector('.ask-bar-input').value = ''; document.querySelector('.ask-bar-input').dispatchEvent(new Event('input', { bubbles: true }))");
+    await value("window.pressedNext = 0; document.querySelector('button[aria-label=\"Previous slide\"]').addEventListener('click', () => (window.pressedNext += 1)); document.querySelector('button[aria-label=\"Previous slide\"]').focus()");
+    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32, ...(type === "keyDown" ? { text: " " } : {}) });
+    await until("window.pressedNext === 1");
+    // Typing inside a popover over the page stays in it.
+    await tap(".artifact-view-notes");
+    await until("!!document.querySelector('.artifact-note')");
+    await value("[...document.querySelectorAll('.artifact-note button')].find((b) => b.textContent === 'Delete').click()");
+    await until("!!document.querySelector('.confirm-pop')");
+    await value("document.querySelector('.confirm-pop button')?.focus()");
+    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "x", ...(type === "keyDown" ? { text: "x" } : {}) });
+    await pause(200);
+    expect(await value<boolean>("!!document.activeElement?.closest('.confirm-pop')")).toBe(true);
   }, 60_000);
 });

@@ -1236,7 +1236,10 @@ while picking, as an id checked by `anchorOf`, of the kind's own way of
 pointing (a part on a deck or a doc, a tab on a sheet, an element on a
 page). A page can still draw an outline of its own; the chip is what was
 picked. Escape stops picking, in the frame or the dashboard. After a pick
-the keys go to the bar. The chip in the
+the keys go to the bar, and while a part is picked, typing anywhere on the
+page outside a field (a dialog, a menu, a list or a popover excepted) goes
+there too; Space and Enter on a button still press it, unless Enter comes
+with a request typed. The chip in the
 bar says the part in words read from the artifact's files on the server
 (`describeAnchor`: "Slide 3", a section's heading, "B4" on a sheet of one
 tab or "Costs!B4" on one of several, "orders chart (page part)" for a
@@ -1265,7 +1268,9 @@ by a title or a heading, then how to change it (read with
 versions from that chat while it works, and a moment after, are said in the
 bar under a line echoing the request, not in a toast: "KOS changed Slide 3"
 (by the chip's name, whatever KOS made the heading) with View and Undo; so
-are those of a comment sent to KOS. Each ask's (or comment's) changes are
+are those of a comment sent to KOS, heard until KOS replies in it (or two
+minutes pass) and a moment after, so a later change in that chat is
+another's. Each ask's (or comment's) changes are
 one notice ("KOS changed Slide 2 (2 changes)" when a check's fix followed
 its patch), and its Undo goes back to the version before that ask; another
 ask's or comment's change is a notice of its own. A change by

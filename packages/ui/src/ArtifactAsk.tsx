@@ -33,6 +33,8 @@ export interface AskHandle {
   focus(): void;
   /** Whether the owner has words typed in the box. */
   hasDraft(): boolean;
+  /** KOS answered the comment sent: its turn is over, so a later change in that chat is another's. */
+  answered(): void;
 }
 
 /** What the bar is saying about the last ask. */
@@ -148,6 +150,11 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
       },
       focus: () => box.current?.focus(),
       hasDraft: () => !!box.current?.value.trim(),
+      answered: () => {
+        const now = asked.current;
+        // A comment's window closes a moment after KOS's reply lands, as an ask's does after its answer.
+        if (now && now.request === undefined) asked.current = { ...now, until: Math.min(now.until ?? Infinity, Date.now() + ASK_GRACE_MS) };
+      },
     }),
     [],
   );

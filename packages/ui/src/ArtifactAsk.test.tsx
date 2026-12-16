@@ -144,6 +144,14 @@ describe("the Ask KOS bar", () => {
     expect(rollback).toHaveBeenCalledWith("q3", 1, 30);
   });
 
+  it("closes a comment's window once KOS has answered it: a later change in that chat is another's", () => {
+    const { handle } = bar();
+    act(() => handle.current!.expect("project:bakery"));
+    act(() => handle.current!.answered());
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + ASK_GRACE_MS + 100);
+    expect(handle.current!.heard({ id: "q3", version: 9, at: 90, changed: [], parts: ["Slide 1"], by: { kind: "kos", chat: "project:bakery" } })).toBe(false);
+  });
+
   it("keeps the words typed for an artifact while the bar is put away", () => {
     const first = bar();
     fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "half a thought" } });

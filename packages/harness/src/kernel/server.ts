@@ -716,9 +716,9 @@ function placeIn(view: { kind: ArtifactKind; files: Record<string, string> }, gi
 /** An artifact's notes, each pinned one with its place in KOS's words and whether that place is still there. */
 function notesOf(kernel: Kernel, id: string): (ArtifactNote & { place?: AnchorView })[] {
   const view = kernel.pages.view(id);
-  // A version KOS made that a later restore put back from before it: its reply says the change was undone.
-  const history = kernel.pages.history(id);
-  const undone = (v: number): boolean => history.some((h) => h.version > v && h.by?.kind === "restore" && h.by.from < v);
+  // A version KOS made that the artifact stands undone from now: its newest version is a restore of one from before it. Read from the present, so a later change or a restore of it again lifts it.
+  const latest = kernel.pages.history(id).at(-1);
+  const undone = (v: number): boolean => !!latest && latest.version > v && latest.by?.kind === "restore" && latest.by.from < v;
   return kernel.notes.list(id).map((raw) => {
     const note = { ...raw, replies: raw.replies.map((r) => (r.version !== undefined && undone(r.version) ? { ...r, undone: true as const } : r)) };
     if (!note.anchor || !view) return note;

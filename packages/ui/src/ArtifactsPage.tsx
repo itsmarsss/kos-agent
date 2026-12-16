@@ -722,7 +722,7 @@ export function ArtifactViewer({
       watch.disconnect();
       window.removeEventListener("resize", fit);
     };
-  });
+  }, [page, preview, notesOpen, edit?.editing, record?.id]);
   /*
    * With a part picked, what the owner types goes to the Ask bar, wherever
    * the focus was left (a deck's arrows in the page bar): a printable key
@@ -733,7 +733,10 @@ export function ArtifactViewer({
     if (!picked) return;
     const key = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null;
-      if (!t || t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']") || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Never from a field, a dialog, a menu, a list or any popover over the page.
+      if (!t || t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], [role='listbox'], .kos-pop, .kos-menu") || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Space on a button or another control presses it.
+      if (e.key === " " && t.closest("button, a[href], [role='button'], [role='tab'], [role='checkbox'], [role='switch'], [role='menuitem'], summary")) return;
       if (e.key.length === 1 || (e.key === "Enter" && asker.current?.hasDraft())) {
         if (e.key === "Enter") e.preventDefault();
         asker.current?.focus();
@@ -889,6 +892,7 @@ export function ArtifactViewer({
               {...(picked ? { picked } : {})}
               onShow={(anchor, place) => showPlace(anchor, place, [], true)}
               onSent={(chat) => asker.current?.expect(chat)}
+              onAnswered={() => asker.current?.answered()}
               onOpenChat={() => onOpenChat(whose)}
               onCount={setNoteCount}
               onClose={() => setNotesOpen(false)}

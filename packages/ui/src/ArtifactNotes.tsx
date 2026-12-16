@@ -30,6 +30,8 @@ export interface ArtifactNotesProps {
   onShow: (anchor: PartAnchor, place: AnchorPlace | undefined) => void;
   /** A comment went to KOS, in this chat: its change is said in the Ask bar. */
   onSent?: (chat: string) => void;
+  /** KOS replied in a comment it was sent: its turn is over. */
+  onAnswered?: () => void;
   /** Go to the chat that owns the artifact. */
   onOpenChat?: () => void;
   /** How many comments are open, as they change: the head's count. */
@@ -52,7 +54,7 @@ interface Waiting {
   at: number;
 }
 
-export function ArtifactNotes({ id, kind, picked, onShow, onSent, onOpenChat, onCount, onClose }: ArtifactNotesProps): ReactElement {
+export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, onOpenChat, onCount, onClose }: ArtifactNotesProps): ReactElement {
   const [notes, setNotes] = useState<ArtifactNote[]>();
   const [error, setError] = useState<string>();
   const [draft, setDraft] = useState("");
@@ -84,10 +86,11 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onOpenChat, on
   useEffect(() => {
     if (!notes) return;
     const answered = (id: number, from: number): boolean => (notes.find((n) => n.id === id)?.replies.filter((r) => r.by === "kos").length ?? 0) > from;
-    setWaiting((w) => {
-      const kept = Object.fromEntries(Object.entries(w).filter(([id, at]) => !answered(Number(id), at.from)));
-      return Object.keys(kept).length === Object.keys(w).length ? w : kept;
-    });
+    const now = Object.entries(waiting);
+    const kept = Object.fromEntries(now.filter(([id, at]) => !answered(Number(id), at.from)));
+    if (Object.keys(kept).length === now.length) return;
+    setWaiting(kept);
+    onAnswered?.();
   }, [notes]);
   // One timer for the earliest still waiting: when it runs out, that comment is late and leaves the timed set; none waiting, no timer.
   useEffect(() => {

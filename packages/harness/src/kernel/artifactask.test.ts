@@ -400,5 +400,28 @@ describe("asking KOS about an artifact, and notes on it", () => {
     expect((await post("/api/pages/q3/rollback", { version: 1, base: at })).status).toBe(200);
     const listed = (await handleApiRequest(kernel, { method: "GET", path: "/api/artifacts/q3/notes" })).body as { replies: { by: string; version?: number; undone?: boolean }[] }[];
     expect(listed[0]!.replies.find((r) => r.by === "kos")).toMatchObject({ version: 2, undone: true });
+    // Put back again: read from the present, it is undone no more.
+    const now = kernel.pages.record("q3")!.updatedAt;
+    expect((await post("/api/pages/q3/rollback", { version: 2, base: now })).status).toBe(200);
+    const again = (await handleApiRequest(kernel, { method: "GET", path: "/api/artifacts/q3/notes" })).body as { replies: { by: string; undone?: boolean }[] }[];
+    expect(again[0]!.replies.find((r) => r.by === "kos")?.undone).toBeUndefined();
   }, 20_000);
+
+  it("replays a comment turn without its leave to reply while another turn holds that comment, and leaves that turn's leave alone", async () => {
+    await boot([]);
+    await post("/api/artifacts/q3/notes", { anchor: null, text: "plain" });
+    kernel.pending.add("project:bakery", "add the date", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "q3" }], replyNote: { artifact: "q3", note: 1 } });
+    kernel.close();
+    const model = scripted([call("n1", "artifacts.note", { id: "q3", note: 1, text: "from the replay" }), said("ok")]);
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model.inference, profileOverrides: { name: "Sam", timezone: "UTC" } });
+    // Another turn holds the comment now.
+    expect(kernel.askTurns.begin("note:q3#1")).toBe(true);
+    kernel.askTurns.bindTurn("holder", "q3", 1);
+    kernel.replayQueued();
+    await vi.waitFor(() => expect(model.seen.length).toBeGreaterThan(1), { timeout: 10_000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(kernel.notes.get("q3", 1)?.replies.map((r) => r.by)).toEqual(["owner"]);
+    expect(kernel.askTurns.busy("note:q3#1")).toBe(true);
+    expect(kernel.askTurns.mayReply("holder", "q3", 1)).toBe(true);
+  }, 30_000);
 });
