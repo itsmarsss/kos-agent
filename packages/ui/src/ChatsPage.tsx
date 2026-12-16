@@ -2377,17 +2377,17 @@ export function ChatsPage({
                 if (active.projectSlug && active.kind !== "project" && !active.blob) facts.push({ label: "Project", value: projectName(active.projectSlug) });
                 facts.push({ label: "Started", value: <When at={active.createdAt} /> }, { label: "Last active", value: <When at={active.updatedAt} /> });
                 const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
-                // One chip, by what matters most: it waits on you, it works, it read text you did not write (its trust is in the card), it browses, it failed.
+                // One chip, by what matters most: it waits on you, it works, it failed, it read text you did not write (its trust is in the card), it browses.
                 const status = waiting
                   ? ({ tone: "needs" } as const)
                   : active.activity === "working" || turnRunningHere
                     ? ({ tone: "working" } as const)
-                    : active.tainted
-                      ? ({ tone: "warn", word: "Read outside text", opensDetails: true } as const)
-                      : active.browsing
-                        ? ({ tone: "live", word: "Browsing" } as const)
-                        : active.activity === "error"
-                          ? ({ tone: "failed" } as const)
+                    : active.activity === "error"
+                      ? ({ tone: "failed" } as const)
+                      : active.tainted
+                        ? ({ tone: "warn", word: "Read outside text", opensDetails: true } as const)
+                        : active.browsing
+                          ? ({ tone: "live", word: "Browsing" } as const)
                           : undefined;
                 // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
                 const kosOwn = active.kind === "orchestrator" || active.kind === "surface" || (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system");

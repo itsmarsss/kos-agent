@@ -173,8 +173,7 @@ export interface ArtifactHandle {
    * Resolves once it has, or after a few seconds whatever happened.
    */
   settle(): Promise<void>;
-  /** What the owner pressed among a doc's editing controls, which the viewer's head draws. */
-  /** `trusted`: the owner's own press (the event's isTrusted), so an Undo or Redo may save once. */
+  /** What the owner pressed among a doc's editing controls, which the viewer's head draws; `trusted` (the event's isTrusted) lets an Undo or Redo save once. */
   edit(action: EditTold["action"], trusted?: boolean): void;
   /** What the owner pressed among a deck's controls, which the viewer's head draws. */
   deck(action: DeckPress): void;
