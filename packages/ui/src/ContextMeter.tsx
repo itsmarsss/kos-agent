@@ -59,8 +59,7 @@ export function ContextMeter({
   }, [conversationId, refreshKey]);
 
   if (!use) return null;
-  const recall = use.recalled ? <TurnRecall recalled={use.recalled} /> : null;
-  if (!use.history || use.history.historyChars <= 2) return recall;
+  if (!use.history || use.history.historyChars <= 2) return use.recalled ? <TurnRecall recalled={use.recalled} /> : null;
 
   const { historyChars, maxChars, exchanges, maxExchanges, pictures = 0 } = use.history;
   // Whichever budget is closer to being spent is the one worth showing: a
@@ -75,6 +74,8 @@ export function ContextMeter({
   const fraction = Math.min(1, Math.max(byChars, byExchanges));
   const over = byChars > 1 || byExchanges > 1;
   const level = fraction > 0.85 ? " is-high" : "";
+  const kept = `Chat memory ${over ? "full" : `${Math.round(fraction * 100)}% used`} · ${Math.min(exchanges, maxExchanges)} of ${maxExchanges} messages`;
+  const recall = use.recalled ? <TurnRecall recalled={use.recalled} kept={kept} /> : null;
 
   const window = use.window;
   const windowPart =

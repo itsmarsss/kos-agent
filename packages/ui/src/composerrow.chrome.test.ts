@@ -11,8 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * sheets: attach, voice, the model and thinking chips, the mode, the meter,
  * memory and Send, from the components ChatsPage draws them with and the
  * answers a long model name and a full memory give. At a desk it is one row
- * with Send at its right end, whatever gives way; on a phone it is two rows
- * on purpose, Send on the first. Skipped without Chrome.
+ * with Send at its right end, whatever gives way; on a phone too, every
+ * target a finger's, and only a box narrower than any phone takes two rows,
+ * Send on the first. Skipped without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -86,6 +87,8 @@ const MEASURE = `(() => {
     memoryWords: shown(".recall-words"),
     memoryCount: shown(".recall-count"),
     modelBrief: shown(".composer-model .sel-brief"),
+    modeCaret: shown(".mode-chip-more"),
+    smallest: Math.round(Math.min(...[...bar.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))),
   };
 })()`;
 
@@ -100,6 +103,8 @@ interface Row {
   memoryWords: boolean;
   memoryCount: boolean;
   modelBrief: boolean;
+  modeCaret: boolean;
+  smallest: number;
 }
 
 describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
@@ -191,8 +196,27 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
     expect(await row(560)).toMatchObject({ memoryWords: false, modelBrief: true });
   });
 
-  it("takes two rows on a phone, Send on the first at its right end", async () => {
+  it("is one row in a phone's composer, the meter in memory's panel, the mode in Ask its chip alone", async () => {
     const m = await row(326);
+    expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, meterBar: false, modeCaret: false, modelBrief: true });
+  });
+
+  it("keeps the one row under a finger at a 390 px phone's width, every target 44", async () => {
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
+    try {
+      // 390 less the gutters and the composer's border and padding.
+      const m = await row(358);
+      expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false });
+      expect(m.smallest).toBeGreaterThanOrEqual(44);
+    } finally {
+      await raw("Emulation.setEmulatedMedia", { features: [] });
+      await raw("Emulation.setTouchEmulationEnabled", { enabled: false, maxTouchPoints: 1 });
+    }
+  });
+
+  it("takes two rows only in a box narrower than a phone's, Send on the first at its right end", async () => {
+    const m = await row(250);
     expect(m).toMatchObject({ rows: 2, sendFirstRow: true, sendRight: 0, overflow: false });
   });
 });

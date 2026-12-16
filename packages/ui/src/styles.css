@@ -2849,8 +2849,11 @@ li:hover .chats-more,
    composer narrows, it gives way by priority: the meter goes to its bar and
    figure, then memory to its glyph and total, then the model and thinking to
    their short names; what each drops is in its hover card. A phone's
-   composer takes two deliberate rows: what is done (attach, voice, the mode,
-   Send), then what it runs on (the model, thinking, meter and memory). */
+   composer keeps the one row: the meter's figure goes into memory's panel
+   (TurnRecall), the mode in Ask is its chip alone (its press opens the menu
+   the caret would), the thinking chip goes, and the model's chip gives way,
+   cut at its end, down to a finger's width. Only a box too narrow for even that takes two rows:
+   what is done (attach, voice, the mode, Send), then what it runs on. */
 .composer-box { container-type: inline-size; }
 .composer-box .sheet-composer-bar { flex-wrap: nowrap; }
 .sheet-composer-bar > :is(.send, .icon-btn, .voice-input) { flex: none; }
@@ -2868,6 +2871,20 @@ li:hover .chats-more,
   .sheet-composer-bar .sel-brief { display: inline; }
 }
 @container (max-width: 30rem) {
+  .composer-box .sheet-composer-bar { gap: 0.25rem; }
+  .sheet-composer-bar > .ctx:has(+ .recall) { display: none; }
+  .sheet-composer-bar > :is(.mode-chip, .recall) { flex: none; }
+  .sheet-composer-bar > .composer-spacer { display: none; }
+  .sheet-composer-bar .mode-chip[data-mode="ask"] .mode-chip-more { display: none; }
+  .sheet-composer-bar .mode-chip[data-mode="ask"] .mode-chip-main { padding-right: 0.6rem; }
+  .sheet-composer-bar > .composer-model { flex: 0 1 auto; min-width: var(--composer-row-h); }
+  .sheet-composer-bar > .composer-model .sel-button { min-width: 0; max-width: 100%; }
+  .sheet-composer-bar > .composer-model .sel-value { min-width: 0; }
+  .sheet-composer-bar > .composer-model .sel-caret { display: none; }
+  /* How hard it thinks has no room left on the row: the default (Settings, Models, the model chip's last item) holds. */
+  .sheet-composer-bar > .composer-effort { display: none; }
+}
+@container (max-width: 17rem) {
   .composer-box .sheet-composer-bar { flex-wrap: wrap; row-gap: 0.35rem; }
   .sheet-composer-bar > .send { order: 1; }
   /* The break between the rows: a full-width item of no height, after Send. */
@@ -3162,6 +3179,16 @@ li:hover .chats-more,
 .chats-thread,
 .chats-composer {
   padding-inline: max(1rem, calc((100% - 56rem) / 2));
+}
+/* A phone's page already keeps the gutter: the thread and the composer take
+   only room for a focus ring more, so the words start where a card's edge
+   does rather than a second gutter in. The thread's scroller runs out over
+   the gutter, so its bar is at the window's edge and not on the bubbles. */
+@media (max-width: 640px) {
+  .chats-thread { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: calc(var(--page-gutter) + 0.25rem); }
+  .chats-composer { padding-inline: 0.25rem; }
+  .chats-composer { padding-bottom: 0.5rem; }
+  .composer-box { padding: 0.35rem 0.35rem 0.35rem 0.6rem; }
 }
 /* The head is not centred with the thread: its toggle has to stay at the
    list's edge however wide the window, so it takes a small, even inset on
@@ -5557,6 +5584,7 @@ a.health {
 .recall-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin-top: -0.3rem; color: var(--muted); font-size: var(--text-sm); }
 .recall-sub .chip-ref { max-width: 100%; }
 .recall-sub .chip-label { overflow-wrap: anywhere; }
+.recall-kept { margin: 0; color: var(--faint); font-size: var(--text-sm); }
 .recall-open { margin-left: auto; color: var(--accent); font-size: var(--text-sm); text-decoration: none; }
 .recall-open:hover { text-decoration: underline; }
 .recall-find { flex: none; max-width: none; height: 1.9rem; }

@@ -158,7 +158,11 @@ function memoryHref(recalled: Recall): string {
   return recalled.facts.length === 0 ? `${base}?tab=log` : `${base}?tab=claims&ids=${recalled.facts.map((f) => f.id).join(",")}`;
 }
 
-export function TurnRecall({ recalled }: { recalled: Recall }): ReactElement | null {
+export function TurnRecall({ recalled, kept }: {
+  recalled: Recall;
+  /** How full the chat's memory is, in words: said in the panel, for a composer too narrow for the meter (styles.css). */
+  kept?: string | undefined;
+}): ReactElement | null {
   // Open for the recall it was opened on: the next turn's, or none, shuts it.
   const [openAt, setOpenAt] = useState<number | null>(null);
   const open = openAt === recalled.at;
@@ -203,7 +207,7 @@ export function TurnRecall({ recalled }: { recalled: Recall }): ReactElement | n
         <span className="recall-words">{counts}</span>
         <span className="recall-count" aria-hidden="true">{facts + moments}</span>
       </button>
-      {open && createPortal(<RecallPanel recalled={recalled} counts={counts} anchor={chip} wrap={wrap} pop={pop} onClose={close} onLeave={leave} />, document.body)}
+      {open && createPortal(<RecallPanel recalled={recalled} counts={counts} kept={kept} anchor={chip} wrap={wrap} pop={pop} onClose={close} onLeave={leave} />, document.body)}
     </div>
   );
 }
@@ -241,6 +245,7 @@ const media = (query: string): boolean => typeof window.matchMedia === "function
 function RecallPanel({
   recalled,
   counts,
+  kept,
   anchor,
   wrap,
   pop,
@@ -249,6 +254,7 @@ function RecallPanel({
 }: {
   recalled: Recall;
   counts: string;
+  kept: string | undefined;
   anchor: RefObject<HTMLElement | null>;
   /** The chip's own box: the focus going there is not leaving. */
   wrap: RefObject<HTMLElement | null>;
@@ -333,6 +339,7 @@ function RecallPanel({
               Open in Memory
             </a>
           </div>
+          {kept && <p className="recall-kept">{kept}</p>}
           {total >= FILTER_FROM && (
             <label className="know-search recall-find">
               <SearchIcon size={14} title="" />
