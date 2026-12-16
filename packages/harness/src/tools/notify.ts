@@ -530,6 +530,20 @@ export function sendsElsewhere(input: Record<string, unknown>): boolean {
  * then the text. Used by any surface that has only prose, including the
  * dashboard notice a message falls back to when no channel is wired.
  */
+/**
+ * Something the owner is told, as a notification on their devices shows it
+ * (a browser's web push): the words, who says them, and the chat they belong
+ * to. Raised beside the surface's own message, whichever surface that is.
+ */
+export interface OwnerNotice {
+  text: string;
+  /** The blob or schedule speaking, by name. */
+  from?: string;
+  /** The conversation it is about, for the notification to open. */
+  place?: string;
+  kind: "notice" | "reminder";
+}
+
 export function noticeText(payload: NotifyPayload): string {
   const parts = [payload.text];
   const card = payload.card;
