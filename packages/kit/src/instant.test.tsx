@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { useInstantSetting } from "./instant.js";
+import { clearToasts, ToastHost } from "./Toast.js";
+
+afterEach(() => {
+  act(() => clearToasts());
+  cleanup();
+});
+
+/** A number setting kept somewhere that clamps it to 100, as the host does. */
+function Steps({ save, value = 10 }: { save: (n: number) => Promise<number | void>; value?: number }): ReactElement {
+  const steps = useInstantSetting({ value, save, words: (kept, asked) => (kept === asked ? `Steps set to ${kept}` : `Steps set to ${kept}, the most allowed`) });
+  return (
+    <>
+      <output aria-label="Steps">{steps.value}</output>
+      <button type="button" onClick={() => steps.set(20)}>Twenty</button>
+      <button type="button" onClick={() => steps.set(500)}>Five hundred</button>
+      <button type="button" onClick={() => steps.set(10)}>Ten</button>
+      <ToastHost />
+    </>
+  );
+}
+
+const shown = (): string => screen.getByLabelText("Steps").textContent ?? "";
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+};
+
+describe("an instant setting", () => {
+  it("shows the change at once, writes it, and says so with Undo", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    expect(shown()).toBe("20");
+    await settle();
+    expect(save).toHaveBeenCalledWith(20);
+    expect(screen.getByText("Steps set to 20")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("puts the value before back on Undo, by writing it", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(save).toHaveBeenLastCalledWith(10);
+    expect(shown()).toBe("10");
+    expect(screen.getByText("Put back: Steps set to 10")).toBeTruthy();
+    // The undo's own toast offers no second undo, and the first toast is gone.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("goes back to what is kept when the write fails, and says why", async () => {
+    const save = vi.fn(() => Promise.reject(new Error("the settings file is read-only")));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    expect(shown()).toBe("20");
+    await settle();
+    expect(shown()).toBe("10");
+    expect(document.querySelector(".kos-toast--error")?.textContent).toContain("read-only");
+  });
+
+  it("shows what was kept when the host clamps it", async () => {
+    render(<Steps save={(n) => Promise.resolve(Math.min(n, 100))} />);
+    fireEvent.click(screen.getByText("Five hundred"));
+    await settle();
+    expect(shown()).toBe("100");
+    expect(screen.getByText("Steps set to 100, the most allowed")).toBeTruthy();
+  });
+
+  it("writes nothing when the value is what is kept", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Ten"));
+    await settle();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("follows a new value read from where it is kept", () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    const { rerender } = render(<Steps save={save} value={10} />);
+    rerender(<Steps save={save} value={42} />);
+    expect(shown()).toBe("42");
+  });
+});

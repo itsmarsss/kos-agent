@@ -55,6 +55,7 @@ import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
+import { hostFacts } from "./hostfacts.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
@@ -170,6 +171,8 @@ export interface ApiExtension {
 export interface DashboardServerOptions {
   /** What shows a file in the Mac's Finder (reveal.ts): the host's own unless a test gives another. */
   opener?: Opener;
+  /** Whether KOS runs in the container (hostfacts.ts): the host's own answer unless a test gives another. */
+  contained?: boolean;
   /** Directory of built UI assets (vite dist). When set, non-/api paths are served. */
   staticDir?: string;
   /** How the catalogue reaches GitHub and the MCP registry. The platform's fetch unless a test says otherwise. */
@@ -846,6 +849,7 @@ export async function handleApiRequest(
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
+      host: hostFacts(options.opener ?? hostOpener(), options.contained),
     });
   }
 
@@ -2389,6 +2393,8 @@ export async function handleApiRequest(
       settings,
       sitesUrl: sitesBaseUrl() ?? null,
       routes: kernel.routes() ?? null,
+      // Where KOS runs, so a setting can say it means nothing here, or that the VM sets it.
+      host: hostFacts(options.opener ?? hostOpener(), options.contained),
     });
   }
 
