@@ -659,6 +659,9 @@ export interface AnchorView {
 
 /** Which way of pointing each kind has: a deck's slides and a doc's sections by part, a sheet's tabs, a page's elements. */
 const ANCHOR_FOR: Record<ArtifactKind, "part" | "tab" | "el"> = { deck: "part", doc: "part", sheet: "tab", page: "el" };
+export const pointsBy = (kind: ArtifactKind): "part" | "tab" | "el" => ANCHOR_FOR[kind];
+/** The way a place points: by part, tab or element. */
+export const wayOf = (anchor: PartAnchor): "part" | "tab" | "el" => ("part" in anchor ? "part" : "tab" in anchor ? "tab" : "el");
 
 /**
  * Why a place cannot be pointed at in this artifact, or undefined when it
@@ -667,7 +670,7 @@ const ANCHOR_FOR: Record<ArtifactKind, "part" | "tab" | "el"> = { deck: "part", 
  * artifact does not hold is never passed on.
  */
 export function anchorRefusal(kind: ArtifactKind, files: ArtifactFiles, anchor: PartAnchor): string | undefined {
-  const way = "part" in anchor ? "part" : "tab" in anchor ? "tab" : "el";
+  const way = wayOf(anchor);
   if (ANCHOR_FOR[kind] !== way) return `a ${kind} is pointed at by ${ANCHOR_FOR[kind] === "part" ? (kind === "deck" ? "slide" : "section") : ANCHOR_FOR[kind] === "tab" ? "tab" : "element id"}`;
   return describeAnchor(kind, files, anchor).present ? undefined : "that part is not in this artifact";
 }

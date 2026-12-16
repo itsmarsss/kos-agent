@@ -24,7 +24,7 @@ import { ExportRefusal, ExportUnavailable } from "../systems/artifactexport.js";
 import { BridgeRefusal } from "../systems/pagebridge.js";
 import { ArtifactTrashed, EditConflict, authoring, type PageRecord, type PageStore } from "../systems/pages.js";
 import { askRequest } from "../systems/artifactask.js";
-import { anchorRefusal, describeAnchor, type AnchorView } from "../systems/artifactfiles.js";
+import { anchorRefusal, describeAnchor, pointsBy, wayOf, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
 import type { Kernel } from "./kernel.js";
@@ -702,7 +702,7 @@ function artifactRequest(kernel: Kernel, id: string, text: unknown, anchorGiven:
   const at = anchor ? { anchor, view: describeAnchor(view.kind, view.files, anchor) } : undefined;
   const request = askRequest({ words, artifact: { id, kind: view.kind }, version: view.version, ...(at ? { at } : {}), ...(note !== undefined ? { note } : {}) });
   // The ids in it are the artifact's own text, and the owner asks about what it says: the turn starts as having read it.
-  return { session, request, version: view.version, tainted: [{ kind: "file", where: `artifact ${id}` }] };
+  return { session, request, version: view.version, tainted: [{ kind: "artifact", where: id }] };
 }
 
 /** A place as the dashboard sends one: none for the whole artifact, or an id of the kind's own way of pointing that the artifact holds now; else why not. */
@@ -716,7 +716,11 @@ function placeIn(view: { kind: ArtifactKind; files: Record<string, string> }, gi
 /** An artifact's notes, each pinned one with its place in KOS's words and whether that place is still there. */
 function notesOf(kernel: Kernel, id: string): (ArtifactNote & { place?: AnchorView })[] {
   const view = kernel.pages.view(id);
-  return kernel.notes.list(id).map((note) => {
+  // A version KOS made that a later restore put back from before it: its reply says the change was undone.
+  const history = kernel.pages.history(id);
+  const undone = (v: number): boolean => history.some((h) => h.version > v && h.by?.kind === "restore" && h.by.from < v);
+  return kernel.notes.list(id).map((raw) => {
+    const note = { ...raw, replies: raw.replies.map((r) => (r.version !== undefined && undone(r.version) ? { ...r, undone: true as const } : r)) };
     if (!note.anchor || !view) return note;
     const place = describeAnchor(view.kind, view.files, note.anchor);
     // A part since removed is still called what it was called.
@@ -1979,7 +1983,7 @@ export async function handleApiRequest(
     const refused = anchorRefusal(view.kind, view.files, given);
     const place = describeAnchor(view.kind, view.files, given);
     // Gone from the artifact: a 404 the chip reads as removed; another kind's way of pointing is a bad request.
-    if (refused) return { status: place.present || refused.startsWith("a ") ? 400 : 404, body: { error: refused } };
+    if (refused) return { status: pointsBy(view.kind) === wayOf(given) ? 404 : 400, body: { error: refused } };
     return ok(place);
   }
   /*
@@ -2047,7 +2051,10 @@ export async function handleApiRequest(
       }
       if (verb === "reply") {
         const note = kernel.notes.reply(id, noteId!, "owner", body.text);
-        return ok(namesKos(String(body.text)) ? sendNote(note) : { note });
+        if (!namesKos(String(body.text))) return ok({ note });
+        // A thread this reply filled has no room for KOS's: it is kept, and nothing starts.
+        if (kernel.notes.full(note)) return ok({ note, error: "this comment's thread is full, so it was not sent to KOS; start a new comment to ask again" });
+        return ok(sendNote(note));
       }
       if (verb === "resolve") return ok({ note: kernel.notes.resolve(id, noteId!, body.resolved !== false) });
       if (verb === "delete") return kernel.notes.remove(id, noteId!) ? ok({ deleted: true }) : { status: 404, body: { error: "no such note" } };
