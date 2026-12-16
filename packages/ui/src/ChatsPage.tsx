@@ -1862,6 +1862,8 @@ export function ChatsPage({
           </aside>
         ) : (
           <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
+            {/* On a phone the list is the page until a chat is open: it has the page's bar, and the menu in it. */}
+            {narrow && !(active || composing) && <PageBar className="chats-rail-bar" title="Chats" />}
             <div className="chats-list-head chats-list-head--root">
               <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
               {/* New chat opens the landing, where you choose a chat, a project,

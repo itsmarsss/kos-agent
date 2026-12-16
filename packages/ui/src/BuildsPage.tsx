@@ -231,7 +231,7 @@ export function BuildsPage({
       <PageBar
         title="Runs"
         details={{ about: RUNS_SUBTITLE.builds }}
-        actions={
+        primary={
           /* Starting one was only possible by asking KOS to, which is a long
              way round when you already know the folder and the job. */
           <button

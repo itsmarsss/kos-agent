@@ -166,9 +166,6 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
               <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Put back what is not yet saved, and stop editing" onClick={() => props.onEdit("discard")}>
                 Discard
               </button>
-              <button type="button" className="btn btn--primary btn--sm" title="Save and stop editing (Cmd+S)" onClick={() => props.onEdit("done")}>
-                Done
-              </button>
             </>
           ) : (
             <>
@@ -182,19 +179,29 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
                   Ask KOS
                 </button>
               )}
-              {props.onPresent && (
-                <button type="button" className={`btn btn--sm${canEdit ? " page-bar-wide" : " btn--primary"}`} title="Present full screen (P)" onClick={props.onPresent}>
+              {props.onPresent && canEdit && (
+                <button type="button" className="btn btn--sm page-bar-wide" title="Present full screen (P)" onClick={props.onPresent}>
                   Present
-                </button>
-              )}
-              {canEdit && (
-                <button type="button" className="btn btn--primary btn--sm" title="Edit the text in place" onClick={() => props.onEdit("edit")}>
-                  Edit
                 </button>
               )}
             </>
           )}
         </>
+      }
+      primary={
+        editing ? (
+          <button type="button" className="btn btn--primary btn--sm" title="Save and stop editing (Cmd+S)" onClick={() => props.onEdit("done")}>
+            Done
+          </button>
+        ) : canEdit ? (
+          <button type="button" className="btn btn--primary btn--sm" title="Edit the text in place" onClick={() => props.onEdit("edit")}>
+            Edit
+          </button>
+        ) : props.onPresent ? (
+          <button type="button" className="btn btn--primary btn--sm" title="Present full screen (P)" onClick={props.onPresent}>
+            Present
+          </button>
+        ) : undefined
       }
     />
   );

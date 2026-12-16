@@ -65,7 +65,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
         details={{ about: "Passwords, cards and keys KOS fills in for you without ever seeing them." }}
         {...(ready
           ? {
-              actions: (
+              primary: (
                 <button type="button" className="btn btn--primary" onClick={() => setSheet({ kind: "add" })}>
                   New secret
                 </button>

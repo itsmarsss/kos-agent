@@ -93,7 +93,7 @@ export function MemoryPage({
         {...(tab === "claims"
           ? {
               search: { value: claimsQuery, onChange: setClaimsQuery, noun: "claims" },
-              actions: (
+              primary: (
                 <button type="button" className="btn btn--primary" onClick={() => setAdding(true)}>
                   New claim
                 </button>

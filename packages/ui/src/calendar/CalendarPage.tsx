@@ -427,10 +427,12 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             <span className="page-bar-wide">
               <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
             </span>
-            <button type="button" className="btn btn--primary btn--sm page-bar-wide" onClick={() => create(newAt())}>
-              New event
-            </button>
           </>
+        }
+        primary={
+          <button type="button" className="btn btn--primary btn--sm page-bar-wide" onClick={() => create(newAt())}>
+            New event
+          </button>
         }
       />
       <div className="cal-legend">

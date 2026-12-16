@@ -85,8 +85,10 @@ export interface PageBarProps {
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
   search?: PageSearch;
-  /** Buttons at the right, the primary last; a `page-bar-wide` one leaves the row when it narrows. */
+  /** Buttons at the right, before the ⋯; a `page-bar-wide` one leaves the row when it narrows. */
   actions?: ReactNode;
+  /** The one primary action, last, after the ⋯. */
+  primary?: ReactNode;
   menu?: OverflowItem[];
   /** Rows of the menu's own after its items (a confirm). */
   menuRows?: ReactNode;
@@ -133,8 +135,9 @@ export function PageBar(props: PageBarProps): ReactElement {
       {props.status && <StatusChip tone={props.status.tone} word={props.status.word} />}
       <div className="page-bar-acts">
         {props.search && <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} />}
-        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
         {props.actions}
+        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
+        {props.primary}
       </div>
     </header>
   );

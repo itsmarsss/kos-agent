@@ -163,7 +163,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         {...(loading ? {} : { count: owned.length })}
         details={{ about: "Each one is a chat of its own, with its agents, tables, files and artifacts." }}
         search={{ value: query, onChange: setQuery, noun: "projects" }}
-        actions={
+        primary={
           onCreate && (
             <button type="button" className="btn btn--primary" onClick={() => setMaking(true)}>
               New project
