@@ -69,7 +69,7 @@ those to this table by hand.
 | `Breakable` | Words that may break after each "/", so a URL wraps there and not mid-name | kit (`AskCard`'s title and steps) | | |
 | Label | The small uppercase head over a card, a section, a group | `.label` in `kit.css` | `.label` | `SectionLabel` (Controls) |
 | `Section` | A label with an action at its right, over what it labels | kit (the dashboard's settings card is its own `Section` in `SettingsPage.tsx`) | kit | `KOSSection` (Controls) |
-| `DrawerRow` | A row that opens what is under it (`.drawer-row`); `wrap` sets its detail on up to two lines, as the Mac's | kit, not yet used | kit (`wrap`) | `DrawerRow` (`DrawerRow.swift`) |
+| `DrawerRow` | A row that opens what is under it (`.drawer-row`); `wrap` sets its detail on up to two lines, as the Mac's; a list's row is `Row` ([Lists](#lists)) | kit, not yet used | kit (`wrap`) | `DrawerRow` (`DrawerRow.swift`) |
 | `RefChip`, `Mention` | A link to one of the owner's things (a project, a page, a site, a chat), in its kind's mark and colour, as a reference in a message is. `Mention` draws one by kind and id as the Markdown's `@kind:id` is: a blob's face (its look from `AgentFaces`), the name `MentionNames` gives (the dashboard names projects and chats app-wide), leading where `RefLinks` says; `plain` inside a control (a calendar block), the same chip as no link | kit; the Markdown's references are drawn with it; the calendar's blocks, sheets and hover cards and Home's band say whose work an item is with `Mention` | kit (through Markdown) | the violet reference chips of `chatInline` (`ChatMarkdown.swift`) |
 | `Collapse` | What a drawer opens to | kit, not yet used | kit | the `HomeView.inPlace` transition |
 | `WorkingDots` | KOS at work: the foot of a running turn, under whatever it showed last, until the turn ends | kit | kit | `Working` (`ChatView.swift`) |
@@ -133,6 +133,47 @@ those to this table by hand.
 | Calendar | Everything dated on the owner's clock (docs/calendar.md): a day or week as hours (`TimeGrid`: an all-day lane, overlapping events side by side by `layoutColumns`, a now line, runs as marks, KOS's own events and tasks dragged in quarter hours and grown by their foot, a sweep or a press on empty time drawing a new block), a month (`MonthGrid`, dots on a phone, a sweep across days for an all-day one, a chip dragged to another day), a list (`AgendaList`, the phone's default); a source's colour as `SourceDot` and `itemClass` (KOS the accent, Google `--chart-3`, Outlook `--chart-1`, runs violet, tasks `--chart-5`, a failed run danger), a connected account's own colour over its provider's (`cal-tone--<name>`, `toneOf`); the legend a toggle per source and per account (`legendOf`), each account's standing beside it (`AccountsLine`); a busy day of runs said by `foldWords` (`runs.ts`); a KOS event's sheet (`EventSheet`, with `RepeatFields`: Google Calendar's presets, Custom, the end, the rule in words by `repeatSummary`, `repeat.ts`), anything else's (`ItemSheet`, its facts by `itemFacts`, the account named, outside words as plain text, the one link the provider's own checked by `accountLink`: Google Calendar's, or Outlook on the web's); an item's hover card (`ItemHover`, the kit's `Tooltip` as a card, `facts.tsx`); `MoveDialog`, every drag confirmed, a repeating event's scope asked in it; `QuickCreate`, a new event's title beside its block; `ScopeDialog` for this one or all of a repeating event; `ReminderList` (reminders as tags and a picker, in the sheet and in Settings, Connections, Calendars: `CalendarSettings.tsx`, with each account's calendars); Home's band (`HomeStrip`) | `ui/src/calendar/` | | |
 | Connections | The owner's accounts as cards (`AccountCard`: provider mark, name and colour swatch, tags, address, state `Pill`, on switch, what KOS reads, Reconnect, Make primary, Rename, Remove as a `ConfirmButton`), a waiting sign-in (`SignInStep`: Google's page and the field its failed return address is pasted into, or Microsoft's code to copy and its page), an admin's approval address to copy (`AdminStep`), Add account (`AddAccount`), each provider's App setup folded (`settings-more`); every outside address checked by `@kos/shared`'s `accountlinks.ts` | `ui/src/ConnectionsPanel.tsx` | | |
 | Command | A command for the owner to run in Terminal, selectable, with Copy at one width; `what` names something else copied whole (a meeting's address) | `CommandLine` (`ui/src/kit.tsx`), in a `FieldRow`'s `after` (a device's) | | `CommandBox` (Controls; the update notice) |
+
+## Lists
+
+Every list page is drawn with these: one row, one group, one row of
+filters under the bar, one pane. Rows are for what is scanned and acted on
+one at a time; cards only for something with a picture or a figure.
+Proven on Blobs; Inbox, Runs, Memory, Secrets and Files move to them.
+
+| Component | What it is | Web |
+| --- | --- | --- |
+| `Row` | One thing in a list: a lead (the kind's icon on its tone, or a face as `bareLead`), the title at 14/500 over a faint meta line (its bits joined by dots), then one status and the time, right-aligned at one width. 56 px two lines, 40 one (`size="one"`), 34 compact (Files, steps), 60 on a phone. Under the pointer or the focus its `actions` take the time's place in the same box, so nothing moves; on touch they are not drawn. `open` tints it with a 2 px accent edge (shown in the pane); `chosen` turns the lead into a ticked box (a press on the lead, or x; Shift extends); `current` makes it the list's one tab stop. A row with no `onOpen` is words, not a button. On a phone a row with a state drops its time | kit (`List.tsx`, `.row` in `kit.css`); Blobs, a blob's pane and panel |
+| `RowGroup` | Rows under a `GroupHead` (13/600 and a `Count`), 6 px over them, in the `SettingsCard`'s frame: one border, a hairline between rows; `bare` for rows inside a pane or a card | kit; Blobs |
+| `FilterBar` | The one row under the `PageBar`, 40 px, at most one: the sub-pages as a segmented control (`tabs`), the filters as `Chips` each with its `Count` (one row, scrolling sideways on a phone), a `Select` for a long list, a quiet tail (a count, a hint). Search is never here: it is the bar's | kit; Blobs |
+| `BulkBar` | The FilterBar's place while rows are chosen, at its height: "2 blobs chosen", the verbs, an × that clears. A reversible verb acts at once with an Undo toast; an irreversible one is a `ConfirmButton` | kit; Blobs (Pause, Resume, Delete) |
+| `useChoice` | What is chosen in a list, by id: toggle, Shift extends from the last chosen, all, clear; rows no longer shown leave the choice | kit; Blobs |
+| `ListLayout`, `DetailPane` | A list page's frame and what a row opens. `paneModeOf(width)`: from 1100 px the 380 px pane is beside the list, sticky under the bar down to the window's foot; from 640 a sheet from the right over the list (`role="dialog"`, `useFocusTrap`, Escape and the backdrop shut it); below 640 the pane is the page, the `PageBar`'s back returning to the list, the primary pair (`primary`) in a bar at the thumb and the rest in the bar's ⋯ (`menu`). Its head is the `PaneHead` (mark, title over a line, a pill, ×), then `PaneSection`s (a label over what it holds) and `Facts` (a dl of label and value), the action row (`primary`, `actions`), and the danger line at its foot (`danger`, a `ConfirmButton`). Back closes a sheet or a page (`useBackCloses`, the page's) | kit (`DetailPane.tsx`); Blobs |
+| `useListKeys` | The one keyboard model for a list, below. A key counts only with nothing typed into, no modifier but Shift (Cmd+A excepted), no sheet open, and no one else having taken it; Enter and Space on a focused button stay the button's. Moving focuses the row. A page's own verbs come by their letter (`verbs`) and may not reuse `LIST_KEYS` | kit (`useListKeys.ts`); Blobs |
+| `Figure` | A figure in the artifact look (page.css's `.stat`): the value in the serif, its label over it, a quiet line under it; for a page that reports (Usage, a project's headline). `StatusStrip` stays for Settings | kit (`Figure.tsx`), not yet used |
+| Row state | The state at a row's trail is the bar's `StatusChip` with `quiet` (read with its row, not announced as a poll changes it); `off` is its quiet Off; a run's state stays a `StatusPill` | kit |
+
+**Empty and loading.** Loading is `EmptyState loading` at the row's height,
+never a spinner; empty is `EmptyState` with the sentence the page's subtitle
+used to say and its one primary; no match names the filters and offers
+Clear filters (`listState` says which).
+
+**The keys** (also in the `?` sheet, `shortcuts.ts`):
+
+| Key | Does |
+| --- | --- |
+| `j` `k` `↓` `↑` | The next or the last row |
+| `↵` | Open the row in the pane |
+| Space | Preview: Blobs opens or shuts the pane; Files' Quick Look, Runs' steps later |
+| `x`, `⇧X` | Choose the row; extend from the last chosen |
+| `⌘A` | Choose every row shown |
+| Esc | Shut the pane, then clear the choice |
+| `/` | The bar's search (the app's own key) |
+| `e` | Edit (Blobs: the blob's form) |
+| `o` | A page's verb: Blobs opens the blob's chat |
+
+The calendar's J and K, Memory's P and E and Files' keys are their pages'
+own; no list page shares a page with them.
 
 ## Toasts
 

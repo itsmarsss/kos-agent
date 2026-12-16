@@ -369,23 +369,34 @@ status control, is the reversible way to set one aside.
 
 ## Blobs
 
-The blobs, KOS's standing helpers, one row each, with its face: a blob drawn from its
+The blobs, KOS's standing helpers, a row each on the kit's list
+([components.md](components.md), Lists): its face (a blob drawn from its
 name that glances about while it works, bounces when it needs you, droops
-on an error and sleeps when paused. Then what it is for, its schedule or
-"on request", what it is up to (working now, waiting on you, its last turn
-failed, or the last thing it said), and when it runs next and last ran. A
-row opens the blob's own page: its thread in the middle, where you talk to
-it and where its schedule runs; the chats it has inside projects in the
-rail; and beside the thread its schedule and its folder, with Run now,
-Pause or Resume, Edit (its file as a form: its face, name and what it is
-for; the brief; the tool families it may reach as a list to tick, whether
-its memory is its own, the model class; the schedule as choices, read
-back in words, and the prompt for each run), the folder's contents with
-Open in Files, and Delete (two presses), which removes the file and the
+on an error and sleeps when paused), its name, what it is for and when it
+runs, then its live state (Working, Needs you, Failed, Off) and when it
+last ran. Under the pointer Open its chat, Run now and Pause or Resume take
+the time's place. The search is the bar's; the filters are All, Working,
+Needs you and On a schedule, each with its count. A row opens its pane:
+what it is doing now (working, waiting on you, its last turn failed, or
+the last thing it said), its schedule, next and last run, how it reports
+and its model, its reach, its last runs as rows with their state, then Run
+now, Open its chat, Pause or Resume and Edit (its file as a form: its
+face, name and what it is for; the brief; the tool families it may reach
+as a list to tick, whether its memory is its own, the model class; the
+schedule as choices, read back in words, and the prompt for each run), and
+Delete at the pane's foot, which asks first, removes the file and the
 schedule, leaves the thread as an ordinary chat, and keeps the folder if
-the blob made anything in it. New blob writes one by hand; asking KOS in a
-chat is the usual way. A file under `blobs/` that does not read as a
-blob is listed with the reason. See docs/blobs.md.
+the blob made anything in it. Chosen rows (x, or a press on the face)
+swap the filters for Pause, Resume and Delete; a pause says so with Undo.
+The keys are the list's: j and k, Enter, Space, x, e to edit, o to open
+its chat, Escape. Open its chat goes to the blob's own page: its thread in
+the middle, where you talk to it and where its schedule runs; the chats it
+has inside projects in the rail; and beside the thread its panel in the
+project panel's sections: Schedule (with Run now and Pause), its folder
+with Open in Files, its artifacts, its reach, then Edit and Delete. New
+blob writes one by hand; asking KOS in a chat is the usual way. A file
+under `blobs/` that does not read as a blob is listed apart, with the
+reason, and opens the file. See docs/blobs.md.
 
 ## Files
 
