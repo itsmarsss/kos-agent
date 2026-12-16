@@ -926,7 +926,8 @@ p.list-loading { padding: 4px 0; }
   align-items: center;
   gap: 0.6rem;
   box-sizing: border-box;
-  min-height: 2.75rem;
+  /* One line is one height whether or not it holds an action: the action's height, the padding and the border. */
+  min-height: calc(var(--control-h-sm, 1.875rem) + 1rem + 2px);
   padding: 0.5rem 0.5rem 0.5rem 0.8rem;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
