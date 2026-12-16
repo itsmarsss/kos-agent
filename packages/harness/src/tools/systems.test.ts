@@ -803,6 +803,68 @@ describe("systems.migrate risk", () => {
     });
   });
 
+  describe("artifacts by path", () => {
+    const run = async (name: string, input: Record<string, unknown>): Promise<{ isError: boolean; content: string }> => registry.execute(name, input);
+    const deck = {
+      "deck.json": JSON.stringify({ slides: ["intro", "plan"] }),
+      "slides/intro.html": '<section class="title"><h1>Garden</h1></section>',
+      "slides/plan.html": "<section><h2>Plan</h2><p>Four beds.</p></section>",
+    };
+
+    it("offers the tools by path, each asking for what it needs", () => {
+      const schema = (name: string) => registry.defs().find((d) => d.name === name)?.inputSchema as { required: string[]; properties: Record<string, unknown> };
+      expect(schema("artifacts.files").required).toEqual(["id"]);
+      expect(Object.keys(schema("artifacts.files").properties)).toEqual(["id", "paths", "all"]);
+      expect(schema("artifacts.patch").required).toEqual(["id", "base_version", "edits"]);
+      expect(schema("artifacts.patch").properties).toHaveProperty("path");
+      expect(schema("artifacts.write").required).toEqual(["id"]);
+      for (const key of ["files", "path", "content", "base_version"]) expect(schema("artifacts.write").properties).toHaveProperty(key);
+      expect(registry.classify("artifacts.files", { id: "x" }).tier).toBe("safe");
+    });
+
+    it("makes a deck from its files, reads them, changes one slide by path, and refuses a stale version", async () => {
+      const made = await run("artifacts.write", { id: "garden", kind: "deck", title: "Garden", files: deck });
+      expect(made.isError, made.content).toBe(false);
+      expect(JSON.parse(made.content)).toMatchObject({ id: "garden", artifactKind: "deck", version: 1 });
+      const listed = JSON.parse((await run("artifacts.files", { id: "garden" })).content) as { version: number; stored: string; files: { path: string }[]; read?: unknown };
+      expect(listed).toMatchObject({ version: 1, stored: "files" });
+      expect(listed.files.map((f) => f.path)).toEqual(["deck.json", "slides/intro.html", "slides/plan.html"]);
+      expect(listed.read).toBeUndefined();
+      const read = JSON.parse((await run("artifacts.files", { id: "garden", paths: ["slides/plan.html"] })).content) as { read: Record<string, string> };
+      expect(read.read).toEqual({ "slides/plan.html": deck["slides/plan.html"] });
+      expect((await run("artifacts.files", { id: "garden", paths: ["../x"] })).content).toMatch(/has no \.\.\/x; its files are deck.json/);
+
+      const wrote = await run("artifacts.write", { id: "garden", path: "slides/plan.html", content: "<section><h2>Plan</h2><p>Five beds.</p></section>", base_version: 1 });
+      expect(JSON.parse(wrote.content)).toMatchObject({ version: 2, changed: ["slides/plan.html"], title: "Garden" });
+      const patched = await run("artifacts.patch", { id: "garden", path: "slides/intro.html", base_version: 2, edits: [{ find: "Garden", replace: "Our garden" }] });
+      expect(JSON.parse(patched.content.split("\n\n")[0]!)).toMatchObject({ version: 3, path: "slides/intro.html", replaced: 1 });
+
+      const stale = await run("artifacts.patch", { id: "garden", path: "slides/plan.html", base_version: 2, edits: [{ find: "Five", replace: "Six" }] });
+      expect(stale.isError).toBe(true);
+      expect(stale.content).toMatch(/at version 3, not 2: slides\/intro.html changed since/);
+      expect((await run("artifacts.patch", { id: "garden", path: "slides/plan.html", edits: [{ find: "Five", replace: "Six" }] })).content).toMatch(/say which version .*\(garden is at 3\)/);
+      expect((await run("artifacts.write", { id: "garden", title: "Garden", html: "<main data-deck><section>x</section></main>", kind: "deck" })).content).toMatch(/say which version/);
+      expect((await run("artifacts.write", { id: "garden", path: "slides/x.js", content: "x", base_version: 3 })).content).toMatch(/not a file a deck keeps/);
+      expect((await run("artifacts.write", { id: "garden", path: "slides/plan.html", content: "x", base_version: 3, kind: "doc" })).content).toMatch(/a kind changes only/);
+      expect((await run("artifacts.write", { id: "nothing", path: "slides/plan.html", content: "x" })).content).toMatch(/no artifact nothing yet/);
+      expect((await run("artifacts.write", { id: "garden", files: { "slides/plan.html": null, "deck.json": JSON.stringify({ slides: ["intro"] }) }, base_version: 3 })).isError).toBe(false);
+      expect(store.view("garden")!.files).not.toHaveProperty("slides/plan.html");
+    });
+
+    it("keeps files.* out of an artifact's folder and holds artifacts.files to who may read it", async () => {
+      const { slug } = JSON.parse((await run("systems.project_create", { name: "Garden", type: "tracker" })).content) as { slug: string };
+      expect((await run("artifacts.write", { project: slug, id: "beds", kind: "deck", title: "Beds", files: deck })).isError).toBe(false);
+      const written = await run("files.write", { path: `projects/${slug}/pages/beds/slides/plan.html`, content: "<section>x</section>" });
+      expect(written.content).toMatch(/part of the artifact beds, which files.\* does not change/);
+      expect((await run("files.write", { path: `projects/${slug}/pages/beds/slides/new.html`, content: "x" })).isError).toBe(true);
+      expect((await run("files.rm", { path: `projects/${slug}/pages/beds` })).isError).toBe(true);
+      made = new Set();
+      callerProject = "pantry";
+      expect((await run("artifacts.files", { id: "beds", all: true })).content).toMatch(/Garden's artifacts are not its to read/);
+      expect((await run("files.read", { path: `projects/${slug}/pages/beds/deck.json` })).content).toMatch(/part of the artifact beds; .*Garden's artifacts are not this chat's to read/);
+    });
+  });
+
   it("tells the model the check is not available where KOS has no Chrome", async () => {
     const bare = new ToolRegistry();
     const manifest = new ProjectManifest(ws.db);
