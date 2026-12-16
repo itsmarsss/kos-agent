@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
-import { Card, ChatFlags, Face, Facts, lookOf, moodOf, NotFound, PaneHead, Row, RowGroup, StatusChip, StatusPill, Tag, toast, When, type StatusTone } from "@kos/kit";
+import { Card, ChatFlags, Face, Facts, lookOf, moodOf, NotFound, PaneHead, Row, RowGroup, StatusChip, StatusPill, Tag, When, type StatusTone } from "@kos/kit";
 import { momentWords } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type Conversation, type CronJob } from "./api.js";
-import { blobChip, blobStateOf, lastRunOf, nowLine, type LastRun } from "./blobstate.js";
+import { lastRunFact, useRunNow } from "./blobparts.js";
+import { blobChip, blobStateOf, lastRunOf, nowLine } from "./blobstate.js";
 import { scheduleWords } from "./schedule.js";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
@@ -12,7 +13,6 @@ import { panelFrame } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { hrefFor } from "./routes.js";
 import { groupsOf } from "./ToolPicker.js";
-import { lastRunWords } from "./schedulewords.js";
 
 /**
  * The column beside a blob's thread: who it is, how it is doing,
@@ -38,6 +38,8 @@ export interface BlobChats {
   asked: readonly { chat: Conversation; project: string }[];
   activeId?: string;
   onOpen: (id: string) => void;
+  /** A chat's live marks after its name: working, waiting on you, unread, queued. */
+  mark?: (chat: Conversation) => ReactNode;
 }
 
 export interface AgentPanelProps {
@@ -66,18 +68,6 @@ export interface AgentPanelProps {
 
 const POLL_MS = 5000;
 
-/** The Last run fact: when, and that it failed when it did. */
-function lastRunFact(last: LastRun | null): ReactNode {
-  if (!last || last.at === null) return last?.failed ? "Failed" : lastRunWords(null);
-  return last.failed ? (
-    <>
-      <When at={last.at} /> · failed
-    </>
-  ) : (
-    <When at={last.at} />
-  );
-}
-
 /** What each blob's panel last showed, so opening it again does not pass through "Loading…". */
 const remembered = new Map<string, AgentInfo | null>();
 
@@ -86,7 +76,6 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   const [invalidReason, setInvalidReason] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [running, setRunning] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -128,33 +117,22 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
     }
   };
 
+  const { running: runs, run: runBlob } = useRunNow(() => {
+    void load();
+    onChanged();
+  });
+  const running = runs.has(name);
   const job = agent?.job ? crons.find((c) => c.id === agent.job!.id) : undefined;
   const last = agent ? lastRunOf(agent, job) : null;
   const state = agent ? blobStateOf(agent, last, job) : "idle";
   const chip = running ? blobChip("working") : blobChip(state);
   const title = titleOf(name);
 
-  /** Its schedule's prompt now: a toast that says how the run went once it has. */
-  const runNow = (): void => {
-    setRunning(true);
-    const work = api.runAgent(name).then((r) => {
-      if (!r.ok) throw new Error(r.error ?? "the run did not finish");
-      return r;
-    });
-    window.setTimeout(() => void load(), 600);
-    void toast
-      .promise(work, { pending: `Running ${title}`, success: `${title} ran`, error: `${title} failed` })
-      .catch(() => undefined)
-      .finally(() => {
-        setRunning(false);
-        void load();
-        onChanged();
-      });
-  };
+  const runNow = (): void => runBlob(name);
   const remove = (): void => {
     void run(async () => {
       await api.deleteAgent(name);
-    }, `Removed ${name}; its thread stays as a chat`).then(onRemoved);
+    }, `Deleted ${title}; its thread stays as a chat`).then(onRemoved);
   };
 
   // The bar's verbs call the latest of these, so telling the page again is only for what it draws.
@@ -241,10 +219,8 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
                 { label: "Last run", value: lastRunFact(last) },
               ]}
             />
+            {/* Run now is the bar's, over the thread it runs in. */}
             <div className="agent-acts">
-              <button type="button" className="btn btn--sm" disabled={busy || running} title="Run its scheduled prompt now, in its thread" onClick={runNow}>
-                {running ? "Running…" : "Run now"}
-              </button>
               <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void run(() => api.setCronEnabled(agent.job!.id, paused).then(() => undefined), paused ? "Resumed" : "Paused")}>
                 {paused ? "Resume" : "Pause"}
               </button>
@@ -264,10 +240,10 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
         <Card className="project-panel-section" title="Chats">
           <RowGroup bare label="Its chats">
             {chats.own && (
-              <Row id={chats.own.id} size="one" title="Its own chat" open={chats.activeId === chats.own.id} time={<When at={chats.own.updatedAt} />} onOpen={chats.onOpen} />
+              <Row id={chats.own.id} size="one" label="Its own chat" title={<>Its own chat{chats.mark?.(chats.own)}</>} open={chats.activeId === chats.own.id} time={<When at={chats.own.updatedAt} />} onOpen={chats.onOpen} />
             )}
             {chats.asked.map(({ chat, project }) => (
-              <Row key={chat.id} id={chat.id} title={project} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
+              <Row key={chat.id} id={chat.id} label={project} title={<>{project}{chats.mark?.(chat)}</>} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
             ))}
           </RowGroup>
           {chats.asked.length === 0 && <p className="hint">No project has asked it for help yet. A project's orchestrator can ask it, and its work shows here.</p>}
@@ -300,7 +276,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
       {/* Delete is also in the bar's ⋯, so it is never only past the fold. */}
       <footer className="agent-foot">
         <span className="hint">Delete takes it away for good; its thread stays as a chat.</span>
-        <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy} onConfirm={remove} />
+        <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={remove} />
       </footer>
 
       <Drawer open={editing} title={`Edit ${title}`} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(false)}>

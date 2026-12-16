@@ -5,7 +5,7 @@ import { clearToasts, ToastHost } from "@kos/kit";
 
 import { api, type AgentInfo, type CronJob } from "./api.js";
 import { AgentsPage, blobShown, byState, rowTime, runsWhen, viewOf } from "./AgentsPage.js";
-import { blobChip, nowLine, tookWords } from "./blobstate.js";
+import { blobChip, cronsById, nowLine, tookWords } from "./blobstate.js";
 
 beforeAll(() => {
   // A desk: the pane beside the list.
@@ -22,7 +22,7 @@ const blob = (over: Partial<AgentInfo>): AgentInfo =>
   ({ name: "recap", description: "", brief: "", path: "blobs/recap/blob.md", folder: "blobs/recap", updatedAt: 0, conversationId: "agent:recap", thread: { id: "agent:recap", activity: "idle", unread: false, updatedAt: Date.now(), lastSaid: "Done. The notes folder holds two files." }, ...over }) as AgentInfo;
 const job = { id: 1, schedule: "0 17 * * 5", enabled: true, lastRunAt: 1, nextRunAt: null };
 
-const view = (a: AgentInfo, crons: CronJob[] = []) => viewOf(a, crons);
+const view = (a: AgentInfo, crons: CronJob[] = []) => viewOf(a, cronsById(crons));
 const line = (a: AgentInfo, crons: CronJob[] = []): string => {
   const v = view(a, crons);
   return nowLine(a, v.state, v.last);
@@ -46,7 +46,7 @@ describe("a blob's line", () => {
   });
 
   it("says how long a run took in a few words", () => {
-    expect([500, 9_000, 42_000, 64_000, 120_000].map(tookWords)).toEqual(["took 0.5 s", "took 9 s", "took 42 s", "took 1 min 4 s", "took 2 min"]);
+    expect([500, 9_000, 42_000, 64_000, 120_000].map(tookWords)).toEqual(["took under 1 s", "took 9 s", "took 42 s", "took 1 min", "took 2 min"]);
   });
 });
 
@@ -66,6 +66,12 @@ describe("a blob's state", () => {
     expect(v.last).toMatchObject({ at: 1_000, failed: true });
     expect(nowLine(v.blob, v.state, v.last)).toBe("Its last run failed: The model route answered 529, overloaded");
     expect(rowTime(v)).toBe(1_000);
+  });
+
+  it("does not date a failed run by the success before it when there is no record of the failed one", () => {
+    const v = view(blob({ job: { ...job, lastRunAt: 5_000, lastOutcome: { status: "error", error: "boom" } } }));
+    expect(v.last).toMatchObject({ at: null, failed: true });
+    expect(rowTime(v)).toBeNull();
   });
 
   it("dates a row by its last run, or for a blob with no schedule by when it last spoke, never by a thread touched without a word", () => {
@@ -162,7 +168,7 @@ describe("the Blobs page", () => {
     field.focus();
     fireEvent.keyDown(field, { key: "Escape" });
     expect((field as HTMLInputElement).value).toBe("");
-    expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("price-watch");
+    await waitFor(() => expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("price-watch"));
     press("j");
     expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("inbox-sorter");
   });
@@ -247,6 +253,52 @@ describe("the Blobs page", () => {
     await waitFor(() => expect(enable.mock.calls.filter((c) => c[1] === true)).toHaveLength(2));
     press("Escape");
     expect(screen.getByRole("group", { name: "Show" })).toBeTruthy();
+  });
+
+  it("says which pauses went through when some fail, and undoes only those", async () => {
+    const enable = vi.spyOn(api, "setCronEnabled").mockImplementation(async (id: number, on: boolean) => {
+      if (id === 8 && !on) throw new Error("the scheduler is busy");
+      return { id, enabled: on };
+    });
+    await page();
+    press("j");
+    press("x");
+    press("J", { shiftKey: true });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "2 blobs chosen" })).getByRole("button", { name: "Pause" }));
+    });
+    expect(await screen.findByText("Paused 1 of 2; 1 failed")).toBeTruthy();
+    expect(screen.getByText(/scheduler is busy/i)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    });
+    await waitFor(() => expect(enable.mock.calls.filter((c) => c[1] === true).map((c) => c[0])).toEqual([7]));
+  });
+
+  it("says how many it deleted when some fail, and keeps the rest chosen", async () => {
+    vi.spyOn(api, "deleteAgent").mockImplementation(async (name: string) => {
+      if (name === "price-watch") throw new Error("the file is locked");
+      return { removed: name };
+    });
+    await page();
+    press("j");
+    press("x");
+    press("J", { shiftKey: true });
+    const bulk = screen.getByRole("toolbar", { name: "2 blobs chosen" });
+    fireEvent.click(within(bulk).getByRole("button", { name: "Delete" }));
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Delete all 2" }));
+    });
+    expect(await screen.findByText("Deleted 1 of 2; 1 failed")).toBeTruthy();
+  });
+
+  it("gives the focus to the list after Escape clears a search that matched nothing", async () => {
+    await page();
+    const field = screen.getByPlaceholderText("Search blobs");
+    fireEvent.change(field, { target: { value: "nothing like it" } });
+    field.focus();
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("recap"));
   });
 
   it("asks before it deletes, and deletes only on the yes", async () => {

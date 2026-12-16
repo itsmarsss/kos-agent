@@ -2938,7 +2938,19 @@ export function ChatsPage({
             onNotice={onNotice}
             onRemoved={agent.onRemoved}
             crons={crons}
-            chats={{ ...(agentThread ? { own: agentThread } : {}), asked: agentInstances.map((c) => ({ chat: c, project: c.projectSlug ? projectName(c.projectSlug) : c.title })), ...(activeId ? { activeId } : {}), onOpen }}
+            chats={{
+              ...(agentThread ? { own: agentThread } : {}),
+              asked: agentInstances.map((c) => ({ chat: c, project: c.projectSlug ? projectName(c.projectSlug) : c.title })),
+              ...(activeId ? { activeId } : {}),
+              onOpen,
+              // The marks its rail gave each chat: live, waiting on you, unread, queued.
+              mark: (c) => (
+                <>
+                  <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />
+                  <QueuedMark n={c.queued} />
+                </>
+              ),
+            }}
             onControls={setBlobBar}
             hidden={!panelShown}
             modal={drawer.open}

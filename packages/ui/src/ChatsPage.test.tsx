@@ -261,7 +261,8 @@ describe("a blob's work for a project", () => {
     scoped({ agent: "follow-ups" }, onOpen);
     const chats = await screen.findByRole("list", { name: "Its chats" });
     expect(screen.queryByRole("complementary", { name: "Chats in this project" })).toBeNull();
-    expect(within(chats).getByRole("button", { name: "Its own chat" })).toBeTruthy();
+    expect(within(chats).getByRole("button", { name: "Its own chat" }).tabIndex).toBe(0);
+    expect(within(chats).getByRole("button", { name: /^Career/ }).tabIndex).toBe(0);
     fireEvent.click(within(chats).getByRole("button", { name: /^Career/ }));
     expect(onOpen).toHaveBeenCalledWith("cmwtr85gv2:owner");
   });

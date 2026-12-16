@@ -388,7 +388,10 @@ what it is doing now (working, waiting on you, its last turn or run failed, or
 the last thing it said), its schedule, next and last run, how it reports
 and its model, its reach, its last runs as rows with their state and how
 long each took, then Run now (a toast that says how the run went once it
-has: the run route answers when the run is done), Open its chat, Pause or Resume and Edit (its file as a form: its
+has: the run route answers when the run is done; its error cut to a line,
+the whole of it in the chat), Open its chat, Pause or Resume, and Edit in
+the head as the blob page has it (on a phone, Pause and Edit in the bar's
+⋯; Edit is its file as a form: its
 face, name and what it is for; the brief; the tool families it may reach
 as a list to tick, whether its memory is its own, the model class; the
 schedule as choices, read back in words, and the prompt for each run), and
@@ -396,15 +399,19 @@ Delete at the pane's foot, which asks first, removes the file and the
 schedule, leaves the thread as an ordinary chat, and keeps the folder if
 the blob made anything in it. Chosen rows (x, or a press on the face)
 swap the filters for the verbs that apply (Pause, Resume, the one for
-more of them first) and Delete; a pause says so with Undo. The keys are
+more of them first) and Delete; each blob is its own call, so a pause
+says how many went and why the rest did not, with Undo for those that
+went, and a delete says how many went and keeps the rest chosen. Delete
+waits while a blob's run started here is going. The keys are
 the list's: j and k (Shift to choose on the way), Enter, Space, x, e to
 edit, o to open its chat, Escape. Open its chat goes to the blob's own page, with no
 chat rail: its thread, where you talk to it and where its schedule runs,
 under a bar that says the blob's state in a word and holds Run now, with
 Edit and Delete in its ⋯; and beside the thread its panel in the project
 panel's sections: its head (its state, what it is up to, Open in Files and
-Edit), Schedule (when it runs, Next and Last run apart, Run now and
-Pause), Chats (its own, then each one a project asked it for), its folder
+Edit), Schedule (when it runs, Next and Last run apart, and Pause; Run
+now is the bar's), Chats (its own, then each one a project asked it for,
+each with its rail's live marks), its folder
 as tall as its files, its artifacts, its reach, and Delete at the foot. New
 blob writes one by hand; asking KOS in a chat is the usual way. A file
 under `blobs/` that does not read as a blob is listed apart, with the

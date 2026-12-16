@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   BulkBar,
   ChatFlags,
@@ -36,12 +36,12 @@ import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
-import { blobChip, blobStateOf, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
+import { lastRunFact, useRunNow } from "./blobparts.js";
+import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
-import { lastRunWords } from "./schedulewords.js";
 import { groupsOf } from "./ToolPicker.js";
 
 /**
@@ -84,11 +84,14 @@ export interface BlobView {
   state: BlobState;
 }
 
-export function viewOf(a: AgentInfo, crons: readonly CronJob[]): BlobView {
-  const job = a.job ? crons.find((c) => c.id === a.job!.id) : undefined;
+export function viewOf(a: AgentInfo, crons: ReadonlyMap<number, CronJob>): BlobView {
+  const job = a.job ? crons.get(a.job.id) : undefined;
   const last = lastRunOf(a, job);
   return { blob: a, job, last, state: blobStateOf(a, last, job) };
 }
+
+/** Why a promise was turned down, in words. */
+const reasonOf = (r: PromiseRejectedResult): string => (r.reason instanceof Error ? r.reason.message : String(r.reason));
 
 const matches = (words: string, query: string): boolean => words.toLowerCase().includes(query.trim().toLowerCase());
 
@@ -132,8 +135,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [current, setCurrent] = useState<string | null>(null);
   const [editing, setEditing] = useState<AgentInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  /** Runs asked for here and not yet answered. */
-  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  const busyNow = useRef(false);
+  busyNow.current = busy;
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
 
@@ -157,20 +160,46 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     return () => clearInterval(t);
   }, [load]);
 
-  const views = useMemo(() => (agents ?? []).map((a) => viewOf(a, crons)).sort(byState), [agents, crons]);
+  const { running, run: runNow } = useRunNow(() => {
+    void load();
+    onChanged();
+  });
+  const cronMap = useMemo(() => cronsById(crons), [crons]);
+  const views = useMemo(() => (agents ?? []).map((a) => viewOf(a, cronMap)).sort(byState), [agents, cronMap]);
   const all = useMemo(() => views.map((v) => v.blob), [views]);
   const rows = useMemo(() => views.filter((v) => blobShown(v, filter, query)), [views, filter, query]);
   // What cannot be read is listed only unfiltered, and under a search only when its name matches.
   const unreadable = useMemo(() => (filter === "all" ? invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)) : []), [invalid, filter, query]);
   const ids = useMemo(() => rows.map((v) => v.blob.name), [rows]);
   const keyIds = useMemo(() => [...ids, ...unreadable.map((bad) => bad.path)], [ids, unreadable]);
+  const keySet = useMemo(() => new Set(keyIds), [keyIds]);
+  const blobSet = useMemo(() => new Set(ids), [ids]);
+  /** The row in the tab order: where the keys are, else the first, a blob or an unreadable file. */
+  const keyAt = current !== null && keySet.has(current) ? current : (keyIds[0] ?? null);
   const choice = useChoice(ids);
   const shownView = shown === null ? undefined : views.find((v) => v.blob.name === shown);
   // A blob gone from the list (deleted elsewhere) takes its pane with it.
   useEffect(() => {
     if (shown !== null && agents !== null && !shownView) setShown(null);
   }, [shown, agents, shownView]);
-  const close = useCallback(() => setShown(null), []);
+  /** The focus onto a row, once the list is drawn again (after the pane or the search shut, which redraw it). */
+  const focusRow = useCallback((id: string | null): void => {
+    requestAnimationFrame(() => {
+      const box = list.current;
+      const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
+      (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
+    });
+  }, []);
+  // Shut, the pane gives the focus back to the row it showed, as a sheet gives it back to what opened it.
+  const close = useCallback(() => {
+    setShown((was) => {
+      if (was !== null) {
+        setCurrent(was);
+        focusRow(was);
+      }
+      return null;
+    });
+  }, [focusRow]);
   // Over the list or in its place, the pane is somewhere Back returns from.
   useBackCloses(shownView !== undefined && mode !== "beside", close);
 
@@ -199,49 +228,61 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     }
   };
 
-  /** Pause or resume blobs' schedules, at once, with Undo. */
-  const setOn = async (which: readonly AgentInfo[], on: boolean): Promise<void> => {
-    const jobs = which.filter((a) => a.job && a.job.enabled !== on);
+  /**
+   * Pause or resume blobs' schedules, each on its own: those that flipped are
+   * said, with Undo for just them, and any that failed are said with why.
+   */
+  const setOn = async (which: readonly AgentInfo[], on: boolean, undoable = true): Promise<void> => {
+    // Undo flips back exactly those that flipped, whatever the list read of them before.
+    const jobs = undoable ? which.filter((a) => a.job && a.job.enabled !== on) : which.filter((a) => a.job);
     if (jobs.length === 0) return;
-    const flip = (to: boolean): Promise<unknown> => Promise.all(jobs.map((a) => api.setCronEnabled(a.job!.id, to)));
-    if (!(await act(() => flip(on)))) return;
-    const what = jobs.length === 1 ? titleOf(jobs[0]!.name) : `${jobs.length} blobs`;
-    toast.success(`${on ? "Resumed" : "Paused"} ${what}`, { action: { label: "Undo", run: () => void act(() => flip(!on)) } });
+    setBusy(true);
+    const results = await Promise.allSettled(jobs.map((a) => api.setCronEnabled(a.job!.id, on)));
+    setBusy(false);
+    void load();
+    onChanged();
+    const flipped = jobs.filter((_, i) => results[i]!.status === "fulfilled");
+    const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
+    const verb = on ? "Resumed" : "Paused";
+    if (flipped.length === 0) {
+      toast.error(failed[0]!.reason);
+      return;
+    }
+    const undo = undoable ? { action: { label: "Undo", run: () => void (busyNow.current ? undefined : setOn(flipped, !on, false)) } } : {};
+    if (failed.length === 0) {
+      toast.success(`${verb} ${flipped.length === 1 ? titleOf(flipped[0]!.name) : `${flipped.length} blobs`}`, undo);
+      return;
+    }
+    toast.warning(`${verb} ${flipped.length} of ${jobs.length}; ${failed.length} failed`, { ...undo, description: capWords(errorWords(reasonOf(failed[0]!))) });
   };
 
-  /** Run its schedule's prompt now: a toast that says how the run went once it has, not that it began. */
-  const runNow = (a: AgentInfo): void => {
-    const title = titleOf(a.name);
-    setRunning((was) => new Set([...was, a.name]));
-    const work = api.runAgent(a.name).then((r) => {
-      if (!r.ok) throw new Error(r.error ?? "the run did not finish");
-      return r;
-    });
-    // Read again soon, so its row turns Working while the run goes on.
-    window.setTimeout(() => void load(), 600);
-    void toast
-      .promise(work, { pending: `Running ${title}`, success: `${title} ran`, error: `${title} failed` })
-      .catch(() => undefined)
-      .finally(() => {
-        setRunning((was) => new Set([...was].filter((n) => n !== a.name)));
-        void load();
-        onChanged();
-      });
-  };
-
+  /** Delete each on its own: how many went is said, and those that did not stay chosen, with why. */
   const remove = (which: readonly AgentInfo[]): void => {
-    void act(() => Promise.all(which.map((a) => api.deleteAgent(a.name)))).then((ok) => {
-      if (!ok) return;
-      choice.clear();
-      if (shown !== null && which.some((a) => a.name === shown)) setShown(null);
-      toast.success(which.length === 1 ? `Deleted ${titleOf(which[0]!.name)}` : `Deleted ${which.length} blobs`, { description: which.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats." });
+    setBusy(true);
+    void Promise.allSettled(which.map((a) => api.deleteAgent(a.name))).then((results) => {
+      setBusy(false);
+      void load();
+      onChanged();
+      const gone = which.filter((_, i) => results[i]!.status === "fulfilled");
+      const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
+      if (shown !== null && gone.some((a) => a.name === shown)) setShown(null);
+      if (gone.length === 0) {
+        toast.error(failed[0]!.reason);
+        return;
+      }
+      const stays = gone.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats.";
+      if (failed.length === 0) {
+        toast.success(gone.length === 1 ? `Deleted ${titleOf(gone[0]!.name)}` : `Deleted ${gone.length} blobs`, { description: stays });
+        return;
+      }
+      toast.warning(`Deleted ${gone.length} of ${which.length}; ${failed.length} failed`, { description: `${capWords(errorWords(reasonOf(failed[0]!)))} ${stays}` });
     });
   };
 
   const openFile = (path: string): void => {
     window.location.hash = hrefFor({ name: "files", path });
   };
-  const isBlob = (id: string): boolean => ids.includes(id);
+  const isBlob = (id: string): boolean => blobSet.has(id);
   const byName = (id: string): AgentInfo | undefined => all.find((a) => a.name === id);
   useListKeys({
     ids: keyIds,
@@ -256,7 +297,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     onChooseAll: choice.all,
     onEscape: () => {
       if (shown !== null) {
-        setShown(null);
+        close();
         return true;
       }
       if (choice.chosen.size > 0) {
@@ -269,15 +310,38 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     verbs: { o: (id) => isBlob(id) && onOpen(id) },
   });
 
+  // The rows' verbs, the same functions every render, so a row redraws only when what it shows changes.
+  const latestActs = useRef<RowActs | null>(null);
+  latestActs.current = {
+    open: (id) => {
+      setCurrent(id);
+      setShown(id);
+    },
+    focus: setCurrent,
+    openChat: (id) => onOpen(id),
+    run: runNow,
+    setOn: (id, on) => {
+      const a = byName(id);
+      if (a) void setOn([a], on);
+    },
+  };
+  const rowActs = useMemo<RowActs>(
+    () => ({
+      open: (id) => latestActs.current?.open(id),
+      focus: (id) => latestActs.current?.focus(id),
+      openChat: (id) => latestActs.current?.openChat(id),
+      run: (id) => latestActs.current?.run(id),
+      setOn: (id, on) => latestActs.current?.setOn(id, on),
+    }),
+    [],
+  );
+
   const chosen = all.filter((a) => choice.chosen.has(a.name));
   const state = listState(agents !== null, all.length + invalid.length, rows.length + unreadable.length);
-  /** Out of the search, onto the list: the row the keys were on, which stays theirs. */
+  /** Out of the search, onto the list once it is drawn again: the row the keys were on, which stays theirs. */
   const toFocus = (): void => {
-    const row = list.current?.querySelector<HTMLElement>("[data-row-main][tabindex='0']");
-    const id = row?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId;
-    if (!row || !id) return;
-    setCurrent(id);
-    row.focus();
+    if (keyAt !== null) setCurrent(keyAt);
+    focusRow(keyAt);
   };
   const newBlob = (
     <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
@@ -303,9 +367,10 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         {bulkVerbs}
         <ConfirmButton
           label="Delete"
+          title={chosen.some((a) => running.has(a.name)) ? "Wait for the run to finish" : undefined}
           confirmLabel={chosen.length === 1 ? "Delete for good" : `Delete all ${chosen.length}`}
           text={`Delete ${chosen.length === 1 ? titleOf(chosen[0]!.name) : `${chosen.length} blobs`}? ${chosen.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats."}`}
-          disabled={busy}
+          disabled={busy || chosen.some((a) => running.has(a.name))}
           onConfirm={() => remove(chosen)}
         />
       </BulkBar>
@@ -330,7 +395,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
               running={running.has(paneBlob.name)}
               onClose={close}
               onOpenChat={() => onOpen(paneBlob.name)}
-              onRun={() => runNow(paneBlob)}
+              onRun={() => runNow(paneBlob.name)}
               onSetOn={(on) => void setOn([paneBlob], on)}
               onEdit={() => setEditing(paneBlob)}
               onDelete={() => remove([paneBlob])}
@@ -339,7 +404,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           )
         }
       >
-        <div ref={list} className="agents-rows">
+        <div ref={list} className="agents-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Blobs" />}
           {state === "empty" && (
             <EmptyState title="No blobs yet" action={newBlob}>
@@ -361,22 +426,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           {rows.length > 0 && (
             <RowGroup title="Yours" count={rows.length}>
               {rows.map((v) => (
-                <BlobRow
-                  key={v.blob.name}
-                  view={v}
-                  open={v.blob.name === shown}
-                  chosen={choice.chosen.has(v.blob.name)}
-                  current={v.blob.name === (current !== null && keyIds.includes(current) ? current : keyIds[0])}
-                  busy={busy || running.has(v.blob.name)}
-                  onOpen={(id) => {
-                    setCurrent(id);
-                    setShown(id);
-                  }}
-                  onChoose={choice.toggle}
-                  onOpenChat={() => onOpen(v.blob.name)}
-                  onRun={() => runNow(v.blob)}
-                  onSetOn={(on) => void setOn([v.blob], on)}
-                />
+                <BlobRow key={v.blob.name} view={v} open={v.blob.name === shown} chosen={choice.chosen.has(v.blob.name)} current={v.blob.name === keyAt} busy={busy || running.has(v.blob.name)} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
@@ -391,7 +441,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
                   lead={<span aria-hidden="true">!</span>}
                   tone="warn"
                   meta={[`Does not read as a blob: ${bad.reason}`]}
-                  current={bad.path === current}
+                  current={bad.path === keyAt}
+                  onFocus={setCurrent}
                   onOpen={(id) => {
                     setCurrent(id);
                     openFile(id);
@@ -432,21 +483,27 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   );
 }
 
+/** What a row does, by the blob's name: the page's verbs, kept the same across renders. */
+interface RowActs {
+  open: (id: string) => void;
+  focus: (id: string) => void;
+  openChat: (id: string) => void;
+  run: (id: string) => void;
+  setOn: (id: string, on: boolean) => void;
+}
+
 interface BlobRowProps {
   view: BlobView;
   open: boolean;
   chosen: boolean;
   current: boolean;
   busy: boolean;
-  onOpen: (id: string) => void;
+  acts: RowActs;
   onChoose: (id: string, extend?: boolean) => void;
-  onOpenChat: () => void;
-  onRun: () => void;
-  onSetOn: (on: boolean) => void;
 }
 
 /** A blob as a row: its face, what it does and when, its live state and when it last ran; its verbs under the pointer. */
-function BlobRow({ view, open, chosen, current, busy, onOpen, onChoose, onOpenChat, onRun, onSetOn }: BlobRowProps): ReactElement {
+const BlobRow = memo(function BlobRow({ view, open, chosen, current, busy, acts, onChoose }: BlobRowProps): ReactElement {
   const a = view.blob;
   const title = titleOf(a.name);
   const chip = blobChip(view.state);
@@ -469,16 +526,16 @@ function BlobRow({ view, open, chosen, current, busy, onOpen, onChoose, onOpenCh
       time={at !== null ? <When at={at} /> : ""}
       actions={
         <>
-          <IconButton tone="bare" label={`Open ${title}'s chat`} onClick={onOpenChat}>
+          <IconButton tone="bare" label={`Open ${title}'s chat`} onClick={() => acts.openChat(a.name)}>
             <ChatIcon size={14} />
           </IconButton>
           {a.job && (
-            <IconButton tone="bare" label={`Run ${title} now`} disabled={busy} onClick={onRun}>
+            <IconButton tone="bare" label={`Run ${title} now`} disabled={busy} onClick={() => acts.run(a.name)}>
               <PlayIcon size={13} title="" />
             </IconButton>
           )}
           {a.job && (
-            <IconButton tone="bare" label={paused ? `Resume ${title}'s schedule` : `Pause ${title}'s schedule`} disabled={busy} onClick={() => onSetOn(paused)}>
+            <IconButton tone="bare" label={paused ? `Resume ${title}'s schedule` : `Pause ${title}'s schedule`} disabled={busy} onClick={() => acts.setOn(a.name, paused)}>
               {paused ? <ResumeIcon size={13} title="" /> : <PauseIcon size={13} title="" />}
             </IconButton>
           )}
@@ -487,11 +544,12 @@ function BlobRow({ view, open, chosen, current, busy, onOpen, onChoose, onOpenCh
       open={open}
       chosen={chosen}
       current={current}
-      onOpen={onOpen}
+      onOpen={acts.open}
+      onFocus={acts.focus}
       onChoose={onChoose}
     />
   );
-}
+});
 
 interface BlobPaneProps {
   view: BlobView;
@@ -505,19 +563,6 @@ interface BlobPaneProps {
   onEdit: () => void;
   onDelete: () => void;
   onTrust: () => Promise<void>;
-}
-
-/** The Last run fact: when, and that it failed when it did. */
-function lastRunFact(last: LastRun | null): ReactElement | string {
-  if (!last) return lastRunWords(null);
-  if (last.at === null) return last.failed ? "Failed" : lastRunWords(null);
-  return last.failed ? (
-    <>
-      <When at={last.at} /> · failed
-    </>
-  ) : (
-    <When at={last.at} />
-  );
 }
 
 /** What a row opens: what it is doing now, its schedule and reach, its last runs, and what can be done with it. */
@@ -544,6 +589,11 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       {...(chip ? { status: chip } : {})}
       backLabel="Blobs"
       onClose={onClose}
+      headActs={
+        <button type="button" className="btn btn--sm" disabled={busy} onClick={onEdit}>
+          Edit
+        </button>
+      }
       primary={
         <>
           {a.job && (
@@ -563,16 +613,13 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
               {paused ? "Resume" : "Pause"}
             </button>
           )}
-          <button type="button" className="btn btn--ghost" disabled={busy} onClick={onEdit}>
-            Edit
-          </button>
         </>
       }
       menu={[...(a.job ? [{ label: paused ? "Resume" : "Pause", act: () => onSetOn(paused) }] : []), { label: "Edit", act: onEdit }]}
       danger={
         <>
           <span>Delete takes it away for good; its thread stays as a chat.</span>
-          <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy} onConfirm={onDelete} />
+          <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={onDelete} />
         </>
       }
     >
