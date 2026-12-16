@@ -84,6 +84,97 @@ describe("the same toast twice", () => {
   });
 });
 
+describe("toasts that hold something of their own", () => {
+  it("are never counted into one another: two trashes keep two Undos", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    render(<ToastHost />);
+    act(() => {
+      toast.success("Moved 2 items to the Trash", { action: { label: "Undo", run: first } });
+      toast.success("Moved 2 items to the Trash", { action: { label: "Undo", run: second } });
+    });
+    const undos = screen.getAllByRole("button", { name: "Undo" });
+    expect(undos).toHaveLength(2);
+    fireEvent.click(undos[1]!);
+    expect(first).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(second).toHaveBeenCalledOnce();
+  });
+
+  it("keeps its count through an update, and an update that matches another is counted into it", () => {
+    render(<ToastHost />);
+    act(() => void toast.success("Exported"));
+    let h = toast.progress("Exporting");
+    act(() => void (h = toast.progress("Exporting")));
+    act(() => h.update("success", "Exported"));
+    expect(titles()).toEqual(["Exporting", "Exported"]);
+    expect(document.querySelector(".kos-toast-count")?.textContent).toBe("2");
+  });
+});
+
+describe("a toast's link", () => {
+  it("goes to an app route in place, to an https page in a new tab, and nowhere else", () => {
+    render(<ToastHost />);
+    act(() => {
+      toast("App", { link: { label: "Open", href: "#/files/a.md" } });
+      toast("Web", { link: { label: "Site", href: "https://example.com/help" } });
+      toast("Bad", { link: { label: "Run", href: "javascript:alert(1)" } });
+    });
+    expect(screen.getByRole("link", { name: "Open" }).getAttribute("target")).toBeNull();
+    const site = screen.getByRole("link", { name: "Site" });
+    expect([site.getAttribute("target"), site.getAttribute("rel")]).toEqual(["_blank", "noopener noreferrer"]);
+    expect(screen.queryByRole("link", { name: "Run" })).toBeNull();
+  });
+
+  it("puts the toast away when followed, without onDismiss", () => {
+    const gone = vi.fn();
+    render(<ToastHost />);
+    act(() => void toast("Made the folder Receipts", { link: { label: "Open", href: "#/files/Receipts" }, onDismiss: gone }));
+    fireEvent.click(screen.getByRole("link", { name: "Open" }));
+    expect(titles()).toEqual([]);
+    expect(gone).not.toHaveBeenCalled();
+  });
+});
+
+describe("holding the stack", () => {
+  const box = (): HTMLElement => document.querySelector(".kos-toasts")!;
+
+  it("is held by the pointer and the focus apart: the pointer leaving does not let go of a focused toast", () => {
+    render(<ToastHost />);
+    act(() => void toast.success("Archived “Groceries”", { action: { label: "Undo", run: () => undefined } }));
+    fireEvent.pointerEnter(box(), { pointerType: "mouse" });
+    act(() => screen.getByRole("button", { name: "Undo" }).focus());
+    fireEvent.pointerLeave(box(), { pointerType: "mouse" });
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(titles()).toEqual(["Archived “Groceries”"]);
+  });
+
+  it("lets go once the focused toast is gone, so the rest still time out", () => {
+    render(<ToastHost />);
+    let h = toast.success("A", { action: { label: "Undo", run: () => undefined } });
+    act(() => {
+      h = toast.success("A", { action: { label: "Undo", run: () => undefined } });
+      toast.success("B");
+    });
+    act(() => screen.getAllByRole("button", { name: "Undo" })[0]!.focus());
+    act(() => h.dismiss());
+    // Gone from the page once its way out is done, the focus with it, and no blur to say so.
+    act(() => vi.advanceTimersByTime(1_000));
+    act(() => vi.advanceTimersByTime(TOAST_ACTION_MS));
+    expect(titles()).toEqual([]);
+  });
+
+  it("starts clean when the host is mounted again", () => {
+    const { unmount } = render(<ToastHost />);
+    act(() => void toast.success("Saved"));
+    fireEvent.pointerEnter(box(), { pointerType: "mouse" });
+    unmount();
+    render(<ToastHost />);
+    act(() => vi.advanceTimersByTime(TOAST_MS.success));
+    expect(titles()).toEqual([]);
+  });
+});
+
 describe("the stack", () => {
   it("shows three at most, newest first, and the rest wait their turn", () => {
     render(<ToastHost />);
@@ -166,6 +257,26 @@ describe("a toast's buttons", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(titles()).toEqual([]);
     expect(document.activeElement).toBe(list);
+  });
+
+  it("takes F8 once per press, and a second F8 to the page's home when where it came from is gone", () => {
+    render(
+      <>
+        <main>
+          <button type="button">The list</button>
+        </main>
+        <ToastHost />
+      </>,
+    );
+    act(() => void toast.success("Moved a.md to the Trash", { action: { label: "Undo", run: () => undefined } }));
+    const list = screen.getByRole("button", { name: "The list" });
+    list.focus();
+    fireEvent.keyDown(document, { key: "F8" });
+    fireEvent.keyDown(document, { key: "F8", repeat: true });
+    expect(document.activeElement?.textContent).toBe("Undo");
+    list.remove();
+    fireEvent.keyDown(document, { key: "F8" });
+    expect(document.activeElement?.tagName).toBe("MAIN");
   });
 
   it("links to a place in the app", () => {

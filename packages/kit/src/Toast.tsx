@@ -25,7 +25,11 @@ export interface ToastAction {
   run: () => void;
 }
 
-/** A place in the app the toast is about, opened by its link: the file it made, the chat it moved. */
+/**
+ * A place the toast is about, opened by its link: an app route (`#/...`), or
+ * an https page, opened in a new tab. Anything else is dropped. Following the
+ * link puts the toast away without `onDismiss`: it was answered, not waved off.
+ */
 export interface ToastLink {
   label: string;
   href: string;
@@ -90,11 +94,34 @@ interface Clock {
 
 let entries: readonly ToastEntry[] = [];
 let next = 1;
-let held = false;
+/** Held while the pointer is on the stack, and while the focus is in it: either keeps every toast on screen. */
+const holds = { pointer: false, focus: false };
+const held = (): boolean => holds.pointer || holds.focus;
 const clocks = new Map<number, Clock>();
 const listeners = new Set<() => void>();
 
 const keyOf = (e: Pick<ToastEntry, "variant" | "title" | "description">): string => `${e.variant}\u0000${e.title}\u0000${e.description ?? ""}`;
+
+/**
+ * Whether the same words again may be counted into this one: only a toast
+ * that holds nothing of its own. Two Undos for two trashes are two toasts,
+ * however alike their words.
+ */
+const countable = (e: Pick<ToastEntry, "variant" | "action" | "link" | "onDismiss">): boolean => e.variant !== "progress" && !e.action && !e.link && !e.onDismiss;
+
+/** The same countable toast already shown or waiting, other than `id`. */
+const twinOf = (e: ToastEntry, id = 0): ToastEntry | undefined => (countable(e) ? entries.find((x) => x.id !== id && countable(x) && keyOf(x) === keyOf(e)) : undefined);
+
+/** A link the toast may carry: an app route, or an https page. */
+function safeLink(link: ToastLink | undefined): ToastLink | undefined {
+  if (!link) return undefined;
+  if (link.href.startsWith("#/")) return link;
+  try {
+    return new URL(link.href).protocol === "https:" ? link : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** On screen: the oldest few; the rest wait. */
 const visible = (): readonly ToastEntry[] => entries.slice(0, TOAST_MOST);
@@ -107,7 +134,7 @@ function changed(list: readonly ToastEntry[]): void {
 
 /** Start the timer of every toast on screen that has time and is not held; a waiting toast's time starts when it shows. */
 function run(): void {
-  if (held) return;
+  if (held()) return;
   const now = Date.now();
   for (const e of visible()) {
     const c = clocks.get(e.id);
@@ -152,13 +179,14 @@ function say(e: Pick<ToastEntry, "variant" | "title" | "description" | "action">
 }
 
 function entryOf(id: number, variant: ToastVariant, title: string, options: ToastOptions, count: number): ToastEntry {
-  const { duration: _, ...rest } = options;
-  return { ...rest, id, variant, title: tidy(title), count };
+  const { duration: _, link, ...rest } = options;
+  const safe = safeLink(link);
+  return { ...rest, ...(safe ? { link: safe } : {}), id, variant, title: tidy(title), count };
 }
 
 function show(variant: ToastVariant, title: string, options: ToastOptions = {}): ToastHandle {
   const fresh = entryOf(0, variant, title, options, 1);
-  const twin = variant === "progress" ? undefined : entries.find((e) => keyOf(e) === keyOf(fresh));
+  const twin = twinOf(fresh);
   if (twin) {
     restart(twin.id, toastDuration(variant, options));
     say(fresh);
@@ -176,10 +204,18 @@ function handle(id: number): ToastHandle {
   return {
     id,
     update: (variant, title, options = {}) => {
-      if (!entries.some((e) => e.id === id)) return;
-      const e = entryOf(id, variant, title, options, 1);
-      restart(id, toastDuration(variant, options));
+      const was = entries.find((e) => e.id === id);
+      if (!was) return;
+      const e = entryOf(id, variant, title, options, was.count);
       say(e);
+      // Now the same as one already shown: counted into it, not a second of it.
+      const twin = twinOf(e, id);
+      if (twin) {
+        close(id, false);
+        restart(twin.id, toastDuration(variant, options));
+        return changed(entries.map((x) => (x.id === twin.id ? { ...x, count: x.count + e.count } : x)));
+      }
+      restart(id, toastDuration(variant, options));
       changed(entries.map((x) => (x.id === id ? e : x)));
     },
     dismiss: () => close(id, false),
@@ -228,9 +264,11 @@ const subscribe = (l: () => void): (() => void) => {
 const snapshot = (): readonly ToastEntry[] => entries;
 
 /** Hold every toast on screen while it is being read (the pointer or the focus in the stack), each its time left once let go. */
-function hold(on: boolean): void {
-  if (held === on) return;
-  held = on;
+function hold(by: keyof typeof holds, on: boolean): void {
+  if (holds[by] === on) return;
+  const was = held();
+  holds[by] = on;
+  if (held() === was) return;
   if (on) for (const c of clocks.values()) stop(c);
   else run();
 }
@@ -266,13 +304,26 @@ const SWIPE_SPEED = 500;
  */
 let cameFrom: HTMLElement | null = null;
 
-function giveBack(): void {
-  if (cameFrom?.isConnected && document.activeElement?.closest(".kos-toasts")) cameFrom.focus({ preventScroll: true });
+/** The focus back where it came from, when it is still there and the focus is still in the toasts. Whether it went. */
+/** The focus hold let go once the focus is no longer in the stack: a focused toast that went took it to the body, with no blur to say so. */
+function lost(): void {
+  if (holds.focus && !document.activeElement?.closest(".kos-toasts")) {
+    hold("focus", false);
+    cameFrom = null;
+  }
+}
+
+function giveBack(): boolean {
+  const back = Boolean(cameFrom?.isConnected && document.activeElement?.closest(".kos-toasts"));
+  if (back) cameFrom!.focus({ preventScroll: true });
   cameFrom = null;
+  return back;
 }
 
 function Card({ e }: { e: ToastEntry }): ReactElement {
   const drag = useDragControls();
+  // Gone from the page, it may have taken the focus with it.
+  useEffect(() => lost, []);
   const Mark = MARK[e.variant];
   const settle = (work?: () => void): void => {
     work?.();
@@ -318,7 +369,7 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
         {e.description && <p className="kos-toast-desc">{toastWords(e.description)}</p>}
       </div>
       {e.link && (
-        <a className="kos-toast-act" href={e.link.href} onClick={() => settle(() => undefined)}>
+        <a className="kos-toast-act" href={e.link.href} {...(e.link.href.startsWith("#/") ? {} : { target: "_blank", rel: "noopener noreferrer" })} onClick={() => settle(() => undefined)}>
           {e.link.label}
         </a>
       )}
@@ -338,10 +389,12 @@ function Card({ e }: { e: ToastEntry }): ReactElement {
  * The one place toasts are drawn, mounted once by each app: bottom right at
  * a desk, lifted clear of anything matching `avoid` (the composer); full
  * width under the top bar on a phone (kit.css). Newest nearest the corner,
- * and first in the tab order. F8 takes the focus to the newest; Escape puts
- * the focused one away. Heard through the one announcer, an error at once.
+ * and first in the tab order. F8 takes the focus to the newest and, pressed
+ * again, back where it came from, or to the first of `home` that is there
+ * when that is gone; Escape puts the focused one away. Heard through the one
+ * announcer, an error at once.
  */
-export function ToastHost({ avoid }: { avoid?: string }): ReactElement {
+export function ToastHost({ avoid, home = "main" }: { avoid?: string; home?: string }): ReactElement {
   const list = useSyncExternalStore(subscribe, snapshot, snapshot);
   const shown = list.slice(0, TOAST_MOST);
   const region = useRef<HTMLElement>(null);
@@ -349,18 +402,30 @@ export function ToastHost({ avoid }: { avoid?: string }): ReactElement {
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent): void => {
-      if (ev.key !== TOAST_KEY || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (ev.key !== TOAST_KEY || ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const box = region.current;
       const into = box?.querySelector<HTMLElement>(".kos-toast button, .kos-toast a");
       if (!box || !into) return;
       ev.preventDefault();
-      if (box.contains(document.activeElement)) return giveBack();
+      if (box.contains(document.activeElement)) {
+        if (giveBack()) return;
+        const to = home.split(",").map((sel) => document.querySelector<HTMLElement>(sel.trim())).find(Boolean);
+        if (to && !to.hasAttribute("tabindex") && !to.matches("input, textarea, select, button, a[href]")) to.tabIndex = -1;
+        to?.focus({ preventScroll: true });
+        return;
+      }
       cameFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       into.focus();
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      // Nothing held and nowhere to go back to once the host is gone: a host mounted again starts clean.
+      hold("pointer", false);
+      hold("focus", false);
+      cameFrom = null;
+    };
+  }, [home]);
 
   // Clear of the composer: while toasts show, the stack sits above any `avoid` box under its corner.
   useEffect(() => {
@@ -384,13 +449,13 @@ export function ToastHost({ avoid }: { avoid?: string }): ReactElement {
 
   // Nothing left to hold once the last toast goes under the pointer.
   useEffect(() => {
-    if (!any) hold(false);
+    if (!any) hold("pointer", false);
   }, [any]);
 
   const blur = (ev: FocusEvent): void => {
     const to = ev.relatedTarget;
     if (to instanceof Node && ev.currentTarget.contains(to)) return;
-    hold(false);
+    hold("focus", false);
     cameFrom = null;
   };
 
@@ -400,10 +465,10 @@ export function ToastHost({ avoid }: { avoid?: string }): ReactElement {
       ref={region}
       className="kos-toasts"
       aria-label={`Notifications (${TOAST_KEY})`}
-      onPointerEnter={(ev) => ev.pointerType !== "touch" && hold(true)}
-      onPointerLeave={(ev) => ev.pointerType !== "touch" && hold(false)}
+      onPointerEnter={(ev) => ev.pointerType !== "touch" && hold("pointer", true)}
+      onPointerLeave={(ev) => ev.pointerType !== "touch" && hold("pointer", false)}
       onFocus={(ev) => {
-        hold(true);
+        hold("focus", true);
         const from = ev.relatedTarget;
         if (from instanceof HTMLElement && !from.closest(".kos-toasts")) cameFrom = from;
       }}
@@ -423,6 +488,6 @@ export function ToastHost({ avoid }: { avoid?: string }): ReactElement {
 export function clearToasts(): void {
   for (const c of clocks.values()) stop(c);
   clocks.clear();
-  held = false;
+  holds.pointer = holds.focus = false;
   changed([]);
 }
