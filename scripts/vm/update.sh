@@ -12,9 +12,14 @@
 # GitHub check run and suite on that commit passed, builds it (`kosc
 # build`), and restarts KOS onto it (`kosc up -d`) only while no chat is
 # mid-turn. A failed build leaves the running KOS as it was. A commit that
-# changes Compose, an image, the updater or a workflow is never taken: it
-# waits for a hand update. It writes what it did to a status file KOS
-# shows in Settings, System, and to journald.
+# changes what builds or what runs as root (a Dockerfile, a Compose file,
+# the updater, a workflow, a symlink) is never taken: it waits for a hand
+# update. Compose never reads the checkout: kosc runs the root-owned copy
+# setup.sh deployed to /srv/kos/deploy. It writes what it did to a status
+# file KOS shows in Settings, System, and to journald.
+#
+#   kos-update seal    what setup.sh runs: records the deployed Compose
+#                      project and the checkout's git config and hooks
 #
 # KOS's home belongs to the container (uid 10001), so everything this
 # script reads or writes there it does as that uid (setpriv): a link or a
@@ -32,6 +37,12 @@ SRC="$ROOT$KOS_DIR/src"
 ENV_FILE="$ROOT$KOS_DIR/env"
 COMPOSE_ENV="$ROOT$KOS_DIR/compose.env"
 BUILT_MARK="$ROOT$KOS_DIR/.built-commit"
+# What setup.sh deployed by hand: the Compose file kosc runs, and the seals this checks against.
+DEPLOY="$ROOT$KOS_DIR/deploy"
+CONFIG_SEAL="$DEPLOY/config.json"
+GIT_SEAL="$DEPLOY/git.seal"
+# Who must own the checkout's .git; a test's own uid in tests.
+OWNER_UID="${KOS_UPDATE_OWNER_UID:-0}"
 KOSC="$ROOT/usr/local/bin/kosc"
 STATE_DIR="$ROOT/var/lib/kos-update"
 STATE="$STATE_DIR/state"
@@ -122,12 +133,12 @@ REQUESTS="$UPDATE_DIR/requests"
 
 # read_kos file max: at most max+1 bytes of a file in KOS's home, read as KOS; nothing when there is none.
 read_kos() {
-  as_kos "${LIMIT[@]}" head -c "$(($2 + 1))" -- "$1" 2>/dev/null || true
+  as_kos ${LIMIT[@]+"${LIMIT[@]}"} head -c "$(($2 + 1))" -- "$1" 2>/dev/null || true
 }
 
 # kos_jq args...: jq over what KOS wrote (on stdin), run as KOS, never as root.
 kos_jq() {
-  as_kos "${LIMIT[@]}" jq "$@"
+  as_kos ${LIMIT[@]+"${LIMIT[@]}"} jq "$@"
 }
 
 # ---------------------------------------------------------------------------
@@ -210,8 +221,41 @@ read_request() {
 # ---------------------------------------------------------------------------
 # The checkout, GitHub's checks and KOS.
 
+# Git as root on the checkout, with nothing from outside the checkout's
+# sealed config: no system or global config, no fsmonitor, no hooks, no
+# filter, the checkout alone trusted.
 git_src() {
-  git -C "$SRC" "$@"
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    git -c core.fsmonitor= -c core.hooksPath=/dev/null -c "safe.directory=$SRC" \
+    -c filter.lfs.smudge= -c filter.lfs.clean= -c filter.lfs.process= -c filter.lfs.required=false \
+    -C "$SRC" "$@"
+}
+
+# git_seal: a hash of the checkout's .git/config and its hooks, names and contents.
+git_seal() {
+  {
+    cat "$SRC/.git/config" 2>/dev/null || true
+    if [[ -d "$SRC/.git/hooks" ]]; then
+      (cd "$SRC/.git" && find hooks -type f | LC_ALL=C sort | while IFS= read -r f; do
+        printf '\n== %s\n' "$f"
+        cat "$f"
+      done)
+    fi
+  } | openssl dgst -sha256 -r | cut -d' ' -f1
+}
+
+# git_problem: why git must not run as root on the checkout, or nothing:
+# its .git not root's, or its config or hooks changed since setup.sh sealed them.
+git_problem() {
+  local stranger
+  stranger="$(find "$SRC/.git" "$SRC/.git/config" "$SRC/.git/hooks" -maxdepth 0 ! -user "$OWNER_UID" 2>/dev/null | head -n 1)"
+  if [[ -n "$stranger" ]]; then
+    echo "${stranger#"$ROOT"} is not root's"
+  elif [[ ! -f "$GIT_SEAL" ]]; then
+    echo "nothing is sealed yet; run setup.sh --auto-update"
+  elif [[ "$(git_seal)" != "$(cat "$GIT_SEAL")" ]]; then
+    echo "the checkout's .git/config or hooks changed since setup.sh sealed them; read them, then run setup.sh --auto-update"
+  fi
 }
 
 BRANCH=""
@@ -226,6 +270,8 @@ inspect_checkout() {
     PROBLEM="$KOS_DIR/src is not a git checkout"
     return
   fi
+  PROBLEM="$(git_problem)"
+  [[ -z "$PROBLEM" ]] || return 0
   if [[ -n "$(git_src status --porcelain 2>/dev/null)" ]]; then
     PROBLEM="$KOS_DIR/src has local changes"
     return
@@ -299,46 +345,85 @@ ci_state() {
   printf '%s' "$state"
 }
 
-# What an update must never take unattended: the files that decide what runs
-# as root on this machine (Compose, the images, the updater and setup) and
-# the workflows whose passing is the gate. A change to any is applied by hand.
-HELD_FILES='^(docker-compose\.ya?ml|compose\.ya?ml|(.*/)?Dockerfile[^/]*|(.*/)?[^/]*\.Dockerfile|docker/.*|\.dockerignore|scripts/vm/.*|\.github/workflows/.*)$'
+# What an update must never take unattended: what builds the images and
+# what runs as root on this machine (any Dockerfile or Compose file, the
+# images' folder and ignore list, the updater and setup), and the workflows
+# whose passing is the gate. A Compose file is never read from the checkout
+# (kosc runs /srv/kos/deploy's), but a new one is held too, for the owner
+# to deploy by hand. Matched on every path a commit touches, renames split.
+HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(^|/)\.dockerignore$|^scripts/vm/|^\.github/workflows/'
 
-# held_files from to: the files between two commits an update must not take, one per line.
-held_files() {
-  git_src diff --name-only "$1" "$2" 2>/dev/null | grep -E "$HELD_FILES" || true
+# HELD: the files between two commits an update must not take, and every
+# symlink added, changed or removed (git mode 120000). NUL-separated, so a
+# file name of any characters is read whole; renames as a delete and an add.
+HELD=()
+held_between() {
+  HELD=()
+  local meta path
+  while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+    if [[ "$meta" == *120000* ]]; then
+      HELD+=("$path (a symlink)")
+    elif [[ "$path" =~ $HELD_FILES ]]; then
+      HELD+=("$path")
+    fi
+  done < <(git_src diff --no-renames --no-ext-diff --no-textconv --raw -z "$1" "$2" 2>/dev/null || true)
 }
 
-# compose_problem: why the Compose project, as the checkout now has it,
-# reaches beyond what KOS's own file does; nothing when it does not. A
-# second wall behind held_files, read from Compose's own resolved config.
-compose_problem() {
-  local config
-  config="$("$KOSC" config --format json 2>/dev/null)" || {
-    echo "kosc config failed"
+# held_json from to: HELD as a JSON array on one line.
+held_json() {
+  held_between "$1" "$2"
+  jq -cn '$ARGS.positional' --args ${HELD[@]+"${HELD[@]}"}
+}
+
+# held_words: HELD for a line of the log and the status.
+held_words() {
+  local IFS=,
+  local list="${HELD[*]:0:5}"
+  printf '%s%s' "${list//,/, }" "$([[ ${#HELD[@]} -le 5 ]] || echo ", and $((${#HELD[@]} - 5)) more")"
+}
+
+# resolved_config: the Compose project kosc runs, as Compose resolves it,
+# without what may change between two of setup.sh's runs: the environment
+# (keys rotate in the env file) and the version build arguments. Parsed as
+# KOS, never as root.
+resolved_config() {
+  "$KOSC" config --format json 2>/dev/null | kos_jq -cS '
+    del(.services[]?.environment)
+    | .services |= map_values(
+        if .build.args then
+          .build.args |= del(.KOS_VERSION_SHA, .KOS_VERSION_DATE, .KOS_VERSION_BRANCH, .KOS_VERSION_REPO)
+          | if .build.args == {} then del(.build.args) else . end
+        else . end)'
+}
+
+# config_problem: why the Compose project is not the one setup.sh deployed, or nothing.
+config_problem() {
+  local now
+  [[ -f "$CONFIG_SEAL" ]] || { echo "the deployed Compose project is not recorded; run setup.sh --auto-update"; return; }
+  now="$(resolved_config)" || { echo "kosc config failed"; return; }
+  [[ -n "$now" && "$now" == "$(cat "$CONFIG_SEAL")" ]] ||
+    echo "the Compose project is not the one setup.sh deployed; read it (kosc config), then run setup.sh --auto-update"
+}
+
+# seal [--check]: records what setup.sh deployed; with --check, says whether it is recorded as it is now.
+seal() {
+  local config git
+  inspect_seal_inputs
+  config="$(resolved_config)" || die "kosc config failed"
+  [[ -n "$config" ]] || die "kosc config said nothing"
+  git="$(git_seal)"
+  if [[ "${1:-}" == --check ]]; then
+    [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" ]]
     return
-  }
-  jq -r --arg root "$KOS_DIR/" '
-    .services // {} | to_entries[] | .key as $name | .value as $s
-    | [
-        (if $s.privileged == true then "privileged" else empty end),
-        (if ($s.pid // "") == "host" then "pid: host" else empty end),
-        (if ($s.ipc // "") == "host" then "ipc: host" else empty end),
-        (if ($s.userns_mode // "") == "host" then "userns_mode: host" else empty end),
-        (if ($s.network_mode // "") == "host" then "network_mode: host" else empty end),
-        (if ($s.devices // []) | length > 0 then "devices" else empty end),
-        (($s.cap_add // []) - (if $name == "browser" then ["NET_ADMIN", "SETUID", "SETGID", "SETPCAP"] else [] end)
-          | if length > 0 then "cap_add \(join(","))" else empty end),
-        (($s.security_opt // [])[] | select(test("unconfined|systempaths")) | "security_opt \(.)"),
-        (($s.volumes // [])[] | select(.type != "tmpfs")
-          | if .type == "volume" then "named volume \(.source // "anonymous")"
-            elif .type != "bind" then "\(.type) mount"
-            elif ((.source // "") | startswith($root) | not) then "a mount of \(.source)"
-            else empty end),
-        (if ($s.build.entitlements // []) | length > 0 then "build entitlements" else empty end),
-        (if ($s.build.additional_contexts // {}) | length > 0 then "build additional_contexts" else empty end),
-        (if $s.build.privileged == true then "a privileged build" else empty end)
-      ][] | "\($name): \(.)"' <<<"$config" 2>/dev/null | head -n 5 | paste -sd ';' - || echo "its config could not be read"
+  fi
+  mkdir -p "$DEPLOY"
+  printf '%s\n' "$config" >"$CONFIG_SEAL"
+  printf '%s\n' "$git" >"$GIT_SEAL"
+  log "sealed the deployed Compose project and $KOS_DIR/src/.git"
+}
+
+inspect_seal_inputs() {
+  [[ -f "$DEPLOY/docker-compose.yml" ]] || die "$KOS_DIR/deploy/docker-compose.yml is missing; run setup.sh"
 }
 
 # The commit the running KOS was built from, by its image's label; nothing for an image from before labels.
@@ -418,7 +503,7 @@ write_status() {
     --argjson tick "$NOW" --argjson enabled "$([[ "$ENABLED" -eq 1 ]] && echo true || echo false)" --argjson hour "$HOUR" \
     --arg tz "$TZ_NAME" --arg branch "$BRANCH" --arg problem "$CONFIG_PROBLEM" \
     --arg state "$STATE_NOW" --arg detail "$DETAIL" \
-    --arg avail_sha "$(state_get avail_sha)" --arg avail_count "$(state_get avail_count)" --arg avail_ci "$(state_get avail_ci)" --arg avail_held "$(state_get avail_held)" \
+    --arg avail_sha "$(state_get avail_sha)" --arg avail_count "$(state_get avail_count)" --arg avail_ci "$(state_get avail_ci)" --argjson avail_held "$(state_get avail_held | grep . || echo '[]')" \
     --arg checked "$(state_get checked_at)" --arg requested "$(state_get now_since)" \
     --arg result "$(state_get last_result)" --arg from "$(state_get last_from)" --arg to "$(state_get last_to)" \
     --arg started "$(state_get last_started)" --arg finished "$(state_get last_finished)" --arg error "$(state_get last_error)" \
@@ -427,7 +512,7 @@ write_status() {
      {v: 1, tick: $tick, enabled: $enabled, hour: $hour, tz: $tz, branch: ($branch | str), problem: ($problem | str),
       state: $state, detail: ($detail | str), checkedAt: ($checked | num), requested: ($requested | num),
       available: (if $avail_sha == "" then null else
-        {sha: $avail_sha, count: ($avail_count | num), ci: $avail_ci, held: (if $avail_held == "" then [] else ($avail_held | split(",")) end)} end),
+        {sha: $avail_sha, count: ($avail_count | num), ci: $avail_ci, held: $avail_held} end),
       last: (if $result == "" then null else
         {result: $result, from: ($from | str), to: ($to | str), started: ($started | num), finished: ($finished | num), error: ($error | str)} end)}')"
   as_kos mkdir -p -- "$UPDATE_DIR" "$REQUESTS" 2>/dev/null || true
@@ -486,15 +571,15 @@ set_available() {
   state_set avail_sha "$target"
   state_set avail_count "$count"
   state_set avail_ci "$ci"
-  state_set avail_held "$(held_files "$(git_src rev-parse HEAD)" "$target" | paste -sd , -)"
+  state_set avail_held "$(held_json "$(git_src rev-parse HEAD)" "$target")"
 }
 
-# compose_ok sha: the Compose project reaches no further than KOS's own file; else the update stops there.
+# compose_ok sha: kosc runs the Compose project setup.sh deployed, as it was; else the update stops there.
 compose_ok() {
   local problem
-  problem="$(compose_problem)"
+  problem="$(config_problem)"
   [[ -z "$problem" ]] && return 0
-  finish held "$1" "needs a hand update: its Compose project asks for more than KOS's ($problem)"
+  finish held "$1" "needs a hand update: $problem"
   return 1
 }
 
@@ -532,10 +617,9 @@ update() {
     esac
     # Compose, the images, the updater and the workflows are never taken unattended: CI runs the
     # commit's own workflows, so it is no defence against whoever pushed them.
-    local held
-    held="$(held_files "$head" "$target" | paste -sd , -)"
-    if [[ -n "$held" ]]; then
-      finish held "$target" "needs a hand update: it changes $held"
+    held_between "$head" "$target"
+    if [[ ${#HELD[@]} -gt 0 ]]; then
+      finish held "$target" "needs a hand update: it changes $(held_words)"
       return
     fi
     if ! git_src merge -q --ff-only "$target" >/dev/null 2>&1; then
@@ -639,8 +723,13 @@ main() {
   local cmd="${1:-tick}" since waiting today
   case "$cmd" in
     tick | now) ;;
-    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
-    *) die "unknown command: $cmd (tick or now)" ;;
+    seal)
+      [[ "$(id -u)" -eq 0 ]] || die "run as root"
+      seal "${2:-}"
+      exit
+      ;;
+    -h | --help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0"; exit 0 ;;
+    *) die "unknown command: $cmd (tick, now or seal)" ;;
   esac
   [[ "$(id -u)" -eq 0 ]] || die "run as root"
   have jq || die "jq is not installed"
@@ -674,7 +763,8 @@ main() {
   else
     check
   fi
-  BRANCH="${BRANCH:-$(git_src symbolic-ref -q --short HEAD 2>/dev/null || true)}"
+  # No git as root on a checkout that is not as sealed, even for the status.
+  [[ -n "$BRANCH" || -n "$(git_problem)" ]] || BRANCH="$(git_src symbolic-ref -q --short HEAD 2>/dev/null || true)"
   write_status
 }
 
