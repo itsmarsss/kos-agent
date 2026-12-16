@@ -49,6 +49,23 @@ describe("a change after KOS restarted under the tab", () => {
     expect(reach().stale).toBe(false);
   });
 
+  it("fetches a key when the page has none, and goes again once", async () => {
+    document.head.innerHTML = "";
+    const sent: (string | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, init?: RequestInit) => {
+        if (path === "/") return Promise.resolve(page("new"));
+        const key = (init?.headers as Record<string, string>)["x-kos-write"];
+        sent.push(key);
+        return Promise.resolve(key === "new" ? json(200, { ok: true }) : json(403, { error: "A change to KOS needs this boot's write key.", code: "write-key" }));
+      }),
+    );
+    await api.renameConversation("c1", "x");
+    expect(sent).toEqual([undefined, "new"]);
+    expect(changeHeaders()["x-kos-write"]).toBe("new");
+  });
+
   it("asks for a reload when the key cannot be renewed, without the terminal's words", async () => {
     vi.stubGlobal(
       "fetch",

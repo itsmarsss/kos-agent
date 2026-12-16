@@ -1502,8 +1502,9 @@ export function onUnauthorized(listener: () => void): () => void {
  * 401 told to the token prompt. Each one tells `reach` whether KOS answered,
  * and one that never arrived throws `Unreached` rather than the browser's
  * "Failed to fetch". A change refused for an old write key (KOS restarted
- * under this tab) renews the key from the page KOS serves now and goes
- * again, once; past that the page is stale and says so.
+ * under this tab), or for none at all (a page that came without KOS's meta),
+ * fetches the key from the page KOS serves now and goes again, once; past
+ * that the page is stale and says so.
  */
 export async function kosFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const change = (init.method ?? "GET").toUpperCase() !== "GET";
@@ -1521,7 +1522,8 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   };
   const given = init.headers as Record<string, string> | undefined;
   let res = await send(given);
-  if (change && given?.[WRITE_HEADER] !== undefined && (await refusedForKey(res))) {
+  // Refused for its key, or for having none (a page opened without KOS's meta, as a navigation by the extension loads it).
+  if (change && (await refusedForKey(res))) {
     const key = await renewWriteKey();
     if (key === undefined) {
       wentStale();
