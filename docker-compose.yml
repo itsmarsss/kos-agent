@@ -6,7 +6,14 @@ name: kos
 
 services:
   kos:
-    build: .
+    build:
+      context: .
+      # The commit it is built from, as KOS's version; kosc sets these (docs/configuration.md, Version).
+      args:
+        KOS_VERSION_SHA: ${KOS_VERSION_SHA:-}
+        KOS_VERSION_DATE: ${KOS_VERSION_DATE:-}
+        KOS_VERSION_BRANCH: ${KOS_VERSION_BRANCH:-}
+        KOS_VERSION_REPO: ${KOS_VERSION_REPO:-}
     image: kos:local
     container_name: kos
     restart: unless-stopped
