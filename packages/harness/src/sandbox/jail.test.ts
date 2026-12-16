@@ -91,6 +91,8 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     expect(kosSecretFiles({ KOS_VAULT_DIR: "/srv/vault" })).toEqual(expect.arrayContaining(["/srv/vault", "/srv/vault.seq"]));
     // The Google sign-in wherever KOS_GOOGLE_DIR puts it.
     expect(kosSecretFiles({ KOS_GOOGLE_DIR: "/srv/google" })).toContain("/srv/google");
+    // Push keys moved out of ~/.kos are still never read.
+    expect(kosSecretFiles({ KOS_WEBPUSH_KEY_FILE: "/srv/keys/vapid.key", KOS_APNS_KEY_FILE: "/srv/keys/apns.p8" })).toEqual(expect.arrayContaining(["/srv/keys/vapid.key", "/srv/keys/apns.p8"]));
     expect(sandboxProfile({ workspaceRoot: "/w", homes: [], secretFiles: kosSecretFiles({ KOS_VAULT_DIR: "/srv/vault" }) })).toMatch(/\(deny file-read\*[^\n]*\(subpath "\/srv\/vault"\)/);
   });
 
