@@ -239,8 +239,11 @@ function block(el: Element, ctx: Context): string {
   if (heading) return `${"#".repeat(Number(heading[1]))} ${inline(el.childNodes, ctx).replace(/\\\n/g, " ").trim().replace(/(#+)$/, "\\$1")}`;
   switch (tag) {
     case "p": {
-      const text = paragraph(inline(el.childNodes, ctx));
-      return text && hasClass(el, "byline") ? wrap("*", text) : text;
+      if (!hasClass(el, "byline")) return paragraph(inline(el.childNodes, ctx));
+      // The byline's parts are chips on the page, apart by their boxes; in words they need a separator.
+      const parts = el.childNodes.map((c) => paragraph(inline([c], ctx)).trim()).filter(Boolean);
+      const text = parts.join(" · ");
+      return text ? wrap("*", text) : text;
     }
     case "ul":
     case "ol":

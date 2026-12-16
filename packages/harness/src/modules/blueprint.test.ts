@@ -160,6 +160,11 @@ describe("a blueprint", () => {
     expect(got.page.html).toContain("FROM side_biz_tx");
     expect(got.page.capabilities?.writes?.[0]?.table).toBe("side_biz_tx");
     expect(got.page.headline?.query).toBe("SELECT SUM(amount) FROM side_biz_tx");
+    // A page whose id is taken already is never written over by an import.
+    pages.writeHtml(null, { id: "more_biz_board", title: "Mine", html: "<h1>Mine</h1>" });
+    expect(() => instantiateBlueprint({ db: ws.db, manifest, migrator, pages, crons }, "b", blueprint, "More biz")).toThrow(/more_biz_board is already there/);
+    const mine = pages.get("more_biz_board");
+    expect(mine?.kind === "html" && mine.page.html).toBe("<h1>Mine</h1>");
   });
 
   /*

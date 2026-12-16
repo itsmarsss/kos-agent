@@ -5808,7 +5808,7 @@ export class Kernel {
       if (verb === "query") return await pageQuery(this.workspace.reader, this.pageQueries, bridge, body.sql, body.params, { key: id });
       if (verb === "write") return Array.isArray(body.writes) ? pageWrites(this.workspace.db, bridge, body.writes) : pageWrite(this.workspace.db, bridge, body);
       if (verb === "file") return pageFile(this.workspace, bridge, body.path);
-      return this.pages.applyEdit(id, body.edit as ArtifactEdit, body.base);
+      return this.pages.applyEdit(id, body.edit as ArtifactEdit, body.base, body.keep === "mine" ? { keep: "mine" } : {});
     } catch (err) {
       if (err instanceof BridgeRefusal) {
         const what = verb === "query" ? { sql: body.sql } : verb === "write" ? (Array.isArray(body.writes) ? { writes: body.writes.length } : { table: body.table, op: body.op }) : verb === "file" ? { path: body.path } : {};

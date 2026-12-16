@@ -591,9 +591,13 @@ export function summarizeAction(
     case "cron.schedule":
       return `Set up the schedule “${fmtVal(a.name)}”`;
     case "artifacts.write":
+      if (typeof a.path === "string" && a.path) return `Write ${fmtVal(a.path)} in artifact ${fmtVal(a.id)}`;
+      if (a.base_version !== undefined) return `Change artifact ${fmtVal(a.id)}`;
       return `Write ${fmtVal(a.kind ?? "page")} “${fmtVal(a.title)}”${a.project ? ` for project ${fmtVal(a.project)}` : ""}`;
     case "artifacts.patch":
-      return `Change artifact ${fmtVal(a.id)}`;
+      return typeof a.path === "string" && a.path ? `Change ${fmtVal(a.path)} in artifact ${fmtVal(a.id)}` : `Change artifact ${fmtVal(a.id)}`;
+    case "artifacts.files":
+      return `Read artifact ${fmtVal(a.id)}'s files`;
     case "artifacts.check":
       return `Check artifact ${fmtVal(a.id)}`;
     case "artifacts.guide":

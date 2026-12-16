@@ -2,8 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { api, type PageSummary } from "./api.js";
-import { PageHistory } from "./PageHistory.js";
+import { api, versionWords, type PageSummary } from "./api.js";
+import { PageHistory, VersionList } from "./PageHistory.js";
 
 afterEach(() => {
   cleanup();
@@ -39,5 +39,21 @@ describe("a page's history", () => {
     rollback.mockResolvedValueOnce(record);
     await roll();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/page not found/));
+  });
+});
+
+describe("who made each version, and what", () => {
+  it("says who and which parts, in words", () => {
+    expect(versionWords({ by: { kind: "kos", chat: "c1", title: "Garden plan" }, parts: ["Slide 3", "Background"] })).toBe("KOS in Garden plan: Slide 3, Background");
+    expect(versionWords({ by: { kind: "owner" }, parts: ["Tab Budget"] })).toBe("You: Tab Budget");
+    expect(versionWords({ by: { kind: "restore", from: 4 } })).toBe("Restored from version 4");
+    expect(versionWords({ parts: ["a", "b", "c", "d", "e", "f"] })).toBe("a, b, c, d and 2 more");
+    expect(versionWords({})).toBe("");
+  });
+
+  it("shows it on each row of the list", async () => {
+    vi.spyOn(api, "pageHistory").mockResolvedValue([...versions, { version: 3, title: "Budget", kind: "html", at: 3000, parts: ["Slide 2"], by: { kind: "kos", title: "Q3 deck" } }]);
+    render(<VersionList record={record} onRolledBack={() => Promise.resolve()} />);
+    expect(await screen.findByText("KOS in Q3 deck: Slide 2")).toBeTruthy();
   });
 });

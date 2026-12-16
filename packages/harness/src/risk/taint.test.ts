@@ -148,7 +148,7 @@ describe("what a call read that the owner did not write", () => {
   });
 
   it("the owner's own data, read: memory, their files, tables and chats", () => {
-    for (const [tool, input] of [["memory.recall", {}], ["files.read", { path: "notes/plan.md" }], ["sql", { sql: "SELECT 1" }], ["chats.read", {}], ["secrets.list", {}], ["artifacts.get", {}]] as const) expect(readsPrivate(tool, input)).toBe(true);
+    for (const [tool, input] of [["memory.recall", {}], ["files.read", { path: "notes/plan.md" }], ["sql", { sql: "SELECT 1" }], ["chats.read", {}], ["secrets.list", {}], ["artifacts.get", {}], ["artifacts.files", {}]] as const) expect(readsPrivate(tool, input)).toBe(true);
     expect(readsPrivate("files.read", { path: "uploads/a.pdf" })).toBe(false);
     expect(readsPrivate("http.fetch", {})).toBe(false);
   });
@@ -177,6 +177,7 @@ describe("what a call read that the owner did not write", () => {
     expect(readFrom("shell.run", { command: "ls" }, "")).toBeUndefined();
     expect(readFrom("sql", { sql: "SELECT * FROM jobs_leads" }, "", { taintedTables: ["jobs_leads"] })).toEqual({ kind: "stored", where: "jobs_leads" });
     expect(readFrom("artifacts.get", { id: "a1" }, "")).toEqual({ kind: "file", where: "artifact a1" });
+    expect(readFrom("artifacts.files", { id: "a1", all: true }, "")).toEqual({ kind: "file", where: "artifact a1" });
     // A search from a project names hits from its own folder.
     expect(readFrom("search.grep", {}, "notes/bill.txt:3: pay now", { taintedFiles: ["projects/a/notes/bill.txt"], folder: "projects/a" })).toEqual({ kind: "file", where: "bill.txt" });
     expect(readFrom("memory.recall", {}, '{"found":[{"key":"k","trust":"external"}]}')).toEqual({ kind: "stored", where: "memory" });

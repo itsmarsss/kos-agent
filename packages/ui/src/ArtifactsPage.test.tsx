@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { api, type AgentInfo, type ArtifactSummary, type Project } from "./api.js";
-import { ArtifactViewer, ArtifactsPage, chatOf, chatOpen, convertRequest, editRequest, settleOpenViewers } from "./ArtifactsPage.js";
+import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, editRequest, settleOpenViewers } from "./ArtifactsPage.js";
 import { HANDOFF_MS, newRequest } from "./NewArtifact.js";
 import { hrefFor, NAV, parseRoute } from "./routes.js";
 
@@ -734,5 +734,17 @@ describe("one artifact, full size", () => {
     expect(sent).toHaveBeenCalledWith(convertRequest(record), "project:budget");
     expect(sent.mock.calls[0]?.[0]).toMatch(/@page:old.*artifacts\.get.*artifacts\.write as HTML under the same id/);
     expect(opened).toHaveBeenCalledWith({ project: "budget" });
+  });
+});
+
+describe("switching from an open viewer", () => {
+  it("switches once the viewer has finished, and not when the owner stays with an edit not saved", async () => {
+    const go = vi.fn();
+    await afterViewer({ settle: () => Promise.resolve(false) }, go);
+    expect(go).not.toHaveBeenCalled();
+    await afterViewer({ settle: () => Promise.resolve(true) }, go);
+    expect(go).toHaveBeenCalledTimes(1);
+    await afterViewer(null, go);
+    expect(go).toHaveBeenCalledTimes(2);
   });
 });

@@ -95,6 +95,8 @@ export type SheetCell = string | number | boolean | null;
 export type SheetAggregate = "sum" | "average" | "min" | "max" | "count";
 
 export interface SheetTab {
+  /** A stable id for the tab, kept across renames: what a note or a range names it by. KOS gives one to a tab without. */
+  id?: string;
   name: string;
   /** The tab's columns; a pivot tab may leave them out, or declare some to name and format them. */
   columns: SheetColumn[];
@@ -132,6 +134,9 @@ export type ArtifactEdit = { doc: string } | { sheet: SheetBook };
 const COLUMN_TYPES: readonly SheetColumnType[] = ["text", "number", "currency", "percent", "date", "bool"];
 const AGGREGATES: readonly SheetAggregate[] = ["sum", "average", "min", "max", "count"];
 /** Large enough for a rich page with inlined data, small enough to keep the frame quick. */
+/** The id of one part of an artifact (a slide, a doc's section, a sheet's tab): lower-case letters, digits and dashes. */
+export const PART_ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+
 /** An artifact's id: letters, digits, _ or -, starting with a letter. A doc's mention names one, and the dashboard opens only one so named. */
 export const ARTIFACT_ID_RE = /^[a-z][a-z0-9_-]*$/i;
 
@@ -147,9 +152,15 @@ export function sheetErrors(book: unknown): string[] {
   if (!isObject(book) || !Array.isArray(book.sheets) || book.sheets.length === 0) return ["the sheet's data needs sheets: a list of at least one tab"];
   const errors: string[] = [];
   const names = new Set<string>();
+  const ids = new Set<string>();
   book.sheets.forEach((raw: unknown, i: number) => {
     const at = `sheets[${i}]`;
     if (!isObject(raw)) return void errors.push(`${at} must be an object`);
+    if (raw.id !== undefined) {
+      if (typeof raw.id !== "string" || !PART_ID_RE.test(raw.id)) errors.push(`${at}.id is lower-case letters, digits and dashes`);
+      else if (ids.has(raw.id)) errors.push(`${at}: two tabs have the id "${raw.id}"`);
+      else ids.add(raw.id);
+    }
     if (typeof raw.name !== "string" || !raw.name.trim()) errors.push(`${at} needs a name`);
     else if (names.has(raw.name)) errors.push(`${at}: two tabs are called "${raw.name}"`);
     else names.add(raw.name);

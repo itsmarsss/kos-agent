@@ -1,17 +1,19 @@
 # Artifacts
 
 What KOS makes for the owner to read and use: a budget's dashboard, a brief
-for the partners, a deck for a meeting, a sheet of expenses. KOS writes each
-one as a self-contained HTML document, the way a Claude artifact is written,
-and the dashboard shows it live, in a frame that can reach nothing but the
-artifact's own project.
+for the partners, a deck for a meeting, a sheet of expenses. KOS keeps each
+one's content as files in its own folder (a deck's slides, a doc's sections,
+a sheet's workbook, a page and its data), assembles them into one HTML
+document, and the dashboard shows it live, in a frame that can reach nothing
+but the artifact's own project.
 
 Pages written before artifacts as JSON widget specs still render on the
 widget renderer, unchanged, as pages.
 
 ## Four kinds, one store
 
-Every artifact is HTML underneath and runs in the same frame. Its kind says
+Every artifact is drawn as one HTML document, assembled from its files (Kept
+as files, below), and runs in the same frame. Its kind says
 which runtime KOS inlines beside it and which design defaults it starts
 from. The agent writes content in the kind's simple structure; the runtime
 does the hard parts.
@@ -21,7 +23,7 @@ does the hard parts.
 | `page` | an app, dashboard or tool | any HTML, with `window.kos` for data, `react` and `charts` if named | nothing: the kit's look, as pages always had |
 | `doc` | a report, plan, memo, brief or guide | one `<article data-doc>`: a header (`.kicker`, h1, `.lede`, `.byline`), h2 sections, `<span class="fn">` footnotes, figures, `blockquote.pull`, `aside.callout` | `kos-doc`: the reading column (41.5rem, centred) and type (serif heads at a regular weight, the sans at 16 px), tables and long code running out of the column to the right, the byline as grey chips, numbered notes collected after the text, numbered figures, a table of contents at four or more sections (a rail of dashes at the left when wide, folded above the text when narrow), and editing in place |
 | `deck` | slides | one `<main data-deck>`, a `<section>` per slide, `<aside class="notes">` for presenter notes; slide classes `.title`, `.statement`, `.split`, `.closing`, `.bleed` | `kos-deck`: 16:9 slides fitted to the frame and sized in container units, keys, clicks and swipes, a counter, a grid of slides, a notes panel, presenting, and a reading layout on a phone in portrait |
-| `sheet` | a spreadsheet | one `<script type="application/json" data-sheet>` holding a workbook: tabs with typed columns and rows, a live `source` table, or a `pivot`; `totals`, `freeze`, `charts` | `kos-sheet`: the grid with frozen header and columns, formulas (references, ranges, other tabs, and 37 functions: figures, lookups, dates, text), sorting, filtering, number formats in tabular figures, totals, pivots, charts from ranges, and editing: cells, pastes, CSV imports, columns and rows, with undo |
+| `sheet` | a spreadsheet | one `<script type="application/json" data-sheet>` holding a workbook: tabs with typed columns and rows, a live `source` table, or a `pivot`; `totals`, `freeze`, `charts` | `kos-sheet`: the grid with frozen header and columns, formulas (references, ranges, other tabs, and 37 functions: figures, lookups, dates, text), sorting, filtering, number formats in tabular figures, totals, pivots, charts from ranges (each on the tab it names), and editing: cells, pastes, CSV imports, columns and rows, with undo |
 
 The workbook's shape is `SheetBook` in `packages/shared/src/artifacts.ts`,
 and `artifacts.write` refuses a kind without its structure (a doc with no
@@ -29,6 +31,145 @@ article, a deck with no slides, a sheet whose data is not a valid workbook)
 with the reason. The runtimes are KOS's own build, inlined like the
 libraries, and each is small: about 17 KB for the doc, 15 KB for the deck,
 80 KB for the sheet (its formula engine and editing), minified.
+
+## Kept as files
+
+An artifact's content is data, kept by path in its own folder, not one blob
+of HTML (`systems/artifactfiles.ts`). Each kind keeps a fixed set of files:
+
+| Kind | Files |
+| --- | --- |
+| `deck` | `deck.json` (`{ slides: [ids in order], notes: { id: text } }`), one `slides/<id>.html` per slide (its one `<section>`), and `deck.css` |
+| `doc` | `doc.json` (`{ sections: [ids in order] }`), one `sections/<id>.html` per section (the header first, then each `<h2>` and what follows it), and `doc.css` |
+| `sheet` | `book.json`, the workbook (`SheetBook`) |
+| `page` | `index.html`, with `datasets/<id>.json` or `.csv` and `sources.json` for a page that shows data kept with it |
+
+A typed kind may add `shell.html`, the page around its content, which marks
+where the content goes with `<!--kos:content-->`, once, inside its region
+element (`<main data-deck>`, `<article data-doc>`, the sheet's
+`<script type="application/json" data-sheet>`); and its stylesheet,
+`deck.css`, `doc.css` or `sheet.css`, plain CSS with no marker and no
+`</style>`, which KOS puts first in the head as a `<style>`. One file, `index.html`, is a
+whole document of any kind: a plain page, and every artifact from before files.
+
+Beside the files is `manifest.json`, KOS's own index: the kind, the title,
+the version, and each file's path with a hash of its content. The `pages` row
+names it as the artifact's path (`<owner folder>/<id>/manifest.json`); one
+kept as one document is `<owner folder>/<id>.html` as before.
+
+**Writing a folder.** The files go first into a hidden folder beside it
+(`.<id>.<pid>.<time>.tmp`), then the version is kept in `.history`, then the
+folder is put in place: the old one renamed aside (`….tmp.old`), the new one
+renamed in, the old one removed. So a crash leaves history at or ahead of
+what shows, never behind it. A second rename that fails puts the old folder
+back, and a row that fails to be written after the swap swaps back; the old
+folder is removed only once the row names the new one. At start KOS puts
+back a folder set aside (`recoverFolders`) only where the artifact's row
+names that folder, it is gone, and what was set aside is a real folder (no
+link) with a manifest KOS reads; and lets go of a staged folder once its
+writer's process is gone or it is an hour old. Anything else is left alone.
+Between keeping the version and the swap, a crash leaves the version kept and
+the old files showing, until the next write. A folder already there that is not the
+artifact's own (one of the owner's, named as an artifact's id) is never
+written over: the first split onto it is refused, naming it.
+
+**Reading a folder.** Each file is opened through the workspace's jail
+(`resolvePath`, which refuses a link anywhere on the path) without following
+a link (`O_NOFOLLOW`), and read only when the open handle is a plain file;
+staged files are created the same way (`O_CREAT | O_EXCL | O_NOFOLLOW`), so a link planted in an artifact's folder pulls nothing from outside
+into the frame, KOS's reads, an export or the phone; an artifact with one is
+not read, and `artifacts.files` says why, as it does for a missing file or a
+manifest that is not one. A file whose content is not what the manifest's
+hash says (changed on disk outside KOS) is still drawn, and
+`artifacts.files` names it (`changedOnDisk`).
+
+**What the frame draws** is the document the files assemble to
+(`assemble`): a deck's slides in `deck.json`'s order inside its
+`<main data-deck>`, each notes entry as an `<aside class="notes">` in its
+slide, written as text; a doc's sections in order inside its article; a
+sheet's workbook in its data script, every `<` written `\u003c` so it can never
+end the script; a page with its datasets first in its head, each a
+`<script type="application/json" data-kos-dataset="<id>">` (a CSV as
+`{ columns, rows }`, every value text) and `sources.json` as
+`data-kos-sources`. Everything downstream reads that document as it read the
+stored one: the frame, `artifacts.check`, every export, the bridge's
+declarations, the iPhone app.
+
+**Stable ids.** Every slide and section carries its id in the drawn document
+as `data-kos-part="<id>"`, on its first element, and every sheet tab has an
+`id` in `book.json` (KOS gives one to a tab without, from its name, and keeps
+it across renames). These are the anchors notes and the Ask bar will point
+at. An id is lower-case letters, digits and dashes, at most 48.
+
+**What a write is held to.** Before anything is kept (`writeFiles`):
+
+- each path is one its kind keeps, by a fixed pattern per kind
+  (`pathRefusal`): no `..`, no slash but the one folder, no upper case, no
+  other name or extension, and never `manifest.json`;
+- at most 200 files, each at most 400,000 characters;
+- the files make a whole artifact of the kind (`filesErrors`): the order file
+  lists exactly the parts there are; a slide is one `<section>` with its end
+  tag and nothing beside it; a section leads with its `<h2>` if it has one;
+  notes are text under 5,000 characters, and not also in the slide; no file
+  carries `data-kos-part` (KOS sets it); a stylesheet holds no `</style>`; a
+  shell marks its content once; `book.json` is a valid workbook; a dataset
+  is JSON or a CSV; `sources.json` names only datasets;
+- the assembled document is what the files say (`assemblyRefusal`): the
+  content sits inside the one region element, which ends exactly where the
+  shell ends it (so a part cannot close the region early or leave an element
+  open over the next), and every part is a direct child of the region, in
+  order;
+- then the document goes through every check a written one does
+  (`validateHtmlPage`, the parsed exits, the doc editor's allowlist, the
+  owner's reach), in the same sandbox, under the same policy.
+
+### Versions across files
+
+Every write is a version, as before, now of all the files: a version in
+`.history/<id>/<n>.json` holds the files (or, for one document, its body, as
+before), the paths it changed from the version before (`changed`), those as
+parts in words (`parts`: "Slide 3", "Background", "Tab Budget", "Notes"), and
+who made it (`by`: the owner by hand or from the dashboard's menus, KOS in a
+chat, or a restore of version n), which `artifacts.history` and the History
+drawer show ("KOS in Garden plan: Slide 3"). Preview, Restore, Roll back and
+turn undo put back every file as it was, so a version kept as one document is
+one again.
+
+**Version events.** Each version, from any road, is told as it is kept
+(`PageStore.watch`) on the dashboard's socket, channel `artifacts`:
+`{ type: "version", id, version, at, changed, parts, by }`. An open viewer
+that is only being looked at draws the new version at once (the parts it did
+not change look as they did) with a toast saying what changed ("KOS changed
+Slide 3", with View to go to the slide); one being edited says so over the
+page before the owner types further, and draws it once they are done. A
+version heard while the viewer's own save is on its way is matched to it by
+its time, and not told.
+
+### One document, or files
+
+An artifact from before files is kept as it was, one document, and opened,
+drawn, edited by the owner, patched whole and written whole as before. It is
+split into files only on KOS's first change to one of its parts by path
+(`slides/plan.html`, `book.json`), and only when it splits unchanged
+(`decompose`): its region into parts and everything around them into
+`shell.html`, byte for byte, checked by assembling the files back and
+comparing. A slide is named by its id, else by its title (deduplicated), else
+`slide-n`; a slide's `<aside class="notes">` moves to `deck.json`'s notes
+only when drawing them back gives the same words: words alone, or
+paragraphs alone, each of words and inline marks. Notes with a line break,
+a list, or words beside paragraphs stay in the slide. One that does not (anything between a deck's slides, a sheet's
+data holding a raw `<`, no one region) stays one document, and a change to
+a part is refused, saying to change `index.html`. The document it was stays
+its version before, so Undo puts it back exactly.
+
+This is the safer of the two ways. Splitting on open would write on a read,
+racing the gallery's redraws and the viewer; splitting every artifact at once
+would change thousands of documents nobody asked to change. Splitting at the
+first change by path touches only an artifact KOS is already changing, keeps
+a byte-for-byte check before anything is kept, leaves the old document one
+Undo away, and leaves alone what does not split cleanly. `artifacts.files`
+shows such a deck, doc or sheet as the files it would become, so the model
+sees one shape either way.
 
 ## Where artifacts live
 
@@ -324,7 +465,8 @@ Chrome, as on a machine without one.
   dashboard's origin would run nothing there.
 - **Markdown** (`systems/docmarkdown.ts`) is the doc's article read with
   parse5 and written as CommonMark with GitHub's tables, task lists and
-  footnotes: the header's kicker, title, lede and byline, headings, lists
+  footnotes: the header's kicker, title, lede and byline (its chips set
+  apart with " · "), headings, lists
   and checklists, tables (with a caption, a spanned cell padded), figures
   numbered as the doc numbers them, pull quotes and callouts as quotes,
   code fenced with its language, links, and `.fn` notes as `[^n]`. A drawing
@@ -348,8 +490,8 @@ Chrome, as on a machine without one.
 ## How an artifact is written
 
 The tools are `artifacts.guide`, `artifacts.write`, `artifacts.patch`,
-`artifacts.check`, `artifacts.list`, `artifacts.get`, `artifacts.history` and
-`artifacts.rollback`, with `artifacts.rename`, `artifacts.duplicate` and
+`artifacts.files`, `artifacts.check`, `artifacts.list`, `artifacts.get`,
+`artifacts.history` and `artifacts.rollback`, with `artifacts.rename`, `artifacts.duplicate` and
 `artifacts.move` (Managing artifacts, above). The agent's instructions say an artifact is one of the
 four kinds, that "make me a doc, slides or a spreadsheet" names the kind, and
 that it reads the guide, writes, checks once, fixes what the check reports
@@ -366,10 +508,49 @@ rules and space, cards only for discrete objects), charts, being complete at
 rest, avoiding the generated look, copy, naming and building cleanly, then
 the kind's structure and conventions.
 
-`artifacts.write` takes the project (omitted for a new workspace artifact;
-omitted on a rewrite, the artifact stays where it is, and `"@workspace"`
-moves it out of its project), an id, the kind, a title (a short name), a description (one sentence), the
-HTML, and what it declares:
+`artifacts.write` makes an artifact from the project (omitted for a new
+workspace artifact; omitted on a rewrite, the artifact stays where it is, and
+`"@workspace"` moves it out of its project), an id, the kind, a title (a
+short name), a description (one sentence), its `files` (`{ path: text }`),
+or `html` for one whole document, and what it declares. For one that exists
+it writes by path, on the version the model read:
+
+- `{ id, path, content, base_version }`: one file;
+- `{ id, files: { path: text | null }, base_version }`: several at once, the
+  rest kept, null deleting one (a slide and its place in `deck.json`, in one
+  write); a title or declarations given beside them change too, the kind
+  does not;
+- `{ id, html, base_version, ... }`: the whole of it again, for a redesign.
+
+`artifacts.files({ id, paths?, all? })` lists an artifact's files with the
+version they are at, each with its size, and reads those named. It is the
+read the model makes before a change. Like `artifacts.get`, it taints the
+turn (an artifact may hold outside text it was written from) and counts as a
+read of the owner's own data.
+
+**Base versions.** Every change KOS makes to an artifact that exists names
+the version it was made on (`base_version`; `artifacts.files` and
+`artifacts.get` give it). Made on an older one, it goes ahead on the newest
+when nothing it touches changed since: not the files it writes, nor what they
+hang on (a slide or section on `deck.json` or `doc.json`, the order), read
+from each later version's `changed`. So KOS's patch to one slide never waits
+on the owner's edit of another. Where they overlap, or a version between is
+no longer kept, or the artifact is one document (one file), it is refused
+(`VersionConflict`) naming the version that is live and the files that
+overlap, and told to read them again and redo the change on what is there,
+never to send back what it read before. A whole rewrite overlaps everything,
+by any road: `html`, `index.html` written by path over files, a rollback
+(`artifacts.rollback` takes `base_version` too), or an older widget spec,
+which the store never writes over an artifact of HTML (a tool, a blueprint, a
+task list alike) but for a restore of a version that was one. A blueprint's
+import refuses a page id already taken rather than write over it.
+So the owner's hand edit made while KOS worked is never written over.
+
+A `deck.json` written without `notes` keeps the notes of the slides still in
+it and drops those of slides taken out, and the write's result says which;
+`"notes": {}` clears them.
+
+What an artifact declares:
 
 - `capabilities.query`: read-only queries of the project's own tables, on
   unless set false.
@@ -390,28 +571,31 @@ a rollback is a version too, so it can be undone.
 
 ### Changing part of one
 
-`artifacts.patch({ id, edits })` changes part of an artifact and leaves the
-rest as it is, so a new title or one more row costs its own words rather than
-the whole document again (`systems/artifactpatch.ts`). Each edit is
-`{ find, replace }`, where `find` is an exact piece of the stored HTML (as
-`artifacts.get` returns it) that occurs exactly once, or every occurrence
+`artifacts.patch({ id, path, base_version, edits })` changes part of one of
+an artifact's files and leaves the rest as it is, so a new title or one more
+row costs its own words rather than the whole document again
+(`systems/artifactpatch.ts`); `path` is `index.html`, the whole document,
+when omitted. Each edit is `{ find, replace }`, where `find` is an exact
+piece of the file (as `artifacts.files` returns it) that occurs exactly once, or every occurrence
 with `all: true`; or `{ id, html }`, which replaces the one element with that
 id whole, found by parsing the HTML with parse5 (an id in a script's text is
 not an element, and an element whose end tag is implied is refused). Edits
 apply in order to a copy, all or none, at most 50, and a refusal names the
 edit and why (missing, or how many times it occurs). The result is the
-whole document again, written through `writeHtml` as any write is: every
+artifact's files again, that one changed, written through `writeFiles` as
+any write is: every
 write check, the doc's editor allowlist, the fence on who may change it, the
 trash and a guest's words refused as for `artifacts.rename`, and a version
 kept. Then, where KOS has Chrome, it is checked as `artifacts.check` checks
-it. What comes back is one line (the new version, how many places changed,
-lines out and in, bytes before and after) and the check's findings, never
+it. What comes back is one line (the new version, the file, how many places
+changed, lines out and in, bytes before and after) and the check's findings, never
 the document. A doc is patched in its stored form: what its runtime draws
 (contents, note numbers, anything marked `data-kos-gen`) is not stored, and
 an edit that adds `data-kos-gen` is refused. The guide and the agent's
 instructions say to patch a targeted change and rewrite with
 `artifacts.write` only for a redesign; "Edit with KOS" asks the same.
-`files.*` only reads an artifact's document, versions and captures: a
+`files.*` only reads an artifact's document, its folder's files, versions and
+captures: a
 `files.write`, `files.edit`, or a `files.cp` or `files.mv` onto any of them
 is refused and points to `artifacts.patch`, since it would skip every check
 and keep no version; and a `files.rm` or a `files.mv` from one, or from a
@@ -422,7 +606,41 @@ folder holding one, is refused and points to the owner's trash.
 A doc's text and a sheet's cells are edited in place. The runtime sends the
 edit with `kos.save`, and the server keeps it as the next version
 (`PageStore.applyEdit`). Only the kind's own region changes: the inside of a
-doc's article, or a sheet's data script. A doc's edit is parsed as the
+doc's article, or a sheet's data script. Kept as files, the same edit writes
+the same files KOS does: a doc's article split into its sections again by
+their `data-kos-part` (a section whose markup did not change kept as it was
+written, so the version names only what the owner touched; a new heading's
+section named from its words), a sheet's workbook into `book.json`, written
+in one form (`bookText`: two spaces a level, a row or a column's format on
+one line) so a cell's change is one line's. KOS sees the edit on its next
+read.
+
+An owner's doc edit made on an older version, kept as files, is read against
+the files of the version it was made on: where KOS changed other sections
+since, it goes ahead, the owner's sections and KOS's side by side, and the
+answer names KOS's (`merged`), which the viewer draws once the owner is done.
+Where they overlap (the same section, or the order), it is refused with a 409
+naming the parts. The viewer keeps the owner's draft and says so once, over
+the page (the doc's own line says only "Not saved"), with **Keep mine**,
+which saves the draft over KOS's change where they overlap and keeps the rest
+(`keep: "mine"`), and **Use the new one**, which draws the newest and lets the
+draft go. Keeping theirs when both changed the order puts the owner's
+sections first, then each section KOS added since; a section the owner
+edited stays even if KOS took it out, one they did not edit and KOS took out
+stays out, and what still cannot be put together
+is said to the owner in their terms. Leaving with that draft held asks first,
+in the dashboard's own dialog, from the handler that would leave (a route,
+Back, another artifact beside a chat), and staying keeps it; closing the tab
+asks the browser's way. A move made by an effect (the frame already going)
+asks nothing. A sheet's edit, a doc kept as one document, or one made on a
+version no longer kept is refused as before, with the same choice, and there
+Keep mine says it replaces KOS's changes whole (`whole` in the 409).
+
+The owner's saves from the page are kept as `{ kind: "owner", via: "page" }`
+and shown as "You, in the page": the page relays them under the owner's
+gesture, which a script in the page could ride. A version the owner made in
+another window is told as "Changed in another window", and a merge says so
+too (`mergedBy`). A doc's edit is parsed as the
 browser parses it (parse5, `systems/markup.ts`): entities decoded, names
 lower-cased, a `>` inside a quoted attribute read as text. It is held to the
 elements and attributes a doc is made of; a link may go only to `#id` and an
