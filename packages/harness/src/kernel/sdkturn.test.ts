@@ -81,14 +81,8 @@ describe("a turn on the SDK engine", () => {
     expect(asked?.effort).toBe("max");
   });
 
-  it("runs a cheap task on the cheap route's model, not the engine's default", async () => {
-    let asked: SdkChatOptions | undefined;
-    sdk.run = async (o) => {
-      asked = o;
-      return answer([], "Done.");
-    };
-    kernel.applyModelSettings({ cheap: { model: "claude-haiku-4-5" } });
-    const job = kernel.crons.create({ name: "tidy", schedule: "0 4 * * *", type: "self_prompt", prompt: "tidy memory", task: "cheap", enabled: true });
+  const fireCheap = async (): Promise<void> => {
+    const job = kernel.crons.create({ name: `tidy-${Date.now()}`, schedule: "0 4 * * *", type: "self_prompt", prompt: "tidy memory", task: "cheap", enabled: true });
     kernel.startCron();
     try {
       await kernel.fireCron(job.id);
@@ -96,7 +90,21 @@ describe("a turn on the SDK engine", () => {
     } finally {
       kernel.stopCron();
     }
-    expect(asked?.model).toBe("claude-haiku-4-5");
+  };
+
+  it("runs a cheap task on the cheap model the owner chose, else the engine's smallest, never the engine's default", async () => {
+    let asked: SdkChatOptions | undefined;
+    sdk.run = async (o) => {
+      asked = o;
+      return answer([], "Done.");
+    };
+    await fireCheap();
+    expect(asked?.model).toBe("haiku");
+    const chosen = { cheap: { model: "chosen-cheap" } };
+    kernel.settings.set("models", chosen);
+    kernel.applyModelSettings(chosen);
+    await fireCheap();
+    expect(asked?.model).toBe("chosen-cheap");
     await turn("hello");
     expect(asked?.model).toBeUndefined();
   });
@@ -212,17 +220,6 @@ describe("a turn on the SDK engine", () => {
     expect(logged).toEqual(["owner: my sister Nadia is a nurse in Halifax", "agent: Your sister is Nadia."]);
   });
 
-  const fireCheap = async (): Promise<void> => {
-    const job = kernel.crons.create({ name: `tidy-${Date.now()}`, schedule: "0 4 * * *", type: "self_prompt", prompt: "tidy memory", task: "cheap", enabled: true });
-    kernel.startCron();
-    try {
-      await kernel.fireCron(job.id);
-      await kernel.queue.drain();
-    } finally {
-      kernel.stopCron();
-    }
-  };
-
   it("keeps a cheap task's spend under cheap, and tells the owner of an unavailable cheap model only when they chose it", async () => {
     const tell = vi.spyOn(kernel.caretaker, "tell").mockImplementation(() => undefined);
     const asked: (string | undefined)[] = [];
@@ -232,6 +229,7 @@ describe("a turn on the SDK engine", () => {
       return { ...answer([], "Done."), models: [{ model: "engine-default", inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 }] };
     };
     // Another provider's cheap model: the engine's smallest stands in, and its absence is nobody's choice to hear about.
+    kernel.settings.set("models", { cheap: { provider: "openai", model: "gpt-5.4-mini" } });
     kernel.applyModelSettings({ cheap: { provider: "openai", model: "gpt-5.4-mini" } });
     await fireCheap();
     expect(asked[0]).toBeDefined();
@@ -239,6 +237,7 @@ describe("a turn on the SDK engine", () => {
     expect(tell).not.toHaveBeenCalled();
     expect((kernel.workspace.db.prepare("SELECT DISTINCT task FROM token_usage").all() as { task: string }[]).map((r) => r.task)).toEqual(["cheap"]);
     // The owner's own cheap model on the engine's provider: told, as a cheap model.
+    kernel.settings.set("models", { cheap: { provider: "anthropic", model: "claude-cheap-not-on-plan" } });
     kernel.applyModelSettings({ cheap: { provider: "anthropic", model: "claude-cheap-not-on-plan" } });
     await fireCheap();
     expect(tell).toHaveBeenCalledTimes(1);
