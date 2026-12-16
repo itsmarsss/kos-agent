@@ -131,6 +131,11 @@ export function enhance(article: HTMLElement): Enhanced {
     genAttr(chip, "role", "link");
     genAttr(chip, "tabindex", "0");
   }
+  // A code block says its language over the code, read from the class Markdown and highlighters write.
+  for (const pre of article.querySelectorAll("pre")) {
+    const lang = [...(pre.querySelector(":scope > code")?.classList ?? [])].find((c) => /^language-[\w+-]{1,24}$/.test(c))?.slice(9);
+    if (lang) genAttr(pre, "data-lang", lang);
+  }
 
   // Tables scroll inside their own wrapper.
   for (const table of article.querySelectorAll("table")) {

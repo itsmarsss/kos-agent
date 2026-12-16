@@ -16,8 +16,8 @@ import { EmptyState } from "@kos/kit";
  */
 
 /** Categorical slots are assigned in fixed order and never cycled. */
-const MAX_SERIES = 6;
-const MAX_SLICES = 6;
+const MAX_SERIES = 8;
+const MAX_SLICES = 8;
 
 const W = 640;
 const H = 220;

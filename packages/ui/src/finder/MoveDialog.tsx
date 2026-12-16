@@ -23,7 +23,7 @@ function offerable(folder: string, moving: string[]): boolean {
  * path said by the project's name. Never a slug.
  */
 export function placeOf(folder: string, projects: readonly Project[]): Place {
-  if (folder === ".") return { id: ".", name: "Workspace", group: "workspace", mark: <span className="tile artifact-move-ws" aria-hidden="true"><NavIcon name="files" /></span> };
+  if (folder === ".") return { id: ".", name: "Workspace", group: "workspace", mark: <span className="icon-tile artifact-move-ws" aria-hidden="true"><NavIcon name="files" /></span> };
   const [top, slug, ...rest] = folder.split("/");
   const project = top === "projects" && slug ? projects.find((p) => p.slug === slug) : undefined;
   if (project && rest.length === 0) return { id: folder, name: project.name, group: "project", mark: <ProjectMark slug={project.slug} name={project.name} colour={project.colour} /> };

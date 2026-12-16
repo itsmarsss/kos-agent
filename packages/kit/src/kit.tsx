@@ -314,7 +314,7 @@ export function Collapse({ open, children }: { open: boolean; children: ReactNod
 export function DrawerRow({ icon, tone, title, detail, open, onToggle, trailing, wrap = false }: { icon: ReactNode; tone: Tone; title: string; detail: string; open: boolean; onToggle: () => void; trailing?: ReactNode; wrap?: boolean }): ReactElement {
   return (
     <button type="button" className={wrap ? "drawer-row drawer-row--wrap" : "drawer-row"} aria-expanded={open} onClick={onToggle}>
-      <span className="tile" data-tone={tone}>
+      <span className="icon-tile" data-tone={tone}>
         {icon}
       </span>
       <span className="line-text">

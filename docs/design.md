@@ -77,6 +77,23 @@ on the dashboard, Theme in the extension and in KOS for Mac, both of which
 follow the dashboard's by default. Light's ok and warn are darker (#0f6e45,
 #7d5400) so a pill's text on its own tint still reads at 4.5:1.
 
+Charts and state fills (`CHART_COLOURS`, `FILL_COLOURS`), in a block of
+their own in `styles.css` after the palette:
+
+| Token | Dark | Light | For |
+| --- | --- | --- | --- |
+| `chart-1` to `chart-8` | #5b84f0 #e76624 #00a888 #d28e05 #e24d8b #0aac23 #9887ef #eb6263 | #3558d6 #f47230 #00b894 #f2a600 #ee7fac #008a17 #6a4ce2 #ec4647 | categorical series, given in that order and never cycled; a ninth folds into Other |
+| `ok-fill` / `warn-fill` / `danger-fill` | as `ok` / `warn` / `danger` | #1f9d63 / #e2a40b / #e5484d | a state's dot, edge or tint, where the text steps would read khaki or grey |
+
+Slot 1 is KOS's blue. `palette.test.ts` validates both sets against their
+panel as the data-viz validator does (OKLCH lightness band and chroma
+floor, adjacent slots apart under protan and deutan simulation and under
+normal vision, 3:1 for every dark slot) and holds text, muted words and
+each state's ink at AA on the frame's tints (`--tint-*`, a fill mixed into
+the panel in OKLab at 9 to 13%). Danger's words on its tint take
+`--danger-ink`, its ink a fifth toward the text. State colours are never a
+series.
+
 ## Type
 
 The system font on all three: SF on the Mac (`-apple-system` on the web),

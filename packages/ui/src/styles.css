@@ -33,17 +33,6 @@
   --chart-ink: var(--text);
   --chart-ink-muted: var(--muted);
 
-  /*
-   * Categorical series slots, assigned in fixed order and never cycled. These
-   * are the dark steps, validated as a set against the panel surface: every
-   * slot clears 3:1 contrast and each adjacent pair clears the CVD floor.
-   */
-  --chart-1: #3987e5;
-  --chart-2: #d95926;
-  --chart-3: #199e70;
-  --chart-4: #c98500;
-  --chart-5: #d55181;
-  --chart-6: #008300;
   font-family: var(--font);
   color: var(--text);
   background: var(--bg);
@@ -108,12 +97,42 @@
   --danger: #cf3b47;
   --danger-dim: rgba(207, 59, 71, 0.14);
   --on-accent: #ffffff;
-  --chart-1: #2a78d6;
-  --chart-2: #eb6834;
-  --chart-3: #1baf7a;
-  --chart-4: #eda100;
-  --chart-5: #e87ba4;
-  --chart-6: #008300;
+}
+
+/*
+ * Chart slots and state fills, kept apart from the palette above (design.ts
+ * CHART_COLOURS and FILL_COLOURS; design.test.ts holds them, palette.test.ts
+ * validates them). The slots are categorical series, given in fixed order and
+ * never cycled: slot 1 is KOS's blue. Validated against the panel: every
+ * adjacent pair clears the colour-blind and normal-vision floors, and in dark
+ * every slot clears 3:1. A fill is a state's bright step for a dot, an edge
+ * or a tint; --ok, --warn and --danger stay the text steps.
+ */
+:root {
+  --chart-1: #5b84f0;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --ok-fill: #3ecf8e;
+  --warn-fill: #e6b84d;
+  --danger-fill: #f07178;
+}
+:root[data-theme="light"] {
+  --chart-1: #3558d6;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+  --ok-fill: #1f9d63;
+  --warn-fill: #e2a40b;
+  --danger-fill: #e5484d;
 }
 
 * {
@@ -7381,8 +7400,9 @@ html.has-presenter { overflow: hidden; }
   overflow: hidden;
   position: relative;
 }
-.artifact-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; transition: transform 200ms ease; }
-.artifact-card:hover .artifact-thumb img { transform: scale(1.015); }
+/* A capture sits on a matte, inset, its top corners round and a hairline round it, so a white page reads as a page and not as the card. */
+.artifact-thumb:has(img) { padding: 10px 10px 0; }
+.artifact-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: left top; border-radius: var(--r-sm) var(--r-sm) 0 0; box-shadow: 0 0 0 1px var(--line); }
 .artifact-thumb-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); }
 .artifact-thumb-mark svg { width: 34px; height: 34px; }
 /* An older widget page's card: its spec's shape, sketched in the theme's lines (WidgetOutlineThumb). */
@@ -7438,11 +7458,11 @@ html.has-presenter { overflow: hidden; }
 .new-artifact-kind:hover { border-color: var(--line-strong); }
 .new-artifact-kind:active { transform: scale(var(--press-scale)); }
 .new-artifact-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.new-artifact-kind .tile { --tone: var(--muted); width: 30px; height: 30px; margin-bottom: 4px; }
+.new-artifact-kind .icon-tile { --tone: var(--muted); width: 30px; height: 30px; margin-bottom: 4px; }
 .new-artifact-kind-name { font-weight: 600; font-size: var(--text-base); color: var(--text); }
 .new-artifact-kind-about { color: var(--muted); font-size: var(--text-sm); line-height: 1.35; }
 .new-artifact-kind.is-on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-dim); }
-.new-artifact-kind.is-on .tile { --tone: var(--accent); }
+.new-artifact-kind.is-on .icon-tile { --tone: var(--accent); }
 .new-artifact-kind.is-on .new-artifact-kind-name { color: var(--accent); }
 .new-artifact-owner { display: flex; }
 .new-artifact-owner .sel-button { flex: 1; max-width: none; }
@@ -7591,8 +7611,8 @@ button.artifact-view-owner:focus-visible { outline: 2px solid var(--accent); out
 .artifact-rail-row:hover { background: var(--panel-2); }
 .artifact-rail-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .artifact-rail-row.is-on { background: var(--accent-dim); }
-.artifact-rail-row .tile { width: 28px; height: 28px; }
-.artifact-rail-row .tile svg { width: 15px; height: 15px; }
+.artifact-rail-row .icon-tile { width: 28px; height: 28px; }
+.artifact-rail-row .icon-tile svg { width: 15px; height: 15px; }
 .artifact-rail-row .line-text strong { font-size: var(--text-base); font-weight: 500; }
 /* Under the chat when the panel beside it is folded away (a narrow window, a phone). */
 .artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem 0; }

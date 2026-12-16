@@ -49,8 +49,8 @@ Write down, for yourself, three things: the one subject, who reads it, and the s
 ## Build on KOS's tokens
 
 The frame sets KOS's tokens for the current theme and paints KOS's ground, so plain markup reads as KOS. Build from them; define no colours of your own.
-- Colour: --bg (the ground), --panel (a surface set apart), --panel-2 (a control, a row under the pointer), --line and --line-strong (rules, borders), --text, --muted (secondary words, labels, times), --faint (decoration only: it is below AA for text), --accent (what to act on, a link, the chosen thing; never kickers, rules or decoration) with --on-accent, and --ok, --warn, --danger. A tint is color-mix(in srgb, var(--accent) 14%, transparent).
-- Type: the system face, already on the body; sizes --text-xs to --text-2xl; var(--mono) for code and ids; weights 400, 500, 600 and 700 only.
+- Colour: --bg (the ground), --panel (a surface set apart), --panel-2 (a control, a row under the pointer), --line and --line-strong (rules, borders), --text, --muted (secondary words, labels, times), --faint (decoration only: it is below AA for text), --accent (what to act on, a link, the chosen thing; never kickers, rules or decoration) with --on-accent, and --ok, --warn, --danger for words, --ok-fill and kin for a dot, --tint-ok and kin for a ground; series take --chart-1 to --chart-8.
+- Type: the system face and serif titles, already set; sizes --a-small, --a-body, --a-h1 to --a-h3, --a-figure or --text-xs to --text-2xl; var(--mono) for code; weights 400 to 700.
 - Shape: --r-sm (7 px) for a control, --r-md (10 px) for a box. Borders separate; only what floats casts a shadow.
 - Leave the body's background, colour, font and padding alone: the dashboard sets the frame in its column, with its gutter, so the artifact's edges line up with its head.
 - Start the first <style> with a comment saying the layout concept.
@@ -88,7 +88,7 @@ Pair deliberately (a serif body with grotesque labels, or one sans with a mono f
 ## Typography
 
 - Running text near 65 characters a line, line-height 1.5 to 1.65 for body, 1.1 to 1.25 for headings.
-- One type scale and nothing between: KOS's --text-xs to --text-2xl, or a distinctive piece's 5 or 6 steps.
+- One type scale and nothing between: the frame's reading scale (--a-*) with KOS's --text-* steps, or a distinctive piece's 5 or 6 steps.
 - One h1 with at most a line of context under it, set once.
 - text-wrap: balance on headings, text-wrap: pretty on paragraphs.
 - Uppercase labels are small, letter-spaced (0.06em to 0.1em) and in the muted ink.
@@ -104,12 +104,12 @@ Pair deliberately (a serif body with grotesque labels, or one sans with a mono f
 - overflow-x: auto only on tables, code and diagrams, inside their own wrapper. The body never scrolls sideways.
 - Never hide overflow to make something fit: it cuts a label off the moment its box is narrower than its words, as on a phone. A row of figures goes to two columns, then one, first.
 - Repeated elements share edges, baselines and padding.
-- Sections, not cards: a heading, space and a 1 px rule (border-top: 1px solid var(--line)) set a section apart. A card (panel fill, 1 px line, radius 10) is for a discrete object the owner compares or acts on, a book or a ride; never one around every section, never one in another.
-- Big figures only when the numbers are the point, and only with real values: a figure reading 0, a dash or "n/a" at rest is noise, so leave it out or say what is missing. Figures sit in a row on the ground between two rules, not each in its own box.
+- Prose sections, not cards: a heading, space and a 1 px rule set them apart. A .card is for data, a chart, a table or a form on a dashboard, or an object the owner acts on; never one around words alone, never one in another.
+- Big figures only when the numbers are the point, and only with real values: a figure reading 0, a dash or "n/a" at rest is noise, so leave it out or say what is missing. Figures sit in a .grid of .stat, which the frame boxes.
 
 ## Charts
 
-Draw them to scale from zero unless the subject says otherwise, with axis labels only at values the chart reaches. A bar drawn in HTML is the kit's <div class="meter" style="--value: 42%">, or a fill that is a block (a div) given width as a percentage; an inline span ignores its width and draws nothing. Colour series from tokens, leave room for labels, and label directly rather than with a legend when there are few series. Use SVG or the charts library, never a canvas with no text alternative.
+Draw them to scale from zero unless the subject says otherwise, with axis labels only at values the chart reaches. KosCharts draws its own axes and legends. A bar drawn in HTML is the kit's <div class="meter" style="--value: 42%">, or a fill that is a block (a div) given width as a percentage; an inline span ignores its width and draws nothing. Colour series from tokens, leave room for labels, and label directly rather than with a legend when there are few series. Use SVG or the charts library, never a canvas with no text alternative.
 
 ## Complete at rest
 
@@ -158,7 +158,7 @@ The title is a short specific noun phrase, a name and not a caption: "Halifax Re
 - Visible focus on everything that takes it (:focus-visible with an outline from a token).
 - @media (prefers-reduced-motion: reduce) turns motion off.
 - No overlapping elements at any width; no absolutely positioned text over content.
-- No cascade fights: low specificity, no !important, one rule per thing. The frame already styles plain markup and the kit classes (.grid .row .stack .stat .btn .pill .tag .label .hint .empty .table-wrap, .card for a discrete object, and .tile, which is a small fixed square); use them as they are, and never take one of those names for something else of your own.
+- No cascade fights: low specificity, no !important, one rule per thing. The frame already styles plain markup and the kit classes (.grid .row .stack .stat .btn .pill .tag .label .hint .empty .table-wrap, .card for a discrete object, and .icon-tile, which is a small fixed square); use them as they are, and never take one of those names for something else of your own.
 
 ## What the frame refuses
 
@@ -182,7 +182,7 @@ Query at load and again after each write, so the page shows what is in the table
 ## Libraries
 
 - libraries: ["react"] gives window.React, window.ReactDOM (createRoot) and h = React.createElement. There is no build step and no JSX: write h("div", { className: "x" }, ...).
-- libraries: ["charts"] gives KosCharts.bar(el, { labels, values }), KosCharts.line(el, { labels, values }) and KosCharts.pie(el, { labels, values }), drawn as SVG in the theme. Size the element; the chart follows its width. For anything the library cannot draw, write SVG yourself from your tokens.
+- libraries: ["charts"] gives KosCharts.bar(el, { labels, values }), KosCharts.line(el, { labels, values }) and KosCharts.pie(el, { labels, values }), drawn as SVG in the theme. Several series: series: [{ name, values }]. Size the element; the chart follows its width. For anything the library cannot draw, write SVG yourself from your tokens.
 
 ## Headline
 
@@ -214,7 +214,7 @@ Write one <article data-doc> holding the whole document. Do not nest another <ar
         <p class="kicker">Project brief, November 2026</p>
         <h1>Riverside Clinic Booking Rebuild</h1>
         <p class="lede">The one or two sentences that state the point.</p>
-        <p class="byline">Prepared for the clinic's operations lead</p>
+        <p class="byline"><time datetime="2026-11-04">Nov 4, 2026</time><span>For the clinic's operations lead</span></p>
       </header>
       <h2>Why now</h2>
       <p>Text with a source<span class="fn">Front desk call log, September 2026.</span>.</p>
@@ -222,13 +222,14 @@ Write one <article data-doc> holding the whole document. Do not nest another <ar
     </article>
 
 What the runtime does:
-- h2 starts a section and h3 a subsection; at 4 or more h2 it builds a table of contents beside the text on wide screens and above it on narrow ones.
+- The title and the h2 and h3 heads are set in a regular-weight serif, the text in KOS's sans; the byline's children (a <time>, a <span> for who) are drawn as small grey chips, the date with a calendar.
+- h2 starts a section and h3 a subsection; at 4 or more h2 it builds a table of contents, a rail of dashes at the left on wide screens that opens under the pointer, and a fold above the text on narrow ones.
 - <span class="fn">text</span> inline becomes a numbered note marker, and the notes are collected under Notes after the article, each with a way back.
 - Each <figure> with a <figcaption> is numbered automatically ("Figure 2."); figure.unnumbered skips the number. Add class doc-wide to a figure that should run wider than the text, doc-full for the full width.
 - blockquote.pull is a pull quote (a <cite> inside names the speaker); aside.callout is a set-apart note with its mark, .warn, .ok, .danger and .note for a risk, a settled decision, a stop and a quiet aside.
 - A to-do list is <ul class="checklist"> with <li data-checked="true"> or "false"; the runtime draws the boxes, and the owner ticks them while reading. A toggle is <details><summary>The line</summary><p>What opens</p></details>. Code is <pre><code class="language-python">. Words can be <mark> (highlighted) or <s>; write no inputs or buttons.
-- Tables are wrapped so they scroll sideways on their own when wide; give numeric cells class num (td.num, th.num) to align them on the right in tabular figures.
-- --doc-measure sets the column width (default 66ch) and --doc-size the body size (default 1.125rem). Override them on :root rather than setting widths on paragraphs.
+- Tables run out of the text column to the right, up to a wide measure, with a hairline round every cell and a lightly filled head; they scroll sideways on their own when wider still. Give numeric cells class num (td.num, th.num) to align them on the right in tabular figures. A code block shows its language over the code and widens the same way when its lines are long.
+- --doc-measure sets the column width (default 41.5rem), --doc-wide-measure how far a table may run (default 61.25rem) and --doc-size the body size (default 1rem). Override them on :root rather than setting widths on paragraphs.
 
 ## Editing
 

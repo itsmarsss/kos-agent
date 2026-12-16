@@ -260,7 +260,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 /* A row's title in the popup and the tab card at the control size, as KOS for Mac sets its rows (KOSType.control). */
 .setting-row .setting-name,
 .tabbar .line-text strong { font-size: 12.5px; }
-.tile--sm { width: 26px; height: 26px; border-radius: var(--r-sm); }
+.icon-tile--sm { width: 26px; height: 26px; border-radius: var(--r-sm); }
 .row--between { justify-content: space-between; }
 .row--between .hint { flex: 1; }
 

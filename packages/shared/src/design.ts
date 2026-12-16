@@ -52,6 +52,28 @@ export const LIGHT_COLOURS: Record<ColourToken, string> = {
 };
 
 /**
+ * The chart slots: categorical series, given in fixed order and never cycled,
+ * a ninth folded into Other. Slot 1 is KOS's blue (the accent in light, a
+ * step the dark band admits in dark). Each set is validated against its
+ * panel (palette.test.ts): lightness band, chroma floor, adjacent pairs apart
+ * for colour-blind and normal vision, and in dark 3:1 for every slot.
+ */
+export const CHART_COLOURS = {
+  dark: ["#5b84f0", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
+  light: ["#3558d6", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
+} as const;
+
+/**
+ * The states' bright steps, for a dot, an edge or a tint (--ok-fill): the
+ * text steps (--ok, --warn, --danger) are dark enough to read on white, and
+ * a tint of one turns khaki or grey-teal. In dark the two are one.
+ */
+export const FILL_COLOURS = {
+  dark: { ok: "#3ecf8e", warn: "#e6b84d", danger: "#f07178" },
+  light: { ok: "#1f9d63", warn: "#e2a40b", danger: "#e5484d" },
+} as const;
+
+/**
  * How KOS is drawn: one palette, or whichever the system asks for. The
  * dashboard's choice is KOS's own setting, told to every device, which may
  * follow it or keep its own.

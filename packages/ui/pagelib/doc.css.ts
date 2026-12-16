@@ -1,39 +1,39 @@
 /**
- * kos-doc's defaults: a reading measure, a modular scale (1.25 on an 18 px
- * body), and the document's furniture, on KOS's ground. The running text is
- * a reading serif; the title, headings, labels and tables are KOS's own face,
- * so a doc reads as part of the dashboard. Every selector is wrapped in
- * :where() or kept to one class, and the sheet sits before the agent's own
- * CSS, so the artifact restyles anything without fighting it. Colours are
- * KOS's tokens. The dashboard's column gives the doc its gutter; full screen
- * (data-present), or on a ground of its own (data-ground="own"), it takes its own.
+ * kos-doc's defaults, after the look of a document page: one reading column
+ * about 665 px wide, the title and section heads in a regular-weight serif,
+ * the running text in KOS's sans at 16 px on 24, and what needs room (a
+ * table, a wide code block) breaking out of the column to the right. The
+ * furniture sits quietly on KOS's ground: grey chips for who and when, ruled
+ * tables with a lightly filled head, code on a soft well with its language
+ * over it, notes as tints with a coloured edge, and the contents as a rail
+ * of dashes at the left. Every selector is wrapped in :where() or kept to one
+ * class, and the sheet sits before the agent's own CSS, so the artifact
+ * restyles anything without fighting it. Colours are KOS's tokens. The
+ * dashboard's column gives the doc its gutter; full screen (data-present),
+ * or on a ground of its own (data-ground="own"), it takes its own.
  * In the phone's app (data-surface="phone") it reads as the app does: the
  * app's 16 px gutter and ground, a phone's reading size, no box around it.
  */
 export const DOC_CSS = String.raw`
 :where(:root) {
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-display: var(--font-ui);
-  --font-body: var(--font-newsreader, "Newsreader", "Iowan Old Style", Georgia, serif);
+  --font-display: var(--font-serif, ui-serif, "New York", "Iowan Old Style", Georgia, serif);
+  --font-body: var(--font-ui);
   --font-mono: var(--mono, ui-monospace, Menlo, monospace);
-  --doc-measure: 66ch;
-  --doc-size: 1.125rem;
+  --doc-measure: 41.5rem;
+  --doc-wide-measure: 61.25rem;
+  --doc-size: 1rem;
   --doc-gutter: 0px;
 }
 :where(html[data-present], html[data-ground="own"]) { --doc-gutter: clamp(16px, 4vw, 40px); }
-:where(html[data-kind="doc"]) body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 400 var(--doc-size) / 1.6 var(--font-body); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+:where(html[data-kind="doc"]) body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 400 var(--doc-size) / 1.5 var(--font-body); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 /* Light type on a dark ground thins under grayscale smoothing; the platform's own keeps its weight. */
 :where(html[data-kind="doc"][data-mode="dark"]) body { -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; }
 
-.doc-frame { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: clamp(16px, 3vw, 32px) 64px; }
+.doc-frame { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: clamp(20px, 5vw, 56px) 80px; }
 .doc-frame.has-toc { row-gap: 20px; }
-@media (min-width: 1100px) {
-  .doc-frame.has-toc { grid-template-columns: 232px minmax(0, 1fr); column-gap: 24px; }
-  .doc-frame.has-toc > .doc-toc { grid-column: 1; grid-row: 1 / span 3; }
-  .doc-frame.has-toc > :not(.doc-toc) { grid-column: 2; }
-}
 
-/* The text column, with room either side for what breaks out of it. */
+/* The text column, centred, with room either side for what breaks out of it. */
 :where([data-doc]), .doc-notes {
   display: grid;
   grid-template-columns:
@@ -49,45 +49,58 @@ export const DOC_CSS = String.raw`
 :where([data-doc], .doc-notes) > * { grid-column: text; min-width: 0; margin: 0; }
 :where([data-doc]) > :where(.doc-wide, figure.doc-wide, .doc-table-wide) { grid-column: wide; }
 :where([data-doc]) > :where(.doc-full) { grid-column: full; }
+/* A table, and a code block wider than the column, run on to the right: as wide as they need, up to a wide measure, never past the gutter. */
+:where([data-doc]) > :where(.doc-table, pre) { grid-column: text-start / full-end; justify-self: start; max-width: min(var(--doc-wide-measure), 100% - var(--doc-gutter)); }
+:where([data-doc]) > .doc-table { width: 100%; }
+:where([data-doc]) > pre { width: max-content; min-width: min(100%, var(--doc-measure)); }
 
-:where([data-doc]) :where(p, ul, ol, dl, pre, table, .doc-table) + :where(p, ul, ol, dl, pre, figure, blockquote, aside, .doc-table) { margin-top: 1.1em; }
-:where([data-doc]) > :where(p, ul, ol, dl, pre, figure, blockquote, aside, details, .doc-table, hr) { margin-top: 1.1em; }
+/* No browser margins inside the text (a callout's paragraph, a list item's): the spacing is these rules'. */
+:where([data-doc] :is(p, ul, ol, dl, blockquote, figure)) { margin-block: 0; }
+:where([data-doc]) :where(p, ul, ol, dl, pre, table, .doc-table) + :where(p, ul, ol, dl, pre, figure, blockquote, aside, .doc-table) { margin-top: 0.75rem; }
+:where([data-doc]) > :where(p, ul, ol, dl, pre, figure, blockquote, aside, details, .doc-table, hr) { margin-top: 0.75rem; }
+:where([data-doc]) > :where(.doc-table, pre, figure, aside), :where([data-doc]) > :where(.doc-table, pre, figure, aside) + :where(p, ul, ol, dl) { margin-top: 1.25rem; }
 :where([data-doc]) :where(p, li) { text-wrap: pretty; }
-:where([data-doc]) :where(ul, ol) { padding-left: 1.3em; }
-:where([data-doc]) li + li { margin-top: 0.35em; }
-:where([data-doc]) li::marker { color: var(--muted); }
+:where([data-doc]) :where(ul, ol) { padding-left: 1.75rem; }
+:where([data-doc]) li + li { margin-top: 0.25rem; }
+:where([data-doc]) li > :where(ul, ol) { margin-top: 0.25rem; }
 :where([data-doc]) a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 :where([data-doc]) :where(strong, b) { font-weight: 600; }
-:where([data-doc]) hr { border: 0; border-top: 1px solid var(--line); margin-block: 2.4em; }
+:where([data-doc]) hr { border: 0; border-top: 1px solid var(--line); margin-block: 2.5rem; }
 
-/* The opening: a kicker, the title, the lede, who and when. */
-:where([data-doc]) > header { display: flex; flex-direction: column; gap: 14px; padding-bottom: 28px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+/* The opening: a kicker, the title, the lede, then who and when as grey chips. */
+:where([data-doc]) > header { display: flex; flex-direction: column; gap: 12px; }
 :where([data-doc]) .kicker { font: 600 0.75rem / 1.2 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0; }
-:where([data-doc]) h1 { font: 700 clamp(1.9rem, 1.4rem + 1.6vw, 2.6rem) / 1.12 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; margin: 0; }
-:where([data-doc]) .lede { font-size: 1.3em; line-height: 1.45; color: var(--text); opacity: 0.86; text-wrap: pretty; margin: 0; }
-:where([data-doc]) .byline { font: 400 0.8125rem / 1.4 var(--font-ui); color: var(--muted); margin: 0; font-variant-numeric: tabular-nums; }
+:where([data-doc]) h1 { font: 400 clamp(1.875rem, 1.5rem + 1.2vw, 2.4rem) / 1.08 var(--font-display); letter-spacing: -0.012em; text-wrap: balance; margin: 0; }
+:where([data-doc]) .lede { font-size: 1.125rem; line-height: 1.55; color: color-mix(in srgb, var(--text) 82%, var(--bg)); text-wrap: pretty; margin: 0; }
+:where([data-doc]) .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 400 0.8125rem / 1 var(--font-ui); color: var(--muted); margin: 0; font-variant-numeric: tabular-nums; }
+:where([data-doc]) .byline:not(:has(> *)), :where([data-doc]) .byline > * { display: inline-flex; align-items: center; gap: 6px; width: fit-content; min-height: 24px; padding: 4px 7px; border-radius: 5px; background: var(--panel-2); color: var(--muted); }
+:where([data-doc]) .byline > * + *::before { content: "·"; order: -2; margin: 0 6px 0 -13px; color: var(--muted); background: none; }
+:where([data-doc]) .byline > * + * { margin-left: 12px; }
+/* A date says so with a calendar. */
+:where([data-doc]) .byline > time::after { content: ""; order: -1; width: 13px; height: 13px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2'/%3E%3Cpath d='M3.5 10h17M8 3v4M16 3v4'/%3E%3C/svg%3E") center / contain no-repeat; }
 
-:where([data-doc]) h2 { font: 600 1.4rem / 1.25 var(--font-display); letter-spacing: -0.015em; text-wrap: balance; margin-top: 2.2em; scroll-margin-top: 24px; }
-:where([data-doc]) > header + h2 { margin-top: 1.3em; }
-:where([data-doc]) h3 { font: 600 1.0625rem / 1.3 var(--font-ui); text-wrap: balance; margin-top: 1.8em; scroll-margin-top: 24px; }
-:where([data-doc]) h4 { font: 600 0.75rem / 1.3 var(--font-ui); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-top: 1.6em; }
-:where([data-doc]) :where(h2, h3, h4) + * { margin-top: 0.6em; }
+:where([data-doc]) h2 { font: 400 1.5rem / 1.25 var(--font-display); letter-spacing: -0.005em; text-wrap: balance; margin-top: 3rem; scroll-margin-top: 24px; }
+:where([data-doc]) > header + h2 { margin-top: 2.25rem; }
+:where([data-doc]) h3 { font: 400 1.25rem / 1.3 var(--font-display); text-wrap: balance; margin-top: 2rem; scroll-margin-top: 24px; }
+:where([data-doc]) h4 { font: 600 1rem / 1.4 var(--font-ui); margin-top: 1.5rem; }
+:where([data-doc]) :where(h2, h3, h4) + * { margin-top: 0.75rem; }
 
-:where([data-doc]) :where(code, kbd) { font: 0.86em var(--font-mono); background: var(--panel-2); border-radius: 4px; padding: 0.1em 0.35em; }
-:where([data-doc]) pre { font: 0.82rem / 1.55 var(--font-mono); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 14px 16px; overflow-x: auto; }
-:where([data-doc]) pre code { background: none; padding: 0; font-size: inherit; }
+:where([data-doc]) code, :where([data-doc]) kbd { font: 0.875em var(--font-mono); background: var(--panel-2); border-radius: 4px; padding: 0.12em 0.35em; }
+:where([data-doc]) pre { font: 0.875rem / 1.5 var(--font-mono); background: var(--panel-2); border-radius: 8px; padding: 16px; overflow-x: auto; }
+:where([data-doc]) pre[data-lang]::before { content: attr(data-lang); display: block; margin-bottom: 10px; font: 400 0.75rem / 1 var(--font-ui); color: var(--muted); }
+:where([data-doc]) pre code { background: none; padding: 0; font-size: inherit; border-radius: 0; }
 
 /* A quote pulled out of the text, set larger, with a rule at its edge. */
 :where([data-doc]) blockquote { margin-inline: 0; padding-left: 1.1em; border-left: 2px solid var(--line-strong, var(--line)); color: var(--muted); }
-:where([data-doc]) blockquote.pull { grid-column: wide; border: 0; padding: 0.4em 0; margin-block: 1.6em; font: 400 italic clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem) / 1.3 var(--font-body); color: var(--text); text-wrap: balance; }
+:where([data-doc]) blockquote.pull { grid-column: wide; border: 0; padding: 0.4em 0; margin-block: 1.6em; font: 400 italic clamp(1.4rem, 1.1rem + 1.2vw, 1.9rem) / 1.3 var(--font-display); color: var(--text); text-wrap: balance; }
 :where([data-doc]) blockquote.pull::before { content: ""; display: block; width: 48px; height: 1px; background: var(--line-strong, var(--line)); margin-bottom: 0.6em; }
 :where([data-doc]) blockquote.pull cite { display: block; margin-top: 0.6em; font: normal 400 0.875rem / 1.4 var(--font-ui); color: var(--muted); }
 
-/* A set-apart note: what the reader should not miss, in KOS's quiet box (a tint at 8%, its edge at 25%). */
-:where([data-doc]) aside.callout { --callout: var(--accent); background: color-mix(in srgb, var(--callout) 8%, transparent); border: 1px solid color-mix(in srgb, var(--callout) 25%, transparent); border-radius: var(--r-md, 10px); padding: 12px 14px; font: 400 0.9375rem / 1.55 var(--font-ui); }
+/* A set-apart note: what the reader should not miss, on its state's tint with an edge in its fill, at the text's own size. */
+:where([data-doc]) aside.callout { --callout: var(--accent); --callout-fill: var(--accent); background: var(--tint-accent, color-mix(in oklab, var(--accent) 9%, var(--panel))); border: 0; border-left: 3px solid var(--callout-fill); border-radius: 0 var(--r-sm, 7px) var(--r-sm, 7px) 0; padding: 12px 16px; font: 400 1rem / 1.5 var(--font-ui); }
 :where([data-doc]) aside.callout > :first-child { margin-top: 0; }
-:where([data-doc]) aside.callout.warn { --callout: var(--warn); }
-:where([data-doc]) aside.callout.ok { --callout: var(--ok); }
+:where([data-doc]) aside.callout.warn { --callout: var(--warn); --callout-fill: var(--warn-fill, var(--warn)); background: var(--tint-warn, color-mix(in oklab, var(--warn) 10%, var(--panel))); }
+:where([data-doc]) aside.callout.ok { --callout: var(--ok); --callout-fill: var(--ok-fill, var(--ok)); background: var(--tint-ok, color-mix(in oklab, var(--ok) 9%, var(--panel))); }
 
 /* Figures, numbered as they come. */
 :where([data-doc]) figure { margin-inline: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -96,13 +109,15 @@ export const DOC_CSS = String.raw`
 :where([data-doc]) figcaption::before { counter-increment: kos-figure; content: "Figure " counter(kos-figure) ". "; font-weight: 600; color: var(--text); }
 :where([data-doc]) figure.unnumbered figcaption::before { content: none; }
 
-/* Tables: figures line up, the wrapper scrolls, the page never does. */
+/* Tables: a hairline round every cell, the head on a light fill in grey, figures line up; the wrapper scrolls, the page never does. */
 .doc-table { overflow-x: auto; max-width: 100%; }
-:where([data-doc]) table { width: 100%; border-collapse: collapse; font: 400 0.875rem / 1.45 var(--font-ui); font-variant-numeric: tabular-nums lining-nums; }
-:where([data-doc]) th { text-align: left; font-weight: 600; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line-strong, var(--line)); padding: 8px 12px 8px 0; }
-:where([data-doc]) td { border-bottom: 1px solid var(--line); padding: 8px 12px 8px 0; vertical-align: top; }
+:where([data-doc]) table { width: 100%; font: 400 0.9375rem / 1.45 var(--font-ui); font-variant-numeric: tabular-nums lining-nums; }
+/* Separate borders, each cell drawing its right and bottom edge and the table its top and left, so no half border falls outside the scrolling wrapper. */
+:where([data-doc]) table { border-collapse: separate; border-spacing: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+:where([data-doc]) th, :where([data-doc]) td { border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 10px; vertical-align: top; text-align: left; }
+:where([data-doc]) th { font-size: inherit; font-weight: 400; color: var(--muted); background: var(--panel-2); }
 :where([data-doc]) :where(td, th).num { text-align: right; }
-:where([data-doc]) tfoot td { font-weight: 600; border-bottom: 0; border-top: 1px solid var(--line-strong, var(--line)); }
+:where([data-doc]) tfoot td { font-weight: 600; }
 :where([data-doc]) caption { caption-side: bottom; text-align: left; padding-top: 8px; font-size: 0.8125rem; color: var(--muted); }
 
 /* Footnotes: the inline text hides, a number stands in, the note goes to the end. */
@@ -110,7 +125,7 @@ export const DOC_CSS = String.raw`
 .fn-ref { all: unset; cursor: pointer; font: 600 0.68em / 0 var(--font-ui); color: var(--accent); vertical-align: super; padding: 0 0.12em; border-radius: 3px; }
 .fn-ref:focus-visible, .fn-back:focus-visible, .doc-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doc-notes { margin-top: 56px; font: 400 0.875rem / 1.55 var(--font-ui); color: var(--muted); }
-.doc-notes > h2 { font: 600 0.75rem / 1.2 var(--font-ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); padding-top: 20px; border-top: 1px solid var(--line); margin: 0 0 12px; }
+.doc-notes > h2 { font: 600 0.8125rem / 1.2 var(--font-ui); color: var(--muted); padding-top: 20px; border-top: 1px solid var(--line); margin: 0 0 12px; }
 .doc-notes > ol { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 8px; }
 .doc-notes li { scroll-margin-top: 24px; }
 .doc-notes li::marker { font-variant-numeric: tabular-nums; color: var(--text); }
@@ -118,20 +133,32 @@ export const DOC_CSS = String.raw`
 .flash { animation: kos-flash 1.4s ease-out; }
 @keyframes kos-flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
 
-/* The contents: beside the text when there is room, folded above it when not. */
+/* The contents: a fold above the text when the frame is narrow; beside it, a rail of dashes at the left edge, one a heading, the one in view longer and darker, opening to the list under the pointer. */
 .doc-toc { font: 400 0.8125rem / 1.4 var(--font-ui); padding-inline: var(--doc-gutter); min-width: 0; }
-.doc-toc > details { border: 1px solid var(--line); border-radius: var(--r-md, 10px); padding: 10px 14px; max-width: calc(var(--doc-measure) + 2rem); margin-inline: auto; background: var(--panel); }
-.doc-toc summary { cursor: pointer; font-weight: 600; font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.doc-toc > details { border-block: 1px solid var(--line); padding: 10px 0; max-width: var(--doc-measure); margin-inline: auto; }
+.doc-toc summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 .doc-toc ol { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .doc-toc li.sub { padding-left: 12px; }
 .doc-toc button { all: unset; cursor: pointer; display: block; padding: 4px 8px; border-radius: 6px; color: var(--muted); text-wrap: pretty; }
 .doc-toc button:hover { color: var(--text); background: var(--panel-2); }
 .doc-toc button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
 @media (min-width: 1100px) {
-  .doc-toc { position: sticky; top: 24px; align-self: start; max-height: calc(100vh - 48px); overflow-y: auto; padding: 0 0 0 var(--doc-gutter); }
-  .doc-toc > details { border: 0; background: none; padding: 0; margin: 0; }
-  .doc-toc summary { list-style: none; pointer-events: none; }
-  .doc-toc summary::-webkit-details-marker { display: none; }
+  .doc-frame.has-toc { position: relative; }
+  .doc-toc { position: absolute; z-index: 4; left: max(8px, var(--doc-gutter)); top: clamp(120px, 30vh, 260px); padding: 8px; border: 1px solid transparent; border-radius: var(--r-md, 10px); overflow-y: auto; scrollbar-width: none; transition: background-color 140ms, border-color 140ms; }
+  .doc-toc > details { border: 0; padding: 0; margin: 0; max-width: none; }
+  .doc-toc summary { display: none; }
+  .doc-toc ol { margin: 0; gap: 7px; }
+  .doc-toc li.sub { padding-left: 0; }
+  .doc-toc button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: var(--text); overflow: hidden; white-space: nowrap; }
+  .doc-toc li.sub button { width: 8px; }
+  /* The words take no room in the rail, but keep an ink that reads on the dash, for whatever reads them. */
+  .doc-toc button[aria-current="true"] { width: 18px; background: var(--text); color: var(--bg); }
+  /* No shadow: the frame's edge would cut it off at the left. */
+  .doc-toc:is(:hover, :focus-within) { width: 260px; background: var(--panel); border-color: var(--line-strong, var(--line)); }
+  .doc-toc:is(:hover, :focus-within) ol { gap: 1px; }
+  .doc-toc:is(:hover, :focus-within) button { box-sizing: border-box; width: 100%; height: auto; padding: 4px 8px; border-radius: 6px; background: none; font-size: 0.8125rem; color: var(--muted); white-space: normal; }
+  .doc-toc:is(:hover, :focus-within) li.sub button { padding-left: 20px; }
+  .doc-toc:is(:hover, :focus-within) button:hover, .doc-toc:is(:hover, :focus-within) button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
 }
 
 /* To-dos: a box to tick before each item, the runtime's own button; a done one is struck through. */
@@ -159,12 +186,12 @@ export const DOC_CSS = String.raw`
 
 /* A callout's mark, drawn from its colour: an i for a note, ! for a risk, a tick for what is settled. */
 :where([data-doc]) aside.callout { position: relative; padding-left: 44px; }
-:where([data-doc]) aside.callout::before { content: ""; position: absolute; left: 14px; top: 14px; width: 18px; height: 18px; background: var(--callout); -webkit-mask: var(--callout-mark) center / contain no-repeat; mask: var(--callout-mark) center / contain no-repeat; }
+:where([data-doc]) aside.callout::before { content: ""; position: absolute; left: 14px; top: calc(12px + (1lh - 18px) / 2); width: 18px; height: 18px; background: var(--callout); -webkit-mask: var(--callout-mark) center / contain no-repeat; mask: var(--callout-mark) center / contain no-repeat; }
 :where([data-doc]) aside.callout { --callout-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 7.5h.01'/%3E%3C/svg%3E"); }
 :where([data-doc]) aside.callout:where(.warn, .danger) { --callout-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5l9.5 16.5h-19z'/%3E%3Cpath d='M12 10v4.5M12 17.2h.01'/%3E%3C/svg%3E"); }
 :where([data-doc]) aside.callout.ok { --callout-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12.5l2.7 2.7L16 9.5'/%3E%3C/svg%3E"); }
-:where([data-doc]) aside.callout.danger { --callout: var(--danger); }
-:where([data-doc]) aside.callout.note { --callout: var(--muted); }
+:where([data-doc]) aside.callout.danger { --callout: var(--danger); --callout-fill: var(--danger-fill, var(--danger)); background: var(--tint-danger, color-mix(in oklab, var(--danger) 9%, var(--panel))); }
+:where([data-doc]) aside.callout.note { --callout: var(--muted); --callout-fill: var(--line-strong, var(--line)); background: var(--panel-2); }
 
 /* A mention of another artifact: a chip that opens it. */
 :where([data-doc]) .mention { display: inline-flex; align-items: baseline; gap: 0.3em; padding: 0 0.4em; border-radius: 5px; background: var(--panel-2); color: var(--text); font: 500 0.9em / 1.5 var(--font-ui); cursor: pointer; white-space: nowrap; text-decoration: none; transition: background-color 140ms; }
@@ -256,12 +283,12 @@ html.doc-dragging, html.doc-dragging * { cursor: grabbing !important; user-selec
 .doc-tabletools > button:not(.danger) + button.danger { margin-left: 6px; }
 .doc-live, .doc-copier { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; opacity: 0; left: -9999px; }
 /* In the phone's app: its gutter, its ground edge to edge, a phone's reading size, and the contents a list between hairlines rather than a box. The title is the app's bar's, so what led into it leads into the lede. */
-:where(:root[data-surface="phone"]) { --doc-gutter: 16px; --doc-size: 17px; background: var(--bg); }
+:where(:root[data-surface="phone"]) { --doc-gutter: 16px; --doc-size: 1rem; background: var(--bg); }
 :where(:root[data-surface="phone"]) .doc-frame { padding-block: 12px 48px; }
-:where(:root[data-surface="phone"]) :where([data-doc]) .lede { font-size: 1.15em; }
+:where(:root[data-surface="phone"]) :where([data-doc]) .lede { font-size: 1.0625rem; }
 :where(:root[data-surface="phone"]) :where([data-doc]) .kicker ~ .lede { margin-top: 8px; }
 :where(:root[data-surface="phone"]) :where([data-doc]) h2 { font-size: 1.25rem; }
-:where(:root[data-surface="phone"]) .doc-toc > details { border-width: 1px 0; border-radius: 0; background: none; padding-inline: 0; max-width: none; }
+:where(:root[data-surface="phone"]) .doc-toc > details { max-width: none; }
 /* On paper: white under the text, no contents to press, a heading kept with what follows it, and a figure, table, quote or code block whole on its page where it fits. */
 @media print {
   @page { size: letter; margin: 0.75in 0.8in; }
@@ -271,8 +298,6 @@ html.doc-dragging, html.doc-dragging * { cursor: grabbing !important; user-selec
   :where([data-doc], .doc-notes) :where(h1, h2, h3, h4) { break-after: avoid; break-inside: avoid; }
   :where([data-doc]) :where(figure, table, pre, blockquote, aside, .doc-table, img, svg) { break-inside: avoid; }
   :where([data-doc], .doc-notes) :where(p, li) { orphans: 3; widows: 3; }
-  /* The same ink without opacity, which a PDF paints as a group of its own after the rest, so the lede read out of order. */
-  :where([data-doc]) .lede { opacity: 1; color: color-mix(in srgb, var(--text) 86%, var(--panel)); }
 }
 @media (prefers-reduced-motion: reduce) { .flash { animation: none; } html { scroll-behavior: auto; } .todo-box, :where([data-doc]) details > summary::before { transition: none; } }
 `;

@@ -91,7 +91,7 @@ function Rows({ items, open, onOpen }: ArtifactRailProps): ReactElement {
         return (
           <li key={a.id}>
             <button type="button" className={`artifact-rail-row${a.id === open ? " is-on" : ""}`} aria-current={a.id === open ? "true" : undefined} onClick={() => onOpen(a)}>
-              <span className="tile" data-tone="muted" aria-hidden="true">
+              <span className="icon-tile" data-tone="muted" aria-hidden="true">
                 <NavIcon name={a.artifactKind} />
               </span>
               <span className="line-text">

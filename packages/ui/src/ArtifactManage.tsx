@@ -228,7 +228,7 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
       name: "Workspace",
       group: "workspace",
       mark: (
-        <span className="tile artifact-move-ws" aria-hidden="true">
+        <span className="icon-tile artifact-move-ws" aria-hidden="true">
           <NavIcon name="files" />
         </span>
       ),

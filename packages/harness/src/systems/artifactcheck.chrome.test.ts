@@ -49,8 +49,11 @@ const POSTER = `<style>
 body{background:var(--paper);color:var(--ink)} p{color:var(--quiet)}
 </style><h1>Harvest supper</h1><p>Saturday 21 November, at the pavilion.</p><section style="background:var(--ink);color:var(--paper);height:240px;padding:24px"><p style="color:var(--paper)">Bring a dish</p></section>`;
 
-/** A section wrapped in a bordered box, as a generated dashboard draws each one. */
-const boxed = (title: string): string => `<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px"><h2>${title}</h2><table><tr><td>Mon</td><td>2</td></tr></table></div>`;
+/** A section of words wrapped in a bordered box, as a generated page boxes every section for show. */
+const boxed = (title: string): string => `<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px"><h2>${title}</h2><p>The tap at the gate cannot serve every plot this summer.</p><ul><li>Two tanks by the sheds</li><li>One by the orchard</li></ul></div>`;
+
+/** A dashboard's data cards: a row of figures, a chart's card and a table's card, as the frame's own .card draws them. */
+const DATA_CARDS = `<h1>Garden club</h1><div class="grid"><div class="stat"><span class="stat-label">Members</span><span class="stat-value">412</span></div><div class="stat"><span class="stat-label">Lapsed</span><span class="stat-value">74</span></div></div>${["Dues by month", "Plots by size"].map((t) => `<section class="card"><h2>${t}</h2><p class="hint">Since January.</p><svg viewBox="0 0 300 80" style="width:100%"><rect x="0" y="20" width="200" height="18" fill="var(--chart-1)"></rect></svg></section>`).join("")}<section class="card"><h2>All members</h2><input type="search" placeholder="Search"><table><tr><th>Member</th><th>Years</th></tr><tr><td>Ada Fenwick</td><td>6</td></tr></table></section>`;
 
 /** Big figures in a row, each with its label. */
 const figures = (...values: string[]): string => `<div class="grid">${values.map((v, i) => `<div><span style="font-size:28px;font-weight:600">${v}</span> <span>figure ${i + 1}</span></div>`).join("")}</div>`;
@@ -104,8 +107,12 @@ const PLANTED: Record<string, { html: string; expect: Finding["kind"] }> = {
   "even slides": { html: `<style>:root{--paper:#fbfaf7;--ink:#1d2330}@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--paper:#11141b;--ink:#e6e9f0}}:root[data-theme=dark]{--paper:#11141b;--ink:#e6e9f0}body{background:var(--paper);color:var(--ink)}</style><h1>Deck</h1><div class="deck-slide"><section style="background:var(--paper);color:var(--ink);height:300px;padding:24px"><h2 style="color:var(--ink)">Westside 2027</h2></section></div><div class="deck-slide" style="display:none"><section style="background:var(--paper);color:var(--ink);height:300px;padding:24px"><h2 style="color:var(--ink)">Harvest</h2></section></div><div class="deck-slide" style="display:none"><section style="background:var(--paper);color:var(--ink);height:300px;padding:24px"><h2 style="color:var(--ink)">Water</h2></section></div>`, expect: "none" as never },
   // Object cards stacked: a bold title and a button, no section in them.
   "object cards": { html: `<h1>Tasks</h1>${["Water the beds", "Order tanks", "Book the hall"].map((t) => `<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px"><div style="font-weight:600">${t}</div><p>Due Friday</p><button class="btn">Open</button></div>`).join("")}`, expect: "none" as never },
-  // Section cards side by side, each with its own heading and table: sections in boxes still.
-  "side boxes": { html: `<h1>Side</h1><div style="display:flex;gap:12px">${["Open", "Due", "Done"].map((t) => `<div class="card" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:12px"><h2>${t}</h2><table><tr><td>Mon</td><td>2</td></tr></table></div>`).join("")}</div>`, expect: "boxes" },
+  // Section cards side by side, each a heading, its words and a list: sections boxed for show still.
+  "side boxes": { html: `<h1>Side</h1><div style="display:flex;gap:12px">${["Open", "Due", "Done"].map((t) => `<div class="card" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:12px"><h2>${t}</h2><p>Two plots are waiting on a key.</p><ul><li>Plot 4</li><li>Plot 9</li></ul></div>`).join("")}</div>`, expect: "boxes" },
+  // A dashboard's data cards (figures, charts, a table with its search): what a box is for, not a finding.
+  "data cards": { html: DATA_CARDS, expect: "none" as never },
+  // Cards of tables side by side: data cards too.
+  "side tables": { html: `<h1>Side</h1><div style="display:flex;gap:12px">${["Open", "Due", "Done"].map((t) => `<div class="card" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:12px"><h2>${t}</h2><table><tr><td>Mon</td><td>2</td></tr></table></div>`).join("")}</div>`, expect: "none" as never },
   // Fills that are inline spans given a width draw nothing; the kit's meter and block fills draw.
   bars: { html: `<h1>Bars</h1>${["Housing", "Groceries"].map((c) => `<p>${c}</p><div style="height:8px;background:var(--panel-2)"><span style="width:60%;background:var(--accent)"></span></div>`).join("")}`, expect: "bars" },
   "unset meter": { html: `<h1>Unset</h1><p>Housing</p><div class="meter"></div>`, expect: "bars" },
@@ -160,6 +167,8 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
     const report = await checker.check("good");
     expect(report.findings).toEqual([]);
     for (const k of ["desktop-light", "desktop-dark", "phone-light", "phone-dark"] as const) expect(existsSync(report.captures[k])).toBe(true);
+    // The gallery's thumbnail, the desktop render again at 900 px, in each theme.
+    for (const theme of ["light", "dark"]) expect(existsSync(join(dirname(report.captures["desktop-light"]), `thumb-${theme}.jpg`))).toBe(true);
     expect(reportWords(report)).toMatch(/Nothing to fix.*do not check again/);
     const tool = await checker.tool("good");
     expect(tool.images).toHaveLength(2);

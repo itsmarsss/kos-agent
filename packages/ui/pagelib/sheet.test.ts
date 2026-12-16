@@ -209,7 +209,7 @@ describe("kos-sheet in a page", () => {
     expect(cells(root)[0]).toEqual(["$145.50"]);
     expect(root.querySelector("td.formula")!.getAttribute("title")).toContain("SUMIF");
     expect(root.querySelector(".sheet-charts figcaption")!.textContent).toBe("Spend by category");
-    expect(root.querySelectorAll(".sheet-charts rect").length).toBe(3);
+    expect(root.querySelectorAll(".sheet-charts .mark").length).toBe(3);
   });
 
   it("is read only without kos.save", () => {
