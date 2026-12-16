@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
-import { Card, ChatFlags, Face, lookOf, moodOf, NotFound, PaneHead, StatusPill, Tag, When } from "@kos/kit";
+import { Card, ChatFlags, ClockIcon, Face, lookOf, moodOf, NotFound, PaneHead, Row, RowGroup, StatusPill, Tag, When } from "@kos/kit";
 import { errorWords, momentWords, timeWords, type State } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -11,7 +11,7 @@ import { panelFrame } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { hrefFor } from "./routes.js";
 import { groupsOf } from "./ToolPicker.js";
-import { lastRunWords, runDays, WEEK } from "./schedulewords.js";
+import { lastRunWords } from "./schedulewords.js";
 
 /**
  * The column beside a blob's thread: who it is, how it is doing,
@@ -135,7 +135,6 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   const paused = Boolean(agent.job && !agent.job.enabled);
   const state = stateOf(agent, paused);
   const hue = lookOf(agent.name, agent.face ?? {}).hue;
-  const days = agent.job ? runDays(agent.job.schedule) : null;
   const title = titleOf(agent.name);
 
   return (
@@ -156,31 +155,14 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
         </div>
       </PaneHead>
 
-      <Card title="Schedule" pill={agent.job ? <StatusPill state={paused ? "off" : "on"} /> : undefined}>
+      {/* Its sections as a project's panel draws them: under a hairline each, rows inside. */}
+      <Card className="project-panel-section" title="Schedule" pill={agent.job ? <StatusPill state={paused ? "off" : "on"} /> : undefined}>
         {agent.job ? (
           <>
-            <p className="agent-when">
-              {scheduleWords(agent.job.schedule)}
-            </p>
-            {days && (
-              <div className="agent-week" aria-label="Days it runs">
-                {WEEK.map((d, i) => (
-                  <span key={i} className={days.has(i) ? "is-on" : ""} aria-label={days.has(i) ? "runs" : "rests"}>
-                    {d}
-                  </span>
-                ))}
-              </div>
-            )}
-            <ul className="agent-kv">
-              <li>
-                <span>Next run</span>
-                <b>{agent.job.nextRunAt ? momentWords(agent.job.nextRunAt) : paused ? "When it is on" : "On its schedule"}</b>
-              </li>
-              <li>
-                <span>Last run</span>
-                <b>{agent.job.lastRunAt ? <When at={agent.job.lastRunAt} /> : lastRunWords(null)}</b>
-              </li>
-            </ul>
+            <RowGroup bare label="Schedule">
+              <Row id="when" size="one" lead={<ClockIcon size={14} />} title={scheduleWords(agent.job.schedule)} />
+              <Row id="next" size="one" lead={<ClockIcon size={14} />} title={agent.job.nextRunAt ? `Next ${momentWords(agent.job.nextRunAt)}` : paused ? "Runs when it is on" : "Runs on its schedule"} time={agent.job.lastRunAt ? <When at={agent.job.lastRunAt} /> : lastRunWords(null)} />
+            </RowGroup>
             <div className="agent-acts">
               <button
                 type="button"
@@ -206,7 +188,13 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
         )}
       </Card>
 
-      <Card title="Reach">
+      {/* Its folder, browsed in place as a project's is: blob.md says what
+          it is, and the rest is what it has made. */}
+      <ProjectExplorer label={agent.name} root={agent.folder} upload={(file, dir) => api.uploadFile(dir ? `${agent.folder}/${dir}` : agent.folder, file)} onOpenInFiles={onOpenFile} {...(onAskAboutFiles ? { onAsk: onAskAboutFiles } : {})} onChanged={onChanged} paused={hidden} />
+
+      {rail}
+
+      <Card className="project-panel-section" title="Reach">
         <div className="tags">
           {agent.tools?.length ? (
             groupsOf(agent.tools).map((g) => (
@@ -222,12 +210,6 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
           {agent.report === "always" && <Tag title="Each scheduled run's answer is sent to you, tagged as its own">Reports each run</Tag>}
         </div>
       </Card>
-
-      {/* Its folder, browsed in place as a project's is: agent.md says what
-          it is, and the rest is what it has made. */}
-      <ProjectExplorer label={agent.name} root={agent.folder} upload={(file, dir) => api.uploadFile(dir ? `${agent.folder}/${dir}` : agent.folder, file)} onOpenInFiles={onOpenFile} {...(onAskAboutFiles ? { onAsk: onAskAboutFiles } : {})} onChanged={onChanged} paused={hidden} />
-
-      {rail}
 
       <footer className="agent-foot">
         <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setEditing(true)}>

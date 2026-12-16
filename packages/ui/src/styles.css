@@ -172,7 +172,7 @@ select {
   min-height: 100vh;
 }
 /* A row that spans its list answers the pointer with its fill, not by shrinking (kit.css's press is for controls). */
-:where(.agents-row, .secret-row, .know-open, .inbox-decided-line, .finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
+:where(.secret-row, .know-open, .inbox-decided-line, .finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
 /* The page's region takes the focus a sheet or a page move hands back; it is not a control, so no ring. */
 .ops:focus { outline: none; }
 
@@ -6777,33 +6777,17 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-said::before { content: "“"; }
 .inbox-said::after { content: "”"; }
 
-/* Blobs: the list beside the one open for editing. */
-.agents-split { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 1rem; align-items: start; margin-top: 0.5rem; }
-.agents-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-.agents-row {
-  display: flex; flex-direction: column; gap: 0.2rem; width: 100%; text-align: left;
-  padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: var(--r-md);
-  background: var(--panel); color: var(--text); cursor: pointer; font: inherit;
-}
-.agents-row:hover { background: var(--panel-2); }
-.agents-row.is-active { border-color: var(--accent); }
-.agents-row-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.agents-row-desc { color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
-.agents-row-meta { color: var(--faint); font-size: var(--text-xs); }
-.agents-invalid { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.6rem 0.7rem; border: 1px dashed var(--warn); border-radius: var(--r-md); }
+/* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
+.blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
+.blob-now.is-working { color: var(--accent); }
+.blob-now.is-needs-you { color: var(--warn); }
+.blob-now.is-error { color: var(--danger); }
+.agents-rows { display: flex; flex-direction: column; gap: 18px; }
+.agents-rows .unread-dot { flex: none; }
 .agents-editor { padding: 1rem; }
 .agents-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem 1.2rem; }
 .agents-brief { font-size: var(--text-md); line-height: 1.5; resize: vertical; }
 .agents-actions { flex-wrap: wrap; }
-@media (max-width: 720px) { .agents-split { grid-template-columns: 1fr; } }
-/* The blobs as the projects are: a grid of cards, one height to a row. */
-.agents-list--index { max-width: none; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
-.agents-list--index > li { display: flex; min-width: 0; }
-.agents-list--index .agents-row { flex: 1; min-width: 0; }
-.agents-row-upto { color: var(--text); font-size: var(--text-sm); line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agents-row-upto.is-working { color: var(--accent); }
-.agents-row-upto.is-needs-you { color: var(--warn, #f5a524); }
-.agents-row-upto.is-error { color: var(--danger, #e5484d); }
 .chats-root .blob { margin-right: 0.1rem; }
 /* The agent's column, in its own colour: a hero, then cards. */
 .project-panel { --tint: hsl(var(--blob-h, 214) 72% 62%); --tint-dim: hsl(var(--blob-h, 214) 72% 62% / 0.14); }
@@ -6844,12 +6828,6 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .hero h2 { margin: 0.5rem 0 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.2; }
 .hero-desc { margin: 0; color: var(--muted); font-size: var(--text-base); max-width: 30ch; }
 .agent-when { margin: 0; font-size: var(--text-md); font-weight: 600; }
-.agent-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.25rem; margin-top: 0.15rem; }
-.agent-week span { text-align: center; font-size: var(--text-xs); padding: 0.3rem 0; border-radius: var(--r-sm); background: var(--panel-2); color: var(--faint); }
-.agent-week span.is-on { background: var(--tint-dim); color: var(--tint); font-weight: 600; }
-.agent-kv { list-style: none; margin: 0.2rem 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-.agent-kv li { display: flex; flex-direction: column; gap: 0.05rem; font-size: var(--text-xs); color: var(--faint); }
-.agent-kv b { font-size: var(--text-md); color: var(--text); font-weight: 600; }
 .agent-acts { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
 .agent-foot { display: flex; justify-content: space-between; gap: 0.4rem; padding-top: 0.1rem; }
 .unread-dot { display: inline-block; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
@@ -6879,7 +6857,6 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .agent-editor-ident { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.7rem; }
 .agent-editor-stack { display: flex; flex-direction: column; gap: 0.8rem; }
 .agents-fields--reach { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.agents-row-who { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 .face-editor { display: flex; align-items: center; gap: 1rem; }
 .face-editor-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem 0.8rem; align-items: start; flex: 1; min-width: 0; }
 .face-editor-colour { grid-column: 1 / -1; }
