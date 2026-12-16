@@ -25,6 +25,11 @@ export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
 const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
 
+/** A model's name without what it adds after: "Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)" is "Sonnet 5". */
+export function briefModel(label: string): string {
+  return label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
+}
+
 function openModels(): void {
   window.location.hash = MODELS_HREF;
 }
@@ -146,6 +151,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
         label={`This chat's model on ${choice.name}`}
         value={pick.model ?? ""}
         shown={pickLabel(choice, runs.model)}
+        brief={briefModel(pickLabel(choice, runs.model))}
         disabled={!chat}
         options={[
           { value: "", label: `Default: ${fallbackLabel}`, hint: standardHint },
@@ -167,6 +173,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
           label="How hard it thinks"
           value={pick.effort && efforts.includes(pick.effort) ? pick.effort : ""}
           shown={runs.effort ? `${runs.effort} thinking` : "Usual thinking"}
+          brief={runs.effort ?? "Usual"}
           disabled={!chat}
           options={[
             { value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", hint: fallbackEffort ? "as Settings, Models sets it" : "the model's own" },

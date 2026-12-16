@@ -2273,10 +2273,6 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 
 @media (max-width: 640px) {
   .card-grid { grid-template-columns: 1fr; }
-  /* The composer's row: the context meter's detail goes, Send keeps its width. */
-  .sheet-composer-bar .ctx-track,
-  .sheet-composer-bar .ctx-detail { display: none; }
-  .sheet-composer-bar .ctx-text { white-space: nowrap; }
   /* Auto's time left goes to the chip's tooltip, so the row stays one line. */
   .sheet-composer-bar .mode-chip-left { display: none; }
 }
@@ -2966,12 +2962,35 @@ li:hover .chats-more,
    than one line made the first new line grow it by less than a line. */
 .composer-box .hl textarea.hl-area:focus { border-color: transparent; }
 .composer-box .sheet-composer-bar { margin-top: 0; gap: 0.3rem; }
-/* The row stays one line: in a composer narrower than the whole row, the
-   meter keeps its percentage and drops the bar and the turn count. */
+/* The row stays one line at a desk, Send pinned at its right end. As the
+   composer narrows, it gives way by priority: the meter goes to its bar and
+   figure, then memory to its glyph and total, then the model and thinking to
+   their short names; what each drops is in its hover card. A phone's
+   composer takes two deliberate rows: what is done (attach, voice, the mode,
+   Send), then what it runs on (the model, thinking, meter and memory). */
 .composer-box { container-type: inline-size; }
-@container (max-width: 46rem) {
-  .sheet-composer-bar .ctx-track,
-  .sheet-composer-bar .ctx-detail { display: none; }
+.composer-box .sheet-composer-bar { flex-wrap: nowrap; }
+.sheet-composer-bar > :is(.send, .icon-btn, .voice-input) { flex: none; }
+.sheet-composer-bar :is(.sel-brief, .recall-count) { display: none; }
+.sheet-composer-bar .recall-chip { overflow: hidden; }
+@container (max-width: 62rem) {
+  .sheet-composer-bar :is(.ctx-words, .ctx-detail) { display: none; }
+}
+@container (max-width: 52rem) {
+  .sheet-composer-bar .recall-words { display: none; }
+  .sheet-composer-bar .recall-count { display: inline; }
+}
+@container (max-width: 40rem) {
+  .sheet-composer-bar .sel-full { display: none; }
+  .sheet-composer-bar .sel-brief { display: inline; }
+}
+@container (max-width: 30rem) {
+  .composer-box .sheet-composer-bar { flex-wrap: wrap; row-gap: 0.35rem; }
+  .sheet-composer-bar > .send { order: 1; }
+  /* The break between the rows: a full-width item of no height, after Send. */
+  .sheet-composer-bar::after { content: ""; order: 1; flex-basis: 100%; height: 0; }
+  .sheet-composer-bar > :is(.composer-model, .composer-engine, .ctx, .recall) { order: 2; }
+  .sheet-composer-bar > .composer-spacer { display: none; }
 }
 /* One height for every control on the composer's row, from one token: the
    model, the mode, memory, attach, voice and send were 36, 24, 24, 26 and
