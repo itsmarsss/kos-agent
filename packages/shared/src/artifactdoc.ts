@@ -283,7 +283,8 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
  * own cell cursor hidden under it); a place the dashboard shows (`mark` with
  * `show`, a comment's), dashed, with no tag; and what a press would pick,
  * lighter. With `reveal` it says where the place is (`marked`, numbers only)
- * so the dashboard can scroll there. Escape in the frame asks to stop.
+ * so the dashboard can scroll there. Escape in the frame asks to stop. While
+ * the owner edits the text in place, the boxes are put away (`marks`).
  */
 const PICK_SCRIPT = String.raw`var picking=false,hovered=null,from=null,loop=0,kind=root.dataset.kind||"page",PART=/^[a-z0-9][a-z0-9-]{0,47}$/,EL=/^[A-Za-z][\w-]{0,63}$/;
 var EP=Element.prototype,atPoint=Document.prototype.elementFromPoint,near=EP.closest,attr=EP.getAttribute,all=EP.querySelectorAll,within=Node.prototype.contains,up=Object.getOwnPropertyDescriptor(Node.prototype,"parentElement").get,prev=Object.getOwnPropertyDescriptor(Element.prototype,"previousElementSibling").get,next=Object.getOwnPropertyDescriptor(Element.prototype,"nextElementSibling").get,rx=RegExp.prototype.test,rect=EP.getBoundingClientRect;
@@ -318,11 +319,12 @@ apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e
 apply(listen,window,["pointerover",function(e){if(picking)hover(under(e.target,false))},true]);
 apply(listen,window,["keydown",function(e){if(picking&&e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();top.postMessage({__kos:"pick-off"},"*")}},true]);
 apply(listen,window,["message",function(e){if(e.source!==top)return;var m=e.data||{};
-if(m.__kos==="pick"){picking=m.on===true;if(picking)root.setAttribute("data-kos-picking","");else{root.removeAttribute("data-kos-picking");hover(null);from=null}}
+if(m.__kos==="marks"){if(m.on===false)root.setAttribute("data-kos-quiet","");else root.removeAttribute("data-kos-quiet")}
+else if(m.__kos==="pick"){picking=m.on===true;if(picking)root.setAttribute("data-kos-picking","");else{root.removeAttribute("data-kos-picking");hover(null);from=null}}
 else if(m.__kos==="mark"){var els=find(m.anchor),name=m.show===true?"shown":"picked";show(name,els);if(m.reveal&&els[0]){var u=union(els)||{top:0,height:0};top.postMessage({__kos:"marked",top:Math.max(0,u.top+scrollY),bottom:Math.max(0,u.top+u.height+scrollY)},"*")}}}]);`;
 
 /** What the bridge draws while the owner picks a part, and over the part picked: KOS's accent, inside the part's edge so no box clips it. */
-export const PICK_CSS = "html[data-kos-picking] body{cursor:pointer}html[data-kos-picking] body *{cursor:inherit;-webkit-user-select:none;user-select:none}#kos-picked,#kos-shown,#kos-hover{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border-radius:6px}#kos-picked{border:2px solid var(--accent)}#kos-shown{border:2px dashed var(--accent)}#kos-hover{border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent)}#kos-picked>span{position:absolute;right:-2px;bottom:100%;background:var(--accent);color:var(--on-accent);font:600 11px/18px system-ui,sans-serif;padding:0 7px;border-radius:5px 5px 0 0;white-space:nowrap;letter-spacing:.01em}#kos-picked[data-inside]>span{bottom:auto;top:0;right:0;border-radius:0 4px 0 5px}html[data-kind=sheet] #kos-picked>span{right:auto;left:-2px}html[data-kind=sheet] #kos-picked[data-inside]>span{left:0;border-radius:4px 0 5px 0}html[data-kos-marked] .sheet-grid td.focus{box-shadow:none}";
+export const PICK_CSS = "html[data-kos-picking] body{cursor:pointer}html[data-kos-picking] body *{cursor:inherit;-webkit-user-select:none;user-select:none}#kos-picked,#kos-shown,#kos-hover{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border-radius:6px}#kos-picked{border:2px solid var(--accent)}#kos-shown{border:2px dashed var(--accent)}#kos-hover{border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent)}#kos-picked>span{position:absolute;right:-2px;bottom:100%;background:var(--accent);color:var(--on-accent);font:600 11px/18px system-ui,sans-serif;padding:0 7px;border-radius:5px 5px 0 0;white-space:nowrap;letter-spacing:.01em}#kos-picked[data-inside]>span{bottom:auto;top:0;right:0;border-radius:0 4px 0 5px}html[data-kind=sheet] #kos-picked>span{right:auto;left:-2px}html[data-kind=sheet] #kos-picked[data-inside]>span{left:0;border-radius:4px 0 5px 0}html[data-kos-marked] .sheet-grid td.focus{box-shadow:none}html[data-kos-quiet] :is(#kos-picked,#kos-shown,#kos-hover){display:none!important}";
 
 export const BRIDGE_SCRIPT = `(function(){
 var gestures=new MessageChannel(),gport=gestures.port1,tell=MessagePort.prototype.postMessage,apply=Reflect.apply,listen=EventTarget.prototype.addEventListener;

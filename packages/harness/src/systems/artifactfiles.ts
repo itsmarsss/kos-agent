@@ -644,7 +644,7 @@ export function partWords(changed: string[], before: ArtifactFiles, after: Artif
  * A place the owner points at, as KOS's own words read from the artifact's
  * files, never the frame's: a slide by its place in the deck ("Slide 3"), a
  * doc's section by its heading, a sheet's tab by its name with the range, a
- * page's element as "Element <id>". The heading and the names are the
+ * page's element as its id in words, "orders card (page part)". The heading and the names are the
  * artifact's own words, shown to the owner as text. `present` is false once the place is gone (the
  * slide taken out, the tab deleted, the id no longer on the page): a note on
  * it is on a removed part. `path` is the file it lives in, for KOS to read
@@ -693,8 +693,9 @@ export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor:
     return { label, present: tab !== undefined, path: "book.json" };
   }
   const present = Object.entries(files).some(([path, text]) => path.endsWith(".html") && [...elements(parse(text))].some((el) => el.attrs.some((a) => a.name === "id" && a.value === anchor.el)));
-  // An element's own id, said as one: never in a shape that reads as KOS's own words for a slide or a section.
-  return { label: `Element ${anchor.el}`, present: kind === "page" && present, path: INDEX };
+  // An element's own id in words, with what it is: never bare, never in the shape of KOS's own "Slide 3".
+  const words = anchor.el.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim().toLowerCase();
+  return { label: `${words} (page part)`, present: kind === "page" && present, path: INDEX };
 }
 
 /** Each file's content as a short hash: the manifest's index, and what tells one version's files from another's. */

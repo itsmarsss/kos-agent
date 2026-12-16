@@ -131,10 +131,10 @@ describe("a place in an artifact, in KOS's words", () => {
     expect(describeAnchor("sheet", two, { tab: "costs", range: "B4" }).label).toBe("Costs!B4");
     expect(describeAnchor("sheet", book, { tab: "gone" })).toMatchObject({ present: false });
     const page = { "index.html": '<div class="card" id="ordersChart"><h3>Orders</h3></div>' };
-    // An element is said as one, never in the shape of KOS's words for a slide: "Element Slide-3", not "Slide 3".
-    expect(describeAnchor("page", page, { el: "ordersChart" })).toEqual({ label: "Element ordersChart", present: true, path: "index.html" });
-    expect(describeAnchor("page", { "index.html": '<div id="Slide-3"></div>' }, { el: "Slide-3" }).label).toBe("Element Slide-3");
-    expect(describeAnchor("page", page, { el: "missing-card" })).toMatchObject({ label: "Element missing-card", present: false });
+    // An element is its id in words with what it is, never in the shape of KOS's words for a slide.
+    expect(describeAnchor("page", page, { el: "ordersChart" })).toEqual({ label: "orders chart (page part)", present: true, path: "index.html" });
+    expect(describeAnchor("page", { "index.html": '<div id="Slide-3"></div>' }, { el: "Slide-3" }).label).toBe("slide 3 (page part)");
+    expect(describeAnchor("page", page, { el: "missing-card" })).toMatchObject({ label: "missing card (page part)", present: false });
   });
 
   it("refuses a place of another kind's way of pointing, or one the artifact does not hold", () => {

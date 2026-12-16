@@ -850,6 +850,11 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     return () => window.removeEventListener("message", heard);
   }, [coverHeight, heardSaved, knownIds, layout, left, locked, noteMeanwhile, onPickOff, onSaved, page.capabilities?.ask, page.kind, pageWindow, presentInPlace, presenting, record.id, refetchIds, reply, setPresenting, show, widthKey]);
 
+  // The boxes put away while the owner edits the text in place, and back after.
+  const editingNow = edit?.editing === true;
+  useEffect(() => {
+    pageWindow()?.postMessage({ __kos: "marks", on: !editingNow }, "*");
+  }, [editingNow, pageWindow]);
   // Picking on and off, told to the page's bridge; an older version shown to look at picks nothing.
   useEffect(() => {
     pageWindow()?.postMessage({ __kos: "pick", on: picking && !locked }, "*");
