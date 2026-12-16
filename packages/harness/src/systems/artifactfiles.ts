@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { parse, parseFragment, serialize, type DefaultTreeAdapterMap } from "parse5";
 
-import { HTML_PAGE_MAX, PART_ID_RE, sheetErrors, type ArtifactKind, type SheetBook } from "@kos/shared";
+import { HTML_PAGE_MAX, PART_ID_RE, sheetErrors, type ArtifactKind, type PartAnchor, type SheetBook } from "@kos/shared";
 
 /**
  * An artifact's content as files, kept by path in its own folder, and the
@@ -638,6 +638,49 @@ export function partWords(changed: string[], before: ArtifactFiles, after: Artif
     return ["The whole document"];
   });
   return [...new Set(words)];
+}
+
+/**
+ * A place the owner points at, as KOS's own words read from the artifact's
+ * files, never the frame's: a slide by its place in the deck ("Slide 3"), a
+ * doc's section by its heading, a sheet's tab by its name with the range, a
+ * page's element by its id. `present` is false once the place is gone (the
+ * slide taken out, the tab deleted, the id no longer on the page): a note on
+ * it is on a removed part. `path` is the file it lives in, for KOS to read
+ * and patch; `index` a slide's place, for the viewer to go to.
+ */
+export interface AnchorView {
+  label: string;
+  present: boolean;
+  path: string;
+  index?: number;
+}
+
+/** A page element's id as words: "orders-chart" is "Orders chart". */
+const idWords = (id: string): string => {
+  const words = id.replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : id;
+};
+
+export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor: PartAnchor): AnchorView {
+  if ("part" in anchor) {
+    const deck = kind === "deck";
+    const order = parsed(files[deck ? "deck.json" : "doc.json"]) as { slides?: unknown; sections?: unknown } | undefined;
+    const ids = deck ? order?.slides : order?.sections;
+    const at = Array.isArray(ids) ? ids.indexOf(anchor.part) : -1;
+    const path = `${deck ? "slides" : "sections"}/${anchor.part}.html`;
+    if (deck) return { label: at >= 0 ? `Slide ${at + 1}` : "A removed slide", present: at >= 0, path, ...(at >= 0 ? { index: at } : {}) };
+    const label = headingOf(files[path]) ?? (at === 0 ? "The header" : idWords(anchor.part));
+    return { label: at >= 0 ? label : "A removed section", present: kind === "doc" && at >= 0, path };
+  }
+  if ("tab" in anchor) {
+    const book = parsed(files["book.json"]) as SheetBook | undefined;
+    const tab = kind === "sheet" ? book?.sheets?.find((t) => t.id === anchor.tab) : undefined;
+    const range = anchor.range ? ` ${anchor.range}` : "";
+    return { label: tab ? `Tab ${tab.name}${range}` : `A removed tab${range}`, present: tab !== undefined, path: "book.json" };
+  }
+  const present = Object.entries(files).some(([path, text]) => path.endsWith(".html") && [...elements(parse(text))].some((el) => el.attrs.some((a) => a.name === "id" && a.value === anchor.el)));
+  return { label: idWords(anchor.el), present, path: INDEX };
 }
 
 /** Each file's content as a short hash: the manifest's index, and what tells one version's files from another's. */

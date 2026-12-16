@@ -167,6 +167,7 @@ import { ArtifactExporter } from "../systems/artifactexport.js";
 import { BridgeRefusal, pageFile, pageQuery, pageWrite, pageWrites, type BridgePage } from "../systems/pagebridge.js";
 import { PageQueries } from "../systems/pagequeries.js";
 import { ownerOfRecord, PageStore, type PageRecord } from "../systems/pages.js";
+import { ArtifactNotes } from "../systems/artifactnotes.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
@@ -789,6 +790,8 @@ export class Kernel {
   private readonly shownFrames = new Map<string, number>();
   /** Pages watched for change, and what each said last time. */
   readonly watches: PageWatchStore;
+  /** The owner's notes on artifacts, and KOS's replies (systems/artifactnotes.ts). */
+  readonly notes: ArtifactNotes;
   private idleSweep: ReturnType<typeof setInterval> | null = null;
   /** How the host comes back after a restart; nothing when nothing would start it. */
   private readonly restartHost: (() => Promise<void>) | undefined;
@@ -806,6 +809,8 @@ export class Kernel {
     migrator: Migrator;
     config: InstanceConfig;
     pages: PageStore;
+    /** The notes on artifacts; one of its own on the workspace's database when not given. */
+    notes?: ArtifactNotes;
     crons: CronStore;
     spend: SpendStore;
     pending: PendingMessages;
@@ -920,6 +925,7 @@ export class Kernel {
     });
     this.config = args.config;
     this.pages = args.pages;
+    this.notes = args.notes ?? new ArtifactNotes(this.workspace.db);
     this.crons = args.crons;
     this.undoStore = openUndoStore(args.workspace, undefined, args.undoFree ? { free: args.undoFree } : {});
     this.undoRecorder = new UndoRecorder({

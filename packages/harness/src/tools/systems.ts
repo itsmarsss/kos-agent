@@ -10,7 +10,7 @@ import { AFTER_PATCH } from "../systems/artifactcheck.js";
 import { ARTIFACT_KINDS, WORKSPACE_SCOPE, isArtifactKind } from "@kos/shared";
 import { maintains, reachable, type Reach } from "./fence.js";
 import { reachOf } from "./sql.js";
-import { turn } from "../kernel/caller.js";
+import { caller, turn, turnTaint } from "../kernel/caller.js";
 import { ownerKey, ownerOfRecord, type PageOwner, type PageStore } from "../systems/pages.js";
 import { INDEX } from "../systems/artifactfiles.js";
 import type { HtmlPage } from "@kos/shared";
@@ -103,6 +103,7 @@ export const ARTIFACT_TOOLS = [
   "artifacts.move",
   "artifacts.guide",
   "artifacts.check",
+  "artifacts.note",
 ] as const;
 
 /**
@@ -221,7 +222,7 @@ const defaultOwner = (reach: Reach): PageOwner => (reach.blob && !reach.project 
 
 function defineSystemsTools(ctx: ModuleContext): void {
   const services = requireServices(ctx);
-  const { manifest, migrator, pages, checkArtifact } = services;
+  const { manifest, migrator, pages, notes, checkArtifact } = services;
   if (!manifest || !migrator || !pages) {
     throw new Error("systems module requires manifest, migrator, and pages services");
   }
@@ -679,6 +680,35 @@ function defineSystemsTools(ctx: ModuleContext): void {
       if (n > 2) return `${summary}\n\n${PATCH_NOT_CHECKED}`;
       const checked = await checkArtifact(id, { final: n === 2, patch: true }).catch((err: unknown) => ({ text: `Saved, but the check could not run: ${err instanceof Error ? err.message : String(err)}` }));
       return { ...checked, text: `${summary}\n\n${checked.text}` };
+    },
+    { floor: "safe" },
+    { tags: ["systems"] },
+  );
+
+  ctx.registerTool(
+    {
+      name: "artifacts.note",
+      description:
+        "Reply in the thread of one of the owner's notes on an artifact, when a request came from that note (it names the note's number). A line or two saying what you did or found; the owner reads it beside the part the note is pinned to. Only a reply: it changes nothing in the artifact.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "the artifact's id" },
+          note: { type: "number", description: "the note's number, as the request gave it" },
+          text: { type: "string", description: "the reply, plain text" },
+        },
+        required: ["id", "note", "text"],
+      },
+    },
+    (input) => {
+      const id = changeable(input, reachOf(ctx));
+      if (!notes) throw new Error("this KOS keeps no notes on artifacts");
+      const n = Number(input.note);
+      if (!Number.isInteger(n) || !notes.get(id, n)) throw new Error(`no note ${String(input.note)} on ${id}: reply only in the note the request named`);
+      const chat = caller.getStore();
+      // Kept as KOS's, and marked when this turn read text the owner did not write.
+      const note = notes.reply(id, n, "kos", input.text, { ...(chat ? { chat } : {}), tainted: turnTaint()?.tainted === true });
+      return JSON.stringify({ note: note.id, replies: note.replies.length });
     },
     { floor: "safe" },
     { tags: ["systems"] },

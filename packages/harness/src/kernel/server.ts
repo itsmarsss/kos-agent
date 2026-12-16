@@ -10,7 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { anchorOf, askView, checkName, namesKos, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -22,7 +22,10 @@ import { runDisplayQuery } from "../systems/display.js";
 import type { Headline } from "../systems/headlines.js";
 import { ExportRefusal, ExportUnavailable } from "../systems/artifactexport.js";
 import { BridgeRefusal } from "../systems/pagebridge.js";
-import { ArtifactTrashed, EditConflict, authoring, type PageStore } from "../systems/pages.js";
+import { ArtifactTrashed, EditConflict, authoring, type PageRecord, type PageStore } from "../systems/pages.js";
+import { askRequest } from "../systems/artifactask.js";
+import { describeAnchor, type AnchorView } from "../systems/artifactfiles.js";
+import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
@@ -656,6 +659,55 @@ export function streamTo(body: Readable, res: Writable): void {
   pipeline(body, res, () => {
     // An abort or a failed read ends both; there is no one left to tell.
   });
+}
+
+/**
+ * The owner's words as a turn in a thread: a project's, KOS's own at the
+ * root, or any other (a blob's, a chat's). Only the owner holds the API, from
+ * the dashboard, the extension or a device, so these are their own words.
+ */
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments }: { userId?: string; attachments?: ReturnType<typeof parseAttachments> } = {}): ReturnType<Kernel["handleMessage"]> {
+  const extra = attachments ? { attachments } : {};
+  if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
+  if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
+  return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
+}
+
+/** Where a request about an artifact goes: the chat that owns it (its project's, its blob's thread, KOS at the root); none for a removed blob's, which KOS no longer changes. */
+function owningThread(kernel: Kernel, record: PageRecord): string | undefined {
+  if (record.blobRemoved) return undefined;
+  if (record.projectSlug) return `project:${record.projectSlug}`;
+  if (record.blob) return `agent:${record.blob}`;
+  return primarySessionId(kernel.profile.ownerId);
+}
+
+/**
+ * The owner's words about an artifact as the request its owning chat gets
+ * (artifactask.ts), with the place they pointed at read from its files; or
+ * the answer that refuses it. The place is an id the dashboard sends, checked
+ * here as anchorOf checks one, never words from the artifact's frame.
+ */
+function artifactRequest(kernel: Kernel, id: string, text: unknown, anchorGiven: unknown, note?: number): { session: string; request: string; version: number } | ApiResponse {
+  const got = kernel.pages.get(id);
+  const view = got?.kind === "html" ? kernel.pages.view(id) : undefined;
+  if (!got || !view) return { status: 404, body: { error: "artifact not found" } };
+  if (got.record.trashedAt !== undefined) return { status: 409, body: { error: "this artifact is in the trash; restore it to ask KOS about it" } };
+  const session = owningThread(kernel, got.record);
+  if (!session) return { status: 409, body: { error: "the blob that made this artifact was removed, so KOS no longer changes it" } };
+  const words = typeof text === "string" ? text.trim() : "";
+  if (!words) return { status: 400, body: { error: "say what to ask KOS" } };
+  if (words.length > NOTE_TEXT_MAX) return { status: 400, body: { error: `a request is at most ${NOTE_TEXT_MAX} characters` } };
+  const anchor = anchorGiven === undefined || anchorGiven === null ? null : anchorOf(anchorGiven);
+  if (anchor === undefined) return { status: 400, body: { error: "a place is a part's id, a tab's with its range, or an element's id" } };
+  const at = anchor ? { anchor, view: describeAnchor(view.kind, view.files, anchor) } : undefined;
+  const request = askRequest({ words, artifact: { id, kind: view.kind }, version: view.version, ...(at ? { at } : {}), ...(note !== undefined ? { note } : {}) });
+  return { session, request, version: view.version };
+}
+
+/** An artifact's notes, each pinned one with its place in KOS's words and whether that place is still there. */
+function notesOf(kernel: Kernel, id: string): (ArtifactNote & { place?: AnchorView })[] {
+  const view = kernel.pages.view(id);
+  return kernel.notes.list(id).map((note) => (note.anchor && view ? { ...note, place: describeAnchor(view.kind, view.files, note.anchor) } : note));
 }
 
 export async function handleApiRequest(
@@ -1870,12 +1922,86 @@ export async function handleApiRequest(
     const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: `artifact.${verb}`, args, result, isError, userId: kernel.profile.ownerId });
     try {
       const done = authoring.run({ kind: "owner" }, () => manageArtifact(kernel.pages, id, verb, body));
+      // Deleted for good: its notes go with it.
+      if (verb === "delete") kernel.notes.forget(id);
       audit(JSON.stringify(done), false);
       return ok(done);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       audit(message, true);
       return refusedWith(err, err instanceof ArtifactTrashed ? 409 : 400);
+    }
+  }
+  /*
+   * Asking KOS about an artifact from its viewer (the Ask bar): the owner's
+   * words, and the place they pointed at by id, go to the chat that owns it
+   * as a turn of theirs, through every guard a chat turn has. KOS changes it
+   * there by path on the version it read, and the viewer hears the version.
+   * The answer is the turn's: what KOS said, and the version asked on.
+   */
+  const asking = method === "POST" ? /^\/api\/artifacts\/([^/]+)\/ask$/.exec(path) : null;
+  if (asking) {
+    const made = artifactRequest(kernel, decodeURIComponent(asking[1]!), body.text, body.anchor);
+    if ("status" in made) return made;
+    try {
+      const res = await ownerTurn(kernel, made.session, made.request);
+      return ok({ chat: made.session, version: made.version, reply: res.reply });
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+  // A place the owner picked, in KOS's words from the artifact's files: the Ask bar's chip.
+  const describing = method === "POST" ? /^\/api\/artifacts\/([^/]+)\/anchor$/.exec(path) : null;
+  if (describing) {
+    const view = kernel.pages.view(decodeURIComponent(describing[1]!));
+    if (!view) return { status: 404, body: { error: "artifact not found" } };
+    const anchor = anchorOf(body.anchor);
+    if (!anchor) return { status: 400, body: { error: "a place is a part's id, a tab's with its range, or an element's id" } };
+    return ok(describeAnchor(view.kind, view.files, anchor));
+  }
+  /*
+   * The owner's notes on an artifact: a thread pinned to a place (or the
+   * whole of it) that KOS can reply in. Owner-only as every route is; what
+   * the routes write is the owner's, and only a note's owner words are ever
+   * sent to KOS, by Do it or by naming @KOS, as the Ask bar sends them.
+   */
+  const notesRoute = /^\/api\/artifacts\/([^/]+)\/notes(?:\/(\d+)\/(reply|resolve|delete|ask))?$/.exec(path);
+  if (notesRoute) {
+    const id = decodeURIComponent(notesRoute[1]!);
+    const got = kernel.pages.get(id);
+    if (!got || got.kind !== "html") return { status: 404, body: { error: "artifact not found" } };
+    if (!notesRoute[2]) {
+      if (method === "GET") return ok(notesOf(kernel, id));
+      if (method !== "POST") return { status: 404, body: { error: "not found" } };
+    } else if (method !== "POST") return { status: 404, body: { error: "not found" } };
+    const noteId = notesRoute[2] ? Number(notesRoute[2]) : undefined;
+    const verb = notesRoute[3] ?? "create";
+    // A note sent to KOS: its owner words, anchored where it is, to the owning chat; the turn runs on its own and KOS replies in the thread.
+    const sendNote = (note: ArtifactNote): { sent?: string; error?: string } => {
+      const words = note.replies.filter((r) => r.by === "owner").map((r) => r.text).join("\n\n");
+      const made = artifactRequest(kernel, id, words, note.anchor, note.id);
+      if ("status" in made) return { error: (made.body as { error: string }).error };
+      void ownerTurn(kernel, made.session, made.request).catch((err: unknown) => console.error(`note ${note.id} on ${id}: ${err instanceof Error ? err.message : String(err)}`));
+      return { sent: made.session };
+    };
+    try {
+      if (got.record.trashedAt !== undefined && verb !== "delete") return { status: 409, body: { error: "this artifact is in the trash; restore it to write notes on it" } };
+      if (verb === "create") {
+        const note = kernel.notes.create(id, { anchor: body.anchor, text: body.text, version: kernel.pages.latestVersion(id) ?? 0 });
+        return ok({ note, ...(namesKos(String(body.text)) ? sendNote(note) : {}) });
+      }
+      if (verb === "reply") {
+        const note = kernel.notes.reply(id, noteId!, "owner", body.text);
+        return ok({ note, ...(namesKos(String(body.text)) ? sendNote(note) : {}) });
+      }
+      if (verb === "resolve") return ok({ note: kernel.notes.resolve(id, noteId!, body.resolved !== false) });
+      if (verb === "delete") return kernel.notes.remove(id, noteId!) ? ok({ deleted: true }) : { status: 404, body: { error: "no such note" } };
+      const note = kernel.notes.get(id, noteId!);
+      if (!note) return { status: 404, body: { error: "no such note" } };
+      const sent = sendNote(note);
+      return sent.error ? { status: 409, body: { error: sent.error } } : ok({ note, ...sent });
+    } catch (err) {
+      return { status: err instanceof NoteRefusal ? 400 : 500, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
   /*
@@ -2115,28 +2241,7 @@ export async function handleApiRequest(
       // improvised an answer to "/status".
       const command = await kernel.runCommandIn(sessionId, userId, text);
       if (command) return ok(command);
-      if (sessionId.startsWith("project:")) {
-        return ok(
-          await kernel.handleProjectTurn(sessionId.slice("project:".length), text, {
-            channel: "dashboard",
-            attachments,
-            owner: true,
-          }),
-        );
-      }
-      if (sessionId === orchestratorId(kernel.profile.ownerId)) {
-        return ok(
-          await kernel.handleOrchestratorTurn(text, {
-            channel: "dashboard",
-            attachments,
-            owner: true,
-          }),
-        );
-      }
-      return ok(
-        // Only the owner holds the API, from the dashboard, the extension or a device: their own words.
-        await kernel.handleMessage(text, { sessionId, userId, attachments, owner: true }),
-      );
+      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments }));
     } catch (err) {
       // An attachment we cannot send is the caller's problem to fix, not a
       // server fault, and they need to be told which file and why.
