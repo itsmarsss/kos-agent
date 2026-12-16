@@ -73,6 +73,7 @@ another repository than `--repo`.
 | `--no-ts-ssh` | log Tailscale in without Tailscale SSH |
 | `--auto-update` | install the updater: KOS updates itself at night or from Settings (Updates, below) |
 | `--no-auto-update` | turn the updater off; its files stay |
+| `--print-deploy` | print the Compose file a run would deploy (against the deployed one) and the project it resolves to; changes nothing |
 | `--dry-run` | print the plan, change nothing |
 | `--yes` | do not ask first |
 
@@ -155,9 +156,10 @@ What it does, each time it runs:
   there. Each keeps trying for an hour, then gives up and says why. The
   nightly update is on until you turn it off in Settings.
 - **Only after CI.** It fetches the checkout's branch and asks GitHub's
-  public API, without a token, for the check runs and check suites of the
-  new head. It moves on only when there is at least one of each and every
-  one finished `success`: a failed, cancelled, pending or missing check, an
+  public API, without a token, for every page of the check runs and check
+  suites of the new head (a suite of an App that ran nothing on it left
+  out). It moves on only when there is at least one of each and every one
+  finished `success`: a failed, cancelled, pending or missing check, an
   unreachable GitHub or its rate limit, and it does not touch the checkout.
   No code of the new commit runs before that. It only fast-forwards: never
   on local changes, a detached checkout (a tag or commit), or a branch
@@ -169,7 +171,9 @@ What it does, each time it runs:
   symlink anywhere, is not taken, at night or on Update now (which the
   container asks for, so it is no proof of you): it waits for your hand.
   The paths come from `git diff --no-renames --raw -z`, so a rename or an
-  odd file name cannot hide one. Settings, System says "Needs a hand
+  odd file name cannot hide one, and a diff git cannot make holds the
+  update too. Control characters in a name never reach the journal or the
+  status. Settings, System says "Needs a hand
   update" with the commands, and you are told once on your phone, the
   dashboard and Discord.
 - **The deployed project, as deployed.** Before it builds and again
@@ -179,13 +183,17 @@ What it does, each time it runs:
   Anything else waits for your hand.
 - **Git as root, guarded.** Before any git command it checks that the
   checkout's `.git`, `.git/config` and `.git/hooks` are root's and that the
-  config and hooks are as `setup.sh` sealed them; git then runs with no
+  config and hooks are as `setup.sh` sealed them, with no `include` or
+  `includeIf` (refused at the seal and before every run); git then runs with no
   system or global config, no fsmonitor, no hooks and no LFS filters, the
   checkout alone trusted. A planted fsmonitor or hook never runs as root.
+- **Room first.** It fetches and builds only with 5 GB free under
+  `/srv/kos` and under Docker's root; else it says how much is free.
 - **Build while KOS runs.** `kosc build`. A build that fails leaves the
   checkout on the new commit, the running KOS as it was, and says so; the
   nightly update does not try that commit again, Update now does. The
-  image before is kept as `kos:previous`.
+  image before is kept as `kos:previous`; once KOS runs well on the new one,
+  the image that was `kos:previous` before goes, so images do not pile up.
 - **Restart only when idle.** It reads `/api/status` on loopback with the
   dashboard token and restarts (`kosc up -d --no-build`) only when no chat
   is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
@@ -199,21 +207,25 @@ What it does, each time it runs:
   journald: `journalctl -u kos-update`. A failed build's last lines are
   there; the status KOS reads has only the updater's own words.
 
-**A hand update.** What Settings shows, for the commit it names:
+**A hand update.** The same steps for every update, as Settings shows
+them. They name no commit and no file: Settings is served by KOS, whose
+status the container writes, so read the change on the VM, from GitHub,
+never on the dashboard.
 
 ```bash
-sudo git -C /srv/kos/src fetch -q origin
-sudo git -C /srv/kos/src diff HEAD <commit> -- <the files it names>
-sudo git -C /srv/kos/src merge --ff-only <commit>
-# deploys the Compose file and the updater from the checkout, seals them, builds
-sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes
-kosc config | less        # what will run, as Compose reads it
+g() { sudo git -c core.fsmonitor= -c core.hooksPath=/dev/null -C /srv/kos/src "$@"; }
+b=$(g symbolic-ref --short HEAD) && g fetch origin "$b"
+g log --stat --summary HEAD..origin/"$b"     # every commit, its files, any symlink or mode change
+g diff HEAD origin/"$b" -- scripts/vm docker '*Dockerfile*' '*compose*' .dockerignore .github
+g merge --ff-only origin/"$b"
+sudo bash /srv/kos/src/scripts/vm/setup.sh --print-deploy | less   # what Compose would run; changes nothing
+sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update           # asks before it changes anything
 kosc up -d
 ```
 
 `setup.sh` refuses a `docker-compose.yml` in the checkout that is a
-symlink. It fast-forwards the branch itself when origin moved since you
-read the diff: read `git log HEAD..origin/main` first if a day passed.
+symlink. Run without `--yes`, it asks first; if origin moved since you
+read the diff, it fast-forwards there too, so read again if a day passed.
 
 **Going back.** Retagging alone is not enough: the build reads the
 checkout, which an update left on the new commit (the deployed Compose
@@ -231,6 +243,24 @@ The detached checkout also pauses the updater: it refuses a checkout not
 on a branch. Once a fixed commit is on `main`,
 `sudo git -C /srv/kos/src checkout -q main` lets it go on (or turn the
 nightly update off in Settings first, or `setup.sh --no-auto-update`).
+
+**Checks to run once on the VM.** The updater drops to uid 10001 with
+`setpriv --reset-env`; `setup.sh --auto-update` gives that uid a system
+user (`kosupd`, no login, home `/nonexistent`) when it has none. That it
+works:
+
+```bash
+sudo setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs --reset-env -- id
+# uid=10001(kosupd) gid=10001(...) groups=10001(...)
+```
+
+**The cloud's metadata service.** A build (`RUN` steps of a Dockerfile)
+and the containers can reach the cloud's instance metadata at
+169.254.169.254 over Docker's bridge, as any process on the VM can. On
+Oracle Cloud give the VM no instance principal: no dynamic group and no
+policy naming it, so its metadata holds no credentials. Or block it for
+containers: `sudo iptables -I DOCKER-USER -d 169.254.169.254 -j REJECT`
+(kept with `netfilter-persistent save`).
 
 **The units.** The service runs with `ProtectSystem=strict` (writable:
 `/srv/kos`, KOS's home under it (setup.sh refuses a `KOS_HOST_HOME`
