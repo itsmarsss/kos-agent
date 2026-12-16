@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -323,6 +324,66 @@ describe("artifacts kept as files", () => {
     expect(pages.view("q3")!.files).toEqual(DECK);
     expect(pages.latestVersion("q3")).toBe(1);
     expect(readdirSync(at("artifacts")).filter((n) => n.endsWith(".tmp") || n.endsWith(".old"))).toEqual([]);
+  });
+
+  it("tries every undo step when one fails, and tells the error that stopped the write", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    const store = pages as unknown as { writeRow: () => void; swapFolder: (staged: string, dir: string) => { undo: () => void; old?: string } };
+    const realRow = store.writeRow;
+    const realSwap = store.swapFolder.bind(pages);
+    store.writeRow = () => {
+      throw new Error("disk full");
+    };
+    store.swapFolder = (staged, dir) => ({ ...realSwap(staged, dir), undo: () => {
+      throw new Error("busy");
+    } });
+    expect(() => pages.change("q3", { "slides/intro.html": '<section class="title"><h1>Q4</h1></section>' }, { base: 1 })).toThrow(/disk full/);
+    store.writeRow = realRow;
+    // The steps after the one that failed still ran: no version kept for the write.
+    expect(pages.latestVersion("q3")).toBe(1);
+  });
+
+  it("lets go of a folder set aside once its row names what replaced it, and a staged one left by an earlier run of this pid", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    const written = pages.record("q3")!.updatedAt;
+    // The crash came after the row was written: the old folder is stale.
+    const stale = at("artifacts", `.q3.1.${written}.tmp.old`);
+    mkdirSync(stale);
+    writeFileSync(join(stale, "manifest.json"), JSON.stringify({ kind: "deck", title: "x", version: 1, files: {} }));
+    // The crash came before: the row is older than the write, so the folder is left for the owner.
+    const before = at("artifacts", `.q3.1.${written + 1}.tmp.old`);
+    mkdirSync(before);
+    // Staged by this pid in a run before this process started, as a container's restart repeats it.
+    const earlier = at("artifacts", `.q3.${process.pid}.${clock + 10}.tmp`);
+    mkdirSync(earlier);
+    utimesSync(earlier, new Date(2000, 0, 1), new Date(2000, 0, 1));
+    pages = new PageStore(ws.db, ws, new ProjectManifest(ws.db), () => (clock += EDIT_GAP_MS + 1));
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(before)).toBe(true);
+    expect(existsSync(earlier)).toBe(false);
+    expect(pages.view("q3")!.files).toEqual(DECK);
+  });
+
+  it("stages under a new name when the one for its time is taken", () => {
+    const now = 5_000_000;
+    pages = new PageStore(ws.db, ws, new ProjectManifest(ws.db), () => now);
+    mkdirSync(at("artifacts", `.q3.${process.pid}.${now}.tmp`), { recursive: true });
+    writeFileSync(at("artifacts", `.q3.${process.pid}.${now}.tmp`, "mine.txt"), "left");
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    expect(pages.view("q3")!.files).toEqual(DECK);
+    expect(readFileSync(at("artifacts", `.q3.${process.pid}.${now}.tmp`, "mine.txt"), "utf8")).toBe("left");
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a FIFO planted as an artifact's file without waiting on it", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    pages.writeHtml(null, { id: "memo", title: "Memo", html: "<h1>Memo</h1>" });
+    for (const file of [at("artifacts", "q3", "slides", "intro.html"), at("artifacts", "memo.html")]) {
+      rmSync(file);
+      execFileSync("mkfifo", [file]);
+    }
+    expect(pages.get("q3")).toBeUndefined();
+    expect(pages.whyUnreadable("q3")).toMatch(/not a plain file/);
+    expect(pages.get("memo")).toBeUndefined();
   });
 
   it("writes no older widget spec over an artifact of HTML, by any road but a restore", () => {
