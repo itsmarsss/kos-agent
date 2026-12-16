@@ -1265,8 +1265,10 @@ by a title or a heading, then how to change it (read with
 versions from that chat while it works, and a moment after, are said in the
 bar under a line echoing the request, not in a toast: "KOS changed Slide 3"
 (by the chip's name, whatever KOS made the heading) with View and Undo; so
-are those of a comment sent to KOS. Each change is its own notice, and its
-Undo goes one version back, to the version right before it. A change by
+are those of a comment sent to KOS. Each ask's (or comment's) changes are
+one notice ("KOS changed Slide 2 (2 changes)" when a check's fix followed
+its patch), and its Undo goes back to the version before that ask; another
+ask's or comment's change is a notice of its own. A change by
 anyone else lets that notice and its Undo go, and a late reply after an Undo
 is said as undone.
 
@@ -1274,7 +1276,10 @@ Every ask, Do it and @KOS leaves the owning chat marked "Read outside text"
 until the owner presses "Trust this chat again": the turn starts as having
 read the artifact, whose ids and text are its own. That is a deliberate
 cost. An ask said while that chat is working waits as a turn of its own,
-never folded into the one running.
+never folded into the one running; parked, it keeps its taint and its
+comment through a restart (a replayed comment turn takes the comment's
+place again), and forked into a chat of its own, the copy keeps the chat's
+taint and the words' and never the comment's leave to reply.
 
 Picking by keyboard alone (moving between parts with keys in the frame) is
 not built yet. Undo restores the version before KOS's first,
@@ -1299,10 +1304,17 @@ KOS replies in the thread with `artifacts.note`, only in the note whose
 turn it is; one turn per note at a time. Do it leaves a line in the thread
 ("Asked KOS to do it"), which is no one's words and never sent; the comment
 says KOS is working on it until KOS replies, and after two minutes that no
-reply came, with Open chat. KOS's replies are kept as KOS's, with the
-version they leave, and marked when its turn had read text the owner did
-not write: quietly when that was only this artifact (every ask starts so),
-in amber when it was more (a page, mail, another file). They are never sent
+reply came, with Open chat. A reply that fills a thread is kept but starts
+no turn, and Do it on a full thread is refused before anything runs. KOS's
+replies are kept as KOS's, with the version its own change in that turn
+made (none if it made none), said as undone once a restore put it back, and
+marked when its turn had read text the owner did not write: quietly when
+that was only artifacts (every ask starts so; an artifact read is a taint
+source of its own kind, so no file named like one passes for it), in amber
+when it was more (a page, mail, an upload, another file). The quiet mark
+can hide that an artifact holds web text an earlier tainted turn put there:
+an accepted cost, since the mark is display only and the taint, the guards
+and the asks are the same either way. They are never sent
 back to KOS as a request. On a screen with a pointer, a comment's reply box
 and actions come with the hand or the keys. A note's words are set as text.
 Deleting an artifact for good, by itself or with its project, deletes its
