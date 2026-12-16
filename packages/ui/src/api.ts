@@ -14,6 +14,47 @@ export interface RestartState {
   busy: string[];
 }
 
+/** The commit KOS was built from (docs/configuration.md, Version). */
+export interface KosVersion {
+  sha: string;
+  short: string;
+  /** The commit's date, ISO 8601. */
+  date: string | null;
+  branch: string | null;
+  /** https://github.com/<owner>/<repo>, for links to a commit and a comparison. */
+  repo: string | null;
+}
+
+/** What the VM's updater last wrote (docs/vm.md, Updates); times in ms. */
+export interface UpdateStatus {
+  tick: number;
+  enabled: boolean;
+  hour: number;
+  tz: string;
+  branch: string | null;
+  problem: string | null;
+  state: "idle" | "waiting" | "building" | "starting";
+  detail: string | null;
+  checkedAt: number | null;
+  requested: number | null;
+  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "none" | "unreachable" } | null;
+  last: { result: "updated" | "built" | "refused" | "failed" | "skipped"; from: string | null; to: string | null; started: number | null; finished: number | null; error: string | null } | null;
+}
+
+/** Settings, System's updates: the version, the host's updater and the nightly setting. */
+export interface UpdateView {
+  version: KosVersion | null;
+  /** The VM's updater is installed: it has written a status. */
+  installed: boolean;
+  /** It ticked lately. */
+  running: boolean;
+  status: UpdateStatus | null;
+  config: { enabled: boolean; hour: number };
+  /** An Update now the host has not taken yet. */
+  requested: number | null;
+  available: { sha: string; count: number | null } | null;
+}
+
 /** Where KOS runs, so a setting can say it means nothing here (a Mac-host row on a VM) or that the VM sets it. */
 export interface HostFacts {
   /** In the container: a VM, where the compose file decides the network. */
@@ -56,6 +97,8 @@ export interface Status {
   imessage?: { state: "watching" | "skipped" | "failed"; detail?: string };
   /** The chat engine answering chats instead of the routes (Claude Code), by name; absent on the API loop. */
   engine?: string;
+  /** The commit KOS runs, and a newer one whose checks passed when the VM's updater saw one; absent when unknown. */
+  version?: KosVersion & { available?: { sha: string; count: number | null } };
   /** Which model answers each task class, when the router can say. */
   routes?: Record<
     string,
@@ -1731,6 +1774,12 @@ export const api = {
   /** Restart the host once nothing is mid-turn; the answer says what it is waiting on. */
   requestRestart: () => post<RestartState>("/api/host/restart", {}),
   cancelRestart: () => post<RestartState>("/api/host/restart/cancel", {}),
+  /** The version and the VM's updater, for Settings, System. */
+  update: () => get<UpdateView>("/api/update"),
+  /** Asks the VM's updater to update now, with the nightly update's rules. */
+  updateNow: () => post<UpdateView>("/api/update/now", {}),
+  /** The nightly update on or off, and its hour; one value at a time. */
+  saveUpdateConfig: (patch: { enabled?: boolean; hour?: number }) => post<UpdateView>("/api/update/config", patch),
   approvals: () => get<PendingAction[]>("/api/approvals"),
   /** Approvals already decided, newest first, so a link to an old one still lands. */
   approvalHistory: ({ limit, before, status, q }: DecidedQuery) => {

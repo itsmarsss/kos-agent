@@ -6,8 +6,9 @@ import { ConfirmButton } from "../kit.js";
 import { useSettings } from "./data.js";
 import { Note, Row } from "./rows.js";
 import { onMacHost } from "./scope.js";
+import { UpdatesCard } from "./Updates.js";
 
-/** Where KOS runs, restarting it, and halting it. */
+/** Where KOS runs, its version and updates, restarting it, and halting it. */
 export function SystemTab(): ReactElement {
   const s = useSettings();
   const { payload, host } = s;
@@ -64,6 +65,7 @@ export function SystemTab(): ReactElement {
           </button>
         </Row>
       </SettingsCard>
+      <UpdatesCard contained={host.contained} />
       <SettingsCard
         title="Restart"
         {...(restart?.pending

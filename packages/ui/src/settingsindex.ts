@@ -19,7 +19,7 @@ export const TABS = [
   { id: "memory", label: "Memory & context", blurb: "What KOS rereads, remembers and can undo" },
   { id: "security", label: "Security", blurb: "Who can reach KOS, and what it may reach" },
   { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers and modules" },
-  { id: "system", label: "System", blurb: "Workspace, restart and halt" },
+  { id: "system", label: "System", blurb: "Workspace, version, updates, restart and halt" },
 ] as const;
 
 export type SettingsTab = (typeof TABS)[number]["id"];
@@ -225,6 +225,10 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "system", label: "Settings file", words: "env file .env" },
   { tab: "system", label: "Sites served at", words: "sites url address" },
   { tab: "system", label: "Show in Finder", words: "open folder finder", scope: "mac-host", onVm: "hide" },
+  { tab: "system", label: "Version", words: "commit build sha git about" },
+  { tab: "system", label: "Updates", words: "update upgrade now check available new version" },
+  { tab: "system", label: "Update every night", words: "nightly auto update hour automatic" },
+  { tab: "system", label: "Last update", words: "update result failed" },
   { tab: "system", label: "Restart KOS", words: "restart host" },
   { tab: "system", label: "Halt KOS", words: "kill stop halt resume danger" },
 ];

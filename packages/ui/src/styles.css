@@ -5816,6 +5816,21 @@ a.health {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Under the health line, aligned with its words: the commit KOS runs, quiet. */
+.side-version {
+  /* The health line's padding, its dot and the gap after it. */
+  padding: 0 0.7rem 0.35rem calc(0.7rem + 7px + 0.4rem);
+  margin-top: -0.35rem;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.side-version:hover { color: var(--muted); text-decoration: underline; }
+.side-version-sha { font-family: var(--mono); }
 
 /* The phone bar shows only below the width where the sidebar fits. */
 .phonebar { display: none; }
@@ -6502,6 +6517,7 @@ a.health {
   :root[data-sidebar="rail"] .side-brand { font-size: var(--text-lg); }
   :root[data-sidebar="rail"] .side-link { justify-content: center; gap: 0; padding: 0.5rem 0; position: relative; }
   :root[data-sidebar="rail"] .side-health { justify-content: center; gap: 0; }
+  :root[data-sidebar="rail"] .side-version { display: none; }
   /* In the rail every section is open and has no head: a hairline says where one ends, and its icons are the fold. */
   :root[data-sidebar="rail"] .side-nav { gap: 0.4rem; }
   :root[data-sidebar="rail"] .side .rail-group-head { display: none; }
