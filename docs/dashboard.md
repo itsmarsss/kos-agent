@@ -398,11 +398,14 @@ the blob made anything in it. Chosen rows (x, or a press on the face)
 swap the filters for the verbs that apply (Pause, Resume, the one for
 more of them first) and Delete; a pause says so with Undo. The keys are
 the list's: j and k (Shift to choose on the way), Enter, Space, x, e to
-edit, o to open its chat, Escape. Open its chat goes to the blob's own page: its thread in
-the middle, where you talk to it and where its schedule runs; the chats it
-has inside projects in the rail; and beside the thread its panel in the
-project panel's sections: Schedule (with Run now and Pause), its folder
-with Open in Files, its artifacts, its reach, then Edit and Delete. New
+edit, o to open its chat, Escape. Open its chat goes to the blob's own page, with no
+chat rail: its thread, where you talk to it and where its schedule runs,
+under a bar that says the blob's state in a word and holds Run now, with
+Edit and Delete in its ⋯; and beside the thread its panel in the project
+panel's sections: its head (its state, what it is up to, Open in Files and
+Edit), Schedule (when it runs, Next and Last run apart, Run now and
+Pause), Chats (its own, then each one a project asked it for), its folder
+as tall as its files, its artifacts, its reach, and Delete at the foot. New
 blob writes one by hand; asking KOS in a chat is the usual way. A file
 under `blobs/` that does not read as a blob is listed apart, with the
 reason, counted in the bar and All, reached by j and k, gone under a

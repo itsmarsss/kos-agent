@@ -6829,7 +6829,10 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .hero-desc { margin: 0; color: var(--muted); font-size: var(--text-base); max-width: 30ch; }
 .agent-when { margin: 0; font-size: var(--text-md); font-weight: 600; }
 .agent-acts { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
-.agent-foot { display: flex; justify-content: space-between; gap: 0.4rem; padding-top: 0.1rem; }
+.agent-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding-top: 0.1rem; }
+.agent-foot .hint { margin: 0; }
+/* A blob's folder is a few files: its box as tall as they are, not a project's 13rem. */
+.agent-panel .project-files .finder { min-height: 0; }
 .unread-dot { display: inline-block; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 /* A face beside the three things that may be set about it. */
 .brand .blob { margin-right: 0.4rem; vertical-align: -0.2em; }

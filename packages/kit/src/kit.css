@@ -1135,8 +1135,6 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .status-chip--working { color: var(--accent); }
 .status-chip--needs { color: var(--warn); }
 .status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
-.page-bar[data-narrow] .status-chip-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.page-bar[data-narrow] .status-chip { padding: 0; width: 22px; justify-content: center; }
 
 /* What a page is (DetailsCard), opened from its title. */
 .details-card { position: fixed; z-index: 130; width: min(22rem, calc(100vw - 16px)); max-height: min(28rem, calc(100vh - 80px)); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); outline: none; }

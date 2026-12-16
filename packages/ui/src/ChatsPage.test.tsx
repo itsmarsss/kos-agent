@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, type ChatEvent, type Conversation } from "./api.js";
+import { api, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatRowWords, ChatsPage } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 
@@ -229,7 +229,7 @@ describe("a blob's work for a project", () => {
   const all = [home, asked, own, orchestrator];
   const scope = { onBack: () => undefined, onOpenPage: () => undefined, onOpenFile: () => undefined, onError: () => undefined };
 
-  function scoped(mode: { agent: string } | { project: string }): void {
+  function scoped(mode: { agent: string } | { project: string }, onOpen: (id: string) => void = () => undefined): void {
     serve(() => ({ events: [] }));
     vi.spyOn(api, "conversations").mockResolvedValue(all);
     render(
@@ -245,7 +245,7 @@ describe("a blob's work for a project", () => {
         onOpenAgent={() => undefined}
         crons={[]}
         onEditCron={() => undefined}
-        onOpen={() => undefined}
+        onOpen={onOpen}
         onOpenProject={() => undefined}
         onAside={() => undefined}
         onNotice={() => undefined}
@@ -255,11 +255,15 @@ describe("a blob's work for a project", () => {
     );
   }
 
-  it("is listed on the blob's page, named for the project that asked", async () => {
-    scoped({ agent: "follow-ups" });
-    const rail = await screen.findByRole("complementary", { name: "Chats in this project" });
-    expect(within(rail).getByText("Asked by projects")).toBeTruthy();
-    expect(within(rail).getByRole("link", { name: /^Career/ }).getAttribute("href")).toBe("#/blobs/follow-ups/cmwtr85gv2%3Aowner");
+  it("is listed in the blob's panel, named for the project that asked, with no rail beside the thread", async () => {
+    vi.spyOn(api, "agents").mockResolvedValue({ agents: [{ name: "follow-ups", description: "Chases follow ups", brief: "", path: "blobs/follow-ups/blob.md", folder: "blobs/follow-ups", updatedAt: 0, conversationId: home.id } as AgentInfo], invalid: [] });
+    const onOpen = vi.fn();
+    scoped({ agent: "follow-ups" }, onOpen);
+    const chats = await screen.findByRole("list", { name: "Its chats" });
+    expect(screen.queryByRole("complementary", { name: "Chats in this project" })).toBeNull();
+    expect(within(chats).getByRole("button", { name: "Its own chat" })).toBeTruthy();
+    fireEvent.click(within(chats).getByRole("button", { name: /^Career/ }));
+    expect(onOpen).toHaveBeenCalledWith("cmwtr85gv2:owner");
   });
 
   it("wears the Blob tag only while the blob exists", async () => {
