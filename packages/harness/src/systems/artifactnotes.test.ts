@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
 import { askRequest } from "./artifactask.js";
-import { describeAnchor, normalised, type ArtifactFiles } from "./artifactfiles.js";
+import { anchorRefusal, describeAnchor, normalised, type ArtifactFiles } from "./artifactfiles.js";
 import { ArtifactNotes, NOTE_TEXT_MAX, NoteRefusal } from "./artifactnotes.js";
 
 const DECK: ArtifactFiles = {
@@ -121,8 +121,18 @@ describe("a place in an artifact, in KOS's words", () => {
     expect(describeAnchor("sheet", book, { tab: "spend", range: "A1:A3" })).toEqual({ label: "Tab Spend A1:A3", present: true, path: "book.json" });
     expect(describeAnchor("sheet", book, { tab: "gone" })).toMatchObject({ label: "A removed tab", present: false });
     const page = { "index.html": '<div class="card" id="ordersChart"><h3>Orders</h3></div>' };
-    expect(describeAnchor("page", page, { el: "ordersChart" })).toEqual({ label: "Orders chart", present: true, path: "index.html" });
-    expect(describeAnchor("page", page, { el: "missing-card" })).toMatchObject({ label: "Missing card", present: false });
+    // An element is said as one, never in the shape of KOS's words for a slide: "Element Slide-3", not "Slide 3".
+    expect(describeAnchor("page", page, { el: "ordersChart" })).toEqual({ label: "Element ordersChart", present: true, path: "index.html" });
+    expect(describeAnchor("page", { "index.html": '<div id="Slide-3"></div>' }, { el: "Slide-3" }).label).toBe("Element Slide-3");
+    expect(describeAnchor("page", page, { el: "missing-card" })).toMatchObject({ label: "Element missing-card", present: false });
+  });
+
+  it("refuses a place of another kind's way of pointing, or one the artifact does not hold", () => {
+    expect(anchorRefusal("deck", DECK, { part: "growth" })).toBeUndefined();
+    expect(anchorRefusal("deck", DECK, { part: "gone" })).toMatch(/not in this artifact/);
+    expect(anchorRefusal("deck", DECK, { el: "growth" })).toMatch(/slide/);
+    expect(anchorRefusal("page", { "index.html": '<div id="a"></div>' }, { part: "a" })).toMatch(/element id/);
+    expect(anchorRefusal("sheet", { "book.json": "{}" }, { el: "a" })).toMatch(/tab/);
   });
 });
 

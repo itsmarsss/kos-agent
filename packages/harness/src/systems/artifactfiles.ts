@@ -644,7 +644,8 @@ export function partWords(changed: string[], before: ArtifactFiles, after: Artif
  * A place the owner points at, as KOS's own words read from the artifact's
  * files, never the frame's: a slide by its place in the deck ("Slide 3"), a
  * doc's section by its heading, a sheet's tab by its name with the range, a
- * page's element by its id. `present` is false once the place is gone (the
+ * page's element as "Element <id>". The heading and the names are the
+ * artifact's own words, shown to the owner as text. `present` is false once the place is gone (the
  * slide taken out, the tab deleted, the id no longer on the page): a note on
  * it is on a removed part. `path` is the file it lives in, for KOS to read
  * and patch; `index` a slide's place, for the viewer to go to.
@@ -656,11 +657,20 @@ export interface AnchorView {
   index?: number;
 }
 
-/** A page element's id as words: "orders-chart" is "Orders chart". */
-const idWords = (id: string): string => {
-  const words = id.replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim().toLowerCase();
-  return words ? words[0]!.toUpperCase() + words.slice(1) : id;
-};
+/** Which way of pointing each kind has: a deck's slides and a doc's sections by part, a sheet's tabs, a page's elements. */
+const ANCHOR_FOR: Record<ArtifactKind, "part" | "tab" | "el"> = { deck: "part", doc: "part", sheet: "tab", page: "el" };
+
+/**
+ * Why a place cannot be pointed at in this artifact, or undefined when it
+ * can: the way of pointing is the kind's own, and the place is there now.
+ * The words an id carries are the artifact's own text, so a place the
+ * artifact does not hold is never passed on.
+ */
+export function anchorRefusal(kind: ArtifactKind, files: ArtifactFiles, anchor: PartAnchor): string | undefined {
+  const way = "part" in anchor ? "part" : "tab" in anchor ? "tab" : "el";
+  if (ANCHOR_FOR[kind] !== way) return `a ${kind} is pointed at by ${ANCHOR_FOR[kind] === "part" ? (kind === "deck" ? "slide" : "section") : ANCHOR_FOR[kind] === "tab" ? "tab" : "element id"}`;
+  return describeAnchor(kind, files, anchor).present ? undefined : "that part is not in this artifact";
+}
 
 export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor: PartAnchor): AnchorView {
   if ("part" in anchor) {
@@ -670,7 +680,7 @@ export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor:
     const at = Array.isArray(ids) ? ids.indexOf(anchor.part) : -1;
     const path = `${deck ? "slides" : "sections"}/${anchor.part}.html`;
     if (deck) return { label: at >= 0 ? `Slide ${at + 1}` : "A removed slide", present: at >= 0, path, ...(at >= 0 ? { index: at } : {}) };
-    const label = headingOf(files[path]) ?? (at === 0 ? "The header" : idWords(anchor.part));
+    const label = headingOf(files[path]) ?? (at === 0 ? "The header" : `Section ${anchor.part}`);
     return { label: at >= 0 ? label : "A removed section", present: kind === "doc" && at >= 0, path };
   }
   if ("tab" in anchor) {
@@ -680,7 +690,8 @@ export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor:
     return { label: tab ? `Tab ${tab.name}${range}` : `A removed tab${range}`, present: tab !== undefined, path: "book.json" };
   }
   const present = Object.entries(files).some(([path, text]) => path.endsWith(".html") && [...elements(parse(text))].some((el) => el.attrs.some((a) => a.name === "id" && a.value === anchor.el)));
-  return { label: idWords(anchor.el), present, path: INDEX };
+  // An element's own id, said as one: never in a shape that reads as KOS's own words for a slide or a section.
+  return { label: `Element ${anchor.el}`, present: kind === "page" && present, path: INDEX };
 }
 
 /** Each file's content as a short hash: the manifest's index, and what tells one version's files from another's. */
