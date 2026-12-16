@@ -32,7 +32,7 @@ describe("bar", () => {
 
   it("runs the bars across where the labels do not fit under them, side by side where they do", () => {
     const phone = draw(326, CATEGORIES, values);
-    expect(texts(phone, "text.label")).toEqual(CATEGORIES);
+    expect(texts(phone, "text.category")).toEqual(CATEGORIES);
     expect(texts(phone, "text.figure")).toHaveLength(8);
     expect(viewHeight(phone)).toBe(8 * 36 + 8);
     const desktop = draw(1100, CATEGORIES, values);
@@ -42,14 +42,14 @@ describe("bar", () => {
 
   it("runs the bars across when asked, whatever room the labels have", () => {
     const across = drawWith(bar, 1100, { labels: CATEGORIES, values, across: true });
-    expect(texts(across, "text.label")).toEqual(CATEGORIES);
+    expect(texts(across, "text.category")).toEqual(CATEGORIES);
   });
 
   it("puts gridlines at round ticks from zero, the baseline the axis", () => {
     const s = draw(1100, CATEGORIES, values);
     expect(texts(s, "text.tick")).toEqual(["0", "500", "1k", "1.5k", "2k"]);
     expect(s.querySelectorAll("line.axis")).toHaveLength(1);
-    expect(s.querySelectorAll("line.grid")).toHaveLength(4);
+    expect(s.querySelectorAll("line.gridline")).toHaveLength(4);
   });
 
   it("says each bar's figure on it, and on hover", () => {
@@ -70,7 +70,7 @@ describe("bar", () => {
 
   it("cuts a label past two fifths of the width, keeping the whole in its title", () => {
     const long = draw(326, ["Household repairs and maintenance", ...CATEGORIES.slice(1)], values);
-    const first = long.querySelector("text.label")!;
+    const first = long.querySelector("text.category")!;
     const shown = first.firstChild!.textContent!;
     expect(shown).toMatch(/^Household.*…$/);
     expect(shown.length * 6.8).toBeLessThanOrEqual(326 * 0.4);
@@ -94,10 +94,10 @@ describe("bar", () => {
 
   it("fits its rows to a height it is given, and keeps thinned columns when they would be too thin", () => {
     const capped = draw(326, CATEGORIES, values, 150);
-    expect(texts(capped, "text.label")).toEqual(CATEGORIES);
+    expect(texts(capped, "text.category")).toEqual(CATEGORIES);
     expect(viewHeight(capped)).toBeCloseTo(150);
     const short = draw(326, CATEGORIES, values, 100);
-    expect(texts(short, "text.label")).toEqual([]);
+    expect(texts(short, "text.category")).toEqual([]);
     expect(viewHeight(short)).toBe(100);
     const shown = texts(short, 'text[text-anchor="middle"]:not(.value)');
     expect(shown.length).toBeGreaterThan(0);

@@ -5,6 +5,13 @@
  * empty), and these page-level basics. A page that writes plain markup reads
  * as KOS; one that wants its own look can still restyle anything.
  *
+ * An artifact is read, not operated like the dashboard's dense lists, so it
+ * has a reading scale of its own (--a-*): a title in a regular-weight serif,
+ * running text at 15 px, figures in the serif, quiet cards with a hairline.
+ * Controls stand at one height, fields are white with a visible edge, state
+ * tints come from the bright fills (never the text steps), and charts take
+ * the validated categorical slots.
+ *
  * A frame is always shown inside something that gives it a gutter: the
  * dashboard's column, or artifacts.check's view of it. So the body has no
  * padding and the page's edges line up with the dashboard's head. Full
@@ -14,6 +21,35 @@
  * document's own #kos-near rule (artifactdoc.ts).
  */
 
+:root {
+  /* The reading scale: running text, secondary, a small label, three headings and a key figure. */
+  --a-body: 0.9375rem;
+  --a-small: 0.8125rem;
+  --a-label: 0.75rem;
+  --a-h3: 1rem;
+  --a-h2: 1.0625rem;
+  --a-h1: 1.625rem;
+  --a-figure: 1.625rem;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* The display serif: titles and figures, at a regular weight. The system's own, so nothing is fetched. */
+  --font-serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
+  /* One control height, the gaps between boxes and sections, the inside of a box. */
+  --a-control: 36px;
+  --a-gap: 16px;
+  --a-section: 32px;
+  --a-pad: 16px;
+  --chart-grid: color-mix(in srgb, var(--line) 75%, transparent);
+  --chart-axis: var(--line-strong);
+  --field: var(--panel);
+  --tint-accent: color-mix(in oklab, var(--accent) 9%, var(--panel));
+  --tint-ok: color-mix(in oklab, var(--ok-fill) 11%, var(--panel));
+  --tint-warn: color-mix(in oklab, var(--warn-fill) 13%, var(--panel));
+  --tint-danger: color-mix(in oklab, var(--danger-fill) 11%, var(--panel));
+  /* Words on the danger tint: its ink a fifth toward the text, so they read at AA there (palette.test.ts). */
+  --danger-ink: color-mix(in oklab, var(--danger) 80%, var(--text));
+}
+:root[data-mode="dark"] { --field: var(--bg); }
+
 *, *::before, *::after { box-sizing: border-box; }
 html { color-scheme: var(--scheme, dark); }
 body {
@@ -21,76 +57,163 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font: var(--text-md, 14px) / 1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font: var(--a-body) / 1.55 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
 }
 :where(html[data-present], html[data-ground="own"]) body { padding: 20px; }
 @media (max-width: 560px) { :where(html[data-present], html[data-ground="own"]) body { padding: 16px; } }
-h1 { font-size: var(--text-xl); font-weight: 600; letter-spacing: -0.02em; margin: 0 0 4px; }
-h2 { font-size: var(--text-lg); font-weight: 600; margin: 18px 0 8px; }
-h3 { font-size: var(--text-md); font-weight: 600; margin: 14px 0 6px; }
-p { margin: 0 0 10px; }
-a { color: var(--accent); }
+/* A page's and a sheet's headings and paragraphs; a doc and a deck set their own, which these would otherwise outrank. */
+:where(html:not([data-kind="doc"], [data-kind="deck"])) h1 { font: 400 var(--a-h1) / 1.2 var(--font-serif); letter-spacing: -0.01em; margin: 0 0 6px; text-wrap: balance; }
+:where(html:not([data-kind="doc"], [data-kind="deck"])) h2 { font-size: var(--a-h2); font-weight: 600; line-height: 1.3; margin: var(--a-section) 0 8px; }
+:where(html:not([data-kind="doc"], [data-kind="deck"])) h3 { font-size: var(--a-h3); font-weight: 600; margin: 20px 0 6px; }
+:where(html:not([data-kind="doc"], [data-kind="deck"])) p { margin: 0 0 10px; }
+/* The line under the title says what the page shows, its figures in the text's own ink. */
+:where(html:not([data-kind="doc"], [data-kind="deck"])) h1 + p, :where(html:not([data-kind="doc"], [data-kind="deck"])) h1 + .hint { color: var(--muted); font-size: var(--a-body); margin-bottom: 0; }
+:where(h1 + p, h1 + .hint) :where(strong, b) { color: var(--text); font-weight: 600; }
+a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 code, pre, .mono { font-family: var(--mono); font-size: var(--text-inline, 0.92em); }
 img, svg, canvas, video { max-width: 100%; }
+.hint { font-size: var(--a-small); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* What must not break across lines: a range (pages 1 to 6 with an en dash), a figure and its unit. */
 .nowrap { white-space: nowrap; }
 
-/* A row of tiles that wraps to fit, down to a phone's width. */
-.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+/* A row of boxes that wraps to fit, down to a phone's width. */
+.grid { display: grid; gap: var(--a-gap); grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
+
+/* A box: the panel, a hairline, a small corner, no shadow. Its title is a sans line, its note a grey one under it. */
+.card { padding: var(--a-pad); gap: 8px; border-radius: var(--r-sm); }
+.card > :where(h2, h3) { font-size: var(--a-body); font-weight: 600; margin: 0; }
+.card > :where(h2, h3) + :where(p, .hint) { color: var(--muted); font-size: var(--a-small); margin: -4px 0 4px; }
 
 /*
  * A bar's measure: a track and its fill, the fill as wide as --value (a
  * percentage) or as a child block given its own width. A fill must be a
  * block: an inline span ignores width and draws nothing.
  */
-.meter { height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.meter { height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
 .meter::before, .meter > * { content: ""; display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .meter::before { width: var(--value, 0%); }
 .meter:has(> *)::before { content: none; }
 
-/* A figure with its word under it. */
-.stat { display: flex; flex-direction: column; gap: 2px; }
-.stat-value { font-size: var(--text-2xl); font-weight: 600; font-variant-numeric: tabular-nums; }
-.stat-label { color: var(--muted); font-size: var(--text-sm); }
+/* A figure: its word above in a small grey line, the value in the serif, a caption or a change under it. In a row of them, each is a box of its own. */
+.stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.grid > .stat { padding: var(--a-pad); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
+.stat-label { order: -1; color: var(--muted); font-size: var(--a-small); }
+.stat-value { font: 400 var(--a-figure) / 1.15 var(--font-serif); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; }
+.stat > :not(.stat-label, .stat-value) { color: var(--muted); font-size: var(--a-small); }
 
+/* Tables: a plain header in the text's ink, a hairline under each row and none between columns, figures right in tabular. A page's only: a doc, a deck and a sheet's grid draw their own. */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; font-size: var(--text-sm); }
+:where(html[data-kind="page"]) table { font-size: var(--text-md); }
+:where(html[data-kind="page"]) :where(th, td) { padding: 7px 12px; }
+:where(html[data-kind="page"]) th:first-child, :where(html[data-kind="page"]) td:first-child { padding-left: 0; }
+:where(html[data-kind="page"]) th:last-child, :where(html[data-kind="page"]) td:last-child { padding-right: 0; }
+:where(html[data-kind="page"]) th { color: var(--text); font-size: var(--text-md); font-weight: 600; border-bottom-color: var(--line-strong); white-space: nowrap; }
+:where(html[data-kind="page"]) tbody tr:last-child td { border-bottom: 0; }
+:where(html[data-kind="page"]) :where(td, th).num { text-align: right; }
+:where(html[data-kind="page"]) tfoot td { font-weight: 600; border-top: 1px solid var(--line-strong); border-bottom: 0; }
 .table-wrap { overflow-x: auto; }
 
+/* Controls: one height, white fields with a visible edge, a drawn chevron, the accent on checks. */
 .btn {
-  border: 1px solid var(--line);
-  background: var(--panel-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--a-control);
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
   color: var(--text);
   border-radius: var(--r-sm);
-  padding: 0.4rem 0.75rem;
+  padding: 0 14px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
 }
-.btn:hover:not(:disabled) { border-color: var(--line-strong); }
-.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn:hover:not(:disabled) { background: var(--panel-2); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn--primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.btn--primary { font-weight: 600; background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 .btn--ghost { background: transparent; border-color: transparent; color: var(--muted); }
-.btn--danger { background: color-mix(in srgb, var(--danger) 10%, transparent); border-color: color-mix(in srgb, var(--danger) 25%, transparent); color: var(--danger); }
+.btn--ghost:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+.btn--danger { background: transparent; border-color: color-mix(in srgb, var(--danger-fill) 45%, var(--line)); color: var(--danger-ink); }
+.btn--danger:hover:not(:disabled) { background: var(--tint-danger); }
 
 input, select, textarea {
   font: inherit;
+  font-size: var(--a-body);
   color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--field);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-sm);
-  padding: 0.4rem 0.6rem;
+  padding: 0 10px;
   max-width: 100%;
 }
-input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; border-color: var(--accent); }
-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); color: var(--muted); }
+input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select { min-height: var(--a-control); }
+textarea { padding: 8px 10px; line-height: 1.5; }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+:where(input, select, textarea):hover:not(:focus) { border-color: color-mix(in srgb, var(--text) 35%, var(--line-strong)); }
+:where(input, select, textarea):focus { outline: 3px solid color-mix(in srgb, var(--accent) 22%, transparent); outline-offset: 0; border-color: var(--accent); }
+select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }
+/* A search is a wide grey well with no edge until it is used. */
+input[type="search"] { width: 100%; background-color: var(--panel-2); border-color: transparent; border-radius: var(--r-sm); padding-inline: 12px; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+input[type="date"], input[type="time"] { font-variant-numeric: tabular-nums; }
+label { display: flex; flex-direction: column; gap: 6px; font-size: var(--a-small); font-weight: 500; color: var(--muted); }
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-weight: 400; font-size: var(--a-body); }
 
-/* The charts library's marks, in the accent and its neighbours. */
-.kos-chart { width: 100%; height: auto; display: block; }
-.kos-chart text { fill: var(--muted); font-size: var(--text-xs, 11px); }
-.kos-chart .axis { stroke: var(--line); }
+/* Filters: a row of capsules with a hairline, a count in grey; the one chosen solid in the text's ink. */
+.chips button { min-height: var(--a-control); padding: 0 14px; border-radius: 999px; border-color: var(--line); background: var(--panel); color: var(--text); font-size: var(--a-small); font-weight: 400; }
+.chips button .count { color: var(--muted); background: none; padding: 0; }
+.chips button[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 400; }
+.chips button[aria-pressed="true"] .count { color: color-mix(in srgb, var(--bg) 70%, var(--text)); }
+
+/* A state and a category, at one height: a pill is a state (its dot, a tint), a tag a category (a hairline capsule, grey). */
+.pill, .tag { height: 22px; padding: 0 8px; font-size: var(--a-label); font-weight: 500; line-height: 1; display: inline-flex; align-items: center; }
+.pill--ok { background: var(--tint-ok); }
+.pill--warn { background: var(--tint-warn); }
+.pill--danger { background: var(--tint-danger); color: var(--danger-ink); }
+.pill--accent { background: var(--tint-accent); }
+.pill--ok::before { background: var(--ok-fill); }
+.pill--warn::before { background: var(--warn-fill); }
+.pill--danger::before { background: var(--danger-fill); }
+.tag { border-radius: 999px; background: transparent; border-color: var(--line-strong); color: var(--muted); }
+
+/* Charts: a recessive grid, the baseline stronger, 12 px tabular ticks, labels in the text's ink, figures grey. */
+.kos-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.kos-chart text { fill: var(--muted); font-size: var(--a-label); font-variant-numeric: tabular-nums; }
+.kos-chart :where(text.category, text.legend) { fill: var(--text); font-size: var(--a-small); }
+.kos-chart text.legend { fill: var(--muted); }
+.kos-chart text.figure { font-size: var(--a-small); }
+.kos-chart text.value { fill: var(--text); font-weight: 500; }
+.kos-chart .gridline { stroke: var(--chart-grid); }
+.kos-chart .axis { stroke: var(--chart-axis); }
+.kos-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.kos-chart .area { opacity: 0.1; }
+.kos-chart .dot { stroke: var(--panel); stroke-width: 2; }
+.kos-chart .hit { fill: transparent; }
+.kos-chart .mark { transition: opacity 120ms ease-out; }
+.kos-chart:hover .mark:not(:hover) { opacity: 0.72; }
+
+/* Series by slot, for an author's own SVG or bars: style="--series: var(--chart-3)" or data-series="3". */
+[data-series="1"] { --series: var(--chart-1); }
+[data-series="2"] { --series: var(--chart-2); }
+[data-series="3"] { --series: var(--chart-3); }
+[data-series="4"] { --series: var(--chart-4); }
+[data-series="5"] { --series: var(--chart-5); }
+[data-series="6"] { --series: var(--chart-6); }
+[data-series="7"] { --series: var(--chart-7); }
+[data-series="8"] { --series: var(--chart-8); }
+
+@media (max-width: 560px) {
+  :where(html[data-kind="page"]) table { font-size: var(--a-small); }
+  :where(html[data-kind="page"]) :where(th, td) { padding: 7px 8px; }
+  :where(html[data-kind="page"]) th { white-space: normal; }
+}

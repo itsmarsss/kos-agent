@@ -183,7 +183,7 @@ function plot(s: SVGSVGElement, w: number, h: number, top: number, max: number):
   const left = Math.ceil(Math.max(...widths(s, t.map(short), "tick"))) + 10;
   const y = (v: number): number => h - BOTTOM - ((h - BOTTOM - top - TOP) * Math.max(0, v)) / high;
   for (const v of t) {
-    add(s, "line", { x1: left, y1: y(v), x2: w, y2: y(v), class: v === 0 ? "axis" : "grid" });
+    add(s, "line", { x1: left, y1: y(v), x2: w, y2: y(v), class: v === 0 ? "axis" : "gridline" });
     add(s, "text", { x: left - 8, y: y(v) + 4, "text-anchor": "end", class: "tick" }, short(v));
   }
   return { left, y };
@@ -208,7 +208,7 @@ export function bar(el: Element, data: Series): void {
   const row = Math.min(ROW, data.height ? (data.height - 8) / n : ROW);
   const fits = thin(sizes, (w - 48) / n) === 1 && !data.across;
   if (fits || n > MAX_ROWS || row < MIN_ROW) return columns(el, data, parts, labels, sizes);
-  rows(el, data, parts, labels, sizes, w, row);
+  rows(el, data, parts, labels, w, row);
 }
 
 function columns(el: Element, data: Series, parts: Part[], labels: string[], sizes: number[]): void {
@@ -241,9 +241,10 @@ function columns(el: Element, data: Series, parts: Part[], labels: string[], siz
   }
 }
 
-function rows(el: Element, data: Series, parts: Part[], labels: string[], sizes: number[], w: number, row: number): void {
+function rows(el: Element, data: Series, parts: Part[], labels: string[], w: number, row: number): void {
   const n = labels.length;
   const s = svg(el, w, 1);
+  const sizes = widths(s, labels, "category");
   const top = legend(s, parts.map((p) => p.name), w);
   const h = top + n * row + 8;
   s.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -272,7 +273,7 @@ function rows(el: Element, data: Series, parts: Part[], labels: string[], sizes:
       add(add(g, "rect", { x, y: mid - thick / 2, width: Math.max(0, bw - (last ? 0 : 2)), height: thick, class: "mark", style: `fill:${slot(k)}` }), "title", {}, said(labels[i]!, p, v));
       x += bw;
     });
-    fit(add(s, "text", { x: 0, y: mid + 4, class: "label" }, labels[i]!), sizes[i]!, room);
+    fit(add(s, "text", { x: 0, y: mid + 4, class: "category" }, labels[i]!), sizes[i]!, room);
     add(s, "text", { x: w, y: mid + 4, "text-anchor": "end", class: "figure" }, figures[i]!);
   }
 }

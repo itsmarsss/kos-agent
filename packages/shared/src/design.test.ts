@@ -216,6 +216,8 @@ const GLYPHS = ["project-mark", "sel-caret", "list-group-caret", "chats-welcome-
 function sizeOk({ selector, value }: { selector: string; value: string }): boolean {
   if (/^(var\(--text-(xs|sm|base|md|lg|xl|2xl|inline)(, [\d.]+(px|em))?\)|inherit|var\(--tap-text\)|max\(var\(--tap-text\), (1em|var\(--text-(xs|sm|base|md|lg|xl|2xl)\))\)( !important)?)$/.test(value)) return true;
   if (/^\d+(\.\d+)?cqw$/.test(value)) return true;
+  // An artifact's frame has a reading scale of its own, declared once in page.css (READING).
+  if (/^var\(--a-(body|small|label|h1|h2|h3|figure)\)$/.test(value)) return true;
   // Every selector in the list must be the root or end at a glyph or math, not only one of them.
   return selector.split(",").every((one) => {
     const s = one.trim();
@@ -224,6 +226,9 @@ function sizeOk({ selector, value }: { selector: string; value: string }): boole
     return classes.some((c) => c === ".katex" || GLYPHS.includes(c.slice(1)));
   });
 }
+
+/** The artifact frame's reading scale (page.css), in rem: what an artifact is read at, apart from the dashboard's dense steps. */
+const READING = { body: 0.9375, small: 0.8125, label: 0.75, h3: 1, h2: 1.0625, h1: 1.625, figure: 1.625 } as const;
 
 /** A corner is a token, a capsule (999px), a circle or other share of the box, none, or its parent's. */
 const cornerOk = (value: string): boolean => value.split(/\s+/).every((v) => /^var\(--r-(xs|sm|md|lg)\)$/.test(v) || /^(0|999px|inherit|\d+(\.\d+)?%)$/.test(v));
@@ -296,6 +301,12 @@ describe("the web sheets keep to the tokens", () => {
     expect(coarse).toMatch(/--control-h-sm:\s*var\(--tap\);/);
     for (const piece of [".icon-btn", ".chips button", '[role="tab"]', '[role^="menuitem"]', '[role="option"]', ".switch", ".finder"]) expect(coarse, piece).toContain(piece);
     expect(coarse).toMatch(/textarea,[\s\S]*font-size: max\(var\(--tap-text\), 1em\) !important;/);
+  });
+
+  it("declares the artifact frame's reading scale once, in page.css", () => {
+    const page = WEB_SHEETS["page.css"];
+    for (const [step, rem] of Object.entries(READING)) expect(declared(page, `a-${step}`), `--a-${step}`).toBe(`${rem}rem`);
+    for (const [sheet, css] of Object.entries(WEB_SHEETS)) if (sheet !== "page.css") expect(css, sheet).not.toMatch(/var\(--a-(body|small|label|h1|h2|h3|figure)\)/);
   });
 
   it("has no second set of corners beside --r-*", () => {
