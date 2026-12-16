@@ -329,6 +329,10 @@ could have triggered.
 | Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
 | Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
 | Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
+| Dec 15 | #663 audit | H, injection | The browser tools' guard against opening KOS knew only loopback names on KOS's ports, so in a KOS for Chrome session an injected step could open the dashboard by its tailnet name, signed in by the remembered cookie or an open tab, and approve its own asks. | The guard takes every name KOS is reached by; KOS for Chrome treats a paired KOS's own pages as hidden sites, for navigation and for tabs already there. |
+| Dec 15 | #663 audit | M | A revoked session's open dashboard socket stayed open: the socket checks its proof only at the upgrade. | Sockets are tagged with the session that opened them and closed on revoke, revoke-all and sign-out; `/api/sign` signs only for the token, so no ticket outlives a cookie. A new token needs a restart, which closes every socket. |
+| Dec 15 | #663 audit | L | A missing Sec-Fetch-Site counted as allowed, so over plain http on a network name a page on the sites port could send reads the cookie counted for. | The cookie counts for nothing when Origin or Referer names another origin; Remember is offered and honoured only over https or on this machine. |
+| Dec 15 | #663 audit | L | A page or app on the sites port could set a cookie of the session's name on the shared host and shadow the owner's; a stale cookie could not be cleared without the token. | The sites proxy strips Set-Cookie from apps; every cookie of the name is tried; Sign out clears a cookie without the token. |
 | Dec 15 | #663 | M | Asking for the 64-hex token in every new tab pushed the owner to keep it somewhere a script could read. A remembered browser's cookie is the token's equal until revoked. | A cookie of its own, never the token: HttpOnly, SameSite=Strict, `__Host-` and Secure over https, counted only from the dashboard's own origin and with its Origin on a change; kept as an HMAC keyed by the token, 90 days from last use, revocable in Settings and `kos sessions`, all signed out by a new token. |
 | Dec 15 | #660 audit | L | The sync copied `~/.kos/device-lan.pem`, the Mac's Wi-Fi listener certificate and key, to the VM. | Excluded: it belongs to the Mac's address. |
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
@@ -569,21 +573,32 @@ What it does and does not hold:
   lists every remembered browser with Revoke, and Sign out this browser;
   `kos sessions list|revoke <id>|revoke-all`; a new token signs every
   browser out; Remember can be unticked on a computer that is not the
-  owner's.
-- **Reachable only over the tailnet.** On the VM the dashboard is served
-  only by `tailscale serve`, to the owner's devices. Over https the cookie
-  is `Secure` under the `__Host-` name, so a browser sends it only over
-  https to that exact host, and no subdomain can set or shadow it. KOS
-  decides https by `X-Forwarded-Proto` or by the page's own Origin, which
-  a browser sends on the POST that makes the cookie; a caller lying about
-  it can only make the cookie stricter.
+  owner's. A revoke, Revoke all and Sign out close the dashboard sockets
+  that session opened at once, rather than at their next reconnect (the
+  socket checks its proof only when it opens). Signed addresses
+  (`/api/sign`) are made only for a tab holding the token, so no ticket
+  outlives a revoked cookie. Sign out takes no token: it revokes only the
+  session the cookie itself proves, and clears a stale cookie.
+- **Reachable only over the tailnet, and only over https.** On the VM the
+  dashboard is served only by `tailscale serve`, to the owner's devices.
+  Over https the cookie is `Secure` under the `__Host-` name, so a browser
+  sends it only over https to that exact host, and no subdomain can set
+  it. KOS decides https by `X-Forwarded-Proto` or by the page's own
+  Origin, which a browser sends on the POST that makes the cookie; a
+  caller lying about it can only make the cookie stricter. Remember is
+  offered, and a browser remembered, only over https or on this machine
+  (localhost, 127.x, ::1); a cookie set over plain http counts only on a
+  loopback host. Over plain http on a network name anyone on the way could
+  read the cookie, so there the tab keeps the token for itself.
 - **No script reads it.** It is HttpOnly. Artifacts and widgets' markup
   run in `srcdoc` frames sandboxed to `allow-scripts`, without
   `allow-same-origin`: an opaque origin, which can neither read the
   dashboard's cookies nor send them. Their requests are cross-site, so
   `SameSite=Strict` withholds the cookie, and KOS also counts a cookie
   only on a request whose `Sec-Fetch-Site` is `same-origin` or `none`
-  (the dashboard's own page, the address bar). Checked in Chrome: a
+  (the dashboard's own page, the address bar), and never on one whose
+  Origin or Referer names another origin, host and port: a browser sends
+  no `Sec-Fetch-*` over plain http on a network name. Checked in Chrome: a
   sandboxed frame's read was 401 and its change 403 while the page itself
   stayed signed in. A same-origin frame without a sandbox (the PDF
   viewer) could already read the tab's token from `sessionStorage`; the
@@ -594,6 +609,24 @@ What it does and does not hold:
   the other proofs (`forwardable`), and nothing logs request headers. A
   site's page cannot read it (HttpOnly), and its requests to the dashboard
   are `same-site`, not `same-origin`, so the cookie counts for nothing.
+  The other way round, a page or app on the sites port could set a cookie
+  of the same name on the shared host, even a `__Host-` one over https,
+  and the browser might send it first. The proxy strips `Set-Cookie` from
+  every app's answer, and KOS tries each cookie of that name rather than
+  the first, so a planted one hides nothing; a site page's own script can
+  still plant one, which is only a cookie KOS refuses.
+- **KOS's browser tools never open KOS (H, fixed with this).** The
+  browser tools' guard knew only loopback names on KOS's ports, so in a
+  KOS for Chrome session an injected step could open
+  `https://<vm>.<tailnet>.ts.net` in the owner's Chrome, signed in by the
+  cookie (or by a dashboard tab already open), and approve its own asks.
+  Now every name KOS is reached by (`KOS_HOST_NAMES`, `KOS_PUBLIC_URL`'s
+  and `KOS_SITES_PUBLIC_URL`'s hosts, the names `http.fetch` keeps away
+  from) closes a page to the tools, by the address asked and by where the
+  tab is. KOS for Chrome refuses the same itself: a paired KOS's own pages
+  (its name on any port; on a loopback host or an address, its ports)
+  are treated as hidden sites, so no navigation goes there and no command
+  works a tab that is on one, a tab the owner already had open included.
 - **Changes still need the dashboard's Origin.** A change proved by the
   cookie must carry an Origin, and `crossSiteWrite` holds it to the
   dashboard's own host, as for any change; one with none is refused.

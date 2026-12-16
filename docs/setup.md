@@ -558,7 +558,8 @@ prints on the Mac, paste the code back, then `/exit`. Check:
 `kosc exec kos test -s /home/kos/.claude/.credentials.json && echo signed in`.
 
 **Signing in.** The dashboard asks for the token once per browser, not
-per tab. Paste it with Remember this browser ticked (the default) and KOS
+per tab. Over https (the tailnet name) or on the Mac itself, paste it with
+Remember this browser ticked (the default) and KOS
 gives the browser a cookie of its own, never the token: a random secret,
 HttpOnly, SameSite=Strict, and over https Secure under the `__Host-` name.
 KOS keeps only an HMAC of it, keyed by the token, in
@@ -572,6 +573,8 @@ revoke <id>` or `sessions revoke-all`. A new `KOS_DASHBOARD_TOKEN` (in
 never gets a cookie. The cookie stands in for the token in that browser
 only: the CLI, scripts, the healthcheck and devices still send the token
 or their own keys. Untick Remember on a computer that is not the owner's.
+Over plain http on a network name the box is not offered, and the tab
+keeps the token until it closes.
 On the Mac with no token nothing changes: there is nothing to sign in to.
 
 **The vault after every start.** KOS starts with the vault locked: open
