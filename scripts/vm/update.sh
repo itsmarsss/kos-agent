@@ -767,6 +767,14 @@ prune_images() {
   local image
   image="$(state_get prune_image)"
   [[ -n "$image" ]] || return 0
+  # Never the image kos:local or kos:previous names now: after a hand rollback the stale id may be one of them.
+  local tagged
+  for tagged in kos:local kos:previous; do
+    if [[ "$(docker image inspect -f '{{.Id}}' "$tagged" 2>/dev/null || true)" == "$image" ]]; then
+      state_set prune_image ""
+      return 0
+    fi
+  done
   if docker image rm "$image" >/dev/null 2>&1; then
     log "removed the image before kos:previous"
   fi
