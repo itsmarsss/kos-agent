@@ -9,8 +9,9 @@ import { api, type AnchorPlace, type ArtifactVersionEvent, type PageSummary } fr
  * with the part they picked (Select, then a press on the page) as a chip,
  * sent to the chat that owns the artifact as a turn of theirs. What KOS did
  * comes back here, not in a toast: "KOS changed Slide 3" with View and Undo,
- * Undo being the owner's own restore of the version they asked on, made on
- * the version KOS kept; or what KOS said, when it changed nothing.
+ * Undo being the owner's own restore of the version before it, made on the
+ * version KOS kept; or what KOS said, when it changed nothing. A change made
+ * from a comment sent to KOS is said here the same way.
  *
  * The chip's words are KOS's, read from the artifact's files on the server
  * (AnchorPlace); the frame said only which id. Nothing a page says is put
@@ -23,35 +24,46 @@ export interface Picked {
   place?: AnchorPlace;
 }
 
-/** What the viewer asks of the bar: whether a version heard is the answer to its ask, which it then says itself. */
+/** What the viewer asks of the bar. */
 export interface AskHandle {
+  /** Whether a version heard is the answer to an ask, which the bar then says itself. */
   heard(event: ArtifactVersionEvent): boolean;
+  /** A comment was sent to KOS in this chat: its change is said here as an ask's is. */
+  expect(chat: string): void;
   focus(): void;
 }
 
 /** What the bar is saying about the last ask. */
 type Said =
-  | { state: "working"; chat: string; label?: string }
-  | { state: "changed"; parts: string[]; askedOn: number; at: number }
-  | { state: "replied"; text: string }
-  | { state: "undone"; version: number }
+  | { state: "working"; chat: string; request?: string }
+  | { state: "changed"; parts: string[]; askedOn: number; at: number; request?: string }
+  | { state: "replied"; text: string; request?: string }
+  | { state: "undone" }
   | { state: "failed"; text: string };
 
 /** How long after KOS's answer a version from its chat is still the ask's: a check's fix kept just after the reply. */
 export const ASK_GRACE_MS = 3000;
+/** How long a comment's change is waited for: its turn's end is not heard here. */
+export const COMMENT_WAIT_MS = 120_000;
 
 /** A version's chat against the ask's: the same thread, or KOS's own at the root, which is "primary:<owner>" whoever the owner is. */
 const sameChat = (by: string | undefined, asked: string): boolean => by === asked || (asked === "primary" && !!by?.startsWith("primary:"));
 
 /** How much of what KOS said shows in the bar: the chat holds the rest. */
 const REPLY_MAX = 280;
+/** The request echoed in one short line. */
+const ECHO_MAX = 60;
+const echo = (text: string): string => (text.length > ECHO_MAX ? `${text.slice(0, ECHO_MAX - 1).trimEnd()}…` : text);
 
-/** What the placeholder calls the part picked, or the whole of it, by kind. */
-function aboutWords(kind: ArtifactKind, picked: Picked | undefined): string {
-  if (!picked) return { deck: "this deck", doc: "this doc", sheet: "this sheet", page: "this page" }[kind];
-  if ("part" in picked.anchor) return kind === "deck" ? "this slide" : "this section";
-  if ("tab" in picked.anchor) return picked.anchor.range ? "these cells" : "this tab";
-  return "this part";
+/** A part's words inside a sentence: KOS's own phrases ("The whole document", "Slide order") start lower case; a name ("Slide 3", a heading) keeps its own. */
+export const inSentence = (part: string): string => (/^(The |Slide order$|Section order$|Notes$|Style$|Sources$|Charts$|Data )/.test(part) ? part[0]!.toLowerCase() + part.slice(1) : part);
+
+/** What the placeholder asks about: the part picked by its words, or the whole of it by kind. */
+function placeholderFor(kind: ArtifactKind, picked: Picked | undefined): string {
+  if (picked?.place) return `Ask about ${picked.place.label}…`;
+  if (picked && "tab" in picked.anchor) return picked.anchor.range && !picked.anchor.range.includes(":") ? "Ask KOS about this cell" : "Ask KOS about these cells";
+  if (picked) return "Ask KOS about this part";
+  return `Ask KOS about this ${kind}`;
 }
 
 export interface ArtifactAskProps {
@@ -82,9 +94,9 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
    * The ask running: the chat it went to, whose versions while it runs (and
    * a moment after, for a check's late fix) are its answer, and no other
    * chat's or schedule's. Then the restore an Undo is waiting for, by the
-   * version it puts back. And the part it named, for View.
+   * version it puts back. And the part it named, for View and its words.
    */
-  const asked = useRef<{ chat: string; until?: number } | undefined>(undefined);
+  const asked = useRef<{ chat: string; until?: number; request?: string } | undefined>(undefined);
   const undoing = useRef<number | undefined>(undefined);
   const sentFrom = useRef<Picked | undefined>(undefined);
 
@@ -92,36 +104,53 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
     ref,
     () => ({
       heard: (event) => {
-        // The owner's own Undo, said here as it is made.
         if (undoing.current !== undefined && event.by?.kind === "restore" && event.by.from === undoing.current) {
           undoing.current = undefined;
           return true;
         }
         const now = asked.current;
-        if (!now || event.by?.kind !== "kos" || !sameChat(event.by.chat, now.chat) || (now.until !== undefined && Date.now() > now.until)) return false;
-        // KOS's versions while the ask runs, and after it, add up to one change, undone together: back to the one before the first.
-        setSaid((was) => ({ state: "changed", parts: [...new Set([...(was?.state === "changed" ? was.parts : []), ...event.parts])], askedOn: was?.state === "changed" ? was.askedOn : event.version - 1, at: event.at }));
+        if (!now || event.by?.kind !== "kos" || !sameChat(event.by.chat, now.chat) || (now.until !== undefined && Date.now() > now.until)) {
+          // Someone else changed it: what the bar said of an earlier change, and its Undo, no longer hold.
+          setSaid((was) => (was?.state === "changed" || was?.state === "undone" ? undefined : was));
+          return false;
+        }
+        // The part picked is named as its chip names it, not by a heading KOS may just have rewritten.
+        const chip = sentFrom.current?.place;
+        const parts = chip && event.changed.includes(chip.path) ? [chip.label, ...event.parts.filter((_, i) => i > 0 || event.changed.length > 1)] : event.parts;
+        setSaid((was) => ({
+          state: "changed",
+          parts: [...new Set([...(was?.state === "changed" ? was.parts : []), ...parts])],
+          askedOn: was?.state === "changed" ? was.askedOn : event.version - 1,
+          at: event.at,
+          ...(now.request ? { request: now.request } : {}),
+        }));
         return true;
+      },
+      expect: (chat) => {
+        sentFrom.current = undefined;
+        asked.current = { chat, until: Date.now() + COMMENT_WAIT_MS };
       },
       focus: () => box.current?.focus(),
     }),
     [],
   );
 
+  const gone = picked?.place?.present === false;
   const send = (): void => {
     const text = words.trim();
-    if (!text || said?.state === "working") return;
+    if (!text || said?.state === "working" || gone) return;
     sentFrom.current = picked;
     setWords("");
     onPicking(false);
-    setSaid({ state: "working", chat: chatName, ...(picked?.place ? { label: picked.place.label } : {}) });
-    asked.current = { chat: chatId };
+    const request = echo(text);
+    setSaid({ state: "working", chat: chatName, request });
+    asked.current = { chat: chatId, request };
     api.askArtifact(record.id, text, picked?.anchor ?? null).then(
       (res) => {
         // Heard a moment longer, then no more: a later change by the same chat is another turn's.
-        asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS };
-        // A change heard while the turn ran is already said; otherwise what KOS answered.
-        setSaid((was) => (was?.state === "changed" ? was : { state: "replied", text: res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat." }));
+        if (asked.current?.request === request) asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS, request };
+        // Said only while the bar still waits on it: a change, or the owner's Undo since, stands.
+        setSaid((was) => (was?.state === "working" ? { state: "replied", text: res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat.", request } : was));
       },
       (err: unknown) => {
         asked.current = undefined;
@@ -134,10 +163,10 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
     if (said?.state !== "changed") return;
     const { askedOn, at } = said;
     undoing.current = askedOn;
+    asked.current = undefined;
     api.pageRollback(record.id, askedOn, at).then(
       () => {
-        asked.current = undefined;
-        setSaid({ state: "undone", version: askedOn });
+        setSaid({ state: "undone" });
         onReload();
       },
       (err: unknown) => {
@@ -151,20 +180,19 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
     setSaid(undefined);
   };
 
-  const about = aboutWords(record.artifactKind, picked);
+  const request = said && "request" in said ? said.request : undefined;
   return (
     <div className="ask-bar" role="region" aria-label="Ask KOS">
       {said && (
         <div className={`ask-bar-said is-${said.state}`} role="status" aria-live="polite">
-          {said.state === "working" && (
-            <span className="ask-bar-said-words">
-              Sent to {said.chat}{said.label ? `, about ${said.label}` : ""}. KOS is working on it.
-            </span>
-          )}
-          {said.state === "changed" && <span className="ask-bar-said-words">KOS changed {said.parts.length ? said.parts.join(", ") : "it"}</span>}
-          {said.state === "replied" && <span className="ask-bar-said-words ask-bar-reply">{said.text}</span>}
-          {said.state === "undone" && <span className="ask-bar-said-words">Put back as it was at version {said.version}.</span>}
-          {said.state === "failed" && <span className="ask-bar-said-words">{said.text}</span>}
+          <span className="ask-bar-said-words">
+            {request && <span className="ask-bar-echo">“{request}”</span>}
+            {said.state === "working" && <span>Sent to {said.chat}. KOS is working on it.</span>}
+            {said.state === "changed" && <span>KOS changed {said.parts.length ? said.parts.map(inSentence).join(", ") : "it"}</span>}
+            {said.state === "replied" && <span className="ask-bar-reply">{said.text}</span>}
+            {said.state === "undone" && <span>Put back.</span>}
+            {said.state === "failed" && <span>{said.text}</span>}
+          </span>
           <span className="ask-bar-said-acts">
             {said.state === "changed" && (
               <>
@@ -198,12 +226,13 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
       >
         {picked && (
           <div className="ask-bar-picked">
-            <span className="ask-bar-chip" title={picked.place && !picked.place.present ? "No longer in the artifact" : undefined}>
-              <span className="ask-bar-chip-words">{picked.place?.label ?? "The part picked"}</span>
+            <span className={`ask-bar-chip${gone ? " is-gone" : ""}`}>
+              <span className="ask-bar-chip-words">{picked.place ? `${picked.place.label}${gone ? " (removed)" : ""}` : "The part picked"}</span>
               <button type="button" className="ask-bar-chip-x" aria-label="Clear the part picked" onClick={onClear}>
                 <CloseIcon size={11} title="" />
               </button>
             </span>
+            {gone && <span className="ask-bar-gone">No longer in it. Clear it to ask about the whole {record.artifactKind}.</span>}
           </div>
         )}
         <div className="ask-bar-row">
@@ -223,7 +252,7 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
             rows={1}
             value={words}
             aria-label="Ask KOS"
-            placeholder={picking ? "Press a part of the page to select it" : `Ask KOS about ${about}, or to change it`}
+            placeholder={picking && !picked ? "Press a part to select it" : placeholderFor(record.artifactKind, picked)}
             onChange={(e) => setWords(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -232,7 +261,7 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
               } else if (e.key === "Escape" && picking) onPicking(false);
             }}
           />
-          <button type="submit" className="send" aria-label="Ask KOS" title="Ask KOS (Enter)" disabled={!words.trim() || said?.state === "working"}>
+          <button type="submit" className="send" aria-label="Ask KOS" title="Ask KOS (Enter)" disabled={!words.trim() || said?.state === "working" || gone}>
             <SendIcon />
           </button>
         </div>

@@ -29,11 +29,12 @@ describe("the Ask KOS bar", () => {
     const sent = vi.spyOn(api, "askArtifact").mockReturnValue(new Promise(() => undefined));
     const { onPicking } = bar({ picking: true, picked: { anchor: { part: "growth" }, place: { label: "Slide 2", present: true, path: "slides/growth.html", index: 1 } } });
     expect(screen.getByText("Slide 2")).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "Ask KOS" }).getAttribute("placeholder")).toBe("Press a part of the page to select it");
+    expect(screen.getByRole("textbox", { name: "Ask KOS" }).getAttribute("placeholder")).toBe("Ask about Slide 2…");
     ask("Make it punchier");
     expect(sent).toHaveBeenCalledWith("q3", "Make it punchier", { part: "growth" });
     expect(onPicking).toHaveBeenCalledWith(false);
-    expect(await screen.findByText("Sent to Bakery's chat, about Slide 2. KOS is working on it.")).toBeTruthy();
+    expect(await screen.findByText("Sent to Bakery's chat. KOS is working on it.")).toBeTruthy();
+    expect(screen.getByText("“Make it punchier”")).toBeTruthy();
   });
 
   it("toggles selecting, and clears the part picked", () => {
@@ -56,21 +57,73 @@ describe("the Ask KOS bar", () => {
     act(() => void (told = handle.current!.heard({ id: "q3", version: 5, at: 50, changed: [], parts: ["Slide 2"], by: { kind: "kos", chat: "project:bakery" } })));
     expect(told).toBe(true);
     act(() => void handle.current!.heard({ id: "q3", version: 6, at: 60, changed: [], parts: ["Slide 3"], by: { kind: "kos", chat: "project:bakery" } }));
-    // Another chat's or a schedule's change is not this ask's.
-    expect(handle.current!.heard({ id: "q3", version: 6, at: 61, changed: [], parts: ["Slide 4"], by: { kind: "kos", chat: "cron:7" } })).toBe(false);
-    // The owner's own edit is never taken for KOS's.
-    expect(handle.current!.heard({ id: "q3", version: 7, at: 70, changed: [], parts: ["Slide 1"], by: { kind: "owner" } })).toBe(false);
     await act(async () => answer({ chat: "project:bakery", version: 4, reply: "Done." }));
     expect(screen.getByText("KOS changed Slide 2, Slide 3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "View" }));
     expect(onView).toHaveBeenCalledWith(undefined, ["Slide 2", "Slide 3"]);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(rollback).toHaveBeenCalledWith("q3", 4, 60);
-    expect(await screen.findByText("Put back as it was at version 4.")).toBeTruthy();
+    expect(await screen.findByText("Put back.")).toBeTruthy();
     expect(onReload).toHaveBeenCalled();
     // The restore Undo made is said here, not again in a toast; another restore is not it.
     expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 2 } })).toBe(false);
     expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 4 } })).toBe(true);
+  });
+
+  it("takes no other chat's change as its own, and lets an old notice and its Undo go when someone else changes it", async () => {
+    vi.spyOn(api, "askArtifact").mockReturnValue(new Promise(() => undefined));
+    const { handle } = bar();
+    ask("Make it punchier");
+    act(() => void handle.current!.heard({ id: "q3", version: 5, at: 50, changed: [], parts: ["The whole document"], by: { kind: "kos", chat: "project:bakery" } }));
+    // KOS's own phrase reads in the sentence in lower case.
+    expect(screen.getByText("KOS changed the whole document")).toBeTruthy();
+    let taken = true;
+    act(() => void (taken = handle.current!.heard({ id: "q3", version: 6, at: 61, changed: [], parts: ["Slide 4"], by: { kind: "kos", chat: "cron:7" } })));
+    expect(taken).toBe(false);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    // Nor is the owner's own edit KOS's.
+    expect(handle.current!.heard({ id: "q3", version: 7, at: 70, changed: [], parts: ["Slide 1"], by: { kind: "owner" } })).toBe(false);
+  });
+
+  it("names the part picked by its chip's words, not by the heading KOS just wrote", () => {
+    vi.spyOn(api, "askArtifact").mockReturnValue(new Promise(() => undefined));
+    const { handle } = bar({ picked: { anchor: { part: "beds" }, place: { label: "Beds", present: true, path: "sections/beds.html" } } });
+    ask("Rename it");
+    act(() => void handle.current!.heard({ id: "q3", version: 5, at: 50, changed: ["sections/beds.html"], parts: ["Raised beds"], by: { kind: "kos", chat: "project:bakery" } }));
+    expect(screen.getByText("KOS changed Beds")).toBeTruthy();
+  });
+
+  it("says a part picked is gone, and asks nothing about it", () => {
+    const sent = vi.spyOn(api, "askArtifact");
+    bar({ picked: { anchor: { part: "beds" }, place: { label: "Staff", present: false, path: "sections/staff.html" } } });
+    expect(screen.getByText("Staff (removed)")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "fix it" } });
+    expect((screen.getByRole("button", { name: "Ask KOS" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("takes a comment's change in its chat as an ask's, with View and Undo", () => {
+    const { handle } = bar();
+    act(() => handle.current!.expect("project:bakery"));
+    let taken = false;
+    act(() => void (taken = handle.current!.heard({ id: "q3", version: 9, at: 90, changed: [], parts: ["Slide 1"], by: { kind: "kos", chat: "project:bakery" } })));
+    expect(taken).toBe(true);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("asks about one cell in words, and keeps a later reply from undoing what the owner put back", async () => {
+    let answer!: (v: { chat: string; version: number; reply: string }) => void;
+    vi.spyOn(api, "askArtifact").mockReturnValue(new Promise((r) => (answer = r)));
+    vi.spyOn(api, "pageRollback").mockResolvedValue(record);
+    const { handle } = bar({ picked: { anchor: { tab: "costs", range: "B4" } } });
+    expect(screen.getByRole("textbox", { name: "Ask KOS" }).getAttribute("placeholder")).toBe("Ask KOS about this cell");
+    ask("Round it");
+    act(() => void handle.current!.heard({ id: "q3", version: 5, at: 50, changed: [], parts: ["B4"], by: { kind: "kos", chat: "project:bakery" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Put back.")).toBeTruthy();
+    await act(async () => answer({ chat: "project:bakery", version: 4, reply: "Rounded it." }));
+    expect(screen.getByText("Put back.")).toBeTruthy();
+    expect(screen.queryByText("Rounded it.")).toBeNull();
   });
 
   it("stops taking KOS's versions as its answer a moment after the turn ends", async () => {
