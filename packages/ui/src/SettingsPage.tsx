@@ -51,7 +51,7 @@ const SUBTITLES: Record<SettingsTab, string> = {
   memory: "What a chat rereads, what KOS remembers on its own, and how long a turn can be undone.",
   security: "Who can reach KOS, and what KOS may reach.",
   extensions: "Skills, outside tools and add-ons. Each new one is off until you switch it on.",
-  system: "Where KOS runs, and restarting or halting it.",
+  system: "Where KOS runs, its version and updates, and restarting or halting it.",
 };
 
 function RailMeta({ meta }: { meta: TabMeta }): ReactElement | null {

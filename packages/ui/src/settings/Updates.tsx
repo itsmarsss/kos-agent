@@ -100,7 +100,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   else if (view.installed && !view.running) note = <Note>{`The updater has not checked in since ${when(status?.tick ?? null)}. On the VM: sudo systemctl status kos-update.timer`}</Note>;
 
   return (
-    <SettingsCard title="Version" {...(note ? { note } : {})}>
+    <SettingsCard title={contained || view.installed ? "Version and updates" : "Version"} {...(note ? { note } : {})}>
       <Row
         label="Version"
         description={version ? [day, version.branch ? `on ${version.branch}` : null].filter(Boolean).join(", ") || "The commit KOS was built from." : "Not known: this KOS was built without its commit (kosc build sets it)."}
@@ -123,21 +123,25 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
               <>
                 {status?.checkedAt ? `Checked ${when(status.checkedAt)}.` : "Not checked yet."}{" "}
                 {changes && (
-                  <a href={changes} target="_blank" rel="noreferrer">
+                  <a className="link" href={changes} target="_blank" rel="noreferrer">
                     What changed
                   </a>
                 )}
               </>
             }
-            more="Only to the head of the branch the VM's checkout is on, only once every GitHub check on it passed, and only while no chat is mid-turn. A build that fails leaves KOS as it is. Every update restarts KOS, which locks the vault: you are told on your phone to unlock it."
           >
             <button type="button" className={`btn btn--sm${available ? " btn--primary" : ""}`} disabled={busy !== null} onClick={updateNow}>
               {available ? "Update now" : "Check now"}
             </button>
           </Row>
-          <Row label="Update every night" description={`At ${hourWords(hour.value)}, ${tz}, when there is an update.`} wide>
-            <Select label="Nightly update hour" value={String(hour.value)} options={HOURS} disabled={!enabled.value} onChange={(h) => hour.set(Number(h))} />
+          <Row
+            label="Update every night"
+            more="Only to the head of the branch the VM's checkout is on, only once every GitHub check on it passed, and only while no chat is mid-turn. A build that fails leaves KOS as it is. Every update restarts KOS, which locks the vault: you are told on your phone to unlock it."
+            description={enabled.value ? `At ${hourWords(hour.value)}, ${tz}, when there is an update.` : "Off: KOS updates only when you press Update now."}>
             <Switch label="Update every night" on={enabled.value} onChange={enabled.set} />
+          </Row>
+          <Row label="Nightly hour" description={`${tz}, KOS's time zone.`} more="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
+            <Select label="Nightly hour" value={String(hour.value)} options={HOURS} disabled={!enabled.value} onChange={(h) => hour.set(Number(h))} />
           </Row>
           {lastLine && <Row label="Last update" description={lastLine} />}
         </>
