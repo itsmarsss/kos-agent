@@ -29,6 +29,9 @@ describe("the dashboard's static files", () => {
     mkdirSync(join(ui, "page-lib"), { recursive: true });
     writeFileSync(join(ui, "index.html"), "<!doctype html><title>KOS</title>");
     writeFileSync(join(ui, "page-lib", "charts.js"), "window.KosCharts = {};");
+    writeFileSync(join(ui, "manifest.webmanifest"), '{"name":"KOS"}');
+    writeFileSync(join(ui, "sw.js"), "self.addEventListener('fetch', () => {});");
+    writeFileSync(join(ui, "offline.html"), "<!doctype html><title>KOS can't be reached</title>");
     kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
     server = createDashboardServer(kernel, { staticDir: ui });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -50,6 +53,20 @@ describe("the dashboard's static files", () => {
     expect(await missing.text()).not.toContain("<title>KOS</title>");
     // Any other route is still the app.
     expect(await (await fetch(`${base}/projects/x`)).text()).toContain("<title>KOS</title>");
+  });
+
+  it("serves the app's manifest and service worker as what they are, and never kept stale", async () => {
+    const manifest = await fetch(`${base}/manifest.webmanifest`);
+    expect(manifest.headers.get("content-type")).toBe("application/manifest+json");
+    expect(await manifest.json()).toEqual({ name: "KOS" });
+    const sw = await fetch(`${base}/sw.js`);
+    expect(sw.headers.get("content-type")).toMatch(/^text\/javascript/);
+    // Checked each load, so a new KOS's worker is found at once; at the root, so its scope is the dashboard.
+    expect(sw.headers.get("cache-control")).toBe("no-cache");
+    expect(sw.headers.get("service-worker-allowed")).toBeNull();
+    const offline = await fetch(`${base}/offline.html`);
+    expect(offline.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(offline.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
   });
 
   it("tells the browser never to frame the dashboard, the page and its files alike", async () => {
