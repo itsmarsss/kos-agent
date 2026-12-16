@@ -222,7 +222,7 @@ const defaultOwner = (reach: Reach): PageOwner => (reach.blob && !reach.project 
 
 function defineSystemsTools(ctx: ModuleContext): void {
   const services = requireServices(ctx);
-  const { manifest, migrator, pages, notes, checkArtifact } = services;
+  const { manifest, migrator, pages, notes, askTurns, checkArtifact } = services;
   if (!manifest || !migrator || !pages) {
     throw new Error("systems module requires manifest, migrator, and pages services");
   }
@@ -704,8 +704,9 @@ function defineSystemsTools(ctx: ModuleContext): void {
       const id = changeable(input, reachOf(ctx));
       if (!notes) throw new Error("this KOS keeps no notes on artifacts");
       const n = Number(input.note);
-      if (!Number.isInteger(n) || !notes.get(id, n)) throw new Error(`no note ${String(input.note)} on ${id}: reply only in the note the request named`);
       const chat = caller.getStore();
+      // Only in the note whose request started this turn: never another thread on it, by a number the turn read or guessed.
+      if (!Number.isInteger(n) || !notes.get(id, n) || !askTurns?.mayReply(chat, id, n)) throw new Error(`reply only in the note the request named; note ${String(input.note)} on ${id} did not ask this chat`);
       // Kept as KOS's, and marked when this turn read text the owner did not write.
       const note = notes.reply(id, n, "kos", input.text, { ...(chat ? { chat } : {}), tainted: turnTaint()?.tainted === true });
       return JSON.stringify({ note: note.id, replies: note.replies.length });

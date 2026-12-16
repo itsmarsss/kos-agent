@@ -10,7 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { anchorOf, askView, checkName, namesKos, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { anchorOf, askView, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -24,7 +24,7 @@ import { ExportRefusal, ExportUnavailable } from "../systems/artifactexport.js";
 import { BridgeRefusal } from "../systems/pagebridge.js";
 import { ArtifactTrashed, EditConflict, authoring, type PageRecord, type PageStore } from "../systems/pages.js";
 import { askRequest } from "../systems/artifactask.js";
-import { describeAnchor, type AnchorView } from "../systems/artifactfiles.js";
+import { anchorRefusal, describeAnchor, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
 import type { Kernel } from "./kernel.js";
@@ -666,8 +666,8 @@ export function streamTo(body: Readable, res: Writable): void {
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments }: { userId?: string; attachments?: ReturnType<typeof parseAttachments> } = {}): ReturnType<Kernel["handleMessage"]> {
-  const extra = attachments ? { attachments } : {};
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[] } = {}): ReturnType<Kernel["handleMessage"]> {
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}) };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -687,7 +687,7 @@ function owningThread(kernel: Kernel, record: PageRecord): string | undefined {
  * the answer that refuses it. The place is an id the dashboard sends, checked
  * here as anchorOf checks one, never words from the artifact's frame.
  */
-function artifactRequest(kernel: Kernel, id: string, text: unknown, anchorGiven: unknown, note?: number): { session: string; request: string; version: number } | ApiResponse {
+function artifactRequest(kernel: Kernel, id: string, text: unknown, anchorGiven: unknown, note?: number): { session: string; request: string; version: number; tainted: TaintSource[] } | ApiResponse {
   const got = kernel.pages.get(id);
   const view = got?.kind === "html" ? kernel.pages.view(id) : undefined;
   if (!got || !view) return { status: 404, body: { error: "artifact not found" } };
@@ -697,11 +697,20 @@ function artifactRequest(kernel: Kernel, id: string, text: unknown, anchorGiven:
   const words = typeof text === "string" ? text.trim() : "";
   if (!words) return { status: 400, body: { error: "say what to ask KOS" } };
   if (words.length > NOTE_TEXT_MAX) return { status: 400, body: { error: `a request is at most ${NOTE_TEXT_MAX} characters` } };
-  const anchor = anchorGiven === undefined || anchorGiven === null ? null : anchorOf(anchorGiven);
-  if (anchor === undefined) return { status: 400, body: { error: "a place is a part's id, a tab's with its range, or an element's id" } };
+  const anchor = placeIn(view, anchorGiven);
+  if (typeof anchor === "string") return { status: 400, body: { error: anchor } };
   const at = anchor ? { anchor, view: describeAnchor(view.kind, view.files, anchor) } : undefined;
   const request = askRequest({ words, artifact: { id, kind: view.kind }, version: view.version, ...(at ? { at } : {}), ...(note !== undefined ? { note } : {}) });
-  return { session, request, version: view.version };
+  // The ids in it are the artifact's own text, and the owner asks about what it says: the turn starts as having read it.
+  return { session, request, version: view.version, tainted: [{ kind: "file", where: `artifact ${id}` }] };
+}
+
+/** A place as the dashboard sends one: none for the whole artifact, or an id of the kind's own way of pointing that the artifact holds now; else why not. */
+function placeIn(view: { kind: ArtifactKind; files: Record<string, string> }, given: unknown): PartAnchor | null | string {
+  if (given === undefined || given === null) return null;
+  const anchor = anchorOf(given);
+  if (!anchor) return "a place is a part's id, a tab's with its range, or an element's id";
+  return anchorRefusal(view.kind, view.files, anchor) ?? anchor;
 }
 
 /** An artifact's notes, each pinned one with its place in KOS's words and whether that place is still there. */
@@ -1939,13 +1948,18 @@ export async function handleApiRequest(
    */
   const asking = method === "POST" ? /^\/api\/artifacts\/([^/]+)\/ask$/.exec(path) : null;
   if (asking) {
-    const made = artifactRequest(kernel, decodeURIComponent(asking[1]!), body.text, body.anchor);
+    const id = decodeURIComponent(asking[1]!);
+    const made = artifactRequest(kernel, id, body.text, body.anchor);
     if ("status" in made) return made;
+    const key = `ask:${id}`;
+    if (!kernel.askTurns.begin(key)) return { status: 409, body: { error: "KOS is still working on your last ask about this artifact; wait for it to finish" } };
     try {
-      const res = await ownerTurn(kernel, made.session, made.request);
+      const res = await ownerTurn(kernel, made.session, made.request, { tainted: made.tainted });
       return ok({ chat: made.session, version: made.version, reply: res.reply });
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    } finally {
+      kernel.askTurns.end(key);
     }
   }
   // A place the owner picked, in KOS's words from the artifact's files: the Ask bar's chip.
@@ -1953,8 +1967,8 @@ export async function handleApiRequest(
   if (describing) {
     const view = kernel.pages.view(decodeURIComponent(describing[1]!));
     if (!view) return { status: 404, body: { error: "artifact not found" } };
-    const anchor = anchorOf(body.anchor);
-    if (!anchor) return { status: 400, body: { error: "a place is a part's id, a tab's with its range, or an element's id" } };
+    const anchor = placeIn(view, body.anchor);
+    if (!anchor || typeof anchor === "string") return { status: 400, body: { error: anchor ?? "say which place" } };
     return ok(describeAnchor(view.kind, view.files, anchor));
   }
   /*
@@ -1975,17 +1989,32 @@ export async function handleApiRequest(
     const noteId = notesRoute[2] ? Number(notesRoute[2]) : undefined;
     const verb = notesRoute[3] ?? "create";
     // A note sent to KOS: its owner words, anchored where it is, to the owning chat; the turn runs on its own and KOS replies in the thread.
-    const sendNote = (note: ArtifactNote): { sent?: string; error?: string } => {
+    const sendNote = (note: ArtifactNote): { sent?: string; error?: string; busy?: true } => {
       const words = note.replies.filter((r) => r.by === "owner").map((r) => r.text).join("\n\n");
-      const made = artifactRequest(kernel, id, words, note.anchor, note.id);
+      // A note on a part that is gone goes about the whole artifact.
+      const view = kernel.pages.view(id);
+      const anchor = note.anchor && view && !anchorRefusal(view.kind, view.files, note.anchor) ? note.anchor : null;
+      const made = artifactRequest(kernel, id, words, anchor, note.id);
       if ("status" in made) return { error: (made.body as { error: string }).error };
-      void ownerTurn(kernel, made.session, made.request).catch((err: unknown) => console.error(`note ${note.id} on ${id}: ${err instanceof Error ? err.message : String(err)}`));
+      const key = `note:${id}#${note.id}`;
+      if (!kernel.askTurns.begin(key)) return { error: "KOS is still working on this note", busy: true };
+      // This turn, in that chat, may answer this note and no other.
+      kernel.askTurns.expectReply(made.session, id, note.id);
+      void ownerTurn(kernel, made.session, made.request, { tainted: made.tainted })
+        .catch((err: unknown) => console.error(`note ${note.id} on ${id}: ${err instanceof Error ? err.message : String(err)}`))
+        .finally(() => {
+          kernel.askTurns.forgetReply(made.session, id, note.id);
+          kernel.askTurns.end(key);
+        });
       return { sent: made.session };
     };
     try {
       if (got.record.trashedAt !== undefined && verb !== "delete") return { status: 409, body: { error: "this artifact is in the trash; restore it to write notes on it" } };
       if (verb === "create") {
-        const note = kernel.notes.create(id, { anchor: body.anchor, text: body.text, version: kernel.pages.latestVersion(id) ?? 0 });
+        const view = kernel.pages.view(id);
+        const place = view ? placeIn(view, body.anchor) : null;
+        if (typeof place === "string") return { status: 400, body: { error: place } };
+        const note = kernel.notes.create(id, { anchor: place, text: body.text, version: kernel.pages.latestVersion(id) ?? 0 });
         return ok({ note, ...(namesKos(String(body.text)) ? sendNote(note) : {}) });
       }
       if (verb === "reply") {
@@ -1997,7 +2026,7 @@ export async function handleApiRequest(
       const note = kernel.notes.get(id, noteId!);
       if (!note) return { status: 404, body: { error: "no such note" } };
       const sent = sendNote(note);
-      return sent.error ? { status: 409, body: { error: sent.error } } : ok({ note, ...sent });
+      return sent.error ? { status: 409, body: { error: sent.error, ...(sent.busy ? { busy: true } : {}) } } : ok({ note, ...sent });
     } catch (err) {
       return { status: err instanceof NoteRefusal ? 400 : 500, body: { error: err instanceof Error ? err.message : String(err) } };
     }

@@ -12,6 +12,7 @@ import type { ProjectManifest } from "../systems/manifest.js";
 import type { Migrator } from "../systems/migrate.js";
 import type { PageStore } from "../systems/pages.js";
 import type { ArtifactNotes } from "../systems/artifactnotes.js";
+import type { AskTurns } from "../systems/artifactask.js";
 import type { CronStore } from "../cron/store.js";
 import type { KernelEvents } from "./events.js";
 import { satisfies } from "./semver.js";
@@ -41,6 +42,8 @@ export interface ModuleServices {
   pages?: PageStore;
   /** The owner's notes on artifacts, where KOS replies in a note's thread. */
   notes?: ArtifactNotes;
+  /** Which note a note's turn may answer (artifactask.ts). */
+  askTurns?: AskTurns;
   /** Render an artifact and say what is wrong with it (artifactcheck.ts); absent without a Chrome. */
   checkArtifact?: (id: string, ask?: CheckAsk) => Promise<ToolOutput>;
   /** Scheduled jobs, so a blueprint can carry a project's. */

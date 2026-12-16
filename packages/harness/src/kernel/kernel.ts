@@ -168,6 +168,7 @@ import { BridgeRefusal, pageFile, pageQuery, pageWrite, pageWrites, type BridgeP
 import { PageQueries } from "../systems/pagequeries.js";
 import { ownerOfRecord, PageStore, type PageRecord } from "../systems/pages.js";
 import { ArtifactNotes } from "../systems/artifactnotes.js";
+import { AskTurns } from "../systems/artifactask.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
@@ -792,6 +793,8 @@ export class Kernel {
   readonly watches: PageWatchStore;
   /** The owner's notes on artifacts, and KOS's replies (systems/artifactnotes.ts). */
   readonly notes: ArtifactNotes;
+  /** The asks about artifacts running now, and which note each note's turn may answer. */
+  readonly askTurns: AskTurns;
   private idleSweep: ReturnType<typeof setInterval> | null = null;
   /** How the host comes back after a restart; nothing when nothing would start it. */
   private readonly restartHost: (() => Promise<void>) | undefined;
@@ -811,6 +814,7 @@ export class Kernel {
     pages: PageStore;
     /** The notes on artifacts; one of its own on the workspace's database when not given. */
     notes?: ArtifactNotes;
+    askTurns?: AskTurns;
     crons: CronStore;
     spend: SpendStore;
     pending: PendingMessages;
@@ -926,6 +930,7 @@ export class Kernel {
     this.config = args.config;
     this.pages = args.pages;
     this.notes = args.notes ?? new ArtifactNotes(this.workspace.db);
+    this.askTurns = args.askTurns ?? new AskTurns();
     // An artifact deleted for good takes its notes with it, by any road (the owner's delete, a project deleted); any left from before go now.
     this.pages.onRemoved((id) => this.notes.forget(id));
     this.notes.sweep((id) => this.pages.record(id) !== undefined);
@@ -2984,7 +2989,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[] } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3003,6 +3008,7 @@ export class Kernel {
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+      ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
     });
     return { ...res, conversationId: id };
   }
@@ -3744,7 +3750,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[] } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3763,6 +3769,7 @@ export class Kernel {
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+      ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
     });
     return { ...res, conversationId: id };
   }

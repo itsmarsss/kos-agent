@@ -43,3 +43,47 @@ export function askRequest({ words, artifact, version, at, note }: AskInput): st
   const reply = note !== undefined ? ` It came from the owner's note ${note} on it: when you are done, reply in that note's thread with artifacts.note ({ id: "${artifact.id}", note: ${note}, text }) in a line saying what you did or found.` : "";
   return `${words.trim()}\n\n${about}${where} ${how}${reply}`;
 }
+
+/**
+ * The asks about artifacts that are running: one at a time per artifact from
+ * the Ask bar and per note from Do it or @KOS, so a second press cannot pile
+ * a turn on one still working; and, for a turn a note started, which note it
+ * may answer: KOS replies only in the thread that asked it.
+ */
+export class AskTurns {
+  private readonly running = new Set<string>();
+  private readonly replies = new Map<string, Set<string>>();
+
+  /** Take the place for one turn about this key ("ask:<artifact>", "note:<artifact>#<n>"); false when one is running. */
+  begin(key: string): boolean {
+    if (this.running.has(key)) return false;
+    this.running.add(key);
+    return true;
+  }
+
+  /** Whether a turn about this key is running. */
+  busy(key: string): boolean {
+    return this.running.has(key);
+  }
+
+  end(key: string): void {
+    this.running.delete(key);
+  }
+
+  /** The chat's turn about this note may reply in it, until forgotten. */
+  expectReply(chat: string, artifact: string, note: number): void {
+    const set = this.replies.get(chat) ?? new Set<string>();
+    set.add(`${artifact}#${note}`);
+    this.replies.set(chat, set);
+  }
+
+  forgetReply(chat: string, artifact: string, note: number): void {
+    const set = this.replies.get(chat);
+    set?.delete(`${artifact}#${note}`);
+    if (set && !set.size) this.replies.delete(chat);
+  }
+
+  mayReply(chat: string | undefined, artifact: string, note: number): boolean {
+    return chat !== undefined && this.replies.get(chat)?.has(`${artifact}#${note}`) === true;
+  }
+}
