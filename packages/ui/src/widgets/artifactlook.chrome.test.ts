@@ -185,7 +185,13 @@ describe.skipIf(!CHROME)("the artifact look in a real Chrome", () => {
     chrome?.kill();
     await new Promise((r) => (chrome?.exitCode !== null ? r(undefined) : chrome.once("exit", r)));
     host?.close();
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (profile) {
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {
+        // Chrome may still be writing its profile as it exits; the OS clears tmp, and the test's verdict stands.
+      }
+    }
   });
 
   for (const sample of SAMPLES) {
