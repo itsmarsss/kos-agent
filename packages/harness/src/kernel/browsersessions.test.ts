@@ -45,7 +45,7 @@ describe("remembered browsers", () => {
     const { session, cookie } = sessions.create("Firefox on Linux");
     expect(sessions.verify(cookie)?.id).toBe(session.id);
     const [id, secret] = cookie.split(".") as [string, string];
-    expect(sessions.verify(`${id}.${secret.slice(0, -1)}A`)).toBeUndefined();
+    expect(sessions.verify(`${id}.${secret.slice(0, -1)}${secret.endsWith("A") ? "B" : "A"}`)).toBeUndefined();
     expect(sessions.verify(`${id}.`)).toBeUndefined();
     expect(sessions.verify(secret)).toBeUndefined();
     expect(sessions.verify(undefined)).toBeUndefined();
@@ -190,7 +190,7 @@ describe("a remembered browser's cookie, at the server", () => {
 
   it("refuses a wrong, revoked or rotated session", async () => {
     const cookie = await signIn();
-    expect(await status({ cookie: `${cookie.slice(0, -2)}xx` })).toBe(401);
+    expect(await status({ cookie: `${cookie.slice(0, -1)}${cookie.endsWith("x") ? "y" : "x"}` })).toBe(401);
     const id = cookie.split("=")[1]!.split(".")[0]!;
     const revoked = await fetch(`${base}/api/browser-sessions/revoke`, { method: "POST", headers: { "content-type": "application/json", cookie, origin }, body: JSON.stringify({ id }) });
     expect(revoked.status).toBe(200);
