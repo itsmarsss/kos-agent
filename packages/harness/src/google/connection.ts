@@ -84,7 +84,8 @@ export function presentResult(text: string, clientId?: string): string {
 
 /** Whether a result or tool error is the server's sign-in prompt, or carries a sign-in address for the owner's own client. */
 export function asksSignIn(text: string, clientId?: string): boolean {
-  if (SIGN_IN_PROMPT.test(text)) return true;
+  // Its own prompt, or KOS's words for it once the server's results were rewritten.
+  if (SIGN_IN_PROMPT.test(text) || text === SIGN_IN_AGAIN) return true;
   return !!clientId && /https:\/\/accounts\.google\.com\/o\/oauth2\//.test(text) && (text.includes(`client_id=${clientId}`) || text.includes(`client_id=${encodeURIComponent(clientId)}`));
 }
 

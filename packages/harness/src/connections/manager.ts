@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 
+import { withoutQueries } from "../secrets/scrub.js";
 import { spawnInstall } from "../google/connection.js";
 import { googleDir } from "../google/account.js";
 import type { McpServerConfig, McpStatus } from "../tools/mcp.js";
@@ -122,7 +123,7 @@ export class Connections {
       if (migrated) void this.ensureInstalled(migrated.account);
       return migrated;
     } catch (err) {
-      console.warn(`[connections] the Google sign-in was not moved: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[connections] the Google sign-in was not moved: ${withoutQueries(err instanceof Error ? err.message : String(err))}`);
       return undefined;
     }
   }
@@ -554,7 +555,7 @@ export class Connections {
       }
     }
     await this.stopSignIn(id);
-    await this.changed().catch((err: unknown) => console.warn(`[connections] reload after sign-in: ${err instanceof Error ? err.message : String(err)}`));
+    await this.changed().catch((err: unknown) => console.warn(`[connections] reload after sign-in: ${withoutQueries(err instanceof Error ? err.message : String(err))}`));
   }
 
   private async stopSignIn(id: string): Promise<void> {

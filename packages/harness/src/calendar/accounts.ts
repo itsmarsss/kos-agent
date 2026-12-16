@@ -1,5 +1,6 @@
+import { withoutQueries } from "../secrets/scrub.js";
 import type { Db } from "../store/db.js";
-import { CalendarFetchError, CalendarSignInError, type EventsFetch, type ParsedEvent, withoutQueries } from "./fetch.js";
+import { CalendarFetchError, CalendarSignInError, type EventsFetch, type ParsedEvent } from "./fetch.js";
 import { fetchGoogleEvents } from "./google.js";
 import { DEFAULT_CALENDAR, fetchMicrosoftEvents } from "./microsoft.js";
 import type { CalendarItem, Range, ReadOptions, SourceResult, SourceStatus } from "./types.js";

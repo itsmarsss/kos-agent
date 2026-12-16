@@ -28,11 +28,6 @@ export class CalendarFetchError extends Error {}
 /** The account's server answered that its sign-in lapsed: the owner signs in again, nothing else helps. */
 export class CalendarSignInError extends CalendarFetchError {}
 
-/** Text for the log with every address's query and fragment cut: a sign-in address carries the client id and the owner's address. */
-export function withoutQueries(text: string): string {
-  return text.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, "$1?...");
-}
-
 export interface FetchInput {
   address: string;
   calendarId: string;

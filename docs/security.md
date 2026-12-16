@@ -333,6 +333,7 @@ could have triggered.
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
 | Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
+| Dec 15 | #667 | M | Google's sign-in prompt, with the app's client id and the owner's address (`login_hint`) in its address, was logged whole and reached the model, the audit log, run events and Discord inside tool errors, because KOS's own MCP call threw the server's raw error text without rewriting it. | `mcp.call` rewrites error text as it does results. The connections tools map a sign-in error to KOS's own words and mark the account Needs sign-in. The calendar says "needs you to sign in again". Every MCP, calendar and connections log line has its addresses' queries cut. |
 
 ## Connected accounts
 

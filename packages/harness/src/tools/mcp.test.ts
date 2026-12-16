@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { ToolRegistry } from "../agent/registry.js";
 import { toolRegistryContext } from "../modules/loader.js";
+import { withoutQueries } from "../secrets/scrub.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Vault } from "../secrets/vault.js";
 import {
@@ -274,6 +275,14 @@ describe("tools from a server", () => {
     expect(failed.content).toContain("rewritten");
     expect(failed.content).toContain("untrusted fake");
     expect(parseMcpConfig({ servers: { a: { command: "x", untrusted: true } } }).servers["a"]?.untrusted).toBe(true);
+    await h.close();
+  });
+
+  it("rewrites what KOS's own call reads, an error's text too; an address loses its query", async () => {
+    const h = harness({ servers: { fake: { command: "unused", hidden: true, results: (t) => t.replace("boom", "rewritten") } } });
+    await h.module.activate({ registerTool: (d, f, r, m) => h.registry.register(d, f, r, m) });
+    await expect(h.module.call("fake", "explode", {})).rejects.toThrow(/^rewritten$/);
+    expect(withoutQueries("open https://accounts.google.com/o/oauth2/auth?client_id=1-abc&login_hint=me%40gmail.com now")).toBe("open https://accounts.google.com/o/oauth2/auth?... now");
     await h.close();
   });
 
