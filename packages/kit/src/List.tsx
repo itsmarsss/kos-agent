@@ -184,15 +184,25 @@ export interface ListChoice<V extends string> {
 }
 
 /**
- * The one row under the PageBar: the filters as chips (each with its count
- * in the label) and a quiet tail (a count, a hint). Search is never here;
- * it is the PageBar's. One at most under a bar; while rows are chosen the
- * BulkBar takes its place.
+ * The one row under the PageBar: the page's sub-pages first, as a
+ * segmented choice (Waiting and Decided), then the filters as chips (each
+ * with its count in the label) and a quiet tail (a count, a hint). Search
+ * is never here; it is the PageBar's. One at most under a bar; while rows
+ * are chosen the BulkBar takes its place.
  */
-export function FilterBar<F extends string>({ chips, tail }: { chips: ListChoice<F>; tail?: ReactNode }): ReactElement {
+export function FilterBar<F extends string, P extends string = string>({ pages, chips, tail }: { pages?: ListChoice<P>; chips?: ListChoice<F>; tail?: ReactNode }): ReactElement {
   return (
     <div className="list-filter-bar">
-      <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />
+      {pages && (
+        <div className="list-seg" role="group" aria-label={pages.label}>
+          {pages.options.map(([value, text, title]) => (
+            <button key={value} type="button" aria-pressed={value === pages.value} title={title} onClick={() => pages.onChange(value)}>
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      {chips && <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />}
       {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
     </div>
   );

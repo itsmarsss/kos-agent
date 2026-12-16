@@ -138,6 +138,16 @@ describe("FilterBar and BulkBar", () => {
     expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
   });
 
+  it("leads with the page's sub-pages as one segmented choice, before the chips", () => {
+    const onPage = vi.fn();
+    const { container } = render(<FilterBar pages={{ options: [["waiting", "Waiting 3"], ["decided", "Decided"]], value: "waiting", onChange: onPage, label: "Show" }} chips={{ options: [["all", "All 3"]], value: "all", onChange: () => undefined, label: "Kind" }} />);
+    const seg = screen.getByRole("group", { name: "Show" });
+    expect(container.querySelector(".list-filter-bar")?.firstElementChild).toBe(seg);
+    expect(within(seg).getByRole("button", { name: "Waiting 3" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(seg).getByRole("button", { name: "Decided" }));
+    expect(onPage).toHaveBeenCalledWith("decided");
+  });
+
   it("says how many are chosen, holds the verbs and clears", () => {
     const onClear = vi.fn();
     render(
@@ -319,6 +329,16 @@ describe("useListKeys", () => {
     press("o");
     expect(onEdit).toHaveBeenCalledWith("a");
     expect(verb).toHaveBeenCalledWith("a");
+  });
+
+  it("runs a page's verb once per press, never again for a key held down", () => {
+    const verb = vi.fn();
+    render(<Keyed verb={verb} />);
+    press("j");
+    press("o");
+    press("o", { repeat: true });
+    press("o", { repeat: true });
+    expect(verb).toHaveBeenCalledOnce();
   });
 
   it("never fires while typing, with a modifier held, or for a focused button's own Enter", () => {

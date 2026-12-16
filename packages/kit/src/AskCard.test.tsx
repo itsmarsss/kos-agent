@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView } from "@kos/shared";
 
-import { ASK_SETTLE_MS, AskCard, Breakable } from "./AskCard.js";
+import { createRef } from "react";
+
+import { ASK_SETTLE_MS, AskCard, Breakable, type AskPress } from "./AskCard.js";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -216,6 +218,50 @@ describe("the approval card", () => {
     settle();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onDecide).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("a card in a surface's own frame", () => {
+  it("leaves who asks, the countdown and the title to the surface's head", () => {
+    const { container } = card(vi.fn(), { headless: true, expiresAt: Date.now() + 60_000 });
+    expect(container.querySelector(".kos-ask-who")).toBeNull();
+    expect(container.querySelector(".countdown")).toBeNull();
+    expect(container.querySelector(".kos-ask-title")).toBeNull();
+    expect(container.querySelector(".kos-ask-steps")).not.toBeNull();
+  });
+
+  it("still draws a fixed post whole under its title", () => {
+    const { container } = card(vi.fn(), { headless: true, view: { ...view, post: "Open 8 to 2 this weekend." } });
+    expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
+    expect(container.querySelector(".kos-ask-post")?.textContent).toBe("Open 8 to 2 this weekend.");
+  });
+});
+
+describe("a press from the surface's keys", () => {
+  it("decides as the buttons do, and only once the card has sat still", () => {
+    const pressRef = createRef<AskPress>();
+    const { onDecide } = card(vi.fn(), { pressRef });
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
+    settle();
+    act(() => pressRef.current!.press(false));
+    expect(onDecide).toHaveBeenCalledWith(false);
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).toHaveBeenCalledOnce();
+  });
+
+  it("gives no yes where the card draws none, or while its code is not typed", () => {
+    const pressRef = createRef<AskPress>();
+    const onDecide = vi.fn();
+    const { unmount } = render(<AskCard view={{ ...view, tooLong: true }} tool="browser.act" onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    act(() => pressRef.current!.press(true));
+    unmount();
+    const code = askView({ tool: "secrets.fill", args: {}, secret: { handle: "otp", label: "Code", kind: "code", fields: [], frameOrigins: [], surface: "web", warnings: [], remember: [], code: true } as never });
+    render(<AskCard view={code} tool="secrets.fill" onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
   });
 });
 
