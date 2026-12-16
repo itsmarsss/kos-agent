@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SaveConflict, api, type PageSummary } from "../api.js";
+import { socket } from "../socket.js";
 import { ArtifactPage, forgetAssets, SETTLE_MS, fixRequest, type ArtifactHandle } from "./ArtifactPage.js";
 import scrollbarsCss from "@kos/kit/scrollbars.css?raw";
 import { DONE_MS, FRAME_HEIGHT_MIN, REVEAL_MS, forgetHeights, heightGate } from "./frameheight.js";
@@ -76,8 +77,8 @@ describe("the page's frame", () => {
   const page = { id: "budget", title: "Budget", html: "<p>hi</p>", capabilities: { ask: true } };
 
   /** The wrapper, and the page's own window inside it, which jsdom does not load from srcdoc: a real window stands in. */
-  async function frame(onReload?: () => void): Promise<{ el: HTMLIFrameElement; pageWin: Window }> {
-    render(<ArtifactPage record={record} page={page} {...(onReload ? { onReload } : {})} />);
+  async function frame(onReload?: () => void, handle?: { current: ArtifactHandle | null }): Promise<{ el: HTMLIFrameElement; pageWin: Window }> {
+    render(<ArtifactPage record={record} page={page} {...(onReload ? { onReload } : {})} {...(handle ? { ref: handle } : {})} />);
     const el = (await waitFor(() => screen.getByTitle("Budget"))) as HTMLIFrameElement;
     const stand = document.body.appendChild(document.createElement("iframe"));
     const pageWin = stand.contentWindow!;
@@ -178,8 +179,64 @@ describe("the page's frame", () => {
     expect(save).toHaveBeenLastCalledWith("budget", edit, 2);
   });
 
-  it("says when a save lost to a newer version, and offers to reload", async () => {
-    vi.spyOn(api, "savePage").mockRejectedValue(new SaveConflict("This artifact changed after it was opened."));
+  it("says once when a save lost to a newer version, keeps the draft, and lets the owner keep it or take the new one", async () => {
+    const save = vi.spyOn(api, "savePage").mockRejectedValueOnce(new SaveConflict("KOS changed Beds since you opened it, where you edited too."));
+    const reload = vi.fn();
+    const ref: { current: ArtifactHandle | null } = { current: null };
+    const { el, pageWin } = await frame(reload, ref);
+    const replies: unknown[] = [];
+    pageWin.postMessage = ((m: unknown) => void replies.push(m)) as never;
+    hand(true);
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(el);
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "call", id: 7, method: "save", args: { edit: { doc: "<p>mine</p>" } } } }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("alert").textContent).toMatch(/Not saved\. KOS changed Beds since you opened it/);
+    // The doc's own line says only that it was not saved: the words are said once, here.
+    expect(replies).toContainEqual(expect.objectContaining({ __kos: "reply", id: 7, error: "Not saved: see the note above" }));
+    // Leaving now asks first, and staying keeps the draft.
+    vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    expect(await ref.current!.settle()).toBe(false);
+    save.mockResolvedValueOnce({ id: "budget", updatedAt: 99 } as never);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(save).toHaveBeenLastCalledWith("budget", { doc: "<p>mine</p>" }, expect.any(Number), "mine");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(reload).toHaveBeenCalled();
+  });
+
+  it("draws a version KOS kept while the owner looks, and says it over the page while they edit", async () => {
+    let tell: ((m: Record<string, unknown>) => void) | undefined;
+    vi.spyOn(socket, "watch").mockImplementation((_channel, _params, listener) => {
+      tell = listener as never;
+      return () => undefined;
+    });
+    const reload = vi.fn();
+    render(<ArtifactPage record={record} page={{ ...page, kind: "doc", html: "<article data-doc><h1>Budget</h1></article>" }} onReload={reload} />);
+    const el = (await waitFor(() => screen.getByTitle("Budget"))) as HTMLIFrameElement;
+    const pageWin = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+    Object.defineProperty(el.contentWindow!, "frames", { value: [pageWin], configurable: true });
+    const version = (at: number) => ({ channel: "artifacts", type: "version", id: "budget", version: 2, at, changed: ["slides/b.html"], parts: ["Slide 2"], by: { kind: "kos", chat: "c1" } });
+    act(() => tell!({ ...version(record.updatedAt + 1), id: "another" }));
+    expect(reload).not.toHaveBeenCalled();
+    act(() => tell!(version(record.updatedAt + 1)));
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Editing: said over the page, and drawn once the owner is done.
+    act(() => window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "edit", editing: true, pending: false, status: "" } })));
+    act(() => tell!(version(record.updatedAt + 2)));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status").textContent).toMatch(/KOS changed Slide 2 while you were editing/);
+    act(() => window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "edit", editing: false, pending: false, status: "" } })));
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes the new version when the owner says so, letting their draft go", async () => {
+    vi.spyOn(api, "savePage").mockRejectedValueOnce(new SaveConflict("This artifact changed after it was opened."));
     const reload = vi.fn();
     const { el, pageWin } = await frame(reload);
     hand(true);
@@ -189,9 +246,9 @@ describe("the page's frame", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("alert").textContent).toMatch(/Not saved\. This artifact changed after it was opened/);
-    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the new one" }));
     expect(reload).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("asks the owner before a page sends anything to the chat", async () => {

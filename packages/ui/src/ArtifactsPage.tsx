@@ -483,15 +483,16 @@ export function convertRequest(record: PageSummary): string {
  */
 /** What whoever shows the viewer can ask of it: finish the doc's editing before it goes. */
 export interface ViewerHandle {
-  settle(): Promise<void>;
+  /** True once done, false when the owner chose to stay with an edit not saved. */
+  settle(): Promise<boolean>;
 }
 
 /** Each viewer open now, so a move elsewhere in the dashboard finishes their editing first. */
 const openViewers = new Set<ViewerHandle>();
 
-/** Finish the editing of every open viewer: what a route change awaits, each capped as settle is. */
-export function settleOpenViewers(): Promise<void> {
-  return Promise.all([...openViewers].map((v) => v.settle())).then(() => undefined);
+/** Finish the editing of every open viewer: what a route change awaits, each capped as settle is; false when any owner chose to stay. */
+export function settleOpenViewers(): Promise<boolean> {
+  return Promise.all([...openViewers].map((v) => v.settle())).then((all) => all.every(Boolean));
 }
 
 export function ArtifactViewer({
@@ -565,15 +566,16 @@ export function ArtifactViewer({
     else setError(err instanceof Error ? err.message : String(err));
   };
   /** Whatever the doc has not saved is saved before the frame goes. */
-  const settle = (): Promise<void> => frame.current?.settle() ?? Promise.resolve();
+  const settle = (): Promise<boolean> => frame.current?.settle() ?? Promise.resolve(true);
+  /** Go on once whatever the doc has not saved is saved, unless the owner chose to stay with an edit that was not. */
+  const then = (go: () => unknown): void => void settle().then((ok) => ok && go());
   const restore = (version: number): Promise<void> =>
     settle()
-      .then(() => api.pageRollback(id, version, latest.current?.updatedAt))
-      .then(load);
+      .then((ok) => (ok ? api.pageRollback(id, version, latest.current?.updatedAt).then(load) : undefined));
   useImperativeHandle(ref, () => ({ settle }), []);
   // Known while open, so leaving for another route finishes its editing first.
   useEffect(() => {
-    const me: ViewerHandle = { settle: () => frame.current?.settle() ?? Promise.resolve() };
+    const me: ViewerHandle = { settle: () => frame.current?.settle() ?? Promise.resolve(true) };
     openViewers.add(me);
     return () => void openViewers.delete(me);
   }, []);
@@ -589,8 +591,9 @@ export function ArtifactViewer({
       show(initial);
       return;
     }
+    // Another artifact was picked: it opens whatever the owner says of the one before.
     void settle()
-      .then(load)
+      .then(() => load())
       .catch(failed);
   }, [id]);
 
@@ -608,7 +611,7 @@ export function ArtifactViewer({
   };
   const ops = useArtifactOps({ projects, onChanged: changed, onError: setError });
   // Whatever the doc has not saved is saved first, so a rename, a move or an export is made on the newest version.
-  const manage = record ? ops.items(record, page).map((item) => ({ ...item, act: () => void settle().then(item.act) })) : [];
+  const manage = record ? ops.items(record, page).map((item) => ({ ...item, act: () => then(item.act) })) : [];
 
   const convert = (): void => {
     if (!record?.projectSlug) return;
@@ -653,8 +656,8 @@ export function ArtifactViewer({
           ownerName={owner}
           kind={older ? WIDGET_PAGE_TAG : KIND_WORD[record.artifactKind]}
           backTo={backTo}
-          onBack={() => void settle().then(onBack)}
-          {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => void settle().then(() => onOpenOwner(whose)) } : {})}
+          onBack={() => then(onBack)}
+          {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}
           onHistory={() => setHistory(true)}
           {...(!record.blobRemoved && !older && !trashed ? { onAsk: () => setAsking((v) => !v) } : {})}
@@ -781,13 +784,15 @@ export function ArtifactViewer({
             {...(!older
               ? {
                   onPreview: (version: PageVersion) =>
-                    void settle()
-                      .then(() => api.pageVersion(record.id, version.version))
-                      .then((got) => {
-                        setPreview({ version, page: got });
-                        setHistory(false);
-                      })
-                      .catch(failed),
+                    then(() =>
+                      api
+                        .pageVersion(record.id, version.version)
+                        .then((got) => {
+                          setPreview({ version, page: got });
+                          setHistory(false);
+                        })
+                        .catch(failed),
+                    ),
                 }
               : {})}
           />

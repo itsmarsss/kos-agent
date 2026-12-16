@@ -855,6 +855,30 @@ export interface PageVersion {
   at: number;
   title: string;
   kind: "html" | "spec";
+  /** The files it changed, and those as parts in words ("Slide 3", "Background"). */
+  changed?: string[];
+  parts?: string[];
+  by?: VersionAuthor;
+}
+
+/** Who made a version: the owner by hand, KOS in a chat (its title when it still has one), or a restore. */
+export type VersionAuthor = { kind: "owner" } | { kind: "kos"; chat?: string; title?: string | null } | { kind: "restore"; from: number };
+
+/** A version as the socket tells it, the moment it is kept (channel "artifacts"). */
+export interface ArtifactVersionEvent {
+  id: string;
+  version: number;
+  at: number;
+  changed: string[];
+  parts: string[];
+  by?: VersionAuthor;
+}
+
+/** Who made a version, and what, in a line: "KOS in Garden plan: Slide 3, Background". */
+export function versionWords(v: { by?: VersionAuthor; parts?: string[] }): string {
+  const who = !v.by ? "" : v.by.kind === "owner" ? "You" : v.by.kind === "restore" ? `Restored from version ${v.by.from}` : v.by.title ? `KOS in ${v.by.title}` : "KOS";
+  const what = v.parts?.length ? v.parts.slice(0, 4).join(", ") + (v.parts.length > 4 ? ` and ${v.parts.length - 4} more` : "") : "";
+  return [who, what].filter(Boolean).join(": ");
 }
 
 /** An HTML page, loaded to render in its frame. */
@@ -1937,13 +1961,18 @@ export const api = {
   anyPage: (id: string) => get<AnyPagePayload>(`/api/pages/${encodeURIComponent(id)}`),
   /** An HTML page's window.kos calls, checked by the server against its declarations. */
   pageCall: (id: string, verb: "query" | "write" | "file", args: Record<string, unknown>) => post<unknown>(`/api/pages/${encodeURIComponent(id)}/${verb}`, args),
-  /** The owner's edit to a doc or a sheet, made on the version `base` (its record's updatedAt). */
-  savePage: async (id: string, edit: unknown, base: number): Promise<PageSummary> => {
+  /**
+   * The owner's edit to a doc or a sheet, made on the version `base` (its
+   * record's updatedAt). A doc's edit of other sections than KOS changed
+   * since is kept beside them (`merged` names those); `keep: "mine"` saves
+   * the owner's draft over KOS's change where they overlap.
+   */
+  savePage: async (id: string, edit: unknown, base: number, keep?: "mine"): Promise<PageSummary & { merged?: string[] }> => {
     const path = `/api/pages/${encodeURIComponent(id)}/save`;
-    const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ edit, base }) });
+    const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ edit, base, ...(keep ? { keep } : {}) }) });
     if (res.status === 409) throw new SaveConflict(await readError(res, path));
     if (!res.ok) throw new Error(await readError(res, path));
-    return (await res.json()) as PageSummary;
+    return (await res.json()) as PageSummary & { merged?: string[] };
   },
   /** Every artifact, across projects, blobs and the workspace, with when it was last captured. */
   artifacts: () => get<ArtifactSummary[]>("/api/artifacts"),

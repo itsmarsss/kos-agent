@@ -869,7 +869,7 @@ export function ChatsPage({
    */
   const [inline, setInline] = useState<string>();
   // Back shuts the artifact open in place of the thread, once its editing is finished, and leaves the chat.
-  useBackCloses(inline !== undefined, () => void (viewer.current?.settle() ?? Promise.resolve()).then(() => setInline(undefined)));
+  useBackCloses(inline !== undefined, () => void (viewer.current?.settle() ?? Promise.resolve(true)).then((ok) => ok && setInline(undefined)));
   const projectSlug = project?.slug;
   const agentName = agent?.name;
   const railOwner = useMemo<RailOwner | undefined>(
@@ -888,7 +888,7 @@ export function ChatsPage({
     let stale = false;
     // Closed only if it is still the one being finished: one opened during the wait stays.
     const settling = shown.current;
-    void (viewer.current?.settle() ?? Promise.resolve()).then(() => !stale && setInline((now) => (now === settling ? undefined : now)));
+    void (viewer.current?.settle() ?? Promise.resolve(true)).then((ok) => ok && !stale && setInline((now) => (now === settling ? undefined : now)));
     return () => {
       stale = true;
     };
