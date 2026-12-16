@@ -151,7 +151,7 @@ describe.skipIf(!CHROME)("the artifact look in a real Chrome", () => {
   };
 
   beforeAll(async () => {
-    for (const [name, entry] of [["charts", "charts"], ["doc", "doc"], ["deck", "deck"]]) scripts[name] = await script(entry!);
+    for (const name of ["charts", "doc", "deck"]) scripts[name] = await script(name);
     host = createServer((req, res) => {
       res.writeHead(200, { "content-type": "text/html" }).end(docs.get((req.url ?? "/").slice(1)) ?? "");
     });
