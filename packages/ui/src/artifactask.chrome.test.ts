@@ -101,7 +101,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     const outer = await box("iframe.artifact-frame");
     for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(100)) {
       const expression = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
-      const asks = [...[...frames].map((id) => rawIn(id, "Runtime.evaluate", { expression, returnByValue: true })), ...[...contexts.values()].map((c) => rawIn(c.sessionId, "Runtime.evaluate", { expression, contextId: c.contextId, returnByValue: true }))];
+      // Each ask settles to a value or nothing: a context gone meanwhile is no error.
+      const asks = [...[...frames].map((id) => rawIn(id, "Runtime.evaluate", { expression, returnByValue: true })), ...[...contexts.values()].map((c) => rawIn(c.sessionId, "Runtime.evaluate", { expression, contextId: c.contextId, returnByValue: true }))].map((a) => a.catch(() => undefined));
       for (const ask of asks) {
         const got = (await ask.catch(() => undefined)) as { result?: { value?: { x: number; y: number; w: number; h: number } | null } } | undefined;
         const r = got?.result?.value;
@@ -369,5 +370,22 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     await value("document.querySelector('.artifact-note-place').click()");
     await pause(800);
     expect(await value<string>(scrolls)).toBe(before);
+  }, 60_000);
+
+  it("fills the window exactly, and sends keys typed after the deck's arrows to the bar while a part is picked", async () => {
+    await openArtifact("plan-deck", "Plan");
+    // Nothing to scroll: the view is the window's height.
+    expect(await value<number>("document.scrollingElement.scrollHeight - innerHeight")).toBeLessThanOrEqual(0);
+    await value("document.querySelector('button[aria-label=\"Next slide\"]').click()");
+    await pause(400);
+    await tap(".ask-bar-pick");
+    await pressIn('[data-kos-part="two"] h2');
+    await until("document.querySelector('.ask-bar-chip-words')?.textContent === 'Slide 2'");
+    // Focus on the page bar's arrow, as after pressing it; then words typed.
+    await value("document.querySelector('button[aria-label=\"Previous slide\"]').focus()");
+    for (const key of ["a", "b"]) for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key, ...(type === "keyDown" ? { text: key } : {}) });
+    await pause(300);
+    const where = await value<string>("document.activeElement?.className + ' | ' + document.querySelector('.ask-bar-input').value");
+    expect(where).toBe("ask-bar-input | ab");
   }, 60_000);
 });
