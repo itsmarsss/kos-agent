@@ -152,7 +152,10 @@ describe("a sign-in landing", () => {
     await act(async () => {
       for (const listener of heard.listeners) listener();
     });
-    expect(screen.getAllByText("Personal is signed in as me@gmail.com")).toHaveLength(1);
+    // One toast: the account as its title, the address under it.
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(toasts.getAllByText("Personal is signed in")).toHaveLength(1);
+    expect(toasts.getAllByText("me@gmail.com")).toHaveLength(1);
   });
 
   it("keeps reading while the server comes up after a sign-in, then stops", async () => {
