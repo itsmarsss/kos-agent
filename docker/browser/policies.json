@@ -1,0 +1,10 @@
+{
+  "URLBlocklist": ["file://*", "169.254.169.254", "metadata.google.internal", "100.100.100.100"],
+  "PasswordManagerEnabled": false,
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "MetricsReportingEnabled": false,
+  "DefaultBrowserSettingEnabled": false,
+  "PromotionalTabsEnabled": false,
+  "BackgroundModeEnabled": false
+}
