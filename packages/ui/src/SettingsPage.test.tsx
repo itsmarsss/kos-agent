@@ -257,8 +257,9 @@ describe("one save model", () => {
   it("takes the build model from the engine's own list, naming no model of its own", async () => {
     page("models");
     fireEvent.click(await screen.findByRole("button", { name: "Build model" }));
+    // The engine's list arrives after the sheet opens: wait for it rather than read an empty one.
+    await waitFor(() => expect(screen.getAllByRole("option").some((o) => (o.textContent ?? "").includes("Swift 1"))).toBe(true));
     const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
-    expect(options.some((o) => o.includes("Swift 1"))).toBe(true);
     expect(options.some((o) => /sonnet|opus|fable/i.test(o))).toBe(false);
   });
 

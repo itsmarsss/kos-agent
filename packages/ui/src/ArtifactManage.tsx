@@ -119,6 +119,8 @@ export interface ArtifactOps {
   /** The menu's management: rename, duplicate, move, export and trash; restore and delete forever for one in the trash. Given its document, a sheet's tabs export one by one too. */
   items: (record: PageSummary, page?: HtmlPage) => MenuItem[];
   restore: (record: PageSummary) => void;
+  /** A new title alone, as the viewer's bar renames it in place. */
+  rename: (record: PageSummary, title: string) => void;
   remove: (record: PageSummary) => void;
   /** Delete everything given for good, one at a time, each said as it goes; the first failure stops the rest. */
   empty: (records: PageSummary[]) => void;
@@ -172,6 +174,11 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
         return change;
       }),
     );
+  const rename = (record: PageSummary, title: string): void =>
+    void api
+      .renameArtifact(record.id, { title })
+      .then((next) => onChanged({ op: "rename", record: next }))
+      .catch((err: unknown) => onError(err instanceof Error ? err.message : String(err)));
   const remove = (record: PageSummary): void => void run(() => api.deleteArtifact(record.id).then(() => ({ op: "delete", id: record.id })));
   const empty = (records: PageSummary[]): void => {
     if (busy || records.length === 0) return;
@@ -328,7 +335,7 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
     </>
   );
 
-  return { items, restore, remove, empty, busy, dialogs };
+  return { items, restore, rename, remove, empty, busy, dialogs };
 }
 
 /** Bring an artifact back from the trash from anywhere that names it (a chat's card), for every card that shows it. */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
+import { AgentFaces, Announcer, PageBar, PageBarShell, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
 import { fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -51,8 +51,9 @@ import { blobThread, placeOf } from "./chattree.js";
 import { MemoryPage } from "./MemoryPage.js";
 import { SecretsPage } from "./SecretsPage.js";
 import { InboxPage } from "./InboxPage.js";
-import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
-import { Sidebar } from "./Sidebar.js";
+import { RunsTabs } from "./RunsTabs.js";
+import { PhoneMenuButton, Sidebar } from "./Sidebar.js";
+import { pageBack } from "./pageback.js";
 import { CalendarPage } from "./calendar/CalendarPage.js";
 import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
@@ -128,6 +129,8 @@ export function App(): React.ReactElement {
   const [cronFilter, setCronFilter] = useState<"all" | "on" | "off">("all");
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** The sidebar as a drawer, on a phone: opened from the page bar's menu button, or the phone bar's on a page with no bar. */
+  const [menuOpen, setMenuOpen] = useState(false);
   /** The quick-question window: the sidebar entry or Cmd/Ctrl+Shift+K. */
   const [askOpen, setAskOpen] = useState(false);
   /*
@@ -760,6 +763,8 @@ export function App(): React.ReactElement {
   const named =
     route.name === "project"
       ? projects.find((p) => p.slug === route.slug)?.name
+      : route.name === "page"
+        ? activePage?.record.title
       : shownId
         ? conversations.find((c) => c.id === shownId)?.title
         : undefined;
@@ -842,8 +847,11 @@ export function App(): React.ReactElement {
   /** The thread the quick question is asked beside, if one is open. */
   const askContext = chatShown(route);
 
+  const inboxCount = inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length;
+  const barShell = { menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} /> };
   const shell = (body: React.ReactNode): React.ReactElement => (
     <ErrorBoundary label="dashboard">
+      <PageBarShell.Provider value={barShell}>
       {/* The chat route owns the whole window: the shell's scroll padding is
           for pages that scroll, and with it the document ran past the viewport
           so the page moved behind the chat, top bar and all. */}
@@ -858,7 +866,9 @@ export function App(): React.ReactElement {
         status={status}
         {...(calendarOn === false ? { hidden: CALENDAR_HIDDEN } : {})}
         down={reach.down}
-        inboxCount={inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length}
+        inboxCount={inboxCount}
+        open={menuOpen}
+        setOpen={setMenuOpen}
         busy={busy}
         onSearch={() => setPaletteOpen(true)}
         onAsk={() => setAskOpen((v) => !v)}
@@ -1035,11 +1045,26 @@ export function App(): React.ReactElement {
       </KosLook.Provider>
       </DashboardRefs>
       </OpenTab.Provider>
+      </PageBarShell.Provider>
     </ErrorBoundary>
   );
 
+  /** An address that names nothing: said so under a bar that leads back up. */
+  const gone = (said: React.ReactElement, parent: string, href: string): React.ReactElement =>
+    shell(
+      <>
+        <PageBar title="Not found" crumbs={[{ label: parent, href }]} />
+        {said}
+      </>,
+    );
+
   if (route.name === "missing") {
-    return shell(<NotFound what="page" name={route.path} back={{ label: "Back to Overview", href: hrefFor({ name: "home" }) }} />);
+    return shell(
+      <>
+        <PageBar title="Not found" />
+        <NotFound what="page" name={route.path} back={{ label: "Back to Overview", href: hrefFor({ name: "home" }) }} />
+      </>,
+    );
   }
 
   // —— agent page ——
@@ -1055,7 +1080,14 @@ export function App(): React.ReactElement {
       list.some((pg) => pg.id === route.id),
     );
     const back: Route = owner ? { name: "projects" } : { name: "home" };
-    if (pageFound === "gone") return shell(<NotFound what="page" name={route.id} back={{ label: owner ? "Back to Projects" : "Back to Overview", href: hrefFor(back) }} />);
+    const pageCrumbs = [{ label: "Artifacts", href: hrefFor({ name: "artifacts" }) }];
+    if (pageFound === "gone")
+      return shell(
+        <>
+          <PageBar title="Not found" crumbs={pageCrumbs} />
+          <NotFound what="page" name={route.id} back={{ label: owner ? "Back to Projects" : "Back to Overview", href: hrefFor(back) }} />
+        </>,
+      );
     // An HTML artifact is shown as the Artifacts viewer shows it: one head, its versions in a drawer, drawn as part of the page.
     if (activePage?.kind === "html") {
       return shell(
@@ -1073,16 +1105,21 @@ export function App(): React.ReactElement {
     }
     return shell(
       <>
-        <a
-          className="ops-back"
-          href={hrefFor(back)}
-          onClick={(e) => {
-            e.preventDefault();
-            go(back);
-          }}
-        >
-          {owner ? "← Projects" : "← Home"}
-        </a>
+        <PageBar
+          title={activePage?.record.title ?? "Page"}
+          crumbs={pageCrumbs}
+          {...(pageBack(hrefFor(back)) ? { back: pageBack(hrefFor(back))! } : {})}
+          {...(activePage
+            ? {
+                onRename: (title: string) =>
+                  void api
+                    .renameArtifact(activePage.record.id, { title })
+                    .then(() => api.anyPage(activePage.record.id))
+                    .then(setActivePage)
+                    .catch((err: unknown) => toast.error(err)),
+              }
+            : {})}
+        />
         {pageError && (
           <p className="ops-alert ops-alert--err" role="alert">
             {pageError}
@@ -1142,7 +1179,7 @@ export function App(): React.ReactElement {
     const slug = route.slug;
     // No such project: said in words with the way back, not a rail of chats to start in it.
     if (projectsRead && !projects.some((p) => p.slug === slug)) {
-      return shell(<NotFound what="project" name={slug} back={{ label: "Back to Projects", href: hrefFor({ name: "projects" }) }} />);
+      return gone(<NotFound what="project" name={slug} back={{ label: "Back to Projects", href: hrefFor({ name: "projects" }) }} />, "Projects", hrefFor({ name: "projects" }));
     }
     return shell(
       <ChatsPage
@@ -1193,6 +1230,8 @@ export function App(): React.ReactElement {
       ) : (
         <ArtifactsPage
           projects={projects}
+          {...(route.trash ? { trash: true, ...(pageBack(hrefFor({ name: "artifacts" })) ? { back: pageBack(hrefFor({ name: "artifacts" }))! } : {}) } : {})}
+          onView={(view) => go(view === "trash" ? { name: "artifacts", trash: true } : { name: "artifacts" })}
           onOpen={(id) => go({ name: "artifacts", id })}
           onAsked={(owner) => void chatOf(owner).then(go)}
           onAskFailed={(owner, message) =>
@@ -1220,7 +1259,7 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "builds") {
-    if (buildFound === "gone") return shell(<NotFound what="build" name={`#${route.id}`} back={{ label: "Back to Builds", href: hrefFor({ name: "builds" }) }} />);
+    if (buildFound === "gone") return gone(<NotFound what="build" name={`#${route.id}`} back={{ label: "Back to Builds", href: hrefFor({ name: "builds" }) }} />, "Runs", hrefFor({ name: "builds" }));
     return shell(
       <BuildsPage
         deciding={deciding}
@@ -1239,7 +1278,7 @@ export function App(): React.ReactElement {
      */
     const name = route.blob;
     // No such blob: said in its page's place, not a blob page stood up around a name.
-    if (blobFound === "gone") return shell(<NotFound what="blob" name={name} back={{ label: "Back to Blobs", href: hrefFor({ name: "blobs" }) }} />);
+    if (blobFound === "gone") return gone(<NotFound what="blob" name={name} back={{ label: "Back to Blobs", href: hrefFor({ name: "blobs" }) }} />, "Blobs", hrefFor({ name: "blobs" }));
     return shell(
       <ChatsPage
         conversations={conversations}
@@ -1289,7 +1328,7 @@ export function App(): React.ReactElement {
 
   if (route.name === "settings") {
     if (route.section !== undefined && !isSettingsTab(route.section)) {
-      return shell(<NotFound what="setting" name={route.section} back={{ label: "Back to Settings", href: hrefFor({ name: "settings" }) }} />);
+      return gone(<NotFound what="setting" name={route.section} back={{ label: "Back to Settings", href: hrefFor({ name: "settings" }) }} />, "Settings", hrefFor({ name: "settings" }));
     }
     return shell(
       <SettingsPage
@@ -1337,7 +1376,7 @@ export function App(): React.ReactElement {
     // A schedule linked to that is not there: said so, rather than the list as if the link had worked.
     const wanted = route.job?.trim().toLowerCase();
     if (wanted && read.has("crons") && !crons.some((c) => c.name.toLowerCase() === wanted || String(c.id) === wanted)) {
-      return shell(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />);
+      return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />, "Runs", hrefFor({ name: "crons" }));
     }
     // Yours first, then KOS's own (kos.backup, kos.memory and the rest):
     // the two were interleaved by id, so the owner's three sat among six
@@ -1366,7 +1405,6 @@ export function App(): React.ReactElement {
       <ListPage
         title="Runs"
         tabs={<RunsTabs current="crons" />}
-        subtitle={RUNS_SUBTITLE.crons}
         stackOnPhone
         rows={rows}
         loading={!read.has("crons")}
@@ -1390,7 +1428,7 @@ export function App(): React.ReactElement {
           <>
             {/* Each schedule's runs to come and past, by the day, beside everything else dated. */}
             {calendarOn && (
-              <a className="btn" href="#/calendar?view=week">
+              <a className="btn page-bar-wide" href="#/calendar?view=week">
                 On the calendar
               </a>
             )}
@@ -1525,7 +1563,7 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "inbox") {
-    if (approvalFound === "gone") return shell(<NotFound what="approval" name={`#${route.id}`} back={{ label: "Back to Inbox", href: hrefFor({ name: "inbox" }) }} />);
+    if (approvalFound === "gone") return gone(<NotFound what="approval" name={`#${route.id}`} back={{ label: "Back to Inbox", href: hrefFor({ name: "inbox" }) }} />, "Inbox", hrefFor({ name: "inbox" }));
     return shell(
       <InboxPage
         data={inbox}

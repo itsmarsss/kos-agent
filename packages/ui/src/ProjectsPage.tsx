@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { m } from "motion/react";
-import { card, EmptyState, GroupHead, Pill, stagger, StatusPill, When, type Tone } from "@kos/kit";
+import { card, EmptyState, GroupHead, PageBar, Pill, stagger, StatusPill, type Tone, When } from "@kos/kit";
 import { isState, kindWord, STATE_WORDS } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type PageSummary, type Project } from "./api.js";
 import { NewProjectDialog } from "./NewProjectDialog.js";
-import { PageHead } from "./PageHead.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
 import { useCreateParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
@@ -159,12 +158,11 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const several = groups.filter(([group]) => group !== "system").length > 1;
   return (
     <div className="projects-page">
-      <PageHead
+      <PageBar
         title="Projects"
         {...(loading ? {} : { count: owned.length })}
-        subtitle="Each one is a chat of its own, with its agents, tables, files and artifacts."
         search={{ value: query, onChange: setQuery, noun: "projects" }}
-        actions={
+        primary={
           onCreate && (
             <button type="button" className="btn btn--primary" onClick={() => setMaking(true)}>
               New project

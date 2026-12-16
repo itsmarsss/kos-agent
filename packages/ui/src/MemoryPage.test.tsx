@@ -50,7 +50,7 @@ describe("the Memory page", () => {
   it("puts New claim in the page head, on the Claims tab only", async () => {
     render(<MemoryPage facts={[]} tags={[]} onChanged={() => undefined} />);
     await act(async () => {});
-    const head = document.querySelector(".list-head")!;
+    const head = document.querySelector(".page-bar")!;
     fireEvent.click(within(head as HTMLElement).getByRole("button", { name: "New claim" }));
     expect(screen.getByRole("textbox", { name: /^Name/ })).toBeTruthy();
     // The head's button stays New claim; the sheet closes from its own Cancel.

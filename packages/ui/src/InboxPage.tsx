@@ -2,13 +2,12 @@ import { useEffect, useRef, type ReactElement } from "react";
 
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, EmptyState, GroupHead, rise, StepPicture, Tag, When } from "@kos/kit";
+import { ease, EmptyState, GroupHead, PageBar, rise, StepPicture, Tag, When } from "@kos/kit";
 
 import { api, type FailingJob, type InboxData } from "./api.js";
 import { InboxDecided } from "./InboxDecided.js";
 import { MemoryDecision } from "./MemoryPage.js";
 import { PictureGallery } from "./Lightbox.js";
-import { PageHead } from "./PageHead.js";
 import { PendingAsk } from "./PendingAsk.js";
 import { jobTitle } from "./schedulewords.js";
 import { errorWords, kindWord } from "@kos/shared";
@@ -63,12 +62,9 @@ export function InboxPage({
 
   return (
     <div className="inbox">
-      <PageHead
+      <PageBar
         title="Inbox"
-        subtitle={
-          // Empty, the box below says so; a line here too said it twice.
-          total === 0 ? undefined : `${total} ${total === 1 ? "thing" : "things"} KOS cannot settle on its own.`
-        }
+        {...(total > 0 ? { count: total } : {})}
       />
 
       {!data && <EmptyState loading />}

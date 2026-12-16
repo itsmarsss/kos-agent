@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, EmptyState, IconButton, RetryIcon, sheetOpen, toast, When } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, EmptyState, IconButton, PageBar, RetryIcon, sheetOpen, toast, When } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
 import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type CalendarScope, type LocalEventFields } from "../api.js";
-import { PageHead } from "../PageHead.js";
 import { isLooseKey } from "../shortcuts.js";
 import { AgendaList } from "./AgendaList.js";
 import { SourceDot } from "./bits.js";
@@ -18,7 +17,7 @@ import { MonthGrid } from "./MonthGrid.js";
 import { MoveDialog, type PendingMove } from "./MoveDialog.js";
 import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
 import { dueOf, movedItem } from "./drag.js";
-import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
+import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
 import { daysBetween, isDay, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
@@ -382,7 +381,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   if (off) {
     return (
       <section className="cal-page">
-        <PageHead title="Calendar" />
+        <PageBar title="Calendar" />
         <EmptyState title="The calendar is switched off">
           KOS keeps no calendar while it is off. <a className="link" href="#/settings/extensions/modules">Switch it on in Settings, Extensions.</a>
         </EmptyState>
@@ -392,43 +391,56 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
 
   return (
     <section className="cal-page">
-      <PageHead
-        title="Calendar"
-        subtitle="KOS's events, your accounts' calendars, schedules' runs and tasks due, on your clock."
+      {/* One bar: Calendar, then the span shown as the page's title, and the steps through it, the date, the views and New event. */}
+      <PageBar
+        className="cal-bar-head"
+        crumbs={[{ label: "Calendar", href: "#/calendar" }]}
+        title={narrow ? shortTitleOf(view, at, narrow) : titleOf(view, at, narrow)}
+        details={{
+          // The span's title opens the way to any day.
+          children: (
+            <label className="cal-jump-field">
+              <span>Go to a date</span>
+              <input
+                type="date"
+                className="kos-input kos-input--time cal-input-date cal-jump"
+                value={at}
+                min={FIRST_DAY}
+                max={LAST_DAY}
+                onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
+              />
+            </label>
+          ),
+        }}
+        menu={[
+          ...VIEWS.map((v) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: true })),
+          { label: "New event", act: () => create(newAt()), narrow: true, divided: true },
+        ]}
         actions={
-          <button type="button" className="btn btn--primary" onClick={() => create(newAt())}>
+          <>
+            <span className="sr-only" aria-live="polite">
+              {titleOf(view, at, narrow)}
+            </span>
+            <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
+              Today
+            </button>
+            <IconButton label={`Previous ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
+              <ChevronLeft title="" />
+            </IconButton>
+            <IconButton label={`Next ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
+              <ChevronRight title="" />
+            </IconButton>
+            <span className="page-bar-wide">
+              <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
+            </span>
+          </>
+        }
+        primary={
+          <button type="button" className="btn btn--primary btn--sm page-bar-wide" onClick={() => create(newAt())}>
             New event
           </button>
         }
       />
-      <div className="cal-toolbar">
-        <div className="cal-toolbar-nav">
-          <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
-            Today
-          </button>
-          <IconButton label={`Previous ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
-            <ChevronLeft title="" />
-          </IconButton>
-          <IconButton label={`Next ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
-            <ChevronRight title="" />
-          </IconButton>
-          <h2 className="cal-toolbar-title" aria-live="polite">
-            {titleOf(view, at, narrow)}
-          </h2>
-        </div>
-        <div className="cal-toolbar-tools">
-          <input
-            type="date"
-            className="kos-input kos-input--time cal-input-date cal-jump"
-            aria-label="Go to a date"
-            value={at}
-            min={FIRST_DAY}
-            max={LAST_DAY}
-            onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
-          />
-          <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
-        </div>
-      </div>
       <div className="cal-legend">
         <div className="chips chips--sm" role="group" aria-label="What is shown">
           {legendOf(feed).map((s) => (

@@ -6,7 +6,7 @@ import { CalendarRows } from "../calendar/CalendarSettings.js";
 import { ConnectionsPanel } from "../ConnectionsPanel.js";
 import { ConfirmButton } from "../kit.js";
 import { ownerOnlyWords } from "../owneronly.js";
-import { PageTabs } from "../PageHead.js";
+import { PageTabs } from "../PageTabs.js";
 import { hrefFor } from "../routes.js";
 import { INNER, type InnerTab } from "../settingsindex.js";
 import { switchWords, useBehaviour, useSettings } from "./data.js";

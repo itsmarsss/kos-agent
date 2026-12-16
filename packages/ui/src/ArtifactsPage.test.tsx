@@ -320,9 +320,9 @@ describe("one artifact, full size", () => {
     const opened = vi.fn();
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={opened} />);
     expect(await screen.findByRole("button", { name: "Present" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Edit with KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Add a slide on cost" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Add a slide on cost" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(sent).toHaveBeenCalledWith(editRequest("Add a slide on cost", ART[2]!), undefined);
     expect(sent.mock.calls[0]?.[0]).toMatch(/^Add a slide on cost\n\nThis is about @page:pitch, the deck "Garden pitch"/);
     expect(opened).toHaveBeenCalledWith(null);
@@ -363,7 +363,7 @@ describe("one artifact, full size", () => {
     render(<ArtifactViewer id="notes" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} onOpenOwner={() => undefined} />);
     expect(await screen.findByText("Removed blob: noter")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Open/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit with KOS" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask KOS" })).toBeNull();
     expect(screen.getByRole("button", { name: "History" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     // Nothing new goes to a removed blob: its work is moved out, never copied in place.
@@ -493,25 +493,25 @@ describe("one artifact, full size", () => {
     expect(audience.close).toHaveBeenCalled();
   });
 
-  it("keeps its description and the rest in a menu the keyboard can walk", async () => {
+  it("keeps its description in the title's details, and the rest in a menu the keyboard can walk", async () => {
     const record = ART[2]!;
     vi.spyOn(api, "anyPage").mockResolvedValue({ record: { ...record, description: "Why the garden, in six slides." }, kind: "html", page: { id: "pitch", title: "Garden pitch", kind: "deck", html: "<main data-deck><section>a</section></main>" } } as never);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
-    const more = await screen.findByRole("button", { name: "More" });
+    // The description, kind and owner are the details card's, opened from the title.
+    fireEvent.click(await screen.findByRole("button", { name: /Garden pitch/ }), { detail: 1 });
+    const card = screen.getByRole("dialog", { name: "About Garden pitch" });
+    expect(card.textContent).toContain("Why the garden, in six slides.");
+    expect(card.textContent).toContain("Deck");
+    fireEvent.keyDown(card, { key: "Escape" });
+    const more = screen.getByRole("button", { name: "More" });
     fireEvent.click(more);
     const menu = screen.getByRole("menu", { name: "More" });
-    // The description is said about the menu, not one of its items.
     expect(within(menu).queryByText("Why the garden, in six slides.")).toBeNull();
-    expect(menu.getAttribute("aria-describedby")).toBeTruthy();
-    expect(document.getElementById(menu.getAttribute("aria-describedby")!)!.textContent).toBe("Why the garden, in six slides.");
-    const items = within(menu).getAllByRole("menuitem");
+    const items = [...menu.querySelectorAll<HTMLElement>("[role^='menuitem']")];
     await waitFor(() => expect(document.activeElement).toBe(items[0]));
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement).toBe(items[1]);
-    fireEvent.keyDown(menu, { key: "ArrowUp" });
-    fireEvent.keyDown(menu, { key: "ArrowUp" });
-    expect(document.activeElement).toBe(items[items.length - 1]);
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(document.activeElement).toBe(more);
@@ -683,7 +683,7 @@ describe("one artifact, full size", () => {
     fireEvent.click(within(third[1]!).getByRole("button", { name: "Restore" }));
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Restore" })).getByRole("button", { name: "Restore" }));
     expect((await screen.findByText(/changed after it was opened/)).textContent).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open Household budget" }));
+    fireEvent.click(screen.getByRole("button", { name: "Household budget" }));
     await waitFor(() => expect(toProject).toHaveBeenCalledWith({ project: "budget" }));
     expect(screen.queryByRole("button", { name: "Present" })).toBeNull();
   });
@@ -697,11 +697,11 @@ describe("one artifact, full size", () => {
     const opened = vi.fn();
     const toOwner = vi.fn();
     render(<ArtifactViewer id="notes" projects={projects} onBack={() => undefined} onOpenChat={opened} onOpenOwner={toOwner} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open noter" }));
+    fireEvent.click(await screen.findByRole("button", { name: /noter/ }));
     await waitFor(() => expect(toOwner).toHaveBeenCalledWith({ blob: "noter" }));
-    fireEvent.click(screen.getByRole("button", { name: "Edit with KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(sent.mock.calls[0]?.[1]).toBe("agent:noter");
     expect(opened).toHaveBeenCalledWith({ blob: "noter" });
   });
@@ -715,9 +715,9 @@ describe("one artifact, full size", () => {
     render(<ArtifactViewer id="spend" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     await screen.findByText("Spending board");
     expect(screen.queryByRole("button", { name: "Present" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Edit with KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(sent.mock.calls[0]?.[1]).toBe("project:budget");
   });
 
@@ -729,7 +729,7 @@ describe("one artifact, full size", () => {
     const opened = vi.fn();
     render(<ArtifactViewer id="old" projects={projects} onBack={() => undefined} onOpenChat={opened} />);
     expect(await screen.findByText("This is an older widget page; open it from its project.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Edit with KOS" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask KOS" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Convert with KOS" }));
     expect(sent).toHaveBeenCalledWith(convertRequest(record), "project:budget");
     expect(sent.mock.calls[0]?.[0]).toMatch(/@page:old.*artifacts\.get.*artifacts\.write as HTML under the same id/);

@@ -401,7 +401,8 @@ file manager in a project's or a blob's panel, kept inside its folder.
   the chosen file's picture and facts at the end) and Icons (a picture of
   each thing where there is one: a photo, a PDF's first page, an Office or
   iWork file's first page or slide). The view is remembered per folder.
-- **Toolbar**: back and forward, the view, sort, actions, new folder,
+- **Toolbar**: on the Files page it is the page's bar, the path as its
+  breadcrumb; back and forward, the view, sort, actions, new folder,
   upload, Get Info, and search, by name or, with Contents, inside text
   files too (never a hidden one, such as a project's `.env`), over the
   folder and everything below it.

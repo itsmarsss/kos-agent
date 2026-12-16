@@ -60,8 +60,13 @@ export function Sidebar({
   onOpenWorkspace,
   onCopyWorkspace,
   onToggleKill,
+  open,
+  setOpen,
 }: {
   route: Route;
+  /** The drawer, on a phone: the page bar's menu button opens it too (PageBarShell). */
+  open: boolean;
+  setOpen: (open: boolean) => void;
   status: Status | null;
   /** Pages whose module is off (the calendar): their entries are not drawn. */
   hidden?: ReadonlySet<Route["name"]>;
@@ -84,7 +89,6 @@ export function Sidebar({
   onCopyWorkspace: () => void;
   onToggleKill: () => void;
 }): ReactElement {
-  const [open, setOpen] = useState(false);
   /** KOS's face, in the brand: bouncing when something waits on you, asleep when halted. */
   const kos = useKosLook();
   const kosMood: Mood = inboxCount > 0 ? "needs-you" : status?.halted ? "asleep" : "idle";
@@ -124,9 +128,9 @@ export function Sidebar({
   }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
   // A swipe in from the left edge opens it, as a phone's drawers do.
-  useEffect(() => watchEdgeSwipe(() => setOpen(true)), []);
+  useEffect(() => watchEdgeSwipe(() => setOpen(true)), [setOpen]);
   // Going somewhere closes the drawer; a route change is the signal.
-  useEffect(() => setOpen(false), [route]);
+  useEffect(() => setOpen(false), [route, setOpen]);
   // Escape closes the drawer; its backdrop takes the press away.
   useDismiss(open, () => setOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   // Open, the drawer holds the keys as a sheet does, and gives them back to Menu as it shuts.
@@ -174,17 +178,7 @@ export function Sidebar({
   return (
     <>
       <header className="phonebar">
-        <button
-          type="button"
-          className="phonebar-menu"
-          aria-label={inboxCount > 0 ? `Menu, ${inboxCount} waiting` : "Menu"}
-          aria-expanded={open}
-          aria-controls={DRAWER_ID}
-          onClick={() => setOpen(true)}
-        >
-          <span className="phonebar-menu-lines" aria-hidden="true" />
-          {inboxCount > 0 && <span className="side-badge side-badge--dot" aria-hidden="true" />}
-        </button>
+        <PhoneMenuButton inboxCount={inboxCount} open={open} onOpen={() => setOpen(true)} />
         <a className="brand" href={hrefFor({ name: "home" })} title="Overview">
           <Face seed={KOS_SEED} look={faceLookOf(kos)} size={20} mood={kosMood} label="" />
           <span>KOS</span>
@@ -327,6 +321,20 @@ export function Sidebar({
         </div>
       </aside>
     </>
+  );
+}
+
+/**
+ * The phone's menu button, which opens the sidebar as a drawer. The page bar
+ * holds it (PageBarShell), so a phone has one bar; the slim phone bar holds
+ * it only on a page with no bar of its own.
+ */
+export function PhoneMenuButton({ inboxCount, open, onOpen, className = "phonebar-menu" }: { inboxCount: number; open: boolean; onOpen: () => void; className?: string }): ReactElement {
+  return (
+    <button type="button" className={className} aria-label={inboxCount > 0 ? `Menu, ${inboxCount} waiting` : "Menu"} aria-expanded={open} aria-controls={DRAWER_ID} onClick={onOpen}>
+      <span className="phonebar-menu-lines" aria-hidden="true" />
+      {inboxCount > 0 && <span className="side-badge side-badge--dot" aria-hidden="true" />}
+    </button>
   );
 }
 

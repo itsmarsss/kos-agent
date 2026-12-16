@@ -7,7 +7,7 @@ import { ChatIcon, Chips, IconButton, StatusPill, When } from "@kos/kit";
 import type { AuditRecord, Conversation, CronJob, Project, RunRecord } from "./api.js";
 import { ListPage } from "./ListPage.js";
 import { ProjectMark } from "./ProjectMark.js";
-import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
+import { RunsTabs } from "./RunsTabs.js";
 import { runChat } from "./runchat.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -209,7 +209,6 @@ export function HistoryPage({
   return (
     <ListPage
       title="Runs"
-      subtitle={RUNS_SUBTITLE.history}
       stackOnPhone
       loading={loading}
       tabs={<RunsTabs current="history" />}

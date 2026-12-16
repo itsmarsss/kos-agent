@@ -1,70 +1,7 @@
-import { Count, SearchField } from "@kos/kit";
 import { useEffect, type ReactElement, type ReactNode } from "react";
 
 import { showChosen, useEdgeFade } from "./edgefade.js";
 import { replaceHash } from "./navhistory.js";
-
-/**
- * The top of a page: what it is, then what you can do on it.
- *
- * One component because Schedule, History, Knowledge and Agents each grew
- * their own header, with different type sizes, different search boxes and
- * the primary action in a different place on each. Moving between them read
- * as moving between four applications. Every list and reading page opens
- * with it; where the page sits in the window is `frameOf`'s (routes.ts).
- *
- * Search sits next to the actions rather than above them, and the primary
- * action is last, so the eye lands on it after reading the row. A page with
- * tabs (Memory, Runs) has them under its line, the same place on each.
- */
-export function PageHead({
-  title,
-  count,
-  subtitle,
-  search,
-  actions,
-  tabs,
-}: {
-  title: string;
-  /** How many the page holds, beside its title. */
-  count?: number;
-  subtitle?: ReactNode;
-  /** A search, where the page has something worth searching: drawn as the kit's SearchField, "Search <noun>". */
-  search?: PageSearch;
-  /** Buttons. The primary one goes last. */
-  actions?: ReactNode;
-  /** The page's tabs: `PageTabs`. */
-  tabs?: ReactNode;
-}): ReactElement {
-  return (
-    <header className="list-head">
-      <div className="list-head-row">
-        <div className="list-head-titles">
-          <h1 className="list-title">
-            {title}
-            {count !== undefined && <Count n={count} />}
-          </h1>
-          {subtitle && <p className="list-sub">{subtitle}</p>}
-        </div>
-        {(search || actions) && (
-          <div className="list-head-tools">
-            {search && <SearchField className="list-search" value={search.value} onChange={search.onChange} noun={search.noun} />}
-            {actions}
-          </div>
-        )}
-      </div>
-      {tabs}
-    </header>
-  );
-}
-
-/** A page's search, as its head holds it. */
-export interface PageSearch {
-  value: string;
-  onChange: (value: string) => void;
-  /** What the page holds, for "Search <noun>": "projects", "the trash". */
-  noun: string;
-}
 
 export interface PageTab {
   id: string;

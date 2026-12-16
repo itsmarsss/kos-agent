@@ -581,15 +581,6 @@ select {
 /* A hint set in mono keeps the hint's size, not mono's smaller one. */
 .hint.ops-mono { font-size: var(--text-base); }
 
-.ops-back {
-  color: var(--muted);
-  text-decoration: none;
-  font-size: var(--text-lg);
-}
-
-.ops-back:hover {
-  color: var(--accent);
-}
 
 .ops-alert {
   padding: 0.65rem 0.75rem;
@@ -1519,59 +1510,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   min-width: 0;
 }
 
-/* The page head (PageHead.tsx): titles at the left, tools at the right on
-   one control height, the page's tabs under it. */
-.list-head {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  min-width: 0;
-  /* The room under the head is the head's, one rem on every page: a page
-     that stacks its parts with a gap of its own names it as --stack. */
-  margin-bottom: calc(1rem - var(--stack));
-}
-.list-head-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  min-width: 0;
-}
-
-.list-title {
-  margin: 0;
-  font-size: var(--text-2xl);
-  font-weight: var(--title-weight);
-  letter-spacing: -0.02em;
-}
-
-/* One line under the title on every page, at one size. Each page used to
-   pick its own. */
-.list-head-titles { min-width: 0; max-width: 46rem; }
-.list-sub {
-  margin: 0.2rem 0 0;
-  color: var(--muted);
-  font-size: var(--text-md);
-  line-height: 1.5;
-}
-
-.list-head-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-}
-/* One height for everything in the row: the search, a menu, a button. */
-.list-head-tools > :is(.btn, input),
-.list-head-tools > :is(.sel, .confirm-wrap) > :is(.sel-button, .btn) { height: var(--control-h); }
-@media (max-width: 860px) {
-  /* A phone: the tools on a row of their own, the search taking what the
-     buttons leave, the primary last at the right, on every page alike. */
-  .list-head-tools { flex: 1 1 100%; justify-content: flex-end; }
-  .list-head-tools > .list-search { flex: 1 1 10rem; min-width: 0; }
-}
-
 /* The bar under a head (a list's filters, Artifacts' kinds and menus,
    Memory's search and tags): every control in it one small height, where
    chips, menus and buttons had sat at 26, 30 and 32px in one row. */
@@ -1607,8 +1545,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 .page-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-sm); }
 
 /* A page's search (the kit's SearchField), wherever the page keeps it. */
-.list-search { min-width: 12rem; }
-.list-search .search-field-input { height: var(--control-h); }
 
 .list-filters {
   display: flex;
@@ -1735,7 +1671,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   margin-inline: auto;
   padding: var(--page-top) var(--page-gutter) 4rem;
 }
-.ops-page--reading { max-width: calc(var(--page-reading) + 2 * var(--page-gutter)); }
 
 /* Exactly the viewport, so nothing behind the chat can scroll. The pane takes
    whatever is left after the top bar rather than guessing at its height. */
@@ -2853,34 +2788,8 @@ li:hover .chats-more,
   border: 0;
   border-radius: 0;
 }
-.chats-view-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0 0 0.75rem;
-  border-bottom: 1px solid var(--line);
-}
-.chats-view-head h1 {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: var(--title-weight);
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-width: 0;
-}
-/* A brief can be a paragraph; the header is not where you read it. */
-.chats-brief {
-  margin: 0.2rem 0 0;
-  color: var(--muted);
-  font-size: var(--text-md);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-width: 60ch;
-}
+/* A chat's page bar sits over its thread, inset as the thread is. */
+.chats-view-head { padding-inline: 0.9rem; }
 
 .chats-thread {
   flex: 1;
@@ -3257,7 +3166,6 @@ li:hover .chats-more,
 /* The head is not centred with the thread: its toggle has to stay at the
    list's edge however wide the window, so it takes a small, even inset on
    both sides instead. */
-.chats-view-head { padding-inline: 0.9rem; }
 
 .chats-composer textarea {
   width: 100%;
@@ -3428,17 +3336,6 @@ li:hover .chats-more,
   overflow: auto;
 }
 
-/* —— chat header meta and actions —— */
-.chats-view-title { min-width: 0; }
-.chats-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  color: var(--faint);
-  font-size: var(--text-base);
-  margin-top: 0.3rem;
-}
-.chats-view-actions { display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
 
 /* —— per-chat configuration —— */
 .chatcfg {
@@ -3786,6 +3683,8 @@ li:hover .chats-more,
 
 /* Spend: tokens are counted, money is only shown for models you have priced. */
 .spend { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
+/* On its own page the bar is its head: no rule or room under it. */
+.usage-page .spend { border-top: 0; margin-top: 0; padding-top: 0; }
 .spend-head {
   display: flex;
   align-items: flex-start;
@@ -3868,7 +3767,6 @@ li:hover .chats-more,
 /* Full is how a long chat runs, not a fault: what drops out of KOS's memory
    stays in the thread for the owner, so the meter stays quiet when it fills. */
 .ctx.is-high .ctx-fill { background: var(--muted); }
-.chats-meta { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 
 /* A project's sites, on its card. */
 .project-sites { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
@@ -4034,6 +3932,9 @@ li:hover .chats-more,
    own: a long section no longer carries the sections out of reach, and the
    rail's search stays where it is. Below the two-column width the page
    scrolls as one again. */
+/* Settings scrolls inside its rail and pane, so the page itself is a scroll box: its bar sits at its top, not pulled up into the padding. */
+.ops-page.ops-page--split { padding-top: 0; }
+.ops-page.ops-page--split .page-bar { margin: 0 0 0.75rem; }
 .ops-page--split {
   height: 100vh;
   height: 100dvh;
@@ -4377,7 +4278,7 @@ li:hover .chats-more,
 .head-act svg { width: 14px; height: 14px; flex: none; }
 .head-act:hover { color: var(--text); background: var(--panel-2); border-color: var(--line); }
 .head-act[aria-pressed="true"] { color: var(--text); }
-.chats-view-actions, .quickask-head-actions { gap: 0.2rem; }
+.quickask-head-actions { gap: 0.2rem; }
 .set-field--row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -5849,6 +5750,13 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   font-variant-ligatures: none;
 }
 
+/* The page bar (kit PageBar) at the top of a list or reading page: flush
+   with the window's top, its ground out to the gutters, the page's own room
+   under it. A full page (a chat, Files) places it in its own layout. */
+.ops-page--list { --bar-bleed: var(--page-gutter); }
+.ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
+/* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
+.ops-page--full:has(.page-bar) { padding-top: 0; }
 /* The phone bar shows only below the width where the sidebar fits. */
 .phonebar { display: none; }
 .side-backdrop { display: none; }
@@ -5882,6 +5790,9 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
     border-bottom: 1px solid var(--line);
   }
   .phonebar .brand { flex: 1; }
+  /* One bar on a phone: a page with a bar of its own takes the phone bar's place, its menu button in the bar's lead. */
+  :root:has(.ops-page .page-bar) { --phonebar-h: 0px; }
+  .app:has(.ops-page .page-bar) .phonebar { display: none; }
   .phonebar-menu {
     position: relative;
     width: 2.25rem;
@@ -6076,23 +5987,12 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 
 /* —— the chat header's lineage —— */
 .chats-toggle { display: inline-flex; align-items: center; justify-content: center; }
-.chats-lineage { margin: 0.25rem 0 0; color: var(--muted); font-size: var(--text-sm); }
-.chats-lineage a { color: var(--accent); text-decoration: none; }
-.chats-lineage a:hover { text-decoration: underline; }
 
 /* A card's foot wraps whole words, not inside them. */
 .card-foot > * { white-space: nowrap; }
 
 /* —— phone width, found by walking every page at 400px —— */
 @media (max-width: 640px) {
-  /* A chat's title takes its row: Configure and Archive go up beside the
-     path as their symbols (their words stay for a screen reader), where
-     they squeezed the title into a column three words wide. */
-  .chats-view-head { position: relative; }
-  .chats-view-actions { position: absolute; top: 0; right: 0; }
-  .chats-view-path { padding-right: 5.5rem; }
-  .chats-view-actions .head-act { padding: 0 0.45rem; }
-  .chats-view-actions .head-act-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* An approval's buttons ran off the right edge; stacked, they fit. */
   .panel-approval-actions { flex-wrap: wrap; }
   .inbox-failure { flex-direction: column; align-items: stretch; }
@@ -6103,7 +6003,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 }
 /* Settings on a phone: the tabs are a page of their own, one line of state
    each; a tab opens with a way back to them. At a desk, the list is not drawn. */
-.set-index, .set-back { display: none; }
+.set-index { display: none; }
+.set-bar .page-bar-back { display: none; }
 @media (max-width: 52rem) {
   .set-side { display: none; }
   .settings-page { display: flex; flex-direction: column; gap: 0.9rem; }
@@ -6111,7 +6012,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   .settings-page--root .set-pane-scroll { display: none; }
   .set-index .set-search { padding-bottom: 0; }
   .set-index .search-field-input { height: var(--tap); }
-  .set-back { display: inline-flex; align-items: center; gap: 0.2rem; align-self: flex-start; min-height: var(--tap); margin: -0.6rem 0 -0.6rem -0.35rem; padding: 0 0.35rem; color: var(--accent); font-weight: 500; text-decoration: none; }
+  .set-bar .page-bar-back { display: inline-flex; }
 }
 .set-index-list a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0.75rem; min-height: 3.6rem; padding: 0.5rem 0.9rem; color: var(--text); text-decoration: none; }
 .set-index-list a + a { border-top: 1px solid var(--line); }
@@ -6120,7 +6021,6 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .set-index-words { display: flex; flex-direction: column; min-width: 0; }
 .set-index-name { font-weight: 500; }
 .set-index-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.set-index > .list-head { margin-bottom: 0; }
 .set-index-meta { display: inline-flex; align-items: center; }
 .set-index-found .set-results { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 0.3rem; }
 
@@ -6550,12 +6450,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   }
 }
 
-/* —— chat header breadcrumb —— */
-/* The row above the title: the list toggle, then where the chat sits. */
-.chats-view-path { display: flex; align-items: center; gap: 0.3rem; margin: 0 0 0.15rem -0.35rem; min-height: 1.75rem; }
-/* On the landing the row stands alone, outside a head: it takes the head's
-   inset itself so the toggle sits where it does over a thread. */
-.chats-view > .chats-view-path { margin: 0.15rem 0 0; padding-inline: 0.9rem; }
+/* —— a chat's page bar —— */
 /* The two panel toggles: quiet outlines, the open one with its column
    filled and in the text colour, rather than a blue glyph among grey words. */
 .chats-toggle,
@@ -6564,31 +6459,6 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .chats-panel-toggle.is-on { color: var(--text); }
 .chats-toggle:hover,
 .chats-panel-toggle:hover { color: var(--text); background: var(--panel-2); }
-.chats-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem; margin: 0; font-size: var(--text-sm); }
-.chats-crumbs .link { color: var(--muted); }
-.chats-crumbs .link:hover { color: var(--accent); }
-.chats-crumbs .link::after {
-  content: "";
-  display: inline-block;
-  width: 0.32em;
-  height: 0.32em;
-  margin: 0 0.45rem;
-  border: solid var(--faint);
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
-  position: relative;
-  top: -1px;
-}
-.chats-role {
-  margin-left: 0.5rem;
-  padding: 0.05rem 0.4rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--faint);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  vertical-align: middle;
-}
 
 /* ===== Chats: the conversation hierarchy, redesigned ===== */
 .chats-list-head { padding: 0.5rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
@@ -6717,7 +6587,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   /* Its inset each side, which a section running to its edges (the files) takes as its lead. */
   --panel-inset-l: 0.75rem;
   --panel-inset-r: 0px;
-  padding: 0 var(--panel-inset-r) 0.75rem var(--panel-inset-l);
+  padding: 0 var(--panel-inset-r) 1.5rem var(--panel-inset-l);
   border-left: 1px solid var(--line);
   transition: opacity 200ms ease, border-color 200ms ease;
 }
@@ -7001,7 +6871,6 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .composer-spacer { flex: 1 1 0.25rem; }
 
 .chats-item-top .blob { align-self: center; }
-.chats-view-head h1 .blob { margin-right: 0.35em; vertical-align: -0.18em; }
 
 /* The agent editor: who it is, its brief, its reach, its schedule, in that order. */
 .agent-editor { display: flex; flex-direction: column; gap: 1.2rem; }
@@ -7379,7 +7248,6 @@ html.has-presenter { overflow: hidden; }
    title, a line of description when there is one, and one quiet line of
    kind, owner and time pinned to the foot. The card answers the pointer as a
    row does: lighter, its line stronger, never a shadow. */
-.list-title .count { margin-left: 0.5rem; vertical-align: 0.3em; font-size: var(--text-sm); }
 .artifacts-new { display: inline-flex; align-items: center; gap: 0.35rem; }
 .artifacts { --stack: 14px; gap: var(--stack); }
 .artifacts-bar { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
@@ -7470,7 +7338,7 @@ html.has-presenter { overflow: hidden; }
 /* Its dot is a flex item beside the mark, so the 5px gap is already after it: the same 6px as every other dot. */
 .artifact-card-owner::before { margin-right: 1px; }
 .artifact-card-owner > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.artifact-card-owner .project-mark, .artifact-view-owner .project-mark { width: 14px; height: 14px; font-size: 8.5px; border-radius: var(--r-xs); flex: none; }
+.artifact-card-owner .project-mark { width: 14px; height: 14px; font-size: 8.5px; border-radius: var(--r-xs); flex: none; }
 .artifact-card-owner .face, .artifact-card-owner svg { flex: none; }
 .artifact-card-time { flex: none; }
 /* A card's menu sits over its capture's corner, beside the card's button rather than in it (ArtifactMenu). */
@@ -7515,72 +7383,11 @@ html.has-presenter { overflow: hidden; }
 /* One artifact, full size: its head, then the artifact as part of the page. */
 /* A container, so the head folds by the room the viewer has (beside a chat, it is narrow on a wide screen), not by the window. */
 .artifact-view { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; container: artifact-view / inline-size; }
-/* The viewer's head: one compact row that sticks over the artifact as it scrolls by (ArtifactHead.tsx). */
-.artifact-view-head {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  min-height: 46px;
-  padding: 8px 0;
-  margin-top: -8px;
-  border-bottom: 1px solid var(--line);
-}
-/* The frosted ground on a layer of its own: a backdrop filter on the head itself would make it the box its fixed menus are placed in. */
-.artifact-view-head::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: color-mix(in srgb, var(--bg) 95%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-.artifact-view-back { flex: none; }
-/* Sized by the row, never by the title, so a long one is cut rather than widening the page. */
-.artifact-view-crumbs { display: flex; align-items: center; gap: 8px; width: 0; min-width: 0; flex: 1 1 auto; }
-.artifact-view-owner {
-  all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  max-width: 14rem;
-  padding: 3px 6px;
-  margin-left: -6px;
-  border-radius: var(--r-sm);
-  color: var(--muted);
-  font-size: var(--text-base);
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background var(--hover), color var(--hover);
-}
-.artifact-view-owner > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-button.artifact-view-owner { cursor: pointer; }
-button.artifact-view-owner:hover { color: var(--text); background: var(--panel-2); }
-button.artifact-view-owner:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.artifact-view-sep { display: inline-flex; flex: none; color: var(--faint); margin-left: -2px; }
-.artifact-view-title { margin: 0; min-width: 0; font-size: var(--text-xl); font-weight: var(--title-weight); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.artifact-view-meta { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
-.artifact-view-acts { display: flex; align-items: center; gap: 4px; flex: none; }
-.artifact-view-acts .btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-dim); }
-.artifact-view-status { max-width: 16rem; margin-right: 6px; color: var(--muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.artifact-view-status.is-bad { color: var(--danger); }
 .artifact-view-deck { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
 .artifact-view-count { min-width: 5.5ch; text-align: center; color: var(--text); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; }
 .artifact-view-menu-wrap { flex: none; }
 .artifact-view-menu { z-index: 60; transform-origin: top right; }
-.artifact-view-menu button[aria-checked="true"] { color: var(--accent); }
 .artifact-view-menu [role="menu"] { display: flex; flex-direction: column; }
-.artifact-view-about { margin: 0 0 3px; padding: 6px 8px 9px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; border-bottom: 1px solid var(--line); }
-/* Wider, the row holds these itself. */
-.artifact-view-menu button.artifact-view-narrow, .artifact-view-menu-wrap.artifact-view-narrow { display: none; }
-/* Presenting with notes wants a screen and keys: away on a touch screen with no pointer, and in a window narrower than the presenter's two columns. */
-@media (hover: none) and (pointer: coarse), (max-width: 900px) { .artifact-view-menu button.artifact-view-desk { display: none; } }
 .artifact-view-loading { display: flex; flex-direction: column; gap: 10px; }
 .artifact-ask-edit { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 .artifact-ask-edit label { color: var(--muted); font-size: var(--text-base); }
@@ -7655,20 +7462,6 @@ button.artifact-view-owner:focus-visible { outline: 2px solid var(--accent); out
 
 .chats-view.has-inline > :not(.chats-inline) { display: none; }
 .chats-inline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.25rem 0.75rem 3rem; }
-/* Narrow (a phone, or beside a chat): one line, the title and the menu; Done, and a save that failed, stay in reach. */
-@container artifact-view (max-width: 560px) {
-  .artifact-view-head { gap: 6px; }
-  .artifact-view-wide, .artifact-view-meta, .artifact-view-sep, .artifact-view-status:not(.is-bad), .artifact-view-owner > span:last-child { display: none; }
-  .artifact-view-status { max-width: 9rem; }
-  .artifact-view-owner { margin-left: 0; padding: 3px; }
-  .artifact-view-menu button.artifact-view-narrow { display: flex; }
-  .artifact-view-menu-wrap.artifact-view-narrow { display: block; }
-}
-/* Below the phone bar, which sticks at the top of a narrow window; in place of a chat, at the top of its own scroll. */
-@media (max-width: 860px) {
-  .artifact-view-head { top: var(--phonebar-h); }
-}
-.chats-inline .artifact-view-head { top: 0; }
 
 /* —— a step's picture full size (Lightbox.tsx): over a dimmed page, its words under it, the turn's others a step away —— */
 .picture-gallery { display: contents; }
@@ -7766,6 +7559,13 @@ button.artifact-view-owner:focus-visible { outline: 2px solid var(--accent); out
 .finder-toolbar :is(.chips button, .sel-button) { height: var(--control-h-sm); box-sizing: border-box; }
 .finder-toolbar .chips button { display: inline-flex; align-items: center; }
 .finder-toolbar .icon-btn { flex: none; width: var(--control-h-sm); height: var(--control-h-sm); }
+/* On the Files page the toolbar is the page's bar (kit PageBar): one row, inset as the files are. */
+.finder-toolbar.page-bar { flex-wrap: nowrap; gap: 0.4rem; min-height: 0; padding: 0 0.6rem; border-bottom: 0; }
+.finder-bar .finder-nav { flex: none; gap: 0.1rem; }
+.finder-bar .finder-tools { flex: 0 1 auto; }
+.finder-bar.has-places .page-bar-where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.finder-bar.has-places .finder-places { flex: 1 1 auto; min-width: 0; }
+.finder-search-in { flex: none; padding: 0 0.6rem 0.45rem; }
 
 /* A path on one line (Crumbs.tsx), cut from the left: each step's flex-shrink
    is set by its place, the outermost giving way first, to its mark or an
@@ -8172,6 +7972,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   .finder-tools-narrow { display: contents; }
   .finder-search { display: none; }
   .finder-toolbar.is-searching .finder-title { display: none; }
+  .finder-bar.is-searching :is(.page-bar-where, .finder-places) { display: none; }
   .finder-toolbar.is-searching .finder-tools { flex: 1 1 auto; }
   .finder-toolbar.is-searching .finder-search { display: flex; flex: 1 1 auto; min-width: 0; }
   .finder-gallery { grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr)); gap: 0.1rem; padding: 0.35rem; }
@@ -8399,10 +8200,8 @@ img.ov-shape { object-fit: fill; }
 .is-done .cal-item-title, .is-cancelled .cal-item-title { text-decoration: line-through; color: var(--muted); }
 
 .cal-page { --stack: 0.75rem; display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
-.cal-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-width: 0; }
-.cal-toolbar-nav { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
-.cal-toolbar-title { margin: 0 0 0 0.35rem; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cal-toolbar-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+/* The bar's view chips sit at its one small height. */
+.cal-bar-head .chips button { height: var(--control-h-sm); box-sizing: border-box; }
 .cal-input-date { width: 9.5rem; }
 .cal-jump.kos-input { height: var(--control-h-sm); font-size: var(--text-sm); }
 .cal-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-width: 0; }
@@ -8702,13 +8501,6 @@ img.ov-shape { object-fit: fill; }
 .cal-strip-label { flex: none; color: var(--faint); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
 
 @media (max-width: 640px) {
-  .cal-toolbar-title { font-size: var(--text-md); }
-  /* The title may take a second line rather than be cut; the date and the views share a row, the views on their own when they do not fit. */
-  .cal-toolbar-title { white-space: normal; }
-  .cal-toolbar-tools { width: 100%; justify-content: space-between; }
-  .cal-jump { flex: 1 1 8rem; min-width: 0; max-width: 10rem; padding-inline: 0.5rem; }
-  .cal-toolbar-tools .chips { flex: none; flex-wrap: nowrap; gap: 0.25rem; }
-  .cal-toolbar-tools .chips button { padding-inline: 0.45rem; }
   .cal-allday-label { padding: 0 0.2rem; font-size: var(--text-xs); white-space: nowrap; }
   .cal-grid { --cal-gutter: 2.6rem; }
   .cal-dayhead-name { font-size: var(--text-xs); letter-spacing: 0.02em; }
@@ -8788,7 +8580,6 @@ img.ov-shape { object-fit: fill; }
 
 /* Settings' own pieces around the kit's rows (Settings.tsx). */
 .set-pane > .page-tabs { margin-top: -0.25rem; }
-.set-pane > .list-head { margin-bottom: 0; }
 .setting-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .setting-add { display: flex; gap: 0.45rem; align-items: center; max-width: 34rem; }
 .setting-add .kos-input { flex: 1; min-width: 0; height: var(--control-h-sm); }
@@ -8824,3 +8615,17 @@ img.ov-shape { object-fit: fill; }
 .settings-card-body > .set-group { margin: 0; padding: 0; border: 0; }
 /* An account's calendars in Settings: its field and Add at the rows' one height. */
 .cal-settings-account .kos-input, .cal-settings-add .btn { height: var(--control-h-sm); box-sizing: border-box; padding-block: 0; }
+
+/* Calendar's way to any day, in its title's details. */
+.cal-jump-field { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); }
+
+/* A project's or blob's page: the rail's way back and the panel's head on the page bar's 48 px line. */
+.chats-list--project .chats-list-head { padding-top: 0; }
+.chats-list--project .chats-back { height: 30px; margin-block: 9px 0.35rem; }
+.project-panel .pane-head { padding-top: 0; }
+.project-panel .pane-head-top { min-height: 48px; align-items: center; }
+/* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
+.chats-rail-bar { margin-left: -8px; }
+
+/* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
+.page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }

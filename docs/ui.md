@@ -13,12 +13,14 @@ Where each one lives, in the dashboard, KOS for Chrome and KOS for Mac, is
   panes, keeping the gutter on a phone (Files alone goes to the edge); a
   list or a manager (the Overview, the Inbox, the indexes, Memory, Runs)
   and an artifact or page open full size take the whole width inside the
-  page gutter; Settings is a centred column. No page sets its own margins.
-- **Page head** (`PageHead`): the page's name, one line on what it is for,
-  a search box where there is something to search, and the actions with
-  the primary one last, all one height. Every list and reading page opens
-  this way, a Settings section too. On a phone the tools take a row of
-  their own, the search growing and the primary at the right.
+  page gutter, Settings too. No page sets its own margins.
+- **Page bar** (the kit's `PageBar`): one 48 px row on every page (52 on a
+  phone), sticky: back only when the page was opened from another, a
+  breadcrumb ending in the page's title, one status chip only while
+  something asks for attention, a search where there is something to
+  search, the actions, a ⋯ for the rest and the primary last. What a page
+  is for, and its facts, are in a details card its title opens. On a phone
+  it is the only bar, the sidebar's menu button in its leading place.
 - **Tabs**: a page's tabs (Memory, Runs) are `PageTabs`, a line under the
   head with the open one underlined. Choices over a list (filters, kinds,
   the ways to add a skill or a server) are the kit's `Chips`, the current

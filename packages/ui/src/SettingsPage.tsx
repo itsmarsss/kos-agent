@@ -1,9 +1,9 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronLeft, ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, SearchField, useOverlayScroll } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, useOverlayScroll } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
-import { PageHead } from "./PageHead.js";
+import { goBack } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
 import { SettingsProvider, useSettingsData, type SettingsData } from "./settings/data.js";
@@ -42,18 +42,6 @@ const TAB_VIEWS: Record<SettingsTab, (props: { sub: InnerTab | undefined }) => R
   system: SystemTab,
 };
 
-const SUBTITLES: Record<SettingsTab, string> = {
-  general: "You, the look, and what needs you. Changes save as you make them; each one can be undone from its toast.",
-  models: "Which models KOS thinks with, and the keys they need.",
-  connections: "Everything outside KOS that it reads or talks through.",
-  devices: "The computers, browsers and phones KOS can work, and how it asks for them.",
-  behaviour: "Limits on what KOS does while nobody is watching.",
-  memory: "What a chat rereads, what KOS remembers on its own, and how long a turn can be undone.",
-  security: "Who can reach KOS, and what KOS may reach.",
-  extensions: "Skills, outside tools and add-ons. Each new one is off until you switch it on.",
-  system: "Where KOS runs, its version and updates, and restarting or halting it.",
-};
-
 function RailMeta({ meta }: { meta: TabMeta }): ReactElement | null {
   if (meta.count) return <Count n={meta.count} />;
   if (meta.dot) return <span className="set-dot" title={meta.line} aria-label={meta.line} />;
@@ -74,6 +62,7 @@ export function SettingsPage({
   if (!data) {
     return (
       <div className="settings-page">
+        <PageBar title="Settings" />
         {error ? (
           <p className="ops-alert ops-alert--err" role="alert">
             {error}
@@ -207,6 +196,13 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
   const label = TABS.find((t) => t.id === active)!.label;
 
   return (
+    <>
+      {/* One bar over the rail and the pane, as every page has: Settings / the tab; back to the list of tabs is a phone's. */}
+      <PageBar
+        className="set-bar"
+        title={tab ? label : "Settings"}
+        {...(tab ? { crumbs: [{ label: "Settings", href: hrefFor({ name: "settings" }) }], back: { label: "Back to Settings", onBack: () => goBack(hrefFor({ name: "settings" })) } } : {})}
+      />
     <div className={`settings-page${tab ? "" : " settings-page--root"}`}>
       <div className="set-side">
         <div className="set-search">{search}</div>
@@ -242,7 +238,6 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
 
       {/* The phone's list of tabs, the page itself until one is opened. */}
       <div className="set-index">
-        <PageHead title="Settings" />
         <div className="set-search">{search}</div>
         {searching ? (
           <div className="set-index-found">{results}</div>
@@ -273,14 +268,11 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
       <div className="set-pane-scroll" ref={paneScroll}>
         {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
         <m.div className="set-pane" key={active} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
-          <a className="set-back" href={hrefFor({ name: "settings" })}>
-            <ChevronLeft size={16} title="" />
-            Settings
-          </a>
-          <PageHead title={label} subtitle={SUBTITLES[active]} />
           <View sub={inner} />
+          {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
         </m.div>
       </div>
     </div>
+    </>
   );
 }
