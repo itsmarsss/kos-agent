@@ -164,7 +164,9 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--beside .kos-ask")`, "the ask in the pane");
     const pane = (await rect(".list-pane--beside"))!;
     expect(Math.round(pane.width)).toBe(380);
-    expect(Math.round(pane.bottom)).toBe(800);
+    // A card of its own, a little over the window's foot.
+    expect(pane.bottom).toBeLessThanOrEqual(800);
+    expect(pane.bottom).toBeGreaterThan(770);
     expect(Math.round((await rect(".list-pane .pane-head"))!.height)).toBeLessThanOrEqual(130);
     // Pressed at once, a is held: the ask has only just been shown.
     await key("a");

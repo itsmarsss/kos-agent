@@ -31,6 +31,7 @@ import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
 import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitShown, waitTitle, type InboxSub, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
+import { pendingView } from "./PendingAsk.js";
 
 /**
  * Everything waiting on you, one row each, the soonest to lapse first.
@@ -221,7 +222,7 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
       }
       // A no is said in the quiet tone, and never offers Undo: an ask once decided stays decided.
       if (failed.length === 0) {
-        toast.info(denied.length === 1 ? `Denied: ${capWords(denied[0]!.title ?? denied[0]!.summary ?? "the ask", 80)}` : `Denied ${denied.length} asks`);
+        toast.info(denied.length === 1 ? `Denied: ${capWords(pendingView(denied[0]!).title, 80)}` : `Denied ${denied.length} asks`);
         return;
       }
       toast.warning(`Denied ${denied.length} of ${asks.length}; ${failed.length} failed`, { description: capWords(errorWords(reasonOf(failed[0]!))) });

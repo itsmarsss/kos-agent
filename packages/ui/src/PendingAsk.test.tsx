@@ -77,7 +77,14 @@ describe("an ask's card", () => {
         onChanged={() => {}}
       />,
     );
-    cardShown();
+    // A row titled as the card is, never by the model's account; the card in the pane once opened, under the pane's title.
+    const row = document.querySelector<HTMLElement>('[data-row-id="ask:7"]')!;
+    expect(row.querySelector(".list-row-title")?.textContent).toBe("Use your Mac");
+    fireEvent.click(row.querySelector("[data-row-main]")!);
+    const pane = document.querySelector<HTMLElement>(".list-pane")!;
+    expect(pane.querySelector(".pane-head h2")?.textContent).toBe("Use your Mac");
+    expect(pane.querySelector(".kos-ask-said")?.textContent).toMatch(/Note: just closing the popup/);
+    expect(pane.querySelector(".kos-ask-steps")?.textContent).toBe(STEPS);
   });
 
   it("is Needs you's on Home", () => {

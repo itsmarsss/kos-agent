@@ -3,6 +3,7 @@ import { errorWords, kindWord, toolWords, usesSecret } from "@kos/shared";
 
 import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
+import { pendingView } from "./PendingAsk.js";
 import { jobTitle } from "./schedulewords.js";
 
 /**
@@ -57,7 +58,8 @@ const MEMORY_TITLE: Record<ReviewItem["kind"], string> = {
  * text, never as markup.
  */
 export function waitTitle(w: Waiting): string {
-  if (w.kind === "ask") return capWords(w.ask.title ?? w.ask.summary ?? toolWords(w.ask.tool));
+  // The card's own title: what the call does, never the model's account of it.
+  if (w.kind === "ask") return capWords(pendingView(w.ask).title || toolWords(w.ask.tool));
   if (w.kind === "memory") return MEMORY_TITLE[w.item.kind];
   if (w.kind === "failure") return capWords(`${w.failure.key.startsWith("cron:") ? jobTitle(w.failure.label) : w.failure.label} failed${w.failure.streak > 1 ? ` ${w.failure.streak} times` : ""}`);
   return capWords(w.suggestion.title);
