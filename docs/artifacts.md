@@ -1239,7 +1239,8 @@ picked. Escape stops picking, in the frame or the dashboard. After a pick
 the keys go to the bar. The chip in the
 bar says the part in words read from the artifact's files on the server
 (`describeAnchor`: "Slide 3", a section's heading, "B4" on a sheet of one
-tab or "Costs!B4" on one of several, "Element orders-chart"), never from
+tab or "Costs!B4" on one of several, "orders chart (page part)" for a
+page's element), never from
 the frame; after each new version it is read again, and a part since
 removed is said as removed, its name kept, and asked about no more. The server refuses a place
 of another kind, or one the artifact does not hold (`anchorRefusal`). A place the dashboard
@@ -1264,8 +1265,19 @@ by a title or a heading, then how to change it (read with
 versions from that chat while it works, and a moment after, are said in the
 bar under a line echoing the request, not in a toast: "KOS changed Slide 3"
 (by the chip's name, whatever KOS made the heading) with View and Undo; so
-are those of a comment sent to KOS. A change by anyone else lets that notice
-and its Undo go, and a late reply never writes over "Put back". Undo restores the version before KOS's first,
+are those of a comment sent to KOS. Each change is its own notice, and its
+Undo goes one version back, to the version right before it. A change by
+anyone else lets that notice and its Undo go, and a late reply after an Undo
+is said as undone.
+
+Every ask, Do it and @KOS leaves the owning chat marked "Read outside text"
+until the owner presses "Trust this chat again": the turn starts as having
+read the artifact, whose ids and text are its own. That is a deliberate
+cost. An ask said while that chat is working waits as a turn of its own,
+never folded into the one running.
+
+Picking by keyboard alone (moving between parts with keys in the frame) is
+not built yet. Undo restores the version before KOS's first,
 through the owner's restore route, made on the version KOS kept, so a change
 since is refused rather than written over. When KOS changes nothing, the
 bar shows the first lines of what it said, with Open chat. Suggested
