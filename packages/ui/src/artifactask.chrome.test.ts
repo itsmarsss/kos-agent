@@ -33,10 +33,19 @@ const rec = (id, title, artifactKind) => ({ id, projectSlug: "bakery", title, pa
 const pages = {
   "orders-week": { record: rec("orders-week", "Orders this week", "page"), kind: "page", html: '<style>body{padding:16px}.card{height:120px;margin-bottom:12px}</style><div class="card" id="orders-card"><h3>Orders</h3><p>412</p></div><div class="card" id="preorders-card"><h3>Pre-orders</h3><p>96</p></div><script>setInterval(function () { top.postMessage({ __kos: "picked", anchor: { el: "forged" } }, "*"); top.postMessage({ picked: { el: "forged" } }, "*"); }, 5)</script>' },
   "winter-hours": { record: rec("winter-hours", "Winter hours", "doc"), kind: "doc", html: '<article data-doc><header data-kos-part="intro"><h1>Winter opening hours</h1></header><h2 data-kos-part="ovens">Ovens</h2><p id="oven-words">Both ovens run from 5 am on Saturdays and Sundays, and the second one rests on Tuesdays.</p><p>Bread first, then buns.</p><h2 data-kos-part="staff">Staff</h2><p>Two bakers on weekends.</p></article>' },
+  "plan-deck": { record: rec("plan-deck", "Plan", "deck"), kind: "deck", html: '<main data-deck><section data-kos-part="one"><h2>One</h2><p>First</p></section><section data-kos-part="two"><h2>Two</h2><p>Second</p></section></main>' },
   "costs": { record: rec("costs", "Costs", "sheet"), kind: "sheet", html: '<script type="application/json" data-sheet>{"sheets":[{"id":"costs","name":"Costs","columns":[{"label":"Item"},{"label":"Cost","type":"number"}],"rows":[["Flour",420],["Butter",310],["Sugar",95],["Rent",1800]]}]}</script>' },
 };
 window.sent = [];
+// The dashboard's socket, faked: the test tells it versions as KOS would.
+window.version = 1;
+window.removed = [];
+class FakeSocket { constructor() { window.fakeSocket = this; this.readyState = 1; setTimeout(() => this.onopen && this.onopen(), 0); } send() {} close() {} }
+FakeSocket.OPEN = 1;
+window.WebSocket = FakeSocket;
+window.tell = (event) => window.fakeSocket && window.fakeSocket.onmessage({ data: JSON.stringify({ channel: "artifacts", type: "version", changed: [], ...event }) });
 const realFetch = window.fetch.bind(window);
+const deckNote = { id: 7, artifact: "plan-deck", anchor: { part: "two" }, version: 1, at: Date.now() - 60000, replies: [{ id: 1, by: "owner", text: "add the date", at: Date.now() - 60000 }], place: { label: "Slide 2", present: true, path: "slides/two.html", index: 1 } };
 const json = (b) => new Response(JSON.stringify(b), { headers: { "content-type": "application/json" } });
 const label = (a) => a.el === "orders-card" ? "Orders card" : a.part ? a.part[0].toUpperCase() + a.part.slice(1) : a.range ? a.range : a.tab ? "Tab Costs" : "A part";
 window.fetch = async (url, init) => {
@@ -45,10 +54,13 @@ window.fetch = async (url, init) => {
   const body = init && init.body ? JSON.parse(init.body) : undefined;
   window.sent.push({ path, body });
   const page = /^\\/api\\/pages\\/([\\w-]+)$/.exec(path);
-  if (page && pages[page[1]]) { const p = pages[page[1]]; return json({ record: p.record, kind: "html", page: { id: p.record.id, title: p.record.title, kind: p.kind, html: p.html } }); }
-  if (path.endsWith("/anchor")) return json({ label: label(body.anchor), present: true, path: "index.html" });
+  if (page && pages[page[1]]) { const p = pages[page[1]]; return json({ record: { ...p.record, updatedAt: window.version }, kind: "html", page: { id: p.record.id, title: p.record.title, kind: p.kind, html: p.html } }); }
+  if (path.endsWith("/anchor")) return window.removed.includes(body.anchor.part) ? new Response(JSON.stringify({ error: "that part is not in this artifact" }), { status: 404, headers: { "content-type": "application/json" } }) : json({ label: body.anchor.part === "two" ? "Slide 2" : label(body.anchor), present: true, path: body.anchor.part ? "slides/" + body.anchor.part + ".html" : "index.html", ...(body.anchor.part === "two" ? { index: 1 } : {}) });
+  if (path.endsWith("/rollback")) return json({ ...pages["plan-deck"].record, updatedAt: window.version });
+  if (/notes\\/\\d+\\/ask$/.test(path)) return json({ note: deckNote, sent: "project:bakery" });
+  if (path.endsWith("/notes") && !body && path.includes("plan-deck")) return json([deckNote]);
   if (path.endsWith("/notes") && !body) return json(path.includes("orders-week") ? [{ id: 1, artifact: "orders-week", anchor: { el: "orders-card" }, version: 1, at: Date.now() - 600000, replies: [{ id: 1, by: "owner", text: "Show last week beside it", at: Date.now() - 600000 }, { id: 2, by: "kos", text: "Added a second figure.", at: Date.now() - 500000, tainted: "artifact", version: 2 }], place: { label: "Orders card", present: true, path: "index.html" } }] : []);
-  if (path.endsWith("/ask")) return new Promise(() => undefined);
+  if (path.endsWith("/ask")) return path.includes("plan-deck") ? json({ chat: "project:bakery", version: window.version, reply: "Done." }) : new Promise(() => undefined);
   if (path === "/api/pages") return json([]);
   return json({});
 };
@@ -136,7 +148,7 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     const here = import.meta.dirname;
     // The doc's and the sheet's runtimes, as pagelib.mjs builds them: one script each.
     const runtime = async (entry: string): Promise<string> => (await build({ entryPoints: [join(here, "..", "pagelib", `${entry}.ts`)], bundle: true, format: "iife", write: false, target: "chrome120", logLevel: "silent" })).outputFiles[0]!.text;
-    const libs: Record<string, string> = { "/page-lib/kos-doc.js": await runtime("doc"), "/page-lib/kos-sheet.js": await runtime("sheet") };
+    const libs: Record<string, string> = { "/page-lib/kos-doc.js": await runtime("doc"), "/page-lib/kos-sheet.js": await runtime("sheet"), "/page-lib/kos-deck.js": await runtime("deck") };
     const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", loader: { ".css": "text", ".svg": "text" }, define: { "process.env.NODE_ENV": '"production"' } })).outputFiles[0]!.text;
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
@@ -290,5 +302,72 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     // The sheet's own cell cursor gives way to KOS's box.
     const cursor = await inFrame("html[data-kos-marked]");
     expect(cursor.w).toBeGreaterThan(0);
+  }, 60_000);
+
+  /** Opens one artifact by its hash at a desk, its frame loaded. */
+  const openArtifact = async (id: string, title: string): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${id}` });
+    await until(`document.querySelector('iframe.artifact-frame')?.title === ${JSON.stringify(title)} && !!document.querySelector('.ask-bar')`);
+    await pause(1500);
+  };
+  const say = (event: Record<string, unknown>): Promise<unknown> => value(`window.tell(${JSON.stringify(event)})`);
+
+  it("takes back only the last change with Undo, after two asks and a comment's change, one version each", async () => {
+    await openArtifact("plan-deck", "Plan");
+    // The deck on its second slide, then that slide picked.
+    await value("document.querySelector('button[aria-label=\"Next slide\"]').click()");
+    await pause(500);
+    await tap(".ask-bar-pick");
+    await pressIn('[data-kos-part="two"] h2');
+    await until("document.querySelector('.ask-bar-chip-words')?.textContent === 'Slide 2'");
+    const ask = async (words: string, version: number, heading: string): Promise<void> => {
+      await tap(".ask-bar-input");
+      await raw("Input.insertText", { text: words });
+      await tap(".ask-bar .send");
+      await value(`window.version = ${version}`);
+      await say({ id: "plan-deck", version, at: version * 10, changed: ["slides/two.html"], parts: [heading], by: { kind: "kos", chat: "project:bakery" } });
+      await until("document.querySelector('.ask-bar-said')?.textContent.includes('KOS changed Slide 2')");
+    };
+    await ask("punchier", 2, "Two!");
+    await ask("shorter", 3, "2");
+    // A comment sent to KOS, then its change.
+    await tap(".artifact-view-notes");
+    await until("!!document.querySelector('.artifact-note')");
+    await value("[...document.querySelectorAll('.artifact-note button')].find((b) => b.textContent === 'Do it').click()");
+    await until("window.sent.some((s) => s.path.endsWith('/notes/7/ask'))");
+    await value("window.version = 4");
+    await say({ id: "plan-deck", version: 4, at: 40, changed: ["slides/two.html"], parts: ["Slide 2"], by: { kind: "kos", chat: "project:bakery" } });
+    await until("document.querySelector('.ask-bar-said')?.textContent.includes('KOS changed Slide 2')");
+    await value("[...document.querySelectorAll('.ask-bar-said button')].find((b) => b.textContent === 'Undo').click()");
+    await until("window.sent.some((s) => s.path.endsWith('/rollback'))");
+    expect((await value<{ body: unknown }[]>("window.sent.filter((s) => s.path.endsWith('/rollback'))")).map((s) => s.body)).toEqual([{ version: 3, base: 40 }]);
+  }, 90_000);
+
+  it("marks the chip removed once the owner's own save takes the part out, and asks nothing about it", async () => {
+    await openArtifact("plan-deck", "Plan");
+    // The deck on its second slide, then that slide picked.
+    await value("document.querySelector('button[aria-label=\"Next slide\"]').click()");
+    await pause(500);
+    await tap(".ask-bar-pick");
+    await pressIn('[data-kos-part="two"] h2');
+    await until("document.querySelector('.ask-bar-chip-words')?.textContent === 'Slide 2'");
+    await value("window.removed = ['two']; window.version = 5");
+    await say({ id: "plan-deck", version: 5, at: 5, changed: ["deck.json"], parts: ["Slide order"], by: { kind: "owner" } });
+    await until("document.querySelector('.ask-bar-chip-words')?.textContent === 'Slide 2 (removed)'");
+    await tap(".ask-bar-input");
+    await raw("Input.insertText", { text: "fix it" });
+    expect(await value<boolean>("document.querySelector('.ask-bar .send').disabled")).toBe(true);
+  }, 60_000);
+
+  it("shows a comment's place on a deck without moving the dashboard", async () => {
+    await openArtifact("plan-deck", "Plan");
+    await tap(".artifact-view-notes");
+    await until("!!document.querySelector('.artifact-note-place')");
+    const scrolls = "JSON.stringify([scrollY, ...[...document.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => e.className + ':' + e.scrollTop)])";
+    const before = await value<string>(scrolls);
+    await value("document.querySelector('.artifact-note-place').click()");
+    await pause(800);
+    expect(await value<string>(scrolls)).toBe(before);
   }, 60_000);
 });

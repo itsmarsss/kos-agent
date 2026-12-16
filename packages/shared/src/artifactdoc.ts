@@ -247,6 +247,9 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
  * be repainted without setting the fade going, so it is "own" and keeps
  * its gutter.
  *
+ * A deck's or a sheet's scrollIntoView scrolls only what scrolls inside the
+ * frame: Chrome's own would scroll the dashboard holding it too.
+ *
  * Queries go out FRAME_QUERIES at a time, in the order asked; the rest wait
  * in the frame, so how many a page asks at once is never a refusal. One with
  * no answer in FRAME_QUERY_WAIT_MS gives its turn up and is refused.
@@ -345,6 +348,8 @@ var watch=function(){var ro=new ResizeObserver(measure);ro.observe(root);if(docu
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",watch);else watch();
 addEventListener("load",measure);
 Element.prototype.scrollIntoView=function(o){if(inner())into.call(this,o);reveal(this,o===false?"end":o&&typeof o==="object"&&o.block||"start")};
+}else{
+Element.prototype.scrollIntoView=function(){var r=this.getBoundingClientRect();for(var p=this.parentElement;p;p=p.parentElement){var s=getComputedStyle(p);if(!/(auto|scroll)/.test(s.overflowY+s.overflowX))continue;var q=p.getBoundingClientRect();if(r.top<q.top)p.scrollTop-=q.top-r.top;else if(r.bottom>q.bottom)p.scrollTop+=Math.min(r.bottom-q.bottom,r.top-q.top);if(r.left<q.left)p.scrollLeft-=q.left-r.left;else if(r.right>q.right)p.scrollLeft+=Math.min(r.right-q.right,r.left-q.left);r=this.getBoundingClientRect()}};
 }
 var colourOf=${colourOf.toString()};
 var sameGround=${sameGround.toString()};

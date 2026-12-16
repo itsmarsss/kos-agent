@@ -2107,7 +2107,13 @@ export const api = {
   askArtifact: (id: string, text: string, anchor: PartAnchor | null) =>
     post<{ chat: string; version: number; reply: string }>(`/api/artifacts/${encodeURIComponent(id)}/ask`, { text, ...(anchor ? { anchor } : {}) }),
   /** A place the owner picked, in KOS's words. */
-  anchorPlace: (id: string, anchor: PartAnchor) => post<AnchorPlace>(`/api/artifacts/${encodeURIComponent(id)}/anchor`, { anchor }),
+  anchorPlace: async (id: string, anchor: PartAnchor): Promise<AnchorPlace> => {
+    const path = `/api/artifacts/${encodeURIComponent(id)}/anchor`;
+    const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ anchor }) });
+    // Its status kept: a 404 is the artifact no longer holding the place, which the chip says; anything else keeps it as it was.
+    if (!res.ok) throw new HttpError(res.status, (await readRefusal(res, path)).message);
+    return (await res.json()) as AnchorPlace;
+  },
   notes: (id: string) => get<ArtifactNote[]>(`/api/artifacts/${encodeURIComponent(id)}/notes`),
   addNote: (id: string, text: string, anchor: PartAnchor | null) => post<NoteWritten>(`/api/artifacts/${encodeURIComponent(id)}/notes`, { text, anchor }),
   replyNote: (id: string, note: number, text: string) => post<NoteWritten>(`/api/artifacts/${encodeURIComponent(id)}/notes/${note}/reply`, { text }),
