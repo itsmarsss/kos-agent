@@ -5719,6 +5719,8 @@ a.health {
    under it. A full page (a chat, Files) places it in its own layout. */
 .ops-page--list, .ops-page--reading { --bar-bleed: var(--page-gutter); }
 :is(.ops-page--list, .ops-page--reading) .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
+/* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
+.ops-page--full:has(.page-bar) { padding-top: 0; }
 /* The phone bar shows only below the width where the sidebar fits. */
 .phonebar { display: none; }
 .side-backdrop { display: none; }
