@@ -30,6 +30,12 @@ usage: sudo bash setup.sh [options]
   --ref REF          branch, tag or commit to check out (default: the default
                      branch); on a checkout pinned to a tag or commit, moves it there
   --no-ts-ssh        log Tailscale in without Tailscale SSH (default: with it)
+  --auto-update      install the updater: KOS updates itself at night, or when
+                     Settings asks, once main's checks passed (docs/vm.md, Updates)
+  --no-auto-update   turn the updater off (its files stay)
+  --print-deploy     print what this script would deploy for Compose (the
+                     checkout's docker-compose.yml against the deployed one,
+                     and the project as Compose resolves it), change nothing
   --dry-run          print what would be done, change nothing
   --yes              do not ask before changing anything
   -h, --help         this help
@@ -63,6 +69,11 @@ YES=0
 START=0
 SERVE=0
 TS_SSH=1
+# 1 installs the updater, 0 turns it off, empty leaves it as it is.
+AUTO_UPDATE=""
+PRINT_DEPLOY=0
+UPDATER=/usr/local/sbin/kos-update
+UNITS=/etc/systemd/system
 # Optional services are flags of their own, each mapping to a Compose profile
 # written to compose.env (COMPOSE_PROFILES) when one exists.
 
@@ -79,6 +90,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --serve) SERVE=1 ;;
     --no-ts-ssh) TS_SSH=0 ;;
+    --auto-update) AUTO_UPDATE=1 ;;
+    --no-auto-update) AUTO_UPDATE=0 ;;
+    --print-deploy) PRINT_DEPLOY=1 ;;
     --start) START=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --yes | -y) YES=1 ;;
@@ -102,6 +116,21 @@ done
 # tailscale serve takes any port; only Funnel, never used here, is limited to 443, 8443 and 10000.
 [[ "$HTTPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$HTTPS_PORT" -le 65535 && "$HTTPS_PORT" -ne "$SITES_HTTPS_PORT" ]] ||
   die "--https-port must be a port other than $SITES_HTTPS_PORT"
+
+# --print-deploy: what a hand update would deploy, read before it is: the
+# Compose file against the one deployed, and the project it resolves to
+# (without the environment, which holds keys). Writes and seals nothing.
+if [[ "$PRINT_DEPLOY" -eq 1 ]]; then
+  [[ "$(id -u)" -eq 0 ]] || die "run as root: sudo bash setup.sh --print-deploy"
+  src_compose="$ROOT/srv/kos/src/docker-compose.yml"
+  [[ -f "$src_compose" && ! -L "$src_compose" ]] || die "/srv/kos/src/docker-compose.yml is missing or a symlink"
+  echo "== /srv/kos/src/docker-compose.yml against /srv/kos/deploy/docker-compose.yml (what would change)"
+  diff -u "$ROOT/srv/kos/deploy/docker-compose.yml" "$src_compose" || true
+  echo "== The project it resolves to, without the environment"
+  KOS_BUILD_CONTEXT="$ROOT/srv/kos/src" docker compose -f "$src_compose" --project-directory "$ROOT/srv/kos/deploy" \
+    --env-file "$ROOT/srv/kos/compose.env" config --format json | jq 'del(.services[]?.environment)'
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # Output and actions. Every change goes through act() or write_file(), so
@@ -161,6 +190,16 @@ write_file() {
   cat >"$tmp"
   mv -f "$tmp" "$path"
   DONE+=("write $what")
+}
+
+# install_file path mode "what" content: written only when it differs.
+install_file() {
+  local path="$1" mode="$2" what="$3" content="$4"
+  if [[ -f "$ROOT$path" && "$(cat "$ROOT$path")" == "$content" ]]; then
+    ok "$path"
+    return 1
+  fi
+  printf '%s\n' "$content" | write_file "$ROOT$path" "$mode" "$what"
 }
 
 # owner_mode path: "uid:gid mode", e.g. "10001:10001 700".
@@ -282,8 +321,22 @@ ts_dns_name() {
   ts_status | jq -r '.Self.DNSName // empty' | sed 's/\.$//'
 }
 
+# Compose runs the root-owned copy in /srv/kos/deploy, never a file of the
+# checkout (an override there is never loaded); only the build reads the checkout.
 compose() {
-  docker compose --project-directory "$ROOT$KOS_DIR/src" --env-file "$ROOT$KOS_DIR/compose.env" "$@"
+  KOS_BUILD_CONTEXT="$ROOT$KOS_DIR/src" docker compose -f "$ROOT$KOS_DIR/deploy/docker-compose.yml" --project-directory "$ROOT$KOS_DIR/deploy" \
+    --env-file "$ROOT$KOS_DIR/compose.env" "$@"
+}
+
+# The commit the image is built from, baked in as KOS's version (the Dockerfile's build args), as kosc does.
+export_version() {
+  local src="$ROOT$KOS_DIR/src"
+  KOS_VERSION_SHA="$(git -C "$src" rev-parse -q --verify HEAD 2>/dev/null || true)"
+  KOS_VERSION_DATE="$(git -C "$src" log -1 --format=%cI 2>/dev/null || true)"
+  KOS_VERSION_BRANCH="$(git -C "$src" symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  # Without any user or token a URL may carry: it is baked into the image.
+  KOS_VERSION_REPO="$(git -C "$src" remote get-url origin 2>/dev/null | sed -E 's#^([a-z]+://)[^/@]*@#\1#' || true)"
+  export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO
 }
 
 # ---------------------------------------------------------------------------
@@ -530,6 +583,12 @@ clone_src() {
   fi
 }
 
+# The checkout is root's: one cloned as the admin user would let that user
+# change what the updater builds, and the updater refuses it.
+if [[ -d "$SRC" && -n "$(find "$SRC" -not -user 0 -print -quit 2>/dev/null)" ]]; then
+  act "give $KOS_DIR/src to root (some of it was not root's)" sh -c 'chown -hR root:root "$1" && chmod 0700 "$1"' _ "$SRC"
+fi
+
 if [[ ! -e "$SRC/.git" ]]; then
   [[ ! -e "$SRC" || -z "$(ls -A "$SRC")" ]] || die "$KOS_DIR/src exists but is no git checkout; move it away first"
   act "clone $REPO (${REF:-default branch}) into $KOS_DIR/src" clone_src
@@ -615,13 +674,48 @@ fi
 kosc_script="#!/bin/sh
 # KOS's Compose project on this machine (scripts/vm/setup.sh). Docker needs
 # root here: through sudo, or directly when already root.
-set -- docker compose --project-directory $KOS_DIR/src --env-file $KOS_DIR/compose.env \"\$@\"
-[ \"\$(id -u)\" -eq 0 ] && exec \"\$@\"
-exec sudo \"\$@\""
+[ \"\$(id -u)\" -eq 0 ] || exec sudo \"\$0\" \"\$@\"
+# Compose runs the copy setup.sh deployed, never a file of the checkout:
+# a commit cannot change what runs as root. Only the build reads the checkout.
+src=$KOS_DIR/src
+deploy=$KOS_DIR/deploy
+g() { GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.fsmonitor= -c core.hooksPath=/dev/null -c safe.directory=\$src -C \$src \"\$@\"; }
+# The commit a build is made from, baked into the image as KOS's version; the origin without any user or token.
+KOS_VERSION_SHA=\$(g rev-parse -q --verify HEAD)
+KOS_VERSION_DATE=\$(g log -1 --format=%cI)
+KOS_VERSION_BRANCH=\$(g symbolic-ref -q --short HEAD 2>/dev/null)
+KOS_VERSION_REPO=\$(g remote get-url origin | sed -E 's#^([a-z]+://)[^/@]*@#\\1#')
+[ -n \"\$KOS_VERSION_SHA\" ] || echo \"kosc: could not read the checkout's commit; run as root via sudo, check $KOS_DIR/src is root's\" >&2
+KOS_BUILD_CONTEXT=\$src
+export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO KOS_BUILD_CONTEXT
+exec docker compose -f \$deploy/docker-compose.yml --project-directory \$deploy --env-file $KOS_DIR/compose.env \"\$@\""
 if [[ -f "$ROOT$KOSC" && "$(cat "$ROOT$KOSC")" == "$kosc_script" ]]; then
   ok "$KOSC"
 else
   printf '%s\n' "$kosc_script" | write_file "$ROOT$KOSC" 0755 "$KOSC (docker compose for KOS, through sudo)"
+fi
+
+# What Compose runs: a root-owned copy of the checkout's docker-compose.yml
+# in /srv/kos/deploy, made only here, by hand. kosc never reads a Compose
+# file of the checkout, so neither a commit nor the updater changes what
+# runs as root; a new one is deployed by running this script again.
+DEPLOY_COMPOSE="$KOS_DIR/deploy/docker-compose.yml"
+# 1 when this run deploys a new Compose file: the updater's seal is made again.
+DEPLOYED=0
+if [[ -d "$ROOT$KOS_DIR/deploy" ]]; then
+  ok "$KOS_DIR/deploy exists"
+else
+  act "make $KOS_DIR/deploy" mkdir -p "$ROOT$KOS_DIR/deploy"
+fi
+if [[ -d "$ROOT$KOS_DIR/deploy" ]]; then
+  ensure_perms "$KOS_DIR/deploy" 0:0 755
+fi
+if [[ -L "$ROOT$KOS_DIR/src/docker-compose.yml" ]]; then
+  die "$KOS_DIR/src/docker-compose.yml is a symlink; refusing to deploy it"
+elif [[ -f "$ROOT$KOS_DIR/src/docker-compose.yml" ]]; then
+  install_file "$DEPLOY_COMPOSE" 0644 "$DEPLOY_COMPOSE (from $KOS_DIR/src, what Compose runs)" "$(cat "$ROOT$KOS_DIR/src/docker-compose.yml")" && DEPLOYED=1
+else
+  act "copy $KOS_DIR/src/docker-compose.yml to $DEPLOY_COMPOSE" true
 fi
 
 # ---------------------------------------------------------------------------
@@ -644,6 +738,7 @@ else
   if image_exists; then
     act "keep the current image as kos:previous" docker tag kos:local kos:previous
   fi
+  export_version
   act "build kos:local (kosc build; a few minutes the first time)" compose build
   act "record the built commit in $KOS_DIR/.built-commit" sh -c 'git -C "$1" rev-parse HEAD >"$2"' _ "$SRC" "$BUILT_MARK"
   REBUILT=1
@@ -670,6 +765,139 @@ elif [[ "$ENV_READY" -eq 0 ]]; then
 else
   act "start KOS (kosc up -d)" compose up -d
   STARTED=1
+fi
+
+# ---------------------------------------------------------------------------
+header "Updates"
+
+# The updater runs on this machine as root, never in the container, which
+# has no Docker socket (docs/vm.md, Updates). It is a copy of the checkout's
+# scripts/vm/update.sh, so a commit's own updater runs only once this script
+# installs it again.
+kos_home="$(sed -n 's/^KOS_HOST_HOME=//p' "$ROOT$KOS_DIR/compose.env" 2>/dev/null | head -n 1 || true)"
+[[ "$kos_home" == /* ]] || kos_home="$KOS_DIR/home"
+update_service="[Unit]
+Description=KOS updater (docs/vm.md, Updates)
+After=docker.service network-online.target
+Wants=network-online.target
+# A request that keeps starting it is cut off here: past the burst no start
+# is made until the interval has passed, then the timer starts it again.
+StartLimitIntervalSec=10min
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+ExecStart=$UPDATER tick
+# A build takes minutes; a stuck one is ended, and its lock goes with it.
+TimeoutStartSec=2h
+Nice=10
+UMask=0077
+# Its state and its lock, made by systemd, root's alone.
+StateDirectory=kos-update
+StateDirectoryMode=0700
+RuntimeDirectory=kos-update
+RuntimeDirectoryMode=0700
+# git and docker keep their own files there, not in /root.
+Environment=HOME=/var/lib/kos-update DOCKER_CONFIG=/var/lib/kos-update/docker
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+# What it changes: the checkout, the built mark, KOS's home (as KOS), and Docker through its socket.
+ReadWritePaths=$KOS_DIR -/run/docker.sock"
+update_timer="[Unit]
+Description=KOS updater, every five minutes: the nightly update and an Update now
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target"
+update_path="[Unit]
+Description=KOS updater, at once when Settings asks for an update
+
+[Path]
+# The requests folder alone: the status written beside it never starts it again.
+PathChanged=$kos_home/.kos/update/requests
+Unit=kos-update.service
+# Past this the path unit stops watching (systemctl restart kos-update.path); the timer goes on.
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=10
+
+[Install]
+WantedBy=paths.target"
+
+unit_on() {
+  have systemctl && systemctl is-enabled --quiet "$1" 2>/dev/null && systemctl is-active --quiet "$1" 2>/dev/null
+}
+
+
+# seal_updater: the deployed Compose project and the checkout's git config and hooks, recorded for the updater.
+seal_updater() {
+  KOS_UPDATE_ROOT="$ROOT" "$ROOT$UPDATER" seal "$@" >/dev/null 2>&1
+}
+
+if [[ "$AUTO_UPDATE" == 1 ]]; then
+  have setpriv || die "the updater needs setpriv (util-linux), which is not installed"
+  # The updater drops to uid 10001 with setpriv --reset-env, which takes the
+  # environment from that uid's passwd entry: a system user with no login.
+  if getent passwd "$KOS_UID" >/dev/null 2>&1; then
+    ok "uid $KOS_UID has a passwd entry ($(getent passwd "$KOS_UID" | cut -d: -f1))"
+  else
+    getent group "$KOS_UID" >/dev/null 2>&1 || act "add group kosupd ($KOS_UID)" groupadd --system --gid "$KOS_UID" kosupd
+    act "add system user kosupd ($KOS_UID; no login, no home) for the updater" \
+      useradd --system --uid "$KOS_UID" --gid "$KOS_UID" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin kosupd
+  fi
+  have flock || die "the updater needs flock (util-linux), which is not installed"
+  # The unit may write only under /srv/kos (ProtectSystem=strict), and it writes KOS's home as KOS.
+  [[ "$kos_home" == "$KOS_DIR/"* && "$kos_home" != *..* ]] ||
+    die "KOS_HOST_HOME in $KOS_DIR/compose.env is $kos_home; the updater needs KOS's home under $KOS_DIR"
+  updater_src="$ROOT$KOS_DIR/src/scripts/vm/update.sh"
+  if [[ ! -f "$updater_src" ]]; then
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+      act "install $UPDATER from $KOS_DIR/src/scripts/vm/update.sh" true
+    else
+      die "$KOS_DIR/src has no scripts/vm/update.sh; check out a newer --ref"
+    fi
+  else
+    changed=0
+    install_file "$UPDATER" 0755 "$UPDATER (from $KOS_DIR/src/scripts/vm/update.sh)" "$(cat "$updater_src")" && changed=1
+    install_file "$UNITS/kos-update.service" 0644 "$UNITS/kos-update.service" "$update_service" && changed=1
+    install_file "$UNITS/kos-update.timer" 0644 "$UNITS/kos-update.timer" "$update_timer" && changed=1
+    install_file "$UNITS/kos-update.path" 0644 "$UNITS/kos-update.path" "$update_path" && changed=1
+    [[ "$changed" -eq 0 ]] || act "reload systemd's units" systemctl daemon-reload
+    if [[ "$ENV_READY" -eq 0 ]]; then
+      note "the updater's seal waits for $KOS_DIR/env"
+    elif [[ "$changed" -eq 0 && "$DEPLOYED" -eq 0 ]] && seal_updater --check; then
+      ok "the deployed Compose project and $KOS_DIR/src/.git are sealed"
+    else
+      act "seal the deployed Compose project and $KOS_DIR/src/.git for the updater (kos-update seal)" seal_updater
+    fi
+    for unit in kos-update.timer kos-update.path; do
+      if unit_on "$unit"; then
+        ok "$unit is on"
+      else
+        act "turn on $unit" systemctl enable --now "$unit"
+      fi
+    done
+  fi
+elif [[ "$AUTO_UPDATE" == 0 ]]; then
+  for unit in kos-update.timer kos-update.path; do
+    if unit_on "$unit"; then
+      act "turn off $unit" systemctl disable --now "$unit"
+    else
+      ok "$unit is off"
+    fi
+  done
+elif unit_on kos-update.timer; then
+  ok "the updater is on (--no-auto-update turns it off)"
+  # What this run deployed is what the updater checks against.
+  if [[ "$ENV_READY" -eq 1 && -x "$ROOT$UPDATER" ]] && { [[ "$DEPLOYED" -eq 1 ]] || ! seal_updater --check; }; then
+    act "seal the deployed Compose project and $KOS_DIR/src/.git for the updater (kos-update seal)" seal_updater
+  fi
+else
+  note "no updater: KOS is updated by hand (--auto-update installs one)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -742,6 +970,24 @@ TODO+=(
   "Unlock the vault on the dashboard (Secrets), after every start of the container"
   "Pair KOS for Chrome and KOS for Mac again: Settings, Devices, Add a device"
 )
+
+# A kosc alias of the admin user's shell shadows the installed kosc.
+alias_files=()
+if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+  user_home="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)"
+  for rc in .bashrc .zshrc .profile .bash_aliases; do
+    [[ -z "$user_home" || -L "$ROOT$user_home/$rc" ]] || ! grep -Eqs '^[[:space:]]*alias[[:space:]]+kosc=' "$ROOT$user_home/$rc" || alias_files+=("$user_home/$rc")
+  done
+fi
+if [[ ${#alias_files[@]} -gt 0 ]]; then
+  echo
+  echo "WARNING: $SUDO_USER's shell has a kosc alias, which overrides $KOSC: builds then skip the version and read Compose from the checkout."
+  echo "Remove it, then open a new shell (or run: unalias kosc):"
+  for f in "${alias_files[@]}"; do
+    echo "   sed -i '/^[[:space:]]*alias[[:space:]]\+kosc=/d' $f"
+  done
+  echo
+fi
 
 echo "Left for you:"
 i=0

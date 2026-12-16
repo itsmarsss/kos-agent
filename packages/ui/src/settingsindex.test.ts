@@ -25,6 +25,7 @@ const FILES: Record<string, string> = {
   "settings/Security.tsx": "security",
   "settings/Extensions.tsx": "extensions",
   "settings/System.tsx": "system",
+  "settings/Updates.tsx": "system",
   "ConnectionsPanel.tsx": "connections",
   "calendar/CalendarSettings.tsx": "connections",
   "DevicesPanel.tsx": "devices",

@@ -1,0 +1,848 @@
+#!/usr/bin/env bash
+# KOS's updater on a VM (docs/vm.md, Updates). Runs as root on the host
+# under systemd, never in the container: the container gets no Docker
+# socket, so it cannot rebuild itself, and must not be able to.
+#
+#   kos-update tick    what the timer and the path unit run
+#   kos-update now     update the checkout's branch now, by hand
+#
+# Each tick: reads the nightly setting and an "Update now" request the
+# dashboard left in KOS's home, and updates when one is due. An update
+# fast-forwards the checkout's branch to its head on origin only once every
+# GitHub check run and suite on that commit passed, builds it (`kosc
+# build`), and restarts KOS onto it (`kosc up -d`) only while no chat is
+# mid-turn. A failed build leaves the running KOS as it was. A commit that
+# changes what builds or what runs as root (a Dockerfile, a Compose file,
+# the updater, a workflow, a symlink) is never taken: it waits for a hand
+# update. Compose never reads the checkout: kosc runs the root-owned copy
+# setup.sh deployed to /srv/kos/deploy. It writes what it did to a status
+# file KOS shows in Settings, System, and to journald.
+#
+#   kos-update seal    what setup.sh runs: records the deployed Compose
+#                      project and the checkout's git config and hooks
+#
+# KOS's home belongs to the container (uid 10001), so everything this
+# script reads or writes there it does as that uid (setpriv): a link or a
+# pipe planted there reaches nothing the container could not.
+#
+# KOS_UPDATE_ROOT is for tests only: it prefixes every path, as
+# KOS_SETUP_ROOT does for setup.sh (scripts/vm/update.test.mjs).
+set -euo pipefail
+umask 077
+
+ROOT="${KOS_UPDATE_ROOT:-}"
+KOS_DIR=/srv/kos
+KOS_UID=10001
+SRC="$ROOT$KOS_DIR/src"
+ENV_FILE="$ROOT$KOS_DIR/env"
+COMPOSE_ENV="$ROOT$KOS_DIR/compose.env"
+BUILT_MARK="$ROOT$KOS_DIR/.built-commit"
+# What setup.sh deployed by hand: the Compose file kosc runs, and the seals this checks against.
+DEPLOY="$ROOT$KOS_DIR/deploy"
+CONFIG_SEAL="$DEPLOY/config.json"
+GIT_SEAL="$DEPLOY/git.seal"
+# Who must own the checkout's .git; a test's own uid in tests.
+OWNER_UID="${KOS_UPDATE_OWNER_UID:-0}"
+KOSC="$ROOT/usr/local/bin/kosc"
+STATE_DIR="$ROOT/var/lib/kos-update"
+STATE="$STATE_DIR/state"
+# systemd's RuntimeDirectory for the unit; flock on it, released when the process goes however it goes.
+LOCK="$ROOT/run/kos-update/lock"
+API=http://127.0.0.1:4317
+GITHUB_API=https://api.github.com
+
+# An "Update now", or a night's update, keeps trying this long (chats mid-turn, checks still running).
+WINDOW=3600
+# How often the head on origin is looked at for Settings' "Update available".
+CHECK_EVERY=3600
+# A pending, unreachable or rate-limited check is asked again after this long.
+CI_RECHECK=300
+REQUEST_MAX=1024
+CONFIG_MAX=1024
+# The most of KOS's /api/status this reads.
+STATUS_MAX=65536
+# How long KOS gets to answer its health check once started on the new image.
+HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
+DEFAULT_HOUR=4
+
+NOW="$(date +%s)"
+
+log() {
+  echo "kos-update: $*"
+}
+
+die() {
+  echo "kos-update: $*" >&2
+  exit 1
+}
+
+have() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+short() {
+  printf '%s' "${1:0:7}"
+}
+
+# ---------------------------------------------------------------------------
+# The host's own state: root's, outside KOS's reach, never read from KOS's home.
+
+state_get() {
+  [[ -f "$STATE" ]] || return 0
+  sed -n "s/^$1=//p" "$STATE" | head -n 1 || true
+}
+
+# state_set key value: one line per key; values are this script's own, single-line.
+state_set() {
+  local key="$1" value="${2//$'\n'/ }" tmp
+  mkdir -p "$STATE_DIR"
+  tmp="$(mktemp "$STATE.XXXXXX")"
+  { [[ -f "$STATE" ]] && grep -v "^$key=" "$STATE" || true; } >"$tmp"
+  [[ -z "$value" ]] || printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  mv -f "$tmp" "$STATE"
+}
+
+# One updater at a time: flock on a file in the runtime directory, held by
+# file descriptor 9 until this process ends, however it ends.
+take_lock() {
+  mkdir -p "$(dirname "$LOCK")"
+  exec 9>"$LOCK"
+  flock -n 9
+}
+
+# ---------------------------------------------------------------------------
+# KOS's home, as uid 10001.
+
+as_kos() {
+  setpriv --reuid="$KOS_UID" --regid="$KOS_UID" --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs --reset-env -- "$@"
+}
+
+LIMIT=()
+have timeout && LIMIT=(timeout 10)
+
+# compose_value key: a value of compose.env, root's own file.
+compose_value() {
+  { sed -n "s/^$1=//p" "$COMPOSE_ENV" 2>/dev/null || true; } | head -n 1
+}
+
+kos_home="$(compose_value KOS_HOST_HOME)"
+[[ "$kos_home" == /* ]] || kos_home="$KOS_DIR/home"
+UPDATE_DIR="$ROOT$kos_home/.kos/update"
+# A folder of its own, which the path unit watches: the status written beside it never starts the updater again.
+REQUESTS="$UPDATE_DIR/requests"
+
+# read_kos file max: at most max+1 bytes of a file in KOS's home, read as KOS; nothing when there is none.
+read_kos() {
+  as_kos ${LIMIT[@]+"${LIMIT[@]}"} head -c "$(($2 + 1))" -- "$1" 2>/dev/null || true
+}
+
+# kos_jq args...: jq over what KOS wrote (on stdin), run as KOS, never as root.
+kos_jq() {
+  as_kos ${LIMIT[@]+"${LIMIT[@]}"} env HOME=/nonexistent jq "$@"
+}
+
+# ---------------------------------------------------------------------------
+# What the owner set in Settings, System: on or off, and the hour. A file
+# KOS writes, so only these two fields are taken, each checked; a file that
+# is not that turns the nightly update off and says why.
+
+ENABLED=1
+HOUR=$DEFAULT_HOUR
+CONFIG_PROBLEM=""
+
+load_config() {
+  local body fields
+  body="$(read_kos "$UPDATE_DIR/config.json" "$CONFIG_MAX")"
+  [[ -n "$body" ]] || return 0
+  if [[ ${#body} -gt $CONFIG_MAX ]]; then
+    ENABLED=0
+    CONFIG_PROBLEM="the nightly setting is too long to be KOS's; off until it is saved again"
+    return 0
+  fi
+  if ! fields="$(kos_jq -er '
+      select(type == "object" and (keys - ["v", "enabled", "hour"] | length == 0) and .v == 1
+        and (.enabled | type == "boolean") and (.hour | type == "number" and . == floor and . >= 0 and . <= 23))
+      | "\(if .enabled then 1 else 0 end) \(.hour | floor | tostring)"' <<<"$body" 2>/dev/null)" ||
+    [[ ! "$fields" =~ ^[01]\ [0-9]{1,2}$ ]] || [[ "${fields#* }" -gt 23 ]]; then
+    ENABLED=0
+    CONFIG_PROBLEM="the nightly setting is not one KOS writes; off until it is saved again"
+    return 0
+  fi
+  read -r ENABLED HOUR <<<"$fields"
+}
+
+# The zone KOS runs in, so 04:00 means the owner's 04:00: KOS's TZ, else the machine's.
+zone() {
+  local tz
+  tz="$({ sed -n 's/^TZ=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
+  [[ -n "$tz" ]] || tz="$(cat "$ROOT/etc/timezone" 2>/dev/null || true)"
+  [[ "$tz" =~ ^[A-Za-z0-9_+/-]+$ ]] || tz=UTC
+  printf '%s' "$tz"
+}
+TZ_NAME="$(zone)"
+
+# An "Update now" from the dashboard: a fixed shape, one action, no
+# argument that names a repository, a branch, a commit or a command. It can
+# only ask for what the nightly update does, sooner. Read once and removed;
+# one that cannot be removed is ignored, and remembered (by its checksum) so
+# it is never taken twice.
+read_request() {
+  local file="$REQUESTS/request.json" body id
+  body="$(read_kos "$file" "$REQUEST_MAX")"
+  [[ -n "$body" ]] || return 0
+  id="$(printf '%s' "$body" | cksum | tr -d ' ')"
+  if [[ "$(state_get handled_request)" == "$id" ]]; then
+    as_kos rm -f -- "$file" 2>/dev/null || true
+    return 0
+  fi
+  state_set handled_request "$id"
+  if ! as_kos rm -f -- "$file" 2>/dev/null; then
+    log "ignored an update request: it could not be removed"
+    return 0
+  fi
+  if [[ ${#body} -gt $REQUEST_MAX ]]; then
+    log "refused an update request: too long"
+    return 0
+  fi
+  local by
+  # shellcheck disable=SC2016 # jq's own variables
+  if ! by="$(kos_jq -er --argjson now "$NOW" '
+      select(type == "object" and (keys - ["v", "action", "at", "by"] | length == 0) and .v == 1 and .action == "update"
+        and (.at | type == "number") and .at <= ($now + 300) * 1000 and .at >= ($now - 86400) * 1000
+        and ((.by // "") | type == "string" and test("^[A-Za-z0-9 ._@-]{0,60}$")))
+      | (.by // "") | if . == "" then "the dashboard" else . end' <<<"$body" 2>/dev/null)"; then
+    log "refused an update request: not the shape KOS writes, or older than a day"
+    return 0
+  fi
+  log "update asked for by $by"
+  state_set now_since "$NOW"
+}
+
+# ---------------------------------------------------------------------------
+# The checkout, GitHub's checks and KOS.
+
+# Git as root on the checkout, with nothing from outside the checkout's
+# sealed config: no system or global config, no fsmonitor, no hooks, no
+# filter, the checkout alone trusted.
+git_src() {
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    git -c core.fsmonitor= -c core.hooksPath=/dev/null -c "safe.directory=$SRC" \
+    -c filter.lfs.smudge= -c filter.lfs.clean= -c filter.lfs.process= -c filter.lfs.required=false \
+    -C "$SRC" "$@"
+}
+
+# git_seal: a hash of the checkout's .git/config and its hooks, names and contents.
+git_seal() {
+  {
+    cat "$SRC/.git/config" 2>/dev/null || true
+    if [[ -d "$SRC/.git/hooks" ]]; then
+      (cd "$SRC/.git" && find hooks -type f | LC_ALL=C sort | while IFS= read -r f; do
+        printf '\n== %s\n' "$f"
+        cat "$f"
+      done)
+    fi
+  } | openssl dgst -sha256 -r | cut -d' ' -f1
+}
+
+# git_problem: why git must not run as root on the checkout, or nothing:
+# its .git not root's, or its config or hooks changed since setup.sh sealed them.
+git_problem() {
+  local stranger
+  stranger="$(find "$SRC/.git" "$SRC/.git/config" "$SRC/.git/hooks" -maxdepth 0 ! -user "$OWNER_UID" 2>/dev/null | head -n 1)"
+  if [[ -n "$stranger" ]]; then
+    echo "${stranger#"$ROOT"} is not root's"
+  elif grep -Eiq '^[[:space:]]*\[[[:space:]]*include' "$SRC/.git/config" 2>/dev/null; then
+    echo "the checkout's .git/config includes another file (include or includeIf); remove it, then run setup.sh --auto-update"
+  elif [[ ! -f "$GIT_SEAL" ]]; then
+    echo "nothing is sealed yet; run setup.sh --auto-update"
+  elif [[ "$(git_seal)" != "$(cat "$GIT_SEAL")" ]]; then
+    echo "the checkout's .git/config or hooks changed since setup.sh sealed them; read them, then run setup.sh --auto-update"
+  fi
+}
+
+BRANCH=""
+REPO_SLUG=""
+PROBLEM=""
+
+# inspect_checkout: the branch and the GitHub repository of the checkout, or
+# in PROBLEM why it cannot be fast-forwarded.
+inspect_checkout() {
+  PROBLEM=""
+  if [[ ! -e "$SRC/.git" ]]; then
+    PROBLEM="$KOS_DIR/src is not a git checkout"
+    return
+  fi
+  PROBLEM="$(git_problem)"
+  [[ -z "$PROBLEM" ]] || return 0
+  if [[ -n "$(git_src status --porcelain 2>/dev/null)" ]]; then
+    PROBLEM="$KOS_DIR/src has local changes"
+    return
+  fi
+  BRANCH="$(git_src symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  if [[ -z "$BRANCH" ]]; then
+    PROBLEM="$KOS_DIR/src is pinned to a tag or commit (a detached HEAD), not on a branch"
+    return
+  fi
+  if [[ ! "$BRANCH" =~ ^[A-Za-z0-9._/-]+$ || "$BRANCH" == *..* ]]; then
+    PROBLEM="$KOS_DIR/src is on a branch this updater does not take"
+    return
+  fi
+  local origin
+  origin="$(git_src remote get-url origin 2>/dev/null || true)"
+  if [[ "$origin" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$ ]]; then
+    REPO_SLUG="${BASH_REMATCH[1]}/${BASH_REMATCH[2]%.git}"
+  else
+    PROBLEM="origin is not a GitHub https URL, so its checks cannot be read"
+  fi
+}
+
+fetch_head() {
+  git_src fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null &&
+    git_src rev-parse -q --verify "refs/remotes/origin/$BRANCH^{commit}"
+}
+
+# github_get path out: an answer of GitHub's public API, without a token; its HTTP status on stdout.
+github_get() {
+  curl -sS -m 20 -o "$2" -w '%{http_code}' -H 'Accept: application/vnd.github+json' -H 'User-Agent: kos-update' \
+    "$GITHUB_API/repos/$REPO_SLUG/commits/$1" 2>/dev/null || true
+}
+
+# github_all sha kind out: every page of a commit's check runs or check
+# suites, as {total, items}; fails on any answer but 200 or a short count.
+GITHUB_PAGES=10
+github_all() {
+  local sha="$1" kind="$2" out="$3" page=1 dir total=-1
+  dir="$(mktemp -d)"
+  while [[ "$page" -le "$GITHUB_PAGES" ]]; do
+    [[ "$(github_get "$sha/$kind?per_page=100&page=$page" "$dir/$page.json")" == 200 ]] || { rm -rf "$dir"; return 1; }
+    total="$(jq -r '.total_count | if type == "number" then . else -1 end' "$dir/$page.json" 2>/dev/null || echo -1)"
+    [[ "$total" =~ ^[0-9]+$ ]] || { rm -rf "$dir"; return 1; }
+    [[ $((page * 100)) -lt "$total" ]] || break
+    page=$((page + 1))
+  done
+  jq -s --arg key "${kind//-/_}" '{total: .[0].total_count, items: [.[][$key][]?]}' "$dir"/*.json >"$out" 2>/dev/null || { rm -rf "$dir"; return 1; }
+  rm -rf "$dir"
+}
+
+# ci_state sha: success, pending, failure, none (no checks), or unreachable
+# (GitHub not answering, or its rate limit). Every check run and every check
+# suite on the commit must have finished in success. A passed or failed
+# answer is kept, the rest asked again later.
+ci_state() {
+  local sha="$1" kept at runs suites state
+  if [[ "$(state_get ci_sha)" == "$sha" ]]; then
+    kept="$(state_get ci_state)"
+    at="$(state_get ci_at)"
+    if [[ "$kept" == success ]] || [[ "$at" =~ ^[0-9]+$ && $((NOW - at)) -lt $CI_RECHECK ]]; then
+      printf '%s' "$kept"
+      return
+    fi
+  fi
+  runs="$(mktemp)"
+  suites="$(mktemp)"
+  state=unreachable
+  if github_all "$sha" check-runs "$runs" && github_all "$sha" check-suites "$suites"; then
+    # A suite with no check runs is an App installed on the repository that ran nothing on this commit.
+    state="$(jq -rn --slurpfile r "$runs" --slurpfile s "$suites" '
+      def judge:
+        if .total == 0 then "none"
+        elif (.items | length) != .total then "unreachable"
+        elif any(.items[]; .status != "completed") then "pending"
+        elif all(.items[]; .conclusion == "success") then "success"
+        else "failure" end;
+      [($r[0] | judge), ($s[0] | .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length) | judge)] as $both
+      | if ($both | index("failure")) then "failure"
+        elif ($both | index("unreachable")) then "unreachable"
+        elif ($both | index("pending")) then "pending"
+        elif ($both | index("none")) then "none"
+        else "success" end' 2>/dev/null || echo unreachable)"
+  fi
+  rm -f "$runs" "$suites"
+  state_set ci_sha "$sha"
+  state_set ci_state "$state"
+  state_set ci_at "$NOW"
+  printf '%s' "$state"
+}
+
+# What an update must never take unattended: what builds the images and
+# what runs as root on this machine (any Dockerfile or Compose file, the
+# images' folder and ignore list, the updater and setup), and the workflows
+# whose passing is the gate. A Compose file is never read from the checkout
+# (kosc runs /srv/kos/deploy's), but a new one is held too, for the owner
+# to deploy by hand. Matched on every path a commit touches, renames split.
+HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(^|/)\.dockerignore$|^scripts/vm/|^\.github/workflows/'
+
+# HELD: the files between two commits an update must not take, and every
+# symlink added, changed or removed (git mode 120000). NUL-separated, so a
+# file name of any characters is read whole; renames as a delete and an add.
+HELD=()
+held_between() {
+  HELD=()
+  local meta path diff
+  diff="$(mktemp)"
+  # A diff git could not make holds the update: never taken unread.
+  if ! git_src diff --no-renames --no-ext-diff --no-textconv --raw -z "$1" "$2" >"$diff" 2>/dev/null; then
+    rm -f "$diff"
+    HELD=("(git could not list the changes)")
+    return
+  fi
+  while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+    # Shown and logged: no control character of a name reaches the journal or the status.
+    path="${path//[[:cntrl:]]/?}"
+    if [[ "$meta" == *120000* ]]; then
+      HELD+=("$path (a symlink)")
+    elif [[ "$path" =~ $HELD_FILES ]]; then
+      HELD+=("$path")
+    fi
+  done <"$diff"
+  rm -f "$diff"
+}
+
+# held_json from to: HELD as a JSON array on one line.
+held_json() {
+  held_between "$1" "$2"
+  jq -cn '$ARGS.positional' --args ${HELD[@]+"${HELD[@]}"}
+}
+
+# held_words: HELD for a line of the log and the status.
+held_words() {
+  local IFS=,
+  local list="${HELD[*]:0:5}"
+  printf '%s%s' "${list//,/, }" "$([[ ${#HELD[@]} -le 5 ]] || echo ", and $((${#HELD[@]} - 5)) more")"
+}
+
+# resolved_config: the Compose project kosc runs, as Compose resolves it,
+# without what may change between two of setup.sh's runs: the environment
+# (keys rotate in the env file) and the version build arguments. Parsed as
+# KOS, never as root.
+resolved_config() {
+  "$KOSC" config --format json 2>/dev/null | kos_jq -cS '
+    del(.services[]?.environment)
+    | .services |= map_values(
+        if .build.args then
+          .build.args |= del(.KOS_VERSION_SHA, .KOS_VERSION_DATE, .KOS_VERSION_BRANCH, .KOS_VERSION_REPO)
+          | if .build.args == {} then del(.build.args) else . end
+        else . end)'
+}
+
+# config_problem: why the Compose project is not the one setup.sh deployed, or nothing.
+config_problem() {
+  local now
+  [[ -f "$CONFIG_SEAL" ]] || { echo "the deployed Compose project is not recorded; run setup.sh --auto-update"; return; }
+  now="$(resolved_config)" || { echo "kosc config failed"; return; }
+  [[ -n "$now" && "$now" == "$(cat "$CONFIG_SEAL")" ]] ||
+    echo "the Compose project is not the one setup.sh deployed; read it (kosc config), then run setup.sh --auto-update"
+}
+
+# seal [--check]: records what setup.sh deployed; with --check, says whether it is recorded as it is now.
+seal() {
+  local config git
+  inspect_seal_inputs
+  ! grep -Eiq '^[[:space:]]*\[[[:space:]]*include' "$SRC/.git/config" 2>/dev/null ||
+    die "$KOS_DIR/src/.git/config includes another file (include or includeIf); remove it first"
+  config="$(resolved_config)" || die "kosc config failed"
+  [[ -n "$config" ]] || die "kosc config said nothing"
+  git="$(git_seal)"
+  if [[ "${1:-}" == --check ]]; then
+    [[ -f "$CONFIG_SEAL" && -f "$GIT_SEAL" && "$(cat "$CONFIG_SEAL")" == "$config" && "$(cat "$GIT_SEAL")" == "$git" ]]
+    return
+  fi
+  mkdir -p "$DEPLOY"
+  printf '%s\n' "$config" >"$CONFIG_SEAL"
+  printf '%s\n' "$git" >"$GIT_SEAL"
+  log "sealed the deployed Compose project and $KOS_DIR/src/.git"
+}
+
+inspect_seal_inputs() {
+  [[ -f "$DEPLOY/docker-compose.yml" ]] || die "$KOS_DIR/deploy/docker-compose.yml is missing; run setup.sh"
+}
+
+# The commit the running KOS was built from, by its image's label; nothing for an image from before labels.
+running_revision() {
+  local rev
+  rev="$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' kos 2>/dev/null || true)"
+  [[ "$rev" =~ ^[0-9a-f]{40}$ ]] && printf '%s' "$rev"
+  return 0
+}
+
+# Whether KOS's container runs the image built last: compared by image id, so an image without a label is known too.
+runs_built_image() {
+  local running built
+  running="$(docker inspect -f '{{.Image}}' kos 2>/dev/null || true)"
+  built="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+  [[ -n "$built" && "$running" == "$built" ]]
+}
+
+# kos_get path: a loopback route of KOS's, the token sent in curl's config on stdin, never in argv.
+kos_get() {
+  local token
+  token="$({ sed -n 's/^KOS_DASHBOARD_TOKEN=//p' "$ENV_FILE" 2>/dev/null || true; } | head -n 1 | tr -d '"'"'")"
+  printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS -f -m 10 --max-filesize "$STATUS_MAX" -K - "$API$1" 2>/dev/null | head -c "$STATUS_MAX"
+}
+
+# kos_idle: KOS_NOW is idle, busy (BUSY_COUNT chats and builds mid-turn), or down when KOS does not answer.
+KOS_NOW=down
+BUSY_COUNT=0
+kos_idle() {
+  local body
+  body="$(kos_get /api/status || true)"
+  BUSY_COUNT="$(kos_jq -r '.restart.busy | if type == "array" then length else "x" end' <<<"$body" 2>/dev/null || echo x)"
+  if [[ ! "$BUSY_COUNT" =~ ^[0-9]+$ ]]; then
+    KOS_NOW=down
+  elif [[ "$BUSY_COUNT" -eq 0 ]]; then
+    KOS_NOW=idle
+  else
+    KOS_NOW=busy
+  fi
+}
+
+wait_healthy() {
+  local waited=0
+  while [[ "$waited" -lt "$HEALTH_WAIT" ]]; do
+    if kos_get /api/health >/dev/null; then
+      return 0
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  kos_get /api/health >/dev/null
+}
+
+# Free space an update needs, in KB, under /srv/kos and under Docker's root: a fetch and a build.
+MIN_FREE_KB="${KOS_UPDATE_MIN_FREE_KB:-5242880}"
+
+# space_problem: where there is too little room to fetch and build, or nothing.
+space_problem() {
+  local where free docker_root
+  docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+  for where in "$ROOT$KOS_DIR" ${docker_root:+"$docker_root"}; do
+    free="$(df -Pk "$where" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+    [[ "$free" =~ ^[0-9]+$ ]] || continue
+    if [[ "$free" -lt "$MIN_FREE_KB" ]]; then
+      echo "only $((free / 1048576)) GB free under ${where#"$ROOT"}; an update needs $((MIN_FREE_KB / 1048576)) GB"
+      return
+    fi
+  done
+}
+
+# run_logged what command...: quiet when it works; the last lines of its output to journald when it fails.
+run_logged() {
+  local what="$1" out rc=0
+  shift
+  out="$(mktemp)"
+  "$@" >"$out" 2>&1 || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    log "$what failed ($rc); its last lines:"
+    tail -n 40 "$out" | sed 's/^/  | /'
+  fi
+  rm -f "$out"
+  return "$rc"
+}
+
+# ---------------------------------------------------------------------------
+# The status KOS shows: written into its home as KOS, whole or not at all.
+
+STATE_NOW=idle
+DETAIL=""
+
+write_status() {
+  local json
+  json="$(jq -n \
+    --argjson tick "$NOW" --argjson enabled "$([[ "$ENABLED" -eq 1 ]] && echo true || echo false)" --argjson hour "$HOUR" \
+    --arg tz "$TZ_NAME" --arg branch "$BRANCH" --arg problem "$CONFIG_PROBLEM" \
+    --arg state "$STATE_NOW" --arg detail "$DETAIL" \
+    --arg avail_sha "$(state_get avail_sha)" --arg avail_count "$(state_get avail_count)" --arg avail_ci "$(state_get avail_ci)" --argjson avail_held "$(state_get avail_held | grep . || echo '[]')" \
+    --arg checked "$(state_get checked_at)" --arg requested "$(state_get now_since)" \
+    --arg result "$(state_get last_result)" --arg from "$(state_get last_from)" --arg to "$(state_get last_to)" \
+    --arg started "$(state_get last_started)" --arg finished "$(state_get last_finished)" --arg error "$(state_get last_error)" \
+    'def num: if . == "" then null else tonumber end;
+     def str: if . == "" then null else . end;
+     {v: 1, tick: $tick, enabled: $enabled, hour: $hour, tz: $tz, branch: ($branch | str), problem: ($problem | str),
+      state: $state, detail: ($detail | str), checkedAt: ($checked | num), requested: ($requested | num),
+      available: (if $avail_sha == "" then null else
+        {sha: $avail_sha, count: ($avail_count | num), ci: $avail_ci, held: $avail_held} end),
+      last: (if $result == "" then null else
+        {result: $result, from: ($from | str), to: ($to | str), started: ($started | num), finished: ($finished | num), error: ($error | str)} end)}')"
+  as_kos mkdir -p -- "$UPDATE_DIR" "$REQUESTS" 2>/dev/null || true
+  printf '%s\n' "$json" | as_kos sh -c 'umask 077; t="$(mktemp "$1/.status.XXXXXX")" && cat >"$t" && mv -f "$t" "$1/status.json"' _ "$UPDATE_DIR" 2>/dev/null ||
+    log "could not write the status to $kos_home/.kos/update"
+}
+
+# ---------------------------------------------------------------------------
+# An update, and how it ends.
+
+WANT=""
+STARTED_AT=""
+FROM=""
+
+# finish result to message: the update ends; it is said in the log and in the status.
+finish() {
+  local result="$1" to="$2" message="${3:-}"
+  state_set last_result "$result"
+  state_set last_from "$FROM"
+  state_set last_to "$to"
+  state_set last_started "${STARTED_AT:-$NOW}"
+  state_set last_finished "$(date +%s)"
+  state_set last_error "$message"
+  end_window
+  log "$result${to:+ ($(short "$to"))}${message:+: $message}"
+}
+
+end_window() {
+  state_set now_since ""
+  state_set waiting ""
+  [[ "$WANT" != nightly ]] || state_set nightly_done "$(TZ="$TZ_NAME" date +%F)"
+  STATE_NOW=idle
+  DETAIL=""
+}
+
+# wait_for why: not now; the next tick within the window tries again.
+wait_for() {
+  STATE_NOW=waiting
+  DETAIL="$1"
+  [[ "$(state_get waiting)" == "$1" ]] || log "waiting: $1"
+  state_set waiting "$1"
+}
+
+# set_available target from: what Settings offers, from the commit KOS runs.
+set_available() {
+  local target="$1" from="$2" count ci
+  if [[ -z "$target" || "$target" == "$from" ]]; then
+    state_set avail_sha ""
+    state_set avail_count ""
+    state_set avail_ci ""
+    state_set avail_held ""
+    return
+  fi
+  count="$(git_src rev-list --count "$from..$target" 2>/dev/null || echo "")"
+  ci="$(ci_state "$target")"
+  state_set avail_sha "$target"
+  state_set avail_count "$count"
+  state_set avail_ci "$ci"
+  state_set avail_held "$(held_json "$(git_src rev-parse HEAD)" "$target")"
+}
+
+# compose_ok sha: kosc runs the Compose project setup.sh deployed, as it was; else the update stops there.
+compose_ok() {
+  local problem
+  problem="$(config_problem)"
+  [[ -z "$problem" ]] && return 0
+  finish held "$1" "needs a hand update: $problem"
+  return 1
+}
+
+update() {
+  local target head built running ci old_image old_previous
+  STARTED_AT="$NOW"
+  inspect_checkout
+  if [[ -n "$PROBLEM" ]]; then
+    finish refused "" "$PROBLEM"
+    return
+  fi
+  head="$(git_src rev-parse HEAD)"
+  running="$(running_revision)"
+  built="$(cat "$BUILT_MARK" 2>/dev/null || true)"
+  FROM="${running:-${built:-$head}}"
+  local space
+  space="$(space_problem)"
+  if [[ -n "$space" ]]; then
+    finish refused "" "$space"
+    return
+  fi
+  if ! target="$(fetch_head)"; then
+    wait_for "GitHub could not be reached"
+    return
+  fi
+  state_set checked_at "$NOW"
+  set_available "$target" "$FROM"
+
+  if [[ "$target" != "$head" ]]; then
+    if ! git_src merge-base --is-ancestor "$head" "$target" 2>/dev/null; then
+      finish refused "$target" "$BRANCH on origin is not ahead of $KOS_DIR/src (it was rewritten, or the checkout has commits of its own)"
+      return
+    fi
+    ci="$(ci_state "$target")"
+    case "$ci" in
+      success) ;;
+      pending) wait_for "the checks on $(short "$target") are still running"; return ;;
+      none) wait_for "no checks have run on $(short "$target") yet"; return ;;
+      unreachable) wait_for "GitHub did not say how the checks on $(short "$target") went (unreachable or rate limited)"; return ;;
+      *) finish refused "$target" "the checks on $(short "$target") did not all pass"; return ;;
+    esac
+    # Compose, the images, the updater and the workflows are never taken unattended: CI runs the
+    # commit's own workflows, so it is no defence against whoever pushed them.
+    held_between "$head" "$target"
+    if [[ ${#HELD[@]} -gt 0 ]]; then
+      finish held "$target" "needs a hand update: it changes $(held_words)"
+      return
+    fi
+    if ! git_src merge -q --ff-only "$target" >/dev/null 2>&1; then
+      finish refused "$target" "$KOS_DIR/src could not be fast-forwarded to $(short "$target")"
+      return
+    fi
+    log "moved $BRANCH from $(short "$head") to $(short "$target")"
+    head="$target"
+  fi
+
+  if [[ "$built" != "$head" ]]; then
+    # A commit that failed to build is tried again only when asked, not every night.
+    if [[ "$WANT" == nightly && "$(state_get failed_sha)" == "$head" ]]; then
+      finish refused "$head" "$(short "$head") failed to build before; Update now tries it again"
+      return
+    fi
+    if ! compose_ok "$head"; then
+      return
+    fi
+    STATE_NOW=building
+    DETAIL="building $(short "$head")"
+    write_status
+    log "building $(short "$head")"
+    old_image="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+    old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
+    if ! run_logged "kosc build" "$KOSC" build; then
+      state_set failed_sha "$head"
+      finish failed "$head" "the build of $(short "$head") failed; KOS runs as it was (journalctl -u kos-update)"
+      return
+    fi
+    # The image before stays as kos:previous, the way back (docs/vm.md, Updates).
+    [[ -z "$old_image" ]] || docker tag "$old_image" kos:previous
+    [[ -z "$old_previous" || "$old_previous" == "$old_image" ]] || state_set prune_image "$old_previous"
+    printf '%s\n' "$head" >"$BUILT_MARK"
+    state_set failed_sha ""
+  fi
+
+  if runs_built_image; then
+    set_available "$target" "$head"
+    end_window
+    log "up to date ($(short "$head"))"
+    return
+  fi
+  kos_idle
+  case "$KOS_NOW" in
+    down)
+      # Nothing new and KOS stopped by hand: left as it is, with nothing to say.
+      if [[ "$head" == "$FROM" ]]; then
+        end_window
+        return
+      fi
+      finish built "$head" "KOS is not running, so it was not started; start it with kosc up -d"
+      return
+      ;;
+    busy)
+      wait_for "$BUSY_COUNT chat$([[ "$BUSY_COUNT" -eq 1 ]] || echo s) or build$([[ "$BUSY_COUNT" -eq 1 ]] || echo s) mid-turn"
+      return
+      ;;
+  esac
+  if ! compose_ok "$head"; then
+    return
+  fi
+  # Said before the restart, so the KOS that starts reads that it was updated and tells the owner.
+  state_set last_result updated
+  state_set last_from "$FROM"
+  state_set last_to "$head"
+  state_set last_started "$STARTED_AT"
+  state_set last_finished "$(date +%s)"
+  state_set last_error ""
+  state_set avail_sha ""
+  STATE_NOW=starting
+  DETAIL="restarting KOS on $(short "$head")"
+  write_status
+  log "restarting KOS on $(short "$head")"
+  if ! run_logged "kosc up -d" "$KOSC" up -d --no-build; then
+    finish failed "$head" "kosc up -d failed after the build; KOS may be down (journalctl -u kos-update)"
+    return
+  fi
+  if ! wait_healthy; then
+    finish failed "$head" "KOS did not answer within ${HEALTH_WAIT}s of starting on $(short "$head"); to go back, see docs/vm.md, Updates, Going back"
+    return
+  fi
+  set_available "$target" "$head"
+  prune_images
+  finish updated "$head"
+}
+
+# prune_images: once KOS runs well on the new image, the image before
+# kos:previous goes; kos:local and kos:previous stay. One in use stays too.
+prune_images() {
+  local image
+  image="$(state_get prune_image)"
+  [[ -n "$image" ]] || return 0
+  # Never the image kos:local or kos:previous names now: after a hand rollback the stale id may be one of them.
+  local tagged
+  for tagged in kos:local kos:previous; do
+    if [[ "$(docker image inspect -f '{{.Id}}' "$tagged" 2>/dev/null || true)" == "$image" ]]; then
+      state_set prune_image ""
+      return 0
+    fi
+  done
+  if docker image rm "$image" >/dev/null 2>&1; then
+    log "removed the image before kos:previous"
+  fi
+  state_set prune_image ""
+}
+
+# Hourly, when no update is due: whether a newer commit waits, for Settings.
+check() {
+  local last target head running built
+  last="$(state_get checked_at)"
+  [[ "$last" =~ ^[0-9]+$ && $((NOW - last)) -lt $CHECK_EVERY ]] && return 0
+  inspect_checkout
+  [[ -z "$PROBLEM" ]] || return 0
+  target="$(fetch_head)" || return 0
+  head="$(git_src rev-parse HEAD)"
+  running="$(running_revision)"
+  built="$(cat "$BUILT_MARK" 2>/dev/null || true)"
+  state_set checked_at "$NOW"
+  set_available "$target" "${running:-${built:-$head}}"
+}
+
+main() {
+  local cmd="${1:-tick}" since waiting today
+  case "$cmd" in
+    tick | now) ;;
+    seal)
+      [[ "$(id -u)" -eq 0 ]] || die "run as root"
+      seal "${2:-}"
+      exit
+      ;;
+    -h | --help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0"; exit 0 ;;
+    *) die "unknown command: $cmd (tick, now or seal)" ;;
+  esac
+  [[ "$(id -u)" -eq 0 ]] || die "run as root"
+  have jq || die "jq is not installed"
+  have flock || die "flock is not installed"
+  take_lock || exit 0
+
+  load_config
+  read_request
+  [[ "$cmd" != now ]] || state_set now_since "$NOW"
+
+  since="$(state_get now_since)"
+  today="$(TZ="$TZ_NAME" date +%F)"
+  if [[ "$since" =~ ^[0-9]+$ && $((NOW - since)) -lt $WINDOW ]]; then
+    WANT=now
+  elif [[ "$ENABLED" -eq 1 && "$((10#$(TZ="$TZ_NAME" date +%H)))" -eq "$HOUR" && "$(state_get nightly_done)" != "$today" ]]; then
+    WANT=nightly
+  fi
+
+  # A window that ran out while waiting: said once, as the last result.
+  waiting="$(state_get waiting)"
+  if [[ -z "$WANT" && -n "$waiting" ]]; then
+    FROM=""
+    STARTED_AT="$since"
+    finish skipped "" "gave up after waiting an hour: $waiting"
+  elif [[ -z "$WANT" && -n "$since" ]]; then
+    state_set now_since ""
+  fi
+
+  if [[ -n "$WANT" ]]; then
+    update
+  else
+    check
+  fi
+  # No git as root on a checkout that is not as sealed, even for the status.
+  [[ -n "$BRANCH" || -n "$(git_problem)" ]] || BRANCH="$(git_src symbolic-ref -q --short HEAD 2>/dev/null || true)"
+  write_status
+}
+
+main "$@"

@@ -65,6 +65,21 @@ RUN set -eu; \
   if [ "$#" -ne 1 ] || [ ! -x "$1" ]; then echo "no Claude Code binary for linux-$arch in the install" >&2; exit 1; fi; \
   ln -s "$1" /usr/local/bin/claude
 
+# The commit this image is built from, passed by kosc and scripts/vm/setup.sh
+# (docs/configuration.md, Version): KOS's version in Settings, and how the
+# VM's updater tells which commit runs. Last, so a new commit rebuilds only
+# this layer of the runtime; the image never holds .git.
+ARG KOS_VERSION_SHA=""
+ARG KOS_VERSION_DATE=""
+ARG KOS_VERSION_BRANCH=""
+ARG KOS_VERSION_REPO=""
+LABEL org.opencontainers.image.revision="$KOS_VERSION_SHA" \
+  org.opencontainers.image.source="$KOS_VERSION_REPO"
+ENV KOS_VERSION_SHA="$KOS_VERSION_SHA" \
+  KOS_VERSION_DATE="$KOS_VERSION_DATE" \
+  KOS_VERSION_BRANCH="$KOS_VERSION_BRANCH" \
+  KOS_VERSION_REPO="$KOS_VERSION_REPO"
+
 USER kos
 WORKDIR /app
 VOLUME ["/workspace"]

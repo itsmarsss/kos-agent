@@ -5717,6 +5717,38 @@ a.health {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Under the health line, aligned with its words: the commit KOS runs, quiet. */
+.side-version {
+  /* The health line's padding, its dot and the gap after it. */
+  padding: 0 0.7rem 0.35rem calc(0.7rem + 7px + 0.4rem);
+  margin-top: -0.35rem;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+a.side-version:hover { color: var(--muted); text-decoration: underline; }
+.side-version-sha { font-family: var(--mono); }
+
+/* Settings, System: an update the VM's updater leaves to the owner, and the commands for it. */
+.update-hand p { margin: 0 0 0.4rem; color: var(--muted); font-size: var(--text-sm); }
+.update-hand-steps {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: pre;
+  overflow-x: auto;
+  user-select: all;
+  font-variant-ligatures: none;
+}
 
 /* The page bar (kit PageBar) at the top of a list or reading page: flush
    with the window's top, its ground out to the gutters, the page's own room
@@ -6402,6 +6434,7 @@ a.health {
   :root[data-sidebar="rail"] .side-brand { font-size: var(--text-lg); }
   :root[data-sidebar="rail"] .side-link { justify-content: center; gap: 0; padding: 0.5rem 0; position: relative; }
   :root[data-sidebar="rail"] .side-health { justify-content: center; gap: 0; }
+  :root[data-sidebar="rail"] .side-version { display: none; }
   /* In the rail every section is open and has no head: a hairline says where one ends, and its icons are the fold. */
   :root[data-sidebar="rail"] .side-nav { gap: 0.4rem; }
   :root[data-sidebar="rail"] .side .rail-group-head { display: none; }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
+import type { Status } from "./api.js";
 import { Sidebar } from "./Sidebar.js";
 
 beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} }));
@@ -23,11 +24,11 @@ function Shell(props: Omit<Props, "open" | "setOpen">) {
   return <Sidebar {...props} open={open} setOpen={setOpen} />;
 }
 
-function show(route: Props["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false) {
+function show(route: Props["route"], inboxCount = 0, halted = false, down = false, engine?: string, browsing = false, version?: Status["version"]) {
   render(
     <Shell
       route={route}
-      status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } }, ...(engine ? { engine } : {}) }}
+      status={{ halted, queueDepth: 0, crons: 0, pendingApprovals: 0, unhealthy: 0, routes: { reasoning: { provider: "openai", model: "gpt-5.5" } }, ...(engine ? { engine } : {}), ...(version ? { version } : {}) }}
       down={down}
       inboxCount={inboxCount}
       busy={null}
@@ -69,6 +70,25 @@ describe("the sidebar", () => {
     const halt = screen.getByRole("menuitem", { name: /Halt KOS/ });
     expect(halt.classList.contains("is-divided")).toBe(true);
     expect(halt.classList.contains("is-danger")).toBe(true);
+  });
+
+  it("names the commit KOS runs under the health line, linked to it on GitHub", () => {
+    const sha = "2222222222222222222222222222222222222222";
+    show({ name: "chats" }, 0, false, false, undefined, false, { sha, short: "2222222", date: "2026-12-16T09:00:00.000Z", branch: "main", repo: "https://github.com/example/kos-agent" });
+    const line = screen.getByTitle(/KOS runs commit 2222222 of main/);
+    expect(line.tagName).toBe("A");
+    expect(line.getAttribute("href")).toBe(`https://github.com/example/kos-agent/commit/${sha}`);
+    expect(line.getAttribute("rel")).toBe("noreferrer");
+    expect(line.textContent).toMatch(/^2222222 · Dec 1[56]/);
+    // Its own element after the health line, never a link inside a link.
+    expect(line.closest(".side-health")).toBeNull();
+    cleanup();
+    // Not on GitHub: the commit, unlinked.
+    show({ name: "chats" }, 0, false, false, undefined, false, { sha, short: "2222222", date: null, branch: null, repo: null });
+    expect(screen.getByTitle("KOS runs commit 2222222").tagName).toBe("SPAN");
+    cleanup();
+    show({ name: "chats" });
+    expect(screen.queryByTitle(/KOS runs commit/)).toBeNull();
   });
 
   it("says KOS cannot be reached once it stops answering, whatever the last status said", () => {
