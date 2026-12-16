@@ -138,6 +138,23 @@ describe("renaming in place", () => {
   });
 });
 
+describe("a narrow bar", () => {
+  it("keeps one line: the narrow items in its menu, the search a button that opens the field in the title's place", () => {
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 360, height: 52, top: 0, left: 0, right: 360, bottom: 52, x: 0, y: 0, toJSON: () => ({}) });
+    const onChange = vi.fn();
+    render(<PageBar title="Schedule" search={{ value: "", onChange, noun: "schedules" }} menu={[{ label: "Notes", act: vi.fn(), narrow: true }]} actions={<button type="button" className="page-bar-wide">On the calendar</button>} />);
+    const bar = screen.getByRole("banner");
+    expect(bar.hasAttribute("data-narrow")).toBe(true);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search schedules" }));
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search schedules" }));
+    expect(bar.className).toContain("is-searching");
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Notes" })).toBeTruthy();
+    box.mockRestore();
+  });
+});
+
 describe("the status chip", () => {
   it("says its state in words, as a status", () => {
     render(<StatusChip tone="needs" />);

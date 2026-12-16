@@ -2351,7 +2351,7 @@ export function ChatsPage({
                 // A project's or a blob's own thread is the page of one of Projects or Blobs.
                 if (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type !== "system") crumbs.push({ label: "Projects", href: "#/projects" });
                 if (active.kind === "agent") crumbs.push({ label: "Blobs", href: "#/blobs" });
-                if (orchestrator && active.id !== orchestrator.id) crumbs.push({ label: "KOS", onClick: () => onOpen(orchestrator.id) });
+                if (orchestrator && active.id !== orchestrator.id && crumbs.length === 0) crumbs.push({ label: "KOS", onClick: () => onOpen(orchestrator.id) });
                 const blob = active.blob;
                 // A blob's work for a project sits under the blob; the project only asked.
                 if (blob) crumbs.push({ label: conversations.find((c) => c.id === `agent:${blob}`)?.title ?? blob, onClick: () => onOpen(`agent:${blob}`) });

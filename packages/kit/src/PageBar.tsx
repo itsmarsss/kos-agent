@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, ChevronLeft, MoreIcon } from "./icons.js";
+import { ChevronDown, ChevronLeft, MoreIcon, SearchIcon } from "./icons.js";
 import { Count, IconButton, type DotState } from "./kit.js";
 import { Menu, menuPlace, type MenuItem } from "./Menu.js";
 import { ease, float } from "./motion.js";
@@ -103,6 +103,9 @@ export function PageBar(props: PageBarProps): ReactElement {
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
+  /** Narrow, the search is a button until pressed, then the field in the title's place. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
 
   const items: OverflowItem[] = menu.filter((item) => !item.narrow || narrow);
   if (onRename) {
@@ -118,7 +121,7 @@ export function PageBar(props: PageBarProps): ReactElement {
         if (typeof props.ref === "function") props.ref(el);
         else if (props.ref) (props.ref as { current: HTMLElement | null }).current = el;
       }}
-      className={["page-bar", stuck && "is-stuck", props.className].filter(Boolean).join(" ")}
+      className={["page-bar", stuck && "is-stuck", searching && "is-searching", props.className].filter(Boolean).join(" ")}
       data-narrow={narrow || undefined}
     >
       <div className="page-bar-lead">
@@ -134,7 +137,14 @@ export function PageBar(props: PageBarProps): ReactElement {
       </Crumbs>
       {props.status && <StatusChip tone={props.status.tone} word={props.status.word} />}
       <div className="page-bar-acts">
-        {props.search && <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} />}
+        {props.search &&
+          (narrow && !searching ? (
+            <IconButton label={`Search ${props.search.noun}`} onClick={() => setSearchOpen(true)}>
+              <SearchIcon size={15} title="" />
+            </IconButton>
+          ) : (
+            <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} />
+          ))}
         {props.actions}
         {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
         {props.primary}

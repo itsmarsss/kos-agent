@@ -1405,7 +1405,7 @@ export function App(): React.ReactElement {
           <>
             {/* Each schedule's runs to come and past, by the day, beside everything else dated. */}
             {calendarOn && (
-              <a className="btn" href="#/calendar?view=week">
+              <a className="btn page-bar-wide" href="#/calendar?view=week">
                 On the calendar
               </a>
             )}

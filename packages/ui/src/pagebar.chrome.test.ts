@@ -32,13 +32,15 @@ style.textContent = kitCss + appCss;
 document.head.append(style);
 document.documentElement.dataset.theme = "light";
 const noop = () => undefined;
+// One route for the life of the page, as the dashboard keeps it: a new one each render would read as a move and shut the drawer.
+const route = { name: "inbox" };
 function Shell() {
   const [open, setOpen] = useState(false);
   const deep = location.hash === "#/deep";
   const menu = h(PhoneMenuButton, { className: "phonebar-menu page-bar-menu", inboxCount: 2, open, onOpen: () => setOpen(true) });
   const rows = Array.from({ length: 80 }, (_, i) => h("p", { key: i }, "Row " + i));
   return h("div", { className: "app" },
-    h(Sidebar, { route: { name: "inbox" }, status: null, down: false, inboxCount: 2, busy: null, onSearch: noop, onAsk: noop, onBrowser: noop, browsing: false, onRefresh: noop, onSnapshot: noop, onOpenWorkspace: noop, onCopyWorkspace: noop, onToggleKill: noop, open, setOpen }),
+    h(Sidebar, { route, status: null, down: false, inboxCount: 2, busy: null, onSearch: noop, onAsk: noop, onBrowser: noop, browsing: false, onRefresh: noop, onSnapshot: noop, onOpenWorkspace: noop, onCopyWorkspace: noop, onToggleKill: noop, open, setOpen }),
     h("main", { className: "ops" },
       h(PageBarShell.Provider, { value: { menu } },
         h("div", { className: "ops-page ops-page--list" },
