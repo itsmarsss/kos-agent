@@ -653,8 +653,9 @@ runtimes in `ui/pagelib`):
 - A doc: a centred 41.5rem column, serif heads, the sans at 16 px on 24,
   the byline as grey chips, code on a soft well with its language over it,
   callouts on their state's tint with an edge in its fill, the contents a
-  rail of dashes at the left that opens to one 260 px panel of wrapping
-  titles; a wide table or code block stops as far from the right edge as
+  rail of dashes at the left that opens to a panel of wrapping titles, up
+  to 260 px and clear of the text, or over it with a shadow where there is
+  no room; a wide table or code block stops as far from the right edge as
   the rail sits from the left (`doclayout.chrome.test.ts`).
 - A deck: plain slides, the titles a bold grotesque set left, quiet
   bullets, a statement slide's kicker kept a kicker.
