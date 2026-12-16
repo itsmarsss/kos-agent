@@ -60,7 +60,7 @@ final class Settings {
     defaults.register(defaults: [
       Key.askFirst: true, Key.hiddenApps: Self.defaultHiddenApps, Key.longest: Durations.defaultLongest,
       Key.promptWait: 60, Key.idle: 3, Key.connect: true,
-      Key.takeover: Takeover.deliberate.rawValue, Key.pace: Pace.shown.rawValue, Key.sounds: true, Key.timeInMenuBar: true,
+      Key.pace: Pace.shown.rawValue, Key.sounds: true, Key.timeInMenuBar: true,
       Key.theme: ThemeChoice.dashboard.rawValue,
     ])
   }
@@ -164,9 +164,9 @@ final class Settings {
     set { flag(newValue, Key.connect) }
   }
 
-  /// What of the owner's own hand pauses KOS.
+  /// What of the owner's own hand pauses KOS. Not registered: absent is the standard, whatever it is now.
   var takeover: Takeover {
-    get { defaults.string(forKey: Key.takeover).flatMap(Takeover.init(rawValue:)) ?? .deliberate }
+    get { Takeover(kept: defaults.string(forKey: Key.takeover)) }
     set { flag(newValue.rawValue, Key.takeover) }
   }
 

@@ -3187,31 +3187,6 @@ li:hover .chats-more,
 /* —— model settings —— */
 .settings { display: flex; flex-direction: column; gap: 0.9rem; }
 .settings > .hint { margin: 0; }
-.settings-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem 0.85rem;
-  background: var(--panel-2);
-  border-radius: var(--r-md);
-}
-
-/* Inside a settings card these were cards of their own, boxed and shaded
-   within a box: the one tab that did not read like the others. A rule and a
-   heading carry the same grouping without the second frame. */
-.set-card-body .settings-group {
-  /* Fields as far apart as a settings row's are, on every tab. */
-  gap: 1.125rem;
-  padding: 0;
-  background: none;
-  border-radius: 0;
-}
-.set-card-body .settings-group + .settings-group {
-  margin-top: 1.1rem;
-  padding-top: 1.1rem;
-  border-top: 1px solid var(--line);
-}
-.set-card-body .settings { gap: 1.1rem; }
 /* Compact by default: these are three short fields, not a form. */
 .settings .kos-field { gap: 0.15rem; display: flex; flex-direction: column; align-items: flex-start; }
 /* In a form the control should fill its field, and its menu drops down. */
@@ -3245,18 +3220,6 @@ li:hover .chats-more,
 }
 /* A subject under a section's head, a step below it: the section's 15/600 over this 14/600. */
 .settings-group-head strong { font-size: var(--text-lg); font-weight: 600; }
-.settings-row { display: flex; gap: 0.6rem; }
-.settings-row .kos-field { flex: 1; min-width: 0; }
-.settings-now {
-  font-size: var(--text-base);
-  color: var(--faint);
-}
-.settings-now code { font-family: var(--mono); color: var(--muted); }
-.settings-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-}
 
 /* An attached image in the transcript, capped so it cannot dwarf the thread. */
 .bubble-image {
@@ -4001,7 +3964,7 @@ li:hover .chats-more,
 /* Settings: a rail of subjects, one card each, each saving on its own. */
 .settings-page {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: 14rem minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
   max-width: var(--page-reading);
@@ -4011,8 +3974,6 @@ li:hover .chats-more,
 }
 /* The search and the rail under it, sticking as the pane scrolls. */
 .set-side { display: flex; flex-direction: column; min-width: 0; position: sticky; top: 1rem; }
-/* The section as a list to pick from, on a narrow window only (below). */
-.set-pick { display: none; }
 .set-rail {
   display: flex;
   flex-direction: column;
@@ -4020,10 +3981,12 @@ li:hover .chats-more,
 }
 .set-rail-item {
   display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.5rem 0.7rem;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
   text-align: left;
+  text-decoration: none;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
@@ -4032,19 +3995,20 @@ li:hover .chats-more,
   font: inherit;
   transition: background var(--hover), color var(--hover);
 }
+/* A search's hit: its name over where it lives. */
+.set-result { flex-direction: column; align-items: stretch; gap: 0.1rem; padding: 0.45rem 0.7rem; }
+.set-rail-ico { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--faint); }
+.set-rail-ico svg { width: 16px; height: 16px; }
+.set-rail-item.is-on .set-rail-ico { color: var(--accent); }
+.set-rail-meta { margin-left: auto; display: inline-flex; align-items: center; }
+.set-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
 .set-rail-item:hover { background: var(--panel-2); color: var(--text); }
 .set-rail-item.is-on {
   background: var(--accent-dim);
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--text);
 }
-.set-rail-group { display: flex; flex-direction: column; gap: 0.15rem; }
-.set-rail-group + .set-rail-group { margin-top: 0.7rem; }
-.set-rail-head {
-  margin: 0 0 0.2rem;
-  padding: 0 0.7rem;
-}
-.set-rail-label { font-size: var(--text-md); font-weight: 500; }
+.set-rail-label { font-size: var(--text-md); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-rail-blurb { font-size: var(--text-sm); color: var(--faint); line-height: 1.35; }
 
 /* Settings fills the window, and the rail and the pane scroll each on their
@@ -4120,18 +4084,6 @@ li:hover .chats-more,
 }
 
 .set-pane { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
-.set-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  overflow: hidden;
-}
-/* A section is a page: the page head over its card. */
-.set-section { --stack: 1rem; display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
-.set-card-body { padding: 1.15rem; display: flex; flex-direction: column; gap: 1.1rem; }
-/* A card's foot is a sheet's (SheetFoot): what it says, then Save last at the right. */
-.set-card .sheet-foot { padding: 0.85rem 1.15rem; background: var(--panel-2); }
-.set-saved { color: var(--ok); font-size: var(--text-base); }
 
 /* A setting: the kit's field, a little airier, its hint a readable measure. */
 .set-field { gap: 0.35rem; }
@@ -4162,9 +4114,6 @@ li:hover .chats-more,
 }
 .set-inline { display: flex; align-items: center; gap: 0.6rem; }
 .set-inline .kos-input { flex: 1; min-width: 0; }
-
-/* KOS's side of a session's rules, apart from the list of computers above it. */
-.device-rules { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 /* What goes under a row's words but outside their press, the row's whole width. */
 .set-field-after { grid-column: 1 / -1; min-width: 0; margin-top: 0.4rem; }
 /* A command to run, on the code block's ground as KOS for Mac draws it: selectable, with Copy at one width whatever it says. */
@@ -4199,22 +4148,6 @@ li:hover .chats-more,
   letter-spacing: 0.18em;
   color: var(--accent);
 }
-.set-select { max-width: 20rem; }
-
-.set-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.55rem 1rem;
-  margin: 0;
-  font-size: var(--text-md);
-}
-.set-facts dt { color: var(--faint); }
-.set-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-/* A hint under a fact needs its own line: inline it ran straight on from the
-   end of the path it was explaining. */
-.set-facts .set-hint { display: block; margin-top: 0.2rem; }
-/* Spend and Models sit inside a card, so they do not need their own frame. */
-.set-card-body .spend { border-top: 0; margin-top: 0; padding-top: 0; }
 
 /* A message sent while a turn was running: taken, not yet answered. */
 /* Dimmed, because it has not been said yet, but not so far down that it
@@ -4426,11 +4359,6 @@ li:hover .chats-more,
 .head-act:hover { color: var(--text); background: var(--panel-2); border-color: var(--line); }
 .head-act[aria-pressed="true"] { color: var(--text); }
 .chats-view-actions, .quickask-head-actions { gap: 0.2rem; }
-
-/* A settings row: the words on the left, the switch and its actions on the
-   right, so a list of switches is a list and not a stack. */
-.set-rows { display: flex; flex-direction: column; }
-.set-rows:empty { display: none; }
 .set-field--row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -4439,8 +4367,6 @@ li:hover .chats-more,
   padding: 0.6rem 0;
   border-top: 1px solid var(--line);
 }
-.set-rows > .set-field--row:first-child { border-top: 0; padding-top: 0; }
-.set-rows > .set-field--row:last-child { padding-bottom: 0; }
 .set-field-text {
   min-width: 0;
   padding: 0;
@@ -4474,22 +4400,6 @@ li:hover .chats-more,
   gap: 0.5rem;
   padding-top: 0.1rem;
 }
-.set-field-control .set-module-actions { margin-top: 0; gap: 0.25rem; align-items: center; }
-.set-field-control .set-module-actions .link {
-  padding: 0.2rem 0.55rem;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  text-decoration: none;
-  transition: color var(--hover), background var(--hover), border-color var(--hover);
-}
-.set-field-control .set-module-actions .link:hover { color: var(--text); background: var(--panel-2); border-color: var(--line); }
-.set-field-control .set-module-actions .link.is-danger { color: var(--danger); }
-.set-field-control .set-module-actions .link.is-danger:hover { background: var(--danger-dim); border-color: var(--danger); }
-/* The words keep the row: anything long (an origin URL, a server's risk and
-   floors) lives under them, so the strip on the right is only the controls. */
-.set-origin { display: block; margin-top: 0.2rem; color: var(--faint); font-size: var(--text-xs); overflow-wrap: anywhere; }
 
 /* Adding skills and servers inside Settings: one area, one way at a time
    (tabs), short lists of compact rows that open on click. Every door used
@@ -5335,15 +5245,6 @@ a.health {
   font-size: var(--text-sm);
 }
 
-/* A bounded number reads as a number, not as a text field that happens to
-   hold digits. */
-.set-limit {
-  width: 8rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.set-saved.is-unsaved { color: var(--warn); }
-
 /* A titled block inside a settings card: how a tab holds several subjects
    without becoming several cards. */
 .set-group + .set-group {
@@ -5483,24 +5384,6 @@ a.health {
   font-size: var(--text-sm);
   cursor: default;
 }
-
-/* Room between the things on the composer's bottom row: they were touching
-   at the left while the middle of the bar sat empty. */
-
-/* Bounded numbers read as a set, not as a column of unrelated questions:
-   four short fields down a page made the tab look longer than it is. */
-.set-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1rem 1.5rem;
-}
-
-@media (max-width: 720px) {
-  .set-grid { grid-template-columns: 1fr; }
-}
-
-/* Allowed hosts, as a list rather than a sentence. */
-.hostlist { display: flex; flex-direction: column; gap: 0.5rem; }
 .hostlist-items {
   list-style: none;
   margin: 0;
@@ -5542,11 +5425,6 @@ a.health {
 /* Sideways resizing pushed the box out of its own drawer, and there is
    nothing to the right of it worth reaching. */
 .cron-editor textarea.kos-input { resize: vertical; min-height: 5rem; }
-/* The schedule and its presets, given room. Squeezed together the cron
-   expression -- the one thing worth reading closely -- had the least. */
-.cron-editor .settings-row { gap: 0.9rem; align-items: start; }
-.cron-editor .settings-row .kos-input { flex: 2; }
-.cron-editor .settings-row .settings-select { flex: 1; min-width: 9rem; }
 /* The drawer already spaces its blocks, so the rule that separates groups
    inside a settings card would space them twice over. */
 .cron-editor .set-group { display: flex; flex-direction: column; gap: 0.8rem; }
@@ -6172,54 +6050,31 @@ a.health {
   .list-table { overflow-x: auto; }
   .list-table table { min-width: 38rem; }
 }
-/* Settings on a phone: the rail is a strip across the top, not a column the
-   card hides under. */
+/* Settings on a phone: the tabs are a page of their own, one line of state
+   each; a tab opens with a way back to them. At a desk, the list is not drawn. */
+.set-index, .set-back { display: none; }
 @media (max-width: 52rem) {
-  /* The search on its own line, then one row of sections under it, the
-     whole sticking under the phone bar. The search sat inside the row,
-     squeezed to a sliver, and made the strip twice the height of its tabs. */
-  .set-side {
-    top: var(--phonebar-h, 0px);
-    z-index: 5;
-    margin: 0 -1rem;
-    padding: 0.5rem 1rem 0.4rem;
-    background: var(--bg);
-    border-bottom: 1px solid var(--line);
-  }
-  .set-search { padding-bottom: 0.4rem; }
-  .set-rail {
-    position: relative;
-    flex-direction: row;
-    gap: 0.25rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .set-rail--found { flex-direction: column; overflow: visible; }
-  .set-rail:not(.set-rail--found) { display: none; }
-  .set-pick { display: block; width: 100%; }
-  .set-pick .sel-button { width: 100%; max-width: none; }
-  .set-rail::-webkit-scrollbar { display: none; }
-  .set-rail-group { flex-direction: row; gap: 0.25rem; }
-  .set-rail-group + .set-rail-group { margin-top: 0; }
-  .set-rail-head { display: none; }
-  .set-rail-blurb { display: none; }
-  .set-rail-item { flex: none; white-space: nowrap; padding: 0.35rem 0.7rem; }
-  /* The section's title first, then the strip, then the section: a page's
-     tabs sit under its head on every page, Settings' too. */
-  .settings-page { display: flex; flex-direction: column; }
-  .settings-page :is(.set-pane-scroll, .set-pane, .set-section) { display: contents; }
-  .set-section > .list-head { order: 0; }
-  .set-side { order: 1; }
-  .set-pane > *, .set-section > * { order: 2; }
+  .set-side { display: none; }
+  .settings-page { display: flex; flex-direction: column; gap: 0.9rem; }
+  .settings-page--root .set-index { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+  .settings-page--root .set-pane-scroll { display: none; }
+  .set-index .set-search { padding-bottom: 0; }
+  .set-index .search-field-input { height: var(--tap); }
+  .set-back { display: inline-flex; align-items: center; gap: 0.2rem; align-self: flex-start; min-height: var(--tap); margin: -0.6rem 0 -0.6rem -0.35rem; padding: 0 0.35rem; color: var(--accent); font-weight: 500; text-decoration: none; }
 }
+.set-index-list a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 0.75rem; min-height: 3.6rem; padding: 0.5rem 0.9rem; color: var(--text); text-decoration: none; }
+.set-index-list a + a { border-top: 1px solid var(--line); }
+.set-index-list a > svg { color: var(--faint); }
+.set-index-mark { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--r-sm); background: var(--accent-dim); color: var(--accent); }
+.set-index-words { display: flex; flex-direction: column; min-width: 0; }
+.set-index-name { font-weight: 500; }
+.set-index-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-index > .list-head { margin-bottom: 0; }
+.set-index-meta { display: inline-flex; align-items: center; }
+.set-index-found .set-results { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 0.3rem; }
 
 /* Settings > Modules: a blueprint's instances, and the box for one more. */
 .set-instances { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
-.set-instance-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-/* A button beside an input is as tall as the input. It used to be the small
-   size, a head shorter than the box it sat next to, all through Settings. */
-.set-instance-new { display: flex; gap: 0.4rem; align-items: stretch; }
-.set-instance-new > .btn,
 .set-install > .btn,
 .ext-row-form > .btn {
   align-self: stretch;
@@ -6228,7 +6083,6 @@ a.health {
   padding: 0 0.85rem;
   font-size: var(--text-md);
 }
-.set-instance-new .kos-input { width: 16rem; max-width: 60vw; }
 
 /* Settings > Modules: installing, and what an installed module can do. */
 .set-install { margin-bottom: 0.5rem; flex-wrap: wrap; }
@@ -6238,8 +6092,6 @@ a.health {
 /* A pasted config is a block, so its box is one. */
 .set-install-json { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; margin: 0.35rem 0 0.5rem; }
 .set-install-json .ops-textarea { width: min(40rem, 100%); font-size: var(--text-sm); }
-.set-module-actions { display: flex; gap: 0.75rem; align-items: baseline; margin-top: 0.35rem; font-size: var(--text-sm); }
-.set-module-actions .link.is-danger { color: var(--danger); }
 
 /* Chats: the landing composer, and the moment after an archive. */
 .chats-welcome-form { width: 100%; }
@@ -6996,9 +6848,6 @@ a.health {
 .browserwin-address:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); }
 .browserwin-address:disabled { opacity: 0.5; }
 
-/* Settings > Browser: a list of folders, and the note on which Chromes read it. */
-.set-browser-found { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); word-break: break-all; }
-
 /* What a pick needs the owner to do once, under its blurb. */
 
 /* What the agent said before it asked, over the ask it belongs to. */
@@ -7179,8 +7028,6 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 /* A select reads in the page's own type; mono was for the few that hold code, and they say so. */
 .sel-button { display: inline-flex; align-items: center; justify-content: space-between; gap: 0.5rem; max-width: 16rem; cursor: pointer; }
 .sel-button .sel-value { font-family: inherit; }
-.settings-row > .kos-input { flex: 1 1 8rem; min-width: 8rem; }
-.settings-row > .sel { flex: 0 1 auto; min-width: 0; }
 
 /* When something runs, as choices: a row of kinds, the kind's few controls, the line in words. */
 .sched { display: flex; flex-direction: column; gap: 0.55rem; }
@@ -8837,25 +8684,15 @@ img.ov-shape { object-fit: fill; }
 .cal-settings-head strong { white-space: nowrap; }
 
 /* —— connections (ConnectionsPanel.tsx) ——
-   Each account a box of its own: the provider's mark, its name with its
-   colour, tags and address, its state and switch; then what it asks of the
-   owner, what KOS reads of it, and what can be done with it. */
-.conn { display: flex; flex-direction: column; gap: 1rem; }
-.conn-list { display: flex; flex-direction: column; gap: 0.75rem; }
-.conn-list:empty { display: none; }
-.conn-card { display: flex; flex-direction: column; gap: 0.75rem; padding: 0.85rem 0.95rem; border: 1px solid var(--line); border-left: 3px solid var(--cal-c); border-radius: var(--r-md); background: var(--panel-2); min-width: 0; }
-.conn-card-head { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
-.conn-card-head .tile { font-weight: 700; font-size: var(--text-md); }
-.conn-card-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.conn-card-name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; min-width: 0; }
-.conn-card-name strong { font-size: var(--text-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+   Each account an item row of Settings' Accounts card: the provider's mark in
+   the account's colour, its name, state and address, what KOS reads of it;
+   then, under it, what it asks of the owner. */
 .conn-card-address { color: var(--muted); font-size: var(--text-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conn-card-state { display: flex; align-items: center; gap: 0.6rem; flex: none; }
 .conn-rename.kos-input { max-width: 18rem; height: var(--control-h-sm); }
 .conn-swatch { flex: none; width: 14px; height: 14px; padding: 0; border-radius: 50%; border: 0; background: var(--cal-c); cursor: pointer; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); transition: transform var(--hover); }
 .conn-swatch:hover { transform: scale(1.15); }
 .conn-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.conn-colours { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-left: calc(32px + 0.7rem); }
+.conn-colours { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 .conn-swatch--pick { width: 20px; height: 20px; }
 .conn-swatch--pick[aria-checked="true"] { box-shadow: 0 0 0 2px var(--panel-2), 0 0 0 4px var(--cal-c); }
 .conn-notes { display: flex; flex-direction: column; gap: 0.5rem; }
@@ -8870,16 +8707,11 @@ img.ov-shape { object-fit: fill; }
 .conn-address-whole code { display: block; font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; user-select: all; }
 .conn-code.command-line { max-width: none; width: auto; padding: 0.35rem 0.35rem 0.35rem 0.75rem; gap: 0.75rem; }
 .conn-code .device-code { font-size: var(--text-2xl); }
-.conn-reads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; font-size: var(--text-base); }
-.conn-reads-label { color: var(--faint); font-size: var(--text-sm); font-weight: 600; }
-.conn-read { display: inline-flex; align-items: center; gap: 0.45rem; }
-.conn-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.65rem; border-top: 1px solid var(--line); }
-.conn-acts .conn-remove { color: var(--danger); }
 .conn-add { display: flex; flex-direction: column; align-items: flex-start; gap: 0.8rem; padding: 0.85rem 0.95rem; border: 1px dashed var(--line-strong); border-radius: var(--r-md); }
 .conn-add-title { font-size: var(--text-md); font-weight: 600; }
 .conn-add .hint { margin: 0; }
 .conn-name.kos-input { width: 18rem; max-width: 100%; }
-.conn-setup { display: flex; flex-direction: column; gap: 0.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.conn-setup { gap: 0.25rem; }
 .conn-app > summary { display: flex; align-items: center; gap: 0.5rem; }
 .conn-app-body { display: flex; flex-direction: column; gap: 0.85rem; padding: 0.25rem 0 0.75rem; }
 .conn-app-body > .hint { margin: 0; }
@@ -8888,21 +8720,50 @@ img.ov-shape { object-fit: fill; }
 .conn-return .conn-client.kos-input { width: 32rem; }
 .conn-steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; line-height: 1.45; max-width: 46rem; }
 @media (max-width: 640px) {
-  .conn-card { padding: 0.75rem; }
-  .conn-card-head { flex-wrap: wrap; }
   /* The state and the switch on one line under the name. */
-  .conn-card-state { width: 100%; justify-content: space-between; padding-left: calc(32px + 0.7rem); }
   .conn-colours { padding-left: 0; }
   /* What it reads: the word over three even columns, never one left on a row. */
-  .conn-reads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem 0.4rem; font-size: var(--text-sm); }
-  .conn-reads-label { grid-column: 1 / -1; }
-  .conn-read { gap: 0.35rem; min-width: 0; }
   /* Actions as even pairs: a lone first one (the main action) takes the row, so Remove always has a partner. */
-  .conn-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
-  .conn-acts > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
-  .conn-acts .btn, .conn-acts .confirm-wrap { width: 100%; justify-content: center; }
-  .conn-acts .btn--ghost { border: 1px solid var(--line); }
   /* The address gets the whole line; Open and Copy go under it. */
   .conn-address-line { flex-wrap: wrap; }
   .conn-address-text { flex-basis: 100%; padding: 0.25rem 0; }
 }
+
+/* Settings' own pieces around the kit's rows (Settings.tsx). */
+.set-pane > .page-tabs { margin-top: -0.25rem; }
+.set-pane > .list-head { margin-bottom: 0; }
+.setting-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.setting-add { display: flex; gap: 0.45rem; align-items: center; max-width: 34rem; }
+.setting-add .kos-input { flex: 1; min-width: 0; height: var(--control-h-sm); }
+.setting-add .btn { height: var(--control-h-sm); }
+.settings-tag-edit { display: flex; flex-direction: column; gap: 0.5rem; }
+.setting-input--mono { font-family: var(--mono); font-size: var(--text-sm); }
+.setting-secret { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; max-width: 34rem; }
+.setting-secret .kos-input { flex: 1 1 14rem; min-width: 0; height: var(--control-h-sm); }
+.setting-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
+.setting-confirm .hint { margin: 0; color: var(--text); }
+.setting-confirm-acts { display: flex; gap: 0.45rem; justify-content: flex-end; }
+/* A fold in a card: its rows open under a quiet head. */
+.settings-fold > summary, .setting-fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 3rem; padding: 0 1.15rem; color: var(--muted); font-weight: 500; cursor: pointer; list-style: none; }
+.settings-fold > summary::-webkit-details-marker, .setting-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold > summary::after, .setting-fold > summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--hover); }
+.settings-fold[open] > summary::after, .setting-fold[open] > summary::after { transform: rotate(45deg); }
+.settings-fold[open] > summary { border-bottom: 1px solid var(--line); }
+.setting-row + .setting-fold, .setting-fold + .setting-row { border-top: 1px solid var(--line); }
+.setting-fold[open] > summary { border-bottom: 1px solid var(--line); }
+/* An account's row: its mark in its own colour, what it reads as tags. */
+.conn-mark { background: color-mix(in srgb, var(--cal-c, var(--accent)) 22%, var(--panel-2)); color: var(--cal-c, var(--accent)); }
+.conn-reads { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.conn-reads .tag { font-size: var(--text-xs); padding: 0.1rem 0.5rem; }
+.conn-reads .tag.is-off { color: var(--faint); text-decoration: line-through; }
+.conn-card .setting-below:empty { display: none; }
+.conn-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
+.conn-confirm .hint { margin: 0; color: var(--text); }
+.conn-confirm .set-inline { justify-content: flex-end; }
+.task-sheet { display: flex; flex-direction: column; }
+.task-sheet .setting-row { padding-inline: 0; }
+.usage-page { display: flex; flex-direction: column; gap: 1rem; }
+/* A catalogue's own head (Add a skill, Add a server) stands for the card's. */
+.settings-card-body > .set-group { margin: 0; padding: 0; border: 0; }
+/* An account's calendars in Settings: its field and Add at the rows' one height. */
+.cal-settings-account .kos-input, .cal-settings-add .btn { height: var(--control-h-sm); box-sizing: border-box; padding-block: 0; }

@@ -36,7 +36,7 @@ export type SearchTarget =
   /** A secret's sheet, by its handle: the name, never the value. */
   | { kind: "secret"; handle: string }
   /** A section of Settings. */
-  | { kind: "settings"; section: string };
+  | { kind: "settings"; section: string; sub?: string };
 
 /** Words to show, and the [start, end) stretches of them that matched. */
 export interface Snippet {

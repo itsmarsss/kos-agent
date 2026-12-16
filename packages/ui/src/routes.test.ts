@@ -37,9 +37,11 @@ describe("parseRoute", () => {
     // The tabs read Knowledge, Schedule and Activity; the routes were named
     // after their tables, so those URLs silently rendered Home.
     expect(parseRoute("#/knowledge")).toEqual({ name: "memory" });
-    // A settings section is a place you can be sent to, so it has a hash.
-    expect(parseRoute("#/settings/modules")).toEqual({ name: "settings", section: "modules" });
-    expect(hrefFor({ name: "settings", section: "modules" })).toBe("#/settings/modules");
+    // A settings tab is a place you can be sent to, so it has a hash; an old tab's lands where its settings went.
+    expect(parseRoute("#/settings/security")).toEqual({ name: "settings", section: "security" });
+    expect(parseRoute("#/settings/modules")).toEqual({ name: "settings", section: "extensions", sub: "modules" });
+    expect(hrefFor({ name: "settings", section: "extensions", sub: "modules" })).toBe("#/settings/extensions/modules");
+    expect(parseRoute("#/usage")).toEqual({ name: "usage" });
     expect(parseRoute("#/schedule")).toEqual({ name: "crons" });
     // A job by name, as an @schedule: chip links to it; built back the same way.
     expect(parseRoute("#/schedule/Email%20Amy%20Reminder")).toEqual({ name: "crons", job: "Email Amy Reminder" });
@@ -148,14 +150,14 @@ describe("the frame a page sits in", () => {
 });
 
 describe("the nav's sections", () => {
-  it("keeps seven in view and folds the three a day rarely needs, losing none", () => {
+  it("keeps seven in view and folds the four a day rarely needs, losing none", () => {
     const by = (section: string): string[] => NAV.filter((n) => n.section === section).map((n) => n.label);
     expect(by("daily")).toEqual(["Chats", "Inbox", "Calendar", "Projects"]);
     expect(by("library")).toEqual(["Artifacts", "Files", "Memory"]);
-    expect(by("system")).toEqual(["Blobs", "Runs", "Secrets"]);
+    expect(by("system")).toEqual(["Blobs", "Runs", "Secrets", "Usage"]);
     expect(by("home")).toEqual(["Overview"]);
     // Every page the nav had is still in it, so the palette, built from it, still goes to each.
-    expect(NAV.map((n) => n.route.name).sort()).toEqual(["artifacts", "blobs", "calendar", "chats", "files", "history", "home", "inbox", "memory", "projects", "secrets"]);
+    expect(NAV.map((n) => n.route.name).sort()).toEqual(["artifacts", "blobs", "calendar", "chats", "files", "history", "home", "inbox", "memory", "projects", "secrets", "usage"]);
   });
 });
 

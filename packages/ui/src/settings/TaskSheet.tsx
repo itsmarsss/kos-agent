@@ -1,0 +1,48 @@
+import { providerWord } from "@kos/shared";
+import { SettingRow, SheetFoot } from "@kos/kit";
+import { useState, type ReactElement } from "react";
+
+import type { TaskModelSetting } from "../api.js";
+import { Drawer } from "../Drawer.js";
+import { Select } from "../Select.js";
+
+export type TaskKey = "reasoning" | "cheap" | "screen";
+
+/** One task's model, edited in a sheet: provider, model, thinking and token limit, saved together. */
+export function TaskSheet({ task, setting, route, providers, efforts, models, onClose, onSave }: { task: { key: TaskKey; label: string }; setting: TaskModelSetting; route: { provider: string; model: string } | undefined; providers: string[]; efforts: string[]; models: string[]; onClose: () => void; onSave: (next: TaskModelSetting) => void }): ReactElement {
+  const [draft, setDraft] = useState<TaskModelSetting>(setting);
+  const put = (patch: TaskModelSetting): void => setDraft((d) => {
+    const next = { ...d, ...patch };
+    for (const k of Object.keys(next) as (keyof TaskModelSetting)[]) if (next[k] === undefined || next[k] === "") delete next[k];
+    return next;
+  });
+  return (
+    <Drawer
+      open
+      title={task.label}
+      subtitle={route ? `In use now: ${providerWord(route.provider)}, ${route.model}` : "Left blank, each uses its provider's usual."}
+      onClose={onClose}
+      footer={<SheetFoot onCancel={onClose} primary={<button type="button" className="btn btn--primary" onClick={() => onSave(draft)}>Save</button>} />}
+    >
+      <div className="task-sheet">
+        <SettingRow label="Provider" wide>
+          <Select label="Provider" value={draft.provider ?? ""} options={[{ value: "", label: route ? `As now (${providerWord(route.provider)})` : "The usual one" }, ...providers.map((p) => ({ value: p, label: providerWord(p) }))]} onChange={(provider) => put({ provider })} />
+        </SettingRow>
+        <SettingRow label="Model" description="The provider's name for it." wide>
+          <input className="kos-input" list={`models-${task.key}`} aria-label="Model" placeholder={route ? `${route.model}, as now` : "The provider's usual model"} value={draft.model ?? ""} onChange={(e) => put({ model: e.target.value })} />
+          <datalist id={`models-${task.key}`}>
+            {models.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </SettingRow>
+        <SettingRow label="Thinking" wide>
+          <Select label="Thinking" value={draft.effort ?? ""} options={[{ value: "", label: "Usual" }, ...efforts.map((e) => ({ value: e, label: e }))]} onChange={(effort) => put({ effort })} />
+        </SettingRow>
+        <SettingRow label="Token limit" description="The most it may write in one answer." wide>
+          <input className="kos-input setting-num" inputMode="numeric" aria-label="Token limit" placeholder="Usual" value={draft.maxTokens ?? ""} onChange={(e) => put({ maxTokens: e.target.value ? Number(e.target.value) : undefined })} />
+        </SettingRow>
+      </div>
+    </Drawer>
+  );
+}

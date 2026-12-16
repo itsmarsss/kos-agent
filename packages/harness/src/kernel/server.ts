@@ -36,6 +36,7 @@ import {
   BEHAVIOUR_LIMITS,
   parseBehaviour,
   storedBehaviour,
+  type Behaviour,
 } from "./behaviour.js";
 import { BUILD_SETTINGS_KEY, orchestratorId } from "./kernel.js";
 import { FILE_MAX_BYTES, parseAttachments } from "./attachments.js";
@@ -55,6 +56,7 @@ import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
+import { hostFacts } from "./hostfacts.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
@@ -170,6 +172,8 @@ export interface ApiExtension {
 export interface DashboardServerOptions {
   /** What shows a file in the Mac's Finder (reveal.ts): the host's own unless a test gives another. */
   opener?: Opener;
+  /** Whether KOS runs in the container (hostfacts.ts): the host's own answer unless a test gives another. */
+  contained?: boolean;
   /** Directory of built UI assets (vite dist). When set, non-/api paths are served. */
   staticDir?: string;
   /** How the catalogue reaches GitHub and the MCP registry. The platform's fetch unless a test says otherwise. */
@@ -846,6 +850,7 @@ export async function handleApiRequest(
       // A surface that could not start says why here, where Settings can
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
+      host: hostFacts(options.opener ?? hostOpener(), options.contained),
     });
   }
 
@@ -941,7 +946,14 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/settings/behaviour") {
     // Parsed, not trusted: these govern spend and runaway loops, so every
     // number is clamped to a range before it is stored.
-    const behaviour = parseBehaviour(body.behaviour ?? body);
+    // A patch over what is kept: a change to one value never writes back a stale copy of the rest,
+    // so two changes in quick succession both hold. A whole object is a patch of every value.
+    const raw = body.behaviour ?? body;
+    const patch: Record<string, unknown> = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+    const { screenSteps, ...kept }: Partial<Behaviour> = kernel.behaviour();
+    // Screen steps left at their own default follow a change to the steps in a turn, as they do unset.
+    const following = "maxSteps" in patch && !("screenSteps" in patch) && screenSteps === 4 * (kept.maxSteps ?? 0);
+    const behaviour = parseBehaviour({ ...kept, ...(following ? {} : { screenSteps }), ...patch });
     kernel.settings.set(BEHAVIOUR_KEY, storedBehaviour(behaviour));
     return ok({ behaviour });
   }
@@ -1025,7 +1037,10 @@ export async function handleApiRequest(
     const id = queryParams(req.url).get("id") ?? undefined;
     // Reading the list starts the engine: only for the dashboard's own page (its write key) or the owner's token.
     const start = holdsToken(req, options) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
-    return ok((await kernel.chatModels(id, { start })) ?? { engine: kernel.behaviour().engine });
+    // For builds: the engine's list whichever engine answers chats, since a build always runs on it.
+    const builds = queryParams(req.url).get("for") === "builds";
+    // Listing for a build never starts an engine that answers no chats: what it listed last, or nothing.
+    return ok((await kernel.chatModels(id, { start: start && !(builds && kernel.behaviour().engine !== "sdk"), builds })) ?? { engine: kernel.behaviour().engine });
   }
 
   /** The owner's default model on the chat engine, under any chat's own. */
@@ -2389,6 +2404,8 @@ export async function handleApiRequest(
       settings,
       sitesUrl: sitesBaseUrl() ?? null,
       routes: kernel.routes() ?? null,
+      // Where KOS runs, so a setting can say it means nothing here, or that the VM sets it.
+      host: hostFacts(options.opener ?? hostOpener(), options.contained),
     });
   }
 
@@ -2429,7 +2446,8 @@ export async function handleApiRequest(
   }
 
   if (method === "POST" && path === "/api/settings/profile") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
+    // Either may come alone, so a change to one never writes back a stale copy of the other.
+    const name = typeof body.name === "string" ? body.name.trim() : kernel.profile.name;
     const timezone = typeof body.timezone === "string" ? body.timezone.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     // Checked against the runtime rather than a list: a timezone this machine

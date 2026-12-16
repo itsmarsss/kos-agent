@@ -1,11 +1,12 @@
-import { Pill, Switch, toast, When } from "@kos/kit";
+import { Pill, SettingRow, Switch, toast, When } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
-import { ConfirmButton, FieldRow } from "./kit.js";
+import { ConfirmButton } from "./kit.js";
+import { Row } from "./settings/rows.js";
 import { currentSubscription, isStandalone, platform, pushApi, pushSupport, subscribeHere, unsubscribeHere, useInstallPrompt, type PushBrowser, type PushSupport } from "./pwa.js";
 
 /**
- * The dashboard on a phone (docs/pwa.md), under Settings, Devices: how to
+ * The dashboard on a phone (docs/pwa.md), rows of Settings, Devices, Phones: how to
  * put it on the Home Screen, this browser's notifications from KOS, and
  * each browser that has them, to revoke.
  */
@@ -43,33 +44,33 @@ export function PhoneApp(): ReactElement {
   };
 
   return (
-    <div className="set-group device-rules">
-      <h2>KOS on this phone</h2>
+    <>
       <InstallHint />
-      <FieldRow label="Notifications on this phone" hint={notifyHint(support)} badge={here ? <Pill tone="ok">on</Pill> : null}>
-        <Switch label="Notifications on this phone" on={here !== null} disabled={support !== "ok" || busy} onChange={turn} />
-      </FieldRow>
-      {here && (
-        <div className="set-inline">
+      <Row label="Notifications on this phone" scope="this-browser" description={notifyHint(support)} {...(here ? { pills: <Pill tone="ok">on</Pill> } : {})}>
+        {here && (
           <button
             type="button"
-            className="btn btn--sm"
+            className="btn btn--sm btn--ghost"
             onClick={() => void pushApi.test(here).then((r) => (r.sent ? toast.success("Sent. It should show in a moment.") : toast.warning("The push service did not take it; try turning notifications off and on.")), (err: unknown) => toast.error(err))}
           >
             Send a test
           </button>
-        </div>
-      )}
-      {browsers && browsers.length > 0 && (
-        <div className="set-rows">
-          {browsers.map((b) => (
-            <FieldRow key={b.id} label={b.label} badge={<>{b.id === here && <Pill tone="accent">this one</Pill>}{remembers && !b.session && <Pill tone="muted">not remembered</Pill>}</>} hint={<>{remembers && !b.session ? "Turned on in a browser KOS does not remember: it stops when the token changes. " : null}On since <When at={b.createdAt} />{b.lastSentAt ? <>, last notified <When at={b.lastSentAt} /></> : null}</>}>
-              <ConfirmButton label="Revoke" confirmLabel="Revoke" text={`${b.label} gets no more notifications from KOS.`} onConfirm={() => void pushApi.revoke(b.id).then(load, load)} />
-            </FieldRow>
-          ))}
-        </div>
-      )}
-    </div>
+        )}
+        <Switch label="Notifications on this phone" on={here !== null} disabled={support !== "ok" || busy} onChange={turn} />
+      </Row>
+      {(browsers ?? []).map((b) => (
+        <SettingRow
+          key={b.id}
+          label={b.label}
+          field="Notifications on this phone"
+          mark={b.label.charAt(0).toUpperCase()}
+          pills={<>{b.id === here && <Pill tone="accent">This browser</Pill>}{remembers && !b.session && <Pill tone="muted">not remembered</Pill>}</>}
+          description={<>{remembers && !b.session ? "Turned on in a browser KOS does not remember: it stops when the token changes. " : null}Notified since <When at={b.createdAt} />{b.lastSentAt ? <>, last <When at={b.lastSentAt} /></> : null}</>}
+        >
+          <ConfirmButton label="Revoke" className="btn btn--sm btn--ghost" confirmLabel="Revoke" text={`${b.label} gets no more notifications from KOS.`} onConfirm={() => void pushApi.revoke(b.id).then(load, load)} />
+        </SettingRow>
+      ))}
+    </>
   );
 }
 
@@ -87,14 +88,14 @@ function notifyHint(support: PushSupport): string {
 }
 
 /** How to put KOS on this phone's Home Screen: Chrome's own prompt where it offers one, else the steps for the platform. */
-function InstallHint(): ReactElement | null {
+function InstallHint(): ReactElement {
   const install = useInstallPrompt();
-  if (isStandalone()) return <p className="hint">KOS is open from the Home Screen.</p>;
+  if (isStandalone()) return <SettingRow label="Install KOS on this phone" pills={<Pill tone="ok">Installed</Pill>} description="KOS is open from the Home Screen." />;
   const where = platform();
   return (
-    <FieldRow
+    <SettingRow
       label="Install KOS on this phone"
-      hint={
+      description={
         install
           ? "KOS opens on its own, full screen, from the Home Screen, and can notify you."
           : where === "ios"
@@ -109,6 +110,6 @@ function InstallHint(): ReactElement | null {
           Install
         </button>
       ) : null}
-    </FieldRow>
+    </SettingRow>
   );
 }

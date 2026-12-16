@@ -328,7 +328,7 @@ could have triggered.
 | Dec 15 | VM review | H | The docker group, and anything given the Docker socket (Dokploy), is root on the VM and reads all of KOS. | No one in the group, Docker with sudo, KOS never under Dokploy. Documented in setup.md 5d. |
 | Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
 | Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
-| Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
+| Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Models would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
 | Dec 15 | #663 re-audit | L | A revoked session's socket was sent a close and kept handling messages for up to 30 s while the close waited on the other end. | Cut at once after the close, and a socket not open hears nothing. |
 | Dec 15 | #663 re-audit | L, injection | The browser tools checked for KOS only where a call ended: a visit's earlier page, an act's steps after one landed on KOS, and a watch read whatever a redirect reached, so a public page redirecting to the dashboard handed back its text. | Checked at every landing of a visit, before each step of every act (not only one held to a site or grant), after a failed or stopped act, and where a watch lands, before it is read or kept. |
 | Dec 15 | #663 re-audit | L | KOS for Chrome compared loopback names literally, so KOS paired as 127.0.0.1 was not known at localhost. | Every loopback name (localhost, *.localhost, 127.0.0.0/8, ::1) is one host for the match. |
@@ -370,6 +370,8 @@ could have triggered.
 | Dec 16 | cloud browser | M | A viewer on the VM could hand the browser, and the sessions in it, to anyone who reaches it. | websockify basic auth on page and socket, password from a root-owned file, published on 127.0.0.1, `tailscale serve` HTTPS, owner-only policy; VNC on a 0600 socket, no port. |
 | Dec 16 | cloud browser | M, injection | A page KOS opens in the cloud browser could reach the cloud metadata service, the Docker host, other containers, KOS's sites or the tailnet. | Firewall before the capabilities drop: KOS's 4317 alone among private addresses, IPv6 off, `file://` blocked; `tag:kos` given no grant as a source. |
 | Dec 16 | cloud browser | L | A Chrome could claim to be the cloud browser. | Superseded by #666 audit H: the role is the pairing code's, never the device's word. |
+| Dec 16 | #670 | M | Settings saved a Behaviour value by posting the whole object the page held, which the host stored over what it kept: two changes in quick succession, the second carried a stale copy of the first, so a safety switch (try to fix failures, scheduled posts unasked, background memory, the engine) could flip back while both toasts said saved. The profile's name and time zone the same. | `POST /api/settings/behaviour` and `/api/settings/profile` merge a patch over what is kept; the page sends the one value changed. Tests: two changes in flight both hold. |
+| Dec 16 | #670 | L | An older toast's Undo put back the value from before its change, wiping a later change to the same setting. | One live Undo per setting: a newer change puts the older toast away, an answer to an earlier write arriving late is not shown, and Undo acts only while what it set is still what is kept. |
 
 ## Connected accounts
 
@@ -702,7 +704,7 @@ What it does and does not hold:
 
 - **Theft of the cookie is theft of the token (M), until revoked.** In
   that browser the cookie reads and changes everything the token does,
-  for up to 90 days from its last use. Mitigations: Settings, Network
+  for up to 90 days from its last use. Mitigations: Settings, Security
   lists every remembered browser with Revoke, and Sign out this browser;
   `kos sessions list|revoke <id>|revoke-all`; a new token signs every
   browser out; Remember can be unticked on a computer that is not the

@@ -187,7 +187,7 @@ record of what a reply was looking at.
 **Your own tabs.** The strip ends in a **+**: a tab of your own, nobody's
 until you send an agent to it. Under the strip is an address bar with
 back, forward and reload beside it: type an address and it goes there,
-type words and they are searched (DuckDuckGo unless Settings > Browser
+type words and they are searched (DuckDuckGo unless Settings > Devices > Browser
 says otherwise), press Enter with no tab open and one is made. Every tab
 has an **x**; closing an agent's gives it a fresh one on its next step.
 Your tabs are dashed in the strip and are never closed for being idle.
@@ -200,7 +200,7 @@ on another agent's. The chip in the thread opens the window on that tab.
 Agents can list tabs (`browser.tabs`) and open a second one of their own
 (`browser.new_tab`); an agent's tabs all close together when it idles out.
 
-**Settings > Browser** runs the Chrome: show its window on this machine
+**Settings > Devices > Browser** runs the Chrome: show its window on this machine
 (headless otherwise), which binary to run, unpacked extension folders,
 and the address bar's search. Extensions live in KOS's own profile and
 stay. The sure way to install one is to show the window, open
@@ -481,36 +481,48 @@ and Forget sit on a row under the pointer; a row opens the whole claim.
 
 ## Settings
 
-Grouped by what you came to do.
+Nine tabs in one flat rail, each opening with a strip of three facts; a tab
+that needs the owner shows a dot or a count beside its name. A search finds
+any row by a few letters (`settingsindex.ts`). Every old address
+(`#/settings/providers`, `#/settings/spend`, ...) lands on its new home.
 
-- **Account**: You (name, timezone), Providers (keys, shown by their last four
-  characters), Models (engine, which model answers each class, the custom
-  endpoint, the classifier).
-- **Conduct**: Conversation (history budget, exchanges kept, tool result
-  cap), Behaviour (fix failures on its own, steps per turn, unattended
-  limits, background memory extraction, how sure the tidy job must be to
-  settle a memory question alone), Appearance (dark, light or system, KOS's own, which
-  every tab and every device following the dashboard draws; each tab
-  reports the palette it draws in, System read in its browser, to
-  `POST /api/settings/theme/drawn` (`{ "drawn": "light" | "dark" }`) on
-  load, on a change of theme and on a change of the browser's appearance,
-  once per half second at most and only when it differs from what the
-  status last said, so a device set to the dashboard looks as it does; with
-  several open, the latest report wins; KOS keeps it until another report
-  replaces it, and a tab says its own at once when the status has none; density; KOS's face: its colour, eyes and gait, kept in the workspace so
-  every screen and the tab icon agree).
-- **Extensions**: Skills (all of them, or one project's own, scripts,
-  prompt skills, promoted, or switched off; a script says whether it is
-  promoted; Open shows the file in Files; on by default; off keeps the
-  folder), Modules
-  (built-ins to switch, workspace modules to switch on, blueprints with
-  their instances, install from a git URL or folder).
-- **Access**: Permissions (every Always you said, revocable), Network (ports,
-  bind address, hosts the agent may fetch).
-- **Housekeeping**: Spend (tokens by model, rates), Workspace (where
-  everything lives, halt and resume, and Restart KOS: the host restarts
-  once no chat is mid-turn and no coding agent is running, so nothing is
-  cut; the page says what it is waiting on, and Cancel takes it back).
+- **General**: Needs you (sign-ins, the vault, a halt), You (name, time
+  zone, owner id, standing rules), Appearance (theme, density for this
+  browser, KOS's face). The theme is KOS's own, which every tab and every
+  device following the dashboard draws; each tab reports the palette it draws
+  in, System read in its browser, to `POST /api/settings/theme/drawn`
+  (`{ "drawn": "light" | "dark" }`) on load, on a change of theme and on a
+  change of the browser's appearance, once per half second at most and only
+  when it differs from what the status last said.
+- **Models**: the chat engine, its default model and thinking, the build
+  model (from the engine's own list), each task's model in an Edit sheet,
+  provider keys, your own server, the classifier folded away, a link to Usage.
+- **Connections**: Accounts, Channels (Discord, iMessage, webhooks),
+  Calendars.
+- **Devices**: paired devices and Add a device or the cloud browser,
+  sessions, which browser KOS works in and KOS's own Chrome, phones, updates.
+- **Behaviour**: unattended work, approvals, effort, builds.
+- **Memory & context**: what a chat rereads, background memory, undo.
+- **Security**: the dashboard token and remembered browsers, the network,
+  sites KOS may reach, remembered approvals, the vault, a danger zone.
+- **Extensions**: Skills, MCP servers, Modules; Remove asks first.
+- **System**: where KOS runs, Show in Finder on a Mac host, Restart KOS (once
+  no chat is mid-turn and no coding agent is running; the page says what it
+  waits on, and Cancel takes it back), and Halt KOS in a danger zone.
+
+One save model: a change is written as it is made and its toast carries
+Undo; a failure says why and the control goes back. Write-only secrets keep
+Replace and their own Save; flows keep their steps; the danger zone asks.
+`GET /api/settings` carries `host` (`contained`, `platform`, `finder`,
+`imessage`): on a VM a Mac-host row is left out (General says how many,
+with Show them) or greyed with a "Mac host only" pill, and what the compose
+file sets is read-only, "Set by the VM".
+
+What KOS spent is a page of its own, **Usage**, under the sidebar's System
+group: tokens by model and by day, and the rates they cost.
+
+On a phone the tabs are a page with a line of state each, and a tab opens
+with a way back.
 
 ## Phone width
 

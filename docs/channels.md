@@ -123,7 +123,7 @@ its buttons and a line saying where it came from).
 under its own name and wearing its own face, through a webhook of its own
 in the channel, not as the bot, and the story of its steps is told the
 same way, so a turn reads as one speaker. The bot itself wears KOS's face,
-the one set under Settings, Appearance, and changes it when that does.
+the one set under Settings, General, Appearance, and changes it when that does.
 `Projects` holds a
 channel per project, its orchestrator, so "add a tracker for this" said
 there lands in that project; and under each project's channel, a thread
@@ -363,7 +363,7 @@ Your note-to-self thread, read from Messages' database and written through
 Messages.app. The reader binds every query to that one thread in the SQL
 itself. Needs Full Disk Access and Automation permission for Messages; under
 launchd, the `node` binary itself needs Full Disk Access. When the host
-cannot read the database it says so at start and on Settings > Providers,
+cannot read the database it says so at start and on Settings > Connections > Channels,
 naming the permission and the binary that needs it, and runs on without
 iMessage.
 

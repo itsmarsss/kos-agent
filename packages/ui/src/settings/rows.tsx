@@ -1,0 +1,271 @@
+import { IconButton, InfoIcon, Menu, MoreIcon, Pill, ScopePill, SettingRow, Switch, type InstantControl, type SettingRowProps } from "@kos/kit";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
+
+import type { RowScope } from "../settingsindex.js";
+import { useScope } from "./data.js";
+import { rowState } from "./scope.js";
+
+/**
+ * A setting row that knows where KOS runs: left out, greyed and explained,
+ * or read-only as its scope says (scope.ts), with its scope's pill.
+ */
+export interface RowProps extends SettingRowProps {
+  label: string;
+  scope?: RowScope;
+  onVm?: "hide" | "explain";
+  /** What stands in its place on a VM, said instead of its description when it is greyed. */
+  explain?: ReactNode;
+  /** The value shown read-only where the VM sets it. */
+  fixed?: ReactNode;
+}
+
+export function Row({ scope, onVm, explain, fixed, pills, description, children, ...rest }: RowProps): ReactElement | null {
+  const { host, showHidden } = useScope();
+  const state = rowState(scope, host, onVm, showHidden);
+  if (state === "hidden") return null;
+  const pill = scope === "this-browser" ? <ScopePill kind="this-browser" /> : state === "explained" ? <ScopePill kind="mac-host" /> : state === "read-only" ? <ScopePill kind="vm-config" /> : null;
+  const allPills = pill || pills ? <>{pills}{pill}</> : undefined;
+  if (state === "explained") return <SettingRow {...rest} off pills={allPills} description={explain ?? description} />;
+  if (state === "read-only") return <SettingRow {...rest} pills={allPills} description={description}>{fixed}</SettingRow>;
+  return (
+    <SettingRow {...rest} pills={allPills} description={description}>
+      {children}
+    </SettingRow>
+  );
+}
+
+/** A switch row, saved as it is flipped. */
+export function SwitchRow({ control, label, ...rest }: Omit<RowProps, "children"> & { control: InstantControl<boolean> | null }): ReactElement | null {
+  return (
+    <Row label={label} {...rest}>
+      <Switch label={label} on={control?.value ?? false} disabled={!control} onChange={(on) => control?.set(on)} />
+    </Row>
+  );
+}
+
+/**
+ * A number, saved on blur or Enter. What is typed is sent as a whole
+ * number; the host holds it to its range and the field shows what it kept.
+ */
+export function NumberRow({ control, label, unit, range, after, ...rest }: Omit<RowProps, "children"> & { control: InstantControl<number> | null; unit?: string; range?: readonly [number, number]; after?: ReactNode }): ReactElement | null {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? (control ? String(control.value) : "");
+  const commit = (): void => {
+    if (draft === null || !control) return;
+    const n = Number(draft.trim());
+    setDraft(null);
+    if (draft.trim() === "" || !Number.isFinite(n)) return;
+    control.set(Math.round(n));
+  };
+  return (
+    <Row label={label} {...rest}>
+      <input
+        className="kos-input setting-num"
+        inputMode="numeric"
+        aria-label={label}
+        disabled={!control}
+        value={shown}
+        {...(range ? { min: range[0], max: range[1], title: `${range[0].toLocaleString("en")} to ${range[1].toLocaleString("en")}` } : {})}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+          if (e.key === "Escape") setDraft(null);
+        }}
+      />
+      {/* Always there, so a column of numbers lines up whether each has a unit or not. */}
+      <span className="setting-unit" aria-hidden={unit ? undefined : true}>
+        {unit}
+      </span>
+      {after}
+    </Row>
+  );
+}
+
+/** A line of text, saved on blur or Enter; Escape puts back what is kept. */
+export function TextRow({ control, label, placeholder, mono = false, ...rest }: Omit<RowProps, "children"> & { control: InstantControl<string> | null; placeholder?: string; mono?: boolean }): ReactElement | null {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (): void => {
+    if (draft === null || !control) return;
+    setDraft(null);
+    control.set(draft.trim());
+  };
+  return (
+    <Row label={label} wide {...rest}>
+      <input
+        className={`kos-input${mono ? " setting-input--mono" : ""}`}
+        aria-label={label}
+        spellCheck={false}
+        disabled={!control}
+        placeholder={placeholder}
+        value={draft ?? control?.value ?? ""}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+          if (e.key === "Escape") setDraft(null);
+        }}
+      />
+    </Row>
+  );
+}
+
+/** A key's state in its pill: its last four, or Not set. */
+export function KeyPill({ masked }: { masked: string | null | undefined }): ReactElement {
+  return masked ? <Pill tone="ok">{masked}</Pill> : <Pill>Not set</Pill>;
+}
+
+/**
+ * A write-only secret: Replace opens a field with its own Save, and nothing
+ * of it is ever held in the page, so there is no Undo. Clear sits beside it
+ * when one is set, behind a confirm where losing it would lock the owner out.
+ */
+export function SecretRow({ label, masked, description, save, clear, placeholder, field }: { label: string; masked: string | null | undefined; description?: ReactNode; save: (value: string) => Promise<unknown>; clear?: ReactNode; placeholder?: string; field?: string }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <SettingRow
+      label={label}
+      {...(field ? { field } : {})}
+      pills={<KeyPill masked={masked} />}
+      description={description}
+      wide={open}
+      below={
+        open ? (
+          <form
+            className="setting-secret"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem("value") as HTMLInputElement;
+              const value = input.value.trim();
+              if (!value) return;
+              setBusy(true);
+              setProblem(null);
+              void save(value).then(
+                () => {
+                  input.value = "";
+                  setOpen(false);
+                },
+                (err: unknown) => setProblem(err instanceof Error ? err.message : String(err)),
+              ).finally(() => setBusy(false));
+            }}
+          >
+            <input name="value" className="kos-input" type="password" autoComplete="new-password" spellCheck={false} aria-label={`New ${label}`} placeholder={placeholder ?? "Paste it here"} autoFocus />
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn--sm btn--primary" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+            {problem && (
+              <span className="field-error" role="alert">
+                {problem}
+              </span>
+            )}
+          </form>
+        ) : undefined
+      }
+    >
+      {!open && (
+        <>
+          <button type="button" className="btn btn--sm" onClick={() => setOpen(true)}>
+            {masked ? "Replace" : "Set"}
+          </button>
+          {masked && clear}
+        </>
+      )}
+    </SettingRow>
+  );
+}
+
+/** A note under a card's rows: the VM rule, what is folded away. */
+export function Note({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <>
+      <InfoIcon size={15} title="" />
+      <span>{children}</span>
+    </>
+  );
+}
+
+/** One choice in a row's ⋯ menu; `confirm` asks in the row before it acts (a remove). */
+export interface RowAction {
+  label: string;
+  act: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+  confirm?: { text: string; yes: string };
+}
+
+/**
+ * A row of a list (a skill, a server, a module) with its control at the
+ * right and the rest in a ⋯ menu. What cannot be undone asks first, in the
+ * row, with Cancel first and focused.
+ */
+export function MenuRow({ actions, children, below, ...rest }: SettingRowProps & { label: string; actions: RowAction[] }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState<RowAction | null>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const label = rest.label;
+  return (
+    <SettingRow
+      {...rest}
+      below={
+        asking || below ? (
+          <>
+            {below}
+            {asking?.confirm && (
+              <div className="setting-confirm" role="alertdialog" aria-label={asking.label}>
+                <p className="hint">{asking.confirm.text}</p>
+                <div className="setting-confirm-acts">
+                  <button type="button" className="btn btn--sm btn--ghost" autoFocus onClick={() => setAsking(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--danger"
+                    onClick={() => {
+                      const go = asking.act;
+                      setAsking(null);
+                      go();
+                    }}
+                  >
+                    {asking.confirm.yes}
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {children}
+      <IconButton tone="bare" ref={more} label={`More for ${label}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <MoreIcon size={14} title="" />
+      </IconButton>
+      <Menu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={more}
+        label={`${label}'s actions`}
+        items={actions.map((a) => ({
+          label: a.confirm ? `${a.label}…` : a.label,
+          ...(a.danger ? { danger: true, divided: true } : {}),
+          ...(a.disabled ? { disabled: true } : {}),
+          act: () => {
+            setOpen(false);
+            if (a.confirm) setAsking(a);
+            else a.act();
+          },
+        }))}
+      />
+    </SettingRow>
+  );
+}

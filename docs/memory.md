@@ -42,7 +42,7 @@ has a brief you can read and edit on the Schedule page.
   archives what has gone stale, writes the pages. A contradiction it
   cannot settle from the values, or a project claim that may be true
   everywhere, it flags with what it would do and how sure it is. Sure
-  enough (Settings, Behaviour: 80% by default) and it does that itself,
+  enough (Settings, Memory & context: 80% by default) and it does that itself,
   on the record as KOS's under Memory, Decisions; below that the question
   comes to the Inbox with the lean in front of you. A lean to leave things
   as they are is carried out without asking, since nothing changes. A

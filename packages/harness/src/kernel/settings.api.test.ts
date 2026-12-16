@@ -53,6 +53,34 @@ describe("saving settings", () => {
     });
   });
 
+  describe("Behaviour, as a patch", () => {
+    it("keeps both of two changes sent one after the other, each naming only its own value", async () => {
+      await Promise.all([post("/api/settings/behaviour", { behaviour: { autoFix: true } }), post("/api/settings/behaviour", { behaviour: { memoryExtraction: true } })]);
+      expect(kernel.behaviour()).toMatchObject({ autoFix: true, memoryExtraction: true });
+      await post("/api/settings/behaviour", { behaviour: { engine: "sdk" } });
+      expect(kernel.behaviour()).toMatchObject({ autoFix: true, memoryExtraction: true, engine: "sdk" });
+    });
+
+    it("moves screen steps left at their default with the steps in a turn, and keeps ones set by hand", async () => {
+      await post("/api/settings/behaviour", { behaviour: { maxSteps: 20 } });
+      expect(kernel.behaviour().screenSteps).toBe(80);
+      await post("/api/settings/behaviour", { behaviour: { screenSteps: 90 } });
+      await post("/api/settings/behaviour", { behaviour: { maxSteps: 12 } });
+      expect(kernel.behaviour().screenSteps).toBe(90);
+    });
+  });
+
+  describe("the profile, as a patch", () => {
+    it("changes the name or the time zone alone, and refuses an empty name", async () => {
+      await post("/api/settings/profile", { name: "Alex", timezone: "Europe/Lisbon" });
+      await post("/api/settings/profile", { name: "Sam" });
+      expect(kernel.profile).toMatchObject({ name: "Sam", timezone: "Europe/Lisbon" });
+      await post("/api/settings/profile", { timezone: "UTC" });
+      expect(kernel.profile).toMatchObject({ name: "Sam", timezone: "UTC" });
+      expect((await post("/api/settings/profile", { name: "  " })).status).toBe(400);
+    });
+  });
+
   describe("retention", () => {
     it("saves what it is given", async () => {
       const res = await post("/api/settings/retention", {

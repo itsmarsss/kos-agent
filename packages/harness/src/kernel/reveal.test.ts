@@ -208,6 +208,9 @@ describe("showing a file in Finder", () => {
     expect(run).not.toHaveBeenCalled();
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { opener: linux })).body).toMatchObject({ finder: false });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { opener })).body).toMatchObject({ finder: true });
+    // Settings reads the same, with whether KOS runs in the container, so its rows can say what means nothing here.
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/settings" }, { opener: linux, contained: true })).body).toMatchObject({ host: { contained: true, platform: process.platform, finder: false, imessage: false } });
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/settings" }, { opener, contained: false })).body).toMatchObject({ host: { contained: false, finder: true } });
   });
 
   it("is the dashboard's own: refused from another site and without the write key", async () => {

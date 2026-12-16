@@ -1,6 +1,6 @@
 import { KOS_SEED } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { ChatIcon, ChevronLeft, Chips, Collapse, DrawerRow, Face, Field, GearIcon, GlobeIcon, HandIcon, HiddenIcon, IconButton, Pill, PlusIcon, Section, ServerIcon, StatusDot, Switch, Tag, type Tone, arrive, ease, fromTop, pageMove, spring, useOverlayScroll } from "@kos/kit";
+import { ChatIcon, ChevronLeft, Chips, Collapse, DrawerRow, Face, Field, GearIcon, GlobeIcon, HandIcon, HiddenIcon, IconButton, Pill, PlusIcon, Section, ServerIcon, SettingRow, StatusDot, Switch, Tag, type Tone, arrive, ease, fromTop, pageMove, spring, useOverlayScroll } from "@kos/kit";
 import { AnimatePresence, LayoutGroup, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -325,13 +325,9 @@ function KosCard({ k, open, toggle, act }: { k: KosState; open: boolean; toggle:
       </Collapse>
       <Collapse open={open}>
         <hr className="rule" />
-        <div className="setting">
-          <div className="line-text line-text--wrap">
-            <strong>Ask before each session</strong>
-            <span>{k.askFirst ? "This KOS asks here, with the task and how long, every time." : "Off: this KOS's approval queue decides instead. The border and Stop still show."}</span>
-          </div>
+        <SettingRow label="Ask before each session" description={k.askFirst ? "This KOS asks here, with the task and how long, every time." : "Off: this KOS's approval queue decides instead. The border and Stop still show."}>
           <Switch on={k.askFirst} label="Ask before each session" onChange={(next) => (next ? void act({ type: "askFirst", id: k.id, on: true }) : setConfirming(true))} />
-        </div>
+        </SettingRow>
         <Collapse open={confirming}>
           <div className="confirm">
             <p className="hint">Let {k.host} start sessions in this Chrome without asking here? Its approval queue decides instead, for when you are away; the border and Stop still show.</p>
@@ -598,9 +594,9 @@ function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back:
       </Section>
       <Section label="App">
         <div className="card">
-          <Toggle title="Connect when Chrome opens" detail={s.connectOnStart ? "Each KOS can reach this Chrome as soon as it opens." : "Off: each waits for Connect, so KOS cannot reach this Chrome until you say."} on={s.connectOnStart} set={(on) => set({ connectOnStart: on })} />
+          <Toggle title="Connect when opened" detail={s.connectOnStart ? "Each KOS can reach this Chrome as soon as Chrome opens." : "Off: each waits for Connect, so KOS cannot reach this Chrome until you say."} on={s.connectOnStart} set={(on) => set({ connectOnStart: on })} />
           <hr className="rule" />
-          <Toggle title="Time left on the KOS icon" detail={s.timeOnIcon ? "The icon counts down while a session runs." : "Off: the icon says ON while a session runs."} on={s.timeOnIcon} set={(on) => set({ timeOnIcon: on })} />
+          <Toggle title="Show time left" detail={s.timeOnIcon ? "On the KOS icon, counting down while a session runs." : "Off: the KOS icon says ON while a session runs."} on={s.timeOnIcon} set={(on) => set({ timeOnIcon: on })} />
           <hr className="rule" />
           <Toggle
             title="Show KOS's full bar on the page"
@@ -629,38 +625,28 @@ function themeWords(choice: ThemeChoice, dashboard: PopupState["dashboardTheme"]
   return drawn ? `As the dashboard looks, now ${drawn === "light" ? "Light" : "Dark"}.` : `The dashboard's theme, System: ${system}.`;
 }
 
+/** A setting whose choice wants room: the kit's row, its chips under the words in the popup's width. */
 function Setting({ title, detail, children }: { title: string; detail: string; children: ReactElement }): ReactElement {
   return (
-    <div className="setting setting--stacked">
-      <div className="line-text line-text--wrap">
-        <strong>{title}</strong>
-        <span>{detail}</span>
-      </div>
+    <SettingRow label={title} description={detail} wide>
       {children}
-    </div>
+    </SettingRow>
   );
 }
 
+/** A setting that is on or off: the kit's row, its switch at the right. */
 function Toggle({ title, detail, on, set }: { title: string; detail: string; on: boolean; set: (on: boolean) => void }): ReactElement {
   return (
-    <div className="setting">
-      <div className="line-text line-text--wrap">
-        <strong>{title}</strong>
-        <span>{detail}</span>
-      </div>
+    <SettingRow label={title} description={detail}>
       <Switch on={on} label={title} onChange={set} />
-    </div>
+    </SettingRow>
   );
 }
 
 function LogRow(): ReactElement {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="setting">
-      <div className="line-text line-text--wrap">
-        <strong>Log</strong>
-        <span>Each KOS's line and every session, since Chrome opened. Tasks are kept out. Copy it to send when something went wrong.</span>
-      </div>
+    <SettingRow label="Log" description="Each KOS's line and every session, since Chrome opened. Tasks are kept out. Copy it to send when something went wrong.">
       <button
         type="button"
         className="btn"
@@ -674,7 +660,7 @@ function LogRow(): ReactElement {
       >
         {copied ? "Copied" : "Copy log"}
       </button>
-    </div>
+    </SettingRow>
   );
 }
 

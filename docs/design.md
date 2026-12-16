@@ -339,7 +339,7 @@ Discord, the side panel, KOS for Mac, and in what KOS says.
 | step | one thing KOS did along the way (read a file, fetch a page) | by what it did, from `toolWords` (`@kos/shared`): "List files", "Save a secret", with what it was done to after it (`stepLine`); never the tool's name ("files.ls"), an id or its arguments, which are for a tooltip and Details |
 | memory's tabs | what KOS remembers, by what the owner looks for | What it knows, To decide, Notes, Everything said, Upkeep, Other apps; one remembered thing is a claim, its key said as words ("Home city") with the key its tooltip |
 | when KOS asks for a secret | how often an owner's yes on a secret lasts | Every time, Once per request, Once per site |
-| sites KOS may reach | the hosts KOS fetches from without asking | "Sites KOS may reach" in Settings, Network and Permissions, and in an ask ("example.com is not one of the sites KOS may reach"); never "allowed hosts" or "allowlist" |
+| sites KOS may reach | the hosts KOS fetches from without asking | "Sites KOS may reach" in Settings, Security and Permissions, and in an ask ("example.com is not one of the sites KOS may reach"); never "allowed hosts" or "allowlist" |
 | the model for thinking, the cheap model, the screen model | the three routes a turn's models go by | those words in Settings, Models, the composer's model chip and a schedule's Model; never "reasoning route" or "cheap route" |
 
 Maintenance, where KOS repairs itself, is a project and goes by Maintenance.
@@ -393,7 +393,7 @@ KOS.
 A blob's outline grows from its name, or from a word it is given: a few
 broad lumps, eased back until it bulges out all round (`shapeOf` in
 `@kos/shared`). KOS keeps the plain gumdrop unless the owner gives it a
-word under Settings, Appearance. KOS sends its face, as set there, to the
+word under Settings, General, Appearance. KOS sends its face, as set there, to the
 extension and KOS for Mac (the `face` frame, [computer.md](computer.md)), so
 all three draw the same KOS; each draws a KOS by the face it sent, and the
 default one for a KOS that has sent none.

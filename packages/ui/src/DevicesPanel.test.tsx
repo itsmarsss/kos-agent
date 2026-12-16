@@ -125,7 +125,7 @@ describe("the Devices panel", () => {
     });
     const stop = vi.spyOn(api, "stopDevice").mockResolvedValue({ stopped: true });
     render(<DevicesPanel />);
-    expect(await screen.findByText("Studio MacBook")).toBeTruthy();
+    expect((await screen.findAllByText("Studio MacBook")).length).toBeGreaterThan(0);
     expect(screen.getByText("in use")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledWith("dev_1");
@@ -220,7 +220,7 @@ describe("the Devices panel", () => {
     const devices = vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings });
     const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ ...settings, browser: "ask" });
     const { unmount } = render(<DevicesPanel />);
-    expect(await screen.findByText("Sessions")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Sessions" })).toBeTruthy();
     expect(screen.queryByText("KOS works in")).toBeNull();
     unmount();
     devices.mockResolvedValue({ devices: [laptop, chrome], settings });

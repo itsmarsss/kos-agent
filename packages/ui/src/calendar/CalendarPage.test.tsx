@@ -176,7 +176,7 @@ describe("the calendar page", () => {
     vi.spyOn(api, "calendar").mockResolvedValue(feed([], {}));
     render(<CalendarPage onOpenRun={() => undefined} />);
     expect(await screen.findByText(/No account's calendar is connected/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add one in Settings" }).getAttribute("href")).toBe("#/settings/connections");
+    expect(screen.getByRole("link", { name: "Add one in Settings" }).getAttribute("href")).toBe("#/settings/connections/accounts");
   });
 
   it("says when the calendar is switched off", async () => {
@@ -251,7 +251,7 @@ describe("each account's calendar", () => {
     expect(google.closest(".cal-account")?.textContent).not.toMatch(/Google "Google"|out of date|answered with an error/);
     expect(screen.getByText(/^Microsoft \(School\) needs you to sign in again/)).toBeTruthy();
     const links = screen.getAllByRole("link", { name: "Sign in again" });
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#/settings/connections", "#/settings/connections"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#/settings/connections/accounts", "#/settings/connections/accounts"]);
   });
 
   it("says an account that could not be read, the others read fine", async () => {
