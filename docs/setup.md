@@ -387,6 +387,9 @@ docker run --rm -v <folder>_kos-state:/from -v kos_kos-home:/to alpine sh -c \
 
 ### 5d. A VM over Tailscale
 
+The quick path is [vm.md](vm.md): `scripts/vm/setup.sh` does the steps
+below on a fresh VM. This section is the reasoning and the manual way.
+
 KOS on a cloud VM of the owner's, reached only over their tailnet: nothing
 is published on the VM's public address. Written for an Oracle Cloud
 VM.Standard.A1.Flex (ARM64, Ubuntu 24.04); any Linux VM is the same from

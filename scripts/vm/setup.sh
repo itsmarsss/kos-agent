@@ -1,0 +1,753 @@
+#!/usr/bin/env bash
+# Sets up a Linux VM to run KOS in its container, reached only over
+# Tailscale (docs/vm.md; the reasoning is in docs/setup.md, 5d). Every step
+# checks first and changes only what is missing, so it is safe to run again.
+#
+#   sudo bash setup.sh [--serve] [--start] [--size 80G] [--dry-run] [--yes] ...
+#
+# Ubuntu 22.04 or 24.04, or Debian 12, on amd64 or arm64. Run with --help
+# for every flag.
+#
+# KOS_SETUP_ROOT is for tests only: it prefixes every path the script reads
+# or writes, so scripts/vm/setup.test.mjs can run it against a fake machine.
+set -euo pipefail
+# Files are made world-readable at most; each one's mode is set explicitly below.
+umask 022
+
+usage() {
+  cat <<'EOF'
+usage: sudo bash setup.sh [options]
+
+  --serve            serve the dashboard and sites on the tailnet (tailscale serve)
+  --https-port N     the dashboard's HTTPS port for --serve (default 443; another,
+                     e.g. 10443, when something else holds 443 on this machine)
+  --start            start KOS once built (default: do not; see the summary)
+  --size SIZE        put /srv/kos on a fixed-size ext4 loop file, e.g. 80G
+  --host NAME        the name KOS is reached by (default: this machine's
+                     Tailscale name, e.g. vm.example.ts.net)
+  --tz ZONE          time zone for KOS, e.g. Europe/Berlin (default: the machine's)
+  --repo URL         the KOS repository to clone (https)
+  --ref REF          branch, tag or commit to check out (default: the default
+                     branch); on a checkout pinned to a tag or commit, moves it there
+  --no-ts-ssh        log Tailscale in without Tailscale SSH (default: with it)
+  --dry-run          print what would be done, change nothing
+  --yes              do not ask before changing anything
+  -h, --help         this help
+
+TS_AUTHKEY in the environment logs Tailscale in without a browser; it is
+read from the environment only and never printed.
+EOF
+}
+
+ROOT="${KOS_SETUP_ROOT:-}"
+KOS_DIR=/srv/kos
+KOS_IMG=/var/lib/kos.img
+KOS_UID=10001
+KOSC=/usr/local/bin/kosc
+DASHBOARD_PORT=4317
+SITES_PORT=4318
+SITES_HTTPS_PORT=8443
+# Signing keys of the apt repositories, by fingerprint: a key that does not match is refused.
+DOCKER_KEY_FPR=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+TAILSCALE_KEY_FPR=2596A99EAAB33821893C0A79458CA832957F5868
+DOCS=https://github.com/itsmarsss/kos-agent/blob/main/docs
+
+REPO=https://github.com/itsmarsss/kos-agent.git
+REF=""
+SIZE=""
+HOST=""
+TZ_NAME=""
+HTTPS_PORT=443
+DRY_RUN=0
+YES=0
+START=0
+SERVE=0
+TS_SSH=1
+# Optional services are flags of their own, each mapping to a Compose profile
+# written to compose.env (COMPOSE_PROFILES) when one exists.
+
+die() {
+  echo "setup: $*" >&2
+  exit 1
+}
+
+need_value() {
+  [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || die "$1 needs a value"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --serve) SERVE=1 ;;
+    --no-ts-ssh) TS_SSH=0 ;;
+    --start) START=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    --yes | -y) YES=1 ;;
+    --https-port) need_value "$@"; HTTPS_PORT="$2"; shift ;;
+    --size) need_value "$@"; SIZE="$2"; shift ;;
+    --host) need_value "$@"; HOST="${2%.}"; shift ;;
+    --tz) need_value "$@"; TZ_NAME="$2"; shift ;;
+    --repo) need_value "$@"; REPO="$2"; shift ;;
+    --ref) need_value "$@"; REF="$2"; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; die "unknown option: $1" ;;
+  esac
+  shift
+done
+
+[[ -z "$SIZE" || "$SIZE" =~ ^[1-9][0-9]*[GT]$ ]] || die "--size takes a size like 80G or 1T"
+[[ -z "$HOST" || "$HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "--host is not a host name: $HOST"
+[[ -z "$TZ_NAME" || "$TZ_NAME" =~ ^[A-Za-z0-9_+/-]+$ ]] || die "--tz is not a time zone name: $TZ_NAME"
+[[ "$REPO" =~ ^https://[A-Za-z0-9./_-]+$ ]] || die "--repo must be an https URL: $REPO"
+[[ -z "$REF" || ( "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != *..* ) ]] || die "--ref is not a branch, tag or commit: $REF"
+# tailscale serve takes any port; only Funnel, never used here, is limited to 443, 8443 and 10000.
+[[ "$HTTPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$HTTPS_PORT" -le 65535 && "$HTTPS_PORT" -ne "$SITES_HTTPS_PORT" ]] ||
+  die "--https-port must be a port other than $SITES_HTTPS_PORT"
+
+# ---------------------------------------------------------------------------
+# Output and actions. Every change goes through act() or write_file(), so
+# --dry-run prints exactly what a real run would do and nothing else.
+
+DONE=()
+SKIPPED=()
+TODO=()
+STEP=0
+
+header() {
+  STEP=$((STEP + 1))
+  printf '\n== %d. %s\n' "$STEP" "$1"
+}
+
+ok() {
+  echo "   ok: $1"
+  SKIPPED+=("$1")
+}
+
+note() {
+  echo "   note: $1"
+}
+
+todo() {
+  TODO+=("$1")
+}
+
+# act "what it does" command args...
+act() {
+  local what="$1"
+  shift
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "   [dry-run] $what"
+    DONE+=("$what")
+    return 0
+  fi
+  echo "   [do] $what"
+  "$@"
+  DONE+=("$what")
+}
+
+# write_file path mode "what it is": content on stdin, written through a
+# temporary file beside it and moved into place, so a reader never sees half.
+write_file() {
+  local path="$1" mode="$2" what="$3" tmp
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    cat >/dev/null
+    echo "   [dry-run] write $what"
+    DONE+=("write $what")
+    return 0
+  fi
+  echo "   [do] write $what"
+  mkdir -p "$(dirname "$path")"
+  tmp="$(mktemp "$path.XXXXXX")"
+  chmod "$mode" "$tmp"
+  cat >"$tmp"
+  mv -f "$tmp" "$path"
+  DONE+=("write $what")
+}
+
+# owner_mode path: "uid:gid mode", e.g. "10001:10001 700".
+owner_mode() {
+  stat -c '%u:%g %a' "$1"
+}
+
+# ensure_perms path uid:gid mode
+ensure_perms() {
+  local path="$1" owner="$2" mode="$3" have
+  have="$(owner_mode "$ROOT$path")"
+  if [[ "$have" == "$owner $mode" ]]; then
+    ok "$path is $owner, $mode"
+  else
+    act "$path to $owner, $mode (was $have)" sh -c 'chown "$1" "$3" && chmod "$2" "$3"' _ "$owner" "$mode" "$ROOT$path"
+  fi
+}
+
+have() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+pkg_installed() {
+  [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" == installed ]]
+}
+
+# apt_get args: apt-get quietly, its output shown only when it fails.
+apt_get() {
+  local log rc=0
+  log="$(mktemp)"
+  env DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=300 "$@" >"$log" 2>&1 || rc=$?
+  [[ "$rc" -eq 0 ]] || tail -n 30 "$log" >&2
+  rm -f "$log"
+  return "$rc"
+}
+
+apt_install() {
+  act "apt-get install $*" apt_get install -y "$@"
+}
+
+# key_fingerprints file: the fingerprint of each primary key in a keyring or
+# key file (not its subkeys), one per line.
+key_fingerprints() {
+  gpg --batch --quiet --show-keys --with-colons "$1" 2>/dev/null |
+    awk -F: '$1 == "pub" { want = 1 } $1 == "sub" { want = 0 } $1 == "fpr" && want { print $10; want = 0 }'
+}
+
+# export_key from fingerprint to: writes only the pinned key of a downloaded
+# file, so a second key appended to it is never trusted. Armored for .asc.
+export_key() {
+  local from="$1" fpr="$2" to="$3" home rc=0
+  home="$(mktemp -d)"
+  local armor=()
+  [[ "$to" != *.asc ]] || armor=(--armor)
+  { GNUPGHOME="$home" gpg --batch --quiet --import "$from" &&
+    GNUPGHOME="$home" gpg --batch --quiet "${armor[@]}" --export "$fpr" >"$to"; } 2>/dev/null || rc=$?
+  rm -rf "$home"
+  return "$rc"
+}
+
+# install_key url dest fingerprint "name": downloads a repository's signing
+# key and installs only the key with the fingerprint pinned above.
+install_key() {
+  local url="$1" dest="$2" fpr="$3" name="$4" tmp key
+  if [[ -f "$ROOT$dest" && "$(key_fingerprints "$ROOT$dest")" == "$fpr" ]]; then
+    ok "$name signing key ($fpr)"
+    return 0
+  fi
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    act "download $name signing key from $url, check it is $fpr, install that key alone as $dest" true
+    return 0
+  fi
+  tmp="$(mktemp -d)"
+  curl -fsSL --retry 3 -o "$tmp/download" "$url" || { rm -rf "$tmp"; die "could not download $url"; }
+  key="$tmp/key.${dest##*.}"
+  if ! grep -qx "$fpr" <<<"$(key_fingerprints "$tmp/download")"; then
+    rm -rf "$tmp"
+    die "$name signing key from $url is not $fpr; refusing it"
+  fi
+  if ! export_key "$tmp/download" "$fpr" "$key" ||
+    [[ "$(key_fingerprints "$key")" != "$fpr" ]]; then
+    rm -rf "$tmp"
+    die "could not export $name signing key $fpr"
+  fi
+  act "install $name signing key ($fpr) alone as $dest" sh -c 'mkdir -p "$(dirname "$2")" && install -m 0644 "$1" "$2"' _ "$key" "$ROOT$dest"
+  rm -rf "$tmp"
+}
+
+# apt_source file "line": writes an apt source list unless it already says exactly that.
+APT_UPDATED=0
+apt_source() {
+  local file="$1" line="$2"
+  if [[ -f "$ROOT$file" && "$(cat "$ROOT$file")" == "$line" ]]; then
+    ok "$file"
+    return 0
+  fi
+  printf '%s\n' "$line" | write_file "$ROOT$file" 0644 "$file"
+  APT_UPDATED=0
+}
+
+apt_update() {
+  [[ "$APT_UPDATED" -eq 1 ]] && return 0
+  act "apt-get update" apt_get update
+  APT_UPDATED=1
+}
+
+ts_status() {
+  local out
+  out="$(tailscale status --json 2>/dev/null || true)"
+  [[ -n "$out" ]] || out='{}'
+  printf '%s\n' "$out"
+}
+
+ts_logged_in() {
+  have tailscale && [[ "$(ts_status | jq -r '.BackendState // empty')" == Running ]]
+}
+
+ts_dns_name() {
+  ts_status | jq -r '.Self.DNSName // empty' | sed 's/\.$//'
+}
+
+compose() {
+  docker compose --project-directory "$ROOT$KOS_DIR/src" --env-file "$ROOT$KOS_DIR/compose.env" "$@"
+}
+
+# ---------------------------------------------------------------------------
+
+header "Checks"
+
+[[ "$(id -u)" -eq 0 ]] || die "run as root: sudo bash setup.sh ..."
+[[ -r "$ROOT/etc/os-release" ]] || die "no /etc/os-release; this is for Ubuntu 22.04/24.04 or Debian 12"
+# shellcheck disable=SC1091
+read -r OS_ID OS_VERSION OS_CODENAME < <(
+  . "$ROOT/etc/os-release" && printf '%s %s %s\n' "${ID:-?}" "${VERSION_ID:-?}" "${VERSION_CODENAME:-}"
+) || die "could not read /etc/os-release"
+case "$OS_ID $OS_VERSION" in
+  "ubuntu 22.04" | "ubuntu 24.04" | "debian 12") ;;
+  *) die "unsupported system: ${OS_ID:-unknown} ${OS_VERSION:-}; this is for Ubuntu 22.04/24.04 or Debian 12" ;;
+esac
+[[ -n "${OS_CODENAME:-}" ]] || die "/etc/os-release names no VERSION_CODENAME"
+ARCH="$(dpkg --print-architecture)"
+case "$ARCH" in
+  amd64 | arm64) ;;
+  *) die "unsupported architecture: $ARCH; this is for amd64 or arm64" ;;
+esac
+echo "   $OS_ID $OS_VERSION ($OS_CODENAME), $ARCH"
+if [[ -f "$ROOT/sys/fs/cgroup/cgroup.controllers" ]]; then
+  ok "cgroup v2"
+else
+  note "cgroup v2 not found: Docker still runs, but the container's CPU, memory and process limits may not hold"
+fi
+[[ "$DRY_RUN" -eq 1 ]] && echo "   dry run: nothing is changed"
+
+if [[ "$DRY_RUN" -eq 0 && "$YES" -eq 0 ]]; then
+  [[ -t 0 ]] || die "not a terminal: pass --yes to run without asking, or --dry-run to see the plan"
+  read -r -p "   Set up KOS on this machine? [y/N] " answer
+  [[ "$answer" == [yY]* ]] || die "stopped"
+fi
+
+# ---------------------------------------------------------------------------
+header "Base packages"
+
+missing=()
+for pkg in ca-certificates curl gnupg git jq openssl; do
+  pkg_installed "$pkg" || missing+=("$pkg")
+done
+if [[ ${#missing[@]} -eq 0 ]]; then
+  ok "ca-certificates curl gnupg git jq openssl"
+else
+  apt_update
+  apt_install "${missing[@]}"
+fi
+
+# ---------------------------------------------------------------------------
+header "Docker Engine"
+
+if pkg_installed docker.io || pkg_installed podman-docker; then
+  die "the distribution's Docker (docker.io or podman-docker) is installed; remove it first, then run again (Docker Engine comes from Docker's own repository)"
+fi
+if have docker && docker compose version >/dev/null 2>&1; then
+  ok "Docker with Compose ($(docker --version 2>/dev/null | head -1))"
+else
+  install_key "https://download.docker.com/linux/$OS_ID/gpg" /etc/apt/keyrings/docker.asc "$DOCKER_KEY_FPR" Docker
+  apt_source /etc/apt/sources.list.d/docker.list \
+    "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$OS_ID $OS_CODENAME stable"
+  apt_update
+  apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+fi
+if have systemctl && ! systemctl is-active --quiet docker 2>/dev/null; then
+  act "start Docker and start it at boot" systemctl enable --now docker
+elif have systemctl; then
+  ok "Docker is running"
+fi
+# Membership is root on this machine, and root reads everything KOS holds.
+docker_members="$(getent group docker 2>/dev/null | cut -d: -f4 || true)"
+if [[ -n "$docker_members" ]]; then
+  note "in the docker group: $docker_members (the group is root; run Docker with sudo)"
+  todo "Take everyone out of the docker group (it is root on this machine): sudo gpasswd -d <user> docker, for $docker_members"
+else
+  ok "nobody in the docker group"
+fi
+
+# ---------------------------------------------------------------------------
+header "Tailscale"
+
+if have tailscale && tailscale version >/dev/null 2>&1; then
+  ok "Tailscale ($(tailscale version 2>/dev/null | head -1))"
+else
+  install_key "https://pkgs.tailscale.com/stable/$OS_ID/$OS_CODENAME.noarmor.gpg" \
+    /usr/share/keyrings/tailscale-archive-keyring.gpg "$TAILSCALE_KEY_FPR" Tailscale
+  apt_source /etc/apt/sources.list.d/tailscale.list \
+    "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/$OS_ID $OS_CODENAME main"
+  apt_update
+  apt_install tailscale
+fi
+
+ts_up_with_key() {
+  local keyfile rc=0
+  keyfile="$(mktemp)"
+  chmod 0600 "$keyfile"
+  printf '%s' "$TS_AUTHKEY" >"$keyfile"
+  tailscale up "${TS_UP_FLAGS[@]}" --auth-key="file:$keyfile" || rc=$?
+  rm -f "$keyfile"
+  return "$rc"
+}
+
+TS_UP_FLAGS=()
+[[ "$TS_SSH" -eq 0 ]] || TS_UP_FLAGS=(--ssh)
+ts_up="tailscale up${TS_UP_FLAGS[*]:+ ${TS_UP_FLAGS[*]}}"
+if ts_logged_in; then
+  ok "Tailscale is logged in"
+elif [[ -n "${TS_AUTHKEY:-}" ]]; then
+  act "$ts_up with the auth key from TS_AUTHKEY" ts_up_with_key
+else
+  note "Tailscale is not logged in"
+  todo "Log this machine in to your tailnet: sudo $ts_up (then run this script again)"
+fi
+# Nothing after this needs the key; no later command inherits it.
+unset TS_AUTHKEY
+
+TS_NAME=""
+ts_logged_in && TS_NAME="$(ts_dns_name)"
+if [[ -n "$HOST" && -n "$TS_NAME" && "$HOST" != "$TS_NAME" ]]; then
+  note "--host $HOST differs from this machine's Tailscale name $TS_NAME; using $HOST"
+fi
+[[ -n "$HOST" ]] || HOST="$TS_NAME"
+if [[ -n "$HOST" ]]; then
+  echo "   KOS is reached as https://$HOST"
+fi
+
+# ---------------------------------------------------------------------------
+header "Disk for $KOS_DIR"
+
+# What is mounted on /srv/kos, e.g. "/dev/loop0 ext4"; empty when nothing is.
+mounted_on_kos_dir() {
+  findmnt -rn -o SOURCE,FSTYPE --mountpoint "$ROOT$KOS_DIR" 2>/dev/null || true
+}
+
+# make_image size path: made beside its final name and moved into place
+# only once it holds a file system, so an interrupted run leaves no half image.
+make_image() {
+  local size="$1" img="$2"
+  mkdir -p "${img%/*}"
+  rm -f "$img.tmp"
+  fallocate -l "$size" "$img.tmp"
+  chmod 0600 "$img.tmp"
+  mkfs.ext4 -q -F "$img.tmp"
+  mv -f "$img.tmp" "$img"
+}
+
+# fstab_add line: keeps the first fstab as /etc/fstab.kos.bak, then appends
+# the line on a line of its own.
+fstab_add() {
+  local fstab="$ROOT/etc/fstab"
+  [[ -e "$fstab.kos.bak" ]] || cp -p "$fstab" "$fstab.kos.bak"
+  if [[ -s "$fstab" && -n "$(tail -c 1 "$fstab")" ]]; then
+    printf '\n' >>"$fstab"
+  fi
+  printf '%s\n' "$1" >>"$fstab"
+}
+
+mounted="$(mounted_on_kos_dir)"
+if [[ -n "$mounted" ]]; then
+  # Any device: a loop file made by hand, a disk or a block volume. Never a second image.
+  ok "$KOS_DIR is mounted ($mounted)${SIZE:+; --size ignored}"
+elif [[ -z "$SIZE" ]]; then
+  ok "no --size: $KOS_DIR stays on the boot disk"
+else
+  # Mounting over files would hide them, dotfiles included.
+  if [[ -d "$ROOT$KOS_DIR" && -n "$(ls -A "$ROOT$KOS_DIR")" ]]; then
+    die "$KOS_DIR already holds files, which mounting a disk over it would hide; move them away or run without --size"
+  fi
+  if [[ -e "$ROOT$KOS_IMG" ]]; then
+    fs="$(blkid -o value -s TYPE "$ROOT$KOS_IMG" 2>/dev/null || true)"
+    [[ -n "$fs" ]] || die "$KOS_IMG exists but holds no file system (an interrupted run, or not KOS's); remove it or make one on it by hand, then run again"
+    ok "$KOS_IMG exists ($fs, not resized)"
+    # The image is KOS's whole disk, env file included: root's alone.
+    ensure_perms "$KOS_IMG" 0:0 600
+  else
+    act "make a $SIZE ext4 image at $KOS_IMG" make_image "$SIZE" "$ROOT$KOS_IMG"
+  fi
+  fstab_line="$KOS_IMG $KOS_DIR ext4 loop,nodev,nosuid,nofail 0 2"
+  if grep -Eq "^[^#]*[[:space:]]${KOS_DIR}[[:space:]]" "$ROOT/etc/fstab" 2>/dev/null; then
+    ok "/etc/fstab mounts $KOS_DIR"
+  else
+    act "add $KOS_DIR to /etc/fstab, the old one kept as /etc/fstab.kos.bak ($fstab_line)" fstab_add "$fstab_line"
+  fi
+  act "mount $KOS_DIR" sh -c 'mkdir -p "$1" && mount "$1"' _ "$ROOT$KOS_DIR"
+fi
+
+# ---------------------------------------------------------------------------
+header "Folders"
+
+for dir in "$KOS_DIR" "$KOS_DIR/workspace" "$KOS_DIR/home"; do
+  if [[ -d "$ROOT$dir" ]]; then
+    ok "$dir exists"
+  else
+    act "make $dir" mkdir -p "$ROOT$dir"
+  fi
+done
+if [[ "$DRY_RUN" -eq 0 || -d "$ROOT$KOS_DIR/workspace" ]]; then
+  ensure_perms "$KOS_DIR/workspace" "$KOS_UID:$KOS_UID" 700
+  ensure_perms "$KOS_DIR/home" "$KOS_UID:$KOS_UID" 700
+else
+  act "$KOS_DIR/workspace and $KOS_DIR/home to $KOS_UID:$KOS_UID, 700" true
+fi
+
+# ---------------------------------------------------------------------------
+header "Source ($REPO)"
+
+SRC="$ROOT$KOS_DIR/src"
+git_src() {
+  git -C "$SRC" "$@"
+}
+
+# A commit is checked out detached; a branch or tag is cloned by name.
+is_sha() {
+  [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]
+}
+
+# same_repo a b: one repository, whatever the trailing .git or slash.
+same_repo() {
+  local a="${1%/}" b="${2%/}"
+  [[ "${a%.git}" == "${b%.git}" ]]
+}
+
+# checkout_ref ref: fetches tags and the ref, then checks it out detached.
+checkout_ref() {
+  git -C "$SRC" fetch -q --tags origin
+  if ! git -C "$SRC" rev-parse -q --verify "$1^{commit}" >/dev/null; then
+    git -C "$SRC" fetch -q origin "$1" || true
+  fi
+  local commit
+  commit="$(git -C "$SRC" rev-parse -q --verify "$1^{commit}" || true)"
+  [[ -n "$commit" ]] || die "$REF is no tag or commit of $REPO"
+  git -C "$SRC" checkout -q --detach "$commit"
+}
+
+clone_src() {
+  if [[ -n "$REF" ]] && is_sha "$REF"; then
+    git clone -q -- "$REPO" "$SRC"
+    git -C "$SRC" checkout -q --detach "$REF"
+  else
+    local by_name=()
+    [[ -z "$REF" ]] || by_name=(--branch "$REF")
+    git clone -q "${by_name[@]}" -- "$REPO" "$SRC"
+  fi
+}
+
+if [[ ! -e "$SRC/.git" ]]; then
+  [[ ! -e "$SRC" || -z "$(ls -A "$SRC")" ]] || die "$KOS_DIR/src exists but is no git checkout; move it away first"
+  act "clone $REPO (${REF:-default branch}) into $KOS_DIR/src" clone_src
+else
+  origin="$(git_src remote get-url origin 2>/dev/null || true)"
+  same_repo "$origin" "$REPO" ||
+    die "$KOS_DIR/src is a clone of ${origin:-no origin}, not $REPO; pass --repo $origin to keep it, or move it away to clone $REPO"
+  [[ -z "$(git_src status --porcelain)" ]] || die "$KOS_DIR/src has local changes; commit or remove them, then run again"
+  branch="$(git_src symbolic-ref -q --short HEAD || true)"
+  head="$(git_src rev-parse HEAD)"
+  if [[ -z "$branch" ]]; then
+    # Pinned to a tag or commit: stays there, or moves to the --ref asked for.
+    [[ -n "$REF" ]] || die "$KOS_DIR/src is pinned to ${head:0:12} (a detached HEAD); pass --ref <tag or commit> to move it, or check out a branch by hand"
+    if [[ "$(git_src rev-parse -q --verify "$REF^{commit}" || true)" == "$head" ]]; then
+      ok "$KOS_DIR/src is at $REF"
+    else
+      act "move $KOS_DIR/src from ${head:0:12} to $REF (fetch tags, check out detached)" checkout_ref "$REF"
+    fi
+  elif [[ -n "$REF" && "$REF" != "$branch" ]]; then
+    die "$KOS_DIR/src is on branch $branch, not $REF; switch it by hand, then run again"
+  else
+    remote="$(git_src ls-remote -q origin "refs/heads/$branch" 2>/dev/null | cut -f1 || true)"
+    if [[ -z "$remote" ]]; then
+      note "could not reach origin for $branch; $KOS_DIR/src left at ${head:0:12}"
+    elif [[ "$remote" == "$head" ]]; then
+      ok "$KOS_DIR/src is up to date on $branch"
+    else
+      act "pull $branch in $KOS_DIR/src (fast-forward only)" git -C "$SRC" pull -q --ff-only
+    fi
+  fi
+fi
+if [[ -d "$SRC" ]]; then
+  ensure_perms "$KOS_DIR/src" 0:0 700
+else
+  act "$KOS_DIR/src to 0:0, 700" true
+fi
+
+# ---------------------------------------------------------------------------
+header "Configuration"
+
+compose_env="KOS_ENV_FILE=$KOS_DIR/env
+KOS_HOST_WORKSPACE=$KOS_DIR/workspace
+KOS_HOST_HOME=$KOS_DIR/home"
+if [[ -f "$ROOT$KOS_DIR/compose.env" ]]; then
+  ok "$KOS_DIR/compose.env exists (left as it is)"
+else
+  printf '%s\n' "$compose_env" | write_file "$ROOT$KOS_DIR/compose.env" 0644 "$KOS_DIR/compose.env (where KOS's files are; no secrets)"
+fi
+
+ENV_READY=0
+if [[ -f "$ROOT$KOS_DIR/env" ]]; then
+  ok "$KOS_DIR/env exists (left as it is)"
+  ensure_perms "$KOS_DIR/env" 0:0 600
+  grep -q '^KOS_DASHBOARD_TOKEN=.' "$ROOT$KOS_DIR/env" ||
+    todo "Add a dashboard token to $KOS_DIR/env: KOS_DASHBOARD_TOKEN=<openssl rand -hex 32> (sudoedit $KOS_DIR/env)"
+  ENV_READY=1
+elif [[ -z "$HOST" ]]; then
+  note "$KOS_DIR/env waits for this machine's name: log in to Tailscale, or pass --host"
+else
+  if [[ -z "$TZ_NAME" ]]; then
+    TZ_NAME="$(timedatectl show -p Timezone --value 2>/dev/null || true)"
+    [[ -n "$TZ_NAME" ]] || TZ_NAME="$(cat "$ROOT/etc/timezone" 2>/dev/null || true)"
+    [[ "$TZ_NAME" =~ ^[A-Za-z0-9_+/-]+$ ]] || TZ_NAME=UTC
+  fi
+  token=""
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    token="$(openssl rand -hex 32)"
+    [[ "$token" =~ ^[0-9a-f]{64}$ ]] || die "openssl did not make a token"
+  fi
+  sites_url="https://$HOST:$SITES_HTTPS_PORT"
+  # The token is made here and written straight to the file, never printed.
+  {
+    echo "# KOS's environment (docs/setup.md, 5d). Root's, mode 0600; read by Compose only."
+    echo "KOS_DASHBOARD_TOKEN=$token"
+    echo "KOS_HOST_NAMES=$HOST"
+    echo "KOS_SITES_PUBLIC_URL=$sites_url"
+    echo "KOS_VAULT_ALLOW_SHARED_UID=1"
+    echo "TZ=$TZ_NAME"
+  } | write_file "$ROOT$KOS_DIR/env" 0600 "$KOS_DIR/env (a new dashboard token, not shown; KOS_HOST_NAMES=$HOST, KOS_SITES_PUBLIC_URL=$sites_url, TZ=$TZ_NAME)"
+  ENV_READY=1
+fi
+
+kosc_script="#!/bin/sh
+# KOS's Compose project on this machine (scripts/vm/setup.sh). Docker needs
+# root here: through sudo, or directly when already root.
+set -- docker compose --project-directory $KOS_DIR/src --env-file $KOS_DIR/compose.env \"\$@\"
+[ \"\$(id -u)\" -eq 0 ] && exec \"\$@\"
+exec sudo \"\$@\""
+if [[ -f "$ROOT$KOSC" && "$(cat "$ROOT$KOSC")" == "$kosc_script" ]]; then
+  ok "$KOSC"
+else
+  printf '%s\n' "$kosc_script" | write_file "$ROOT$KOSC" 0755 "$KOSC (docker compose for KOS, through sudo)"
+fi
+
+# ---------------------------------------------------------------------------
+header "Build"
+
+BUILT_MARK="$ROOT$KOS_DIR/.built-commit"
+image_exists() {
+  have docker && docker image inspect kos:local >/dev/null 2>&1
+}
+
+want_rev="$(git_src rev-parse HEAD 2>/dev/null || echo new)"
+built_rev="$(cat "$BUILT_MARK" 2>/dev/null || true)"
+REBUILT=0
+if [[ "$ENV_READY" -eq 0 ]]; then
+  note "not built: $KOS_DIR/env is not written yet"
+elif image_exists && [[ "$built_rev" == "$want_rev" ]]; then
+  ok "kos:local is built from ${want_rev:0:12}"
+else
+  # The image before stays as kos:previous, the way back (docs/setup.md, 5d, Updating).
+  if image_exists; then
+    act "keep the current image as kos:previous" docker tag kos:local kos:previous
+  fi
+  act "build kos:local (kosc build; a few minutes the first time)" compose build
+  act "record the built commit in $KOS_DIR/.built-commit" sh -c 'git -C "$1" rev-parse HEAD >"$2"' _ "$SRC" "$BUILT_MARK"
+  REBUILT=1
+fi
+
+# ---------------------------------------------------------------------------
+header "Start"
+
+running() {
+  have docker && [[ -n "$(compose ps -q --status running kos 2>/dev/null || true)" ]]
+}
+
+STARTED=0
+if running; then
+  STARTED=1
+  if [[ "$REBUILT" -eq 1 ]]; then
+    todo "KOS runs the image before this build; when no chat is mid-turn: kosc up -d"
+  fi
+  ok "KOS is running"
+elif [[ "$START" -eq 0 ]]; then
+  note "not started (no --start)"
+elif [[ "$ENV_READY" -eq 0 ]]; then
+  note "not started: $KOS_DIR/env is not written yet"
+else
+  act "start KOS (kosc up -d)" compose up -d
+  STARTED=1
+fi
+
+# ---------------------------------------------------------------------------
+header "Tailscale serve"
+
+# serve_port https-port target: points one tailnet HTTPS port at a loopback port.
+serve_port() {
+  local port="$1" target="$2" config current
+  config="$(tailscale serve status --json 2>/dev/null || true)"
+  [[ -n "$config" ]] || config='{}'
+  current="$(jq -r --arg k "$HOST:$port" '.Web[$k].Handlers["/"].Proxy // empty' <<<"$config")"
+  if [[ "$current" == "$target" ]]; then
+    ok "https://$HOST:$port serves $target"
+  elif [[ -n "$current" ]] || jq -e --arg p "$port" '.TCP[$p] // empty' <<<"$config" >/dev/null; then
+    note "tailnet port $port already serves ${current:-something else}; left as it is"
+    todo "Tailnet port $port is taken (tailscale serve status); rerun with --https-port <free port> or free it"
+  else
+    act "tailscale serve https://$HOST:$port -> $target" tailscale serve --bg --https="$port" "$target"
+  fi
+}
+
+if [[ "$SERVE" -eq 0 ]]; then
+  note "not served (no --serve)"
+elif ! ts_logged_in; then
+  note "not served: Tailscale is not logged in"
+elif [[ -z "$HOST" || "$HOST" != "$TS_NAME" ]]; then
+  note "not served: tailscale serve answers on this machine's Tailscale name only (${TS_NAME:-none})"
+elif [[ "$(ts_status | jq -r '.CertDomains // [] | length')" -eq 0 ]]; then
+  note "not served: HTTPS certificates are off for the tailnet"
+  todo "Turn on MagicDNS and HTTPS Certificates in the Tailscale admin console (DNS page), then run this script again with --serve"
+else
+  if [[ "$HTTPS_PORT" -eq 443 ]] && have ss && [[ -n "$(ss -Hltn 'sport = :443' 2>/dev/null || true)" ]]; then
+    note "something on this machine listens on port 443 (a reverse proxy?); if the dashboard does not answer, rerun with --https-port 10443"
+  fi
+  serve_port "$HTTPS_PORT" "http://127.0.0.1:$DASHBOARD_PORT"
+  serve_port "$SITES_HTTPS_PORT" "http://127.0.0.1:$SITES_PORT"
+fi
+
+# ---------------------------------------------------------------------------
+header "Summary"
+
+dashboard_url="https://${HOST:-<this machine>.<tailnet>.ts.net}"
+[[ "$HTTPS_PORT" -eq 443 ]] || dashboard_url="$dashboard_url:$HTTPS_PORT"
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  echo "Would do (${#DONE[@]}):"
+else
+  echo "Done (${#DONE[@]}):"
+fi
+if [[ ${#DONE[@]} -eq 0 ]]; then
+  echo "   nothing: everything was already in place"
+else
+  printf '   - %s\n' "${DONE[@]}"
+fi
+echo "Already in place (${#SKIPPED[@]}):"
+[[ ${#SKIPPED[@]} -eq 0 ]] || printf '   - %s\n' "${SKIPPED[@]}"
+
+TODO+=(
+  "Tailscale admin console: MagicDNS and HTTPS Certificates on; an access policy that lets only your own devices reach this machine on tcp:22, tcp:$HTTPS_PORT and tcp:$SITES_HTTPS_PORT. Check ssh over Tailscale works before the next step."
+  "Cloud firewall: allow SSH (22/tcp) from your own address only, or nothing once Tailscale SSH works. Never open 4317, 4318, 4327, 443 or 8443 to the internet."
+  "Model keys and Discord go in $KOS_DIR/env (sudoedit $KOS_DIR/env), never ANTHROPIC_API_KEY or KOS_VAULT_KEY: $DOCS/setup.md#5d-a-vm-over-tailscale"
+  "Moving from a Mac that runs KOS: stop KOS there, then from its checkout run scripts/vm/sync-state.sh <this machine> (a dry run), then with --apply, and the VM commands it prints: $DOCS/setup.md#5d-a-vm-over-tailscale (Cutover)"
+)
+if [[ "$STARTED" -eq 0 ]]; then
+  TODO+=("Start KOS: kosc up -d. Not started by this script without --start: on a move, two hosts at once would both answer Discord and run every schedule, so start it only after the old host is stopped and its state copied.")
+fi
+TODO+=(
+  "Sign Claude in, once: kosc exec -it kos claude, then /login, open the link, paste the code back, /exit"
+  "Open $dashboard_url and give it the dashboard token (Settings, Network, Dashboard token). Read it with: sudo grep '^KOS_DASHBOARD_TOKEN=' $KOS_DIR/env | cut -d= -f2-"
+  "Unlock the vault on the dashboard (Secrets), after every start of the container"
+  "Pair KOS for Chrome and KOS for Mac again: Settings, Devices, Add a device"
+)
+
+echo "Left for you:"
+i=0
+for item in "${TODO[@]}"; do
+  i=$((i + 1))
+  printf '   %d. %s\n' "$i" "$item"
+done
+echo
+echo "Guide: $DOCS/vm.md"
