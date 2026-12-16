@@ -55,6 +55,8 @@ export function askRequest({ words, artifact, version, at, note }: AskInput): st
 export class AskTurns {
   private readonly running = new Set<string>();
   private readonly replies = new Map<string, string>();
+  /** The artifact's version as each comment's turn began: what the turn's own changes come after. */
+  private readonly from = new Map<string, number>();
 
   /** Take the place for one turn about this key ("ask:<artifact>", "note:<artifact>#<n>"); false when one is running. */
   begin(key: string): boolean {
@@ -73,17 +75,26 @@ export class AskTurns {
   }
 
   /** A turn (by its id) a comment was sent to KOS in: it may reply in that comment, and only it, until forgotten. */
-  bindTurn(turn: string, artifact: string, note: number): void {
+  bindTurn(turn: string, artifact: string, note: number, version = 0): void {
     this.replies.set(turn, `${artifact}#${note}`);
+    this.from.set(turn, version);
+  }
+
+  /** The version a comment's turn began on. */
+  startOf(turn: string | undefined): number | undefined {
+    return turn === undefined ? undefined : this.from.get(turn);
   }
 
   /** The comment's turns are over (ended, after any wait for the owner): none may reply in it now. */
   forgetNote(artifact: string, note: number): void {
-    for (const [turn, key] of this.replies) if (key === `${artifact}#${note}`) this.replies.delete(turn);
+    for (const [turn, key] of this.replies)
+      if (key === `${artifact}#${note}`) {
+        this.replies.delete(turn);
+        this.from.delete(turn);
+      }
   }
 
   mayReply(turn: string | undefined, artifact: string, note: number): boolean {
     return turn !== undefined && this.replies.get(turn) === `${artifact}#${note}`;
   }
-
 }

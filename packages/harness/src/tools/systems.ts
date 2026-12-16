@@ -709,8 +709,10 @@ function defineSystemsTools(ctx: ModuleContext): void {
       if (!Number.isInteger(n) || !notes.get(id, n) || !askTurns?.mayReply(turn.getStore(), id, n)) throw new Error(`reply only in the comment the request named; note ${String(input.note)} on ${id} did not ask this turn`);
       // Kept as KOS's, with the version it leaves, and marked when this turn read text the owner did not write: artifacts alone (quiet), or more (a page, mail, an upload, another file).
       const taint = turnTaint();
-      const tainted = !taint?.tainted ? undefined : taint.sources.every((t) => t.kind === "file" && t.where?.startsWith("artifact ")) ? ("artifact" as const) : ("other" as const);
-      const version = pages.latestVersion(id);
+      const tainted = !taint?.tainted ? undefined : taint.sources.every((t) => t.kind === "artifact") ? ("artifact" as const) : ("other" as const);
+      // The version this turn's own change made, if it made one: never one someone else kept since (an Undo's restore).
+      const since = askTurns?.startOf(turn.getStore()) ?? 0;
+      const version = pages.history(id).filter((v) => v.version > since && v.by?.kind === "kos" && v.by.chat === chat).at(-1)?.version;
       const note = notes.reply(id, n, "kos", input.text, { ...(chat ? { chat } : {}), ...(tainted ? { tainted } : {}), ...(version !== undefined ? { version } : {}) });
       return JSON.stringify({ note: note.id, replies: note.replies.length });
     },
