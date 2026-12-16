@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import type { Db } from "@kos/harness";
 
+import type { DeviceRole } from "./protocol.js";
+
 /**
  * The devices the owner has paired: who each is and the key it proves
  * itself with. Whether one is online is the hub's business and does not
@@ -56,9 +58,15 @@ export interface ComputerSettings {
   lan: boolean;
   /** Whether a device app behind KOS's build updates on its own (updates.ts); KOS for Mac only once signing is set up. */
   autoUpdate: boolean;
+  /** Which Chrome chrome.start uses when none is named: KOS's cloud browser, the owner's own Chrome, or neither unasked. */
+  browser: BrowserChoice;
 }
 
-export const DEFAULT_SETTINGS: ComputerSettings = { askMinutes: 15, unattended: false, lan: false, autoUpdate: true };
+/** The Chrome KOS prefers: its cloud browser while one is online, the owner's own while one is, or the owner asked which. */
+export type BrowserChoice = "cloud" | "owner" | "ask";
+export const BROWSER_CHOICES: readonly BrowserChoice[] = ["cloud", "owner", "ask"];
+
+export const DEFAULT_SETTINGS: ComputerSettings = { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" };
 export const MAX_ASK_MINUTES = 480;
 
 export interface Device {
@@ -68,6 +76,8 @@ export interface Device {
   publicKey: string;
   pairedAt: number;
   lastSeen: number | null;
+  /** KOS's cloud browser, set by the code it paired with; none for the owner's own devices. */
+  role?: DeviceRole;
 }
 
 interface Row {
@@ -77,6 +87,7 @@ interface Row {
   public_key: string;
   paired_at: number;
   last_seen: number | null;
+  role: string | null;
 }
 
 /** How far one update of a device to one build got: KOS told it or began it, it took, or it did not. */
@@ -124,6 +135,7 @@ const toDevice = (r: Row): Device => ({
   publicKey: r.public_key,
   pairedAt: r.paired_at,
   lastSeen: r.last_seen,
+  ...(r.role === "cloud" ? { role: "cloud" as const } : {}),
 });
 
 /** A device's name, as given: trimmed, one line, and short enough for a menu. */
@@ -137,14 +149,17 @@ export class DeviceStore {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    // Added with the cloud browser: a store made before it has no role column, and its devices are none of them cloud browsers.
+    const columns = this.db.prepare(`PRAGMA table_info(devices)`).all() as { name: string }[];
+    if (!columns.some((c) => c.name === "role")) this.db.exec(`ALTER TABLE devices ADD COLUMN role TEXT`);
   }
 
-  add(input: { name: string; platform: string; publicKey: string }): Device {
+  add(input: { name: string; platform: string; publicKey: string; role?: DeviceRole }): Device {
     const id = `dev_${randomBytes(9).toString("base64url")}`;
     const name = this.unique(cleanName(input.name) || "Computer");
     this.db
-      .prepare(`INSERT INTO devices (id, name, platform, public_key, paired_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(id, name, input.platform.slice(0, 20), input.publicKey, this.now());
+      .prepare(`INSERT INTO devices (id, name, platform, public_key, paired_at, role) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(id, name, input.platform.slice(0, 20), input.publicKey, this.now(), input.role ?? null);
     return this.get(id)!;
   }
 
@@ -269,6 +284,7 @@ export class DeviceStore {
       unattended: saved.unattended === "true",
       lan: saved.lan === "true",
       autoUpdate: saved.autoUpdate !== "false",
+      browser: BROWSER_CHOICES.find((c) => c === saved.browser) ?? DEFAULT_SETTINGS.browser,
     };
   }
 
@@ -277,11 +293,13 @@ export class DeviceStore {
     if (patch.askMinutes !== undefined && !(Number.isInteger(patch.askMinutes) && patch.askMinutes >= 1 && patch.askMinutes <= MAX_ASK_MINUTES)) {
       throw new Error(`askMinutes is a whole number of minutes from 1 to ${MAX_ASK_MINUTES}`);
     }
+    if (patch.browser !== undefined && !BROWSER_CHOICES.includes(patch.browser)) throw new Error(`browser is one of ${BROWSER_CHOICES.join(", ")}`);
     const put = this.db.prepare(`INSERT INTO device_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
     if (patch.askMinutes !== undefined) put.run("askMinutes", String(patch.askMinutes));
     if (patch.unattended !== undefined) put.run("unattended", String(patch.unattended));
     if (patch.lan !== undefined) put.run("lan", String(patch.lan));
     if (patch.autoUpdate !== undefined) put.run("autoUpdate", String(patch.autoUpdate));
+    if (patch.browser !== undefined) put.run("browser", patch.browser);
     return this.settings();
   }
 }

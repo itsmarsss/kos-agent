@@ -6,6 +6,17 @@ import { api, type AccountView, type ConnectionsView } from "./api.js";
 import { ConnectionsPanel, removeWords, servedLocally, standing } from "./ConnectionsPanel.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 
+/** The dashboard's socket, as the host's "connections changed" reaches the page. */
+const heard = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+vi.mock("./socket.js", () => ({
+  socket: {
+    watch: (_channel: string, _params: unknown, listener: () => void) => {
+      heard.listeners.add(listener);
+      return () => heard.listeners.delete(listener);
+    },
+  },
+}));
+
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?client_id=1&state=s";
 const MS_CLIENT = "00000000-0000-0000-0000-000000000001";
 const READ_SCOPES = ["User.Read", "Mail.Read", "Calendars.Read", "Files.Read"].map((x) => `https://graph.microsoft.com/${x}`).join(" ");
@@ -58,7 +69,7 @@ describe("an account's state", () => {
     expect(standing({ ...PERSONAL, server: null })).toEqual({ tone: "muted", word: "Starting" });
     expect(standing({ ...PERSONAL, server: { connected: false, error: "it exited" } })).toEqual({ tone: "warn", word: "Not running" });
     expect(standing({ ...PERSONAL, status: "signing_in" })).toEqual({ tone: "accent", word: "Signing in" });
-    expect(standing({ ...PERSONAL, status: "needs_reconnect" })).toEqual({ tone: "danger", word: "Needs reconnect" });
+    expect(standing({ ...PERSONAL, status: "needs_reconnect" })).toEqual({ tone: "danger", word: "Needs sign-in" });
     expect(standing({ ...SCHOOL, status: "needs_admin" })).toEqual({ tone: "warn", word: "Needs admin approval" });
     expect(standing({ ...PERSONAL, status: "off" })).toEqual({ tone: "muted", word: "Off" });
     expect(standing({ ...PERSONAL, server: null, jail: "none", jailProblem: "the Google server cannot run here" })).toEqual({ tone: "danger", word: "Not started" });
@@ -85,7 +96,7 @@ describe("an account's state", () => {
     const signIn = vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in" }]));
     render(<ConnectionsPanel />);
     const personal = await waitFor(() => card(/^Personal/));
-    expect(within(personal).getByText("Needs reconnect")).toBeTruthy();
+    expect(within(personal).getByText("Needs sign-in")).toBeTruthy();
     expect(within(personal).getByRole("alert").textContent).toBe("Google signed it out after 7 days in Testing");
     const reconnect = within(personal).getByRole("button", { name: "Reconnect" });
     expect(reconnect.className).toContain("btn--primary");
@@ -119,6 +130,48 @@ describe("an account's state", () => {
       expect(document.querySelector(".conn-address")).toBeNull();
       expect([...document.querySelectorAll("a")].some((a) => a.href.includes("adminconsent"))).toBe(false);
     }
+  });
+});
+
+describe("a sign-in landing", () => {
+  it("flips the card without a reload when the host says the accounts changed, and says the address once", async () => {
+    const waiting = account({ status: "signing_in", server: null, signInUrl: GOOGLE_URL });
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([waiting]));
+    render(
+      <>
+        <ConnectionsPanel />
+        <ToastHost />
+      </>,
+    );
+    expect(await within(await screen.findByRole("article", { name: /Personal/ })).findByText("Signing in")).toBeTruthy();
+    connections.mockResolvedValue(view([PERSONAL]));
+    await act(async () => {
+      for (const listener of heard.listeners) listener();
+    });
+    expect(await within(card(/Personal/)).findByText("Connected")).toBeTruthy();
+    await act(async () => {
+      for (const listener of heard.listeners) listener();
+    });
+    // One toast: the account as its title, the address under it.
+    const toasts = within(screen.getByRole("region", { name: /Notifications/ }));
+    expect(toasts.getAllByText("Personal is signed in")).toHaveLength(1);
+    expect(toasts.getAllByText("me@gmail.com")).toHaveLength(1);
+  });
+
+  it("keeps reading while the server comes up after a sign-in, then stops", async () => {
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, server: { connected: false } }]));
+    render(<ConnectionsPanel />);
+    expect(await within(await screen.findByRole("article", { name: /Personal/ })).findByText("Starting")).toBeTruthy();
+    connections.mockResolvedValue(view([PERSONAL]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(await within(card(/Personal/)).findByText("Connected")).toBeTruthy();
+    const reads = connections.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(connections.mock.calls.length).toBe(reads);
   });
 });
 

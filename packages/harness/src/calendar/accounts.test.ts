@@ -1,7 +1,8 @@
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AccountCalendar, AccountCalendars, type CalendarAccount, type Timing } from "./accounts.js";
+import { asksSignIn } from "../google/connection.js";
+import { AccountCalendar, AccountCalendars, accountName, type CalendarAccount, type Timing } from "./accounts.js";
 import { fetchGoogleEvents } from "./google.js";
 import { parseCalendarView } from "./microsoft.js";
 import { CALENDAR_MIGRATIONS, migrateCalendar } from "./schema.js";
@@ -26,6 +27,9 @@ describe("a Google account's source", () => {
   let email: string | undefined;
   let calls: Record<string, unknown>[];
   let answer: () => string;
+  let label: string;
+  let lapses: boolean[];
+  let logged: string[];
   let google: AccountCalendar;
   const settings: Timing = { refreshMinutes: 15, pastDays: 1, futureDays: 7 };
   const day = { from: Date.parse("2026-12-03T05:00:00Z"), to: Date.parse("2026-12-04T05:00:00Z") };
@@ -37,15 +41,21 @@ describe("a Google account's source", () => {
     up = true;
     email = "me@example.com";
     calls = [];
+    label = "Personal";
+    lapses = [];
+    logged = [];
     answer = () => page([line("Dentist <@123> **now**", "2026-12-03T16:00:00-05:00", "2026-12-03T17:00:00-05:00", "dent1")]);
     google = new AccountCalendar(ACC, {
       db,
-      account: () => (email ? { id: ACC, provider: "google", address: email, label: "Personal", color: "blue" } : undefined),
+      account: () => (email ? { id: ACC, provider: "google", address: email, label, color: "blue" } : undefined),
       call: async (tool, args) => {
         calls.push({ tool, ...args });
         if (!up) throw new Error("google is not connected");
         return answer();
       },
+      signedOut: (text) => asksSignIn(text, "fake-client.apps.googleusercontent.com"),
+      lapsed: (lapsed) => lapses.push(lapsed),
+      report: (message) => logged.push(message),
       fetch: fetchGoogleEvents,
       calendars: () => ["primary"],
       connected: () => up,
@@ -76,7 +86,7 @@ describe("a Google account's source", () => {
     now += 2 * 60 * 60_000;
     const { items, status } = await google.read(day);
     expect(items).toHaveLength(1);
-    expect(status).toMatchObject({ ok: true, stale: true, fetchedAt: "2026-12-03T15:00:00Z", error: `Google "Personal"'s server is not running` });
+    expect(status).toMatchObject({ ok: true, stale: true, fetchedAt: "2026-12-03T15:00:00Z", error: `Google (Personal)'s server is not running` });
   });
 
   it("marks a fresh cache stale once a refresh after it failed, and fresh again once one succeeds", async () => {
@@ -87,7 +97,7 @@ describe("a Google account's source", () => {
     await expect(google.refreshWindow()).rejects.toThrow();
     for (const cachedOnly of [true, false]) {
       const { status } = await google.read(day, { cachedOnly });
-      expect(status).toMatchObject({ ok: true, stale: true, fetchedAt: "2026-12-03T15:00:00Z", error: `Google "Personal"'s server is not running` });
+      expect(status).toMatchObject({ ok: true, stale: true, fetchedAt: "2026-12-03T15:00:00Z", error: `Google (Personal)'s server is not running` });
     }
     up = true;
     await google.refresh(day, { force: true });
@@ -121,7 +131,41 @@ describe("a Google account's source", () => {
     };
     now += 2 * 60 * 60_000;
     const { status } = await google.read(day);
-    expect(status).toMatchObject({ stale: true, error: `Google "Personal"'s calendar answered with an error` });
+    expect(status).toMatchObject({ stale: true, error: `Google (Personal)'s calendar answered with an error` });
+  });
+
+  it("says a lapsed sign-in as one, tells the account, and never logs the sign-in address", async () => {
+    await google.read(day);
+    const url = "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=fake-client.apps.googleusercontent.com&login_hint=me%40example.com";
+    answer = () => {
+      throw new Error(`Error calling tool 'get_events': **ACTION REQUIRED: Google Authentication Needed for Google Calendar**\n\nAuthorization URL: ${url}`);
+    };
+    now += 2 * 60 * 60_000;
+    const { items, status } = await google.read(day);
+    expect(items).toHaveLength(1);
+    expect(status).toMatchObject({ ok: true, stale: true, signIn: true, error: "Google (Personal) needs you to sign in again" });
+    expect(lapses).toEqual([true]);
+    expect(logged.join("\n")).not.toMatch(/client_id|login_hint|me@example\.com|accounts\.google\.com/);
+    answer = () => page([line("Dentist", "2026-12-03T16:00:00-05:00", "2026-12-03T17:00:00-05:00", "dent1")]);
+    await google.refresh(day, { force: true });
+    expect(lapses).toEqual([true, false]);
+    expect((await google.read(day, { cachedOnly: true })).status).not.toHaveProperty("signIn");
+  });
+
+  it("cuts every address's query from an error it logs", async () => {
+    await google.read(day);
+    answer = () => {
+      throw new Error("failed at https://example.com/x?token=secret&login_hint=me%40example.com, try later");
+    };
+    now += 2 * 60 * 60_000;
+    await google.read(day);
+    expect(logged.at(-1)).toBe(`calendar ${ACC}: failed at https://example.com/x?... try later`);
+  });
+
+  it("names an account labelled with its provider's name once", () => {
+    expect(accountName({ provider: "google", label: "Google" })).toBe("Google");
+    expect(accountName({ provider: "microsoft", label: "microsoft " })).toBe("Microsoft");
+    expect(accountName({ provider: "google", label: "School" })).toBe("Google (School)");
   });
 
   it("keeps the cache when a page is suspect, rather than trusting any of it", async () => {
@@ -275,6 +319,8 @@ describe("every account's calendar", () => {
           calls.push({ id, tool, args });
           return id === ACC ? googleAnswer : msAnswer;
         },
+        signedOut: () => false,
+        lapsed: () => undefined,
       },
       timing: () => ({ refreshMinutes: 15, pastDays: 1, futureDays: 7 }),
       calendars: (account) => (account.provider === "google" ? ["primary"] : ["default"]),
@@ -298,7 +344,7 @@ describe("every account's calendar", () => {
     up[SCHOOL] = false;
     const { accounts } = await calendars.read(day);
     expect(accounts[ACC]).toMatchObject({ ok: true, stale: false });
-    expect(accounts[SCHOOL]).toMatchObject({ ok: true, stale: true, fetchedAt: null, error: `Microsoft "School"'s server is not running` });
+    expect(accounts[SCHOOL]).toMatchObject({ ok: true, stale: true, fetchedAt: null, error: `Microsoft (School)'s server is not running` });
     const google = await calendars.read(day, { providers: ["google"], cachedOnly: true });
     expect(Object.keys(google.accounts)).toEqual([ACC]);
   });
@@ -340,7 +386,7 @@ describe("every account's calendar", () => {
     live = [live[0]!];
     calendars = new AccountCalendars({
       db,
-      host: { live: () => live, legacy: () => legacy, kept: () => [ACC], connected: () => true, call: async (id, tool, args) => (calls.push({ id, tool, args }), googleAnswer) },
+      host: { live: () => live, legacy: () => legacy, kept: () => [ACC], connected: () => true, call: async (id, tool, args) => (calls.push({ id, tool, args }), googleAnswer), signedOut: () => false, lapsed: () => undefined },
       timing: () => ({ refreshMinutes: 15, pastDays: 1, futureDays: 7 }),
       calendars: () => ["primary"],
       timezone: () => ZONE,

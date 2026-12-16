@@ -362,8 +362,9 @@ file), which the next start forgets; KOS never reads or writes
 `~/.kos/env` there. The `kos` command runs inside it as
 `docker compose exec kos node packages/cli/dist/main.js <args>`. The
 container has no Chrome, so KOS's own browser is off there: each turn
-and the browser tools say so, and web work goes to the owner's Chrome
-(KOS for Chrome). Discord is on when the env file holds the bot's token
+and the browser tools say so, and web work goes to a paired Chrome: the
+cloud browser beside it (5d, Cloud browser) or the owner's Chrome (KOS for
+Chrome), as Settings, Devices, KOS works in chooses. Discord is on when the env file holds the bot's token
 (`KOS_SECRET_DISCORD`, `DISCORD_TOKEN` or `DISCORD_BOT_TOKEN`): the image
 then runs `serve --discord`, which also requires `KOS_OWNER_DISCORD` and
 refuses to start without it. With no token it runs `serve`, and the log
@@ -398,7 +399,8 @@ VM.Standard.A1.Flex (ARM64, Ubuntu 24.04); any Linux VM is the same from
 Docker on. The VM may run other projects: KOS is a Compose project of its
 own beside them, as 5c describes. KOS for Chrome and KOS for Mac stay on
 the owner's Mac and pair to the VM. KOS's own browser, iMessage and Show
-in Finder are off there. **Never run KOS on the Mac and on the VM at
+in Finder are off there; a cloud browser of its own can run beside it
+(Cloud browser, below). **Never run KOS on the Mac and on the VM at
 once**: both would answer Discord and run every schedule.
 
 **The VM (Oracle Cloud).**
@@ -460,11 +462,14 @@ owner in `tagOwners`; tag the VM from its page in the console, or with
 
 ```json
 "tagOwners": { "tag:kos": ["<owner's login>"] },
-"grants": [{ "src": ["<owner's login>"], "dst": ["tag:kos"], "ip": ["tcp:22", "tcp:443", "tcp:8443", "tcp:10443"] }],
+"grants": [{ "src": ["<owner's login>"], "dst": ["tag:kos"], "ip": ["tcp:22", "tcp:443", "tcp:8443", "tcp:10443", "tcp:6080"] }],
 "ssh": [{ "action": "check", "src": ["<owner's login>"], "dst": ["tag:kos"], "users": ["ubuntu"] }]
 ```
 
-(`tcp:10443` is the fallback port below; drop it if 443 is KOS's.) Keep
+(`tcp:10443` is the fallback port below; drop it if 443 is KOS's;
+`tcp:6080` is the cloud browser's viewer, below.) Give `tag:kos` no grant
+of its own as a source: the VM then reaches nothing on the tailnet, and
+neither does anything running on it. Keep
 Oracle's public SSH rule until `ssh ubuntu@<vm>` over Tailscale SSH has
 worked from the Mac; close it only then, or a mistake in the policy
 leaves the console's serial connection as the only way in.
@@ -661,6 +666,92 @@ sudo docker tag kos:local kos:previous && kosc up -d --build
 The image before stays as `kos:previous`; to go back,
 `sudo docker tag kos:previous kos:local && kosc up -d --no-build`. Logs
 are Docker's `local` driver, five files of 20 MB.
+
+**Cloud browser (optional).** A Chromium that runs on the VM all the
+time, beside KOS in a container of its own (the Compose service
+`browser`, profile `browser`), with KOS for Chrome loaded and paired like
+any device, and a viewer in the browser to watch it and take over for a
+sign-in or a CAPTCHA. Web work goes there while it is online, so KOS's
+web work no longer needs the Mac awake. It is Debian's Chromium (Google
+Chrome has no Linux ARM64 build), headed on a virtual display, with noVNC
+as the viewer. What it holds and what holds it: [security.md](security.md),
+The cloud browser.
+
+The viewer's password in a file of its own, root's and 0400, never in
+KOS's env file (every value there is readable by KOS's programs) and never
+in any environment; the browser's settings in another, with no secret:
+
+```bash
+sudo sh -c 'umask 077 && openssl rand -hex 24 > /srv/kos/browser-viewer.pass && chmod 0400 /srv/kos/browser-viewer.pass'
+sudo sh -c 'umask 077 && echo "TZ=<zone, as in /srv/kos/env>" > /srv/kos/browser.env'
+sudo mkdir -p /srv/kos/browser && sudo chown 10002:10002 /srv/kos/browser && sudo chmod 0700 /srv/kos/browser
+printf '%s\n' KOS_BROWSER_PASSWORD_FILE=/srv/kos/browser-viewer.pass KOS_BROWSER_ENV_FILE=/srv/kos/browser.env KOS_HOST_BROWSER=/srv/kos/browser \
+  | sudo tee -a /srv/kos/compose.env >/dev/null
+```
+
+`KOS_BROWSER_SIZE` in `browser.env` (default `1440x900`) sets the screen.
+`/srv/kos/browser` holds the Chromium profile, signed-in sessions
+included; uid 10002 owns it, apart from KOS's 10001. The container starts
+as root only to set its firewall and read the password file, then runs as
+10002 with no capabilities, its image read-only.
+
+```bash
+kosc --profile browser build browser
+kosc --profile browser up -d browser
+kosc --profile browser ps browser          # kos-browser ... (healthy)
+sudo tailscale serve --bg --https=6080 http://127.0.0.1:6080
+sudo ss -tlnp | grep ':6080\b'             # 127.0.0.1 only
+```
+
+The viewer is `https://<vm>.<tailnet>.ts.net:6080`, opened in Chrome: it
+asks for a name and password (`kos`, and the password, read with
+`sudo cat /srv/kos/browser-viewer.pass`), then Connect. Without them it
+answers 401. Safari may not send the password on the viewer's live
+connection, so it can show the page and fail to connect. Tailscale's
+policy above must let the owner reach `tcp:6080`.
+
+**Pair it, once, with its own code.** In the VM's dashboard, Settings,
+Devices, **Add the cloud browser** (not Add a device), Copy link. In the
+viewer: the puzzle piece in Chromium's toolbar, KOS for Chrome (pin it),
+paste the link, name it `Cloud browser`, Pair; it shows Connected, and
+Settings, Devices lists it as KOS's cloud browser. That code is what makes
+it one: KOS works in it, and nothing typed, decided or set in its side
+panel speaks for the owner (KOS ignores it). Paired with an ordinary
+device code it would be one more Chrome of the owner's, its panel the
+owner's voice: remove it and pair it again with the cloud browser's code
+(a cloud browser from this build refuses a device code anyway).
+The link names the dashboard's tailnet address, which the container
+cannot reach; the cloud browser pairs with KOS over the compose network
+instead (a forward on its own loopback to `kos:4317`), so `KOS_HOST_NAMES`
+needs nothing new. Its sessions start through KOS's approvals, decided on
+the dashboard or another device, never on its own screen. The pairing and
+the profile outlive restarts and rebuilds; it is started again whenever
+KOS is, to find KOS's address afresh.
+
+**Which browser KOS uses.** Settings, Devices, Browser, KOS works in: the
+cloud browser while it is online, else the owner's Chrome (the default);
+the owner's Chrome while it is online, else the cloud browser; or ask each
+time. Naming one in a chat ("in my Chrome", "in the cloud browser")
+always wins, and KOS for Chrome's side panel works in its own Chrome.
+
+**Signing in.** Sign in to a site in the viewer, as on any computer; KOS
+keeps it in the profile and works signed in. Banks, mail and other account
+hosts are refused under a browsing grant as anywhere, and the profile on
+the VM is a copy of those sessions: sign in only where KOS's work needs it.
+
+**Updating.** With the rest of KOS, then rebuild it, which also takes
+Debian's latest Chromium:
+
+```bash
+kosc --profile browser build --pull browser && kosc --profile browser up -d browser
+```
+
+It reloads into nothing by itself: its extension is the one the image
+built. Off: `kosc --profile browser stop browser`; gone for good, the
+profile with it: `kosc --profile browser rm -sf browser`, remove it under
+Settings, Devices, and `sudo rm -rf /srv/kos/browser`. While it runs,
+`kosc down` leaves it and KOS's network up: `kosc --profile browser down`
+stops both.
 
 ### The write key, and reloading the dashboard
 

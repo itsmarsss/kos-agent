@@ -533,6 +533,7 @@ export function createMicrosoftProvider(options: MicrosoftProviderOptions): Prov
       return id ? adminConsentUrl(id, account.tenant) : undefined;
     },
     present: (text) => (SIGNED_OUT.test(text) ? MS_SIGN_IN_AGAIN : text),
+    signedOut: (text) => text === MS_SIGN_IN_AGAIN || SIGNED_OUT.test(text),
     reads: {
       async mailSearch(c, { query, max }) {
         const select = "id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments";

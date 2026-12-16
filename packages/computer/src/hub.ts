@@ -5,7 +5,7 @@ import type { DashboardTheme, FaceDrawing } from "@kos/shared";
 import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
-import { PairingCodes, type PairingCode } from "./pairing.js";
+import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
 import { BROWSER_PLATFORM, CLOSE, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
@@ -53,6 +53,8 @@ export interface DeviceStatus {
   build?: Build;
   /** Connected from the computer KOS runs on. */
   local?: boolean;
+  /** KOS's cloud browser, a Chromium beside KOS on its server, rather than the owner's own Chrome. */
+  cloud?: boolean;
   /** The live session on it, when there is one. */
   session?: { conversation: string; task: string; until: number; paused: boolean; target: Target };
 }
@@ -184,8 +186,9 @@ export class DeviceHub {
     return () => this.deviceListeners.delete(listener);
   }
 
-  issueCode(): PairingCode {
-    return this.codes.issue();
+  /** A code for any device, or one that pairs KOS's cloud browser: the owner's choice, made behind the dashboard's token. */
+  issueCode(kind: CodeKind = "device"): PairingCode {
+    return this.codes.issue(kind);
   }
 
   /**
@@ -193,7 +196,7 @@ export class DeviceHub {
    * to pin. `source` is where the request came from (an address, or a page's
    * origin), against which wrong codes are counted.
    */
-  pair(input: { code: unknown; name: unknown; platform: unknown; publicKey: unknown }, source?: string): { device: string; hostKey: string; protocol: number } {
+  pair(input: { code: unknown; name: unknown; platform: unknown; publicKey: unknown; cloud?: unknown }, source?: string): { device: string; hostKey: string; protocol: number } {
     const { code, name, platform, publicKey } = input;
     if (typeof code !== "string" || typeof name !== "string" || typeof platform !== "string" || typeof publicKey !== "string") {
       throw new PairError(400, "code, name, platform and publicKey are required");
@@ -206,9 +209,14 @@ export class DeviceHub {
     if (this.codes.shutOut(source)) throw new PairError(403, "that code is wrong or has expired; make a new one in KOS");
     // Already paired, with a code that is right: the code is kept for the owner to pair it again once it is removed.
     if (this.deps.store.byKey(publicKey) && this.codes.has(code)) throw new PairError(409, "this device is already paired");
+    // A cloud browser's code pairs a Chrome alone, refused before it is spent.
+    const cloud = this.codes.kindOf(code) === "cloud";
+    if (cloud && platform !== BROWSER_PLATFORM) throw new PairError(400, "that code pairs KOS's cloud browser, a Chrome; make a device code in KOS");
+    // A cloud browser says so, and a device's code, which would make it the owner's voice, is refused it: a claim that only ever narrows.
+    if (input.cloud === true && !cloud && this.codes.has(code)) throw new PairError(400, "this is KOS's cloud browser: pair it with Settings, Devices, Add the cloud browser");
     if (!this.codes.redeem(code, source)) throw new PairError(403, "that code is wrong or has expired; make a new one in KOS");
     if (this.deps.store.byKey(publicKey)) throw new PairError(409, "this device is already paired");
-    const device = this.deps.store.add({ name, platform, publicKey });
+    const device = this.deps.store.add({ name, platform, publicKey, ...(cloud ? { role: "cloud" as const } : {}) });
     this.changed();
     return { device: device.id, hostKey: this.deps.hostKey.publicKey, protocol: PROTOCOL_VERSION };
   }
@@ -383,8 +391,8 @@ export class DeviceHub {
     if (event.name === "session.paused") session.paused = true;
     else if (event.name === "session.resumed") session.paused = false;
     else if (event.name === "session.scrolled") session.scrolled = true;
-    // The owner gave it more time on the device.
-    else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until) session.until = event.data.until;
+    // The owner gave it more time on the device; never on the cloud browser, where nobody is to give it.
+    else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until && !this.isCloud(link.device!)) session.until = event.data.until;
     else if (event.name === "session.ended") {
       const why = readEndReason(event.data.reason);
       this.drop(session, why, why === "owner" ? "the owner, on the device" : "the device");
@@ -419,6 +427,7 @@ export class DeviceHub {
       ...(link?.app ? { version: link.app.version, os: link.app.os } : {}),
       ...(link?.build ? { build: link.build } : {}),
       ...(link?.ready ? { local: link.local } : {}),
+      ...(this.isCloud(d) ? { cloud: true } : {}),
       ...(session ? { session: { conversation: session.conversation, task: session.task, until: session.until, paused: session.paused, target: session.target } } : {}),
     };
   }
@@ -441,8 +450,46 @@ export class DeviceHub {
     return exact.length ? one(exact) : one(devices.filter((d) => d.name.toLowerCase().includes(raw)));
   }
 
-  /** How a device's sessions are allowed: on the device itself, or through KOS's approvals. */
+  /**
+   * Whether a Chrome is KOS's cloud browser: paired with a cloud browser's
+   * code, as its row says. Never its own word: such a device is a session
+   * target only, and speaks for nobody (panel.ts).
+   */
+  isCloud(device: Pick<Device, "platform" | "role">): boolean {
+    return kindOf(device) === "browser" && device.role === "cloud";
+  }
+
+  /**
+   * The Chrome a start that names none means, by the owner's choice in
+   * Settings, Devices: the preferred kind while one of it is online, else the
+   * other kind while one is (the cloud browser falls back to the owner's
+   * Chrome, and the other way about), else the one that fits offline, so the
+   * refusal says it is offline. "ask" picks only where one Chrome is meant, as
+   * `find` does. Undefined when several could be meant.
+   */
+  defaultChrome(): Device | undefined {
+    const choice = this.deps.store.settings().browser;
+    if (choice === "ask") return this.find(undefined, "browser");
+    const chromes = this.deps.store.list().filter((d) => kindOf(d) === "browser");
+    const cloud = chromes.filter((d) => this.isCloud(d));
+    const owners = chromes.filter((d) => !this.isCloud(d));
+    const [first, second] = choice === "cloud" ? [cloud, owners] : [owners, cloud];
+    const only = (ds: Device[]): Device | undefined => (ds.length === 1 ? ds[0] : undefined);
+    for (const kind of [first, second]) {
+      const online = kind.filter((d) => this.links.get(d.id)?.ready);
+      if (online.length) return only(online);
+    }
+    return only(first) ?? only(second);
+  }
+
+  /**
+   * How a device's sessions are allowed: on the device itself, or through
+   * KOS's approvals. KOS's cloud browser always through KOS's approvals,
+   * whatever it reports: nobody is at its screen, so its own yes is no one's.
+   */
   consentOf(deviceId: string): Consent | undefined {
+    const device = this.deps.store.get(deviceId);
+    if (device && this.isCloud(device)) return "kos";
     return this.links.get(deviceId)?.state?.consent;
   }
 
@@ -551,20 +598,22 @@ export class DeviceHub {
       if (result.reason === "withdrawn") throw new DeviceError("stopped", "the ask was taken down on the device before the owner answered");
       throw new DeviceError("denied", "the owner did not allow it on the device");
     }
+    // A cloud browser's grant sets neither its length nor a site's steps unasked: KOS's own ask decided the session, for the minutes KOS asked.
+    const cloud = this.isCloud(input.device);
     const session: Session = {
       id,
       device: input.device.id,
       conversation: input.conversation,
       task: input.task,
-      until: grant.until,
+      until: cloud ? this.now() + minutes * 60_000 : grant.until,
       space: grant.space,
       target: grant.target,
       paused: false,
       startedAt: this.now(),
-      ...(grant.site ? { site: grant.site } : {}),
+      ...(grant.site && !cloud ? { site: grant.site } : {}),
     };
     this.sessions.set(id, session);
-    this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((grant.until - this.now()) / 60_000)} min${grant.site ? ", its site's steps unasked" : ""}`);
+    this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((session.until - this.now()) / 60_000)} min${session.site ? ", its site's steps unasked" : ""}`);
     this.endings.delete(input.conversation);
     this.changed();
     return session;

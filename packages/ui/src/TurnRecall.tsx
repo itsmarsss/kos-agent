@@ -179,7 +179,8 @@ export function TurnRecall({ recalled }: { recalled: Recall }): ReactElement | n
       <span className="recall recall--none" title="Nothing in memory matched the last message.">
         <MemoryGlyph />
         <span className="sr-only">Memory: </span>
-        nothing matched
+        <span className="recall-words">nothing matched</span>
+        <span className="recall-count" aria-hidden="true">0</span>
       </span>
     );
   }
@@ -194,11 +195,13 @@ export function TurnRecall({ recalled }: { recalled: Recall }): ReactElement | n
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => (open ? close() : setOpenAt(recalled.at))}
-        title="What KOS remembered for your last message: things it knows about you and notes from past chats. Press to see them."
+        title={`What KOS remembered for your last message: ${counts}. Press to see them.`}
         aria-label={`Memory: ${counts}`}
       >
         <MemoryGlyph />
-        {counts}
+        {/* In a narrow composer the chip is its glyph and the total (styles.css); the counts stay in its name and title. */}
+        <span className="recall-words">{counts}</span>
+        <span className="recall-count" aria-hidden="true">{facts + moments}</span>
       </button>
       {open && createPortal(<RecallPanel recalled={recalled} counts={counts} anchor={chip} wrap={wrap} pop={pop} onClose={close} onLeave={leave} />, document.body)}
     </div>

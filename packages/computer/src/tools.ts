@@ -471,11 +471,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   const pairedText = (kind?: "computer" | "browser"): string => {
     const devices = hub.list().filter((d) => !kind || d.kind === kind);
     if (devices.length === 0) return kind === "browser" ? "No Chrome is paired." : "Nothing is paired. The owner pairs a computer or a Chrome under Settings, Devices.";
-    return devices
+    const lines = devices
       .map((d) => {
         const what =
           d.kind === "browser"
-            ? "the owner's own Chrome, through KOS for Chrome; chrome.start works in it"
+            ? d.cloud
+              ? "KOS's cloud browser, a Chromium beside KOS on its server through KOS for Chrome, which the owner watches and takes over in its viewer, signed in only where they signed in there; chrome.start works in it"
+              : "the owner's own Chrome, through KOS for Chrome; chrome.start works in it"
             : d.kind === "phone"
               ? "the owner's phone, through KOS for iPhone; chat only, no computer use"
               : `a computer (${d.platform}), through KOS for Mac; computer.start uses it`;
@@ -483,8 +485,22 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const consent = d.consent === "kos" ? "starts through KOS's approvals" : d.consent === "device" ? "asks on the device" : "";
         const busy = d.session ? `in use by ${deps.titleOf(d.session.conversation)}${d.session.paused ? ", paused by the owner" : ""}` : "free";
         return `${d.name} (${d.id}): ${what}. ${[state, consent, d.online ? busy : ""].filter(Boolean).join(", ")}`;
-      })
-      .join("\n");
+      });
+    const chrome = devices.some((d) => d.kind === "browser") ? defaultChromeText() : undefined;
+    return [...lines, ...(chrome ? [chrome] : [])].join("\n");
+  };
+
+  /** Which Chrome chrome.start uses with none named, as the owner chose in Settings, Devices. */
+  const defaultChromeText = (): string => {
+    const choice = hub.settings().browser;
+    const device = hub.defaultChrome();
+    if (!device) {
+      return choice === "ask"
+        ? "The owner chose to be asked which browser to use: ask them, then name it as chrome.start's `chrome`."
+        : "More than one Chrome could be meant: name one as chrome.start's `chrome`.";
+    }
+    const which = hub.isCloud(device) ? "KOS's cloud browser" : "the owner's own Chrome";
+    return `chrome.start with no \`chrome\` uses ${device.name}, ${which} (the owner's choice in Settings, Devices). Name another as \`chrome\` when the owner names it.`;
   };
 
   /** Starting a session asks on the device unless the device leaves it to KOS's approvals. */
@@ -511,6 +527,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     },
     why: "works in the owner's own Chrome, signed in as them",
     startsSession: true,
+    // The Chrome judged is the Chrome started: resolved once, by id, before the ask, so a choice or a line that changes between the yes and the run moves nothing.
+    stamp: (input) => {
+      const device = chromeFor(deps.caller(), str(input.chrome));
+      return device ? { ...input, chrome: device.id } : input;
+    },
   };
 
   /**
@@ -551,7 +572,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * about is the Chrome started.
    */
   function chromeFor(chat: string | undefined, named: string | undefined): ReturnType<DeviceHub["find"]> {
-    return hub.find(named ?? (chat ? deps.panelChrome?.(chat) : undefined), "browser");
+    const meant = named ?? (chat ? deps.panelChrome?.(chat) : undefined);
+    return meant ? hub.find(meant, "browser") : hub.defaultChrome();
   }
 
   /** The Mac whose window the calling chat is, by id. */
@@ -622,7 +644,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const device = chromeFor(chat, input.chrome);
     if (!device) {
       if (input.chrome && hub.find(input.chrome, "phone")) throw new Error(`${input.chrome} is the owner's phone, which is chat only: it has no browser KOS can work`);
-      const which = input.chrome ? `No Chrome called ${input.chrome}.` : "More than one Chrome could be meant; name one as `chrome`.";
+      const which = input.chrome
+        ? `No Chrome called ${input.chrome}.`
+        : settings.browser === "ask"
+          ? "The owner chose to be asked which browser to use: ask them, then name it as `chrome`."
+          : "More than one Chrome could be meant; name one as `chrome`.";
       throw new Error(`${which} Paired:\n${pairedText("browser")}`);
     }
     let session: Session;
@@ -641,7 +667,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       : " in KOS's own window in that Chrome unless you use a handed tab";
     const tabs = others.length ? ` Tabs the owner handed you: ${others.map((t) => `${t.title || t.url}`).join("; ")} (browser.tabs lists them, browser.use_tab goes to one).` : "";
     const until = untilText(session, lasting, "chrome.end");
-    return `Working in the owner's Chrome (${device.name}) ${until}. Your browser.* tools act there now, not in KOS's own browser:${where}.${tabs} The owner can take over or stop it there at any time.`;
+    const cloud = hub.isCloud(device);
+    const place = cloud ? `KOS's cloud browser (${device.name})` : `the owner's Chrome (${device.name})`;
+    const owner = cloud ? "The owner can watch, take over or stop it in the cloud browser's viewer at any time." : "The owner can take over or stop it there at any time.";
+    return `Working in ${place} ${until}. Your browser.* tools act there now, not in KOS's own browser:${where}.${tabs} ${owner}`;
   };
 
   /**
@@ -729,9 +758,9 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       {
         name: "computer.devices",
         description:
-          "What the owner has paired with KOS, asking nobody: their computers (KOS for Mac, for computer.start) and their own Chromes " +
-          "(KOS for Chrome, for chrome.start), neither of them KOS's own browser. Says whether each is online, how a session on it is " +
-          "allowed, and whether one is in use.",
+          "What the owner has paired with KOS, asking nobody: their computers (KOS for Mac, for computer.start), their own Chromes " +
+          "and KOS's cloud browser (KOS for Chrome, for chrome.start), none of them KOS's own browser. Says whether each is online, how a " +
+          "session on it is allowed, whether one is in use, and which Chrome chrome.start uses when none is named.",
         inputSchema: { type: "object", properties: {} },
       },
       () => pairedText(),
@@ -878,9 +907,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       {
         name: "chrome.start",
         description:
-          "Work in the owner's own Chrome: the browser they use, on their computer, signed in to their accounts, paired through the KOS " +
-          "extension. It is a different browser from KOS's own, which the browser.* tools use by default, and different from computer use. " +
-          "When the owner says my Chrome, my browser, KOS in Chrome, the extension, or names it, this is the tool. In the side panel's chat it is not " +
+          "Work in a paired Chrome: the owner's own (the browser they use, on their computer, signed in to their accounts) or KOS's cloud " +
+          "browser (a Chromium beside KOS on its server, which the owner watches and takes over in its viewer), each through the KOS extension. " +
+          "With no `chrome` it uses the one the owner chose in Settings, Devices; the owner's paired devices say which. It is a different browser " +
+          "from KOS's own, which the browser.* tools use by default, and different from computer use. When the owner says my Chrome, my browser, " +
+          "KOS in Chrome, the extension, the cloud browser, or names one, this is the tool, with that one named. In the side panel's chat it is not " +
           "needed when the owner speaks there: the browser.* tools work in the tab beside the panel from their first call. It is no stand-in for their computer: " +
           "when they asked for the computer and it is offline, say so and ask before using their Chrome instead. The owner allows it there, " +
           "seeing `task`, so say plainly what you will do. While the session lasts, this chat's browser.* tools work in the owner's Chrome " +
@@ -891,7 +922,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           type: "object",
           properties: {
             task: { type: "string", description: "What you will do, in a few words, as the owner will read it." },
-            chrome: { type: "string", description: "The paired Chrome's name or id; optional when only one is online." },
+            chrome: { type: "string", description: "The paired Chrome's name or id; without it, the one the owner chose in Settings, Devices." },
             minutes: { type: "number", minimum: 1, maximum: 120, description: "How long you need it; the owner may allow less." },
             keep: { type: "boolean", description: "Keep the session past this turn even when work other than the owner's own turn started it." },
           },

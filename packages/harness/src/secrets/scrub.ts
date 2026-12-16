@@ -324,3 +324,8 @@ export function scrubDeep<T>(value: T, scrub: (text: string) => string): T {
   }
   return value;
 }
+
+/** Text with every address's query and fragment cut, for a log or an error passed on: a sign-in address carries the app's client id and the owner's address. */
+export function withoutQueries(text: string): string {
+  return text.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, "$1?...");
+}

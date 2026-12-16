@@ -51,6 +51,29 @@ function SessionRules({ settings, onChange }: { settings: ComputerSettings; onCh
   );
 }
 
+const BROWSER_CHOICES: { value: ComputerSettings["browser"]; label: string }[] = [
+  { value: "cloud", label: "The cloud browser" },
+  { value: "owner", label: "Your Chrome" },
+  { value: "ask", label: "Ask each time" },
+];
+
+/** Which paired Chrome KOS works in when a chat names none. */
+function BrowserRules({ settings, onChange }: { settings: ComputerSettings; onChange: (patch: Partial<ComputerSettings>) => void }): ReactElement {
+  return (
+    <div className="set-group device-rules">
+      <h2>Browser</h2>
+      <Field
+        group
+        className="set-field"
+        label="KOS works in"
+        hint="When a chat names no Chrome. The cloud browser while it is online, else your Chrome; your Chrome while it is online, else the cloud browser; or KOS asks you which. Naming one in a chat always wins, and the side panel works in its own Chrome."
+      >
+        <Select label="KOS works in" value={settings.browser} options={BROWSER_CHOICES} onChange={(v) => onChange({ browser: v as ComputerSettings["browser"] })} />
+      </Field>
+    </div>
+  );
+}
+
 /** Whether a device app behind KOS's build updates on its own. */
 function UpdateRules({ settings, onChange }: { settings: ComputerSettings; onChange: (patch: Partial<ComputerSettings>) => void }): ReactElement {
   return (
@@ -254,10 +277,12 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
   }
   if (!d.online) return d.lastSeen ? `Offline, last seen ${timeWords(d.lastSeen, now)}` : browser ? "Never connected. Pair it from KOS for Chrome." : "Never connected. Open KOS for Mac on it.";
   const parts = [
-    browser
+    browser && d.cloud
+      ? "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer"
+      : browser
       ? `Your own Chrome${d.os ? ` on ${d.os}` : ""}, through KOS for Chrome; not KOS's browser`
       : `Your computer${[platformName(d.platform), d.os].filter(Boolean).length ? `, ${[platformName(d.platform), d.os].filter(Boolean).join(" ")}` : ""}, through KOS for Mac`,
-    browser ? "asks in Chrome" : d.consent === "kos" ? "starts through your approvals" : "asks on the computer",
+    browser && d.consent !== "kos" ? "asks in Chrome" : d.consent === "kos" ? "starts through your approvals" : "asks on the computer",
     missing(d),
   ].filter(Boolean);
   if (d.session) {
@@ -370,7 +395,12 @@ function PairingCode({ code, now, onDone }: { code: DeviceCode; now: number; onD
           ? `This code works once, for ${left} more minute${left === 1 ? "" : "s"}.`
           : "This code has expired. Make another."}
       </p>
-      {left > 0 && (
+      {left > 0 && code.cloud && (
+        <p className="hint">
+          In the cloud browser's viewer: open KOS for Chrome from the puzzle piece, paste the link from Copy link, name it Cloud browser, and Pair. It pairs as KOS's cloud browser: KOS works in it, and nothing typed or decided there speaks for you.
+        </p>
+      )}
+      {left > 0 && !code.cloud && (
         <ol className="device-steps hint">
           <li>On this Mac: press Open KOS for Mac below, and it pairs on its own.</li>
           <li>On another Mac: open KOS for Mac, choose Add a KOS, and paste the link from Copy link. Or type this KOS's address, {origin}, and the code.</li>
@@ -384,9 +414,11 @@ function PairingCode({ code, now, onDone }: { code: DeviceCode; now: number; onD
         </p>
       )}
       <div className="set-inline">
-        <a className="btn btn--primary btn--sm" href={link}>
-          Open KOS for Mac
-        </a>
+        {!code.cloud && (
+          <a className="btn btn--primary btn--sm" href={link}>
+            Open KOS for Mac
+          </a>
+        )}
         <button type="button" className="btn btn--sm" onClick={() => copy("link", link)}>
           {copied === "link" ? "Link copied" : "Copy link"}
         </button>
@@ -463,9 +495,9 @@ export function DevicesPanel(): ReactElement {
     void api.setPush(patch).then(setPush, (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
-  const add = (): void => {
+  const add = (cloud: boolean): void => {
     setJoined(null);
-    void api.deviceCode().then(setCode, (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+    void api.deviceCode(cloud).then((made) => setCode(cloud ? { ...made, cloud } : made), (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
   if (error) return <p className="hint">{error}</p>;
@@ -486,12 +518,16 @@ export function DevicesPanel(): ReactElement {
         <PairingCode code={code} now={now} onDone={() => setCode(null)} />
       ) : (
         <div className="set-inline" data-field="Add a device">
-          <button type="button" className="btn btn--sm" onClick={add}>
+          <button type="button" className="btn btn--sm" onClick={() => add(false)}>
             Add a device
+          </button>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => add(true)}>
+            Add the cloud browser
           </button>
         </div>
       )}
       {settings && <SessionRules settings={settings} onChange={change} />}
+      {settings && devices.some((d) => d.kind === "browser") && <BrowserRules settings={settings} onChange={change} />}
       {settings && <PhoneRules settings={settings} lan={lan} onChange={change} />}
       {push && (
         <details className="settings-more" open={push.configured || Boolean(push.problem)}>

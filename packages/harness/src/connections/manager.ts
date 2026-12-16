@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 
+import { withoutQueries } from "../secrets/scrub.js";
 import { spawnInstall } from "../google/connection.js";
 import { googleDir } from "../google/account.js";
 import type { McpServerConfig, McpStatus } from "../tools/mcp.js";
@@ -96,12 +97,15 @@ export class Connections {
   readonly dir: string;
   private readonly providers: Record<Provider, ProviderAdapter>;
   private readonly waiting = new Map<string, Waiting>();
+  /** Accounts whose server answered that the sign-in lapsed, though their folder still holds one; cleared by a sign-in or a read that works. */
+  private readonly lapsed = new Set<string>();
   private readonly jails = new Map<string, { kind: JailKind; problem?: string }>();
   private readonly installs = new Map<string, Promise<void>>();
   /** Each account whose install failed: when it may be tried again, the wait it was given, and the timer that tries it. */
   private readonly installRetry = new Map<string, { at: number; wait: number; timer: ReturnType<typeof setTimeout> }>();
   private readonly stopping = new AbortController();
   private readonly listeners = new Set<() => unknown>();
+  private readonly watchers = new Set<() => void>();
   private attempts = 0;
   private readonly now: () => number;
 
@@ -119,7 +123,7 @@ export class Connections {
       if (migrated) void this.ensureInstalled(migrated.account);
       return migrated;
     } catch (err) {
-      console.warn(`[connections] the Google sign-in was not moved: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[connections] the Google sign-in was not moved: ${withoutQueries(err instanceof Error ? err.message : String(err))}`);
       return undefined;
     }
   }
@@ -131,7 +135,27 @@ export class Connections {
   }
 
   private async changed(): Promise<void> {
-    for (const listener of this.listeners) await listener();
+    try {
+      for (const listener of this.listeners) await listener();
+    } finally {
+      this.told();
+    }
+  }
+
+  /** Told, without waiting, whenever how an account stands may have changed: the dashboard reads the accounts again. */
+  watch(watcher: () => void): () => void {
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
+  }
+
+  private told(): void {
+    for (const watcher of this.watchers) {
+      try {
+        watcher();
+      } catch {
+        // A watcher's own trouble is its own.
+      }
+    }
   }
 
   registry(): Registry {
@@ -199,8 +223,27 @@ export class Connections {
     return registry.accounts.map((a) => this.view(a, registry, live));
   }
 
+  /**
+   * Its server answered that the sign-in lapsed (true), or read fine since
+   * (false). Shown as needing a sign-in; the server keeps running, so the
+   * calendar still shows its cache and notices when it reads again.
+   */
+  lapse(id: string, lapsed: boolean): void {
+    if (this.lapsed.has(id) === lapsed) return;
+    if (lapsed) this.lapsed.add(id);
+    else this.lapsed.delete(id);
+    this.told();
+  }
+
+  /** How an account stands as the owner is shown it: a lapse its server reported needs a sign-in too. */
+  private shown(account: AccountRecord): ReturnType<Connections["standing"]> {
+    const standing = this.standing(account);
+    if (standing.status !== "connected" || !this.lapsed.has(account.id)) return standing;
+    return { status: "needs_reconnect", signIn: standing.signIn, error: `${this.providerOf(account).name} asks you to sign in again` };
+  }
+
   private view(account: AccountRecord, registry: Registry, live: McpStatus): AccountView {
-    const { status, signIn, error } = this.standing(account);
+    const { status, signIn, error } = this.shown(account);
     const wait = this.waiting.get(account.id);
     const server = live[serverName(account.id)];
     // Built afresh from the vault's client id and the four read scopes each time, never the address kept when it was asked: a record changed on disk cannot point the owner elsewhere.
@@ -496,6 +539,7 @@ export class Connections {
       a.connectedAt ??= this.now();
       r.primary ??= id;
     });
+    this.lapsed.delete(id);
     await this.endSignIn(id, attempt);
   }
 
@@ -511,7 +555,7 @@ export class Connections {
       }
     }
     await this.stopSignIn(id);
-    await this.changed().catch((err: unknown) => console.warn(`[connections] reload after sign-in: ${err instanceof Error ? err.message : String(err)}`));
+    await this.changed().catch((err: unknown) => console.warn(`[connections] reload after sign-in: ${withoutQueries(err instanceof Error ? err.message : String(err))}`));
   }
 
   private async stopSignIn(id: string): Promise<void> {

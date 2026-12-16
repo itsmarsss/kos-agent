@@ -452,6 +452,11 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         kept: () => connections.cacheable(),
         connected: (id) => mcp.status()[serverName(id)]?.connected === true,
         call: (id, tool, args) => mcp.call(serverName(id), tool, args),
+        signedOut: (id, text) => {
+          const account = connections.registry().accounts.find((a) => a.id === id);
+          return account ? connections.providerOf(account).signedOut(text) : false;
+        },
+        lapsed: (id, lapsed) => connections.lapse(id, lapsed),
       },
       jobs: () => crons.list(),
       upcoming: (id, count) => kernelRef?.cronNextRuns(id, count) ?? [],

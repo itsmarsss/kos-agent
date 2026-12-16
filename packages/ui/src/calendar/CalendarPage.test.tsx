@@ -242,6 +242,18 @@ describe("each account's calendar", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
+  it("says an account whose sign-in lapsed needs signing in again, labelled once, with where to do it", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(
+      feed([], { [PERSONAL]: { ...fresh("Google", "blue"), stale: true, signIn: true, error: "Google needs you to sign in again" }, [SCHOOL]: { ...fresh("School", "green", "microsoft"), stale: true, signIn: true } }),
+    );
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    const google = await screen.findByText(/^Google needs you to sign in again\. Last read/);
+    expect(google.closest(".cal-account")?.textContent).not.toMatch(/Google "Google"|out of date|answered with an error/);
+    expect(screen.getByText(/^Microsoft \(School\) needs you to sign in again/)).toBeTruthy();
+    const links = screen.getAllByRole("link", { name: "Sign in again" });
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#/settings/connections", "#/settings/connections"]);
+  });
+
   it("says an account that could not be read, the others read fine", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(feed([], { [PERSONAL]: { ...fresh("Personal", "blue"), ok: false, fetchedAt: null, error: "Google \"Personal\" needs reconnecting" }, [SCHOOL]: fresh("School", "green", "microsoft") }));
     render(<CalendarPage onOpenRun={() => undefined} />);

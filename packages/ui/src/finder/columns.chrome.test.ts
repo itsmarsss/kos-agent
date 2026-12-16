@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { FILES_NAME_MIN } from "./columns.js";
@@ -25,6 +26,7 @@ const ENTRY = `
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { ListView } from "./ListView.js";
+import { ColumnsView } from "./ColumnsView.js";
 const noop = () => undefined;
 const handlers = { selected: new Set(), lead: null, editing: null, over: null, press: noop, release: noop, open: noop, menu: noop, renamed: noop, drag: () => ({ draggable: true, onDragStart: noop, onDragEnd: noop }), drop: () => ({ onDragOver: noop, onDragLeave: noop, onDrop: noop }) };
 let root;
@@ -37,7 +39,32 @@ window.mount = (width, names) => {
   const rows = names.map((n) => (typeof n === "string" ? [n, 0, "file"] : n)).map(([name, depth, kind], i) => ({ entry: { name, path: i + "/" + name, kind, size: 10, modifiedAt: 1 }, depth, ...(kind === "dir" ? { open: true } : {}) }));
   root.render(h("div", { className: "finder" }, h("div", { className: "finder-main" }, h(ListView, { rows, sort: { key: "name", desc: false }, onSort: noop, onToggle: noop, h: handlers, empty: "Empty" }))));
 };
+// The columns view: the workspace's pane, then one folder's files.
+window.mountStrip = (names) => {
+  root?.unmount();
+  const box = document.getElementById("root");
+  box.style.width = "1100px";
+  box.style.height = "400px";
+  root = createRoot(box);
+  const columns = [
+    { path: ".", entries: [{ name: "reviews", path: "reviews", kind: "dir", size: 0, modifiedAt: 1 }], chosen: "reviews" },
+    { path: "reviews", entries: names.map((name) => ({ name, path: "reviews/" + name, kind: "file", size: 10, modifiedAt: 1 })), chosen: null },
+  ];
+  root.render(h("div", { className: "finder", style: { height: "100%" } }, h("div", { className: "finder-main", style: { height: "100%", display: "flex" } }, h(ColumnsView, { columns, preview: null, rootName: "Workspace", h: handlers }))));
+};
 `;
+
+/** A stylesheet imported `?raw` is its text, as Vite gives it (the columns view's preview reaches the kit's scrollbars sheet). */
+const rawText: Plugin = {
+  name: "raw",
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, async (a) => {
+      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
+      return { path: found.path, namespace: "raw" };
+    });
+    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
+  },
+};
 
 describe.skipIf(!CHROME)("the Finder's columns in a real Chrome", () => {
   let host: Server;
@@ -66,10 +93,14 @@ describe.skipIf(!CHROME)("the Finder's columns in a real Chrome", () => {
     await value(`localStorage.${kept ? `setItem("kos.finder.columns", ${JSON.stringify(JSON.stringify(kept))})` : `removeItem("kos.finder.columns")`}; mount(${width}, ${JSON.stringify(names)}); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
   };
 
+  const loaded = async (): Promise<void> => {
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`typeof window.mount === "function"`).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error("the page did not load");
+  };
+
   beforeAll(async () => {
     const { build } = await import("esbuild");
     const here = import.meta.dirname;
-    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "tsx" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' }, loader: { ".css": "empty" } })).outputFiles[0]!.text;
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "tsx" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' }, loader: { ".css": "empty" }, plugins: [rawText] })).outputFiles[0]!.text;
     const css = ["../../../kit/src/kit.css", "../styles.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
@@ -95,7 +126,7 @@ describe.skipIf(!CHROME)("the Finder's columns in a real Chrome", () => {
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
     await raw("Emulation.setDeviceMetricsOverride", { width: 1200, height: 600, deviceScaleFactor: 1, mobile: false });
     await raw("Page.navigate", { url: base });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`typeof window.mount === "function"`).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error("the page did not load");
+    await loaded();
   }, 60_000);
 
   afterAll(async () => {
@@ -206,5 +237,44 @@ describe.skipIf(!CHROME)("the Finder's columns in a real Chrome", () => {
     expect(JSON.parse((await value<string>(`localStorage.getItem("kos.finder.columns")`)) ?? "null")).toEqual({ modified: 284, size: 88, kind: 152 });
     expect(await value<boolean>(`document.querySelector('[aria-label="Resize Date modified"]').classList.contains("is-dragging")`)).toBe(false);
     expect((await drawn())[1]).toBe(284);
+  });
+
+  it("widens a pane of the columns view as its right divider is dragged, shows more of each name, and keeps the width after a reload", async () => {
+    const long = "2026 Fall Budget Plan for the Student Council Updated.pdf";
+    const strip = async (): Promise<void> => {
+      await value(`mountStrip(${JSON.stringify([long, "notes.md"])}); new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+      await pause(50);
+    };
+    const pane = (): Promise<{ width: number; text: string; title: string }> =>
+      value(`(() => { const c = document.querySelectorAll('.finder-column')[1]; const n = c.querySelector('.finder-name'); return { width: Math.round(c.getBoundingClientRect().width), text: n.querySelector('[aria-hidden]')?.textContent ?? n.textContent, title: n.title }; })()`);
+    await value(`localStorage.removeItem("kos.finder.stripColumns")`);
+    await strip();
+    const before = await pane();
+    expect(before.width).toBe(232);
+    expect(before.text).toContain("…");
+    expect(before.title).toBe(long);
+    const at = await centre("the reviews column");
+    expect(await value<string>(`getComputedStyle(document.querySelector('[aria-label="Resize the reviews column"]')).cursor`)).toBe("col-resize");
+    await mouse("mousePressed", at.x, at.y);
+    for (let i = 1; i <= 5; i++) await mouse("mouseMoved", at.x + i * 30, at.y);
+    await mouse("mouseReleased", at.x + 150, at.y);
+    await pause(50);
+    const after = await pane();
+    expect(after.width).toBe(382);
+    expect(after.text.length).toBeGreaterThan(before.text.length);
+    await raw("Page.reload");
+    await loaded();
+    await strip();
+    expect((await pane()).width).toBe(382);
+    // A double-click fits the pane to its longest name, whole.
+    const again = await centre("the reviews column");
+    await mouse("mousePressed", again.x, again.y, 1);
+    await mouse("mouseReleased", again.x, again.y, 1);
+    await mouse("mousePressed", again.x, again.y, 2);
+    await mouse("mouseReleased", again.x, again.y, 2);
+    await pause(50);
+    const fitted = await pane();
+    expect(fitted.text).toBe(long);
+    expect(fitted.width).toBeLessThanOrEqual(480);
   });
 });

@@ -389,6 +389,8 @@ export interface CalendarSourceStatus {
   stale?: boolean;
   fetchedAt?: string | null;
   error?: string;
+  /** An account: its server answered that its sign-in lapsed. */
+  signIn?: boolean;
   withheld?: boolean;
   truncated?: number[];
   /** Cron: more past runs than a read lists one by one; every run is still counted. */
@@ -654,6 +656,8 @@ export interface PairedDevice {
   build?: DeviceBuild;
   /** Connected from the computer KOS runs on. */
   local?: boolean;
+  /** KOS's cloud browser, a Chromium beside KOS on its server, rather than the owner's own Chrome. */
+  cloud?: boolean;
   update?: DeviceUpdate;
   /** A phone's: whether it gave KOS a token to push asks to, and for which of APNs' gateways. */
   push?: { on: boolean; env?: "sandbox" | "production" };
@@ -668,6 +672,8 @@ export interface ComputerSettings {
   lan: boolean;
   /** Whether a device app behind KOS's build updates on its own; KOS for Mac only once signing is set up. */
   autoUpdate: boolean;
+  /** Which Chrome KOS works in when a chat names none: its cloud browser, the owner's own, or ask. */
+  browser: "cloud" | "owner" | "ask";
 }
 
 /** Where the Wi-Fi listener for phones stands. */
@@ -704,6 +710,8 @@ export interface DeviceCode {
   expiresAt: number;
   /** While phones may pair over Wi-Fi: where a phone reaches KOS, and the certificate it pins. */
   lan?: { url: string; urls: string[]; pin: string; words: string };
+  /** Made for KOS's cloud browser, as the owner asked: the dashboard's own note, not the server's word. */
+  cloud?: boolean;
 }
 
 /** What a job's runs have cost, once it has run. */
@@ -2267,7 +2275,8 @@ export const api = {
   devices: () => get<{ devices: PairedDevice[]; settings: ComputerSettings; lan?: LanStatus; push?: PushStatus }>("/api/devices"),
   setPush: (patch: Partial<PushSettings>) => post<PushStatus>("/api/devices/push", patch),
   setComputerSettings: (patch: Partial<ComputerSettings>) => post<ComputerSettings>("/api/devices/settings", patch),
-  deviceCode: () => post<DeviceCode>("/api/devices/pairings"),
+  /** A code for any device, or one that pairs KOS's cloud browser, which is then only ever a session target. */
+  deviceCode: (cloud = false) => post<DeviceCode>("/api/devices/pairings", cloud ? { cloud: true } : {}),
   renameDevice: (id: string, name: string) => post<PairedDevice>("/api/devices/rename", { id, name }),
   removeDevice: (id: string) => post<{ removed: string }>("/api/devices/remove", { id }),
   /** The browsers kept signed in with the token, and which is this one. */

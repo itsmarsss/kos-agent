@@ -19,6 +19,19 @@ Two packages, one protocol:
   and proves itself as the others do, but offers KOS no screen, no input and
   no browser (see [A phone](#a-phone)).
 
+KOS's **cloud browser** is KOS for Chrome too, in a Chromium that runs
+beside KOS on a server (`docker/browser`, the Compose profile `browser`;
+[setup.md](setup.md) 5d, Cloud browser). It proves itself like any Chrome,
+but pairs with a code of its own: `POST /api/devices/pairings` with
+`{ "cloud": true }` (Settings, Devices, Add the cloud browser), which KOS
+keeps on the device's row and which only a Chrome may redeem. Such a
+device is a session target alone: KOS takes no side-panel event from it
+and never takes its decision on an approval. `chrome.start` with no Chrome
+named uses it while it is online, or the owner's Chrome, as Settings,
+Devices, KOS works in chooses (`browser`: `cloud`, the default, `owner` or
+`ask`), pinned by id before the call is judged. Its security:
+[security.md](security.md), The cloud browser.
+
 The computer KOS runs on and a laptop across the internet are the same case:
 KOS for Mac on the host Mac dials `127.0.0.1`, on the laptop it dials the
 server. The device always connects out, so nothing listens on it.
@@ -765,6 +778,8 @@ its own); one beyond that is answered 503.
 ```
 
 answers `{ "device": "dev_...", "hostKey": "<base64, 32 bytes>", "protocol": 1 }`.
+KOS's cloud browser adds `"cloud": true`, and is refused (400, its code
+left unspent) any code but a cloud browser's.
 A wrong code is a 403. Wrong codes are counted by where they came from (an
 address on the Wi-Fi listener; on KOS's own port, a browser page's origin,
 else the sender as the device socket counts it): ten from one source in ten

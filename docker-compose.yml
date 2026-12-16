@@ -71,9 +71,70 @@ services:
       start_period: 120s
       retries: 3
 
+  # KOS's cloud browser: Chromium with KOS for Chrome, paired like any device,
+  # and a viewer to watch and take over in. Optional: `--profile browser`.
+  # Its own container, uid and volume; nothing of KOS's is mounted here
+  # (docs/setup.md 5d, Cloud browser; docs/security.md, The cloud browser).
+  browser:
+    profiles: ["browser"]
+    build:
+      context: .
+      dockerfile: docker/browser/Dockerfile
+    image: kos-browser:local
+    container_name: kos-browser
+    restart: unless-stopped
+    # Started again when KOS is, so its firewall follows KOS's address on the network.
+    depends_on:
+      kos:
+        condition: service_started
+        restart: true
+    # The viewer, loopback only, reached through `tailscale serve`.
+    ports:
+      - "127.0.0.1:6080:6080"
+    # Its own settings, never KOS's env file (TZ, KOS_BROWSER_SIZE); no secret in it.
+    env_file:
+      - path: ${KOS_BROWSER_ENV_FILE:-.env.browser}
+        required: false
+    volumes:
+      # The Chromium profile, signed-in sessions included: a host folder owned by uid 10002, or a volume.
+      - ${KOS_HOST_BROWSER:-kos-browser}:/home/browser
+      # The viewer's password: a root-owned 0400 file on the host, read once at start, in no environment.
+      - ${KOS_BROWSER_PASSWORD_FILE:-./.browser-viewer.pass}:/run/kos/viewer.pass:ro
+    # Root at start only to set the firewall (docker/browser/init.sh), then uid 10002 with none of these.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - SETUID
+      - SETGID
+      - SETPCAP
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: 1
+    # Nothing in the image changes: the profile is the volume, the rest is in memory.
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+      - /run:size=1m,mode=0755
+    shm_size: 1g
+    cpus: 1.5
+    mem_limit: 3g
+    memswap_limit: 3g
+    pids_limit: 512
+    # Before KOS when memory runs out.
+    oom_score_adj: 500
+    stop_grace_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   default:
     name: kos
 
 volumes:
   kos-home:
+  kos-browser:

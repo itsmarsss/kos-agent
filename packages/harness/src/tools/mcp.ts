@@ -11,6 +11,7 @@ import { resolvePath } from "../jail/resolvePath.js";
 import { childEnv } from "../sandbox/env.js";
 import { hasSecretRef, hostAllowed, placeSecrets, type SecretSlots } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
+import { withoutQueries } from "../secrets/scrub.js";
 import { fenced } from "../context/shelf.js";
 import { beyondAutoByName } from "../risk/beyondauto.js";
 import type { RiskTier, ToolRisk } from "../risk/tiers.js";
@@ -340,6 +341,8 @@ interface Connected {
   tools: string[];
   /** The config it was brought up with, so a changed one is noticed. */
   spec: string;
+  /** How its results are rewritten before anyone reads them (a sign-in prompt in KOS's words). */
+  results?: (text: string) => string;
 }
 
 export type McpStatus = Record<string, { connected: boolean; tools: string[]; error?: string }>;
@@ -363,7 +366,9 @@ export interface McpModule extends KosModule {
  * module deactivates by closing every connection it opened.
  */
 export function createMcpModule(options: McpModuleOptions): McpModule {
-  const report = options.report ?? ((m: string) => console.error(`[mcp] ${m}`));
+  const say = options.report ?? ((m: string) => console.error(`[mcp] ${m}`));
+  // A server's own words can carry a sign-in address, with the app's client id and the owner's address in its query.
+  const report = (m: string): void => say(withoutQueries(m));
   const connected = new Map<string, Connected>();
   /** What each brought-up server's jail holds until it is dropped. */
   const holds = new Map<string, () => unknown>();
@@ -398,7 +403,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     const client = new Client({ name: "kos", version: "1.0.0" });
     await client.connect(transportFor(name, server));
     const listed = await client.listTools();
-    return { client, tools: listed.tools.map((t) => t.name), spec: JSON.stringify(server) };
+    return { client, tools: listed.tools.map((t) => t.name), spec: JSON.stringify(server), ...(server.results ? { results: server.results } : {}) };
   }
 
   const status: McpStatus = {};
@@ -414,7 +419,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     try {
       link = await connect(name, server);
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
+      // Shown in Settings and carried into tool errors: no address's query in it.
+      const error = withoutQueries(err instanceof Error ? err.message : String(err));
       status[name] = { connected: false, tools: [], error };
       report(`${name}: not connected (${error})`);
       return;
@@ -440,7 +446,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
             const live = connected.get(name) ?? (await reconnect(name, server));
             const result = await live.client.callTool({ name: tool.name, arguments: input });
             const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
-            if (result.isError) throw new Error(text);
+            if (result.isError) throw new Error(withoutQueries(text));
             const images = imagesIn(result.content);
             return images.length ? { text, images } : text;
           },
@@ -550,7 +556,9 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
       const link = connected.get(server);
       if (!link) throw new Error(`${server} is not connected`);
       const result = await link.client.callTool({ name: tool, arguments: args });
-      const text = renderContent(result.content);
+      // Rewritten as a registered tool's result is, an error's text too: a sign-in prompt never leaves as the server wrote it.
+      const raw = renderContent(result.content);
+      const text = raw && link.results ? link.results(raw) : raw;
       if (result.isError) throw new Error(text || `${tool} reported an error`);
       return text;
     },

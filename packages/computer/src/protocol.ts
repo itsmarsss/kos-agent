@@ -26,6 +26,9 @@ export const CLOSE = {
 
 export type Consent = "device" | "kos";
 
+/** What a paired Chrome is besides the owner's own: KOS's cloud browser, set by the code it paired with, never by the device. */
+export type DeviceRole = "cloud";
+
 export interface Permissions {
   screen: boolean;
   input: boolean;

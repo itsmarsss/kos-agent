@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Conversation } from "./api.js";
+import { briefModel } from "@kos/shared";
+
 import { MODELS_HREF, ModelPicker } from "./ModelPicker.js";
 
 afterEach(() => {
@@ -34,6 +36,15 @@ function mockEngine(fallback: { model?: string; effort?: "low" | "high" } = {}):
 const chat = (extra: Partial<Conversation> = {}): Conversation => ({ id: "c1", title: "Notes", ...extra }) as Conversation;
 
 const options = (): string[] => screen.getAllByRole("option").map((o) => o.textContent ?? "");
+
+describe("a model's short name, for a narrow composer", () => {
+  it("drops what the name adds after the model", () => {
+    expect(briefModel("Opus 5 with 1M context")).toBe("Opus 5");
+    expect(briefModel("Sonnet 5 (new)")).toBe("Sonnet 5");
+    expect(briefModel("Haiku 5 · fast")).toBe("Haiku 5");
+    expect(briefModel("claude-opus-5")).toBe("claude-opus-5");
+  });
+});
 
 describe("the composer's model chip on the API loop", () => {
   it("offers the provider's models for thinking, and is the way into Settings, Models from its menu's last item", async () => {

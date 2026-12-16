@@ -28,6 +28,13 @@ hands `@kos/browser` drives its own Chrome with.
    switch; one other work started (a schedule, a dispatch) ends with its turn
    unless `keep`.
 
+The same extension runs in KOS's cloud browser, a Chromium beside KOS on
+its server ([setup.md](setup.md) 5d, Cloud browser): its image writes a
+`cloud.json` beside the code (`src/cloud.ts`), so it reaches KOS on its own
+loopback and leaves sessions to KOS's approvals. Every other build carries
+an empty one. KOS knows it for the cloud browser by the code it paired
+with (Add the cloud browser), and takes nothing from its side panel.
+
 To give KOS a tab you are on, click the KOS icon there and press Give this
 tab to KOS. The extension needs no access to your sites to work in a tab: it
 asks Chrome for the debugger, tabs, tab groups, the side panel and its own
@@ -506,7 +513,7 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `chat.send` | `text`: the owner's words in the panel; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }` or `{ kind: "other" }` (not a web page), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone) |
 | `chat.attach` | `id`, `name`, `mediaType`, `part`, `parts`, `data`: one part of a file's base64, ahead of the `chat.send` that names it |
 | `chat.stop` | `chat?`: the owner pressed Stop for that chat, or the one shown; `waited?`: how many ms ago it was pressed, when it waited on the way (KOS ignores it when the chat's running turn began after the press): its turn stops, its sessions end on every device, an ask for one is withdrawn, and the rest of the turn asks for none |
-| `chat.decide` | `approval`, `approved` |
+| `chat.decide` | `approval`, `approved`: taken only for an ask this panel was shown (`chat.ask`) for the chat it shows now, and never from KOS's cloud browser, whose panel events KOS ignores |
 | `chat.list` | `{}`: asks for `chat.chats` |
 | `chat.switch` | `conversation`: the panel continues that chat, and is shown it; a session the chat it left holds ends, once a turn running there ends |
 | `chat.models` | `{}`: asks for `chat.models` |

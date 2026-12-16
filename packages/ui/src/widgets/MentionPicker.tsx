@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 
 import { api, type PageSummary } from "../api.js";
 
@@ -72,7 +73,8 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
   const left = Math.max(8, Math.min(at.x, window.innerWidth - 328));
   const top = at.y + 300 > window.innerHeight ? Math.max(8, at.y - 330) : at.y + 6;
 
-  return (
+  // On the page's body, as the other menus are: a scrolling ancestor isolates its stacking, and a later sibling (the composer) would draw over it.
+  return createPortal(
     <div
       className="mention-picker"
       ref={box}
@@ -129,6 +131,7 @@ export function MentionPicker({ at, exclude, onPick, onClose }: MentionPickerPro
           </button>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
