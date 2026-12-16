@@ -14,6 +14,28 @@ const OLD = "1111111111111111111111111111111111111111";
 const NEW = "2222222222222222222222222222222222222222";
 const TOKEN = "f00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeedf00dfeed";
 const REPO = "https://github.com/example/kos-agent.git";
+// KOS's own Compose project, as `docker compose config --format json` resolves it on the VM.
+const GOOD_COMPOSE = {
+  services: {
+    kos: {
+      build: { context: "/srv/kos/src" },
+      cap_drop: ["ALL"],
+      security_opt: ["no-new-privileges:true"],
+      volumes: [
+        { type: "bind", source: "/srv/kos/workspace", target: "/workspace" },
+        { type: "bind", source: "/srv/kos/home", target: "/home/kos" },
+      ],
+      tmpfs: ["/tmp:size=1g"],
+    },
+    browser: {
+      cap_add: ["NET_ADMIN", "SETUID", "SETGID", "SETPCAP"],
+      volumes: [
+        { type: "bind", source: "/srv/kos/browser", target: "/home/browser" },
+        { type: "bind", source: "/srv/kos/src/.browser-viewer.pass", target: "/run/kos/viewer.pass", read_only: true },
+      ],
+    },
+  },
+};
 
 const bashPath = spawnSync("sh", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim();
 const runnable = process.platform !== "win32" && bashPath !== "" && spawnSync("jq", ["--version"]).status === 0;
@@ -23,6 +45,8 @@ const STUBS = {
   id: `[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"`,
   // Runs what follows "--", as setpriv does once it has dropped to the uid.
   setpriv: `while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
+  // Held while <state>/locked exists, as flock -n is while another updater holds the file.
+  flock: `[ ! -e "$state/locked" ]`,
   git: `[ "$1" = -C ] && shift 2
 case "$1" in
   status) [ -e "$state/dirty" ] && echo " M package.json"; true ;;
@@ -34,6 +58,7 @@ case "$1" in
   merge-base) [ ! -e "$state/diverged" ] ;;
   rev-list) echo 3 ;;
   merge) for a; do c="$a"; done; echo "$c" >"$state/head" ;;
+  diff) cat "$state/changed" ;;
   *) exit 1 ;;
 esac`,
   // GitHub: <state>/ci/<sha> is the answer, <sha>.code its status (200 unless said).
@@ -42,9 +67,9 @@ esac`,
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w|-H|-m) shift ;; -K) config=1; shift ;; http*) url="$1" ;; esac; shift; done
 [ -n "$config" ] && cat >>"$state/curl-config"
 case "$url" in
-  https://api.github.com/*) sha=\${url%/check-runs*}; sha=\${sha##*/}
+  https://api.github.com/*) kind=\${url##*/}; kind=\${kind%%[?]*}; sha=\${url%/check-*}; sha=\${sha##*/}
     code=$(cat "$state/ci/$sha.code" 2>/dev/null || echo 200)
-    cat "$state/ci/$sha" >"$out" 2>/dev/null || echo '{}' >"$out"
+    cat "$state/ci/$sha.$kind" >"$out" 2>/dev/null || echo '{}' >"$out"
     printf %s "$code" ;;
   http://127.0.0.1:4317/api/status) [ -e "$state/kos-status" ] || exit 7; cat "$state/kos-status" ;;
   http://127.0.0.1:4317/api/health) [ -e "$state/kos-healthy" ] || exit 22; echo '{"ok":true}' ;;
@@ -62,6 +87,7 @@ const KOSC = `#!/bin/sh
 state="$KOS_STUB_STATE"
 echo "kosc $*" >>"$state/calls"
 case "$1" in
+  config) cat "$state/compose.json" ;;
   build) [ -e "$state/build-fails" ] && { echo "ERR_PNPM_LOCKFILE: the lockfile is out of date"; exit 1; }; echo "sha256:image-of-$(cat "$state/head")" >"$state/local-image" ;;
   up) cp "$state/local-image" "$state/running-image"; cat "$state/head" >"$state/running-rev"; touch "$state/kos-healthy" ;;
 esac
@@ -73,13 +99,15 @@ let root;
 const stub = (name) => join(root, ".stub", name);
 const put = (name, body) => writeFileSync(stub(name), body);
 const updateDir = () => join(root, "srv/kos/home/.kos/update");
+const requestFile = () => join(updateDir(), "requests/request.json");
 const calls = () => (existsSync(stub("calls")) ? readFileSync(stub("calls"), "utf8") : "");
 const status = () => JSON.parse(readFileSync(join(updateDir(), "status.json"), "utf8"));
 const head = () => readFileSync(stub("head"), "utf8").trim();
 
-function checks(sha, runs, code = 200) {
+function checks(sha, runs, code = 200, suites = [["completed", "success"]]) {
   mkdirSync(stub("ci"), { recursive: true });
-  put(`ci/${sha}`, JSON.stringify({ total_count: runs.length, check_runs: runs.map(([status, conclusion], i) => ({ name: `job${i}`, status, conclusion })) }));
+  put(`ci/${sha}.check-runs`, JSON.stringify({ total_count: runs.length, check_runs: runs.map(([status, conclusion], i) => ({ name: `job${i}`, status, conclusion })) }));
+  put(`ci/${sha}.check-suites`, JSON.stringify({ total_count: suites.length, check_suites: suites.map(([status, conclusion]) => ({ app: { slug: "github-actions" }, status, conclusion })) }));
   put(`ci/${sha}.code`, String(code));
 }
 
@@ -88,8 +116,8 @@ const idle = () => put("kos-status", JSON.stringify({ restart: { supported: true
 const busy = () => put("kos-status", JSON.stringify({ restart: { supported: true, pending: false, busy: ["A chat"] } }));
 
 function request(body = { v: 1, action: "update", at: Date.now(), by: "dashboard" }) {
-  mkdirSync(updateDir(), { recursive: true });
-  writeFileSync(join(updateDir(), "request.json"), typeof body === "string" ? body : JSON.stringify(body));
+  mkdirSync(join(updateDir(), "requests"), { recursive: true });
+  writeFileSync(requestFile(), typeof body === "string" ? body : JSON.stringify(body));
 }
 
 function config(body) {
@@ -145,6 +173,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     put("local-image", "sha256:image-of-old\n");
     put("running-image", "sha256:image-of-old\n");
     put("running-rev", `${OLD}\n`);
+    put("compose.json", JSON.stringify(GOOD_COMPOSE));
+    put("changed", "packages/ui/src/App.tsx\npackages/harness/src/index.ts\n");
     // Off by default here, so only a request starts an update unless a test turns the night on.
     config({ v: 1, enabled: false, hour: 4 });
   });
@@ -163,7 +193,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(calls()).toMatch(/kosc build[\s\S]*kosc up -d --no-build/);
     expect(readFileSync(stub("tagged"), "utf8").trim()).toBe("sha256:image-of-old kos:previous");
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(NEW);
-    expect(existsSync(join(updateDir(), "request.json"))).toBe(false);
+    expect(existsSync(requestFile())).toBe(false);
     const s = status();
     expect(s).toMatchObject({ v: 1, state: "idle", enabled: false, hour: 4, tz: "UTC", branch: "main", available: null, requested: null });
     expect(s.last).toMatchObject({ result: "updated", from: OLD, to: NEW, error: null });
@@ -172,7 +202,9 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(calls()).not.toContain(TOKEN);
     expect(readFileSync(stub("curl-config"), "utf8")).toContain(`Authorization: Bearer ${TOKEN}`);
     // KOS's home is read and written as KOS.
-    expect(calls()).toMatch(/setpriv --reuid=10001 --regid=10001 --clear-groups --no-new-privs -- .*head -c 1025 -- .*request\.json/);
+    expect(calls()).toMatch(/setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs --reset-env -- .*head -c 1025 -- .*requests\/request\.json/);
+    // What KOS wrote is parsed as KOS too.
+    expect(calls()).toMatch(/setpriv .* -- (timeout 10 )?jq -er --argjson now/);
 
     const again = tick();
     expect(again.code, again.out).toBe(0);
@@ -200,7 +232,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(tick().code).toBe(0);
     expect(head()).toBe(OLD);
     expect(calls()).not.toContain("kosc");
-    expect(status().available).toEqual({ sha: NEW, count: 3, ci: "success" });
+    expect(status().available).toEqual({ sha: NEW, count: 3, ci: "success", held: [] });
   });
 
   it.each([
@@ -237,7 +269,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     passed(NEW);
     tick();
     expect(head()).toBe(OLD);
-    expect(calls().match(/curl .*api\.github\.com/g)).toHaveLength(1);
+    // The runs and the suites, once.
+    expect(calls().match(/curl .*api\.github\.com/g)).toHaveLength(2);
   });
 
   it.each([
@@ -327,7 +360,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     request();
     tick();
     expect(status().last).toMatchObject({ result: "failed", to: NEW });
-    expect(status().last.error).toContain("kos:previous");
+    expect(status().last.error).toContain("Going back");
   });
 
   it.each([
@@ -344,7 +377,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     const { code, out } = tick();
     expect(code, out).toBe(0);
     expect(out).toContain("refused an update request");
-    expect(existsSync(join(updateDir(), "request.json"))).toBe(false);
+    expect(existsSync(requestFile())).toBe(false);
     expect(head()).toBe(OLD);
   });
 
@@ -364,22 +397,97 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status()).toMatchObject({ enabled: true, hour: 4, problem: null });
   });
 
-  it("runs one at a time, and takes over a lock whose updater is gone", () => {
-    mkdirSync(join(root, "run/kos-update.lock"), { recursive: true });
-    writeFileSync(join(root, "run/kos-update.lock/pid"), String(process.pid));
+  it("runs one at a time", () => {
+    put("locked", "");
     request();
     const held = tick();
     expect(held.code, held.out).toBe(0);
     expect(calls()).not.toMatch(/^git /m);
-    expect(existsSync(join(updateDir(), "request.json"))).toBe(true);
+    expect(existsSync(requestFile())).toBe(true);
 
-    writeFileSync(join(root, "run/kos-update.lock/pid"), "999999");
+    rmSync(stub("locked"));
     passed(NEW);
     idle();
     const took = tick();
     expect(took.code, took.out).toBe(0);
     expect(head()).toBe(NEW);
-    expect(existsSync(join(root, "run/kos-update.lock"))).toBe(false);
+  });
+
+  it.each([
+    ["the Compose file", "docker-compose.yml"],
+    ["an image", "docker/browser/Dockerfile"],
+    ["the main image", "Dockerfile"],
+    ["the build context's ignore list", ".dockerignore"],
+    ["the updater", "scripts/vm/update.sh"],
+    ["a workflow", ".github/workflows/ci.yml"],
+  ])("never takes a change to %s unattended, and says so", (_what, file) => {
+    put("changed", `packages/ui/src/App.tsx\n${file}\n`);
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    expect(head()).toBe(OLD);
+    expect(calls()).not.toContain("kosc");
+    expect(status().last).toMatchObject({ result: "held", to: NEW });
+    expect(status().last.error).toBe(`needs a hand update: it changes ${file}`);
+    // Settings says it before anything is asked, too.
+    expect(status().available.held).toEqual([file]);
+  });
+
+  it.each([
+    ["a privileged service", (c) => (c.services.kos.privileged = true), "kos: privileged"],
+    ["the host's process space", (c) => (c.services.kos.pid = "host"), "kos: pid: host"],
+    ["the host's network", (c) => (c.services.kos.network_mode = "host"), "kos: network_mode: host"],
+    ["a capability", (c) => (c.services.kos.cap_add = ["SYS_ADMIN"]), "kos: cap_add SYS_ADMIN"],
+    ["a device", (c) => (c.services.kos.devices = [{ source: "/dev/sda" }]), "kos: devices"],
+    ["the Docker socket", (c) => c.services.kos.volumes.push({ type: "bind", source: "/var/run/docker.sock", target: "/s" }), "kos: a mount of /var/run/docker.sock"],
+    ["a named volume", (c) => c.services.kos.volumes.push({ type: "volume", source: "kos-home", target: "/h" }), "kos: named volume kos-home"],
+    ["build entitlements", (c) => (c.services.kos.build.entitlements = ["security.insecure"]), "kos: build entitlements"],
+    ["another build context", (c) => (c.services.kos.build.additional_contexts = { root: "/" }), "kos: build additional_contexts"],
+    ["an unconfined profile", (c) => (c.services.kos.security_opt = ["seccomp=unconfined"]), "kos: security_opt seccomp=unconfined"],
+  ])("refuses to build or start a Compose project with %s", (_what, change, words) => {
+    const compose = structuredClone(GOOD_COMPOSE);
+    change(compose);
+    put("compose.json", JSON.stringify(compose));
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    expect(calls()).not.toMatch(/kosc (build|up)/);
+    expect(status().last.result).toBe("held");
+    expect(status().last.error).toContain(words);
+  });
+
+  it("takes a request that cannot be removed once, and never again", () => {
+    passed(NEW);
+    busy();
+    request();
+    const requests = join(updateDir(), "requests");
+    chmodSync(requests, 0o555);
+    try {
+      const first = tick();
+      expect(first.out).toContain("ignored an update request: it could not be removed");
+      expect(status().requested).toBeNull();
+      tick();
+      expect(calls().match(/kosc build/g)).toBeNull();
+    } finally {
+      chmodSync(requests, 0o755);
+    }
+  });
+
+  it("refuses a commit whose check suite has not finished, or failed", () => {
+    checks(NEW, [["completed", "success"]], 200, [["queued", null]]);
+    idle();
+    request();
+    tick();
+    expect(head()).toBe(OLD);
+    expect(status().state).toBe("waiting");
+    checks(NEW, [["completed", "success"]], 200, [["completed", "failure"]]);
+    writeFileSync(join(root, "var/lib/kos-update/state"), "");
+    request({ v: 1, action: "update", at: Date.now() + 1, by: "dashboard" });
+    tick();
+    expect(head()).toBe(OLD);
+    expect(status().last.result).toBe("refused");
   });
 
   it("gives up a request after its window and says why", () => {
