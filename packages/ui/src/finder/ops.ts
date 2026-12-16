@@ -138,7 +138,7 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
     copyPath: (paths) => {
       void navigator.clipboard
         .writeText(paths.join("\n"))
-        .then(() => say(paths.length === 1 ? "Copied the path" : `Copied ${paths.length} paths`))
+        .then(() => void toast(paths.length === 1 ? "Copied the path" : `Copied ${paths.length} paths`))
         .catch(fail);
     },
     uploading,

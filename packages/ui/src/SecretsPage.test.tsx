@@ -2,8 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clearToasts, ToastHost } from "@kos/kit";
-
 import { REVEAL_MS } from "./SecretSheet.js";
 import { SecretsPage } from "./SecretsPage.js";
 import type { SecretSummary, VaultStatus } from "@kos/shared";
@@ -56,12 +54,9 @@ function serve(state: VaultStatus["state"], extra: Record<string, Route> = {}, m
 }
 
 beforeEach(() => {
-  // The app mounts the one toast host; the page on its own here gets one too.
-  render(<ToastHost />);
   calls = [];
 });
 afterEach(() => {
-  clearToasts();
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -343,7 +338,7 @@ describe("unlock at login with KOS for Mac", () => {
     fireEvent.change(pass, { target: { value: "a long passphrase" } });
     fireEvent.submit(pass.form!);
     await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/api/secrets/devices")?.body).toEqual({ passphrase: "a long passphrase" }));
-    expect(await screen.findByText("KOS for Mac now opens the vault at login")).toBeTruthy();
+    expect(await screen.findByText("KOS for Mac now opens the vault at login.")).toBeTruthy();
   });
 
   it("says why it cannot be turned on: no passphrase, or no Mac here", async () => {

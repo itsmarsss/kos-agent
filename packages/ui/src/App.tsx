@@ -562,7 +562,7 @@ export function App(): React.ReactElement {
       setSeed({ id: started.conversationId, text: started.prompt });
       await refresh();
       go({ name: "chats", id: started.conversationId });
-      toast.success("KOS is looking into it");
+      toast("KOS is looking into it");
     } catch (err) {
       toast.error(err);
     }
@@ -872,7 +872,7 @@ export function App(): React.ReactElement {
       <main className="ops" tabIndex={-1} data-focus-home aria-label={pageName(route, named)}>
         <HostBanner reach={reach} />
         <Announcer />
-        <ToastHost avoid=".composer-box" />
+        <ToastHost avoid=".composer-box" home=".composer-box textarea, main" />
         {/* Keyed on what it shows, and still keyed on it while it shuts, so
             the drawer leaves with what it held rather than vanishing. */}
           <Inspector

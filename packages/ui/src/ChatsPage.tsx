@@ -424,10 +424,13 @@ export function ChatsPage({
       action: {
         label: "Undo",
         run: () =>
-          void api.archiveConversation(was.id, false).then(() => {
-            onChanged();
-            if (was.reopen) onOpen(was.id);
-          }),
+          void api.archiveConversation(was.id, false).then(
+            () => {
+              onChanged();
+              if (was.reopen) onOpen(was.id);
+            },
+            (err: unknown) => toast.error(`Could not unarchive “${was.title}”: ${err instanceof Error ? err.message : String(err)}`),
+          ),
       },
     });
   /** What is typed on the landing, before there is a chat to put it in. */
@@ -1238,7 +1241,8 @@ export function ChatsPage({
       const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null });
       if (home === "bubble") unsentFiles.current.set(bubble, files);
       setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
-      if (looksLikeCommand || aside) toast.error(msg);
+      // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
+      if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
       if (composed && home === "composer") {
         setDraft((d) => backInComposer(d, text));
         attachments.restore(files);
@@ -1255,7 +1259,8 @@ export function ChatsPage({
    * rewrite the record of a question that was already answered.
    */
   const queuedError = (err: unknown): void => {
-    toast.error(err);
+    const msg = err instanceof Error ? err.message : String(err);
+    setNotes((n) => [...n, { id: Date.now(), text: msg }]);
     if (activeIdRef.current) void reloadPending(activeIdRef.current);
   };
 
@@ -1357,9 +1362,9 @@ export function ChatsPage({
     void api
       .stopConversation(activeId)
       .then((res) => {
-        if (!res.stopping) toast.info("Nothing is running in this chat");
+        if (!res.stopping) setNotes((n) => [...n, { id: Date.now(), text: "Nothing is running in this chat." }]);
       })
-      .catch((err: unknown) => toast.error(`Could not stop: ${err instanceof Error ? err.message : String(err)}`))
+      .catch((err: unknown) => setNotes((n) => [...n, { id: Date.now(), text: `Could not stop: ${err instanceof Error ? err.message : String(err)}` }]))
       .finally(() => setStopping(false));
   }
 
