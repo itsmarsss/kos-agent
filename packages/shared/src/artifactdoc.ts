@@ -275,8 +275,11 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
  * pick for the owner or forge one. It can still move ids about its own DOM,
  * or draw an outline of its own: the dashboard's chip, in the artifact's
  * words read on the server, is what was picked.
- * The bridge draws boxes over the page, around all a part covers: the pick,
- * solid with its "Selected for KOS" tag inside its corner (and the sheet's
+ * The bridge draws boxes over the page, a little outside all a part covers:
+ * the pick, solid, its "Selected for KOS" tag on its top edge at the right,
+ * clear of the part's own title (at the left over a sheet's column head,
+ * where its name sits right; inside the corner only where there is no room
+ * above) (and the sheet's
  * own cell cursor hidden under it); a place the dashboard shows (`mark` with
  * `show`, a comment's), dashed, with no tag; and what a press would pick,
  * lighter. With `reveal` it says where the place is (`marked`, numbers only)
@@ -299,7 +302,7 @@ return null}
 var boxes={};function box(name){var b=boxes[name];if(!b){b=boxes[name]=document.createElement("div");b.id="kos-"+name;b.setAttribute("aria-hidden","true");if(name==="picked"){var t=document.createElement("span");t.textContent="Selected for KOS";b.appendChild(t)}}if(!b.isConnected&&document.body)document.body.appendChild(b);return b}
 var shown={picked:[],shown:[],hover:[]};
 function union(els){var l=1/0,t=1/0,r=-1/0,b=-1/0;for(var i=0;i<els.length;i++){var q=apply(rect,els[i],[]);if(q.width<=0||q.height<=0)continue;l=Math.min(l,q.left);t=Math.min(t,q.top);r=Math.max(r,q.right);b=Math.max(b,q.bottom)}return r>l?{left:l,top:t,width:r-l,height:b-t}:null}
-function draw(){loop=0;var any=false;for(var k in shown){var els=shown[k];if(!els.length){if(boxes[k])boxes[k].style.display="none";continue}any=true;var u=union(els),b=box(k);b.style.display=u?"":"none";if(u){b.style.left=u.left+"px";b.style.top=u.top+"px";b.style.width=u.width+"px";b.style.height=u.height+"px"}}
+function draw(){loop=0;var any=false;for(var k in shown){var els=shown[k];if(!els.length){if(boxes[k])boxes[k].style.display="none";continue}any=true;var u=union(els),b=box(k);b.style.display=u?"":"none";if(u){var g=k==="hover"||kind==="sheet"?0:6,l=Math.max(0,u.left-g),t=Math.max(0,u.top-g),r=Math.min(innerWidth,u.left+u.width+g),bt=u.top+u.height+g;b.style.left=l+"px";b.style.top=t+"px";b.style.width=r-l+"px";b.style.height=bt-t+"px";if(t<22)b.setAttribute("data-inside","");else b.removeAttribute("data-inside")}}
 if(shown.picked.length)root.setAttribute("data-kos-marked","");else root.removeAttribute("data-kos-marked");if(any)loop=requestAnimationFrame(draw)}
 function show(name,els){shown[name]=els||[];cancelAnimationFrame(loop);draw()}
 function hover(got){show("hover",got?got.els:[])}
@@ -311,7 +314,7 @@ if(typeof a.el==="string"&&EL.test(a.el)){var x=document.getElementById(a.el);re
 var KEEP={pointerdown:1,pointerup:1,touchstart:1,touchend:1};
 function swallow(e){if(!picking)return;if(!KEEP[e.type])e.preventDefault();e.stopImmediatePropagation()}
 ["pointerdown","mousedown","mouseup","click","dblclick","auxclick","contextmenu","touchstart","touchend","selectstart"].forEach(function(t){apply(listen,window,[t,swallow,true])});
-apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(apply(atPoint,document,[e.clientX,e.clientY])||e.target,e.shiftKey);if(!got)return;if(got.cell!==undefined)from=got.cell;show("picked",got.els);apply(tell,gport,[{picked:got.anchor}])},true]);
+apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(apply(atPoint,document,[e.clientX,e.clientY])||e.target,e.shiftKey);if(!got)return;if(got.cell!==undefined)from=got.cell;hover(null);show("picked",got.els);apply(tell,gport,[{picked:got.anchor}])},true]);
 apply(listen,window,["pointerover",function(e){if(picking)hover(under(e.target,false))},true]);
 apply(listen,window,["keydown",function(e){if(picking&&e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();top.postMessage({__kos:"pick-off"},"*")}},true]);
 apply(listen,window,["message",function(e){if(e.source!==top)return;var m=e.data||{};
@@ -319,7 +322,7 @@ if(m.__kos==="pick"){picking=m.on===true;if(picking)root.setAttribute("data-kos-
 else if(m.__kos==="mark"){var els=find(m.anchor),name=m.show===true?"shown":"picked";show(name,els);if(m.reveal&&els[0]){var u=union(els)||{top:0,height:0};top.postMessage({__kos:"marked",top:Math.max(0,u.top+scrollY),bottom:Math.max(0,u.top+u.height+scrollY)},"*")}}}]);`;
 
 /** What the bridge draws while the owner picks a part, and over the part picked: KOS's accent, inside the part's edge so no box clips it. */
-export const PICK_CSS = "html[data-kos-picking] body{cursor:pointer}html[data-kos-picking] body *{cursor:inherit;-webkit-user-select:none;user-select:none}#kos-picked,#kos-shown,#kos-hover{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border-radius:6px}#kos-picked{border:2px solid var(--accent)}#kos-shown{border:2px dashed var(--accent)}#kos-hover{border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent)}#kos-picked>span{position:absolute;left:0;top:0;background:var(--accent);color:var(--on-accent);font:600 11px/18px system-ui,sans-serif;padding:0 7px;border-radius:4px 0 5px 0;white-space:nowrap;letter-spacing:.01em}html[data-kos-marked] .sheet-grid td.focus{box-shadow:none}";
+export const PICK_CSS = "html[data-kos-picking] body{cursor:pointer}html[data-kos-picking] body *{cursor:inherit;-webkit-user-select:none;user-select:none}#kos-picked,#kos-shown,#kos-hover{position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border-radius:6px}#kos-picked{border:2px solid var(--accent)}#kos-shown{border:2px dashed var(--accent)}#kos-hover{border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent)}#kos-picked>span{position:absolute;right:-2px;bottom:100%;background:var(--accent);color:var(--on-accent);font:600 11px/18px system-ui,sans-serif;padding:0 7px;border-radius:5px 5px 0 0;white-space:nowrap;letter-spacing:.01em}#kos-picked[data-inside]>span{bottom:auto;top:0;right:0;border-radius:0 4px 0 5px}html[data-kind=sheet] #kos-picked>span{right:auto;left:-2px}html[data-kind=sheet] #kos-picked[data-inside]>span{left:0;border-radius:4px 0 5px 0}html[data-kos-marked] .sheet-grid td.focus{box-shadow:none}";
 
 export const BRIDGE_SCRIPT = `(function(){
 var gestures=new MessageChannel(),gport=gestures.port1,tell=MessagePort.prototype.postMessage,apply=Reflect.apply,listen=EventTarget.prototype.addEventListener;
