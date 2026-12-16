@@ -3,9 +3,10 @@
  * size inside it is in cqw (a hundredth of the slide's width), so a slide
  * reads the same full screen, in the frame, and as a thumbnail in the grid,
  * with no scaling by script. On a phone held upright the slides stack and
- * their type keeps a readable floor. A slide is KOS's panel with a 1 px
- * line on KOS's ground, its type KOS's face, and every slide, the title one
- * too, follows the theme. In the phone's app (data-surface="phone") a slide
+ * their type keeps a readable floor. A slide is plain: KOS's panel with a
+ * 1 px line and round corners on KOS's ground, its titles a bold grotesque
+ * set left, its text KOS's face, its bullets quiet; every slide, the title
+ * one too, follows the theme. In the phone's app (data-surface="phone") a slide
  * is no card: it sits on the app's ground, upright a hairline and its number
  * between slides, on its side the whole screen. Selectors sit in :where() or
  * one class, before the agent's own CSS, so the artifact restyles anything.
@@ -13,7 +14,8 @@
 export const DECK_CSS = String.raw`
 :where(:root) {
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-display: var(--font-ui);
+  /* Titles in a bold grotesque, the text in KOS's face. */
+  --font-display: "Helvetica Neue", Helvetica, Arial, var(--font-ui);
   --font-body: var(--font-ui);
   --font-mono: var(--mono, ui-monospace, Menlo, monospace);
   --deck-title: 6.4cqw;
@@ -68,7 +70,7 @@ export const DECK_CSS = String.raw`
 :where([data-deck]) h3 { font: 600 calc(var(--deck-body) * 1.05) / 1.25 var(--font-ui); }
 :where([data-deck]) :where(p, li, td, th, dd, dt) { font-size: var(--deck-body); text-wrap: pretty; }
 :where([data-deck]) :where(ul, ol) { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: calc(var(--deck-gap) * 0.5); }
-:where([data-deck]) li::marker { color: var(--accent); }
+:where([data-deck]) li::marker { color: var(--muted); }
 :where([data-deck]) :where(small, .muted, figcaption) { font-size: var(--deck-small); color: var(--muted); }
 :where([data-deck]) .kicker { font: 600 var(--deck-small) / 1.2 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 :where([data-deck]) :where(code, .mono) { font-family: var(--font-mono); font-size: 0.9em; }
@@ -80,17 +82,17 @@ export const DECK_CSS = String.raw`
 :where([data-deck]) figure { margin: 0; display: flex; flex-direction: column; gap: 1cqw; min-height: 0; }
 
 /* The slide shapes. */
-:where(.deck-slide) > section.title { justify-content: flex-end; gap: calc(var(--deck-gap) * 0.8); }
+:where(.deck-slide) > section.title { justify-content: center; gap: calc(var(--deck-gap) * 0.8); }
 :where(.deck-slide) > section.title h1 { max-width: 18ch; }
 :where(.deck-slide) > section.title :where(p:not(.kicker)) { font-size: calc(var(--deck-body) * 1.15); color: var(--muted); max-width: 46ch; }
 :where(.deck-slide) > section.statement { justify-content: center; }
-:where(.deck-slide) > section.statement :where(p, h2, blockquote) { font: 600 calc(var(--deck-heading) * 1.18) / 1.15 var(--font-display); letter-spacing: -0.015em; max-width: 24ch; text-wrap: balance; margin: 0; }
+:where(.deck-slide) > section.statement :where(p:not(.kicker), h2, blockquote) { font: 600 calc(var(--deck-heading) * 1.18) / 1.15 var(--font-display); letter-spacing: -0.015em; max-width: 24ch; text-wrap: balance; margin: 0; }
 :where(.deck-slide) > section.split { display: grid; grid-template-columns: 1fr 1fr; align-items: center; column-gap: calc(var(--deck-pad) * 0.75); }
 :where(.deck-slide) > section.closing { justify-content: center; align-items: flex-start; }
 :where(.deck-slide) > section.closing h2 { font-size: calc(var(--deck-title) * 0.85); }
 :where(.deck-slide) > section.bleed { padding: 0; }
 :where([data-deck]) .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: calc(var(--deck-gap) * 1.2); align-items: start; }
-:where([data-deck]) .big { font: 700 calc(var(--deck-title) * 1.6) / 0.95 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums lining-nums; }
+:where([data-deck]) .big { font: 700 calc(var(--deck-title) * 1.6) / 0.95 var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums lining-nums; color: var(--accent); }
 :where([data-deck]) aside.notes { display: none !important; }
 
 /* Controls. */

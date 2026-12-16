@@ -67,6 +67,8 @@ export const SHEET_CSS = String.raw`
 :where(.sheet-panel, .sheet-rowbar) button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
 .sheet-panel :where(button, select, input):focus-visible, .sheet-rowbar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sheet-panel select { font: 400 13px / 1.2 var(--font-ui); color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-sm, 7px); padding: 6px 8px; min-width: 0; max-width: 100%; }
+/* A select draws its own chevron, in the muted ink, as the frame's do (page.css): the browser's own is another look in each. */
+.sheet-tools select, .sheet-panel select { appearance: none; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 14px center, right 9px center; background-size: 5px 5px; background-repeat: no-repeat; }
 .sheet-import-options { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .sheet-import-options label { display: inline-flex; flex-direction: row; gap: 6px; align-items: center; font-size: 13px; color: var(--text); }
 .sheet-import-options input[type="checkbox"] { width: auto; margin: 0; accent-color: var(--accent); }
