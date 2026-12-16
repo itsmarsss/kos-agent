@@ -1974,9 +1974,13 @@ export async function handleApiRequest(
   if (describing) {
     const view = kernel.pages.view(decodeURIComponent(describing[1]!));
     if (!view) return { status: 404, body: { error: "artifact not found" } };
-    const anchor = placeIn(view, body.anchor);
-    if (!anchor || typeof anchor === "string") return { status: 400, body: { error: anchor ?? "say which place" } };
-    return ok(describeAnchor(view.kind, view.files, anchor));
+    const given = anchorOf(body.anchor);
+    if (!given) return { status: 400, body: { error: "a place is a part's id, a tab's with its range, or an element's id" } };
+    const refused = anchorRefusal(view.kind, view.files, given);
+    const place = describeAnchor(view.kind, view.files, given);
+    // Gone from the artifact: a 404 the chip reads as removed; another kind's way of pointing is a bad request.
+    if (refused) return { status: place.present || refused.startsWith("a ") ? 400 : 404, body: { error: refused } };
+    return ok(place);
   }
   /*
    * The owner's notes on an artifact: a thread pinned to a place (or the

@@ -658,10 +658,17 @@ export function ArtifactViewer({
 
   /** The part the owner picked, by id; its words read from the artifact's files, never the frame's. */
   /** The words for a place picked, read again from the artifact's files: marked removed when the artifact no longer holds it. */
+  const reads = useRef(0);
   const describe = (anchor: PartAnchor): void => {
+    // Only the newest read counts: an older answer arriving late is dropped.
+    const seq = ++reads.current;
+    const mine = (now: Picked | undefined): boolean => seq === reads.current && !!now && sameAnchor(now.anchor, anchor);
     api.anchorPlace(id, anchor).then(
-      (place) => setPicked((now) => (now && sameAnchor(now.anchor, anchor) ? { anchor, place } : now)),
-      () => setPicked((now) => (now && sameAnchor(now.anchor, anchor) ? { anchor, place: { label: now.place?.label ?? "The part picked", path: now.place?.path ?? "", present: false } } : now)),
+      (place) => setPicked((now) => (mine(now) ? { anchor, place } : now)),
+      // Removed only on the server's word that the artifact no longer holds it; a failed read keeps the chip as it was.
+      (err: unknown) => {
+        if (err instanceof HttpError && err.status === 404) setPicked((now) => (mine(now) ? { anchor, place: { label: now!.place?.label ?? "The part picked", path: now!.place?.path ?? "", present: false } } : now));
+      },
     );
   };
   // The owner picked a part: its words, and their words next, in the bar.
@@ -686,15 +693,16 @@ export function ArtifactViewer({
     setPicking(false);
     setPicked(undefined);
   }, [id]);
-  // Each new version: the part picked may be gone.
+  // Each new version, the owner's own saves too: the part picked may be gone.
   useEffect(() => {
     if (picked) describe(picked.anchor);
-  }, [page]);
+  }, [record?.updatedAt]);
   // Escape anywhere on the dashboard stops selecting, as in the frame.
   useEffect(() => {
     if (!picking) return;
     const key = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") setPicking(false);
+      // A dialog over the page takes its own Escape.
+      if (e.key === "Escape" && !document.querySelector('[aria-modal="true"]')) setPicking(false);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
