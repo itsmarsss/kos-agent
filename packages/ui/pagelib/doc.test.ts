@@ -37,7 +37,7 @@ describe("kos-doc", () => {
   });
 
   it("keeps a range of figures on one line, and never stores the span that does it", () => {
-    const article = mount(`<header><h1>BU354 Ch. 1–6 Cram Sheet</h1><p class="lede">Weeks 3 – 5 and pages 10–12.</p></header><p>Chapters 1–6 in a paragraph stay as written.</p><ul><li>Rows 2–4</li></ul>`);
+    const article = mount(`<header><h1>CS101 Ch. 1–6 Cram Sheet</h1><p class="lede">Weeks 3 – 5 and pages 10–12.</p></header><p>Chapters 1–6 in a paragraph stay as written.</p><ul><li>Rows 2–4</li></ul>`);
     const stored = article.innerHTML;
     enhance(article);
     expect([...article.querySelectorAll(".nowrap")].map((n) => n.textContent)).toEqual(["1–6", "3 – 5", "10–12", "2–4"]);
@@ -159,7 +159,7 @@ describe("kos-doc", () => {
     const save = vi.fn().mockResolvedValue({ version: 2 });
     (window as { kos?: unknown }).kos = { save };
     document.execCommand = vi.fn() as typeof document.execCommand;
-    const article = mount(`<header><h1>BU354 Ch. 1–6 Cram Sheet</h1></header><h2>Weeks 3–5</h2><p>Read it twice.</p>`);
+    const article = mount(`<header><h1>CS101 Ch. 1–6 Cram Sheet</h1></header><h2>Weeks 3–5</h2><p>Read it twice.</p>`);
     startDoc();
     expect(article.querySelectorAll(".nowrap")).toHaveLength(2);
     press("edit");
@@ -172,7 +172,7 @@ describe("kos-doc", () => {
     press("done");
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     const sent = (save.mock.calls[0]![0] as { doc: string }).doc;
-    expect(sent).toContain("<h1>BU354 Ch. 1–6 Cram Sheet</h1>");
+    expect(sent).toContain("<h1>CS101 Ch. 1–6 Cram Sheet</h1>");
     expect(sent).toContain("<h2>Weeks 3–5</h2>");
     expect(sent).not.toContain("nowrap");
   });

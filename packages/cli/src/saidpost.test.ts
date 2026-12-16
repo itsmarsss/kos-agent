@@ -189,7 +189,7 @@ describe("a conversation's place on the server", () => {
 
 describe("who a job's message pings", () => {
   it("pings the owner for a fixed reminder, not for a prompted run or KOS's upkeep", () => {
-    expect(pingsOwner({ name: "OSAP: call The Centre 10:00", type: "actions" })).toBe(true);
+    expect(pingsOwner({ name: "Bank: call about the card 10:00", type: "actions" })).toBe(true);
     expect(pingsOwner({ name: "9 AM Daily Kickoff", type: "self_prompt" })).toBe(false);
     expect(pingsOwner({ name: "kos.backup", type: "actions" })).toBe(false);
   });

@@ -95,10 +95,10 @@ describe("summaries for a computer", () => {
 });
 
 describe("computer steps", () => {
-  const batch = { actions: [{ action: "left_click", coordinate: [812, 440] }, { action: "type", text: "BU354" }, { action: "key", text: "Return" }] };
+  const batch = { actions: [{ action: "left_click", coordinate: [812, 440] }, { action: "type", text: "CS101" }, { action: "key", text: "Return" }] };
 
   it("say a batch from its own actions", () => {
-    expect(summarizeAction("computer.act", batch)).toBe("Click at 812, 440, type “BU354”, press ⏎");
+    expect(summarizeAction("computer.act", batch)).toBe("Click at 812, 440, type “CS101”, press ⏎");
   });
 
   it("fold repeats and count what does not fit", () => {
@@ -130,7 +130,7 @@ describe("computer steps", () => {
 
   it("lead with the intent, the mechanics in parentheses only when short", () => {
     expect(summarizeAction("computer.act", { ...batch, intent: "search for the engagement form" })).toBe("Search for the engagement form");
-    expect(stepMechanics("computer.act", { ...batch, intent: "search for the engagement form" })).toBe("Click at 812, 440, type “BU354”, press ⏎");
+    expect(stepMechanics("computer.act", { ...batch, intent: "search for the engagement form" })).toBe("Click at 812, 440, type “CS101”, press ⏎");
     expect(summarizeAction("computer.act", { action: "left_click", coordinate: [812, 440], intent: "open the Quizzes tab." })).toBe("Open the Quizzes tab (click at 812, 440)");
     expect(stepMechanics("computer.act", { action: "left_click", intent: "  " })).toBeUndefined();
   });
@@ -143,7 +143,7 @@ describe("computer steps", () => {
   });
 
   it("keep the mechanics in the detail an approval shows", () => {
-    expect(detailLines("computer.act", { ...batch, intent: "search for it" }).slice(0, 2)).toEqual(["Search for it", "Click at 812, 440, type “BU354”, press ⏎"]);
+    expect(detailLines("computer.act", { ...batch, intent: "search for it" }).slice(0, 2)).toEqual(["Search for it", "Click at 812, 440, type “CS101”, press ⏎"]);
   });
 
   it("are said by one rule for a computer and a page: `actions` on both, `steps` the page's older name", () => {

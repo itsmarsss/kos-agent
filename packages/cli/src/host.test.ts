@@ -84,7 +84,7 @@ describe("dashboardUrlFor", () => {
 });
 
 describe("a scheduled run's message in its place", () => {
-  const reminder: JobFacts = { id: 7, name: "OSAP: call The Centre", type: "actions", projectSlug: null };
+  const reminder: JobFacts = { id: 7, name: "Bank: call about the card", type: "actions", projectSlug: null };
   const kickoff: JobFacts = { id: 2, name: "9 AM Daily Kickoff", type: "self_prompt", projectSlug: null };
 
   function placer(over: Partial<PlaceNotifierDeps> = {}) {

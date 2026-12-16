@@ -2235,7 +2235,7 @@ describe("KOS end-to-end flows", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const root = [
-      toolCall("c1", "chats.create", { title: "Cram Sheet", brief: "You build exam cram sheets.", task: "Build the BU252 cram sheet." }),
+      toolCall("c1", "chats.create", { title: "Cram Sheet", brief: "You build exam cram sheets.", task: "Build the CS101 cram sheet." }),
       text("Started Cram Sheet."),
       text("Still here."),
       text("It finished."),

@@ -106,21 +106,21 @@ describe("memory backfill", () => {
 
   it("logs the owner's turn and its answer at the turn's time, and dates the claim by it", async () => {
     chat("c1:owner", NOV(1), "school");
-    store("c1:owner", [user("city is Waterloo", NOV(5)), answer("Noted.")]);
+    store("c1:owner", [user("city is Springfield", NOV(5)), answer("Noted.")]);
     const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
     expect(report.logged).toEqual({ turns: 1, events: 2 });
     expect(logged().map((e) => [e.role, e.text, e.trust, e.ts])).toEqual([
-      ["owner", "city is Waterloo", "owner", NOV(5)],
+      ["owner", "city is Springfield", "owner", NOV(5)],
       ["agent", "Noted.", "agent", NOV(5)],
     ]);
     const claim = facts.get("owner", "city", "global")!;
-    expect(claim).toMatchObject({ value: "Waterloo", trust: "owner", pinned: false, createdAt: NOV(5) });
+    expect(claim).toMatchObject({ value: "Springfield", trust: "owner", pinned: false, createdAt: NOV(5) });
     expect(report.unread).toBe(0);
   });
 
   it("does nothing on a rerun: no event, no read, no claim twice", async () => {
     chat("c1:owner");
-    store("c1:owner", [user("city is Waterloo", NOV(5)), answer("Noted."), user("employer is Shopify", undefined), answer("Got it.")]);
+    store("c1:owner", [user("city is Springfield", NOV(5)), answer("Noted."), user("employer is Shopify", undefined), answer("Got it.")]);
     const calls = { n: 0 };
     await runBackfill(deps(reader(calls)), WINDOW);
     const before = { events: logged().length, claims: facts.all("owner").length, calls: calls.n };
@@ -133,9 +133,9 @@ describe("memory backfill", () => {
 
   it("skips a turn the live path already logged", async () => {
     chat("c1:owner");
-    store("c1:owner", [user("city is Waterloo", NOV(21)), answer("Noted.")]);
+    store("c1:owner", [user("city is Springfield", NOV(21)), answer("Noted.")]);
     clock = NOV(21) + 30_000;
-    events.append({ userId: "owner", role: "owner", text: "city is Waterloo", conversationId: "c1:owner" });
+    events.append({ userId: "owner", role: "owner", text: "city is Springfield", conversationId: "c1:owner" });
     const [plan] = planBackfill(ws.db, "owner", WINDOW);
     expect(plan!.turns).toEqual([]);
     expect(plan!.skipped).toEqual({ logged: 1 });
@@ -156,14 +156,14 @@ describe("memory backfill", () => {
       answer("fixed"),
       user(`${RESUME_HEAD} the pending action:`, NOV(8)),
       answer("done"),
-      user("city is Waterloo", NOV(9)),
+      user("city is Springfield", NOV(9)),
       answer("Noted."),
     ]);
     const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
     expect(report.logged.turns).toBe(1);
-    expect(logged().filter((e) => e.role === "owner").map((e) => e.text)).toEqual(["city is Waterloo"]);
+    expect(logged().filter((e) => e.role === "owner").map((e) => e.text)).toEqual(["city is Springfield"]);
     expect(planBackfill(ws.db, "owner", WINDOW)[0]!.skipped).toEqual({ guest: 2, chat: 1, schedule: 1, kos: 1, harness: 1, backfilled: 1 });
-    expect(facts.all("owner").map((f) => f.value)).toEqual(["Waterloo"]);
+    expect(facts.all("owner").map((f) => f.value)).toEqual(["Springfield"]);
   });
 
   it("logs an answer after outside text as outside text's, its claims external, the chat tainted on", async () => {
@@ -201,7 +201,7 @@ describe("memory backfill", () => {
     // Newer than the turn: kept for that alone.
     clock = NOV(30);
     facts.upsert("owner", { key: "timezone", value: "Vancouver", kind: "fact", trust: "owner" });
-    store("c1:owner", [user("hi", NOV(5)), answer("city is Waterloo"), user("hi again", NOV(6)), answer("employer is Ramp"), user("timezone is Toronto", NOV(7)), answer("ok")]);
+    store("c1:owner", [user("hi", NOV(5)), answer("city is Springfield"), user("hi again", NOV(6)), answer("employer is Acme"), user("timezone is Toronto", NOV(7)), answer("ok")]);
     const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
     expect(facts.get("owner", "city", "global")).toMatchObject({ value: "Toronto", pinned: true });
     expect(facts.get("owner", "employer", "global")!.value).toBe("Shopify");
@@ -214,7 +214,7 @@ describe("memory backfill", () => {
     chat("c1:owner");
     clock = NOV(30);
     const live = events.append({ userId: "owner", role: "owner", text: "live words" });
-    store("c1:owner", [user("city is Waterloo", NOV(5)), answer("Noted.")]);
+    store("c1:owner", [user("city is Springfield", NOV(5)), answer("Noted.")]);
     const d = deps(reader({ n: 0 }, () => true));
     await runBackfill(d, WINDOW);
     expect(events.since("owner", 0).map((e) => e.id)).toEqual([live]);
@@ -227,7 +227,7 @@ describe("memory backfill", () => {
   it("stops on an error with what it read kept, and goes on from there", async () => {
     chat("c1:owner");
     store("c1:owner", [
-      user("city is Waterloo", NOV(3)),
+      user("city is Springfield", NOV(3)),
       answer("ok"),
       user("employer is Shopify", NOV(4)),
       answer("ok"),
@@ -276,7 +276,7 @@ describe("memory backfill", () => {
 
   it("dry runs on a store opened read-only, writing nothing", () => {
     chat("c1:owner");
-    store("c1:owner", [user("city is Waterloo", NOV(5)), answer("Noted."), user("employer is Shopify", NOV(6)), answer("ok")]);
+    store("c1:owner", [user("city is Springfield", NOV(5)), answer("Noted."), user("employer is Shopify", NOV(6)), answer("ok")]);
     const path = join(ws.root, "kos.sqlite");
     const tables = (db: { prepare(sql: string): { all(): unknown[] } }): number => db.prepare(`SELECT name FROM sqlite_master`).all().length;
     const before = { tables: tables(ws.db), events: logged().length };
@@ -317,7 +317,7 @@ describe("memory backfill", () => {
     facts.merge("owner", { key: "employer", scope: "global" }, { key: "job", scope: "global" }, "dream");
     facts.delete("owner", "sister");
     clock = NOV(30);
-    store("c1:owner", [user("city is Waterloo", NOV(5)), answer("ok"), user("job is engineer", NOV(6)), answer("ok"), user("sister is Mira", NOV(7)), answer("ok")]);
+    store("c1:owner", [user("city is Springfield", NOV(5)), answer("ok"), user("job is engineer", NOV(6)), answer("ok"), user("sister is Mira", NOV(7)), answer("ok")]);
     const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
     expect(report.read.rejected).toBe(3);
     expect(facts.get("owner", "city", "global")).toBeUndefined();
@@ -327,12 +327,12 @@ describe("memory backfill", () => {
 
   it("skips a turn near an event the owner had forgotten", () => {
     chat("c1:owner");
-    store("c1:owner", [user("sister is Nadia", NOV(5)), answer("ok"), user("city is Waterloo", NOV(9)), answer("ok")]);
+    store("c1:owner", [user("sister is Nadia", NOV(5)), answer("ok"), user("city is Springfield", NOV(9)), answer("ok")]);
     clock = NOV(5) + 60_000;
     const id = events.append({ userId: "owner", role: "owner", text: "sister is Nadia", conversationId: "c1:owner" });
     events.redact([id]);
     const [plan] = planBackfill(ws.db, "owner", WINDOW);
-    expect(plan!.turns.map((t) => t.words)).toEqual(["city is Waterloo"]);
+    expect(plan!.turns.map((t) => t.words)).toEqual(["city is Springfield"]);
     expect(plan!.skipped).toEqual({ forgotten: 1 });
   });
 
@@ -377,7 +377,7 @@ describe("memory backfill", () => {
     clock = NOV(1);
     facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact", trust: "owner" });
     clock = NOV(30);
-    store("c1:owner", [user("city is Waterloo", undefined), answer("ok"), user("timezone is Toronto", undefined), answer("ok"), user("hi", NOV(10)), answer("ok")]);
+    store("c1:owner", [user("city is Springfield", undefined), answer("ok"), user("timezone is Toronto", undefined), answer("ok"), user("hi", NOV(10)), answer("ok")]);
     const report = await runBackfill(deps(reader({ n: 0 })), WINDOW);
     expect(report.read.rejected).toBe(1);
     expect(facts.get("owner", "city", "global")!.value).toBe("Toronto");
@@ -386,7 +386,7 @@ describe("memory backfill", () => {
 
   it("passes over an event no answer can be read for after a few runs, and says so", async () => {
     chat("c1:owner");
-    store("c1:owner", [user("city is Waterloo", NOV(5))]);
+    store("c1:owner", [user("city is Springfield", NOV(5))]);
     const garbled: Inference = {
       generate: async () => ({ content: [{ type: "text", text: "{ not json" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "fake" }),
     };
