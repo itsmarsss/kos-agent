@@ -1226,14 +1226,10 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; max-width: 1000px; }
 @media (max-width: 640px) { .list-col { gap: 14px; } }
 
-/* The one row under the page bar: sub-pages, filters with counts, a select, a quiet tail; the BulkBar in its place at its height. */
+/* The one row under the page bar: filters with counts and a quiet tail; the BulkBar in its place at its height. */
 .list-filter-bar, .list-bulk { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: -4px 0 12px; min-width: 0; box-sizing: border-box; }
 .list-filter-bar .chips { flex: 1 1 auto; }
 .list-filter-bar .chips button { height: var(--control-h-sm, 30px); box-sizing: border-box; padding: 0 0.6rem; }
-.list-filter-tabs { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--panel-2); }
-.list-filter-tabs > button { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-xs); color: var(--muted); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
-.list-filter-tabs > button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
-.list-filter-tabs > button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .list-filter-tail { margin-left: auto; flex: none; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
 .list-bulk { height: 40px; padding: 0 4px 0 12px; border-radius: var(--r-md); background: var(--accent-dim); color: var(--text); }
 .list-bulk-count { flex: none; font-size: var(--text-base); font-weight: 600; }
@@ -1272,11 +1268,6 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane-bottom > * { flex: 1; }
 .list-pane-bottom .btn { width: 100%; height: 44px; }
 
-/* A figure in the artifact look (page.css's .stat): the value in the serif, its label over it. */
-.figure { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.figure-label { order: -1; color: var(--muted); font-size: var(--text-sm); }
-.figure-value { font: 400 var(--text-2xl) / 1.15 ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif; font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; color: var(--text); }
-.figure-detail { color: var(--muted); font-size: var(--text-sm); }
 .list-row-main--still { cursor: default; }
 .list-row-main--still::after { content: none; }
 .list-row:has(> .list-row-main--still):hover { background: none; }
@@ -1287,4 +1278,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-skel-line { display: block; width: 40%; height: 12px; border-radius: var(--r-xs); }
 .list-row-skel-line--meta { width: 65%; height: 10px; }
 /* A filter with nothing under it, quieter than the rest until chosen. */
-.list-filter-bar .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"]) { color: var(--faint); }
+.list-filter-bar .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"]) { color: var(--faint); opacity: 0.6; }
+.list-pane-head-acts { display: flex; gap: 6px; margin-top: 8px; }
+/* A phone wraps the chips rather than cutting the last one at the window's edge. */
+@media (max-width: 640px) {
+  .list-filter-bar .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
+}

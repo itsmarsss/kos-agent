@@ -4,7 +4,6 @@ import { useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DetailPane, ListLayout, paneModeOf, PaneSection, type PaneMode } from "./DetailPane.js";
-import { Figure } from "./Figure.js";
 import { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
 
@@ -67,6 +66,18 @@ describe("Row", () => {
     expect(container.querySelector(".face")).toBeNull();
   });
 
+  it("is a tab stop of its own outside a keyed list, says it is chosen, and tells the list when it takes the focus", () => {
+    const onFocus = vi.fn();
+    const { rerender } = render(<ul><Row id="own" title="Its own chat" onOpen={() => undefined} onFocus={onFocus} /></ul>);
+    const main = screen.getByRole("button", { name: "Its own chat" });
+    expect(main.tabIndex).toBe(0);
+    fireEvent.focus(main);
+    expect(onFocus).toHaveBeenCalledWith("own");
+    rerender(<ul><Row id="own" title="Its own chat" current={false} chosen onOpen={() => undefined} onChoose={() => undefined} /></ul>);
+    expect(main.tabIndex).toBe(-1);
+    expect(main.getAttribute("aria-label")).toBe("Its own chat, chosen");
+  });
+
   it("chooses rather than opens on a Cmd or Ctrl press, and extends on a Shift one", () => {
     const onOpen = vi.fn();
     const onChoose = vi.fn();
@@ -119,24 +130,11 @@ describe("RowsLoading", () => {
 });
 
 describe("FilterBar and BulkBar", () => {
-  it("holds the sub-pages, the chips with their counts, a select and the tail", () => {
-    const onTab = vi.fn();
+  it("holds the chips with their counts and the tail", () => {
     const onChip = vi.fn();
-    render(
-      <FilterBar
-        tabs={{ options: [["claims", "Claims"], ["notes", "Notes"]], value: "claims", onChange: onTab, label: "Sub-pages" }}
-        chips={{ options: [["all", "All 4"], ["working", "Working 1"]], value: "all", onChange: onChip, label: "Show" }}
-        select={<select aria-label="Project" />}
-        tail="4 blobs"
-      />,
-    );
-    const tabs = within(screen.getByRole("group", { name: "Sub-pages" }));
-    expect(tabs.getByRole("button", { name: "Claims" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(tabs.getByRole("button", { name: "Notes" }));
-    expect(onTab).toHaveBeenCalledWith("notes");
+    render(<FilterBar chips={{ options: [["all", "All 4"], ["working", "Working 1"]], value: "all", onChange: onChip, label: "Show" }} tail="4 blobs" />);
     fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Working 1" }));
     expect(onChip).toHaveBeenCalledWith("working");
-    expect(screen.getByRole("combobox", { name: "Project" })).toBeTruthy();
     expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
   });
 
@@ -175,6 +173,14 @@ describe("useChoice", () => {
     expect([...result.current.chosen].sort()).toEqual(["a", "b"]);
     act(() => result.current.extend("d", "c"));
     expect([...result.current.chosen].sort()).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("lets go of rows no longer shown for good, not until they show again", () => {
+    const { result, rerender } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b"] } });
+    act(() => result.current.all());
+    rerender({ ids: ["a"] });
+    rerender({ ids: ["a", "b"] });
+    expect([...result.current.chosen]).toEqual(["a"]);
   });
 
   it("lets go of rows no longer shown", () => {
@@ -279,6 +285,20 @@ describe("useListKeys", () => {
     press("Escape");
     press("a", { metaKey: true });
     expect(state()).toBe("c|-|a,b,c");
+  });
+
+  it("takes Cmd+A only from the list or the page's body, never from another control", () => {
+    render(<Keyed extra={<button type="button">Elsewhere</button>} />);
+    press("a", { metaKey: true }, screen.getByRole("button", { name: "Elsewhere" }));
+    expect(state()).toBe("-|-|");
+    press("a", { metaKey: true }, screen.getByRole("button", { name: "B" }));
+    expect(state()).toBe("-|-|a,b,c");
+  });
+
+  it("never fires inside plain-text editable content", () => {
+    render(<Keyed extra={<div contentEditable="plaintext-only" data-testid="ed" />} />);
+    press("j", {}, screen.getByTestId("ed"));
+    expect(state()).toBe("-|-|");
   });
 
   it("chooses as it moves with Shift+j and Shift+k", () => {
@@ -395,14 +415,5 @@ describe("DetailPane", () => {
     );
     expect(container.querySelector(".the-list")).not.toBeNull();
     expect(container.querySelector(".list-pane")).toBeNull();
-  });
-});
-
-describe("Figure", () => {
-  it("is a value with its label, and a quiet line", () => {
-    const { container } = render(<Figure label="Spent" value="$12.57" detail="last 30 days" />);
-    expect(container.querySelector(".figure-value")?.textContent).toBe("$12.57");
-    expect(container.querySelector(".figure-label")?.textContent).toBe("Spent");
-    expect(container.querySelector(".figure-detail")?.textContent).toBe("last 30 days");
   });
 });

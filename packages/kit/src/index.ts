@@ -62,6 +62,5 @@ export { DangerZone, ScopePill, SCOPE_WORDS, SettingRow, SettingsCard, StatusStr
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
 export { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice, type Choice, type ListChoice, type RowProps, type RowSize, type RowTone } from "./List.js";
 export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
-export { LIST_KEYS, useListKeys, type ListKeys } from "./useListKeys.js";
-export { Figure } from "./Figure.js";
+export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";

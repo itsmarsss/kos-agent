@@ -5,13 +5,17 @@ import { sheetOpen } from "./layers.js";
 /**
  * The one keyboard model for a list (docs/components.md, Lists): j and k
  * (or the arrows) move, Shift with them chooses as it goes, Enter opens in
- * the pane, Space previews, x chooses and Shift+X extends, Cmd+A chooses every row shown, Escape closes the pane and then clears the choice,
- * / searches, e edits, and a page's own verbs by their letter.
+ * the pane, Space previews, x chooses and Shift+X extends, Cmd+A chooses
+ * every row shown, Escape closes the pane and then clears the choice, e
+ * edits, and a page's own verbs by their letter.
  *
  * A key counts only when nothing is being typed into, no modifier but Shift
  * is held, and no sheet is open over the page; one a page does not handle
- * is left alone. Moving puts the focus on the row, so the row is the one
- * tab stop and a screen reader hears it.
+ * is left alone. From the page itself (the focus on its body) j and k step
+ * into the list. Moving puts the focus on the row, so the row is the one
+ * tab stop and a screen reader hears it; Cmd+A counts only from the list or
+ * the page's body with nothing selected, so it never takes a selection of
+ * words from the rest of the page.
  */
 export interface ListKeys {
   /** The rows as shown, in order. */
@@ -30,7 +34,6 @@ export interface ListKeys {
   onChooseAll?: () => void;
   /** Escape: says whether it shut or cleared something, so an unused Escape goes on to what is under it. */
   onEscape?: () => boolean;
-  onSearch?: () => void;
   onEdit?: (id: string) => void;
   /** A page's own keys, by the lowercase letter: "o" opens the chat behind a row. */
   verbs?: Readonly<Record<string, (id: string) => void>>;
@@ -38,13 +41,10 @@ export interface ListKeys {
   enabled?: boolean;
 }
 
-/** The letters the model holds for itself; a page's verbs must not reuse them. */
-export const LIST_KEYS = ["j", "k", "x", "e", "/"] as const;
-
 /** Typing into something, or a control of its own that takes the key. */
 function typing(target: EventTarget | null): boolean {
   const el = target instanceof Element ? target : null;
-  return Boolean(el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='menu'], [role='listbox'], [role='dialog']"));
+  return Boolean(el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='menu'], [role='listbox'], [role='dialog']"));
 }
 
 /** Enter and Space belong to a focused control other than a row: a button presses itself. */
@@ -53,6 +53,13 @@ function ownsActivation(target: EventTarget | null): boolean {
   if (!el || el === document.body) return false;
   if (el.closest("[data-row-main]")) return false;
   return Boolean(el.closest("button, a[href], [role='button'], [role='checkbox'], summary"));
+}
+
+/** In the list, or on the page's body with no words selected: where Cmd+A means the rows and not the page's text. */
+function inList(target: EventTarget | null, list: HTMLElement | null): boolean {
+  if (target instanceof Node && list?.contains(target)) return true;
+  const nothingSelected = (window.getSelection()?.toString() ?? "") === "";
+  return (target === document.body || target === document.documentElement) && nothingSelected;
 }
 
 export function useListKeys(keys: ListKeys): void {
@@ -74,7 +81,7 @@ export function useListKeys(keys: ListKeys): void {
       if (k.enabled === false || e.defaultPrevented || e.altKey || e.isComposing) return;
       if (typing(e.target) || sheetOpen()) return;
       if (e.metaKey || e.ctrlKey) {
-        if (!e.shiftKey && e.key.toLowerCase() === "a" && k.onChooseAll && k.ids.length > 0) {
+        if (!e.shiftKey && e.key.toLowerCase() === "a" && k.onChooseAll && k.ids.length > 0 && inList(e.target, k.list.current)) {
           e.preventDefault();
           k.onChooseAll();
         }
@@ -113,9 +120,6 @@ export function useListKeys(keys: ListKeys): void {
         handled = here !== null && k.onChoose !== undefined && (k.onChoose(here, e.shiftKey), true);
       } else if (key === "Escape") {
         handled = k.onEscape?.() ?? false;
-      } else if (key === "/" && k.onSearch) {
-        k.onSearch();
-        handled = true;
       } else if (key === "e" && !e.shiftKey) {
         handled = act(k.onEdit);
       } else if (!e.shiftKey && k.verbs && Object.hasOwn(k.verbs, key)) {

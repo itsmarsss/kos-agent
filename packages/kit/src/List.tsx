@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
@@ -45,8 +45,10 @@ export interface RowProps {
   open?: boolean;
   /** Chosen for a bulk verb: the lead becomes a box. */
   chosen?: boolean;
-  /** The keys' place in the list: the one row in the tab order. */
+  /** In a keyed list, whether the keys are here: the one row in its tab order. Left out, the row is a tab stop of its own. */
   current?: boolean;
+  /** The row took the focus (a press, a Tab): the keys move here, so j and Shift+j go on from it. */
+  onFocus?: (id: string) => void;
   onOpen?: (id: string) => void;
   /** A press on the lead chooses; `extend` with Shift held. */
   onChoose?: (id: string, extend: boolean) => void;
@@ -55,6 +57,9 @@ export interface RowProps {
 
 export function Row(props: RowProps): ReactElement {
   const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false } = props;
+  // Chosen is said with the row's name, as its lead's box says it to the eye.
+  const plainName = props.label ?? (typeof title === "string" ? title : undefined);
+  const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
   const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
@@ -98,9 +103,10 @@ export function Row(props: RowProps): ReactElement {
           type="button"
           className="list-row-main"
           data-row-main=""
-          tabIndex={props.current ? 0 : -1}
+          tabIndex={props.current === false ? -1 : 0}
           {...(open ? { "aria-current": "true" as const } : {})}
-          {...(props.label ? { "aria-label": props.label } : {})}
+          {...(name !== undefined ? { "aria-label": name } : {})}
+          onFocus={() => props.onFocus?.(id)}
           onClick={(e) => {
             // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen.
             if (props.onChoose && (e.metaKey || e.ctrlKey || e.shiftKey)) {
@@ -178,26 +184,15 @@ export interface ListChoice<V extends string> {
 }
 
 /**
- * The one row under the PageBar: the sub-pages as a segmented control, the
- * filters as chips (each with its count in the label), a Select for a long
- * list, and a quiet tail (a count, a hint). Search is never here; it is the
- * PageBar's. One at most under a bar; while rows are chosen the BulkBar
- * takes its place.
+ * The one row under the PageBar: the filters as chips (each with its count
+ * in the label) and a quiet tail (a count, a hint). Search is never here;
+ * it is the PageBar's. One at most under a bar; while rows are chosen the
+ * BulkBar takes its place.
  */
-export function FilterBar<T extends string, F extends string>({ tabs, chips, select, tail }: { tabs?: ListChoice<T>; chips?: ListChoice<F>; select?: ReactNode; tail?: ReactNode }): ReactElement {
+export function FilterBar<F extends string>({ chips, tail }: { chips: ListChoice<F>; tail?: ReactNode }): ReactElement {
   return (
     <div className="list-filter-bar">
-      {tabs && (
-        <div className="list-filter-tabs" role="group" aria-label={tabs.label}>
-          {tabs.options.map(([value, text, title]) => (
-            <button key={value} type="button" aria-pressed={value === tabs.value} title={title} onClick={() => tabs.onChange(value)}>
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
-      {chips && <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />}
-      {select}
+      <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />
       {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
     </div>
   );
@@ -247,6 +242,10 @@ export function useChoice(ids: readonly string[]): Choice {
     const kept = [...picked].filter((id) => shown.has(id));
     return kept.length === picked.size ? picked : new Set(kept);
   }, [picked, shown]);
+  // A row filtered out or gone leaves the choice for good, not until the filter is cleared.
+  useEffect(() => {
+    if (chosen !== picked) setPicked(chosen);
+  }, [chosen, picked]);
 
   const toggle = useCallback(
     (id: string, extend = false): void => {

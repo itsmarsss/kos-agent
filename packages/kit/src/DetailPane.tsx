@@ -34,7 +34,7 @@ export function paneModeOf(width: number): PaneMode {
 
 /** The pane's mode for the window as it is, kept as the window changes. */
 export function usePaneMode(): PaneMode {
-  const read = (): PaneMode => (typeof window === "undefined" || typeof window.matchMedia !== "function" ? "beside" : window.matchMedia(`(min-width: ${PANE_BESIDE_MIN}px)`).matches ? "beside" : window.matchMedia(`(min-width: ${PANE_SHEET_MIN}px)`).matches ? "sheet" : "page");
+  const read = (): PaneMode => (typeof window === "undefined" || typeof window.matchMedia !== "function" ? "beside" : paneModeOf(window.matchMedia(`(min-width: ${PANE_BESIDE_MIN}px)`).matches ? PANE_BESIDE_MIN : window.matchMedia(`(min-width: ${PANE_SHEET_MIN}px)`).matches ? PANE_SHEET_MIN : 0));
   const [mode, setMode] = useState(read);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
@@ -104,6 +104,8 @@ export interface DetailPaneProps {
   status?: { tone: StatusTone; word?: string };
   /** What it is for, under the head. */
   desc?: ReactNode;
+  /** Small actions in the head, under its line (Edit), as a project's pane has them. */
+  headActs?: ReactNode;
   onClose: () => void;
   /** Where back goes on a phone: "Blobs". */
   backLabel: string;
@@ -128,7 +130,11 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   usePageEscape(mode === "page", props.onClose);
 
   // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
-  const head = <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
+  const head = (
+    <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })}>
+      {props.headActs && <div className="list-pane-head-acts">{props.headActs}</div>}
+    </PaneHead>
+  );
   const acts = mode !== "page" && (props.primary || props.actions) && (
     <div className="list-pane-acts">
       {props.primary}
@@ -187,7 +193,7 @@ function usePageEscape(on: boolean, onClose: () => void): void {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.defaultPrevented || sheetOpen()) return;
       const el = e.target instanceof Element ? e.target : null;
-      if (el?.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='dialog']")) return;
+      if (el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [contenteditable='plaintext-only'], [role='menu'], [role='dialog']")) return;
       e.preventDefault();
       latest.current();
     };
