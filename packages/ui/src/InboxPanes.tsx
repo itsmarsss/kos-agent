@@ -145,9 +145,9 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       {...(a.conversationId
         ? {
             headActs: (
-              <button type="button" className="btn btn--sm" onClick={() => onOpenChat(a.conversationId!)}>
-                Open the chat
-              </button>
+              <IconButton tone="bare" label="Open the chat" onClick={() => onOpenChat(a.conversationId!)}>
+                <ChatIcon size={14} />
+              </IconButton>
             ),
           }
         : {})}

@@ -155,7 +155,7 @@ export function TableGroup({ title, count, columns }: { title: ReactNode; count?
  * right, what it is for under them, then whatever the pane adds (how much it
  * holds, its buttons). Over the chat, as a drawer, it has an × to close.
  */
-export function PaneHead({ mark, title, sub, pill, desc, onClose, children }: { mark: ReactNode; title: string; sub?: ReactNode; pill?: ReactNode; desc?: ReactNode; onClose?: () => void; children?: ReactNode }): ReactElement {
+export function PaneHead({ mark, title, sub, pill, tools, desc, onClose, children }: { mark: ReactNode; title: string; sub?: ReactNode; pill?: ReactNode; tools?: ReactNode; desc?: ReactNode; onClose?: () => void; children?: ReactNode }): ReactElement {
   return (
     <header className="pane-head">
       <div className="pane-head-top">
@@ -165,6 +165,8 @@ export function PaneHead({ mark, title, sub, pill, desc, onClose, children }: { 
           {sub && <span className="pane-head-sub">{sub}</span>}
         </div>
         {pill}
+        {/* Small verbs in the head's own row (Edit), so the head is not a tall stack. */}
+        {tools && <span className="pane-head-tools">{tools}</span>}
         {/* A pane drawn over the chat, as on a phone, shuts here as a sheet does. */}
         {onClose && (
           <IconButton className="pane-head-close" label="Close" title="Close" onClick={onClose}>
