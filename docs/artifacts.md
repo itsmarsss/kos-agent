@@ -61,17 +61,22 @@ kept as one document is `<owner folder>/<id>.html` as before.
 (`.<id>.<pid>.<time>.tmp`), then the version is kept in `.history`, then the
 folder is put in place: the old one renamed aside (`….tmp.old`), the new one
 renamed in, the old one removed. So a crash leaves history at or ahead of
-what shows, never behind it. At start KOS puts back a folder set aside whose
-new one never landed and lets go of a staged one never put in place
-(`recoverFolders`). A crash between the two renames is recovered so; between
-keeping the version and the swap, the version is kept and the old files still
-show, until the next write. A folder already there that is not the
+what shows, never behind it. A second rename that fails puts the old folder
+back, and a row that fails to be written after the swap swaps back; the old
+folder is removed only once the row names the new one. At start KOS puts
+back a folder set aside (`recoverFolders`) only where the artifact's row
+names that folder, it is gone, and what was set aside is a real folder (no
+link) with a manifest KOS reads; and lets go of a staged folder once its
+writer's process is gone or it is an hour old. Anything else is left alone.
+Between keeping the version and the swap, a crash leaves the version kept and
+the old files showing, until the next write. A folder already there that is not the
 artifact's own (one of the owner's, named as an artifact's id) is never
 written over: the first split onto it is refused, naming it.
 
-**Reading a folder.** Each file is read through the workspace's jail
-(`resolvePath`, which refuses a link anywhere on the path) and only as a plain
-file, so a link planted in an artifact's folder pulls nothing from outside
+**Reading a folder.** Each file is opened through the workspace's jail
+(`resolvePath`, which refuses a link anywhere on the path) without following
+a link (`O_NOFOLLOW`), and read only when the open handle is a plain file;
+staged files are created the same way (`O_CREAT | O_EXCL | O_NOFOLLOW`), so a link planted in an artifact's folder pulls nothing from outside
 into the frame, KOS's reads, an export or the phone; an artifact with one is
 not read, and `artifacts.files` says why, as it does for a missing file or a
 manifest that is not one. A file whose content is not what the manifest's
@@ -534,8 +539,11 @@ no longer kept, or the artifact is one document (one file), it is refused
 (`VersionConflict`) naming the version that is live and the files that
 overlap, and told to read them again and redo the change on what is there,
 never to send back what it read before. A whole rewrite overlaps everything,
-by any road: `html`, `index.html` written by path over files, or an older
-widget spec, which is never written over an artifact of HTML.
+by any road: `html`, `index.html` written by path over files, a rollback
+(`artifacts.rollback` takes `base_version` too), or an older widget spec,
+which the store never writes over an artifact of HTML (a tool, a blueprint, a
+task list alike) but for a restore of a version that was one. A blueprint's
+import refuses a page id already taken rather than write over it.
 So the owner's hand edit made while KOS worked is never written over.
 
 A `deck.json` written without `notes` keeps the notes of the slides still in
@@ -618,7 +626,8 @@ which saves the draft over KOS's change where they overlap and keeps the rest
 (`keep: "mine"`), and **Use the new one**, which draws the newest and lets the
 draft go. Keeping theirs when both changed the order puts the owner's
 sections first, then each section KOS added since; a section the owner
-edited stays even if KOS took it out, and what still cannot be put together
+edited stays even if KOS took it out, one they did not edit and KOS took out
+stays out, and what still cannot be put together
 is said to the owner in their terms. Leaving with that draft held asks first,
 in the dashboard's own dialog, from the handler that would leave (a route,
 Back, another artifact beside a chat), and staying keeps it; closing the tab
