@@ -341,7 +341,8 @@ describe("a record KOS cannot read", () => {
     expect(banner.getAttribute("role")).toBe("alert");
     const personal = card(/^Personal/);
     for (const control of within(personal).getAllByRole("switch")) expect((control as HTMLButtonElement).disabled).toBe(true);
-    expect((within(personal).getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(personal).getByRole("button", { name: "More for Personal" }));
+    expect((screen.getByRole("menuitem", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Add account" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -358,12 +359,16 @@ describe("removing an account", () => {
     const remove = vi.spyOn(api, "removeAccount").mockResolvedValue({ ...view([PERSONAL]), removed: { id: SCHOOL.id, accounts: ["me@school.edu"], revoked: null } });
     render(<ConnectionsPanel />);
     const school = await waitFor(() => card(/^School/));
-    fireEvent.click(within(school).getByRole("button", { name: "Remove" }));
+    const removeFrom = (row: HTMLElement): void => {
+      fireEvent.click(within(row).getByRole("button", { name: /^More for / }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Remove" }));
+    };
+    removeFrom(school);
     const ask = await screen.findByRole("alertdialog");
     expect(ask.textContent).toContain("remove KOS at myapps.microsoft.com too");
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(within(card(/^School/)).getByRole("button", { name: "Remove" }));
+    removeFrom(card(/^School/));
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove School" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith(SCHOOL.id));
     await waitFor(() => expect(screen.queryByRole("article", { name: /^School/ })).toBeNull());
@@ -376,14 +381,18 @@ describe("an account's switches", () => {
     const update = vi.spyOn(api, "updateAccount").mockResolvedValue(view([PERSONAL]));
     render(<ConnectionsPanel />);
     const personal = await waitFor(() => card(/^Personal/));
-    fireEvent.click(within(personal).getByRole("switch", { name: "Read Personal's files" }));
+    const menu = (item: string): void => {
+      fireEvent.click(within(personal).getByRole("button", { name: "More for Personal" }));
+      fireEvent.click(screen.getByRole(item === "Read files" ? "menuitemradio" : "menuitem", { name: item }));
+    };
+    menu("Read files");
     await waitFor(() => expect(update).toHaveBeenCalledWith(PERSONAL.id, { capabilities: { files: false } }));
-    fireEvent.click(within(personal).getByRole("button", { name: "Rename" }));
+    menu("Rename");
     const name = within(personal).getByRole("textbox", { name: "New name for Personal" });
     fireEvent.change(name, { target: { value: "Home" } });
     fireEvent.keyDown(name, { key: "Enter" });
     await waitFor(() => expect(update).toHaveBeenCalledWith(PERSONAL.id, { label: "Home" }));
-    fireEvent.click(within(personal).getByRole("button", { name: /^Colour: Blue/ }));
+    menu("Colour");
     fireEvent.click(within(personal).getByRole("radio", { name: "Teal" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith(PERSONAL.id, { color: "teal" }));
   });

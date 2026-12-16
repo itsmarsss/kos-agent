@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, EmptyState, Field, Pill, Switch, Tag, toast, type Tone } from "@kos/kit";
+import { Chips, EmptyState, Field, IconButton, Menu, MoreIcon, Pill, SettingRow, SettingsCard, Switch, Tag, toast, type MenuItem, type Tone } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
-import { CommandLine, ConfirmButton } from "./kit.js";
+import { CommandLine } from "./kit.js";
 import { socket } from "./socket.js";
 
 /**
@@ -219,58 +219,66 @@ export function ConnectionsPanel(): ReactElement {
   };
 
   return (
-    <div className="conn">
-      <p className="set-note">
-        Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it: no account is given a permission that could. You sign in on Google's or Microsoft's own page; KOS never sees your password.
-      </p>
-      {view.problem && (
-        <p className="ops-alert ops-alert--err" role="alert">
-          KOS cannot read its record of your accounts: {view.problem}. {view.accounts.length ? "These are from its backup. " : ""}Nothing here can be changed until it is fixed.
-        </p>
-      )}
-      {error && error !== view.problem && (
-        <p className="ops-alert ops-alert--err" role="alert">
-          {error}
-        </p>
-      )}
-      {view.accounts.length === 0 && !adding && <EmptyState variant="inline">No accounts yet. Add your personal and school or work accounts, Google or Microsoft.</EmptyState>}
-      <div className="conn-list" data-field="Accounts">
+    <>
+      <SettingsCard
+        title="Accounts"
+        sub="Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it. You sign in on Google's or Microsoft's own page; KOS never sees your password."
+        action={
+          adding ? undefined : (
+            <button type="button" className="btn btn--sm" disabled={held} data-field="Add account" onClick={() => setAdding(true)}>
+              Add account
+            </button>
+          )
+        }
+      >
+        {(view.problem || (error && error !== view.problem)) && (
+          <div className="settings-card-body">
+            {view.problem && (
+              <p className="ops-alert ops-alert--err" role="alert">
+                KOS cannot read its record of your accounts: {view.problem}. {view.accounts.length ? "These are from its backup. " : ""}Nothing here can be changed until it is fixed.
+              </p>
+            )}
+            {error && error !== view.problem && (
+              <p className="ops-alert ops-alert--err" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description="Add your personal and school or work accounts, Google or Microsoft." />}
         {view.accounts.map((a) => (
           <AccountCard key={a.id} account={a} busy={held} act={act} msClient={"id" in view.clients.microsoft ? view.clients.microsoft.id : undefined} />
         ))}
-      </div>
-      {adding ? (
-        <AddAccount
-          view={view}
-          busy={held}
-          onCancel={() => setAdding(false)}
-          onSetup={(p) => setSetup((s) => ({ ...s, [p]: true }))}
-          onAdd={(input) => {
-            const tab = blankTab(input.provider);
-            run(
-              api.addAccount(input),
-              (next) => {
-                if (tab) tabs.current.set(next.account.id, { tab, sent: true });
-                setAdding(false);
-              },
-              () => tab?.close(),
-            );
-          }}
-        />
-      ) : (
-        <div className="set-inline" data-field="Add account">
-          <button type="button" className="btn btn--sm" disabled={held} onClick={() => setAdding(true)}>
-            Add account
-          </button>
+        {adding && (
+          <div className="settings-card-body">
+            <AddAccount
+              view={view}
+              busy={held}
+              onCancel={() => setAdding(false)}
+              onSetup={(p) => setSetup((s) => ({ ...s, [p]: true }))}
+              onAdd={(input) => {
+                const tab = blankTab(input.provider);
+                run(
+                  api.addAccount(input),
+                  (next) => {
+                    if (tab) tabs.current.set(next.account.id, { tab, sent: true });
+                    setAdding(false);
+                  },
+                  () => tab?.close(),
+                );
+              }}
+            />
+          </div>
+        )}
+      </SettingsCard>
+      <SettingsCard title="App setup" sub="Each provider's app registration, set up once, before its first account." field="App setup">
+        <div className="settings-card-body conn-setup">
+          {(["google", "microsoft"] as const).map((p) => (
+            <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
+          ))}
         </div>
-      )}
-      <div className="conn-setup" data-field="App setup">
-        <span className="label">App setup</span>
-        {(["google", "microsoft"] as const).map((p) => (
-          <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
-        ))}
-      </div>
-    </div>
+      </SettingsCard>
+    </>
   );
 }
 
@@ -284,10 +292,17 @@ interface CardActs {
   remove: (a: AccountView) => void;
 }
 
-/** One account: who it is, how it stands, what KOS reads of it, and what can be done with it. */
+/**
+ * One account as an item row: its mark in its colour, its name, state and
+ * address, what KOS reads of it, the on switch, and a ⋯ menu holding
+ * Rename, Colour, what it reads, Make primary and Remove (asked first).
+ */
 function AccountCard({ account: a, busy, act, msClient }: { account: AccountView; busy: boolean; act: CardActs; msClient: string | undefined }): ReactElement {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [colouring, setColouring] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
   const state = standing(a);
   const kind = a.kind === "work" ? "Work or school" : a.kind === "personal" ? "Personal" : null;
   const saveName = (): void => {
@@ -295,92 +310,111 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
     setRenaming(null);
     if (next && next !== a.label) act.patch(a, { label: next });
   };
+  const waiting = a.status === "needs_reconnect" || a.status === "needs_admin";
+  const items: MenuItem[] = [
+    { label: "Rename", act: () => setRenaming(a.label), disabled: busy },
+    { label: "Colour", act: () => setColouring(true), disabled: busy },
+    ...(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c, i) => ({ label: `Read ${CAPABILITY_WORDS[c].toLowerCase()}`, checked: a.capabilities[c], divided: i === 0, disabled: busy, act: () => act.patch(a, { capabilities: { [c]: !a.capabilities[c] } }) })),
+    ...(!a.primary && a.address ? [{ label: "Make primary", act: () => act.primary(a), disabled: busy, divided: true }] : []),
+    { label: "Remove", danger: true, divided: a.primary || !a.address, disabled: busy, act: () => setRemoving(true) },
+  ];
   return (
-    <article className={`conn-card cal-tone--${a.color}`} aria-label={`${a.label}, ${providerWord(a.provider)}, ${state.word}`}>
-      <div className="conn-card-head">
-        <span className="tile" data-tone="muted" title={providerWord(a.provider)} aria-hidden="true">
-          {a.provider === "google" ? "G" : "M"}
-        </span>
-        <div className="conn-card-who">
-          {renaming !== null ? (
-            <input
-              className="kos-input conn-rename"
-              aria-label={`New name for ${a.label}`}
-              value={renaming}
-              maxLength={40}
-              autoFocus
-              onChange={(e) => setRenaming(e.target.value)}
-              onBlur={saveName}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveName();
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setRenaming(null);
-                }
-              }}
-            />
-          ) : (
-            <span className="conn-card-name">
-              <button type="button" className="conn-swatch" aria-label={`Colour: ${COLOR_WORDS[a.color]}. Change it`} aria-expanded={colouring} title="Colour" onClick={() => setColouring((v) => !v)} />
-              <strong>{a.label}</strong>
-              {a.primary && <Tag>Primary</Tag>}
-              {kind && <Tag>{kind}</Tag>}
+    <article className={`conn-card setting-row setting-row--item cal-tone--${a.color}`} aria-label={`${a.label}, ${providerWord(a.provider)}, ${state.word}`} data-field="Accounts">
+      <span className="setting-mark conn-mark" title={providerWord(a.provider)} aria-hidden="true">
+        {a.provider === "google" ? "G" : "M"}
+      </span>
+      <div className="setting-text">
+        {renaming !== null ? (
+          <input
+            className="kos-input conn-rename"
+            aria-label={`New name for ${a.label}`}
+            value={renaming}
+            maxLength={40}
+            autoFocus
+            onChange={(e) => setRenaming(e.target.value)}
+            onBlur={saveName}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") saveName();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setRenaming(null);
+              }
+            }}
+          />
+        ) : (
+          <div className="setting-label">
+            <span className="setting-name">{a.label}</span>
+            {a.primary && <Pill tone="accent">Primary</Pill>}
+            <Pill tone={state.tone}>{state.word}</Pill>
+            {kind && <Tag>{kind}</Tag>}
+          </div>
+        )}
+        <p className="setting-desc conn-card-address">
+          {providerWord(a.provider)} · {a.address ?? "not signed in yet"}
+        </p>
+        <div className="conn-reads" aria-label={`What KOS reads of ${a.label}`}>
+          {(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c) => (
+            <span key={c} className={`tag conn-read${a.capabilities[c] ? "" : " is-off"}`} title={a.capabilities[c] ? `KOS reads its ${CAPABILITY_WORDS[c].toLowerCase()}` : `KOS does not read its ${CAPABILITY_WORDS[c].toLowerCase()}`}>
+              {CAPABILITY_WORDS[c]}
             </span>
-          )}
-          <span className="conn-card-address">
-            {providerWord(a.provider)} · {a.address ?? "not signed in yet"}
-          </span>
-        </div>
-        <span className="conn-card-state">
-          <Pill tone={state.tone}>{state.word}</Pill>
-          <Switch label={`Use ${a.label}`} on={a.status !== "off"} disabled={busy} onChange={(on) => act.patch(a, { on })} />
-        </span>
-      </div>
-      {colouring && (
-        <div className="conn-colours" role="radiogroup" aria-label={`${a.label}'s colour`}>
-          {ACCOUNT_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={c === a.color}
-              aria-label={COLOR_WORDS[c]}
-              title={COLOR_WORDS[c]}
-              className={`conn-swatch conn-swatch--pick cal-tone--${c}`}
-              disabled={busy}
-              onClick={() => {
-                setColouring(false);
-                if (c !== a.color) act.patch(a, { color: c });
-              }}
-            />
           ))}
         </div>
-      )}
-      <AccountNotes account={a} busy={busy} act={act} msClient={msClient} />
-      <div className="conn-reads" role="group" aria-label={`What KOS reads of ${a.label}`}>
-        <span className="conn-reads-label">Reads</span>
-        {(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c) => (
-          <span key={c} className="conn-read">
-            <Switch label={`Read ${a.label}'s ${CAPABILITY_WORDS[c].toLowerCase()}`} on={a.capabilities[c]} disabled={busy} onChange={(on) => act.patch(a, { capabilities: { [c]: on } })} />
-            {CAPABILITY_WORDS[c]}
-          </span>
-        ))}
       </div>
-      <div className="conn-acts">
-        {a.status !== "signing_in" && a.status !== "off" && (
-          <button type="button" className={`btn btn--sm${a.status === "needs_reconnect" || a.status === "needs_admin" ? " btn--primary" : ""}`} disabled={busy} onClick={() => act.signIn(a)}>
+      <div className="setting-ctl">
+        {a.status !== "signing_in" && a.status !== "off" && (waiting || !a.address) && (
+          <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={() => act.signIn(a)}>
             {a.address ? "Reconnect" : "Sign in"}
           </button>
         )}
-        {!a.primary && a.address && (
-          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => act.primary(a)}>
-            Make primary
-          </button>
+        <Switch label={`Use ${a.label}`} on={a.status !== "off"} disabled={busy} onChange={(on) => act.patch(a, { on })} />
+        <IconButton tone="bare" ref={more} label={`More for ${a.label}`} aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+          <MoreIcon size={14} title="" />
+        </IconButton>
+        <Menu open={menu} onClose={() => setMenu(false)} anchor={more} label={`${a.label}'s actions`} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
+      </div>
+      <div className="setting-below">
+        {colouring && (
+          <div className="conn-colours" role="radiogroup" aria-label={`${a.label}'s colour`}>
+            {ACCOUNT_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={c === a.color}
+                aria-label={COLOR_WORDS[c]}
+                title={COLOR_WORDS[c]}
+                className={`conn-swatch conn-swatch--pick cal-tone--${c}`}
+                disabled={busy}
+                onClick={() => {
+                  setColouring(false);
+                  if (c !== a.color) act.patch(a, { color: c });
+                }}
+              />
+            ))}
+          </div>
         )}
-        <button type="button" className="btn btn--sm btn--ghost" disabled={busy || renaming !== null} onClick={() => setRenaming(a.label)}>
-          Rename
-        </button>
-        <ConfirmButton label="Remove" confirmLabel={`Remove ${a.label}`} text={removeWords(a)} disabled={busy} onConfirm={() => act.remove(a)} className="btn btn--sm btn--ghost conn-remove" />
+        {removing && (
+          <div className="conn-confirm" role="alertdialog" aria-label={`Remove ${a.label}`}>
+            <p className="hint">{removeWords(a)}</p>
+            <div className="set-inline">
+              <button type="button" className="btn btn--sm btn--ghost" autoFocus onClick={() => setRemoving(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--danger"
+                disabled={busy}
+                onClick={() => {
+                  setRemoving(false);
+                  act.remove(a);
+                }}
+              >
+                Remove {a.label}
+              </button>
+            </div>
+          </div>
+        )}
+        <AccountNotes account={a} busy={busy} act={act} msClient={msClient} />
       </div>
     </article>
   );

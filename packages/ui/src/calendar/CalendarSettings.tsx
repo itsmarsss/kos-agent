@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { EmptyState, Field, Switch, Tag } from "@kos/kit";
+import { SettingRow, SettingsCard, Switch, Tag, toast, useInstantSetting, type InstantControl } from "@kos/kit";
 
 import { api, HttpError, type AccountView, type CalendarSettings } from "../api.js";
-import { FieldRow } from "../kit.js";
+import { hrefFor } from "../routes.js";
+import { NumberRow, Row } from "../settings/rows.js";
 import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
 import { PROVIDER_CALENDAR } from "./items.js";
@@ -13,8 +14,8 @@ import { ReminderList } from "./ReminderList.js";
  * connected account's calendars KOS reads, how often and how far back and
  * ahead (every account alike), the reminders KOS sends for the accounts'
  * events and for its own, and whether each turn is told the owner's
- * schedule. Settings' Save sends them; KOS checks each again and answers
- * with what is in force.
+ * schedule. Settings, Connections, Calendars: each saves as it changes, KOS
+ * checks it again and answers with what is in force, and its toast has Undo.
  */
 
 /** The bounds KOS keeps each number to. */
@@ -28,17 +29,6 @@ type NumberKey = keyof typeof LIMITS;
 /** An account as the calendar's settings show it. */
 export type SettingsAccount = Pick<AccountView, "id" | "provider" | "label" | "color" | "capabilities" | "address">;
 
-/** What the form holds: the numbers as typed, and each account's calendars as they are read now. */
-export interface SettingsForm {
-  accounts: Record<string, string[]>;
-  refreshMinutes: string;
-  pastDays: string;
-  futureDays: string;
-  accountReminders: number[];
-  defaultReminders: number[];
-  note: boolean;
-}
-
 /** An account's own calendar, which it reads when the owner has not said otherwise. */
 const ownCalendar = (provider: AccountView["provider"]): string => (provider === "google" ? "primary" : "default");
 
@@ -51,70 +41,33 @@ export function accountCalendars(s: CalendarSettings, accounts: readonly Setting
   return Object.fromEntries(accounts.map((a) => [a.id, [...(s.accounts[a.id]?.calendars ?? (a.id === s.legacyAccount ? s.google.calendars : [ownCalendar(a.provider)]))]]));
 }
 
-export function formOf(s: CalendarSettings, accounts: readonly SettingsAccount[] = []): SettingsForm {
-  return {
-    accounts: accountCalendars(s, accounts),
-    refreshMinutes: String(s.google.refreshMinutes),
-    pastDays: String(s.google.pastDays),
-    futureDays: String(s.google.futureDays),
-    accountReminders: [...s.google.reminders],
-    defaultReminders: [...s.defaultReminders],
-    note: s.note,
-  };
+/** A number as KOS takes it: whole, inside its bounds. */
+export function clampCalendar(key: NumberKey, n: number): number {
+  const [min, max] = LIMITS[key];
+  return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-/** What is wrong with each number as typed, by field; none when it can go. */
-export function formProblems(f: SettingsForm): Partial<Record<NumberKey, string>> {
-  const out: Partial<Record<NumberKey, string>> = {};
-  for (const key of Object.keys(LIMITS) as NumberKey[]) {
-    const [min, max] = LIMITS[key];
-    const n = Number(f[key]);
-    if (!/^\d+$/.test(f[key].trim()) || n < min || n > max) out[key] = `A whole number from ${min.toLocaleString("en")} to ${max.toLocaleString("en")}.`;
-  }
-  return out;
+type Change = Parameters<typeof api.saveCalendarSettings>[0];
+
+/** One of the numbers every account shares, held to its bounds before it is sent. */
+function useCalendarNumber(saved: CalendarSettings | null, write: (change: Change) => Promise<CalendarSettings>, key: NumberKey, label: string, unit: string): InstantControl<number> {
+  return useInstantSetting({
+    value: saved?.google[key] ?? 0,
+    save: (v: number) => write({ google: { [key]: clampCalendar(key, v) } }).then((n) => n.google[key]),
+    words: (kept: number, asked: number) => `${label} ${kept.toLocaleString("en")} ${unit}${kept === asked ? "" : `, the ${kept < asked ? "most" : "least"} allowed`}`,
+  });
 }
 
-/** The change a Save sends: only the parts that differ from what is in force, an account's calendars only once the owner changed them. */
-export function settingsChange(f: SettingsForm, was: CalendarSettings, accounts: readonly SettingsAccount[] = []): Record<string, unknown> {
-  const google: Record<string, unknown> = {};
-  for (const key of Object.keys(LIMITS) as NumberKey[]) if (Number(f[key]) !== was.google[key]) google[key] = Number(f[key]);
-  if (f.accountReminders.join() !== was.google.reminders.join()) google["reminders"] = f.accountReminders;
-  const before = accountCalendars(was, accounts);
-  const lists = Object.fromEntries(Object.entries(f.accounts).filter(([id, list]) => before[id] && list.join("|") !== before[id]!.join("|")).map(([id, calendars]) => [id, { calendars }]));
-  return {
-    ...(Object.keys(google).length ? { google } : {}),
-    ...(Object.keys(lists).length ? { accounts: lists } : {}),
-    ...(f.defaultReminders.join() !== was.defaultReminders.join() ? { defaultReminders: f.defaultReminders } : {}),
-    ...(f.note !== was.note ? { note: f.note } : {}),
-  };
-}
-
-export interface CalendarSettingsState {
-  form: SettingsForm | null;
-  /** The connected accounts, in Settings > Connections' order. */
-  accounts: SettingsAccount[];
-  set: (change: Partial<SettingsForm>) => void;
-  /** Something differs from what is in force, and every number is one KOS takes. */
-  dirty: boolean;
-  valid: boolean;
-  /** The calendar module is switched off. */
-  off: boolean;
-  save: () => Promise<void>;
-}
-
-/** The settings and the accounts, read when the section opens, and what Save sends. */
-export function useCalendarSettings(open: boolean): CalendarSettingsState {
+/** Settings, Connections, Calendars: the calendar's rows, each saved as it changes. */
+export function CalendarRows(): ReactElement {
   const [saved, setSaved] = useState<CalendarSettings | null>(null);
   const [accounts, setAccounts] = useState<SettingsAccount[]>([]);
-  const [form, setForm] = useState<SettingsForm | null>(null);
   const [off, setOff] = useState(false);
   useEffect(() => {
-    if (!open) return;
     void Promise.all([api.calendarSettings(), api.connections().then((v) => v.accounts, () => [] as AccountView[])])
       .then(([s, list]) => {
         setSaved(s);
         setAccounts(list);
-        setForm(formOf(s, list));
         setOff(false);
         noteCalendarOn(true);
       })
@@ -124,77 +77,84 @@ export function useCalendarSettings(open: boolean): CalendarSettingsState {
           noteCalendarOn(false);
         }
       });
-  }, [open]);
-  const set = useCallback((change: Partial<SettingsForm>) => setForm((f) => (f ? { ...f, ...change } : f)), []);
-  const valid = form !== null && Object.keys(formProblems(form)).length === 0;
-  const dirty = form !== null && saved !== null && Object.keys(settingsChange(form, saved, accounts)).length > 0;
-  const save = async (): Promise<void> => {
-    if (!form || !saved || !valid) return;
-    // What comes back is what is in force: KOS keeps the reminders in order and once each.
-    const next = await api.saveCalendarSettings(settingsChange(form, saved, accounts));
+  }, []);
+  const write = useCallback((change: Change) => api.saveCalendarSettings(change).then((next) => {
     setSaved(next);
-    setForm(formOf(next, accounts));
-  };
-  return { form, accounts, set, dirty, valid, off, save };
-}
+    return next;
+  }), []);
+  const said = (n: number[]): string => (n.length ? n.map((m) => (m < 60 ? `${m} min` : m % 1440 === 0 ? `${m / 1440} d` : `${m / 60} h`)).join(", ") : "none");
+  const note = useInstantSetting({ value: saved?.note ?? false, save: (v: boolean) => write({ note: v }).then((n) => n.note), words: (v) => `Tell KOS your schedule: ${v ? "on" : "off"}` });
+  const own = useInstantSetting<number[]>({ value: saved?.defaultReminders ?? [], save: (v) => write({ defaultReminders: v }).then((n) => n.defaultReminders), words: (v) => `Reminders for KOS's events: ${said(v)}`, same: (a, b) => a.join() === b.join() });
+  const theirs = useInstantSetting<number[]>({ value: saved?.google.reminders ?? [], save: (v) => write({ google: { reminders: v } }).then((n) => n.google.reminders), words: (v) => `Reminders for your accounts' events: ${said(v)}`, same: (a, b) => a.join() === b.join() });
+  const refresh = useCalendarNumber(saved, write, "refreshMinutes", "Accounts read every", "minutes");
+  const past = useCalendarNumber(saved, write, "pastDays", "Days back KOS keeps:", "days");
+  const ahead = useCalendarNumber(saved, write, "futureDays", "Days ahead KOS keeps:", "days");
 
-export function CalendarSettingsFields({ state }: { state: CalendarSettingsState }): ReactElement {
-  const { form, set, off } = state;
-  // One not signed in yet has no calendars to pick from.
-  const accounts = state.accounts.filter((a) => a.address !== null);
   if (off) {
     return (
-      <EmptyState variant="inline">
-        The calendar is switched off. <a className="link" href="#/settings/modules">Switch it on in Modules.</a>
-      </EmptyState>
+      <SettingsCard title="Calendars">
+        <SettingRow label="The calendar is switched off" description="KOS keeps no calendar while it is off.">
+          <a className="btn btn--sm" href={hrefFor({ name: "settings", section: "extensions", sub: "modules" })}>
+            Switch it on
+          </a>
+        </SettingRow>
+      </SettingsCard>
     );
   }
-  if (!form) return <EmptyState loading variant="inline" />;
-  const problems = formProblems(form);
-  const number = (key: NumberKey, label: string, hint: string): ReactElement => (
-    <Field group className="set-field" label={label} hint={hint} {...(problems[key] ? { error: problems[key] } : {})}>
-      <input className="kos-input kos-input--num" inputMode="numeric" aria-invalid={problems[key] ? true : undefined} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
-    </Field>
-  );
+  const connected = accounts.filter((a) => a.address !== null);
+  const ready = saved !== null;
+  const lists = saved ? accountCalendars(saved, connected) : {};
+  const setCalendars = (a: SettingsAccount, list: string[]): void => {
+    const before = lists[a.id] ?? [];
+    void write({ accounts: { [a.id]: { calendars: list } } }).then(
+      () => {
+        const handle = toast.success(`${a.label} reads ${list.length} calendar${list.length === 1 ? "" : "s"}`, {
+          description: "Read again now.",
+          action: { label: "Undo", run: () => {
+            handle.dismiss();
+            void write({ accounts: { [a.id]: { calendars: before } } }).then(() => toast.success(`Put back: ${a.label}'s calendars`), (err: unknown) => toast.error(err));
+          } },
+        });
+      },
+      (err: unknown) => toast.error(err),
+    );
+  };
   return (
     <>
-      <div className="settings-group">
-        <div className="set-rows">
-          <FieldRow label="Tell KOS your schedule" hint="Each of your messages carries the rest of today and the next few things on your calendar, so KOS knows what is coming without being asked. Titles someone else wrote are never in it.">
-            <Switch label="Tell KOS your schedule" on={form.note} onChange={(note) => set({ note })} />
-          </FieldRow>
-        </div>
-        <Field group className="set-field" label="Reminders for KOS's events" hint="When KOS messages you about a timed event made without reminders of its own. A deadline and an all-day event have none unless set.">
-          <ReminderList value={form.defaultReminders} onChange={(defaultReminders) => set({ defaultReminders })} />
-        </Field>
-      </div>
-      <div className="settings-group">
-        <div className="settings-group-head cal-settings-head">
-          <strong>Your accounts' calendars</strong>
-          <span className="hint">read only; the accounts are under Connections</span>
-        </div>
-        <div data-field="Calendars KOS reads" className="cal-settings-accounts">
-          {accounts.length === 0 ? (
-            <EmptyState variant="inline">
-              No account connected. <a className="link" href="#/settings/connections">Add one under Connections.</a>
-            </EmptyState>
-          ) : (
-            accounts.map((a) => <AccountCalendars key={a.id} account={a} calendars={form.accounts[a.id] ?? []} onChange={(list) => set({ accounts: { ...form.accounts, [a.id]: list } })} />)
-          )}
-        </div>
-        <Field group className="set-field" label="Reminders for your accounts' events" hint="None by default: Google and Outlook remind you themselves. Set some and KOS messages you too.">
-          <ReminderList value={form.accountReminders} onChange={(accountReminders) => set({ accountReminders })} />
-        </Field>
-        {number("refreshMinutes", "Read your accounts every, in minutes", "How often KOS reads each account's calendars again, 5 to 1,440. Usually 15.")}
-        {number("pastDays", "Days back KOS keeps", "How far into the past KOS keeps the accounts' events at hand, 0 to 90.")}
-        {number("futureDays", "Days ahead KOS keeps", "How far ahead KOS keeps the accounts' events at hand, 1 to 365. A day past these is read when it is opened.")}
-      </div>
+      <SettingsCard title="Your schedule">
+        <Row label="Tell KOS your schedule" description="Each message carries the rest of today and what is next on your calendar. Titles someone else wrote are never in it.">
+          <Switch label="Tell KOS your schedule" on={note.value} disabled={!ready} onChange={note.set} />
+        </Row>
+        <Row label="Reminders for KOS's events" description="When KOS messages you about a timed event made without reminders of its own." wide>
+          <ReminderList value={own.value} onChange={own.set} />
+        </Row>
+      </SettingsCard>
+      <SettingsCard title="Your accounts' calendars" sub="Read only. The accounts themselves are under Accounts." field="Calendars KOS reads">
+        {connected.length === 0 && (
+          <SettingRow label="No account connected" description="Add one under Accounts, and its calendar shows here.">
+            <a className="btn btn--sm" href={hrefFor({ name: "settings", section: "connections", sub: "accounts" })}>
+              Add one
+            </a>
+          </SettingRow>
+        )}
+        {connected.map((a) => (
+          <div className="settings-card-body" key={a.id}>
+            <AccountCalendars account={a} calendars={lists[a.id] ?? []} onChange={(list) => setCalendars(a, list)} />
+          </div>
+        ))}
+        <Row label="Reminders for your accounts' events" description="None by default: Google and Outlook remind you themselves. Set some and KOS messages you too." wide>
+          <ReminderList value={theirs.value} onChange={theirs.set} />
+        </Row>
+        <NumberRow label="Read your accounts every" unit="min" range={LIMITS.refreshMinutes} control={ready ? refresh : null} description="How often KOS reads each account's calendars again. Usually 15." />
+        <NumberRow label="Days back KOS keeps" unit="days" range={LIMITS.pastDays} control={ready ? past : null} description="How far into the past KOS keeps the accounts' events at hand." />
+        <NumberRow label="Days ahead KOS keeps" unit="days" range={LIMITS.futureDays} control={ready ? ahead : null} description="How far ahead it keeps them; a day past these is read when it is opened." />
+      </SettingsCard>
     </>
   );
 }
 
 /** One account's calendars KOS reads: its own, and others by id, 1 to 10. */
-function AccountCalendars({ account: a, calendars, onChange }: { account: SettingsAccount; calendars: string[]; onChange: (list: string[]) => void }): ReactElement {
+export function AccountCalendars({ account: a, calendars, onChange }: { account: SettingsAccount; calendars: string[]; onChange: (list: string[]) => void }): ReactElement {
   const [adding, setAdding] = useState("");
   const own = ownCalendar(a.provider);
   const id = adding.trim();

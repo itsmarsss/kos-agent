@@ -1,130 +1,265 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { clearToasts, ToastHost } from "@kos/kit";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, type SettingsPayload } from "./api.js";
+import { api, type Behaviour, type HostFacts, type SettingsPayload } from "./api.js";
+import { pushApi } from "./pwa.js";
+import { secretsApi } from "./secrets.js";
 import { SettingsPage } from "./SettingsPage.js";
+import { TABS, type SettingsTab } from "./settingsindex.js";
 
-const retention = { maxChars: 1000, maxToolResultChars: 1000, maxExchanges: 10, autoTrim: true };
-const payload = (name: string): SettingsPayload =>
-  ({
-    workspace: "/w",
-    profile: { name, timezone: "UTC", ownerId: "owner" },
-    retention,
-    retentionDefaults: retention,
-    buildModel: null,
-    halted: false,
-    envPath: "/env",
-    envWritable: true,
-    secrets: {},
-    settings: {},
-    sitesUrl: null,
-  }) as unknown as SettingsPayload;
+vi.mock("./socket.js", () => ({ socket: { watch: () => () => undefined } }));
 
+const retention = { maxChars: 120_000, maxToolResultChars: 20_000, maxExchanges: 40, autoTrim: true };
+const MAC: HostFacts = { contained: false, platform: "darwin", finder: true, imessage: true };
+const VM: HostFacts = { contained: true, platform: "linux", finder: false, imessage: false };
+
+const payload = (host: HostFacts, name = "Ada"): SettingsPayload => ({
+  workspace: "/home/ada/workspace",
+  profile: { name, timezone: "UTC", ownerId: "owner_1a2b" },
+  retention,
+  retentionDefaults: retention,
+  buildModel: null,
+  halted: false,
+  envPath: "/home/ada/.kos/env",
+  envWritable: true,
+  keysGo: "vault",
+  secrets: {
+    ANTHROPIC_API_KEY: { label: "Anthropic", hint: "sk-ant-…", masked: "••••4321", source: "vault" },
+    OPENAI_API_KEY: { label: "OpenAI", hint: "sk-…", masked: null },
+    KOS_SECRET_DISCORD: { label: "Discord bot token", hint: "", masked: "••••9QwE", source: "vault" },
+    KOS_OWNER_DISCORD: { label: "Discord owner id", hint: "", masked: null },
+    KOS_DASHBOARD_TOKEN: { label: "Dashboard token", hint: "", masked: "••••beef", source: "vault" },
+    KOS_HOOK_SECRET: { label: "Hook secret", hint: "", masked: null },
+  },
+  settings: {
+    KOS_PORT: { label: "Dashboard port", hint: "Where this dashboard listens.", value: "4317", group: "network" },
+    KOS_SITES_PORT: { label: "Sites port", hint: "Where built sites are served.", value: "", group: "network" },
+    KOS_HOST: { label: "Bind address", hint: "Where KOS listens.", value: "127.0.0.1", group: "network" },
+    KOS_DISCORD_GUILD: { label: "Discord server", hint: "", value: "", group: "network" },
+    KOS_ALLOWED_HOSTS: { label: "Sites KOS may reach", hint: "", value: "news.example.com, wiki.example.org", group: "access" },
+  },
+  sitesUrl: null,
+  host,
+});
+
+const HOW: Behaviour = { engine: "api", autoFix: false, jobsPostUnasked: false, maxSteps: 10, screenSteps: 40, fixSteps: 24, selfPromptsPerHour: 10, catchUpHours: 3, agentMinutes: 15, agentTurns: 60, stallMinutes: 3, approvalMinutes: 30, approvalExpiryHours: 24, heartbeatMinutes: 0, memoryExtraction: false, smartContext: true, extractEveryChars: 6000, memoryDecideAbove: 80, undoDays: 14 };
+const LIMITS = { maxSteps: [1, 100] as [number, number], catchUpHours: [0, 24] as [number, number] };
+
+let host: HostFacts = MAC;
+let stored = "Ada";
 beforeAll(() => {
   vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
 });
 
-let stored = "Ada";
 beforeEach(() => {
+  host = MAC;
   stored = "Ada";
-  vi.spyOn(api, "settings").mockImplementation(() => Promise.resolve(payload(stored)));
-  vi.spyOn(api, "behaviour").mockRejectedValue(new Error("not here"));
-  vi.spyOn(api, "saveProfile").mockImplementation((name: string) => {
+  vi.spyOn(api, "settings").mockImplementation(() => Promise.resolve(payload(host, stored)));
+  vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0 });
+  vi.spyOn(api, "behaviour").mockResolvedValue({ behaviour: HOW, defaults: HOW, limits: LIMITS });
+  vi.spyOn(api, "saveBehaviour").mockImplementation((b) => Promise.resolve({ behaviour: { ...b, maxSteps: Math.min(b.maxSteps, 100) } }));
+  vi.spyOn(api, "connections").mockResolvedValue({ accounts: [], primary: null, clients: { google: { problem: "not set" }, microsoft: { problem: "not set" } }, redirectUris: { google: "", microsoft: "" } } as unknown as Awaited<ReturnType<typeof api.connections>>);
+  vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
+  vi.spyOn(api, "kosFace").mockResolvedValue({ face: {} });
+  vi.spyOn(api, "saveProfile").mockImplementation((name: string, timezone: string) => {
     stored = name;
-    return Promise.resolve(undefined as never);
+    return Promise.resolve({ profile: { name, timezone } });
   });
+  vi.spyOn(api, "modelSettings").mockResolvedValue({ routes: { reasoning: { provider: "custom", model: "local-large" } }, saved: {}, efforts: ["low", "high"], providers: ["anthropic", "openai", "custom"] });
+  vi.spyOn(api, "availableModels").mockResolvedValue({ models: ["local-large", "local-small"] });
+  vi.spyOn(api, "buildModels").mockResolvedValue({ engine: "sdk", name: "Engine One", fallback: {}, models: [{ value: "swift-1", label: "Swift 1" }, { value: "deep-2", label: "Deep 2" }] });
+  vi.spyOn(api, "spend").mockResolvedValue({ days: 30, models: [], byDay: [], byModelDay: [], rates: {} });
+  vi.spyOn(api, "ownerOnlyChannels").mockResolvedValue({ connected: false, channels: [] });
+  vi.spyOn(api, "calendarSettings").mockResolvedValue({ google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, accounts: {}, defaultReminders: [10], note: true });
+  vi.spyOn(api, "browserSessions").mockResolvedValue({ on: true, current: "s1", sessions: [{ id: "s1", label: "Chrome on a laptop", createdAt: 0, lastUsedAt: 0, expiresAt: 0 }] });
+  vi.spyOn(api, "permissions").mockResolvedValue({ rules: [{ id: 1, tool: "shell.run", scope: "git status", project: null, job: null, createdAt: 0, matches: true }] });
+  vi.spyOn(api, "undoUsage").mockResolvedValue({ bytes: 1024, cap: 1024 ** 3 });
+  vi.spyOn(api, "skills").mockResolvedValue({ skills: [{ name: "weather-brief", kind: "prompt", description: "Says the weather.", file: "skills/weather-brief/SKILL.md", enabled: true, promoted: false }], invalid: [] } as unknown as Awaited<ReturnType<typeof api.skills>>);
+  vi.spyOn(api, "mcpServers").mockResolvedValue({ servers: [] });
+  vi.spyOn(api, "modules").mockResolvedValue({ modules: [], invalid: [], builtins: [{ name: "calendar", description: "The calendar.", enabled: true }] });
+  vi.spyOn(api, "browserSettings").mockResolvedValue({ headed: false, chrome: "", found: "/Applications/Chrome", extensions: [], search: "https://search.example/?q=%s" });
+  vi.spyOn(secretsApi, "status").mockResolvedValue({ state: "locked", slots: [], scrubbed: 0 });
+  vi.spyOn(secretsApi, "list").mockResolvedValue([]);
+  vi.spyOn(pushApi, "list").mockResolvedValue({ publicKey: "k", browsers: [], remembers: false });
 });
 afterEach(() => {
+  act(() => clearToasts());
   cleanup();
   vi.restoreAllMocks();
+  localStorage.clear();
 });
 
-describe("SettingsPage", () => {
-  it("saves on Enter in a field and then says Saved, Save off until the next change", async () => {
-    render(<SettingsPage section="you" />);
-    const name = (await screen.findByDisplayValue("Ada")) as HTMLInputElement;
-    const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    fireEvent.change(name, { target: { value: "Grace" } });
-    expect(screen.getByText("Not saved yet")).toBeTruthy();
-    expect(save.disabled).toBe(false);
-    fireEvent.keyDown(name, { key: "Enter" });
-    expect(api.saveProfile).toHaveBeenCalledWith("Grace", "UTC");
-    await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
-    expect(screen.queryByText("Not saved yet")).toBeNull();
-    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+/** A row or card by the name a search finds it by. */
+const field = (label: string): HTMLElement | null => [...document.querySelectorAll<HTMLElement>("[data-field]")].find((e) => e.dataset["field"] === label) ?? null;
+/** The same, waited for. */
+const found = (label: string): Promise<HTMLElement> =>
+  waitFor(() => {
+    const f = field(label);
+    if (!f) throw new Error(`no ${label}`);
+    return f;
   });
 
-  it("shows the catch-up limit beside the other schedule limits and saves it", async () => {
-    const how = { engine: "api", autoFix: true, maxSteps: 50, screenSteps: 200, fixSteps: 24, selfPromptsPerHour: 10, catchUpHours: 3, agentMinutes: 15, agentTurns: 60, stallMinutes: 3, approvalMinutes: 30, approvalExpiryHours: 24, heartbeatMinutes: 0, memoryExtraction: true, smartContext: true, extractEveryChars: 6000, memoryDecideAbove: 80 } as const;
-    vi.spyOn(api, "behaviour").mockResolvedValue({ behaviour: how, defaults: how, limits: { catchUpHours: [0, 24], selfPromptsPerHour: [0, 120] } } as unknown as Awaited<ReturnType<typeof api.behaviour>>);
-    const save = vi.spyOn(api, "saveBehaviour").mockImplementation((b) => Promise.resolve({ behaviour: b }));
-    render(<SettingsPage section="behaviour" />);
-    const limit = async (name: RegExp): Promise<HTMLInputElement> => (await screen.findByLabelText(name)).querySelector("input")!;
-    const field = await limit(/^Hours a missed schedule may run late/);
-    await waitFor(() => expect(field.value).toBe("3"));
-    expect(field.min).toBe("0");
-    expect(field.max).toBe("24");
-    expect(document.body.textContent).toContain("0 never runs a missed one. Usually 3. Between 0 and 24.");
-    // Next to the other schedule limit.
-    const fields = [...document.querySelectorAll<HTMLInputElement>("input.set-limit")];
-    const perHour = await limit(/^Schedules that ask KOS, per hour/);
-    expect(fields.indexOf(field)).toBe(fields.indexOf(perHour) + 1);
-    fireEvent.change(field, { target: { value: "30" } });
-    expect(field.value).toBe("24");
-    fireEvent.change(field, { target: { value: "0" } });
-    fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(save.mock.calls[0]![0].catchUpHours).toBe(0);
+const page = (tab?: SettingsTab, sub?: string) =>
+  render(
+    <>
+      <SettingsPage {...(tab ? { tab } : {})} {...(sub ? { sub } : {})} />
+      <ToastHost />
+    </>,
+  );
+
+describe("each tab", () => {
+  /** A row each tab draws, by its label: what says the tab is there and whole. */
+  const ROWS: Record<SettingsTab, string[]> = {
+    general: ["Name", "Time zone", "Owner id", "Theme", "Density", "KOS's face"],
+    models: ["Engine", "Build model", "Main model", "Cheap model", "Anthropic", "Your own server"],
+    connections: ["Accounts"],
+    devices: ["KOS asks for", "Phones on this Wi-Fi", "Show the window on this machine", "Where the address bar searches", "Update devices on their own"],
+    behaviour: ["Try to fix failures on its own", "Steps in a turn", "Wait for your approval", "A build may run"],
+    memory: ["Drop old messages", "Chat length KOS rereads", "Extract memory in the background", "Days a turn can be undone"],
+    security: ["Dashboard token", "Bind address", "Sites KOS may reach", "Remembered approvals", "Vault", "Unlock at login"],
+    extensions: ["Skills"],
+    system: ["Workspace", "Show in Finder", "Restart KOS", "Halt KOS"],
+  };
+  for (const t of TABS) {
+    it(`draws ${t.label} with its strip and rows`, async () => {
+      page(t.id);
+      expect(await screen.findByRole("heading", { level: 1, name: t.label })).toBeTruthy();
+      await waitFor(() => expect(document.querySelector(".status-strip")).toBeTruthy());
+      for (const label of ROWS[t.id]) await waitFor(() => expect([t.id, label, field(label) !== null]).toEqual([t.id, label, true]));
+    });
+  }
+
+  it("opens Connections' Channels and Extensions' modules by their inner tab", async () => {
+    page("connections", "channels");
+    expect(await screen.findByText("Bot token")).toBeTruthy();
+    expect(screen.getByText("Hook secret")).toBeTruthy();
+    cleanup();
+    page("extensions", "modules");
+    expect(await screen.findByText("Built in")).toBeTruthy();
+  });
+});
+
+describe("the rail", () => {
+  it("marks the tabs that need the owner: the vault locked, Needs you counted", async () => {
+    page("general");
+    const rail = await screen.findByRole("navigation", { name: "Settings tabs" });
+    const security = within(rail).getByRole("link", { name: /Security/ });
+    await waitFor(() => expect(security.querySelector(".set-dot")).toBeTruthy());
+    expect(within(rail).getByRole("link", { name: /General/ }).querySelector(".count")?.textContent).toBe("1");
+    expect((await screen.findAllByText("The vault is locked")).length).toBeGreaterThan(0);
   });
 
-  it("points a standing rule to where it lives: Memory, or one chat's Brief", async () => {
-    render(<SettingsPage section="you" />);
-    await screen.findByDisplayValue("Ada");
-    expect(screen.getByText(/never message me after 10pm.*is kept in Memory/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open Memory" }).getAttribute("href")).toBe("#/memory");
-  });
-
-  it("leaves Enter alone when nothing has changed", async () => {
-    render(<SettingsPage section="you" />);
-    const name = await screen.findByDisplayValue("Ada");
-    fireEvent.keyDown(name, { key: "Enter" });
-    expect(api.saveProfile).not.toHaveBeenCalled();
-  });
-
-  it("moves the focus into the section a search opens", async () => {
-    render(<SettingsPage section="providers" />);
-    await screen.findByText("Providers", { selector: "h1, h2" });
-    const search = screen.getByPlaceholderText("Search settings");
-    search.focus();
-    fireEvent.change(search, { target: { value: "you" } });
+  it("finds a setting by a few letters and opens its tab at it", async () => {
+    const onPlace = vi.fn();
+    render(<SettingsPage tab="general" onPlace={onPlace} />);
+    await screen.findByRole("heading", { level: 1, name: "General" });
+    const search = screen.getAllByPlaceholderText("Search settings")[0]!;
+    fireEvent.change(search, { target: { value: "bot token" } });
     fireEvent.keyDown(search, { key: "Enter" });
-    const name = (await screen.findByDisplayValue("Ada")) as HTMLInputElement;
-    await waitFor(() => expect(document.activeElement).not.toBe(search));
-    expect(document.activeElement?.closest(".set-pane")).toBeTruthy();
-    expect(name).toBeTruthy();
+    expect(onPlace).toHaveBeenCalledWith("connections", "channels");
+  });
+});
+
+describe("one save model", () => {
+  it("saves a number on Enter, shows what the host kept, and says so with Undo", async () => {
+    page("behaviour");
+    const steps = (await screen.findByRole("textbox", { name: "Steps in a turn" })) as HTMLInputElement;
+    await waitFor(() => expect(steps.value).toBe("10"));
+    fireEvent.change(steps, { target: { value: "500" } });
+    fireEvent.keyDown(steps, { key: "Enter" });
+    await waitFor(() => expect(api.saveBehaviour).toHaveBeenCalledWith(expect.objectContaining({ maxSteps: 500, catchUpHours: 3 })));
+    expect(await screen.findByText("Steps in a turn set to 100, the most allowed")).toBeTruthy();
+    await waitFor(() => expect(steps.value).toBe("100"));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.saveBehaviour).toHaveBeenLastCalledWith(expect.objectContaining({ maxSteps: 10 })));
+    await waitFor(() => expect(steps.value).toBe("10"));
   });
 
-  it("says where a key is read from and where a new one goes: the vault while it is open", async () => {
-    vi.spyOn(api, "settings").mockResolvedValue({
-      ...payload("Ada"),
-      keysGo: "vault",
-      secrets: {
-        OPENAI_API_KEY: { label: "OpenAI", hint: "sk-…", masked: "••••6789", source: "vault" },
-        ANTHROPIC_API_KEY: { label: "Anthropic", hint: "sk-ant-…", masked: "••••4321", source: "env" },
-      },
-    } as SettingsPayload);
-    const save = vi.spyOn(api, "saveSettings").mockResolvedValue({ written: ["OPENAI_API_KEY"], cleared: [], stored: "vault" });
-    render(<SettingsPage section="providers" />);
-    expect(await screen.findByText("in the vault")).toBeTruthy();
-    expect(screen.getByText("in .env")).toBeTruthy();
-    expect(screen.getByText(/Saved in the encrypted vault, and taken out of .env/)).toBeTruthy();
-    const field = screen.getAllByPlaceholderText("Unchanged")[0]!;
-    fireEvent.change(field, { target: { value: "sk-proj-new-0123456789" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(save).toHaveBeenCalledWith({ OPENAI_API_KEY: "sk-proj-new-0123456789" }));
-    expect(await screen.findByText("Saved in the vault")).toBeTruthy();
+  it("puts a name back when the host refuses it", async () => {
+    vi.spyOn(api, "saveProfile").mockRejectedValue(new Error("the settings file is read-only"));
+    page("general");
+    const name = (await screen.findByRole("textbox", { name: "Name" })) as HTMLInputElement;
+    fireEvent.change(name, { target: { value: "Grace" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(name.value).toBe("Ada"));
+    expect(document.querySelector(".kos-toast--error")?.textContent).toContain("read-only");
+  });
+
+  it("has no Save on a card, no Not saved yet, and keeps write-only keys behind Replace", async () => {
+    page("models");
+    await screen.findByText("Provider keys");
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.queryByText("Not saved yet")).toBeNull();
+    const save = vi.spyOn(api, "saveSettings").mockResolvedValue({ written: ["ANTHROPIC_API_KEY"], cleared: [], stored: "vault" });
+    const anthropic = field("Anthropic")!;
+    fireEvent.click(within(anthropic).getByRole("button", { name: "Replace" }));
+    fireEvent.change(within(anthropic).getByLabelText("New Anthropic"), { target: { value: "sk-ant-new-0000" } });
+    fireEvent.click(within(anthropic).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ ANTHROPIC_API_KEY: "sk-ant-new-0000" }));
+  });
+
+  it("takes the build model from the engine's own list, naming no model of its own", async () => {
+    page("models");
+    fireEvent.click(await screen.findByRole("button", { name: "Build model" }));
+    const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
+    expect(options.some((o) => o.includes("Swift 1"))).toBe(true);
+    expect(options.some((o) => /sonnet|opus|fable/i.test(o))).toBe(false);
+  });
+
+  it("asks before Halt, in the danger zone", async () => {
+    const kill = vi.spyOn(api, "setKill").mockResolvedValue({ halted: true, queueDepth: 0, crons: 0, pendingApprovals: 0 });
+    page("system");
+    fireEvent.click(await screen.findByRole("button", { name: "Halt KOS" }));
+    expect(kill).not.toHaveBeenCalled();
+    const ask = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ask).getByRole("button", { name: "Halt KOS" }));
+    await waitFor(() => expect(kill).toHaveBeenCalledWith(true));
+  });
+});
+
+describe("on a VM", () => {
+  it("leaves Mac-host rows out, says how many, and shows them on request", async () => {
+    host = VM;
+    page("general");
+    expect(await screen.findByText(/Running on a VM: 4 settings that only work on a Mac host are left out/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show them" }));
+    cleanup();
+    page("system");
+    const finder = await found("Show in Finder");
+    expect(finder.className).toContain("setting-row--off");
+    expect(within(finder).getByText("Mac host only")).toBeTruthy();
+  });
+
+  it("hides Show in Finder and makes the network read-only, set by the VM", async () => {
+    host = VM;
+    page("system");
+    await screen.findByRole("button", { name: "Restart KOS" });
+    expect(field("Show in Finder")).toBeNull();
+    cleanup();
+    page("security");
+    const bind = await found("Bind address");
+    expect(within(bind).getByText("Set by the VM")).toBeTruthy();
+    expect(within(bind).queryByRole("textbox")).toBeNull();
+    expect(screen.getByText(/The VM's compose file decides these/)).toBeTruthy();
+    const unlock = field("Unlock at login")!;
+    expect(unlock.className).toContain("setting-row--off");
+    expect(unlock.textContent).toContain("On this VM it opens with its passphrase");
+  });
+});
+
+describe("on a phone", () => {
+  it("lists the tabs as a page with a line of state each, and each opens with a way back", async () => {
+    page();
+    expect(await screen.findByRole("navigation", { name: "All settings" })).toBeTruthy();
+    expect(document.querySelector(".settings-page--root")).toBeTruthy();
+    const index = document.querySelector(".set-index-list")!;
+    expect([...index.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(TABS.map((t) => `#/settings/${t.id}`));
+    await waitFor(() => expect(index.textContent).toContain("Vault locked"));
+    cleanup();
+    page("security");
+    expect((await screen.findByRole("link", { name: "Settings" })).getAttribute("href")).toBe("#/settings");
   });
 });

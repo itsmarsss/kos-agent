@@ -14,8 +14,19 @@ export interface RestartState {
   busy: string[];
 }
 
+/** Where KOS runs, so a setting can say it means nothing here (a Mac-host row on a VM) or that the VM sets it. */
+export interface HostFacts {
+  /** In the container: a VM, where the compose file decides the network. */
+  contained: boolean;
+  platform: string;
+  finder: boolean;
+  imessage: boolean;
+}
+
 export interface Status {
   halted: boolean;
+  /** Where KOS runs; absent from an older host. */
+  host?: HostFacts;
   /** What the owner set about KOS's face; empty means the name's. */
   face?: FaceLook;
   /** The dashboard's theme as kept in the workspace; absent before the owner chose one. */
@@ -1337,6 +1348,8 @@ export interface SettingsPayload {
     { label: string; hint: string; value: string; group: "network" | "access" }
   >;
   sitesUrl: string | null;
+  /** Where KOS runs; absent from an older host. */
+  host?: HostFacts;
 }
 
 /** A skill written for one project, as its drawer lists it. */
@@ -1754,6 +1767,8 @@ export const api = {
    */
   chatModels: (id?: string) =>
     get<(EngineChoice & { pick?: ModelPick }) | { engine: "api" }>(`/api/chat/models${id ? `?id=${encodeURIComponent(id)}` : ""}`, undefined, changeHeaders()),
+  /** The engine's own models for a build, which always runs on it, whichever engine answers chats. */
+  buildModels: () => get<(EngineChoice & { pick?: ModelPick }) | { engine: "api" }>("/api/chat/models?for=builds", undefined, changeHeaders()),
   /** A chat's own model on the chat engine; an empty pick puts it back on the default. */
   setChatModel: (id: string, pick: ModelPick) => post<{ id: string; pick: ModelPick | null }>("/api/conversations/model", { id, ...pick }),
   /** The owner's default model on the chat engine, under any chat's own. */

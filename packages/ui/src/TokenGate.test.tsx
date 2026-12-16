@@ -84,7 +84,7 @@ describe("remember this browser", () => {
     render(<DashboardAccess />);
     await screen.findByText("Safari on iOS");
     expect(screen.getByText("remembered")).toBeTruthy();
-    expect(screen.getByText("this browser")).toBeTruthy();
+    expect(screen.getByText("This browser")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out this browser" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
     expect(rememberedWords({ id: "aaa", label: "x", ...at }, now)).toBe("Signed in 3d ago · last used 2h ago · lapses in 90d unused · aaa");
