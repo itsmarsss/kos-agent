@@ -48,6 +48,19 @@ describe("Row", () => {
     expect(onOpen).toHaveBeenCalledWith("recap");
   });
 
+  it("gives its words and trail to a form while edited in place, keeping its lead", () => {
+    const { container } = render(
+      <ul>
+        <Row id="c" title="Open 8 to 2" lead={<i className="lead-mark" />} time="Dec 2" onOpen={() => undefined} edit={<input aria-label="The claim" defaultValue="Open 8 to 2" />} />
+      </ul>,
+    );
+    const row = container.querySelector(".list-row")!;
+    expect(row.classList.contains("is-editing")).toBe(true);
+    expect(row.querySelector(".lead-mark")).not.toBeNull();
+    expect(screen.getByRole("textbox", { name: "The claim" })).toBeTruthy();
+    expect(row.querySelector("[data-row-main], .list-row-trail")).toBeNull();
+  });
+
   it("is no button when nothing opens it", () => {
     render(<ul><Row id="r" title="Done" /></ul>);
     expect(screen.queryByRole("button")).toBeNull();
@@ -138,6 +151,20 @@ describe("FilterBar and BulkBar", () => {
     expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
   });
 
+  it("puts the sub-pages first, then the chips and the select, and a sub-page may have no chips", () => {
+    const onPage = vi.fn();
+    const pages = { options: [["claims", "Claims"], ["notes", "Notes"]] as const, value: "claims" as const, onChange: onPage, label: "Sub-pages" };
+    const { container, rerender } = render(<FilterBar pages={pages} chips={{ options: [["all", "All 4"]], value: "all", onChange: () => undefined, label: "Show" }} select={<select aria-label="Subject" />} />);
+    expect([...container.querySelector(".list-filter-bar")!.children].map((c) => c.getAttribute("aria-label"))).toEqual(["Sub-pages", "Show", "Subject"]);
+    const seg = screen.getByRole("group", { name: "Sub-pages" });
+    expect(within(seg).getByRole("button", { name: "Claims" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(seg).getByRole("button", { name: "Notes" }));
+    expect(onPage).toHaveBeenCalledWith("notes");
+    rerender(<FilterBar pages={{ ...pages, value: "notes" }} />);
+    expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Sub-pages" })).getByRole("button", { name: "Notes" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("says how many are chosen, holds the verbs and clears", () => {
     const onClear = vi.fn();
     render(
@@ -224,7 +251,7 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
       }
       return false;
     },
-    ...(verb ? { verbs: { o: verb } } : {}),
+    ...(verb ? { verbs: { o: verb, Delete: verb } } : {}),
   });
   return (
     <>
@@ -310,7 +337,7 @@ describe("useListKeys", () => {
     expect(state()).toBe("c|-|a,b,c");
   });
 
-  it("edits with e and runs a page's own verb by its letter", () => {
+  it("edits with e and runs a page's own verb by its letter, or by a named key", () => {
     const onEdit = vi.fn();
     const verb = vi.fn();
     render(<Keyed onEdit={onEdit} verb={verb} />);
@@ -319,6 +346,8 @@ describe("useListKeys", () => {
     press("o");
     expect(onEdit).toHaveBeenCalledWith("a");
     expect(verb).toHaveBeenCalledWith("a");
+    press("Delete");
+    expect(verb).toHaveBeenCalledTimes(2);
   });
 
   it("never fires while typing, with a modifier held, or for a focused button's own Enter", () => {

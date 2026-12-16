@@ -52,6 +52,8 @@ export interface RowProps {
   onOpen?: (id: string) => void;
   /** A press on the lead chooses; `extend` with Shift held. */
   onChoose?: (id: string, extend: boolean) => void;
+  /** Edited in place: this form takes the words' and the trail's place, the lead kept. */
+  edit?: ReactNode;
   className?: string;
 }
 
@@ -61,7 +63,7 @@ export function Row(props: RowProps): ReactElement {
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
@@ -98,7 +100,9 @@ export function Row(props: RowProps): ReactElement {
       ) : (
         leadTile !== false && <span className="list-row-lead">{leadTile}</span>
       )}
-      {props.onOpen ? (
+      {props.edit !== undefined ? (
+        <div className="list-row-edit">{props.edit}</div>
+      ) : props.onOpen ? (
         <button
           type="button"
           className="list-row-main"
@@ -122,15 +126,17 @@ export function Row(props: RowProps): ReactElement {
       ) : (
         <span className="list-row-main list-row-main--still">{words}</span>
       )}
-      <span className="list-row-trail">
-        {props.status}
-        {(props.time !== undefined || props.actions !== undefined) && (
-          <span className="list-row-end">
-            {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
-            {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
-          </span>
-        )}
-      </span>
+      {props.edit === undefined && (
+        <span className="list-row-trail">
+          {props.status}
+          {(props.time !== undefined || props.actions !== undefined) && (
+            <span className="list-row-end">
+              {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
+              {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
+            </span>
+          )}
+        </span>
+      )}
     </li>
   );
 }
@@ -184,15 +190,27 @@ export interface ListChoice<V extends string> {
 }
 
 /**
- * The one row under the PageBar: the filters as chips (each with its count
- * in the label) and a quiet tail (a count, a hint). Search is never here;
- * it is the PageBar's. One at most under a bar; while rows are chosen the
- * BulkBar takes its place.
+ * The one row under the PageBar: a page's sub-pages first, as one segmented
+ * control; then the filters as chips (each with its count in the label), a
+ * Select for a long list (a subject, a project), and a quiet tail (a count, a
+ * hint). Search is never here; it is the PageBar's. One at most under a bar;
+ * while rows are chosen the BulkBar takes its place. A sub-page with no
+ * filters of its own passes no `chips`.
  */
-export function FilterBar<F extends string>({ chips, tail }: { chips: ListChoice<F>; tail?: ReactNode }): ReactElement {
+export function FilterBar<F extends string, P extends string = string>({ pages, chips, select, tail }: { pages?: ListChoice<P>; chips?: ListChoice<F>; select?: ReactNode; tail?: ReactNode }): ReactElement {
   return (
     <div className="list-filter-bar">
-      <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />
+      {pages && (
+        <div className="list-filter-pages" role="group" aria-label={pages.label}>
+          {pages.options.map(([value, text, title]) => (
+            <button key={value} type="button" aria-pressed={value === pages.value} title={title} onClick={() => pages.onChange(value)}>
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+      {chips && <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />}
+      {select}
       {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
     </div>
   );
