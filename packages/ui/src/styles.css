@@ -33,17 +33,6 @@
   --chart-ink: var(--text);
   --chart-ink-muted: var(--muted);
 
-  /*
-   * Categorical series slots, assigned in fixed order and never cycled. These
-   * are the dark steps, validated as a set against the panel surface: every
-   * slot clears 3:1 contrast and each adjacent pair clears the CVD floor.
-   */
-  --chart-1: #3987e5;
-  --chart-2: #d95926;
-  --chart-3: #199e70;
-  --chart-4: #c98500;
-  --chart-5: #d55181;
-  --chart-6: #008300;
   font-family: var(--font);
   color: var(--text);
   background: var(--bg);
@@ -108,12 +97,42 @@
   --danger: #cf3b47;
   --danger-dim: rgba(207, 59, 71, 0.14);
   --on-accent: #ffffff;
-  --chart-1: #2a78d6;
-  --chart-2: #eb6834;
-  --chart-3: #1baf7a;
-  --chart-4: #eda100;
-  --chart-5: #e87ba4;
-  --chart-6: #008300;
+}
+
+/*
+ * Chart slots and state fills, kept apart from the palette above (design.ts
+ * CHART_COLOURS and FILL_COLOURS; design.test.ts holds them, palette.test.ts
+ * validates them). The slots are categorical series, given in fixed order and
+ * never cycled: slot 1 is KOS's blue. Validated against the panel: every
+ * adjacent pair clears the colour-blind and normal-vision floors, and in dark
+ * every slot clears 3:1. A fill is a state's bright step for a dot, an edge
+ * or a tint; --ok, --warn and --danger stay the text steps.
+ */
+:root {
+  --chart-1: #5b84f0;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+  --chart-6: #0aac23;
+  --chart-7: #9887ef;
+  --chart-8: #eb6263;
+  --ok-fill: #3ecf8e;
+  --warn-fill: #e6b84d;
+  --danger-fill: #f07178;
+}
+:root[data-theme="light"] {
+  --chart-1: #3558d6;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+  --chart-6: #008a17;
+  --chart-7: #6a4ce2;
+  --chart-8: #ec4647;
+  --ok-fill: #1f9d63;
+  --warn-fill: #e2a40b;
+  --danger-fill: #e5484d;
 }
 
 * {

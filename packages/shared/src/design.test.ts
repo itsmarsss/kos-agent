@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { GAITS } from "./blobmotion.js";
-import { COLOURS, FLOAT_SHADOW, HOVER, INLINE_EM, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SPRING, TOUCH, TYPE, WEIGHTS, type ColourToken } from "./design.js";
+import { CHART_COLOURS, COLOURS, FILL_COLOURS, FLOAT_SHADOW, HOVER, INLINE_EM, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SPRING, TOUCH, TYPE, WEIGHTS, type ColourToken } from "./design.js";
 import { KOS_SEED, drawingOf, lookOf } from "./face.js";
 
 /**
@@ -101,6 +101,17 @@ describe("the design tokens", () => {
       for (const [token, hex] of Object.entries(LIGHT_COLOURS)) expect(declared(block, token)?.toLowerCase(), `${surface} light --${token}`).toBe(hex);
     });
   }
+
+  it("are the dashboard's chart slots and state fills, in both palettes", () => {
+    const css = STYLESHEETS.dashboard;
+    const all = (selector: string): string => [...css.matchAll(new RegExp(`(^|\\n)${selector.replace(/[[\]]/g, "\\$&")} \\{[^}]*\\}`, "g"))].map((m) => m[0]).join("\n");
+    for (const [theme, selector] of [["dark", ":root"], ["light", ':root[data-theme="light"]']] as const) {
+      const blocks = all(selector);
+      CHART_COLOURS[theme].forEach((hex, i) => expect(declared(blocks, `chart-${i + 1}`)?.toLowerCase(), `${theme} --chart-${i + 1}`).toBe(hex));
+      expect(declared(blocks, "chart-9"), `${theme} has no ninth slot`).toBeUndefined();
+      for (const [state, hex] of Object.entries(FILL_COLOURS[theme])) expect(declared(blocks, `${state}-fill`)?.toLowerCase(), `${theme} --${state}-fill`).toBe(hex);
+    }
+  });
 
   it("say which palette a mode lands on", () => {
     expect(resolveThemeMode("system", true)).toBe("light");
