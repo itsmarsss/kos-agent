@@ -150,7 +150,7 @@ function CardGrid({ items, label, children }: { items: ArtifactSummary[]; label:
 }
 
 /** The gallery's two views: what is in use, and what the owner put in the trash. */
-type View = "all" | "trash";
+export type View = "all" | "trash";
 
 const newestFirst = (items: ArtifactSummary[]): ArtifactSummary[] => [...items].sort((a, b) => b.updatedAt - a.updatedAt);
 const trashedFirst = (items: ArtifactSummary[]): ArtifactSummary[] => [...items].sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
@@ -160,9 +160,18 @@ export function ArtifactsPage({
   onOpen,
   onAsked,
   onAskFailed,
+  trash: inTrashRoute = false,
+  onView,
+  back,
 }: {
   projects: Project[];
   onOpen: (id: string) => void;
+  /** The trash, by the address (#/artifacts/trash). */
+  trash?: boolean;
+  /** Go to the gallery or its trash: by the address when the dashboard holds it, so Back leaves the trash. */
+  onView?: (view: View) => void;
+  /** The trash's back, when it was opened from another page. */
+  back?: { label: string; onBack: () => void };
   /** New artifact's request went to the owner's chat: go there. Without it there is no New artifact. */
   onAsked?: NewArtifactProps["onAsked"];
   onAskFailed?: NewArtifactProps["onAskFailed"];
@@ -170,7 +179,7 @@ export function ArtifactsPage({
   const theme = useDashboardTheme();
   const [list, setList] = useState<ArtifactSummary[]>();
   const [trash, setTrash] = useState<ArtifactSummary[]>();
-  const [view, setView] = useState<View>("all");
+  const [view, setView] = useState<View>(inTrashRoute ? "trash" : "all");
   const [error, setError] = useState<string>();
   /** What was just put in the trash, with a way to take it back. */
   const [trashed, setTrashed] = useState<ArtifactSummary>();
@@ -295,6 +304,7 @@ export function ArtifactsPage({
   };
   const card = (a: ArtifactSummary): ReactElement => <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;
   const show = (next: View): void => {
+    if (onView) return onView(next);
     setView(next);
     clearFilters();
     setTrashed(undefined);
@@ -307,9 +317,6 @@ export function ArtifactsPage({
   ) : null;
   const actions = inTrash ? (
     <>
-      <button type="button" className="btn" onClick={() => show("all")}>
-        Back to artifacts
-      </button>
       {trash && trash.length > 0 && (
         // Everything in the trash, said so when the filters hide some of it.
         <ConfirmButton className="btn btn--danger" label="Empty trash" text={emptyWords(trash.length, trash.length - shown.length)} disabled={ops.busy} onConfirm={() => ops.empty(trash)} />
@@ -323,8 +330,8 @@ export function ArtifactsPage({
     <div className={inTrash ? "artifacts is-trash" : "artifacts"}>
       <PageBar
         title={inTrash ? "Trash" : "Artifacts"}
+        {...(inTrash ? { crumbs: [{ label: "Artifacts", href: "#/artifacts", onClick: () => show("all") }], ...(back ? { back } : {}) } : {})}
         {...(source ? { count: source.length } : {})}
-        details={{ about: inTrash ? "Nothing here is deleted until you empty the trash or delete it forever." : "The pages, docs, decks and sheets KOS has made for you." }}
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />

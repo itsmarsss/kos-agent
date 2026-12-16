@@ -76,7 +76,8 @@ describe("parseRoute", () => {
     expect(navActive({ name: "history" }, { name: "builds", id: 3 })).toBe(true);
     expect(navActive({ name: "blobs" }, { name: "blobs", blob: "research" })).toBe(true);
     expect(navActive({ name: "history" }, { name: "blobs" })).toBe(false);
-    expect(navActive({ name: "projects" }, { name: "page", id: "x" })).toBe(true);
+    expect(navActive({ name: "projects" }, { name: "page", id: "x" })).toBe(false);
+    expect(navActive({ name: "artifacts" }, { name: "page", id: "x" })).toBe(true);
     // A project's workspace is a place inside Projects, like one of its pages.
     expect(navActive({ name: "projects" }, { name: "project", slug: "x" })).toBe(true);
     // Maintenance is KOS's own, listed with the chats, not a project of the owner's.

@@ -161,7 +161,6 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
       <PageBar
         title="Projects"
         {...(loading ? {} : { count: owned.length })}
-        details={{ about: "Each one is a chat of its own, with its agents, tables, files and artifacts." }}
         search={{ value: query, onChange: setQuery, noun: "projects" }}
         primary={
           onCreate && (

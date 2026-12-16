@@ -43,6 +43,18 @@ function openViewer(record: ArtifactSummary, onBack = vi.fn()): void {
 /** The titles in a list of cards or rows, in order. */
 const cards = (list = "Artifacts"): string[] => [...screen.getByRole("list", { name: list }).querySelectorAll(".artifact-card-title")].map((t) => t.textContent ?? "");
 
+/** A format in the viewer's Export menu, opened from its ⋯. */
+async function exportItem(name: string): Promise<HTMLElement> {
+  fireEvent.click(await menuItem("Export…"));
+  return within(await screen.findByRole("menu", { name: "Export" })).getByRole("menuitem", { name });
+}
+
+/** The viewer's formats, its Export menu open. */
+async function exportLabels(): Promise<string[]> {
+  fireEvent.click(await menuItem("Export…"));
+  return within(await screen.findByRole("menu", { name: "Export" })).getAllByRole("menuitem").map((i) => i.textContent ?? "");
+}
+
 async function menuItem(name: string, more = "More"): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole("button", { name: more }));
   return within(screen.getByRole("menu")).getByRole("menuitem", { name });
@@ -234,21 +246,21 @@ describe("exporting an artifact", () => {
     openViewer(BRIEF);
     let finish = (): void => undefined;
     const made = vi.spyOn(api, "exportArtifact").mockImplementation(() => new Promise<void>((done) => (finish = done)));
-    fireEvent.click(await menuItem("Export as PDF"));
+    fireEvent.click(await exportItem("Export as PDF"));
     await waitFor(() => expect(made).toHaveBeenCalledWith("brief", "pdf", { theme: "light" }));
     expect(screen.getByText("Exporting “Q4 brief” as PDF").closest(".kos-toast--progress")).toBeTruthy();
     finish();
     await waitFor(() => expect(screen.queryByText("Exporting “Q4 brief” as PDF")).toBeNull());
-    fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    expect(labels()).toEqual(expect.arrayContaining(["Export as PDF", "Export as Markdown", "Export as HTML"]));
-    expect(labels()).not.toContain("Export as CSV");
+    const formats = await exportLabels();
+    expect(formats).toEqual(expect.arrayContaining(["Export as PDF", "Export as Markdown", "Export as HTML"]));
+    expect(formats).not.toContain("Export as CSV");
   });
 
   it("draws an HTML export in the dashboard's theme, and shows why one failed", async () => {
     document.documentElement.dataset.theme = "light";
     openViewer(BRIEF);
     vi.spyOn(api, "exportArtifact").mockRejectedValue(new Error("the export took too long"));
-    fireEvent.click(await menuItem("Export as HTML"));
+    fireEvent.click(await exportItem("Export as HTML"));
     const failed = (await screen.findByText("Could not export “Q4 brief”")).closest(".kos-toast--error") as HTMLElement;
     expect(failed.querySelector(".kos-toast-desc")?.textContent).toBe("The export took too long");
     expect(api.exportArtifact).toHaveBeenCalledWith("brief", "html", { theme: "light" });
@@ -264,10 +276,9 @@ describe("exporting an artifact", () => {
     frames();
     render(<ArtifactViewer id="spend" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     const made = vi.spyOn(api, "exportArtifact").mockResolvedValue();
-    fireEvent.click(await menuItem("Export “By month” as CSV"));
+    fireEvent.click(await exportItem("Export “By month” as CSV"));
     await waitFor(() => expect(made).toHaveBeenCalledWith("spend", "csv", { tab: "By month", theme: "dark" }));
-    fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    expect(labels().filter((l) => l.startsWith("Export"))).toEqual(["Export all tabs as CSV", "Export “Expenses” as CSV", "Export “By month” as CSV", "Export as HTML"]);
+    expect(await exportLabels()).toEqual(["Export all tabs as CSV", "Export “Expenses” as CSV", "Export “By month” as CSV", "Export as HTML"]);
     cleanup();
 
     vi.spyOn(api, "artifacts").mockResolvedValue([PITCH, SHEET]);
@@ -324,7 +335,7 @@ describe("the gallery's trash", () => {
     expect(cards("Trash")).toEqual(["Old memo"]);
     // When it went, in the one time words, its date in full on the time's card.
     expect(document.querySelector(".artifact-card-time time")?.textContent).toBe("3m ago");
-    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Artifacts" }));
     expect(cards()).toEqual(["Q4 brief", "Garden pitch"]);
   });
 
@@ -340,9 +351,6 @@ describe("the gallery's trash", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete forever" }));
     await waitFor(() => expect(gone).toHaveBeenCalledWith("old"));
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
-    // What the trash is, said once in its title's details rather than under it.
-    fireEvent.click(document.querySelector<HTMLElement>(".page-bar-title-btn")!, { detail: 1 });
-    expect(screen.getByRole("dialog", { name: "About Trash" }).textContent).toMatch(/Nothing here is deleted until you empty the trash/);
   });
 
   it("brings one back from its row in the trash, into the gallery", async () => {
@@ -353,7 +361,7 @@ describe("the gallery's trash", () => {
     vi.spyOn(api, "restoreArtifact").mockResolvedValue({ ...OLD, trashedAt: undefined } as never);
     fireEvent.click(screen.getByRole("button", { name: "Restore Old memo" }));
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Artifacts" }));
     expect(cards()).toEqual(["Q4 brief", "Old memo"]);
   });
 });
@@ -376,7 +384,7 @@ describe("emptying the trash", () => {
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Empty trash" })).toBeNull();
     expect(screen.getByRole("heading", { name: /^Trash/ }).textContent).toBe("Trash0");
-    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Artifacts" }));
     expect(cards()).toEqual(["Q4 brief"]);
     // The way back to the trash no longer counts what went.
     expect(screen.getByRole("button", { name: /^Trash/ }).textContent).toBe("Trash");

@@ -64,7 +64,7 @@ export function InboxPage({
     <div className="inbox">
       <PageBar
         title="Inbox"
-        {...(total > 0 ? { count: total, details: { about: `${total} ${total === 1 ? "thing" : "things"} KOS cannot settle on its own.` } } : {})}
+        {...(total > 0 ? { count: total } : {})}
       />
 
       {!data && <EmptyState loading />}

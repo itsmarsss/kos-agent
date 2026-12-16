@@ -51,7 +51,7 @@ import { blobThread, placeOf } from "./chattree.js";
 import { MemoryPage } from "./MemoryPage.js";
 import { SecretsPage } from "./SecretsPage.js";
 import { InboxPage } from "./InboxPage.js";
-import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
+import { RunsTabs } from "./RunsTabs.js";
 import { PhoneMenuButton, Sidebar } from "./Sidebar.js";
 import { pageBack } from "./pageback.js";
 import { CalendarPage } from "./calendar/CalendarPage.js";
@@ -757,6 +757,8 @@ export function App(): React.ReactElement {
   const named =
     route.name === "project"
       ? projects.find((p) => p.slug === route.slug)?.name
+      : route.name === "page"
+        ? activePage?.record.title
       : shownId
         ? conversations.find((c) => c.id === shownId)?.title
         : undefined;
@@ -1072,7 +1074,7 @@ export function App(): React.ReactElement {
       list.some((pg) => pg.id === route.id),
     );
     const back: Route = owner ? { name: "projects" } : { name: "home" };
-    const pageCrumbs = [{ label: owner ? "Projects" : "Overview", href: hrefFor(back) }];
+    const pageCrumbs = [{ label: "Artifacts", href: hrefFor({ name: "artifacts" }) }];
     if (pageFound === "gone")
       return shell(
         <>
@@ -1097,7 +1099,21 @@ export function App(): React.ReactElement {
     }
     return shell(
       <>
-        <PageBar title={activePage?.record.title ?? ""} crumbs={pageCrumbs} {...(pageBack(hrefFor(back)) ? { back: pageBack(hrefFor(back))! } : {})} />
+        <PageBar
+          title={activePage?.record.title ?? ""}
+          crumbs={pageCrumbs}
+          {...(pageBack(hrefFor(back)) ? { back: pageBack(hrefFor(back))! } : {})}
+          {...(activePage
+            ? {
+                onRename: (title: string) =>
+                  void api
+                    .renameArtifact(activePage.record.id, { title })
+                    .then(() => api.anyPage(activePage.record.id))
+                    .then(setActivePage)
+                    .catch((err: unknown) => toast.error(err)),
+              }
+            : {})}
+        />
         {pageError && (
           <p className="ops-alert ops-alert--err" role="alert">
             {pageError}
@@ -1208,6 +1224,8 @@ export function App(): React.ReactElement {
       ) : (
         <ArtifactsPage
           projects={projects}
+          {...(route.trash ? { trash: true, ...(pageBack(hrefFor({ name: "artifacts" })) ? { back: pageBack(hrefFor({ name: "artifacts" }))! } : {}) } : {})}
+          onView={(view) => go(view === "trash" ? { name: "artifacts", trash: true } : { name: "artifacts" })}
           onOpen={(id) => go({ name: "artifacts", id })}
           onAsked={(owner) => void chatOf(owner).then(go)}
           onAskFailed={(owner, message) =>
@@ -1235,7 +1253,7 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "builds") {
-    if (buildFound === "gone") return gone(<NotFound what="build" name={`#${route.id}`} back={{ label: "Back to Builds", href: hrefFor({ name: "builds" }) }} />, "Builds", hrefFor({ name: "builds" }));
+    if (buildFound === "gone") return gone(<NotFound what="build" name={`#${route.id}`} back={{ label: "Back to Builds", href: hrefFor({ name: "builds" }) }} />, "Runs", hrefFor({ name: "builds" }));
     return shell(
       <BuildsPage
         deciding={deciding}
@@ -1352,7 +1370,7 @@ export function App(): React.ReactElement {
     // A schedule linked to that is not there: said so, rather than the list as if the link had worked.
     const wanted = route.job?.trim().toLowerCase();
     if (wanted && read.has("crons") && !crons.some((c) => c.name.toLowerCase() === wanted || String(c.id) === wanted)) {
-      return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />, "Schedule", hrefFor({ name: "crons" }));
+      return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />, "Runs", hrefFor({ name: "crons" }));
     }
     // Yours first, then KOS's own (kos.backup, kos.memory and the rest):
     // the two were interleaved by id, so the owner's three sat among six
@@ -1381,7 +1399,6 @@ export function App(): React.ReactElement {
       <ListPage
         title="Runs"
         tabs={<RunsTabs current="crons" />}
-        subtitle={RUNS_SUBTITLE.crons}
         stackOnPhone
         rows={rows}
         loading={!read.has("crons")}

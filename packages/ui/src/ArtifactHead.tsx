@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ClockIcon, IconButton, MoreIcon, PageBar, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
+import { ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
@@ -69,13 +69,38 @@ export interface MenuItem {
 /** Presenting with notes wants a screen and keys. */
 const atDesk = (): boolean => typeof window.matchMedia !== "function" || !window.matchMedia("(hover: none) and (pointer: coarse), (max-width: 900px)").matches;
 
-/** How a doc's editing stands, as the bar's one chip: only while it asks for attention. */
-function editStatus(edit: EditState | undefined): { tone: StatusTone; word: string } | undefined {
+/** How long "Saved" stays after a save, before the chip goes. */
+export const SAVED_MS = 2000;
+
+/**
+ * How a doc's editing stands, as the bar's one chip, in a word or two: only
+ * while it asks for attention. Why a save failed is the toast's to say.
+ */
+function editStatus(edit: EditState | undefined, justSaved: boolean): { tone: StatusTone; word: string } | undefined {
   if (!edit) return undefined;
-  if (edit.bad) return { tone: "failed", word: edit.status || "Not saved" };
-  if (/saving/i.test(edit.status)) return { tone: "saving", word: edit.status };
-  if (edit.editing) return { tone: "editing", word: edit.status || (edit.pending ? "Editing, unsaved" : "Editing, all saved") };
+  if (edit.bad) return { tone: "failed", word: "Not saved" };
+  if (/saving/i.test(edit.status)) return { tone: "saving", word: "Saving" };
+  if (edit.editing) return { tone: "editing", word: "Editing" };
+  if (justSaved) return { tone: "saved", word: "Saved" };
   return undefined;
+}
+
+/** The chip's state, with "Saved" shown for a moment after a save and a failure's reason said once in a toast. */
+function useEditStatus(edit: EditState | undefined): { tone: StatusTone; word: string } | undefined {
+  const [justSaved, setJustSaved] = useState(false);
+  const was = useRef<EditState | undefined>(undefined);
+  useEffect(() => {
+    const before = was.current;
+    was.current = edit;
+    if (edit?.bad && edit.status && edit.status !== before?.status) toast.error(edit.status);
+    // From editing or saving to settled and clean: said as Saved for a moment, never left standing.
+    const busy = (e: EditState | undefined): boolean => e !== undefined && (e.editing || e.pending || /saving/i.test(e.status));
+    if (!busy(before) || busy(edit) || !edit || edit.bad) return;
+    setJustSaved(true);
+    const timer = window.setTimeout(() => setJustSaved(false), SAVED_MS);
+    return () => window.clearTimeout(timer);
+  }, [edit]);
+  return editStatus(edit, justSaved);
 }
 
 export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
@@ -99,19 +124,37 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
     if (!trashed) items.push({ label: "History", act: props.onHistory, narrow: true });
     if (props.onAsk) items.push({ label: "Ask KOS", act: props.onAsk, narrow: true });
   }
-  if (props.onOpenOwner) items.push({ label: `Open ${props.ownerName}`, act: props.onOpenOwner, divided: items.length > 0 });
+  // The owner is the first crumb, a press away; the menu stays short enough for a phone.
   const confirms = editing ? [] : (props.manage ?? []).filter((item) => item.confirm);
-  if (!editing && props.manage?.length) items.push(...props.manage.filter((item) => !item.confirm).map((item, i) => (i === 0 && items.length ? { ...item, divided: true } : item)));
+  // The formats are one row, Export, opening a menu of their own: the ⋯ stays short enough for a phone.
+  const manage = editing ? [] : (props.manage ?? []).filter((item) => !item.confirm);
+  const exports = manage.filter((item) => item.label.startsWith("Export"));
+  const [exporting, setExporting] = useState(false);
+  const bar = useRef<HTMLElement | null>(null);
+  const more = useRef<HTMLElement | null>(null);
+  const rows = manage.flatMap((item): MenuItem[] => {
+    if (!item.label.startsWith("Export")) return [item];
+    if (item !== exports[0]) return [];
+    return [{ label: "Export…", divided: item.divided, act: () => {
+      more.current = bar.current?.querySelector<HTMLElement>(".page-bar-more") ?? null;
+      setExporting(true);
+    } }];
+  });
+  items.push(...rows.map((item, i) => (i === 0 && items.length ? { ...item, divided: true } : item)));
 
-  const crumbs: Crumb[] = [
-    { label: props.ownerName, mark: props.ownerMark, ...(props.onOpenOwner ? { onClick: props.onOpenOwner } : {}) },
-    { label: "Artifacts", href: "#/artifacts" },
-  ];
-  const status = editStatus(edit);
+  // Where it lives: its project's or blob's name, or the workspace's artifacts.
+  const owned = record.projectSlug !== null || record.blob !== undefined;
+  const crumbs: Crumb[] = owned ? [{ label: props.ownerName, mark: props.ownerMark, ...(props.onOpenOwner ? { onClick: props.onOpenOwner } : {}) }] : [{ label: "Artifacts", href: "#/artifacts" }];
+  const status = useEditStatus(edit);
 
   return (
+    <>
     <PageBar
-      ref={props.ref}
+      ref={(el) => {
+        bar.current = el;
+        if (typeof props.ref === "function") props.ref(el);
+        else if (props.ref) (props.ref as { current: HTMLElement | null }).current = el;
+      }}
       className={`artifact-view-head${editing ? " is-editing" : ""}`}
       title={record.title}
       crumbs={crumbs}
@@ -204,6 +247,8 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
         ) : undefined
       }
     />
+    <Menu open={exporting} onClose={() => setExporting(false)} label="Export" anchor={more} items={exports.map((item) => ({ label: item.label, act: item.act }))} />
+    </>
   );
 }
 

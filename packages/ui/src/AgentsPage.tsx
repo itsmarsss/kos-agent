@@ -98,7 +98,6 @@ export function AgentsPage({ open, onOpen, onNotice, onChanged }: AgentsPageProp
       <PageBar
         title="Blobs"
         {...(agents ? { count: agents.length } : {})}
-        details={{ about: "A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one here." }}
         primary={
           <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
             New blob

@@ -13,7 +13,7 @@ import {
 import { AnimatePresence, m } from "motion/react";
 import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -2221,7 +2221,7 @@ export function ChatsPage({
             </>
           ) : !active && stray === "gone" ? (
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title="Not found" />
+              <PageBar className="chats-view-head" lead={listToggle} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
               <NotFound what="chat" name={activeId!} back={{ label: "Back to Chats", href: hrefFor({ name: "chats" }) }} />
             </>
           ) : !active && (project || agent) ? (
@@ -2373,6 +2373,9 @@ export function ChatsPage({
                 if (active.kind === "project" && !project) facts.push({ label: "Holds", value: projectSummary(tree.byProject.get(active.projectSlug ?? "") ?? []) });
                 // Only the tool scope is said, and only when it is not the default, because that is a capability the chat lacks.
                 if (active.toolAllow !== null) facts.push({ label: "Tools", value: active.toolAllow.length === 0 ? "None" : active.toolAllow.join(", ") });
+                // Every chat says where it sits and when it began and was last used, so the card is never its title alone.
+                if (active.projectSlug && active.kind !== "project" && !active.blob) facts.push({ label: "Project", value: projectName(active.projectSlug) });
+                facts.push({ label: "Started", value: <When at={active.createdAt} /> }, { label: "Last active", value: <When at={active.updatedAt} /> });
                 const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
                 const status = waiting ? ({ tone: "needs" } as const) : active.activity === "working" || turnRunningHere ? ({ tone: "working" } as const) : active.browsing ? ({ tone: "live", word: "Browsing" } as const) : active.activity === "error" ? ({ tone: "failed" } as const) : undefined;
                 // KOS's own thread and Maintenance are KOS's: neither is archived nor renamed.
@@ -2391,6 +2394,7 @@ export function ChatsPage({
                       ) : undefined
                     }
                     {...(status ? { status } : {})}
+                    {...(line ? { hint: line } : {})}
                     details={{
                       ...(line ? { about: line } : {}),
                       facts,
@@ -2406,11 +2410,13 @@ export function ChatsPage({
                       ),
                     }}
                     {...(kosOwn ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
-                    menu={
-                      kosOwn
+                    menu={[
+                      { label: editing ? "Close settings" : "Configure…", act: () => setEditing((v) => !v) },
+                      ...(kosOwn
                         ? []
                         : [
                             {
+                              divided: true,
                               label: "Archive",
                               act: () => {
                                 const was = { id: active.id, title: active.title, reopen: true };
@@ -2421,8 +2427,8 @@ export function ChatsPage({
                                 });
                               },
                             },
-                          ]
-                    }
+                          ]),
+                    ]}
                     actions={
                       <>
                         {(project || agent) && (
@@ -2436,9 +2442,6 @@ export function ChatsPage({
                             <PanelIcon on={panelShown} />
                           </IconButton>
                         )}
-                        <IconButton label={editing ? "Close the chat's settings" : "Configure"} aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
-                          <GearIcon />
-                        </IconButton>
                       </>
                     }
                   />

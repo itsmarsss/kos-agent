@@ -17,7 +17,7 @@ import { MonthGrid } from "./MonthGrid.js";
 import { MoveDialog, type PendingMove } from "./MoveDialog.js";
 import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
 import { dueOf, movedItem } from "./drag.js";
-import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
+import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
 import { daysBetween, isDay, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
@@ -394,9 +394,24 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       {/* One bar: Calendar, then the span shown as the page's title, and the steps through it, the date, the views and New event. */}
       <PageBar
         className="cal-bar-head"
-        crumbs={[{ label: "Calendar" }]}
-        title={titleOf(view, at, narrow)}
-        details={{ about: "KOS's events, your accounts' calendars, schedules' runs and tasks due, on your clock." }}
+        crumbs={[{ label: "Calendar", href: "#/calendar" }]}
+        title={narrow ? shortTitleOf(view, at, narrow) : titleOf(view, at, narrow)}
+        details={{
+          // The span's title opens the way to any day.
+          children: (
+            <label className="cal-jump-field">
+              <span>Go to a date</span>
+              <input
+                type="date"
+                className="kos-input kos-input--time cal-input-date cal-jump"
+                value={at}
+                min={FIRST_DAY}
+                max={LAST_DAY}
+                onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
+              />
+            </label>
+          ),
+        }}
         menu={[
           ...VIEWS.map((v) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: true })),
           { label: "New event", act: () => create(newAt()), narrow: true, divided: true },
@@ -415,15 +430,6 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             <IconButton label={`Next ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
               <ChevronRight title="" />
             </IconButton>
-            <input
-              type="date"
-              className="kos-input kos-input--time cal-input-date cal-jump page-bar-wide"
-              aria-label="Go to a date"
-              value={at}
-              min={FIRST_DAY}
-              max={LAST_DAY}
-              onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
-            />
             <span className="page-bar-wide">
               <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
             </span>

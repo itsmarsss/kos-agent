@@ -3684,6 +3684,8 @@ li:hover .chats-more,
 
 /* Spend: tokens are counted, money is only shown for models you have priced. */
 .spend { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
+/* On its own page the bar is its head: no rule or room under it. */
+.usage-page .spend { border-top: 0; margin-top: 0; padding-top: 0; }
 .spend-head {
   display: flex;
   align-items: flex-start;
@@ -6550,7 +6552,7 @@ a.health {
   /* Its inset each side, which a section running to its edges (the files) takes as its lead. */
   --panel-inset-l: 0.75rem;
   --panel-inset-r: 0px;
-  padding: 0 var(--panel-inset-r) 0.75rem var(--panel-inset-l);
+  padding: 0 var(--panel-inset-r) 1.5rem var(--panel-inset-l);
   border-left: 1px solid var(--line);
   transition: opacity 200ms ease, border-color 200ms ease;
 }
@@ -8582,3 +8584,14 @@ img.ov-shape { object-fit: fill; }
 .settings-card-body > .set-group { margin: 0; padding: 0; border: 0; }
 /* An account's calendars in Settings: its field and Add at the rows' one height. */
 .cal-settings-account .kos-input, .cal-settings-add .btn { height: var(--control-h-sm); box-sizing: border-box; padding-block: 0; }
+
+/* Calendar's way to any day, in its title's details. */
+.cal-jump-field { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); }
+
+/* A project's or blob's page: the rail's way back and the panel's head on the page bar's 48 px line. */
+.chats-list--project .chats-list-head { padding-top: 0; }
+.chats-list--project .chats-back { height: 30px; margin-block: 9px 0.35rem; }
+.project-panel .pane-head { padding-top: 0; }
+.project-panel .pane-head-top { min-height: 48px; align-items: center; }
+/* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
+.chats-rail-bar { margin-left: -8px; }

@@ -36,7 +36,7 @@ export type Route =
   | { name: "builds"; id?: number }
   | { name: "page"; id: string }
   /** Every artifact; `id` opens one full size. */
-  | { name: "artifacts"; id?: string }
+  | { name: "artifacts"; id?: string; trash?: true }
   /** An address that names no page: said so, never another page in its place. */
   | { name: "missing"; path: string };
 
@@ -55,7 +55,7 @@ export function pageKeyOf(route: Route): string {
     case "project":
       return `project:${route.slug}`;
     case "artifacts":
-      return route.id ? `artifacts:${route.id}` : "artifacts";
+      return route.id ? `artifacts:${route.id}` : route.trash ? "artifacts:trash" : "artifacts";
     default:
       return route.name;
   }
@@ -133,6 +133,8 @@ export function parseRoute(hash: string): Route {
     return { name: "history" };
   }
   if (path === "/artifacts") return { name: "artifacts" };
+  // The trash, an address of its own so Back leaves it; an artifact is never named "trash" in the address.
+  if (path === "/artifacts/trash") return { name: "artifacts", trash: true };
   const artifact = path.match(/^\/artifacts\/([^/]+)$/);
   if (artifact?.[1]) return { name: "artifacts", id: decodeURIComponent(artifact[1]) };
   const page = path.match(/^\/page\/([^/]+)$/);
@@ -147,7 +149,7 @@ export function hrefFor(route: Route): string {
     case "page":
       return `#/page/${encodeURIComponent(route.id)}`;
     case "artifacts":
-      return route.id ? `#/artifacts/${encodeURIComponent(route.id)}` : "#/artifacts";
+      return route.id ? `#/artifacts/${encodeURIComponent(route.id)}` : route.trash ? "#/artifacts/trash" : "#/artifacts";
     case "project":
       return route.id
         ? `#/project/${encodeURIComponent(route.slug)}/${encodeURIComponent(route.id)}`
@@ -240,9 +242,11 @@ export function navActive(item: Route, route: Route): boolean {
   if (item.name === "history") return RUNS_ROUTES.has(route.name);
   const maintenance = route.name === "project" && route.slug === MAINTENANCE_SLUG;
   if (item.name === "projects") {
-    return (route.name === "projects" || route.name === "project" || route.name === "page") && !maintenance;
+    return (route.name === "projects" || route.name === "project") && !maintenance;
   }
   if (item.name === "chats") return route.name === "chats" || maintenance;
+  // An older widget page is listed among the artifacts, tagged Widgets.
+  if (item.name === "artifacts") return route.name === "artifacts" || route.name === "page";
   return item.name === route.name;
 }
 
@@ -306,6 +310,7 @@ export function placeWords(route: Route): string {
   if (route.name === "project") return route.id ? "the chat" : "the project";
   if (route.name === "blobs" && route.blob && route.blob !== "new") return route.blob;
   if (route.name === "artifacts" && route.id) return "the artifact";
+  if (route.name === "artifacts" && route.trash) return "the trash";
   if (route.name === "settings") return "Settings";
   return PAGE_NAMES[route.name];
 }

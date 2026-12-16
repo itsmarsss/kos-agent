@@ -27,7 +27,6 @@ export interface Column<T> {
  */
 export function ListPage<T>(props: {
   title: string;
-  subtitle?: string;
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
@@ -138,7 +137,6 @@ export function ListPage<T>(props: {
     <section className="list-page">
       <PageBar
         title={props.title}
-        {...(props.subtitle ? { details: { about: props.subtitle } } : {})}
         search={{ value: q, onChange: setQ, noun }}
         {...(props.toolbar ? { actions: props.toolbar } : {})}
       />

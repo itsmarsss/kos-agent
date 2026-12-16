@@ -623,7 +623,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
       }
       if (m.method === "save") {
         // A save is the owner's edit, so it comes with the owner's hand in this frame, or just after the dashboard's own Done: once.
-        if (!saveAllowed(frame.current, sent.current)) return reply(m.id, { error: "a save comes from the owner: press Save, or edit a cell" });
+        if (!saveAllowed(frame.current, sent.current)) return reply(m.id, { error: page.kind === "doc" ? "a save comes from the owner: type in the doc, or press Done" : "a save comes from the owner: press Save, or edit a cell" });
         sent.current = undefined;
         gestures.current.since = performance.now();
         api.savePage(record.id, args.edit, base.current).then(

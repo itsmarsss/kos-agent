@@ -11,7 +11,7 @@ import { SpendPanel } from "./SpendPanel.js";
 export function UsagePage(): ReactElement {
   return (
     <section className="usage-page">
-      <PageBar title="Usage" details={{ about: "Tokens as each provider counted them, and what they cost." }} />
+      <PageBar title="Usage" />
       <SpendPanel />
     </section>
   );

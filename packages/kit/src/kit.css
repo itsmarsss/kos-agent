@@ -1070,7 +1070,8 @@ p.list-loading { padding: 4px 0; }
   border-bottom: 1px solid transparent;
 }
 /* The frosted ground on a layer of its own: a backdrop filter on the bar itself would make it the box its fixed menus are placed in. */
-.page-bar::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--bar-bleed, 0px)); z-index: -1; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid transparent; }
+/* Opaque: what scrolls under it is not read through it as a ghost. */
+.page-bar::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--bar-bleed, 0px)); z-index: -1; background: var(--bg); border-bottom: 1px solid transparent; }
 /* No line at rest; a hairline once the page runs under it. */
 .page-bar.is-stuck::before { border-bottom-color: var(--line); }
 .page-bar-lead { display: contents; }
@@ -1099,7 +1100,12 @@ p.list-loading { padding: 4px 0; }
 .page-bar-title-btn--still:hover { background: none; }
 .page-bar-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-bar-title .count { margin-left: 2px; font-size: var(--text-sm); }
-.page-bar-mark { display: inline-flex; flex: none; color: var(--muted); }
+.page-bar-mark, .crumb-mark { display: inline-flex; flex: none; color: var(--muted); }
+.page-bar-title:focus { outline: none; }
+/* A few words of what the details hold (a chat's brief), quiet after the title. */
+.page-bar-hint { min-width: 0; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-md); font-weight: 400; }
+.crumb--here .status-chip { margin-left: 8px; }
+.page-bar[data-narrow] .page-bar-hint { display: none; }
 .page-bar-caret { display: inline-flex; flex: none; color: var(--faint); transition: transform var(--hover); }
 .page-bar-title-btn[aria-expanded="true"] .page-bar-caret { transform: rotate(180deg); }
 .page-bar-rename { box-sizing: border-box; width: min(28rem, 100%); height: var(--control-h-sm, 30px); padding: 0 5px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--panel); color: var(--text); font: inherit; font-size: var(--text-lg); font-weight: 600; outline: none; box-shadow: 0 0 0 3px var(--accent-dim); }

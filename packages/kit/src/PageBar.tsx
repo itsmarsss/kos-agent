@@ -35,10 +35,10 @@ export interface Crumb {
 }
 
 /** What asks for attention now; nothing else earns a chip. */
-export type StatusTone = "saving" | "editing" | "working" | "live" | "needs" | "failed";
+export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "failed";
 
-const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", failed: "Failed" };
-const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", editing: "unread", working: "working", live: "on", needs: "needs-you", failed: "error" };
+const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", failed: "Failed" };
+const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", failed: "error" };
 
 /** A row of the ⋯ menu. `narrow` ones are on the bar's row itself while it has the room, and in the menu only when it does not. */
 export interface OverflowItem extends MenuItem {
@@ -67,6 +67,7 @@ export const PageBarShell = createContext<{ menu?: ReactNode }>({});
 /** Below this width the bar keeps one line by putting the `narrow` items in its menu and dropping `page-bar-wide` actions. */
 export const NARROW_BAR = 560;
 const HOLD_MS = 500;
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 
 export interface PageBarProps {
   title: string;
@@ -74,6 +75,8 @@ export interface PageBarProps {
   mark?: ReactNode;
   /** How many the page holds, beside its title. */
   count?: number;
+  /** A few muted words after the title that say there is more in its details (a chat's brief). */
+  hint?: string;
   /** The page's parents, the root first; the title ends them. */
   crumbs?: Crumb[];
   /** Only when the page was opened from another. */
@@ -108,11 +111,13 @@ export function PageBar(props: PageBarProps): ReactElement {
   const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
 
   const items: OverflowItem[] = menu.filter((item) => !item.narrow || narrow);
-  if (onRename) {
-    // Rename sits after the page's own verbs and before the danger group.
-    const at = items.findIndex((item) => item.danger);
-    items.splice(at < 0 ? items.length : at, 0, { label: "Rename", act: () => setRenaming(true) });
-  }
+  // Rename first, the page's own verbs after it, the danger group last (the page orders its own).
+  if (onRename) items.unshift({ label: "Rename", act: () => setRenaming(true) });
+  /** Renaming ended by a key: the focus goes back to the title rather than to the page's body. */
+  const endRename = (byKey: boolean): void => {
+    setRenaming(false);
+    if (byKey) requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>(".page-bar-title-btn:not(.page-bar-title-btn--still), .page-bar-title")?.focus());
+  };
 
   return (
     <header
@@ -130,12 +135,13 @@ export function PageBar(props: PageBarProps): ReactElement {
       </div>
       <Crumbs crumbs={crumbs}>
         {renaming && onRename ? (
-          <RenameField title={title} onRename={onRename} onDone={() => setRenaming(false)} />
+          <RenameField title={title} onRename={onRename} onDone={endRename} />
         ) : (
-          <Title title={title} mark={props.mark} count={props.count} details={details} onRename={onRename ? () => setRenaming(true) : undefined} />
+          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
+        {/* The one state that asks for attention, right after what it is about. */}
+        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} />}
       </Crumbs>
-      {props.status && <StatusChip tone={props.status.tone} word={props.status.word} />}
       <div className="page-bar-acts">
         {props.search &&
           (narrow && !searching ? (
@@ -162,17 +168,17 @@ export function Crumbs({ crumbs, label = "Breadcrumb", children }: { crumbs: Cru
           <li key={`${i}:${c.label}`} className="crumb">
             {c.href ? (
               <a className="crumb-link" href={c.href} onClick={c.onClick ? (e) => (e.preventDefault(), c.onClick!()) : undefined}>
-                {c.mark}
+                {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
                 <span>{c.label}</span>
               </a>
             ) : c.onClick ? (
               <button type="button" className="crumb-link" onClick={c.onClick}>
-                {c.mark}
+                {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
                 <span>{c.label}</span>
               </button>
             ) : (
               <span className="crumb-link">
-                {c.mark}
+                {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
                 <span>{c.label}</span>
               </span>
             )}
@@ -215,7 +221,7 @@ export function OverflowMenu({ items, label = "More", children }: { items: MenuI
   );
 }
 
-function Title({ title, mark, count, details, onRename }: { title: string; mark: ReactNode; count: number | undefined; details: PageDetails | undefined; onRename: (() => void) | undefined }): ReactElement {
+function Title({ title, mark, count, hint, details, onRename }: { title: string; mark: ReactNode; count: number | undefined; hint: string | undefined; details: PageDetails | undefined; onRename: (() => void) | undefined }): ReactElement {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const cardId = useId();
@@ -224,6 +230,7 @@ function Title({ title, mark, count, details, onRename }: { title: string; mark:
       {mark && <span className="page-bar-mark">{mark}</span>}
       <span className="page-bar-title-text">{title}</span>
       {count !== undefined && <Count n={count} />}
+      {hint && details && <span className="page-bar-hint">{hint}</span>}
     </>
   );
   const rename = onRename
@@ -233,7 +240,7 @@ function Title({ title, mark, count, details, onRename }: { title: string; mark:
       }
     : undefined;
   return (
-    <h1 className="page-bar-title" onDoubleClick={rename} title={rename ? `${title}. Double-click to rename.` : undefined}>
+    <h1 className="page-bar-title" tabIndex={-1} onDoubleClick={rename} title={rename ? `${title}. Double-click to rename.` : undefined}>
       {details ? (
         <>
           <button
@@ -295,10 +302,25 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
     if (back) anchor.current?.focus();
   };
   const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
-    if (e.key !== "Escape") return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      shut(true);
+      return;
+    }
+    if (e.key !== "Tab") return;
+    // Drawn at the body, the card is last in the page: Tab past its ends goes back to the bar, Shift to the title, on to what follows it.
+    const inside = [...(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+    const at = inside.indexOf(document.activeElement as HTMLElement);
+    const leaving = e.shiftKey ? at <= 0 : at === inside.length - 1;
+    if (!leaving) return;
     e.preventDefault();
-    e.stopPropagation();
-    shut(true);
+    if (e.shiftKey) return shut(true);
+    const from = anchor.current;
+    onClose();
+    const order = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !box.current?.contains(el));
+    const next = from ? order[order.indexOf(from) + 1] : undefined;
+    (next ?? from)?.focus();
   };
   return (
     <m.div
@@ -338,7 +360,7 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
   );
 }
 
-function RenameField({ title, onRename, onDone }: { title: string; onRename: (title: string) => void | Promise<void>; onDone: () => void }): ReactElement {
+function RenameField({ title, onRename, onDone }: { title: string; onRename: (title: string) => void | Promise<void>; onDone: (byKey: boolean) => void }): ReactElement {
   const [value, setValue] = useState(title);
   const input = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
@@ -346,12 +368,12 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
     input.current?.focus();
     input.current?.select();
   }, []);
-  const finish = (save: boolean): void => {
+  const finish = (save: boolean, byKey: boolean): void => {
     if (settled.current) return;
     settled.current = true;
     const next = value.trim();
     if (save && next && next !== title) void onRename(next);
-    onDone();
+    onDone(byKey);
   };
   return (
     <input
@@ -361,15 +383,15 @@ function RenameField({ title, onRename, onDone }: { title: string; onRename: (ti
       value={value}
       maxLength={200}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => finish(true)}
+      onBlur={() => finish(true, false)}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();
-          finish(true);
+          finish(true, true);
         } else if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
-          finish(false);
+          finish(false, true);
         }
       }}
     />

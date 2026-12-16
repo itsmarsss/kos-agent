@@ -62,7 +62,6 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       <PageBar
         title="Secrets"
         {...(secrets && ready ? { count: secrets.length } : {})}
-        details={{ about: "Passwords, cards and keys KOS fills in for you without ever seeing them." }}
         {...(ready
           ? {
               primary: (

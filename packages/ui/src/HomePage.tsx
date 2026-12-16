@@ -152,7 +152,7 @@ export function HomePage({
         ) : (
           <>
             {/* The page's head and its panels' places while they are read, not a line of text. */}
-            <PageBar title="Overview" details={{ about: "Drag a panel by its title to move it." }} />
+            <PageBar title="Overview" />
             <EmptyState loading shape="cards" itemHeight={220} />
           </>
         )}
@@ -166,7 +166,6 @@ export function HomePage({
     <div className="home">
       <PageBar
         title="Overview"
-        details={{ about: editing ? "Drag a panel to move it, its edge to resize it." : "Drag a panel by its title to move it." }}
         actions={
           <button
             type="button"

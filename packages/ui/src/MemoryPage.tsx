@@ -22,13 +22,13 @@ import { jobTitle, lastRunWords } from "./schedulewords.js";
 
 type Tab = "claims" | "decisions" | "pages" | "log" | "jobs" | "callers";
 
-const TABS: { id: Tab; label: string; blurb: string }[] = [
-  { id: "claims", label: "What it knows", blurb: "What KOS knows, one claim at a time, for every chat to read. Each says where it applies and where KOS heard it." },
-  { id: "decisions", label: "To decide", blurb: "What KOS was not sure enough to settle when it tidied memory, what you settled, and every change to what it believes." },
-  { id: "pages", label: "Notes", blurb: "Memory written out as notes, from what KOS knows. Yours to edit." },
-  { id: "log", label: "Everything said", blurb: "Every message to and from KOS, kept, and searched by words or by meaning." },
-  { id: "jobs", label: "Upkeep", blurb: "The three schedules that keep memory up: reading what was said, tidying it, and condensing long chats." },
-  { id: "callers", label: "Other apps", blurb: "Other programs you let share KOS's memory, and what each may see." },
+const TABS: { id: Tab; label: string }[] = [
+  { id: "claims", label: "What it knows" },
+  { id: "decisions", label: "To decide" },
+  { id: "pages", label: "Notes" },
+  { id: "log", label: "Everything said" },
+  { id: "jobs", label: "Upkeep" },
+  { id: "callers", label: "Other apps" },
 ];
 
 export function MemoryPage({
@@ -89,7 +89,6 @@ export function MemoryPage({
     <div className="mem">
       <PageBar
         title="Memory"
-        details={{ about: TABS.find((t) => t.id === tab)!.blurb }}
         {...(tab === "claims"
           ? {
               search: { value: claimsQuery, onChange: setClaimsQuery, noun: "claims" },

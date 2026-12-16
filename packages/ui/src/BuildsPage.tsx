@@ -5,7 +5,7 @@ import { Chips, EmptyState, listItem, PageBar, Pill, SheetFoot, type Tone } from
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
-import { RUNS_SUBTITLE, RunsTabs } from "./RunsTabs.js";
+import { RunsTabs } from "./RunsTabs.js";
 import { api, type BuildRecord } from "./api.js";
 
 /**
@@ -230,7 +230,6 @@ export function BuildsPage({
     <div className="builds">
       <PageBar
         title="Runs"
-        details={{ about: RUNS_SUBTITLE.builds }}
         primary={
           /* Starting one was only possible by asking KOS to, which is a long
              way round when you already know the folder and the job. */

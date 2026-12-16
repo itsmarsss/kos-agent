@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PageBar, PageBarShell, StatusChip } from "./PageBar.js";
@@ -68,6 +68,20 @@ describe("the details card", () => {
     expect(document.activeElement).toBe(title);
   });
 
+  it("hands Tab past its end on to the bar's next control, and Shift+Tab back to the title", () => {
+    render(<PageBar title="Ingredient costs" details={{ ...details, children: <a href="#/x">History</a> }} actions={<button type="button">Ask KOS</button>} />);
+    const title = screen.getByRole("button", { name: /Ingredient costs/ });
+    fireEvent.click(title, { detail: 1 });
+    const link = screen.getByRole("link", { name: "History" });
+    link.focus();
+    fireEvent.keyDown(link, { key: "Tab" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask KOS" }));
+    fireEvent.click(title, { detail: 1 });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(title);
+  });
+
   it("shuts on a press away", () => {
     render(<PageBar title="Ingredient costs" details={details} />);
     fireEvent.click(screen.getByRole("button", { name: /Ingredient costs/ }), { detail: 1 });
@@ -83,7 +97,7 @@ describe("the details card", () => {
 });
 
 describe("the overflow menu", () => {
-  it("holds the page's other verbs, Rename before the danger group", () => {
+  it("holds the page's other verbs, Rename first and the danger group last", () => {
     render(
       <PageBar
         title="Weekend menu"
@@ -95,7 +109,7 @@ describe("the overflow menu", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Duplicate", "Rename", "Move to trash"]);
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Rename", "Duplicate", "Move to trash"]);
   });
 
   it("keeps the narrow items out while the bar has room for them on its row", () => {
@@ -111,7 +125,7 @@ describe("the overflow menu", () => {
 });
 
 describe("renaming in place", () => {
-  it("turns the title into a field on a double click: Enter saves, Escape puts it back", () => {
+  it("turns the title into a field on a double click: Enter saves, Escape puts it back", async () => {
     const onRename = vi.fn();
     render(<PageBar title="Weekend menu" onRename={onRename} />);
     fireEvent.doubleClick(screen.getByRole("heading", { level: 1 }));
@@ -126,6 +140,8 @@ describe("renaming in place", () => {
     fireEvent.change(again, { target: { value: "  Holiday menu " } });
     fireEvent.keyDown(again, { key: "Enter" });
     expect(onRename).toHaveBeenCalledWith("Holiday menu");
+    // The focus goes back to the title, not to the page's body.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
   });
 
   it("starts from Rename in the menu too, and saves nothing unchanged", () => {
