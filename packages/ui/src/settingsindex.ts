@@ -16,7 +16,7 @@ export const TABS = [
   { id: "connections", label: "Connections", blurb: "Accounts, channels and calendars" },
   { id: "devices", label: "Devices", blurb: "Macs, Chrome and phones KOS can work" },
   { id: "behaviour", label: "Behaviour", blurb: "Limits for work nobody is watching" },
-  { id: "memory", label: "Memory & context", blurb: "What KOS rereads, remembers and can undo" },
+  { id: "memory", label: "Memory & context", blurb: "What KOS rereads, remembers, keeps tidy, shares and can undo" },
   { id: "security", label: "Security", blurb: "Who can reach KOS, and what it may reach" },
   { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers and modules" },
   { id: "system", label: "System", blurb: "Workspace, version, updates, restart and halt" },
@@ -199,6 +199,9 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "memory", label: "Read new chat after", words: "memory extraction characters every" },
   { tab: "memory", label: "Settle a question alone when", words: "confidence percent sure memory decide" },
   { tab: "memory", label: "Days a turn can be undone", words: "undo journal keep" },
+  { tab: "memory", label: "Upkeep", words: "memory schedules read tidy observe run now dream jobs" },
+  { tab: "memory", label: "Other apps", words: "callers api key token share memory apps revoke" },
+  { tab: "memory", label: "Add an app", words: "caller new key token share memory tags" },
 
   { tab: "security", label: "Dashboard token", words: "token password sign in" },
   { tab: "security", label: "Sign this browser in", words: "token remember browser" },
