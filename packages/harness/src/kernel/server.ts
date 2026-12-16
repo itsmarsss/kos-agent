@@ -26,6 +26,7 @@ import { ArtifactTrashed, EditConflict, type PageStore } from "../systems/pages.
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
+import { browserLabel, overHttps, sessionCookie, sessionCookieOf, type BrowserSession, type BrowserSessions } from "./browsersessions.js";
 import { signUrl, signedUrlValid, signingTtl } from "./signedurl.js";
 import { MAINTENANCE } from "./caretaker.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
@@ -178,6 +179,12 @@ export interface DashboardServerOptions {
    * requests must send `Authorization: Bearer <token>` or `x-kos-token: <token>`.
    */
   token?: string;
+  /**
+   * Browsers the owner signed in with the token and asked KOS to remember:
+   * their cookie counts as the token from the dashboard's own page. Set only
+   * beside a token.
+   */
+  sessions?: BrowserSessions;
   /**
    * The secret an outside service sends to fire a job by name through
    * `POST /api/hooks/<name>`. Its own secret, not the dashboard token: a
@@ -767,7 +774,7 @@ export async function handleApiRequest(
 
   // A configured token guards every route. Reads leak workspace state just as
   // surely as writes change it. With no token the server is loopback-only.
-  if (options.token && !authorized(req, options.token) && !signedRead(req, options.token)) {
+  if (options.token && !holdsToken(req, options) && !signedRead(req, options.token)) {
     return { status: 401, body: { error: "unauthorized" } };
   }
 
@@ -783,6 +790,10 @@ export async function handleApiRequest(
     const url = queryParams(req.url).get("url") ?? "";
     if (signingTtl(url) === undefined) return { status: 400, body: { error: "only a file, a picture, a thumbnail or the socket is signed" } };
     return ok(options.token ? signUrl(url, options.token) : { url, expiresAt: null });
+  }
+
+  if (path === SESSIONS_ROUTE || path.startsWith(`${SESSIONS_ROUTE}/`)) {
+    return browserSessionsRoute(req, body, options) ?? { status: 404, body: { error: "not found" } };
   }
 
   if (method === "GET" && path === "/api/health") {
@@ -1008,7 +1019,7 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/chat/models") {
     const id = queryParams(req.url).get("id") ?? undefined;
     // Reading the list starts the engine: only for the dashboard's own page (its write key) or the owner's token.
-    const start = (options.token !== undefined && authorized(req, options.token)) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
+    const start = holdsToken(req, options) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
     return ok((await kernel.chatModels(id, { start })) ?? { engine: kernel.behaviour().engine });
   }
 
@@ -3682,6 +3693,58 @@ function bearerOf(req: ApiRequest): string | undefined {
   return auth?.startsWith("Bearer ") ? auth.slice(7) : undefined;
 }
 
+/** The remembered browsers: listed, made, revoked, and this one signed out. */
+const SESSIONS_ROUTE = "/api/browser-sessions";
+
+/**
+ * The owner's remembered browsers. One is made only for a request that
+ * typed the token itself, so a stolen cookie cannot mint a session that
+ * outlives revoking it; listing and revoking take either proof.
+ */
+function browserSessionsRoute(req: ApiRequest, body: Record<string, unknown>, options: DashboardServerOptions): ApiResponse | undefined {
+  const { method, path } = req;
+  const sessions = options.sessions;
+  const headers = req.headers ?? {};
+  const held = sessionCookieOf(header(headers, "cookie"));
+  const secure = overHttps(header(headers, "x-forwarded-proto"), header(headers, "origin"));
+  const current = sessions?.idOf(held?.value);
+  // Taken back under the name the browser holds it by.
+  const signOut = { "set-cookie": sessionCookie(null, held?.secure ?? secure) };
+  if (method === "GET" && path === SESSIONS_ROUTE) {
+    return { status: 200, body: { on: sessions !== undefined, current: current ?? null, sessions: sessions?.list() ?? [] } };
+  }
+  if (method !== "POST") return undefined;
+  if (path === `${SESSIONS_ROUTE}/sign-out`) {
+    if (current) sessions?.revoke(current);
+    return { status: 200, body: { signedOut: current ?? null }, headers: signOut };
+  }
+  if (!sessions) return { status: 400, body: { error: "KOS has no dashboard token, so there is no browser to remember: set KOS_DASHBOARD_TOKEN first." } };
+  if (path === SESSIONS_ROUTE) {
+    if (options.token === undefined || !authorized(req, options.token)) return { status: 403, body: { error: "Remembering a browser takes the dashboard token itself, typed in Settings." } };
+    const { session, cookie } = sessions.create(browserLabel(header(headers, "user-agent")));
+    return { status: 200, body: { session }, headers: { "set-cookie": sessionCookie(cookie, secure) } };
+  }
+  if (path === `${SESSIONS_ROUTE}/revoke`) {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!sessions.revoke(id)) return { status: 404, body: { error: "no remembered browser by that id" } };
+    return { status: 200, body: { revoked: id }, ...(id === current ? { headers: signOut } : {}) };
+  }
+  if (path === `${SESSIONS_ROUTE}/revoke-all`) {
+    return { status: 200, body: { revoked: sessions.revokeAll() }, headers: signOut };
+  }
+  return undefined;
+}
+
+/**
+ * A remembered browser's cookie sent again once a day, its lifetime moved on
+ * with the session's, so a browser in use stays signed in.
+ */
+function renewedCookie(req: ApiRequest, options: DashboardServerOptions): Record<string, string> {
+  const held = sessionCookieOf(header(req.headers ?? {}, "cookie"));
+  if (!held || !options.sessions || !browserSessionOf(req, options.sessions) || !options.sessions.renew(held.value)) return {};
+  return { "set-cookie": sessionCookie(held.value, held.secure) };
+}
+
 /** Two secrets compared in constant time, so the time an answer takes says nothing of how much of one was right. */
 export function sameSecret(given: string | undefined, secret: string): boolean {
   if (given === undefined) return false;
@@ -3696,6 +3759,28 @@ const SIGN_ROUTE = "/api/sign";
 /** A read by an address KOS signed for a holder of the token, on a route that takes one (signedurl.ts). */
 function signedRead(req: ApiRequest, token: string): boolean {
   return (req.method === "GET" || req.method === "HEAD") && req.url !== undefined && signedUrlValid(req.url, token);
+}
+
+/** Whether a request proves the owner: the dashboard's token in a header, or a remembered browser's cookie. */
+export function holdsToken(req: ApiRequest, options: { token?: string; sessions?: BrowserSessions }): boolean {
+  if (options.token === undefined) return false;
+  return authorized(req, options.token) || browserSessionOf(req, options.sessions) !== undefined;
+}
+
+/**
+ * The remembered browser a request comes from, if its cookie opens one and
+ * it comes from the dashboard's own page or the address bar. A frame on an
+ * opaque origin (an artifact's), a site on the sites port and any other
+ * page get nothing for it, whatever their browser sends. A change by cookie
+ * must name its Origin, which crossSiteWrite has held to the dashboard's.
+ */
+export function browserSessionOf(req: ApiRequest, sessions: BrowserSessions | undefined): BrowserSession | undefined {
+  if (!sessions) return undefined;
+  const headers = req.headers ?? {};
+  const site = header(headers, "sec-fetch-site")?.toLowerCase();
+  if (site !== undefined && site !== "same-origin" && site !== "none") return undefined;
+  if (changes(req) && header(headers, "origin") === undefined) return undefined;
+  return sessions.verify(sessionCookieOf(header(headers, "cookie"))?.value);
 }
 
 /** Whether a request carries the dashboard's token, as a bearer or as x-kos-token. */
@@ -3713,7 +3798,7 @@ export function authorized(req: ApiRequest, token: string): boolean {
  */
 export function changeRefusal(req: ApiRequest, options: DashboardServerOptions): string | undefined {
   if (!changes(req)) return undefined;
-  const token = options.token !== undefined && authorized(req, options.token);
+  const token = holdsToken(req, options);
   if (options.tokenForWrites) {
     return token ? undefined : "In the container a change to KOS needs the dashboard token: set KOS_DASHBOARD_TOKEN and send it as x-kos-token.";
   }
@@ -3905,7 +3990,7 @@ export function mayReadBody(kernel: Kernel, req: ApiRequest, options: DashboardS
   if (crossSiteWrite(req, options.allowedOrigins)) return false;
   // A change without its proof is answered from its headers, its body never read.
   if (changeRefusal(req, options)) return false;
-  return !options.token || authorized(req, options.token) || signedRead(req, options.token);
+  return !options.token || holdsToken(req, options) || signedRead(req, options.token);
 }
 
 /** A request's bytes, refused (BodyTooLarge) past `max`, by what it says it carries and then by what it sends. */
@@ -4351,6 +4436,7 @@ export function createDashboardServer(
         res.writeHead(result.status, {
           "content-type": "application/json",
           ...corsHeaders(req, options),
+          ...renewedCookie(asked, options),
           ...(result.headers ?? {}),
         });
         if (result.body === null) res.end();

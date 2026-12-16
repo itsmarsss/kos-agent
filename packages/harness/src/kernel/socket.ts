@@ -5,7 +5,8 @@ import type { BrowserFrame } from "@kos/browser";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
 import type { Kernel } from "./kernel.js";
-import { authorized, ownHost, sameSecret } from "./server.js";
+import type { BrowserSessions } from "./browsersessions.js";
+import { holdsToken, ownHost, sameSecret } from "./server.js";
 import { SOCKET_TICKET_TTL_MS, validSignature } from "./signedurl.js";
 
 /**
@@ -38,6 +39,8 @@ export type Channel = "events" | "browser" | "builds";
 export interface DashboardSocketOptions {
   /** The dashboard's token, when it has one: the socket asks for it as the API does. */
   token?: string;
+  /** Remembered browsers, whose cookie the socket takes as the API does. */
+  sessions?: BrowserSessions;
   /** Origins besides the dashboard's own that may connect. */
   allowedOrigins?: string[];
   /**
@@ -99,7 +102,7 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
       if (url.split("?")[0] !== SOCKET_PATH) return false;
       const params = new URL(url, "http://kos").searchParams;
       const ours = ownHost(req.headers.host, options.hostNames ?? []) && originAllowed(req, options.allowedOrigins);
-      const holder = options.token !== undefined && ours && (authorized({ method: "GET", path: SOCKET_PATH, headers: req.headers }, options.token) || ticketed(url, options.token));
+      const holder = options.token !== undefined && ours && (holdsToken({ method: "GET", path: SOCKET_PATH, headers: req.headers }, options) || ticketed(url, options.token));
       if (!ours || (options.token !== undefined && !holder)) {
         socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
         return true;

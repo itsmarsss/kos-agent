@@ -32,6 +32,8 @@ import {
   withFrames,
   parseModelSettings,
   createDashboardServer,
+  BrowserSessions,
+  browserSessionsPath,
   createDashboardSocket,
   handleApiRequest,
   isContained,
@@ -997,7 +999,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   dashboardBox.set(dashboard);
   // The names KOS answers to; an address is always taken (a rebinding needs a name).
   const hostNames = hostNamesOf(options.host);
-  const server = createDashboardServer(kernel, { ...dashboard, ...(options.token ? { token: options.token } : {}), ...(writeKey ? { writeKey } : { tokenForWrites: true }), hostNames });
+  // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
+  const owner = options.token ? { token: options.token, sessions: new BrowserSessions(options.token, browserSessionsPath(options.port)) } : {};
+  const server = createDashboardServer(kernel, { ...dashboard, ...owner, ...(writeKey ? { writeKey } : { tokenForWrites: true }), hostNames });
 
   // A chat that borrowed the owner's Chrome browses there.
   kernel.setBrowserElsewhere(computer.chrome);
@@ -1007,7 +1011,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
-  const live = createDashboardSocket(kernel, { ...(options.token ? { token: options.token } : {}), ...(writeKey ? { writeKey } : {}), hostNames });
+  const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });
   // The port, held since before boot, answers as the dashboard from now on.
   claim.attach(server, (req, socket, head) => {
     if (!live.upgrade(req, socket, head) && !computer.upgrade(req, socket, head)) socket.destroy();
