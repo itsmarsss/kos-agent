@@ -37,6 +37,12 @@ type Said =
   | { state: "undone"; version: number }
   | { state: "failed"; text: string };
 
+/** How long after KOS's answer a version from its chat is still the ask's: a check's fix kept just after the reply. */
+export const ASK_GRACE_MS = 3000;
+
+/** A version's chat against the ask's: the same thread, or KOS's own at the root, which is "primary:<owner>" whoever the owner is. */
+const sameChat = (by: string | undefined, asked: string): boolean => by === asked || (asked === "primary" && !!by?.startsWith("primary:"));
+
 /** How much of what KOS said shows in the bar: the chat holds the rest. */
 const REPLY_MAX = 280;
 
@@ -52,6 +58,8 @@ export interface ArtifactAskProps {
   record: PageSummary;
   /** Where the request goes, in words: "Bakery's chat", "KOS". */
   chatName: string;
+  /** That chat's id ("project:bakery", "agent:noter"), or "primary" for KOS at the root. */
+  chatId: string;
   picking: boolean;
   onPicking: (on: boolean) => void;
   picked?: Picked;
@@ -65,14 +73,19 @@ export interface ArtifactAskProps {
   ref?: Ref<AskHandle>;
 }
 
-export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onClear, onOpenChat, onView, onReload, ref }: ArtifactAskProps): ReactElement {
+export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, picked, onClear, onOpenChat, onView, onReload, ref }: ArtifactAskProps): ReactElement {
   const [words, setWords] = useState("");
   const [said, setSaid] = useState<Said>();
   const box = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(box, words, 6);
-  // An ask sent, until the owner undoes what it did: KOS's versions meanwhile are its answer. And the part it named, for View.
-  const asked = useRef(false);
-  const undoing = useRef(false);
+  /*
+   * The ask running: the chat it went to, whose versions while it runs (and
+   * a moment after, for a check's late fix) are its answer, and no other
+   * chat's or schedule's. Then the restore an Undo is waiting for, by the
+   * version it puts back. And the part it named, for View.
+   */
+  const asked = useRef<{ chat: string; until?: number } | undefined>(undefined);
+  const undoing = useRef<number | undefined>(undefined);
   const sentFrom = useRef<Picked | undefined>(undefined);
 
   useImperativeHandle(
@@ -80,11 +93,12 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
     () => ({
       heard: (event) => {
         // The owner's own Undo, said here as it is made.
-        if (undoing.current && event.by?.kind === "restore") {
-          undoing.current = false;
+        if (undoing.current !== undefined && event.by?.kind === "restore" && event.by.from === undoing.current) {
+          undoing.current = undefined;
           return true;
         }
-        if (!asked.current || event.by?.kind !== "kos") return false;
+        const now = asked.current;
+        if (!now || event.by?.kind !== "kos" || !sameChat(event.by.chat, now.chat) || (now.until !== undefined && Date.now() > now.until)) return false;
         // KOS's versions while the ask runs, and after it, add up to one change, undone together: back to the one before the first.
         setSaid((was) => ({ state: "changed", parts: [...new Set([...(was?.state === "changed" ? was.parts : []), ...event.parts])], askedOn: was?.state === "changed" ? was.askedOn : event.version - 1, at: event.at }));
         return true;
@@ -101,12 +115,16 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
     setWords("");
     onPicking(false);
     setSaid({ state: "working", chat: chatName, ...(picked?.place ? { label: picked.place.label } : {}) });
-    asked.current = true;
+    asked.current = { chat: chatId };
     api.askArtifact(record.id, text, picked?.anchor ?? null).then(
-      // A change heard while the turn ran is already said; otherwise what KOS answered.
-      (res) => setSaid((was) => (was?.state === "changed" ? was : { state: "replied", text: res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat." })),
+      (res) => {
+        // Heard a moment longer, then no more: a later change by the same chat is another turn's.
+        asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS };
+        // A change heard while the turn ran is already said; otherwise what KOS answered.
+        setSaid((was) => (was?.state === "changed" ? was : { state: "replied", text: res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat." }));
+      },
       (err: unknown) => {
-        asked.current = false;
+        asked.current = undefined;
         setSaid({ state: "failed", text: `Not sent: ${err instanceof Error ? err.message : String(err)}` });
       },
     );
@@ -115,21 +133,21 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
   const undo = (): void => {
     if (said?.state !== "changed") return;
     const { askedOn, at } = said;
-    undoing.current = true;
+    undoing.current = askedOn;
     api.pageRollback(record.id, askedOn, at).then(
       () => {
-        asked.current = false;
+        asked.current = undefined;
         setSaid({ state: "undone", version: askedOn });
         onReload();
       },
       (err: unknown) => {
-        undoing.current = false;
+        undoing.current = undefined;
         setSaid({ state: "failed", text: `Not undone: ${err instanceof Error ? err.message : String(err)}` });
       },
     );
   };
   const dismiss = (): void => {
-    if (said?.state !== "working") asked.current = false;
+    if (said?.state !== "working") asked.current = undefined;
     setSaid(undefined);
   };
 

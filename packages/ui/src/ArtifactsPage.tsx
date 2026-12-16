@@ -792,6 +792,7 @@ export function ArtifactViewer({
                 ref={asker}
                 record={record}
                 chatName={whose ? `${owner}'s chat` : "KOS"}
+                chatId={chatIdOf(whose) ?? "primary"}
                 picking={picking}
                 onPicking={setPicking}
                 {...(picked ? { picked } : {})}

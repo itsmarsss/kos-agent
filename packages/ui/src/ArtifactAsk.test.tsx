@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PageSummary } from "./api.js";
-import { ArtifactAsk, type AskHandle } from "./ArtifactAsk.js";
+import { ASK_GRACE_MS, ArtifactAsk, type AskHandle } from "./ArtifactAsk.js";
 
 afterEach(() => {
   cleanup();
@@ -15,7 +15,7 @@ const record: PageSummary = { id: "q3", projectSlug: "bakery", title: "Q3", path
 function bar(props: Partial<Parameters<typeof ArtifactAsk>[0]> = {}) {
   const handle: { current: AskHandle | null } = { current: null };
   const h = { onPicking: vi.fn(), onClear: vi.fn(), onOpenChat: vi.fn(), onView: vi.fn(), onReload: vi.fn() };
-  render(<ArtifactAsk ref={handle} record={record} chatName="Bakery's chat" picking={false} {...h} {...props} />);
+  render(<ArtifactAsk ref={handle} record={record} chatName="Bakery's chat" chatId="project:bakery" picking={false} {...h} {...props} />);
   return { handle, ...h };
 }
 
@@ -55,7 +55,9 @@ describe("the Ask KOS bar", () => {
     let told = false;
     act(() => void (told = handle.current!.heard({ id: "q3", version: 5, at: 50, changed: [], parts: ["Slide 2"], by: { kind: "kos", chat: "project:bakery" } })));
     expect(told).toBe(true);
-    act(() => void handle.current!.heard({ id: "q3", version: 6, at: 60, changed: [], parts: ["Slide 3"], by: { kind: "kos" } }));
+    act(() => void handle.current!.heard({ id: "q3", version: 6, at: 60, changed: [], parts: ["Slide 3"], by: { kind: "kos", chat: "project:bakery" } }));
+    // Another chat's or a schedule's change is not this ask's.
+    expect(handle.current!.heard({ id: "q3", version: 6, at: 61, changed: [], parts: ["Slide 4"], by: { kind: "kos", chat: "cron:7" } })).toBe(false);
     // The owner's own edit is never taken for KOS's.
     expect(handle.current!.heard({ id: "q3", version: 7, at: 70, changed: [], parts: ["Slide 1"], by: { kind: "owner" } })).toBe(false);
     await act(async () => answer({ chat: "project:bakery", version: 4, reply: "Done." }));
@@ -66,8 +68,20 @@ describe("the Ask KOS bar", () => {
     expect(rollback).toHaveBeenCalledWith("q3", 4, 60);
     expect(await screen.findByText("Put back as it was at version 4.")).toBeTruthy();
     expect(onReload).toHaveBeenCalled();
-    // The restore Undo made is said here, not again in a toast.
+    // The restore Undo made is said here, not again in a toast; another restore is not it.
+    expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 2 } })).toBe(false);
     expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 4 } })).toBe(true);
+  });
+
+  it("stops taking KOS's versions as its answer a moment after the turn ends", async () => {
+    vi.spyOn(api, "askArtifact").mockResolvedValue({ chat: "project:bakery", version: 4, reply: "Done." });
+    const { handle } = bar();
+    ask("Make it punchier");
+    expect(await screen.findByText("Done.")).toBeTruthy();
+    const late = (at: number) => ({ id: "q3", version: 5, at, changed: [], parts: ["Slide 2"], by: { kind: "kos" as const, chat: "project:bakery" } });
+    expect(handle.current!.heard(late(50))).toBe(true);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + ASK_GRACE_MS + 100);
+    expect(handle.current!.heard(late(60))).toBe(false);
   });
 
   it("shows what KOS said when it changed nothing, with a way to its chat", async () => {
