@@ -4117,6 +4117,7 @@ li:hover .chats-more,
 .set-field > .hint { max-width: 46rem; line-height: 1.45; }
 .set-token { display: flex; gap: 0.4rem; align-items: center; max-width: 28rem; }
 .set-token .kos-input { flex: 1; min-width: 0; }
+.set-remember { display: inline-flex; align-items: center; gap: 8px; margin-top: 0.5rem; color: var(--text); font-size: var(--text-sm); cursor: pointer; }
 
 /* The row variant's words: the same label and hint as a field anywhere. */
 .set-label {

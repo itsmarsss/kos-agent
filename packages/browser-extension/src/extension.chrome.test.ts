@@ -29,6 +29,21 @@ const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const BUILT = existsSync(join(DIST, "worker.js"));
 
+/**
+ * The same answers as `kos`, on a port of their own that is not KOS's sites
+ * port beside it: the pages a tab opens. KOS for Chrome never works on a
+ * paired KOS's own pages, its dashboard's port or its sites'.
+ */
+async function pagesBeside(kos: Server): Promise<Server> {
+  const kosPort = (kos.address() as AddressInfo).port;
+  for (;;) {
+    const pages = createServer((req, res) => kos.emit("request", req, res));
+    await new Promise<void>((r) => pages.listen(0, "127.0.0.1", r));
+    if ((pages.address() as AddressInfo).port !== kosPort + 1) return pages;
+    await new Promise((r) => pages.close(r));
+  }
+}
+
 /** Ed25519 public keys as the protocol sends them, 32 raw bytes, made into Node's kind. */
 function rawKey(raw: Buffer): KeyObject {
   return createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), raw]), format: "der", type: "spki" });
@@ -105,7 +120,11 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
   const hostRaw = host.publicKey.export({ format: "der", type: "spki" }).subarray(12);
   let server: Server;
   let sockets: WebSocketServer;
+  /** The KOS this Chrome pairs to. */
   let base = "";
+  /** Where the test's pages are: the same answers on a port of their own, since KOS for Chrome never works on a paired KOS's own pages. */
+  let site = "";
+  let pages: Server | undefined;
   let chrome: ChildProcess;
   let profile = "";
   let devtools: Devtools;
@@ -167,11 +186,11 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
       // Every press a page here heard, told by the page itself: one on a hidden site counts too.
       if (req.url === "/pressed") return void (pressed++, res.writeHead(204).end());
       if (req.url === "/elsewhere") return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Elsewhere</title><script>${PRESSES}</script><p>Elsewhere`);
-      if (req.url === "/away") return void res.writeHead(302, { location: `${base.replace("127.0.0.1", "localhost")}/secret` }).end();
+      if (req.url === "/away") return void res.writeHead(302, { location: `${site.replace("127.0.0.1", "localhost")}/secret` }).end();
       if (req.url === "/link") return void res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Link</title><a href='/away' style='display:block;margin:80px;padding:20px'>Away</a>");
       // A frame of this site and one of another, which runs in a process of its own.
       if (req.url === "/mixed") {
-        const other = base.replace("127.0.0.1", "localhost");
+        const other = site.replace("127.0.0.1", "localhost");
         const frame = "position:absolute;width:400px;height:200px;border:3px solid;padding:5px";
         return void res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Mixed</title><iframe id='same' src='/inner' style='${frame};left:40px;top:40px'></iframe><iframe id='cross' src='${other}/inner' style='${frame};left:40px;top:320px'></iframe>`);
       }
@@ -212,6 +231,8 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    pages = await pagesBeside(server);
+    site = `http://127.0.0.1:${(pages.address() as AddressInfo).port}`;
 
     profile = mkdtempSync(join(tmpdir(), "kos-extension-"));
     const port = 9800 + Math.floor(Math.random() * 100);
@@ -255,6 +276,8 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     sockets?.close();
     server?.closeAllConnections();
     server?.close();
+    pages?.closeAllConnections();
+    pages?.close();
     if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
@@ -343,7 +366,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("opens a tab in KOS's window, passes on the commands its hands use, and refuses the rest", async () => {
-    const opened = await call("tabs.open", { session: "s1", url: `${base}/shop` });
+    const opened = await call("tabs.open", { session: "s1", url: `${site}/shop` });
     const tab = (opened["result"] as { tab: string }).tab;
     expect(tab).toMatch(/^\d+$/);
     const cdp = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session: "s1", tab, method, params });
@@ -391,7 +414,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
 
   it("reads, waits for words and aims by a selector through the relay, in KOS's own world (audit 5)", async () => {
     // Its own tab at its own address, closed after, so the tests after it find the tabs they expect.
-    const opened = await call("tabs.open", { session: "s1", url: `${base}/shop?probe=1` });
+    const opened = await call("tabs.open", { session: "s1", url: `${site}/shop?probe=1` });
     const tab = (opened["result"] as { tab: string }).tab;
     // KOS's hands over this Chrome, as the host drives them: each command through the relay, its refusals as errors.
     const session: Session = {
@@ -413,7 +436,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("keeps what the model looks for from a page's hooks through the relay, and waits through a relay timeout (audit 6)", async () => {
-    const opened = await call("tabs.open", { session: "s1", url: `${base}/hooked` });
+    const opened = await call("tabs.open", { session: "s1", url: `${site}/hooked` });
     const tab = (opened["result"] as { tab: string }).tab;
     // The first look for the words times out at the relay, as a device that did not answer in time does; the wait asks again.
     let stalls = 1;
@@ -669,7 +692,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
       ["DOM.focus", { backendNodeId: body }],
       ["DOM.scrollIntoViewIfNeeded", { backendNodeId: body }],
       ["Page.reload", {}],
-      ["Page.navigate", { url: `${base}/shop` }],
+      ["Page.navigate", { url: `${site}/shop` }],
       ["Page.handleJavaScriptDialog", { accept: true }],
     ] as const) expect((await cdp(method, params))["error"], method).toMatchObject({ code: "paused" });
     expect(await cdp("Page.getLayoutMetrics")).toMatchObject({ ok: true });
@@ -743,7 +766,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     for (const type of ["mouseReleased"]) await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type, x: buy.x, y: buy.y, button: "left", clickCount: 1 } });
 
     // The page sent to a hidden site while the cursor is on its way to a press: nothing is pressed, and KOS hears the site is hidden.
-    const other = base.replace("127.0.0.1", "localhost");
+    const other = site.replace("127.0.0.1", "localhost");
     await call("cdp.send", { session: "s1", tab, method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 790, y: 590 } });
     await until(() => false, 300);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "hide", site: "localhost" })`)).toMatchObject({ ok: true });
@@ -756,7 +779,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await until(() => false, 300);
     expect(pressed).toBe(before);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "unhide", site: "localhost" })`)).toMatchObject({ ok: true });
-    await devtools.send("Page.navigate", { url: `${base}/shop` }, page);
+    await devtools.send("Page.navigate", { url: `${site}/shop` }, page);
     await devtools.loaded(page);
 
     // A step back once the owner has taken the tab: refused, and the tab stays where it is. (The owner's hand landing inside the
@@ -776,7 +799,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
   }, 40_000);
 
   it("knows KOS's own click in a frame for KOS's, and sees the owner's hand in a frame from another site", async () => {
-    const tab = ((await call("tabs.open", { session: "s1", url: `${base}/mixed` }))["result"] as { tab: string }).tab;
+    const tab = ((await call("tabs.open", { session: "s1", url: `${site}/mixed` }))["result"] as { tab: string }).tab;
     const page = await devtools.attach((u) => u.endsWith("/mixed"));
     await devtools.loaded(page);
     // Each frame's overlay in, the other site's in its own process too.
@@ -806,13 +829,28 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "hide", site: "127.0.0.1" })`)).toMatchObject({ ok: true });
     expect((await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "document.title" } }))["error"]).toMatchObject({ code: "hidden_site" });
-    expect((await call("tabs.open", { session: "s1", url: `${base}/again` }))["error"]).toMatchObject({ code: "hidden_site" });
+    expect((await call("tabs.open", { session: "s1", url: `${site}/again` }))["error"]).toMatchObject({ code: "hidden_site" });
     expect(await call("tabs.list", { session: "s1" })).toMatchObject({ ok: true, result: { tabs: [{ id: tab, url: "", title: "Hidden from KOS", hidden: true }] } });
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "unhide", site: "127.0.0.1" })`)).toMatchObject({ ok: true });
   });
 
+  it("never works on the paired KOS's own pages: no way there, and no look at a tab already on one", async () => {
+    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    expect((await call("tabs.open", { session: "s1", url: `${base}/#/inbox` }))["error"]).toMatchObject({ code: "hidden_site", message: expect.stringContaining("KOS's own") });
+    expect((await call("cdp.send", { session: "s1", tab, method: "Page.navigate", params: { url: `${base}/#/settings` } }))["error"]).toMatchObject({ code: "hidden_site" });
+    // The tab taken there by other means (the owner, a redirect): nothing of it, and no name in the list.
+    const page = await devtools.attach((u) => u.startsWith(site));
+    await devtools.send("Page.navigate", { url: `${base}/kos-page` }, page);
+    await until(() => false, 500);
+    expect((await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "document.title" } }))["error"]).toMatchObject({ code: "hidden_site" });
+    expect(await call("tabs.list", { session: "s1" })).toMatchObject({ ok: true, result: { tabs: [{ id: tab, url: "", hidden: true }] } });
+    await devtools.send("Page.navigate", { url: `${site}/shop` }, page);
+    await until(() => false, 500);
+    expect(await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "document.title" } })).toMatchObject({ ok: true });
+  });
+
   it("ends when KOS says, and lets go of the tab, leaving no overlay in any frame", async () => {
-    const framed = ((await call("tabs.open", { session: "s1", url: `${base}/framed` }))["result"] as { tab: string }).tab;
+    const framed = ((await call("tabs.open", { session: "s1", url: `${site}/framed` }))["result"] as { tab: string }).tab;
     await call("cdp.send", { session: "s1", tab: framed, method: "Page.enable", params: {} });
     const page = await devtools.attach((u) => u.endsWith("/framed"));
     for (let i = 0; i < 50 && !(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")); i++) await until(() => false, 100);
@@ -849,7 +887,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
 
     beforeAll(async () => {
       expect(await popupSays({ type: "askFirst", id: "dev_test", on: false })).toMatchObject({ ok: true });
-      await devtools.send("Target.createTarget", { url: `${base}/mine` });
+      await devtools.send("Target.createTarget", { url: `${site}/mine` });
       owners = await devtools.attach((u) => u.endsWith("/mine"));
       await devtools.loaded(owners);
       tab = String(await devtools.evaluate(popup, `chrome.tabs.query({}).then((ts) => ts.find((t) => t.url.endsWith("/mine")).id)`));
@@ -869,21 +907,21 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
       expect(await call("session.end", { session: "h1" })).toMatchObject({ ok: true });
       // Between sessions, with no debugger on it to hear it, the owner goes to a site they hide.
       expect(await popupSays({ type: "hide", site: "localhost" })).toMatchObject({ ok: true });
-      await devtools.send("Page.navigate", { url: `${base.replace("127.0.0.1", "localhost")}/secret` }, owners);
+      await devtools.send("Page.navigate", { url: `${site.replace("127.0.0.1", "localhost")}/secret` }, owners);
       await devtools.loaded(owners);
       await begin("h2");
       expect((await call("cdp.send", { session: "h2", tab, method: "Runtime.evaluate", params: { expression: "document.title", returnByValue: true } }))["error"]).toMatchObject({ code: "hidden_site" });
-      await devtools.send("Page.navigate", { url: `${base}/mine` }, owners);
+      await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
       await devtools.loaded(owners);
       expect(await call("cdp.send", { session: "h2", tab, method: "Runtime.evaluate", params: { expression: "document.title", returnByValue: true } })).toMatchObject({ ok: true, result: { result: { value: "Shop" } } });
     }, 30_000);
 
     it("stops a batch whose page goes to a hidden site part way, giving nothing of where it went", async () => {
       try {
-        const done = (await batch("h2", [{ method: "Page.navigate", params: { url: `${base}/away` } }, title]))["result"] as { results: Record<string, unknown>[] };
+        const done = (await batch("h2", [{ method: "Page.navigate", params: { url: `${site}/away` } }, title]))["result"] as { results: Record<string, unknown>[] };
         expect(done.results).toEqual([{ error: expect.objectContaining({ code: "hidden_site" }) }]);
       } finally {
-        await devtools.send("Page.navigate", { url: `${base}/mine` }, owners);
+        await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
         await devtools.loaded(owners);
       }
     }, 30_000);
@@ -891,7 +929,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     it("gives KOS nothing of a page a click took to a hidden site, while a command ran or after", async () => {
       const cdp = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session: "h2", tab, method, params });
       try {
-        await devtools.send("Page.navigate", { url: `${base}/link` }, owners);
+        await devtools.send("Page.navigate", { url: `${site}/link` }, owners);
         await devtools.loaded(owners);
         for (const type of ["mousePressed", "mouseReleased"]) expect(await cdp("Input.dispatchMouseEvent", { type, x: 120, y: 110, button: "left", clickCount: 1 })).toMatchObject({ ok: true });
         // A look begun as the click takes the page away, answered once the tab is on the hidden site: refused, not its answer.
@@ -899,7 +937,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
         expect((await cdp("Page.captureScreenshot", { format: "jpeg", quality: 60 }))["error"]).toMatchObject({ code: "hidden_site" });
         expect((await cdp("Runtime.evaluate", { expression: "document.title", returnByValue: true }))["error"]).toMatchObject({ code: "hidden_site" });
       } finally {
-        await devtools.send("Page.navigate", { url: `${base}/mine` }, owners);
+        await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
         await devtools.loaded(owners);
       }
       // The tab's history names no hidden site, and goes back to none.
@@ -920,8 +958,8 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
       await cdp("Runtime.evaluate", { expression: "history.pushState({}, '', '/mine/next')" });
       await until(() => routes().length > before);
       await until(() => false, 300);
-      expect(routes().slice(before)).toEqual([`${base}/mine/next`]);
-      await devtools.send("Page.navigate", { url: `${base}/mine` }, owners);
+      expect(routes().slice(before)).toEqual([`${site}/mine/next`]);
+      await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
       await devtools.loaded(owners);
     }, 30_000);
 
@@ -1012,7 +1050,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await until(() => false, 300);
     expect(await text()).toContain("It is a shop.");
     // The tab beside the panel: KOS reads it only for the panel's chat, and only once the owner allows reading pages.
-    await devtools.send("Target.createTarget", { url: `${base}/beside` });
+    await devtools.send("Target.createTarget", { url: `${site}/beside` });
     await until(() => false, 500);
     expect((await call("page.read", { conversation: "project:other" }))["error"]).toMatchObject({ code: "no_panel" });
     // Not allowed yet: asked in the panel, and "Not now" is a no that KOS hears in words.
@@ -1037,12 +1075,12 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     for (let i = 0; i < 100 && ((await cards()) as number) <= before; i++) await until(() => false, 100);
     expect(await text()).toContain("add the mug");
     expect(await devtools.evaluate(panel, `${consentCard}.querySelector('.countdown').textContent`)).toMatch(/^expires in (\d+s|1m 0s)$/);
-    expect(await devtools.evaluate(panel, `${consentCard}.querySelector('.check').textContent`)).toBe(`And act on ${new URL(base).host} this session without asking`);
+    expect(await devtools.evaluate(panel, `${consentCard}.querySelector('.check').textContent`)).toBe(`And act on ${new URL(site).host} this session without asking`);
     await devtools.evaluate(panel, `${consentCard}.querySelector('.check input').click()`);
     await devtools.evaluate(panel, `${consentCard}.querySelector('.btn--primary').click()`);
-    expect(await begun).toMatchObject({ ok: true, result: { granted: true, auto: { site: new URL(base).host } } });
+    expect(await begun).toMatchObject({ ok: true, result: { granted: true, auto: { site: new URL(site).host } } });
     const listed = (await call("tabs.list", { session: "p1" }))["result"] as { tabs: { url: string; focus?: boolean; handed?: boolean }[] };
-    expect(listed.tabs).toEqual([expect.objectContaining({ url: `${base}/beside`, focus: true, handed: true })]);
+    expect(listed.tabs).toEqual([expect.objectContaining({ url: `${site}/beside`, focus: true, handed: true })]);
     expect(await call("session.end", { session: "p1" })).toMatchObject({ ok: true });
     // Words after the steps, the turn still going: the foot still says it works, until the turn ends.
     const foot = "document.querySelector('.working')";

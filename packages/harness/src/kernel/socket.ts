@@ -5,7 +5,8 @@ import type { BrowserFrame } from "@kos/browser";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 
 import type { Kernel } from "./kernel.js";
-import { authorized, ownHost, sameSecret } from "./server.js";
+import type { BrowserSessions } from "./browsersessions.js";
+import { authorized, browserSessionOf, ownHost, sameSecret } from "./server.js";
 import { SOCKET_TICKET_TTL_MS, validSignature } from "./signedurl.js";
 
 /**
@@ -38,6 +39,8 @@ export type Channel = "events" | "browser" | "builds";
 export interface DashboardSocketOptions {
   /** The dashboard's token, when it has one: the socket asks for it as the API does. */
   token?: string;
+  /** Remembered browsers, whose cookie the socket takes as the API does. */
+  sessions?: BrowserSessions;
   /** Origins besides the dashboard's own that may connect. */
   allowedOrigins?: string[];
   /**
@@ -77,6 +80,18 @@ export function originAllowed(req: IncomingMessage, allowedOrigins: string[] = [
 export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOptions = {}): DashboardSocket {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   let next = 1;
+  /** Sockets a remembered browser's cookie opened, by its session: closed when it is revoked or signed out. */
+  const bySession = new Map<string, Set<WebSocket>>();
+  const stopWatching = options.sessions?.onRevoked((ids) => {
+    for (const id of ids) {
+      // Said why, then cut at once: a close waits up to 30 s on the other end, and nothing more is heard meanwhile (serve).
+      for (const ws of bySession.get(id) ?? []) {
+        ws.close(4001, "signed out");
+        ws.terminate();
+      }
+      bySession.delete(id);
+    }
+  });
   /** Tickets already spent, kept until they would have lapsed anyway. */
   const spent = new Map<string, number>();
   /**
@@ -99,7 +114,10 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
       if (url.split("?")[0] !== SOCKET_PATH) return false;
       const params = new URL(url, "http://kos").searchParams;
       const ours = ownHost(req.headers.host, options.hostNames ?? []) && originAllowed(req, options.allowedOrigins);
-      const holder = options.token !== undefined && ours && (authorized({ method: "GET", path: SOCKET_PATH, headers: req.headers }, options.token) || ticketed(url, options.token));
+      const asked = { method: "GET", path: SOCKET_PATH, headers: req.headers };
+      const byToken = options.token !== undefined && ours && (authorized(asked, options.token) || ticketed(url, options.token));
+      const session = options.token !== undefined && ours && !byToken ? browserSessionOf(asked, options.sessions) : undefined;
+      const holder = byToken || session !== undefined;
       if (!ours || (options.token !== undefined && !holder)) {
         socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
         return true;
@@ -107,10 +125,19 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
       // A hand on the browser is the page's that holds this boot's key, or the token's.
       const key = params.get("key") ?? undefined;
       const hands = holder || (options.writeKey !== undefined && sameSecret(key, options.writeKey));
-      wss.handleUpgrade(req, socket, head, (ws) => serve(kernel, ws, `window-${next++}`, hands));
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        if (session) {
+          const open = bySession.get(session.id) ?? new Set<WebSocket>();
+          open.add(ws);
+          bySession.set(session.id, open);
+          ws.on("close", () => open.delete(ws));
+        }
+        serve(kernel, ws, `window-${next++}`, hands);
+      });
       return true;
     },
     close() {
+      stopWatching?.();
       for (const client of wss.clients) client.terminate();
       wss.close();
     },
@@ -214,7 +241,10 @@ function serve(kernel: Kernel, ws: WebSocket, holder: string, hands: boolean): v
   ws.on("pong", () => {
     alive = true;
   });
-  ws.on("message", (raw, binary) => void handle(raw, binary));
+  // Only from an open socket: one closing (signed out, revoked) is heard no more.
+  ws.on("message", (raw, binary) => {
+    if (ws.readyState === ws.OPEN) void handle(raw, binary);
+  });
   ws.on("close", () => {
     clearInterval(beat);
     for (const channel of [...watching.keys()]) unwatch(channel);

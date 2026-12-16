@@ -32,6 +32,8 @@ import {
   withFrames,
   parseModelSettings,
   createDashboardServer,
+  BrowserSessions,
+  browserSessionsPath,
   createDashboardSocket,
   handleApiRequest,
   isContained,
@@ -231,14 +233,14 @@ export function hostNamesOf(host: string, env: NodeJS.ProcessEnv = process.env):
 /**
  * KOS's own addresses, however it is reached, for the agent's fetches to
  * keep away from and for no secret to be typed on its dashboard: each name
- * it answers to (hostNamesOf) on its port, KOS_PUBLIC_URL's host as it is
- * written, and each KOS_HOST_NAMES name on any port (a tunnel's or a proxy's
+ * it answers to (hostNamesOf) on its port, KOS_PUBLIC_URL's and
+ * KOS_SITES_PUBLIC_URL's hosts as they are written, and each KOS_HOST_NAMES name on any port (a tunnel's or a proxy's
  * name is KOS's alone), a loopback name never on any port.
  */
 export function ownHostsOf(host: string, port: number, env: NodeJS.ProcessEnv = process.env): string[] {
   const loopback = new Set(["localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0"]);
   const anyPort = (env.KOS_HOST_NAMES ?? "").split(",").map((h) => h.trim()).filter((h) => h && !loopback.has(h.replace(/:\d+$/, "")));
-  return [...new Set([...hostNamesOf(host, env).map((h) => (/^(\[[^\]]+\]|[^:]+):\d+$/.test(h) ? h : `${h}:${port}`)), ...publicHostsOf(env.KOS_PUBLIC_URL), ...anyPort])];
+  return [...new Set([...hostNamesOf(host, env).map((h) => (/^(\[[^\]]+\]|[^:]+):\d+$/.test(h) ? h : `${h}:${port}`)), ...publicHostsOf(env.KOS_PUBLIC_URL), ...publicHostsOf(env.KOS_SITES_PUBLIC_URL), ...anyPort])];
 }
 
 /** The host a public url reaches KOS on, for the agent's fetches to keep away from. */
@@ -997,7 +999,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   dashboardBox.set(dashboard);
   // The names KOS answers to; an address is always taken (a rebinding needs a name).
   const hostNames = hostNamesOf(options.host);
-  const server = createDashboardServer(kernel, { ...dashboard, ...(options.token ? { token: options.token } : {}), ...(writeKey ? { writeKey } : { tokenForWrites: true }), hostNames });
+  // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
+  const owner = options.token ? { token: options.token, sessions: new BrowserSessions(options.token, browserSessionsPath(options.port)) } : {};
+  const server = createDashboardServer(kernel, { ...dashboard, ...owner, ...(writeKey ? { writeKey } : { tokenForWrites: true }), hostNames });
 
   // A chat that borrowed the owner's Chrome browses there.
   kernel.setBrowserElsewhere(computer.chrome);
@@ -1007,7 +1011,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
-  const live = createDashboardSocket(kernel, { ...(options.token ? { token: options.token } : {}), ...(writeKey ? { writeKey } : {}), hostNames });
+  const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });
   // The port, held since before boot, answers as the dashboard from now on.
   claim.attach(server, (req, socket, head) => {
     if (!live.upgrade(req, socket, head) && !computer.upgrade(req, socket, head)) socket.destroy();
