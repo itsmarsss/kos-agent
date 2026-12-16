@@ -353,6 +353,9 @@ class Sheet {
     const values = this.wb.values(t);
     const rows = viewRows(values, columns, this.filter, this.sort);
     const parts: Node[] = [...this.tabBar()];
+    // The tab's id, for the owner to point KOS at it (or a cell on it) from the dashboard: the bridge reads it, never the sheet's words.
+    if (tab.id) this.root.dataset.kosTab = tab.id;
+    else delete this.root.dataset.kosTab;
 
     const search = el("input", { type: "search", placeholder: "Filter rows", "aria-label": "Filter rows", value: this.filter.text });
     search.value = this.filter.text;

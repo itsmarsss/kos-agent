@@ -280,6 +280,7 @@ export {
   type SheetColumnType,
   type SheetTab,
 } from "./artifacts.js";
+export { CELL_RANGE_RE, ELEMENT_ID_RE, anchorOf, namesKos, sameAnchor, type PartAnchor } from "./artifactanchor.js";
 export { EXPORT_FORMATS, EXPORT_WORDS, KIND_EXPORTS, exportName, isExportFormat, type ExportFormat } from "./artifactexport.js";
 export { ARTIFACT_FONTS, fontById, fontFaceCss, fontStackVars, type ArtifactFont, type FontFile, type FontRole } from "./artifactfonts.js";
 export { runningTail, type TurnEvent } from "./runningturn.js";

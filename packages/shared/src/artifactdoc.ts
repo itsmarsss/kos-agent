@@ -257,6 +257,53 @@ export function tokenRule(tokens: Record<string, string>, mode: "light" | "dark"
  * tells an export that a read never reached KOS in time. A page can only
  * mislead its own export with either.
  */
+/**
+ * Picking a part for KOS, inside the bridge, so it runs before the page's own
+ * code and its listeners come first. The dashboard turns it on (`pick`); then
+ * the owner's press on the page picks the part under it and nothing of the
+ * page's own runs for that press: a slide or a doc's section by its
+ * `data-kos-part`, a sheet's tab (`data-kos-tab`, which the sheet runtime
+ * sets) or a cell or range on it (shift extends one), or, on a page, the
+ * nearest element with an id of its own. What goes up is an id only
+ * (`picked`), and the dashboard takes it only just after a trusted press in
+ * this frame (the gesture channel), so the page cannot pick for the owner.
+ * The outline and its "Selected for KOS" tag are drawn here, over the page,
+ * and also for a place the dashboard names (`mark`), a note's; with
+ * `reveal`, the bridge says where it is on the page (`marked`, numbers only)
+ * so the dashboard can scroll there. Escape in the frame asks to stop.
+ */
+const PICK_SCRIPT = String.raw`var picking=false,picked=[],tag=null,hovered=null,from=null,loop=0,kind=root.dataset.kind||"page",PART=/^[a-z0-9][a-z0-9-]{0,47}$/,EL=/^[A-Za-z][\w-]{0,63}$/;
+function letter(n){var s="";n=n+1;while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s}
+function cellsOf(sheet,a,b){var r0=Math.min(a.r,b.r),r1=Math.max(a.r,b.r),c0=Math.min(a.c,b.c),c1=Math.max(a.c,b.c),out=[];sheet.querySelectorAll("td[data-row][data-col]").forEach(function(td){var r=+td.dataset.row,c=+td.dataset.col;if(r>=r0&&r<=r1&&c>=c0&&c<=c1)out.push(td)});return{els:out,range:letter(c0)+r0+(r0===r1&&c0===c1?"":":"+letter(c1)+r1)}}
+function under(node,shift){var e=node&&node.nodeType===1?node:node&&node.parentElement;if(!e||!e.closest)return null;
+if(kind==="sheet"){var sh=e.closest(".sheet[data-kos-tab]"),tab=sh&&sh.getAttribute("data-kos-tab");if(!sh||!PART.test(tab))return null;var td=e.closest("td[data-row][data-col]");
+if(td&&sh.contains(td)){var at={r:+td.dataset.row,c:+td.dataset.col,tab:tab};if(!(at.r>=1&&at.c>=0))return null;var base=shift&&from&&from.tab===tab?from:at;var got=cellsOf(sh,base,at);if(!shift||!from||from.tab!==tab)from=at;return{anchor:{tab:tab,range:got.range},els:got.els}}
+from=null;return{anchor:{tab:tab},els:[sh]}}
+var p=e.closest("[data-kos-part]");if(p&&PART.test(p.getAttribute("data-kos-part")||""))return{anchor:{part:p.getAttribute("data-kos-part")},els:[p]};
+if(kind==="page")for(var x=e;x&&x!==root&&x!==document.body;x=x.parentElement)if(x.id&&EL.test(x.id)&&x.id.indexOf("kos-")!==0)return{anchor:{el:x.id},els:[x]};
+return null}
+function place(){loop=0;if(!picked.length||!tag)return;var r=picked[0].getBoundingClientRect(),shown=r.width>0&&r.height>0;tag.style.display=shown?"":"none";
+if(shown){var t=r.top-tag.offsetHeight-2;tag.style.top=Math.max(0,t<0?r.top+2:t)+"px";tag.style.left=Math.max(0,Math.min(r.left,innerWidth-tag.offsetWidth))+"px"}loop=requestAnimationFrame(place)}
+function mark(els){picked.forEach(function(x){x.removeAttribute("data-kos-picked")});picked=els||[];picked.forEach(function(x){x.setAttribute("data-kos-picked","")});cancelAnimationFrame(loop);
+if(!picked.length){if(tag)tag.style.display="none";return}if(!tag){tag=document.createElement("div");tag.id="kos-picked-tag";tag.textContent="Selected for KOS"}if(!tag.isConnected&&document.body)document.body.appendChild(tag);place()}
+function hover(el){if(hovered===el)return;if(hovered)hovered.removeAttribute("data-kos-hover");hovered=el;if(el)el.setAttribute("data-kos-hover","")}
+function find(a){if(!a||typeof a!=="object")return[];
+if(typeof a.part==="string"&&PART.test(a.part)){var p=document.querySelector('[data-kos-part="'+a.part+'"]');return p?[p]:[]}
+if(typeof a.tab==="string"&&PART.test(a.tab)){var sh=document.querySelector('.sheet[data-kos-tab="'+a.tab+'"]');if(!sh)return[];var m=typeof a.range==="string"&&/^([A-Z]{1,3})(\d+)(?::([A-Z]{1,3})(\d+))?$/.exec(a.range);if(!m)return[sh];
+function col(s){var n=0;for(var i=0;i<s.length;i++)n=n*26+s.charCodeAt(i)-64;return n-1}var b={r:+m[2],c:col(m[1])};return cellsOf(sh,b,m[3]?{r:+m[4],c:col(m[3])}:b).els}
+if(typeof a.el==="string"&&EL.test(a.el)){var x=document.getElementById(a.el);return x?[x]:[]}return[]}
+function swallow(e){if(!picking)return;e.preventDefault();e.stopImmediatePropagation()}
+["pointerdown","mousedown","pointerup","mouseup","dblclick","auxclick","contextmenu"].forEach(function(t){apply(listen,window,[t,swallow,true])});
+apply(listen,window,["click",function(e){if(!picking)return;swallow(e);if(!e.isTrusted)return;var got=under(e.target,e.shiftKey);mark(got?got.els:[]);top.postMessage({__kos:"picked",anchor:got?got.anchor:null},"*")},true]);
+apply(listen,window,["pointerover",function(e){if(!picking)return;var got=under(e.target,false);hover(got&&got.els.length===1?got.els[0]:null)},true]);
+apply(listen,window,["keydown",function(e){if(picking&&e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();top.postMessage({__kos:"pick-off"},"*")}},true]);
+apply(listen,window,["message",function(e){if(e.source!==top)return;var m=e.data||{};
+if(m.__kos==="pick"){picking=m.on===true;if(picking)root.setAttribute("data-kos-picking","");else{root.removeAttribute("data-kos-picking");hover(null);from=null}}
+else if(m.__kos==="mark"){var els=find(m.anchor);mark(els);if(m.reveal&&els[0]){var r=els[0].getBoundingClientRect();top.postMessage({__kos:"marked",top:Math.max(0,r.top+scrollY),bottom:Math.max(0,r.bottom+scrollY)},"*")}}}]);`;
+
+/** What the bridge draws while the owner picks a part, and over the part picked: KOS's accent, inside the part's edge so no box clips it. */
+export const PICK_CSS = "html[data-kos-picking] body{cursor:pointer}html[data-kos-picking] body *{cursor:inherit}[data-kos-hover]{outline:2px dashed var(--accent)!important;outline-offset:-2px!important}[data-kos-picked]{outline:2px solid var(--accent)!important;outline-offset:-2px!important}#kos-picked-tag{position:fixed;z-index:2147483647;pointer-events:none;background:var(--accent);color:var(--on-accent);font:600 11px/18px system-ui,sans-serif;padding:0 7px;border-radius:5px;white-space:nowrap;letter-spacing:.01em}";
+
 export const BRIDGE_SCRIPT = `(function(){
 var gestures=new MessageChannel(),gport=gestures.port1,tell=MessagePort.prototype.postMessage,apply=Reflect.apply,listen=EventTarget.prototype.addEventListener;
 top.postMessage({__kos:"gestures"},"*",[gestures.port2]);
@@ -314,6 +361,7 @@ else if(m.__kos==="theme"){mode=m.mode;document.documentElement.dataset.mode=m.m
 else if(m.__kos==="present"){var on=m.on===true;if(on)document.documentElement.dataset.present="on";else delete document.documentElement.dataset.present;dispatchEvent(new CustomEvent("kos:present",{detail:{on:on}}));}
 });
 document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href^='#']"):null;if(!a||e.defaultPrevented)return;e.preventDefault();var id=decodeURIComponent(a.getAttribute("href").slice(1)),t=id?document.getElementById(id):null,b=matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth";if(t)t.scrollIntoView({behavior:b,block:"start"});else if(!id){if(!fit||inner())scrollTo({top:0,behavior:b});if(fit)reveal(null,"start")}});
+${PICK_SCRIPT}
 addEventListener("error",function(e){report(e.message||"The page hit an error")});
 addEventListener("unhandledrejection",function(e){var r=e.reason;report(r&&r.message?r.message:String(r))});
 var kos={
@@ -384,6 +432,7 @@ export function pageDocument({ html, tokens, mode, css, libraries, kind = "page"
     `<script>${GUARD_SCRIPT}</script>`,
     `<style id="kos-tokens">${tokenRule(tokens, mode)}</style>`,
     // A ground a few steps off KOS's (the bridge's "near") is painted KOS's, so no slab shows; the bridge lifts this to read the page's own.
+    `<style id="kos-pick">${PICK_CSS}</style>`,
     `<style id="kos-near">html[data-ground="near"],html[data-ground="near"] body{background-color:var(--bg)!important}</style>`,
     `<style>${css.replace(/<\/style/gi, "")}</style>`,
     `<script>${BRIDGE_SCRIPT}</script>`,
