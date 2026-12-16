@@ -119,6 +119,19 @@ export function cellFromInput(text: string, column: SheetColumn | undefined): Sh
 }
 
 /** The rows of a view: filtered by text in one column or any, then sorted, as data row numbers (from 1). */
+/**
+ * The charts a tab shows: those bound to it by name, those naming no tab on
+ * the first, and one naming a tab there is none of on the first too, so its
+ * error is seen.
+ */
+export function chartsOn(book: SheetBook, tab: number): NonNullable<SheetBook["charts"]> {
+  return (book.charts ?? []).filter((chart) => {
+    const want = chart.sheet?.trim().toLowerCase();
+    const at = want === undefined ? 0 : book.sheets.findIndex((s) => s.name.trim().toLowerCase() === want);
+    return (at < 0 ? 0 : at) === tab;
+  });
+}
+
 export function viewRows(values: Value[][], columns: readonly SheetColumn[], filter: { text: string; column: number }, sort: { column: number; dir: 1 | -1 } | undefined): number[] {
   const needle = filter.text.trim().toLowerCase();
   let rows = values.map((_, i) => i + 1);
@@ -249,7 +262,7 @@ class Sheet {
    */
   private fit(): void {
     const scroll = this.root.querySelector<HTMLElement>(".sheet-scroll");
-    if (!scroll || this.book.charts?.length || document.querySelectorAll(".sheet").length > 1) return;
+    if (!scroll || chartsOn(this.book, this.tab).length || document.querySelectorAll(".sheet").length > 1) return;
     const pad = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
     const room = Math.floor(innerHeight - (scroll.getBoundingClientRect().top + scrollY) - pad - 2);
     // While a panel asks something, the grid may be shorter, so the frame stays one view tall around both.
@@ -377,7 +390,7 @@ class Sheet {
     const scroll = el("div", { class: "sheet-scroll" });
     scroll.addEventListener("scroll", () => this.slid(), { passive: true });
     parts.push(scroll);
-    if (this.book.charts?.length) parts.push(el("div", { class: "sheet-charts" }));
+    if (chartsOn(this.book, t).length) parts.push(el("div", { class: "sheet-charts" }));
     this.root.replaceChildren(...parts);
     this.renderGrid(rows);
     this.drawCharts();
@@ -1262,7 +1275,7 @@ class Sheet {
     const box = this.root.querySelector(".sheet-charts");
     if (!box) return;
     box.replaceChildren();
-    for (const chart of this.book.charts ?? []) {
+    for (const chart of chartsOn(this.book, this.tab)) {
       const t = this.wb.tabIndex(chart.sheet);
       const labels = this.wb.range(chart.sheet, chart.labels);
       const values = this.wb.range(chart.sheet, chart.values);
