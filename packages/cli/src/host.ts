@@ -821,10 +821,11 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     port: options.port,
     scrub: (text) => secrets.scrub(text),
     timezone: () => boot.current?.profile.timezone,
-    // A browser subscribed from a remembered session is that session's, and goes when it is revoked.
-    sessionOf: (req) => browserSessionOf(req, sessions),
+    // A browser subscribed from a remembered session is that session's, and goes when it lapses or is revoked.
+    ...(sessions ? { sessionOf: (req: Parameters<typeof browserSessionOf>[0]) => browserSessionOf(req, sessions) } : {}),
+    liveSessions: () => sessions?.list() ?? [],
+    token: options.token,
   });
-  sessions?.onRevoked((ids) => webPush.revoked(ids));
 
   const kernel = await Kernel.boot({
     rootDir: options.rootDir,

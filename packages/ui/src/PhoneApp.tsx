@@ -11,12 +11,19 @@ import { currentSubscription, isStandalone, platform, pushApi, pushSupport, subs
  */
 export function PhoneApp(): ReactElement {
   const [browsers, setBrowsers] = useState<PushBrowser[] | null>(null);
+  const [remembers, setRemembers] = useState(false);
   const [here, setHere] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const support = pushSupport();
 
   const load = useCallback(() => {
-    void pushApi.list().then((r) => setBrowsers(r.browsers), () => setBrowsers([]));
+    void pushApi.list().then(
+      (r) => {
+        setBrowsers(r.browsers);
+        setRemembers(r.remembers);
+      },
+      () => setBrowsers([]),
+    );
     if (support !== "ok") return;
     // On here only when this browser has a subscription and KOS still keeps it (revoked elsewhere, it is off).
     void currentSubscription()
@@ -56,7 +63,7 @@ export function PhoneApp(): ReactElement {
       {browsers && browsers.length > 0 && (
         <div className="set-rows">
           {browsers.map((b) => (
-            <FieldRow key={b.id} label={b.label} badge={b.id === here ? <Pill tone="accent">this one</Pill> : null} hint={<>On since <When at={b.createdAt} />{b.lastSentAt ? <>, last notified <When at={b.lastSentAt} /></> : null}</>}>
+            <FieldRow key={b.id} label={b.label} badge={<>{b.id === here && <Pill tone="accent">this one</Pill>}{remembers && !b.session && <Pill tone="muted">not remembered</Pill>}</>} hint={<>{remembers && !b.session ? "Turned on in a browser KOS does not remember: it stops when the token changes. " : null}On since <When at={b.createdAt} />{b.lastSentAt ? <>, last notified <When at={b.lastSentAt} /></> : null}</>}>
               <ConfirmButton label="Revoke" confirmLabel="Revoke" text={`${b.label} gets no more notifications from KOS.`} onConfirm={() => void pushApi.revoke(b.id).then(load, load)} />
             </FieldRow>
           ))}

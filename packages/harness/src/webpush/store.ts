@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { createHmac, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -40,8 +40,21 @@ export interface KeptSubscription extends PushSubscriptionKeys {
   /** The dashboard's origin as this browser reached it: its push's contact, and where a notification opens. */
   origin: string;
   session?: string;
+  /** Which dashboard token it was made under (an HMAC of it, `tokenTag`): a new token drops it. Empty with no token. */
+  token: string;
   createdAt: number;
   lastSentAt?: number;
+}
+
+/** What a subscription must still answer to: the remembered browsers alive now, and the token's tag. */
+export interface PushLive {
+  sessions: ReadonlySet<string>;
+  token: string;
+}
+
+/** The tag a subscription is stamped with for this token: an HMAC, so the file never holds the token. Empty with none. */
+export function tokenTag(token: string | undefined): string {
+  return token ? createHmac("sha256", token).update("kos-webpush/token", "utf8").digest("hex") : "";
 }
 
 interface PushFile {
@@ -58,7 +71,7 @@ export const SUBSCRIPTIONS_MAX = 20;
  * this machine or the owner's network.
  */
 const SERVICES = ["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"];
-const SERVICE_SUFFIXES = [".push.apple.com", ".notify.windows.com"];
+const SERVICE_SUFFIXES = [".notify.windows.com"];
 
 export function isPushService(endpoint: string): boolean {
   let url: URL;
@@ -89,27 +102,42 @@ export function pushStorePath(port: number): string {
 
 const shown = (s: KeptSubscription): PushBrowser => ({ id: s.id, label: s.label, service: new URL(s.endpoint).hostname, ...(s.session ? { session: s.session } : {}), createdAt: s.createdAt, ...(s.lastSentAt ? { lastSentAt: s.lastSentAt } : {}) });
 
+export interface PushStoreOptions {
+  now?: () => number;
+  /**
+   * What is alive now: read before every look, so a subscription whose
+   * remembered browser lapsed, was revoked or went with a rotated token,
+   * or that was made under another token, is dropped before it is listed
+   * or pushed to. None keeps every subscription (no token, no sessions).
+   */
+  live?: () => PushLive;
+  log?: (line: string) => void;
+}
+
 export class PushStore {
   private subs: KeptSubscription[];
+  private readonly now: () => number;
 
   constructor(
     private readonly file: string,
-    private readonly now: () => number = Date.now,
+    private readonly options: PushStoreOptions = {},
   ) {
+    this.now = options.now ?? Date.now;
     this.subs = this.read();
+    this.prune();
   }
 
   list(): PushBrowser[] {
-    return this.subs.map(shown);
+    return this.prune().map(shown);
   }
 
   all(): readonly KeptSubscription[] {
-    return this.subs;
+    return this.prune();
   }
 
   /** The browser holding this endpoint, when it is kept. */
   byEndpoint(endpoint: string): PushBrowser | undefined {
-    const kept = this.subs.find((s) => s.endpoint === endpoint);
+    const kept = this.prune().find((s) => s.endpoint === endpoint);
     return kept ? shown(kept) : undefined;
   }
 
@@ -117,7 +145,7 @@ export class PushStore {
   add(sub: PushSubscriptionKeys, label: string, origin: string, session?: string): PushBrowser {
     const problem = subscriptionProblem(sub);
     if (problem) throw new Error(problem);
-    const fields = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth, label: label.slice(0, 80), origin };
+    const fields = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth, label: label.slice(0, 80), origin, token: this.options.live?.().token ?? "" };
     const same = this.subs.find((s) => s.endpoint === sub.endpoint);
     if (same) {
       Object.assign(same, fields);
@@ -141,12 +169,17 @@ export class PushStore {
     return true;
   }
 
-  /** Remembered browsers revoked: what was turned on in them goes too. How many went. */
-  removeSessions(ids: readonly string[]): number {
-    const before = this.subs.length;
-    this.subs = this.subs.filter((s) => !s.session || !ids.includes(s.session));
-    if (this.subs.length !== before) this.write();
-    return before - this.subs.length;
+  /** The subscriptions that still answer to a live session and the current token; the rest dropped and written away. */
+  private prune(): KeptSubscription[] {
+    const live = this.options.live?.();
+    if (!live) return this.subs;
+    const kept = this.subs.filter((s) => s.token === live.token && (!s.session || live.sessions.has(s.session)));
+    if (kept.length !== this.subs.length) {
+      this.options.log?.(`push: ${this.subs.length - kept.length} browser${this.subs.length - kept.length === 1 ? "" : "s"} whose sign-in lapsed or changed no longer notified`);
+      this.subs = kept;
+      this.write();
+    }
+    return this.subs;
   }
 
   /** A push reached it. Written at most once a minute per browser. */
@@ -159,10 +192,23 @@ export class PushStore {
     this.write();
   }
 
+  /** The file's subscriptions; one KOS cannot read is set aside, never a reason not to start. */
   private read(): KeptSubscription[] {
     if (!existsSync(this.file)) return [];
-    const parsed = JSON.parse(readPrivate(this.file)) as Partial<PushFile>;
-    return Array.isArray(parsed.subscriptions) ? parsed.subscriptions.filter((s) => !subscriptionProblem(s)) : [];
+    try {
+      const parsed = JSON.parse(readPrivate(this.file)) as Partial<PushFile>;
+      if (!Array.isArray(parsed.subscriptions)) throw new Error("no subscriptions list");
+      return parsed.subscriptions.filter((s) => !subscriptionProblem(s)).map((s) => ({ ...s, token: typeof s.token === "string" ? s.token : "" }));
+    } catch (err) {
+      const aside = `${this.file}.bad-${this.now()}`;
+      try {
+        renameSync(this.file, aside);
+      } catch {
+        // Left where it is; written over at the next change.
+      }
+      this.options.log?.(`push: ${this.file} could not be read (${err instanceof Error ? err.message : String(err)}); set aside as ${aside}, no browser is notified until turned on again`);
+      return [];
+    }
   }
 
   private write(): void {

@@ -53,7 +53,7 @@ export function pushLabel(userAgent: string | undefined, standalone: boolean, se
  * `sessionOf` names the remembered browser a request comes from: a browser
  * subscribed from one is tied to it, and goes when it is revoked.
  */
-export function webPushRoutes(push: WebPush, store: PushStore, sessionOf: (req: ApiRequest) => BrowserSession | undefined = () => undefined): ApiExtension {
+export function webPushRoutes(push: WebPush, store: PushStore, sessionOf?: (req: ApiRequest) => BrowserSession | undefined): ApiExtension {
   return {
     prefix: PUSH_PREFIX,
     handle(req: ApiRequest): ApiResponse | Promise<ApiResponse> | undefined {
@@ -61,11 +61,12 @@ export function webPushRoutes(push: WebPush, store: PushStore, sessionOf: (req: 
       const which = { ...(text(body.id) ? { id: text(body.id) } : {}), ...(text(body.endpoint) ? { endpoint: text(body.endpoint) } : {}) };
       switch (`${req.method} ${req.path}`) {
         case `GET ${PUSH_PREFIX}`:
-          return ok({ publicKey: push.publicKey(), browsers: store.list() });
+          // `remembers`: KOS keeps remembered browsers, so one not tied to any goes with the token, not with a browser.
+          return ok({ publicKey: push.publicKey(), browsers: store.list(), remembers: sessionOf !== undefined });
         case `POST ${PUSH_PREFIX}/subscribe`: {
           const sub = (body.subscription ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
           try {
-            const session = sessionOf(req);
+            const session = sessionOf?.(req);
             const browser = store.add(
               { endpoint: String(sub.endpoint ?? ""), p256dh: String(sub.keys?.p256dh ?? ""), auth: String(sub.keys?.auth ?? "") },
               pushLabel(header(req, "user-agent"), body.standalone === true, session),

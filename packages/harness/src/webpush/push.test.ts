@@ -1,14 +1,14 @@
 import { createECDH, createPublicKey, randomBytes, verify } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Kernel } from "../kernel/kernel.js";
 import { handleApiRequest } from "../kernel/server.js";
-import { payloadOf, plainLine, safeRoute, WebPush } from "./push.js";
+import { payloadOf, plainLine, safeRoute, vapidSubject, WebPush } from "./push.js";
 import { pushLabel, webPushRoutes } from "./routes.js";
-import { isPushService, PushStore } from "./store.js";
+import { isPushService, PushStore, tokenTag, type PushLive } from "./store.js";
 import { loadVapidKey, vapidAuthorization } from "./vapid.js";
 
 let dir: string;
@@ -60,6 +60,7 @@ describe("the subscriptions", () => {
     expect(isPushService("https://fcm.googleapis.com/fcm/send/x")).toBe(true);
     expect(isPushService("https://web.push.apple.com/x")).toBe(true);
     expect(isPushService("https://wns2-bl2p.notify.windows.com/w/?token=x")).toBe(true);
+    expect(isPushService("https://api.push.apple.com/x")).toBe(false);
     expect(isPushService("http://fcm.googleapis.com/x")).toBe(false);
     expect(isPushService("https://127.0.0.1/x")).toBe(false);
     expect(isPushService("https://fcm.googleapis.com.evil.test/x")).toBe(false);
@@ -82,6 +83,46 @@ describe("the subscriptions", () => {
     expect(JSON.stringify(store.list())).not.toContain(one.auth);
     expect(store.remove({ endpoint: one.endpoint })).toBe(true);
     expect(new PushStore(file).list()).toEqual([]);
+  });
+});
+
+describe("what a subscription answers to", () => {
+  it("goes when its remembered browser lapses or is revoked, or its token changes, before it is listed or pushed to", () => {
+    const file = join(dir, "push.json");
+    let live: PushLive = { sessions: new Set(["s1", "s2"]), token: tokenTag("first") };
+    const logs: string[] = [];
+    const store = new PushStore(file, { live: () => live, log: (l) => logs.push(l) });
+    store.add(browser(), "Phone", "", "s1");
+    store.add(browser(), "Laptop", "", "s2");
+    store.add(browser(), "A tab", "");
+    expect(store.list().map((b) => b.label)).toEqual(["Phone", "Laptop", "A tab"]);
+    // s1 lapsed (or was revoked): gone at the next look, the push included.
+    live = { sessions: new Set(["s2"]), token: tokenTag("first") };
+    expect(store.all().map((s) => s.label)).toEqual(["Laptop", "A tab"]);
+    expect(logs.join()).toMatch(/1 browser whose sign-in lapsed/);
+    // A new token: every session went with it, and a token-only subscription too.
+    live = { sessions: new Set(), token: tokenTag("second") };
+    expect(store.list()).toEqual([]);
+    expect(new PushStore(file).list()).toEqual([]);
+  });
+
+  it("is pruned at start, against what is alive then", () => {
+    const file = join(dir, "push.json");
+    new PushStore(file, { live: () => ({ sessions: new Set(["s1"]), token: "" }) }).add(browser(), "Phone", "", "s1");
+    expect(new PushStore(file, { live: () => ({ sessions: new Set(), token: "" }) }).list()).toEqual([]);
+    expect(tokenTag(undefined)).toBe("");
+    expect(tokenTag("t")).not.toContain("t".repeat(2));
+  });
+
+  it("starts with none, the bad file set aside, when the file cannot be read", () => {
+    const file = join(dir, "push.json");
+    writeFileSync(file, "{not json", { mode: 0o600 });
+    const logs: string[] = [];
+    const store = new PushStore(file, { log: (l) => logs.push(l) });
+    expect(store.list()).toEqual([]);
+    expect(existsSync(file)).toBe(false);
+    expect(readdirSync(dir).some((f) => f.startsWith("push.json.bad-"))).toBe(true);
+    expect(logs.join()).toMatch(/could not be read/);
   });
 });
 
@@ -114,6 +155,18 @@ describe("sending", () => {
     const firefox = calls.find((c) => c.url === missing.endpoint)!;
     const claims = (firefox.init.headers as Record<string, string>).authorization!.split(" ")[1]!.slice(2).split(".")[1]!;
     expect(JSON.parse(Buffer.from(claims, "base64url").toString()).sub).toBe("mailto:kos@localhost");
+  });
+
+  it("gives push services the contact the owner set, else the dashboard's address", async () => {
+    expect(vapidSubject(" mailto:me@example.com ")).toBe("mailto:me@example.com");
+    expect(vapidSubject("https://example.com")).toBe("https://example.com");
+    for (const bad of ["me@example.com", "http://example.com", "mailto:", ""]) expect(vapidSubject(bad)).toBeUndefined();
+    const store = new PushStore(join(dir, "push.json"));
+    store.add(browser("web.push.apple.com"), "KOS on iPhone", "https://kos.example.ts.net");
+    const { fetch, calls } = service();
+    await new WebPush({ store, key: () => loadVapidKey({ path: join(dir, "vapid.key") }), fetch, subject: "mailto:me@example.com" }).send({ title: "t", body: "b", url: "/" });
+    const claims = (calls[0]!.init.headers as Record<string, string>).authorization!.split(" ")[1]!.slice(2).split(".")[1]!;
+    expect(JSON.parse(Buffer.from(claims, "base64url").toString()).sub).toBe("mailto:me@example.com");
   });
 
   it("keeps a browser whose service failed for another reason, and sends nothing with no browsers", async () => {
@@ -187,18 +240,15 @@ describe("the routes", () => {
     expect(readFileSync(join(dir, "push.json"), "utf8")).not.toContain(sub.endpoint);
   });
 
-  it("name a browser as it is remembered, and drop it with its session", async () => {
+  it("name a browser as it is remembered, tied to its session", async () => {
     const store = new PushStore(join(dir, "push.json"));
     const push = new WebPush({ store, key: () => loadVapidKey({ path: join(dir, "vapid.key") }), fetch: service().fetch });
     const session = { id: "s1", label: "My phone", createdAt: 1, lastUsedAt: 1, expiresAt: 2 };
     const options = { token: "owner-token", extensions: [webPushRoutes(push, store, () => session)] };
     await handleApiRequest(kernel, { method: "POST", path: "/api/push/subscribe", body: subscribe, headers: { "x-kos-token": "owner-token" } }, options);
     expect(store.list()).toMatchObject([{ label: "My phone, Home Screen app", session: "s1" }]);
-    const other = browser();
-    store.add(other, "Chrome", "");
-    expect(store.removeSessions(["s2"])).toBe(0);
-    expect(store.removeSessions(["s1"])).toBe(1);
-    expect(store.list()).toMatchObject([{ label: "Chrome" }]);
+    const got = await handleApiRequest(kernel, { method: "GET", path: "/api/push", headers: { "x-kos-token": "owner-token" } }, options);
+    expect((got.body as { remembers: boolean }).remembers).toBe(true);
     expect(pushLabel(iphone, false)).toBe("Safari 18 on iOS");
   });
 });

@@ -76,11 +76,23 @@ export function payloadOf(note: PushNote, scrub: (text: string) => string = (t) 
 /** A Topic header (RFC 8030 5.4): at most 32 characters of base64url's alphabet. */
 const topicOf = (tag: string): string => tag.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 32);
 
+/** A VAPID contact as RFC 8292 takes one, or undefined: a mailto: or https: URL. */
+export function vapidSubject(value: string | undefined): string | undefined {
+  const v = value?.trim();
+  return v && /^(mailto:[^\s@]+@[^\s@]+|https:\/\/[^\s]+)$/.test(v) ? v : undefined;
+}
+
 export interface WebPushDeps {
   store: PushStore;
   /** KOS's VAPID key, loaded or made on first use. */
   key: () => VapidKey;
   scrub?: (text: string) => string;
+  /**
+   * The contact every push service is given (VAPID's `sub`): a mailto: or
+   * https: URL. Unset, the dashboard's own address as the browser reached it,
+   * which tells the push service the tailnet's name.
+   */
+  subject?: string;
   /** The owner's zone, for a time a message names. */
   timeZone?: () => string | undefined;
   fetch?: typeof fetch;
@@ -152,7 +164,7 @@ export class WebPush {
   private async post(sub: KeptSubscription, plaintext: Buffer, note: PushNote): Promise<number> {
     const body = encrypt(plaintext, { uaPublic: Buffer.from(sub.p256dh, "base64url"), authSecret: Buffer.from(sub.auth, "base64url") });
     // The contact is the dashboard's own address, as the browser reached it; Apple asks for one.
-    const subject = sub.origin.startsWith("https://") ? sub.origin : "mailto:kos@localhost";
+    const subject = this.deps.subject ?? (sub.origin.startsWith("https://") ? sub.origin : "mailto:kos@localhost");
     const res = await this.fetch(sub.endpoint, {
       method: "POST",
       headers: {
