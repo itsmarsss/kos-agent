@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { api, type ArtifactNote } from "./api.js";
+import { ArtifactNotes } from "./ArtifactNotes.js";
+import { socket } from "./socket.js";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const note = (over: Partial<ArtifactNote> = {}): ArtifactNote => ({
+  id: 1,
+  artifact: "q3",
+  anchor: { part: "growth" },
+  version: 2,
+  at: Date.now() - 60_000,
+  replies: [{ id: 1, by: "owner", text: "Make this punchier", at: Date.now() - 60_000 }],
+  place: { label: "Slide 2", present: true, path: "slides/growth.html", index: 1 },
+  ...over,
+});
+
+function open(notes: ArtifactNote[], props: Partial<Parameters<typeof ArtifactNotes>[0]> = {}) {
+  vi.spyOn(api, "notes").mockResolvedValue(notes);
+  let heard: ((m: Record<string, unknown>) => void) | undefined;
+  vi.spyOn(socket, "watch").mockImplementation((_c, _o, fn) => {
+    heard = fn as never;
+    return () => undefined;
+  });
+  const onShow = vi.fn();
+  const onCount = vi.fn();
+  render(<ArtifactNotes id="q3" kind="deck" onShow={onShow} onCount={onCount} onClose={() => undefined} {...props} />);
+  return { onShow, onCount, hear: (m: Record<string, unknown>) => heard?.(m) };
+}
+
+describe("the notes beside an artifact", () => {
+  it("lists open notes by their place, as text, counts them, and shows a note's part on the page", async () => {
+    const { onShow, onCount } = open([note({ replies: [{ id: 1, by: "owner", text: "<b>not markup</b>", at: 1 }, { id: 2, by: "kos", text: "Done.", at: 2, tainted: true }] }), note({ id: 2, resolvedAt: 5 })]);
+    const place = await screen.findByRole("button", { name: "Slide 2" });
+    expect(screen.getByText("<b>not markup</b>")).toBeTruthy();
+    expect(screen.getByText("after reading outside text")).toBeTruthy();
+    await waitFor(() => expect(onCount).toHaveBeenLastCalledWith(1));
+    expect(screen.getByRole("button", { name: "Show resolved (1)" })).toBeTruthy();
+    fireEvent.click(place);
+    expect(onShow).toHaveBeenCalledWith({ part: "growth" }, expect.objectContaining({ index: 1 }));
+  });
+
+  it("says a note whose part is gone is on a removed part", async () => {
+    open([note({ place: { label: "A removed slide", present: false, path: "slides/growth.html" } })]);
+    expect(await screen.findByText("On a removed part")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "A removed slide" })).toBeNull();
+  });
+
+  it("pins a new note to the part picked, and sends one naming @KOS", async () => {
+    open([]);
+    const add = vi.spyOn(api, "addNote").mockResolvedValue({ note: note({ id: 9 }), sent: "project:bakery" });
+    const box = await screen.findByRole("textbox", { name: "New note" });
+    fireEvent.change(box, { target: { value: "@KOS shorten it" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add and send to KOS" }));
+    expect(add).toHaveBeenCalledWith("q3", "@KOS shorten it", null);
+    expect(await screen.findByText("Sent to KOS. Its reply lands in the note.")).toBeTruthy();
+    cleanup();
+    open([], { picked: { anchor: { tab: "spend", range: "B2" }, place: { label: "Tab Spend B2", present: true, path: "book.json" } } });
+    expect(await screen.findByText("On Tab Spend B2")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "New note" }), { target: { value: "check this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    expect(add).toHaveBeenLastCalledWith("q3", "check this", { tab: "spend", range: "B2" });
+  });
+
+  it("replies, sends a note to KOS with Do it, resolves it, and reads them again when they change", async () => {
+    const { hear } = open([note()]);
+    const card = (await screen.findByText("Make this punchier")).closest("li.artifact-note") as HTMLElement;
+    const ask = vi.spyOn(api, "askNote").mockResolvedValue({ note: note(), sent: "project:bakery" });
+    fireEvent.click(within(card).getByRole("button", { name: "Do it" }));
+    expect(ask).toHaveBeenCalledWith("q3", 1);
+    const reply = vi.spyOn(api, "replyNote").mockResolvedValue({ note: note() });
+    fireEvent.change(within(card).getByRole("textbox"), { target: { value: "thanks" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Reply" }));
+    expect(reply).toHaveBeenCalledWith("q3", 1, "thanks");
+    const resolve = vi.spyOn(api, "resolveNote").mockResolvedValue({ note: note({ resolvedAt: 9 }) });
+    fireEvent.click(within(card).getByRole("button", { name: "Resolve" }));
+    expect(resolve).toHaveBeenCalledWith("q3", 1, true);
+    const again = vi.mocked(api.notes);
+    const before = again.mock.calls.length;
+    hear({ type: "notes", id: "other" });
+    hear({ type: "notes", id: "q3" });
+    expect(again.mock.calls.length).toBe(before + 1);
+  });
+});

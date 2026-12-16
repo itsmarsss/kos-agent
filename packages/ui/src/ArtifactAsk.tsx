@@ -135,19 +135,19 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
 
   const about = aboutWords(record.artifactKind, picked);
   return (
-    <div className="artifact-ask" role="region" aria-label="Ask KOS">
+    <div className="ask-bar" role="region" aria-label="Ask KOS">
       {said && (
-        <div className={`artifact-ask-said is-${said.state}`} role="status" aria-live="polite">
+        <div className={`ask-bar-said is-${said.state}`} role="status" aria-live="polite">
           {said.state === "working" && (
-            <span className="artifact-ask-said-words">
+            <span className="ask-bar-said-words">
               Sent to {said.chat}{said.label ? `, about ${said.label}` : ""}. KOS is working on it.
             </span>
           )}
-          {said.state === "changed" && <span className="artifact-ask-said-words">KOS changed {said.parts.length ? said.parts.join(", ") : "it"}</span>}
-          {said.state === "replied" && <span className="artifact-ask-said-words artifact-ask-reply">{said.text}</span>}
-          {said.state === "undone" && <span className="artifact-ask-said-words">Put back as it was at version {said.version}.</span>}
-          {said.state === "failed" && <span className="artifact-ask-said-words">{said.text}</span>}
-          <span className="artifact-ask-said-acts">
+          {said.state === "changed" && <span className="ask-bar-said-words">KOS changed {said.parts.length ? said.parts.join(", ") : "it"}</span>}
+          {said.state === "replied" && <span className="ask-bar-said-words ask-bar-reply">{said.text}</span>}
+          {said.state === "undone" && <span className="ask-bar-said-words">Put back as it was at version {said.version}.</span>}
+          {said.state === "failed" && <span className="ask-bar-said-words">{said.text}</span>}
+          <span className="ask-bar-said-acts">
             {said.state === "changed" && (
               <>
                 <button type="button" className="btn btn--ghost btn--sm" onClick={() => onView(sentFrom.current, said.parts)}>
@@ -164,7 +164,7 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
               </button>
             )}
             {said.state !== "working" && (
-              <button type="button" className="icon-btn artifact-ask-dismiss" aria-label="Dismiss" onClick={dismiss}>
+              <button type="button" className="icon-btn ask-bar-dismiss" aria-label="Dismiss" onClick={dismiss}>
                 <CloseIcon size={12} title="" />
               </button>
             )}
@@ -172,26 +172,26 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
         </div>
       )}
       <form
-        className="artifact-ask-box"
+        className="ask-bar-box"
         onSubmit={(e) => {
           e.preventDefault();
           send();
         }}
       >
         {picked && (
-          <div className="artifact-ask-picked">
-            <span className="artifact-ask-chip" title={picked.place && !picked.place.present ? "No longer in the artifact" : undefined}>
-              <span className="artifact-ask-chip-words">{picked.place?.label ?? "The part picked"}</span>
-              <button type="button" className="artifact-ask-chip-x" aria-label="Clear the part picked" onClick={onClear}>
+          <div className="ask-bar-picked">
+            <span className="ask-bar-chip" title={picked.place && !picked.place.present ? "No longer in the artifact" : undefined}>
+              <span className="ask-bar-chip-words">{picked.place?.label ?? "The part picked"}</span>
+              <button type="button" className="ask-bar-chip-x" aria-label="Clear the part picked" onClick={onClear}>
                 <CloseIcon size={11} title="" />
               </button>
             </span>
           </div>
         )}
-        <div className="artifact-ask-row">
+        <div className="ask-bar-row">
           <button
             type="button"
-            className={`icon-btn artifact-ask-pick${picking ? " is-on" : ""}`}
+            className={`icon-btn ask-bar-pick${picking ? " is-on" : ""}`}
             aria-pressed={picking}
             aria-label={picking ? "Stop selecting" : "Select a part for KOS"}
             title={picking ? "Stop selecting (Esc)" : "Select a part for KOS"}
@@ -201,7 +201,7 @@ export function ArtifactAsk({ record, chatName, picking, onPicking, picked, onCl
           </button>
           <textarea
             ref={box}
-            className="artifact-ask-input"
+            className="ask-bar-input"
             rows={1}
             value={words}
             aria-label="Ask KOS"
