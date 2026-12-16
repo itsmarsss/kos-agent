@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import type { UndoItem, UndoSheet as Sheet } from "@kos/shared";
-import { EmptyState, GroupHead, Pill, SheetFoot, Tag } from "@kos/kit";
+import { EmptyState, GroupHead, Pill, SheetFoot, Tag, toast } from "@kos/kit";
 
 import { api } from "./api.js";
 import { Modal } from "./Modal.js";
-import { toast } from "./Toast.js";
 
 /**
  * Undo a turn: every change it made to the owner's things, each checked
@@ -143,12 +142,12 @@ export function UndoSheet({
       const cut = rewind && canCut && all && out.left.length === 0;
       if (cut) await api.rewind(conversationId, rewindIndex!, { cut: true });
       const back = `Put back ${out.undone.length} change${out.undone.length === 1 ? "" : "s"}`;
-      if (out.left.length) toast({ kind: "warn", text: `${back}; ${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
-      else toast({ kind: "ok", text: cut ? `${back} and took the chat back to before the turn` : back });
+      if (out.left.length) toast.warning(back, { description: `${out.left.length} left as ${out.left.length === 1 ? "it is" : "they are"}: ${out.left[0]!.why}` });
+      else toast.success(cut ? `${back} and took the chat back to before the turn` : back);
       onDone();
       onClose();
     } catch (err) {
-      toast({ kind: "err", text: `Could not undo the turn: ${err instanceof Error ? err.message : String(err)}` });
+      toast.error(`Could not undo the turn: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }

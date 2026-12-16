@@ -421,6 +421,38 @@ export const InfoIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** Done, on a success toast. */
+export const SuccessIcon = ({ size = 16 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8.5 12.3 2.4 2.4 4.6-4.9" />
+  </Glyph>
+);
+
+/** Not done, on an error toast. */
+export const ErrorIcon = ({ size = 16 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m9.5 9.5 5 5M14.5 9.5l-5 5" />
+  </Glyph>
+);
+
+/** Done, but something did not follow, on a warning toast. */
+export const WarningIcon = ({ size = 16 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M10.3 4.2a2 2 0 0 1 3.4 0l7.4 12.8a2 2 0 0 1-1.7 3H4.6a2 2 0 0 1-1.7-3Z" />
+    <path d="M12 9.5v4M12 16.6v.01" />
+  </Glyph>
+);
+
+/** A plain word from KOS, on a neutral toast. */
+export const BellIcon = ({ size = 16 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M6.5 16.5v-5a5.5 5.5 0 0 1 11 0v5l1.5 1.5H5Z" />
+    <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+  </Glyph>
+);
+
 export const UploadIcon = ({ size = 14 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
     <path d="M12 17V5M6 9l6-6 6 6M4 21h16" />

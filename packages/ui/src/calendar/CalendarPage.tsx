@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, EmptyState, IconButton, RetryIcon, sheetOpen, When } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, EmptyState, IconButton, RetryIcon, sheetOpen, toast, When } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
 import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type CalendarScope, type LocalEventFields } from "../api.js";
 import { PageHead } from "../PageHead.js";
 import { isLooseKey } from "../shortcuts.js";
-import { toast } from "../Toast.js";
 import { AgendaList } from "./AgendaList.js";
 import { SourceDot } from "./bits.js";
 import { noteCalendarOn } from "./enabled.js";
@@ -251,7 +250,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       try {
         await send();
         setEditing(null);
-        toast({ kind: "ok", text: said });
+        toast.success(said);
         reload();
       } catch (err) {
         setSheetError(errorWords(err instanceof Error ? err.message : String(err)));
@@ -286,7 +285,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         const target = targetOf(item, scope);
         await api.calendarRemove(target.id, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
         setEditing(null);
-        toast({ kind: "ok", text: `Deleted “${item.title}”` });
+        toast.success(`Deleted “${item.title}”`);
         reload();
       } catch (err) {
         setSheetError(errorWords(err instanceof Error ? err.message : String(err)));
@@ -324,9 +323,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           const target = targetOf(item, scope);
           await api.calendarUpdate(target.id, fields, { ...(target.scope ? { scope: target.scope } : {}), ...(target.occurrence ? { occurrence: target.occurrence } : {}) });
         }
-        toast({ kind: "ok", text: `${mode === "move" ? "Moved" : "Changed"} “${item.title}”` });
+        toast.success(`${mode === "move" ? "Moved" : "Changed"} “${item.title}”`);
       } catch (err) {
-        toast({ kind: "err", text: err instanceof Error ? err.message : String(err) });
+        toast.error(err);
       }
       reload();
     })();
@@ -342,7 +341,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       .calendarCreate({ title, ...timesFields(q.times, "event", zone) })
       .then(() => {
         setQuick(null);
-        toast({ kind: "ok", text: `Added “${title}”` });
+        toast.success(`Added “${title}”`);
         reload();
       })
       .catch((err: unknown) => setQuickError(errorWords(err instanceof Error ? err.message : String(err))))
@@ -358,7 +357,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     void api
       .calendarRefresh({ from: range.from, to: range.to })
       .then(() => reload())
-      .catch((err: unknown) => toast({ kind: "err", text: err instanceof Error ? err.message : String(err) }))
+      .catch((err: unknown) => toast.error(err))
       .finally(() => setRefreshing(false));
   };
 

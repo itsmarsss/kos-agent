@@ -6,7 +6,7 @@ import { api, dispositionName, FieldError, type AgentInfo, type ArtifactSummary,
 import { emptyWords } from "./ArtifactManage.js";
 import { ArtifactViewer, ArtifactsPage } from "./ArtifactsPage.js";
 import { ArtifactOpen, ArtifactStep } from "./ArtifactStep.js";
-import { ToastHost } from "./Toast.js";
+import { clearToasts, ToastHost } from "@kos/kit";
 
 // The app mounts the one toast host; a page on its own here gets one too.
 beforeEach(() => void render(<ToastHost />));
@@ -16,6 +16,7 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  clearToasts();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -209,7 +210,7 @@ describe("managing an artifact from its viewer", () => {
     fireEvent.click(within(box).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(restored).toHaveBeenCalledWith("old"));
     await waitFor(() => expect(screen.queryByText(/This artifact is in the trash/)).toBeNull());
-    expect(screen.getByText("Restored “Old memo”").closest(".ops-toast--ok")).toBeTruthy();
+    expect(screen.getByText("Restored “Old memo”").closest(".kos-toast--success")).toBeTruthy();
     expect(screen.getByRole("button", { name: "History" })).toBeTruthy();
   });
 });
@@ -224,7 +225,7 @@ describe("exporting an artifact", () => {
     const made = vi.spyOn(api, "exportArtifact").mockImplementation(() => new Promise<void>((done) => (finish = done)));
     fireEvent.click(await menuItem("Export as PDF"));
     await waitFor(() => expect(made).toHaveBeenCalledWith("brief", "pdf", { theme: "light" }));
-    expect(screen.getByText("Exporting “Q4 brief” as PDF").closest(".ops-toast")).toBeTruthy();
+    expect(screen.getByText("Exporting “Q4 brief” as PDF").closest(".kos-toast--progress")).toBeTruthy();
     finish();
     await waitFor(() => expect(screen.queryByText("Exporting “Q4 brief” as PDF")).toBeNull());
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
@@ -237,7 +238,8 @@ describe("exporting an artifact", () => {
     openViewer(BRIEF);
     vi.spyOn(api, "exportArtifact").mockRejectedValue(new Error("the export took too long"));
     fireEvent.click(await menuItem("Export as HTML"));
-    expect((await screen.findByRole("alert")).textContent).toBe("Could not export “Q4 brief”: the export took too long");
+    const failed = (await screen.findByText("Could not export “Q4 brief”")).closest(".kos-toast--error") as HTMLElement;
+    expect(failed.querySelector(".kos-toast-desc")?.textContent).toBe("The export took too long");
     expect(api.exportArtifact).toHaveBeenCalledWith("brief", "html", { theme: "light" });
     delete document.documentElement.dataset.theme;
   });

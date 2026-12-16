@@ -111,7 +111,7 @@ struct PhoneHome: View {
           }
         }
       }
-      .overlay(alignment: .bottom) { ToastLine(toasts: toasts) }
+      .overlay(alignment: .top) { ToastLine(toasts: toasts) }
       // The keyboard up, the box sits on it: the tabs go until it is put away, as an iPhone's own do.
       if !typing {
         TabBar(selected: tab, badges: [.inbox: waiting, .more: glance.report?.failing.count ?? 0], pick: pick)
@@ -237,8 +237,8 @@ struct TabBar: View {
   }
 }
 
-/// What the owner did on a page, said for a moment over the tabs: a run started, a restore done, a decision that did
-/// not go.
+/// What the owner did on a page, said for a moment across the top, clear of the tabs and the composer: a run started,
+/// a restore done, a decision that did not go. The kit's `ToastCard`.
 struct ToastLine: View {
   @ObservedObject var toasts: Toasts
   @Environment(\.accessibilityReduceMotion) private var still
@@ -246,20 +246,10 @@ struct ToastLine: View {
   var body: some View {
     ZStack {
       if let toast = toasts.shown {
-        HStack(spacing: 8) {
-          Image(systemName: toast.tone == .done ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-            .foregroundStyle(toast.tone == .done ? Theme.ok : Theme.warn)
-          Text(toast.words).font(.kos(.dense, .medium)).foregroundStyle(Theme.text).lineLimit(2)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(Theme.line))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 10)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-        .onTapGesture { toasts.dismiss() }
+        ToastCard(toast.words, variant: toast.tone == .done ? .success : .error) { toasts.dismiss() }
+          .padding(.horizontal, 12)
+          .padding(.top, 8)
+          .transition(.move(edge: .top).combined(with: .opacity))
         .accessibilityAddTraits(.updatesFrequently)
       }
     }
