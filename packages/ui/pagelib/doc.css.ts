@@ -149,12 +149,14 @@ export const DOC_CSS = String.raw`
   .doc-toc summary { display: none; }
   .doc-toc ol { margin: 0; gap: 7px; }
   .doc-toc li.sub { padding-left: 0; }
-  .doc-toc button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: transparent; overflow: hidden; white-space: nowrap; }
+  .doc-toc button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: var(--text); overflow: hidden; white-space: nowrap; }
   .doc-toc li.sub button { width: 8px; }
-  .doc-toc button[aria-current="true"] { width: 18px; background: var(--text); }
-  .doc-toc:is(:hover, :focus-within) { width: 260px; background: var(--panel); border-color: var(--line); box-shadow: var(--float, 0 12px 32px rgba(0, 0, 0, 0.45)); }
+  /* The words take no room in the rail, but keep an ink that reads on the dash, for whatever reads them. */
+  .doc-toc button[aria-current="true"] { width: 18px; background: var(--text); color: var(--bg); }
+  /* No shadow: the frame's edge would cut it off at the left. */
+  .doc-toc:is(:hover, :focus-within) { width: 260px; background: var(--panel); border-color: var(--line-strong, var(--line)); }
   .doc-toc:is(:hover, :focus-within) ol { gap: 1px; }
-  .doc-toc:is(:hover, :focus-within) button { width: auto; height: auto; padding: 4px 8px; border-radius: 6px; background: none; font-size: 0.8125rem; color: var(--muted); white-space: normal; }
+  .doc-toc:is(:hover, :focus-within) button { box-sizing: border-box; width: 100%; height: auto; padding: 4px 8px; border-radius: 6px; background: none; font-size: 0.8125rem; color: var(--muted); white-space: normal; }
   .doc-toc:is(:hover, :focus-within) li.sub button { padding-left: 20px; }
   .doc-toc:is(:hover, :focus-within) button:hover, .doc-toc:is(:hover, :focus-within) button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
 }

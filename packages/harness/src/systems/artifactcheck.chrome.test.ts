@@ -160,6 +160,8 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
     const report = await checker.check("good");
     expect(report.findings).toEqual([]);
     for (const k of ["desktop-light", "desktop-dark", "phone-light", "phone-dark"] as const) expect(existsSync(report.captures[k])).toBe(true);
+    // The gallery's thumbnail, the desktop render again at 900 px, in each theme.
+    for (const theme of ["light", "dark"]) expect(existsSync(join(dirname(report.captures["desktop-light"]), `thumb-${theme}.jpg`))).toBe(true);
     expect(reportWords(report)).toMatch(/Nothing to fix.*do not check again/);
     const tool = await checker.tool("good");
     expect(tool.images).toHaveLength(2);
