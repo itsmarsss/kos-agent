@@ -138,7 +138,7 @@ read_kos() {
 
 # kos_jq args...: jq over what KOS wrote (on stdin), run as KOS, never as root.
 kos_jq() {
-  as_kos ${LIMIT[@]+"${LIMIT[@]}"} jq "$@"
+  as_kos ${LIMIT[@]+"${LIMIT[@]}"} env HOME=/nonexistent jq "$@"
 }
 
 # ---------------------------------------------------------------------------
@@ -251,6 +251,8 @@ git_problem() {
   stranger="$(find "$SRC/.git" "$SRC/.git/config" "$SRC/.git/hooks" -maxdepth 0 ! -user "$OWNER_UID" 2>/dev/null | head -n 1)"
   if [[ -n "$stranger" ]]; then
     echo "${stranger#"$ROOT"} is not root's"
+  elif grep -Eiq '^[[:space:]]*\[[[:space:]]*include' "$SRC/.git/config" 2>/dev/null; then
+    echo "the checkout's .git/config includes another file (include or includeIf); remove it, then run setup.sh --auto-update"
   elif [[ ! -f "$GIT_SEAL" ]]; then
     echo "nothing is sealed yet; run setup.sh --auto-update"
   elif [[ "$(git_seal)" != "$(cat "$GIT_SEAL")" ]]; then
@@ -305,6 +307,23 @@ github_get() {
     "$GITHUB_API/repos/$REPO_SLUG/commits/$1" 2>/dev/null || true
 }
 
+# github_all sha kind out: every page of a commit's check runs or check
+# suites, as {total, items}; fails on any answer but 200 or a short count.
+GITHUB_PAGES=10
+github_all() {
+  local sha="$1" kind="$2" out="$3" page=1 dir total=-1
+  dir="$(mktemp -d)"
+  while [[ "$page" -le "$GITHUB_PAGES" ]]; do
+    [[ "$(github_get "$sha/$kind?per_page=100&page=$page" "$dir/$page.json")" == 200 ]] || { rm -rf "$dir"; return 1; }
+    total="$(jq -r '.total_count | if type == "number" then . else -1 end' "$dir/$page.json" 2>/dev/null || echo -1)"
+    [[ "$total" =~ ^[0-9]+$ ]] || { rm -rf "$dir"; return 1; }
+    [[ $((page * 100)) -lt "$total" ]] || break
+    page=$((page + 1))
+  done
+  jq -s --arg key "${kind//-/_}" '{total: .[0].total_count, items: [.[][$key][]?]}' "$dir"/*.json >"$out" 2>/dev/null || { rm -rf "$dir"; return 1; }
+  rm -rf "$dir"
+}
+
 # ci_state sha: success, pending, failure, none (no checks), or unreachable
 # (GitHub not answering, or its rate limit). Every check run and every check
 # suite on the commit must have finished in success. A passed or failed
@@ -322,16 +341,16 @@ ci_state() {
   runs="$(mktemp)"
   suites="$(mktemp)"
   state=unreachable
-  if [[ "$(github_get "$sha/check-runs?per_page=100" "$runs")" == 200 && "$(github_get "$sha/check-suites?per_page=100" "$suites")" == 200 ]]; then
+  if github_all "$sha" check-runs "$runs" && github_all "$sha" check-suites "$suites"; then
+    # A suite with no check runs is an App installed on the repository that ran nothing on this commit.
     state="$(jq -rn --slurpfile r "$runs" --slurpfile s "$suites" '
-      def judge(list):
-        if (.total_count | type) != "number" or (list | type) != "array" then "unreachable"
-        elif .total_count == 0 then "none"
-        elif (list | length) != .total_count then "unreachable"
-        elif any(list[]; .status != "completed") then "pending"
-        elif all(list[]; .conclusion == "success") then "success"
+      def judge:
+        if .total == 0 then "none"
+        elif (.items | length) != .total then "unreachable"
+        elif any(.items[]; .status != "completed") then "pending"
+        elif all(.items[]; .conclusion == "success") then "success"
         else "failure" end;
-      [($r[0] | judge(.check_runs)), ($s[0] | judge(.check_suites))] as $both
+      [($r[0] | judge), ($s[0] | .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length) | judge)] as $both
       | if ($both | index("failure")) then "failure"
         elif ($both | index("unreachable")) then "unreachable"
         elif ($both | index("pending")) then "pending"
@@ -359,14 +378,24 @@ HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(
 HELD=()
 held_between() {
   HELD=()
-  local meta path
+  local meta path diff
+  diff="$(mktemp)"
+  # A diff git could not make holds the update: never taken unread.
+  if ! git_src diff --no-renames --no-ext-diff --no-textconv --raw -z "$1" "$2" >"$diff" 2>/dev/null; then
+    rm -f "$diff"
+    HELD=("(git could not list the changes)")
+    return
+  fi
   while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+    # Shown and logged: no control character of a name reaches the journal or the status.
+    path="${path//[[:cntrl:]]/?}"
     if [[ "$meta" == *120000* ]]; then
       HELD+=("$path (a symlink)")
     elif [[ "$path" =~ $HELD_FILES ]]; then
       HELD+=("$path")
     fi
-  done < <(git_src diff --no-renames --no-ext-diff --no-textconv --raw -z "$1" "$2" 2>/dev/null || true)
+  done <"$diff"
+  rm -f "$diff"
 }
 
 # held_json from to: HELD as a JSON array on one line.
@@ -409,6 +438,8 @@ config_problem() {
 seal() {
   local config git
   inspect_seal_inputs
+  ! grep -Eiq '^[[:space:]]*\[[[:space:]]*include' "$SRC/.git/config" 2>/dev/null ||
+    die "$KOS_DIR/src/.git/config includes another file (include or includeIf); remove it first"
   config="$(resolved_config)" || die "kosc config failed"
   [[ -n "$config" ]] || die "kosc config said nothing"
   git="$(git_seal)"
@@ -475,6 +506,23 @@ wait_healthy() {
     waited=$((waited + 5))
   done
   kos_get /api/health >/dev/null
+}
+
+# Free space an update needs, in KB, under /srv/kos and under Docker's root: a fetch and a build.
+MIN_FREE_KB="${KOS_UPDATE_MIN_FREE_KB:-5242880}"
+
+# space_problem: where there is too little room to fetch and build, or nothing.
+space_problem() {
+  local where free docker_root
+  docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+  for where in "$ROOT$KOS_DIR" ${docker_root:+"$docker_root"}; do
+    free="$(df -Pk "$where" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+    [[ "$free" =~ ^[0-9]+$ ]] || continue
+    if [[ "$free" -lt "$MIN_FREE_KB" ]]; then
+      echo "only $((free / 1048576)) GB free under ${where#"$ROOT"}; an update needs $((MIN_FREE_KB / 1048576)) GB"
+      return
+    fi
+  done
 }
 
 # run_logged what command...: quiet when it works; the last lines of its output to journald when it fails.
@@ -584,7 +632,7 @@ compose_ok() {
 }
 
 update() {
-  local target head built running ci old_image
+  local target head built running ci old_image old_previous
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -595,6 +643,12 @@ update() {
   running="$(running_revision)"
   built="$(cat "$BUILT_MARK" 2>/dev/null || true)"
   FROM="${running:-${built:-$head}}"
+  local space
+  space="$(space_problem)"
+  if [[ -n "$space" ]]; then
+    finish refused "" "$space"
+    return
+  fi
   if ! target="$(fetch_head)"; then
     wait_for "GitHub could not be reached"
     return
@@ -644,6 +698,7 @@ update() {
     write_status
     log "building $(short "$head")"
     old_image="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+    old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
     if ! run_logged "kosc build" "$KOSC" build; then
       state_set failed_sha "$head"
       finish failed "$head" "the build of $(short "$head") failed; KOS runs as it was (journalctl -u kos-update)"
@@ -651,6 +706,7 @@ update() {
     fi
     # The image before stays as kos:previous, the way back (docs/vm.md, Updates).
     [[ -z "$old_image" ]] || docker tag "$old_image" kos:previous
+    [[ -z "$old_previous" || "$old_previous" == "$old_image" ]] || state_set prune_image "$old_previous"
     printf '%s\n' "$head" >"$BUILT_MARK"
     state_set failed_sha ""
   fi
@@ -701,7 +757,20 @@ update() {
     return
   fi
   set_available "$target" "$head"
+  prune_images
   finish updated "$head"
+}
+
+# prune_images: once KOS runs well on the new image, the image before
+# kos:previous goes; kos:local and kos:previous stay. One in use stays too.
+prune_images() {
+  local image
+  image="$(state_get prune_image)"
+  [[ -n "$image" ]] || return 0
+  if docker image rm "$image" >/dev/null 2>&1; then
+    log "removed the image before kos:previous"
+  fi
+  state_set prune_image ""
 }
 
 # Hourly, when no update is due: whether a newer commit waits, for Settings.

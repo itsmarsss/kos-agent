@@ -60,7 +60,8 @@ case "$1" in
   rev-list) echo 3 ;;
   merge) for a; do c="$a"; done; echo "$c" >"$state/head" ;;
   # --raw -z: <state>/raw as it is, else a plain change of each line of <state>/changed.
-  diff) if [ -e "$state/raw" ]; then cat "$state/raw"; else while IFS= read -r f; do printf ':100644 100644 0000000 0000000 M\\0%s\\0' "$f"; done <"$state/changed"; fi ;;
+  diff) [ -e "$state/diff-fails" ] && exit 128
+    if [ -e "$state/raw" ]; then cat "$state/raw"; else while IFS= read -r f; do printf ':100644 100644 0000000 0000000 M\\0%s\\0' "$f"; done <"$state/changed"; fi ;;
   *) exit 1 ;;
 esac`,
   // GitHub: <state>/ci/<sha> is the answer, <sha>.code its status (200 unless said).
@@ -69,9 +70,13 @@ esac`,
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -w|-H|-m) shift ;; -K) config=1; shift ;; http*) url="$1" ;; esac; shift; done
 [ -n "$config" ] && cat >>"$state/curl-config"
 case "$url" in
-  https://api.github.com/*) kind=\${url##*/}; kind=\${kind%%[?]*}; sha=\${url%/check-*}; sha=\${sha##*/}
+  https://api.github.com/*) kind=\${url##*/}; kind=\${kind%%[?]*}; sha=\${url%/check-*}; sha=\${sha##*/}; page=\${url##*page=}
+    echo "$url" >>"$state/github"
     code=$(cat "$state/ci/$sha.code" 2>/dev/null || echo 200)
-    cat "$state/ci/$sha.$kind" >"$out" 2>/dev/null || echo '{}' >"$out"
+    # <sha>.<kind>.<page> for a later page; <sha>.<kind> is the first.
+    if [ -e "$state/ci/$sha.$kind.$page" ]; then cat "$state/ci/$sha.$kind.$page" >"$out"
+    elif [ "$page" = 1 ]; then cat "$state/ci/$sha.$kind" >"$out" 2>/dev/null || echo '{}' >"$out"
+    else echo '{}' >"$out"; fi
     printf %s "$code" ;;
   http://127.0.0.1:4317/api/status) [ -e "$state/kos-status" ] || exit 7; cat "$state/kos-status" ;;
   http://127.0.0.1:4317/api/health) [ -e "$state/kos-healthy" ] || exit 22; echo '{"ok":true}' ;;
@@ -79,8 +84,10 @@ case "$url" in
 esac`,
   docker: `case "$1 $2" in
   "inspect -f") case "$3" in *Labels*) cat "$state/running-rev" 2>/dev/null ;; *) cat "$state/running-image" 2>/dev/null || exit 1 ;; esac ;;
-  "image inspect") cat "$state/local-image" ;;
-  "tag "*) echo "$2 $3" >"$state/tagged" ;;
+  "image inspect") for a; do t="$a"; done
+    case "$t" in kos:previous) cat "$state/previous-image" 2>/dev/null || exit 1 ;; *) cat "$state/local-image" ;; esac ;;
+  "image rm") echo "$3" >>"$state/removed" ;;
+  "tag "*) echo "$2 $3" >"$state/tagged"; [ "$3" = kos:previous ] && echo "$2" >"$state/previous-image"; true ;;
   *) exit 1 ;;
 esac`,
 };
@@ -216,7 +223,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     // KOS's home is read and written as KOS.
     expect(calls()).toMatch(/setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs --reset-env -- .*head -c 1025 -- .*requests\/request\.json/);
     // What KOS wrote is parsed as KOS too.
-    expect(calls()).toMatch(/setpriv .* -- (timeout 10 )?jq -er --argjson now/);
+    expect(calls()).toMatch(/setpriv .* -- (timeout 10 )?env HOME=\/nonexistent jq -er --argjson now/);
 
     const again = tick();
     expect(again.code, again.out).toBe(0);
@@ -450,8 +457,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     ["an override beside the Compose file", "docker-compose.override.yml"],
     ["a Compose file anywhere", "deploy/extra/compose.yaml"],
     ["a non-ASCII held path", "packages/ünïcode/Dockerfile.dev"],
-    ["a name with a newline in it", "docker/a\nb"],
-  ])("holds %s", (_what, file) => {
+    ["a name with a newline in it", "docker/a\nb", "docker/a?b"],
+  ])("holds %s", (_what, file, shown = file) => {
     put("raw", `:100644 100644 0000000 0000000 M\0packages/ui/src/App.tsx\0:000000 100644 0000000 0000000 A\0${file}\0`);
     passed(NEW);
     idle();
@@ -459,8 +466,74 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     tick();
     expect(head()).toBe(OLD);
     expect(calls()).not.toContain("kosc build");
-    expect(status().available.held).toEqual([file]);
+    // Control characters of a name never reach the journal or the status.
+    expect(status().available.held).toEqual([shown]);
     expect(status().last.result).toBe("held");
+  });
+
+  it("holds the update when git cannot list the changes", () => {
+    put("diff-fails", "");
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    expect(head()).toBe(OLD);
+    expect(status().last).toMatchObject({ result: "held", error: "needs a hand update: it changes (git could not list the changes)" });
+  });
+
+  it("refuses a checkout whose git config includes another file", () => {
+    for (const include of ["[include]\n\tpath = /tmp/x\n", '[includeIf "gitdir:/srv/"]\n\tpath = /tmp/x\n']) {
+      writeFileSync(join(root, "srv/kos/src/.git/config"), `[core]\n\trepositoryformatversion = 0\n${include}`);
+      expect(tick("seal").code).toBe(1);
+      request({ v: 1, action: "update", at: Date.now() + Math.random(), by: "dashboard" });
+      tick();
+      expect(calls()).not.toMatch(/^git /m);
+      expect(status().last.error).toContain("includes another file");
+    }
+  });
+
+  it("reads every page of the checks, and fails on any of them", () => {
+    const runs = (n, conclusion = "success") => Array.from({ length: n }, (_, i) => ({ name: `job${i}`, status: "completed", conclusion }));
+    mkdirSync(stub("ci"), { recursive: true });
+    put(`ci/${NEW}.check-runs`, JSON.stringify({ total_count: 150, check_runs: runs(100) }));
+    put(`ci/${NEW}.check-runs.2`, JSON.stringify({ total_count: 150, check_runs: [...runs(49), ...runs(1, "failure")] }));
+    put(`ci/${NEW}.check-suites`, JSON.stringify({ total_count: 1, check_suites: [{ status: "completed", conclusion: "success", latest_check_runs_count: 150 }] }));
+    idle();
+    request();
+    tick();
+    expect(readFileSync(stub("github"), "utf8")).toContain("check-runs?per_page=100&page=2");
+    expect(head()).toBe(OLD);
+    expect(status().last.error).toContain("did not all pass");
+  });
+
+  it("leaves out a check suite of an App that ran nothing", () => {
+    checks(NEW, [["completed", "success"]]);
+    put(`ci/${NEW}.check-suites`, JSON.stringify({ total_count: 2, check_suites: [{ status: "completed", conclusion: "success", latest_check_runs_count: 1 }, { status: "queued", conclusion: null, latest_check_runs_count: 0 }] }));
+    idle();
+    request();
+    tick();
+    expect(head()).toBe(NEW);
+  });
+
+  it("does not fetch or build without room, and says how much", () => {
+    passed(NEW);
+    idle();
+    request();
+    tick("tick", { KOS_UPDATE_MIN_FREE_KB: String(1024 ** 4) });
+    expect(calls()).not.toMatch(/^git .*fetch/m);
+    expect(calls()).not.toContain("kosc build");
+    expect(status().last.error).toMatch(/^only \d+ GB free under \/srv\/kos; an update needs 1048576 GB$/);
+  });
+
+  it("removes the image before kos:previous once the update is good", () => {
+    put("previous-image", "sha256:image-older\n");
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    expect(status().last.result).toBe("updated");
+    expect(readFileSync(stub("removed"), "utf8").trim()).toBe("sha256:image-older");
+    expect(readFileSync(stub("previous-image"), "utf8").trim()).toBe("sha256:image-of-old");
   });
 
   it("holds a rename of a held file, read as a delete and an add", () => {
