@@ -1208,8 +1208,9 @@ button.row-lead:focus-visible { outline: 2px solid var(--accent); outline-offset
 @media (max-width: 640px) {
   .row { min-height: 60px; padding: 0 12px; }
   .row--one { min-height: 44px; }
-  /* A phone keeps the title its room: a row with a state says it, not when. */
-  .row-trail:has(.status-chip) > .row-end { display: none; }
+  /* A row with a state still says when: the time takes only its own width. */
+  .row-trail { gap: 8px; }
+  .row-end { min-width: 0; }
 }
 
 /* A group of rows in the settings card's frame: one border, hairlines between. */

@@ -6780,8 +6780,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 /* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
 .blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
 .blob-now.is-working { color: var(--accent); }
-.blob-now.is-needs-you { color: var(--warn); }
-.blob-now.is-error { color: var(--danger); }
+.blob-now.is-needs { color: var(--warn); }
+.blob-now.is-failed { color: var(--danger); }
 .agents-rows { display: flex; flex-direction: column; gap: 18px; }
 .agents-rows .unread-dot { flex: none; }
 .agents-editor { padding: 1rem; }

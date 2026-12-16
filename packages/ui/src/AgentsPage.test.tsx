@@ -4,7 +4,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { clearToasts, ToastHost } from "@kos/kit";
 
 import { api, type AgentInfo, type CronJob } from "./api.js";
-import { AgentsPage, blobShown, liveState, runsWhen, upTo } from "./AgentsPage.js";
+import { AgentsPage, blobShown, byState, rowTime, runsWhen, viewOf } from "./AgentsPage.js";
+import { blobChip, nowLine, tookWords } from "./blobstate.js";
 
 beforeAll(() => {
   // A desk: the pane beside the list.
@@ -21,41 +22,73 @@ const blob = (over: Partial<AgentInfo>): AgentInfo =>
   ({ name: "recap", description: "", brief: "", path: "blobs/recap/blob.md", folder: "blobs/recap", updatedAt: 0, conversationId: "agent:recap", thread: { id: "agent:recap", activity: "idle", unread: false, updatedAt: Date.now(), lastSaid: "Done. The notes folder holds two files." }, ...over }) as AgentInfo;
 const job = { id: 1, schedule: "0 17 * * 5", enabled: true, lastRunAt: 1, nextRunAt: null };
 
+const view = (a: AgentInfo, crons: CronJob[] = []) => viewOf(a, crons);
+const line = (a: AgentInfo, crons: CronJob[] = []): string => {
+  const v = view(a, crons);
+  return nowLine(a, v.state, v.last);
+};
+const thread = (activity: "working" | "needs-you" | "error" | "idle", lastSaid: string | null = null) => ({ id: "agent:recap", activity, unread: false, updatedAt: 0, lastSaid });
+const failedRun = (id: number) => [{ id, name: "blob.recap", schedule: "0 17 * * 5", type: "self_prompt", enabled: true, lastRuns: [{ id: 3, kind: "agent:recap", status: "error", error: "The model route answered 529, overloaded", startedAt: 1_000, durationMs: 500 }] }] as CronJob[];
+
 describe("a blob's line", () => {
   it("says its last run failed rather than quote a reply over failed steps", () => {
-    expect(upTo(blob({ job: { ...job, lastOutcome: { status: "error", error: "Its one step failed. files.read: ENOENT: no such file or directory, open '/w/notes/todo.md'" } } }))).toBe("Its last run failed: There is no file or folder called “todo.md”.");
+    expect(line(blob({ job: { ...job, lastOutcome: { status: "error", error: "Its one step failed. files.read: ENOENT: no such file or directory, open '/w/notes/todo.md'" } } }))).toBe("Its last run failed: There is no file or folder called “todo.md”.");
   });
 
   it("marks a reply from a run that finished with errors, and quotes a clean one", () => {
-    expect(upTo(blob({ job: { ...job, lastOutcome: { status: "partial", error: "1 of 2 steps failed." } } }))).toMatch(/^With errors: “Done\. The notes folder holds two files\.” · /);
-    expect(upTo(blob({ job: { ...job, lastOutcome: { status: "ok", error: null } } }))).toMatch(/^“Done\./);
+    expect(line(blob({ job: { ...job, lastOutcome: { status: "partial", error: "1 of 2 steps failed." } } }))).toMatch(/^With errors: “Done\. The notes folder holds two files\.” · /);
+    expect(line(blob({ job: { ...job, lastOutcome: { status: "ok", error: null } } }))).toMatch(/^“Done\./);
   });
 
   it("says when it runs, paused after its schedule", () => {
     expect(runsWhen(blob({}))).toBe("When asked");
     expect(runsWhen(blob({ job: { ...job, enabled: false } }))).toMatch(/· paused$/);
   });
+
+  it("says how long a run took in a few words", () => {
+    expect([500, 9_000, 42_000, 64_000, 120_000].map(tookWords)).toEqual(["took 0.5 s", "took 9 s", "took 42 s", "took 1 min 4 s", "took 2 min"]);
+  });
 });
 
-describe("a blob's live state", () => {
-  it("is Working, Needs you, Failed or Off, and nothing for a quiet one", () => {
-    const thread = (activity: "working" | "needs-you" | "error" | "idle") => ({ id: "agent:recap", activity, unread: false, updatedAt: 0, lastSaid: null });
-    expect(liveState(blob({ thread: thread("working") }))?.word).toBe("Working");
-    expect(liveState(blob({ thread: thread("needs-you") }))?.tone).toBe("needs");
-    expect(liveState(blob({ thread: thread("idle"), job: { ...job, lastOutcome: { status: "error", error: "x" } } }))?.word).toBe("Failed");
-    expect(liveState(blob({ thread: thread("idle"), job: { ...job, enabled: false } }))?.tone).toBe("off");
-    expect(liveState(blob({ thread: thread("idle"), job }))).toBeNull();
+describe("a blob's state", () => {
+  it("is Working, Needs you, Failed or Paused, and nothing for a quiet one", () => {
+    const chip = (a: AgentInfo, crons: CronJob[] = []) => blobChip(view(a, crons).state);
+    expect(chip(blob({ thread: thread("working") }))?.word).toBe("Working");
+    expect(chip(blob({ thread: thread("needs-you") }))?.tone).toBe("needs");
+    expect(chip(blob({ thread: thread("idle"), job: { ...job, lastOutcome: { status: "error", error: "x" } } }))?.word).toBe("Failed");
+    expect(chip(blob({ thread: thread("idle"), job: { ...job, enabled: false } }))?.word).toBe("Paused");
+    expect(chip(blob({ thread: thread("idle"), job }))).toBeNull();
   });
 
-  it("filters by state and by the words searched for", () => {
-    const working = blob({ name: "price-watch", description: "Flags a price jump", thread: { id: "x", activity: "working", unread: false, updatedAt: 0, lastSaid: null } });
+  it("reads a failed run from the schedule's runs, though the job's own last-run time is unset", () => {
+    const v = view(blob({ thread: thread("idle", "Done."), job: { ...job, id: 4, lastRunAt: null } }), failedRun(4));
+    expect(v.state).toBe("failed");
+    expect(v.last).toMatchObject({ at: 1_000, failed: true });
+    expect(nowLine(v.blob, v.state, v.last)).toBe("Its last run failed: The model route answered 529, overloaded");
+    expect(rowTime(v)).toBe(1_000);
+  });
+
+  it("dates a row by its last run, or for a blob with no schedule by when it last spoke, never by a thread touched without a word", () => {
+    expect(rowTime(view(blob({ job: { ...job, lastRunAt: 5_000 }, thread: { ...thread("working"), updatedAt: 9_000 } })))).toBe(5_000);
+    expect(rowTime(view(blob({ thread: { ...thread("idle", "Sorted."), updatedAt: 7_000 } })))).toBe(7_000);
+    expect(rowTime(view(blob({ thread: { ...thread("working"), updatedAt: 7_000 } })))).toBeNull();
+  });
+
+  it("filters by state and by the words searched for, Failed under Needs you and paused ones on a schedule", () => {
+    const working = view(blob({ name: "price-watch", description: "Flags a price jump", thread: { ...thread("working") } }));
     expect(blobShown(working, "working", "")).toBe(true);
     expect(blobShown(working, "needs", "")).toBe(false);
     expect(blobShown(working, "all", "price jump")).toBe(true);
     expect(blobShown(working, "all", "Price watch")).toBe(true);
     expect(blobShown(working, "all", "recap")).toBe(false);
-    expect(blobShown(blob({ job }), "scheduled", "")).toBe(true);
-    expect(blobShown(blob({ job: { ...job, enabled: false } }), "scheduled", "")).toBe(false);
+    expect(blobShown(view(blob({ job })), "scheduled", "")).toBe(true);
+    expect(blobShown(view(blob({ job: { ...job, enabled: false } })), "scheduled", "")).toBe(true);
+    expect(blobShown(view(blob({ thread: thread("error") })), "needs", "")).toBe(true);
+  });
+
+  it("orders working, then waiting, then failed, then the rest by name", () => {
+    const v = (name: string, activity: "working" | "needs-you" | "error" | "idle") => view(blob({ name, thread: { ...thread(activity), id: name } }));
+    expect([v("zed", "idle"), v("amy", "idle"), v("bob", "error"), v("cat", "needs-you"), v("dan", "working")].sort(byState).map((x) => x.blob.name)).toEqual(["dan", "cat", "bob", "amy", "zed"]);
   });
 });
 
@@ -94,7 +127,7 @@ describe("the Blobs page", () => {
     const show = within(screen.getByRole("group", { name: "Show" }));
     fireEvent.click(show.getByRole("button", { name: "Needs you 1" }));
     expect(names()).toEqual(["price-watch"]);
-    fireEvent.click(show.getByRole("button", { name: "All 3" }));
+    fireEvent.click(show.getByRole("button", { name: "All 4" }));
     expect(within(screen.getByRole("list", { name: "Can't be read" })).getByText("Does not read as a blob: no description")).toBeTruthy();
   });
 
@@ -102,9 +135,68 @@ describe("the Blobs page", () => {
     await page();
     fireEvent.change(screen.getByPlaceholderText("Search blobs"), { target: { value: "nothing like it" } });
     expect(screen.queryByRole("list", { name: "Yours" })).toBeNull();
-    expect(screen.getByText("No blobs match these words and filters.")).toBeTruthy();
+    expect(screen.getByText("No blobs match “nothing like it” and these filters.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(names()).toHaveLength(3);
+  });
+
+  it("counts what the search leaves, hides the unreadable under a filter, and walks to them with j", async () => {
+    await page();
+    const show = within(screen.getByRole("group", { name: "Show" }));
+    fireEvent.change(screen.getByPlaceholderText("Search blobs"), { target: { value: "price" } });
+    expect(show.getByRole("button", { name: "All 1" })).toBeTruthy();
+    expect(show.getByRole("button", { name: "Working 0" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Can't be read" })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("Search blobs"), { target: { value: "" } });
+    fireEvent.click(show.getByRole("button", { name: "Working 1" }));
+    expect(screen.queryByRole("list", { name: "Can't be read" })).toBeNull();
+    fireEvent.click(show.getByRole("button", { name: "All 4" }));
+    for (let i = 0; i < 4; i++) press("j");
+    expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("blobs/broken/blob.md");
+  });
+
+  it("clears the search with Escape and gives the focus back to the list", async () => {
+    await page();
+    const field = screen.getByPlaceholderText("Search blobs");
+    fireEvent.change(field, { target: { value: "price" } });
+    field.focus();
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect((field as HTMLInputElement).value).toBe("");
+    expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("price-watch");
+    press("j");
+    expect(document.activeElement?.closest("[data-row-id]")?.getAttribute("data-row-id")).toBe("inbox-sorter");
+  });
+
+  it("says how a run went once it has, not that it began", async () => {
+    const run = vi.spyOn(api, "runAgent").mockResolvedValue({ ok: false, error: "the model route answered 529" });
+    await page();
+    fireEvent.click(screen.getByRole("button", { name: "Recap" }));
+    const pane = screen.getByRole("complementary", { name: "Recap" });
+    await act(async () => {
+      fireEvent.click(within(pane).getByRole("button", { name: "Run now" }));
+    });
+    expect(run).toHaveBeenCalledWith("recap");
+    expect(await screen.findByText("Recap failed")).toBeTruthy();
+    expect(screen.queryByText(/is running|Recap ran/)).toBeNull();
+    run.mockResolvedValue({ ok: true });
+    await act(async () => {
+      fireEvent.click(within(pane).getByRole("button", { name: "Run now" }));
+    });
+    expect(await screen.findByText("Recap ran")).toBeTruthy();
+  });
+
+  it("says one state in the row, the pane's head, the Now line and the Last run fact", async () => {
+    vi.spyOn(api, "agents").mockResolvedValue({ agents: [blob({ name: "recap", job: { ...job, id: 4, lastRunAt: null }, thread: { ...thread("idle", "Done.") } })], invalid: [] });
+    render(<AgentsPage onOpen={vi.fn()} onChanged={() => undefined} crons={failedRun(4)} />);
+    await screen.findByRole("list", { name: "Yours" });
+    const row = screen.getByRole("list", { name: "Yours" }).querySelector('[data-row-id="recap"]')!;
+    expect(row.querySelector(".status-chip")?.textContent).toBe("Failed");
+    fireEvent.click(screen.getByRole("button", { name: "Recap" }));
+    const pane = screen.getByRole("complementary", { name: "Recap" });
+    expect(pane.querySelector(".pane-head .status-chip")?.textContent).toBe("Failed");
+    expect(within(pane).queryByText("On")).toBeNull();
+    expect(pane.querySelector(".blob-now")?.textContent).toBe("Its last run failed: The model route answered 529, overloaded");
+    expect(pane.querySelector(".facts")?.textContent).toMatch(/Last run.*failed/);
   });
 
   it("opens a row in the pane: what it is doing, its schedule, its last runs, its verbs and the danger line", async () => {

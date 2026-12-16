@@ -17,8 +17,10 @@ import {
   PaneSection,
   PauseIcon,
   PlayIcon,
+  ResumeIcon,
   Row,
   RowGroup,
+  RowsLoading,
   StatusChip,
   StatusPill,
   Tag,
@@ -28,13 +30,13 @@ import {
   usePaneMode,
   When,
   type ChipOption,
-  type StatusTone,
 } from "@kos/kit";
-import { errorWords, formatDuration, momentWords, stateOfRun, timeWords } from "@kos/shared";
+import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
+import { blobChip, blobStateOf, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
 import { hrefFor } from "./routes.js";
@@ -47,7 +49,8 @@ import { groupsOf } from "./ToolPicker.js";
  *
  * A blob is a folder under blobs/, and KOS makes them from a request. This
  * list is who works for the owner: the face, what it does and when it runs,
- * and at the right whether it is working, waiting on the owner or off. A row
+ * and at the right whether it is working, waiting on the owner, failed or
+ * paused, and when it last ran. Those at work or waiting come first. A row
  * opens its pane (what it is doing now, its schedule, its last runs, Run
  * now, Pause); Open its chat goes to its own page, its thread beside the
  * panel, so the Chats tab stays the owner's own chats.
@@ -65,51 +68,50 @@ export interface AgentsPageProps {
 
 const POLL_MS = 5000;
 
-/** A line of markdown as the words alone: no emphasis marks, no code ticks, no heading hashes. */
-function plain(text: string): string {
-  return text.replace(/[*_`]+/g, "").replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim();
-}
-
-/** One line on what it is up to: doing now beats said last. */
-export function upTo(a: AgentInfo): string {
-  // A host from before the list said what an agent was up to sends no thread.
-  const t = a.thread ?? { activity: "idle" as const, lastSaid: null, updatedAt: a.updatedAt, unread: false, id: a.conversationId };
-  if (t.activity === "working") return "Working now…";
-  if (t.activity === "needs-you") return "Waiting on you";
-  if (t.activity === "error") return `Its last turn failed${t.lastError ? `: ${errorWords(t.lastError)}` : ""}`;
-  // Its schedule's last run, judged by its steps: a reply of "Done." over steps that all failed is no news to quote.
-  const run = a.job?.lastOutcome;
-  if (run && stateOfRun(run.status) === "failed") return `Its last run failed: ${errorWords(run.error)}`;
-  if (t.lastSaid) return `${run?.status === "partial" ? "With errors: " : ""}“${plain(t.lastSaid)}” · ${timeWords(t.updatedAt)}`;
-  return "Nothing said yet";
-}
-
 /** When it runs, in a few words: its schedule, or when asked; paused said after. */
 export function runsWhen(a: AgentInfo): string {
   if (!a.job) return "When asked";
   return a.job.enabled ? scheduleWords(a.job.schedule) : `${scheduleWords(a.job.schedule)} · paused`;
 }
 
-/** Its live state, as the chip at its row's right: only what asks to be seen. */
-export function liveState(a: AgentInfo): { tone: StatusTone; word: string } | null {
-  const activity = a.thread?.activity;
-  if (activity === "working") return { tone: "working", word: "Working" };
-  if (activity === "needs-you") return { tone: "needs", word: "Needs you" };
-  if (activity === "error" || (a.job?.lastOutcome && stateOfRun(a.job.lastOutcome.status) === "failed")) return { tone: "failed", word: "Failed" };
-  if (a.job && !a.job.enabled) return { tone: "off", word: "Off" };
-  return null;
-}
-
 export type BlobFilter = "all" | "working" | "needs" | "scheduled";
 
-/** Whether a blob passes a filter and the words searched for. */
-export function blobShown(a: AgentInfo, filter: BlobFilter, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (q && !`${a.name} ${titleOf(a.name)} ${a.description}`.toLowerCase().includes(q)) return false;
-  if (filter === "working") return a.thread?.activity === "working";
-  if (filter === "needs") return a.thread?.activity === "needs-you";
-  if (filter === "scheduled") return Boolean(a.job?.enabled);
+/** A blob as the list reads it: its schedule's job, its last run, its state. */
+export interface BlobView {
+  blob: AgentInfo;
+  job: CronJob | undefined;
+  last: LastRun | null;
+  state: BlobState;
+}
+
+export function viewOf(a: AgentInfo, crons: readonly CronJob[]): BlobView {
+  const job = a.job ? crons.find((c) => c.id === a.job!.id) : undefined;
+  const last = lastRunOf(a, job);
+  return { blob: a, job, last, state: blobStateOf(a, last, job) };
+}
+
+const matches = (words: string, query: string): boolean => words.toLowerCase().includes(query.trim().toLowerCase());
+
+/** Whether a blob passes a filter and the words searched for. Needs you holds the failed too: both wait on the owner. */
+export function blobShown(v: BlobView, filter: BlobFilter, query: string): boolean {
+  const a = v.blob;
+  if (query.trim() && !matches(`${a.name} ${titleOf(a.name)} ${a.description}`, query)) return false;
+  if (filter === "working") return v.state === "working";
+  if (filter === "needs") return v.state === "needs" || v.state === "failed";
+  if (filter === "scheduled") return Boolean(a.job);
   return true;
+}
+
+/** Working first, then waiting on the owner, then failed, then the rest; by name within each. */
+export function byState(a: BlobView, b: BlobView): number {
+  return STATE_RANK[a.state] - STATE_RANK[b.state] || titleOf(a.blob.name).localeCompare(titleOf(b.blob.name));
+}
+
+/** When a row says it last did something: its last run, or for a blob with no schedule, when it last spoke. */
+export function rowTime(v: BlobView): number | null {
+  if (v.last?.at) return v.last.at;
+  if (!v.blob.job && v.blob.thread?.lastSaid) return v.blob.thread.updatedAt;
+  return null;
 }
 
 /**
@@ -130,6 +132,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [current, setCurrent] = useState<string | null>(null);
   const [editing, setEditing] = useState<AgentInfo | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Runs asked for here and not yet answered. */
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
 
@@ -153,25 +157,30 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     return () => clearInterval(t);
   }, [load]);
 
-  const all = useMemo(() => agents ?? [], [agents]);
-  const rows = useMemo(() => all.filter((a) => blobShown(a, filter, query)), [all, filter, query]);
-  const ids = useMemo(() => rows.map((a) => a.name), [rows]);
+  const views = useMemo(() => (agents ?? []).map((a) => viewOf(a, crons)).sort(byState), [agents, crons]);
+  const all = useMemo(() => views.map((v) => v.blob), [views]);
+  const rows = useMemo(() => views.filter((v) => blobShown(v, filter, query)), [views, filter, query]);
+  // What cannot be read is listed only unfiltered, and under a search only when its name matches.
+  const unreadable = useMemo(() => (filter === "all" ? invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)) : []), [invalid, filter, query]);
+  const ids = useMemo(() => rows.map((v) => v.blob.name), [rows]);
+  const keyIds = useMemo(() => [...ids, ...unreadable.map((bad) => bad.path)], [ids, unreadable]);
   const choice = useChoice(ids);
-  const blob = shown === null ? undefined : all.find((a) => a.name === shown);
+  const shownView = shown === null ? undefined : views.find((v) => v.blob.name === shown);
   // A blob gone from the list (deleted elsewhere) takes its pane with it.
   useEffect(() => {
-    if (shown !== null && agents !== null && !blob) setShown(null);
-  }, [shown, agents, blob]);
+    if (shown !== null && agents !== null && !shownView) setShown(null);
+  }, [shown, agents, shownView]);
   const close = useCallback(() => setShown(null), []);
   // Over the list or in its place, the pane is somewhere Back returns from.
-  useBackCloses(blob !== undefined && mode !== "beside", close);
+  useBackCloses(shownView !== undefined && mode !== "beside", close);
 
-  const count = (f: BlobFilter): number => all.filter((a) => blobShown(a, f, "")).length;
+  // The counts follow the search, so a chip never offers more than it shows.
+  const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
   const chips: ChipOption<BlobFilter>[] = [
-    ["all", <>All <Count n={all.length} /></>],
+    ["all", <>All <Count n={count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length)} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
-    ["needs", <>Needs you <Count n={count("needs")} /></>],
-    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>],
+    ["needs", <>Needs you <Count n={count("needs")} /></>, "Waiting on you, or failed"],
+    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, paused ones too"],
   ];
 
   /** Act, then read the list again; a failure is said in a toast. */
@@ -200,10 +209,24 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     toast.success(`${on ? "Resumed" : "Paused"} ${what}`, { action: { label: "Undo", run: () => void act(() => flip(!on)) } });
   };
 
+  /** Run its schedule's prompt now: a toast that says how the run went once it has, not that it began. */
   const runNow = (a: AgentInfo): void => {
-    void act(() => api.runAgent(a.name)).then((ok) => {
-      if (ok) toast.success(`${titleOf(a.name)} is running`);
+    const title = titleOf(a.name);
+    setRunning((was) => new Set([...was, a.name]));
+    const work = api.runAgent(a.name).then((r) => {
+      if (!r.ok) throw new Error(r.error ?? "the run did not finish");
+      return r;
     });
+    // Read again soon, so its row turns Working while the run goes on.
+    window.setTimeout(() => void load(), 600);
+    void toast
+      .promise(work, { pending: `Running ${title}`, success: `${title} ran`, error: `${title} failed` })
+      .catch(() => undefined)
+      .finally(() => {
+        setRunning((was) => new Set([...was].filter((n) => n !== a.name)));
+        void load();
+        onChanged();
+      });
   };
 
   const remove = (which: readonly AgentInfo[]): void => {
@@ -215,16 +238,21 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     });
   };
 
+  const openFile = (path: string): void => {
+    window.location.hash = hrefFor({ name: "files", path });
+  };
+  const isBlob = (id: string): boolean => ids.includes(id);
   const byName = (id: string): AgentInfo | undefined => all.find((a) => a.name === id);
   useListKeys({
-    ids,
+    ids: keyIds,
     current,
     setCurrent,
     list,
-    enabled: !(mode === "page" && blob) && editing === null && open !== "new",
-    onOpen: (id) => setShown(id),
-    onPreview: (id) => setShown((was) => (was === id ? null : id)),
-    onChoose: (id, extend) => choice.toggle(id, extend),
+    enabled: !(mode === "page" && shownView) && editing === null && open !== "new",
+    onOpen: (id) => (isBlob(id) ? setShown(id) : openFile(id)),
+    onPreview: (id) => (isBlob(id) ? setShown((was) => (was === id ? null : id)) : openFile(id)),
+    onChoose: (id, extend) => isBlob(id) && choice.toggle(id, extend),
+    onExtend: (to, from) => isBlob(to) && isBlob(from) && choice.extend(to, from),
     onChooseAll: choice.all,
     onEscape: () => {
       if (shown !== null) {
@@ -238,37 +266,41 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       return false;
     },
     onEdit: (id) => setEditing(byName(id) ?? null),
-    verbs: { o: (id) => onOpen(id) },
+    verbs: { o: (id) => isBlob(id) && onOpen(id) },
   });
 
   const chosen = all.filter((a) => choice.chosen.has(a.name));
-  const state = listState(agents !== null, all.length + invalid.length, rows.length);
-
-  const bar = (
-    <PageBar
-      title="Blobs"
-      {...(agents ? { count: agents.length } : {})}
-      search={{ value: query, onChange: setQuery, noun: "blobs" }}
-      primary={
-        <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
-          New blob
-        </button>
-      }
-    />
+  const state = listState(agents !== null, all.length + invalid.length, rows.length + unreadable.length);
+  /** Out of the search, onto the list: the row the keys were on, which stays theirs. */
+  const toFocus = (): void => {
+    const row = list.current?.querySelector<HTMLElement>("[data-row-main][tabindex='0']");
+    const id = row?.closest<HTMLElement>("[data-row-id]")?.dataset.rowId;
+    if (!row || !id) return;
+    setCurrent(id);
+    row.focus();
+  };
+  const newBlob = (
+    <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
+      New blob
+    </button>
   );
+
+  const bar = <PageBar title="Blobs" {...(agents ? { count: agents.length + invalid.length } : {})} search={{ value: query, onChange: setQuery, noun: "blobs", onEscape: toFocus }} primary={newBlob} />;
+
+  // Only the verbs that apply, the one that applies to more of them first.
+  const pausable = chosen.filter((a) => a.job?.enabled);
+  const resumable = chosen.filter((a) => a.job && !a.job.enabled);
+  const bulkVerbs = [
+    pausable.length > 0 && { n: pausable.length, el: <button key="pause" type="button" className="btn btn--sm" disabled={busy} onClick={() => void setOn(chosen, false)}>Pause</button> },
+    resumable.length > 0 && { n: resumable.length, el: <button key="resume" type="button" className="btn btn--sm" disabled={busy} onClick={() => void setOn(chosen, true)}>Resume</button> },
+  ]
+    .filter((v): v is { n: number; el: ReactElement } => Boolean(v))
+    .sort((a, b) => b.n - a.n)
+    .map((v) => v.el);
   const filterRow =
     chosen.length > 0 ? (
       <BulkBar count={chosen.length} noun={{ one: "blob", many: "blobs" }} onClear={choice.clear}>
-        {chosen.some((a) => a.job?.enabled) && (
-          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void setOn(chosen, false)}>
-            Pause
-          </button>
-        )}
-        {chosen.some((a) => a.job && !a.job.enabled) && (
-          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void setOn(chosen, true)}>
-            Resume
-          </button>
-        )}
+        {bulkVerbs}
         <ConfirmButton
           label="Delete"
           confirmLabel={chosen.length === 1 ? "Delete for good" : `Delete all ${chosen.length}`}
@@ -278,9 +310,10 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         />
       </BulkBar>
     ) : (
-      all.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "Ask KOS for a new one in any chat" } : {})} />
+      all.length + invalid.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "Ask KOS for a new one in any chat" } : {})} />
     );
 
+  const paneBlob = shownView?.blob;
   return (
     <div className="agents">
       {error && <p className="ops-alert ops-alert--err">{error}</p>}
@@ -289,33 +322,35 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         filter={filterRow}
         mode={mode}
         pane={
-          blob && (
+          shownView &&
+          paneBlob && (
             <BlobPane
-              blob={blob}
-              job={crons.find((c) => c.id === blob.job?.id)}
+              view={shownView}
               busy={busy}
+              running={running.has(paneBlob.name)}
               onClose={close}
-              onOpenChat={() => onOpen(blob.name)}
-              onRun={() => runNow(blob)}
-              onSetOn={(on) => void setOn([blob], on)}
-              onEdit={() => setEditing(blob)}
-              onDelete={() => remove([blob])}
-              onTrust={() => act(() => api.trustChat(blob.conversationId)).then(() => undefined)}
+              onOpenChat={() => onOpen(paneBlob.name)}
+              onRun={() => runNow(paneBlob)}
+              onSetOn={(on) => void setOn([paneBlob], on)}
+              onEdit={() => setEditing(paneBlob)}
+              onDelete={() => remove([paneBlob])}
+              onTrust={() => act(() => api.trustChat(paneBlob.conversationId)).then(() => undefined)}
             />
           )
         }
       >
         <div ref={list} className="agents-rows">
-          {state === "loading" && <EmptyState loading itemHeight={56} />}
+          {state === "loading" && <RowsLoading label="Blobs" />}
           {state === "empty" && (
-            <EmptyState title="No blobs yet">
-              A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one with New blob.
+            <EmptyState title="No blobs yet" action={newBlob}>
+              A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one here.
             </EmptyState>
           )}
           {state === "no-match" && (
             <EmptyState
               query={{
                 noun: "blobs",
+                words: query,
                 onClear: () => {
                   setQuery("");
                   setFilter("all");
@@ -325,29 +360,29 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           )}
           {rows.length > 0 && (
             <RowGroup title="Yours" count={rows.length}>
-              {rows.map((a) => (
+              {rows.map((v) => (
                 <BlobRow
-                  key={a.name}
-                  blob={a}
-                  open={a.name === shown}
-                  chosen={choice.chosen.has(a.name)}
-                  current={a.name === (current !== null && ids.includes(current) ? current : ids[0])}
-                  busy={busy}
+                  key={v.blob.name}
+                  view={v}
+                  open={v.blob.name === shown}
+                  chosen={choice.chosen.has(v.blob.name)}
+                  current={v.blob.name === (current !== null && keyIds.includes(current) ? current : keyIds[0])}
+                  busy={busy || running.has(v.blob.name)}
                   onOpen={(id) => {
                     setCurrent(id);
                     setShown(id);
                   }}
                   onChoose={choice.toggle}
-                  onOpenChat={() => onOpen(a.name)}
-                  onRun={() => runNow(a)}
-                  onSetOn={(on) => void setOn([a], on)}
+                  onOpenChat={() => onOpen(v.blob.name)}
+                  onRun={() => runNow(v.blob)}
+                  onSetOn={(on) => void setOn([v.blob], on)}
                 />
               ))}
             </RowGroup>
           )}
-          {invalid.length > 0 && (
-            <RowGroup title="Can't be read" count={invalid.length}>
-              {invalid.map((bad) => (
+          {unreadable.length > 0 && (
+            <RowGroup title="Can't be read" count={unreadable.length}>
+              {unreadable.map((bad) => (
                 <Row
                   key={bad.path}
                   id={bad.path}
@@ -356,8 +391,10 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
                   lead={<span aria-hidden="true">!</span>}
                   tone="warn"
                   meta={[`Does not read as a blob: ${bad.reason}`]}
-                  onOpen={() => {
-                    window.location.hash = hrefFor({ name: "files", path: bad.path });
+                  current={bad.path === current}
+                  onOpen={(id) => {
+                    setCurrent(id);
+                    openFile(id);
                   }}
                 />
               ))}
@@ -396,7 +433,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 }
 
 interface BlobRowProps {
-  blob: AgentInfo;
+  view: BlobView;
   open: boolean;
   chosen: boolean;
   current: boolean;
@@ -409,12 +446,12 @@ interface BlobRowProps {
 }
 
 /** A blob as a row: its face, what it does and when, its live state and when it last ran; its verbs under the pointer. */
-function BlobRow({ blob: a, open, chosen, current, busy, onOpen, onChoose, onOpenChat, onRun, onSetOn }: BlobRowProps): ReactElement {
+function BlobRow({ view, open, chosen, current, busy, onOpen, onChoose, onOpenChat, onRun, onSetOn }: BlobRowProps): ReactElement {
+  const a = view.blob;
   const title = titleOf(a.name);
-  const live = liveState(a);
-  const paused = Boolean(a.job && !a.job.enabled);
-  const working = a.thread?.activity === "working";
-  const at = a.job?.lastRunAt ?? a.thread?.updatedAt;
+  const chip = blobChip(view.state);
+  const paused = view.state === "paused" || Boolean(a.job && !a.job.enabled);
+  const at = rowTime(view);
   return (
     <Row
       id={a.name}
@@ -428,8 +465,8 @@ function BlobRow({ blob: a, open, chosen, current, busy, onOpen, onChoose, onOpe
       lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       bareLead
       meta={[a.description, runsWhen(a)]}
-      status={live && <StatusChip tone={live.tone} word={live.word} quiet />}
-      time={working ? "now" : at ? <When at={at} /> : ""}
+      status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
+      time={at !== null ? <When at={at} /> : ""}
       actions={
         <>
           <IconButton tone="bare" label={`Open ${title}'s chat`} onClick={onOpenChat}>
@@ -441,8 +478,8 @@ function BlobRow({ blob: a, open, chosen, current, busy, onOpen, onChoose, onOpe
             </IconButton>
           )}
           {a.job && (
-            <IconButton tone="bare" label={paused ? `Resume ${title}` : `Pause ${title}`} disabled={busy} onClick={() => onSetOn(paused)}>
-              {paused ? <PlayIcon size={13} title="" /> : <PauseIcon size={13} title="" />}
+            <IconButton tone="bare" label={paused ? `Resume ${title}'s schedule` : `Pause ${title}'s schedule`} disabled={busy} onClick={() => onSetOn(paused)}>
+              {paused ? <ResumeIcon size={13} title="" /> : <PauseIcon size={13} title="" />}
             </IconButton>
           )}
         </>
@@ -457,9 +494,10 @@ function BlobRow({ blob: a, open, chosen, current, busy, onOpen, onChoose, onOpe
 }
 
 interface BlobPaneProps {
-  blob: AgentInfo;
-  job: CronJob | undefined;
+  view: BlobView;
   busy: boolean;
+  /** A run asked for here, not yet answered. */
+  running: boolean;
   onClose: () => void;
   onOpenChat: () => void;
   onRun: () => void;
@@ -469,16 +507,30 @@ interface BlobPaneProps {
   onTrust: () => Promise<void>;
 }
 
+/** The Last run fact: when, and that it failed when it did. */
+function lastRunFact(last: LastRun | null): ReactElement | string {
+  if (!last) return lastRunWords(null);
+  if (last.at === null) return last.failed ? "Failed" : lastRunWords(null);
+  return last.failed ? (
+    <>
+      <When at={last.at} /> · failed
+    </>
+  ) : (
+    <When at={last.at} />
+  );
+}
+
 /** What a row opens: what it is doing now, its schedule and reach, its last runs, and what can be done with it. */
-function BlobPane({ blob: a, job, busy, onClose, onOpenChat, onRun, onSetOn, onEdit, onDelete, onTrust }: BlobPaneProps): ReactElement {
+function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, onEdit, onDelete, onTrust }: BlobPaneProps): ReactElement {
+  const { blob: a, job, last, state } = view;
   const title = titleOf(a.name);
   const paused = Boolean(a.job && !a.job.enabled);
-  const live = liveState(a);
+  const chip = blobChip(state);
   const runs = job?.lastRuns ?? [];
   const facts = [
     { label: "Schedule", value: a.job ? scheduleWords(a.job.schedule) : "When asked" },
-    ...(a.job ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : paused ? "When it is on" : "On its schedule" }] : []),
-    ...(a.job ? [{ label: "Last run", value: a.job.lastRunAt ? <When at={a.job.lastRunAt} /> : lastRunWords(null) }] : []),
+    ...(a.job ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : paused ? "When it is resumed" : "On its schedule" }] : []),
+    ...(a.job ? [{ label: "Last run", value: lastRunFact(last) }] : []),
     { label: "Reports", value: a.report === "always" ? "Each run, to you" : "When it has news" },
     { label: "Model", value: a.task === "cheap" ? "Cheap model" : "Thinking model" },
   ];
@@ -487,15 +539,16 @@ function BlobPane({ blob: a, job, busy, onClose, onOpenChat, onRun, onSetOn, onE
       title={title}
       mark={<Face seed={a.name} look={a.face ?? {}} size={36} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       sub={a.description}
-      pill={a.job && <StatusPill state={paused ? "off" : "on"} />}
-      {...(live ? { status: { tone: live.tone, word: live.word } } : {})}
+      // One state, the row's: what asks for attention, else On while its schedule runs.
+      pill={chip ? <StatusChip tone={chip.tone} word={chip.word} quiet /> : a.job && <StatusPill state="on" />}
+      {...(chip ? { status: chip } : {})}
       backLabel="Blobs"
       onClose={onClose}
       primary={
         <>
           {a.job && (
-            <button type="button" className="btn" disabled={busy} onClick={onRun}>
-              Run now
+            <button type="button" className="btn" disabled={busy || running} onClick={onRun}>
+              {running ? "Running…" : "Run now"}
             </button>
           )}
           <button type="button" className="btn btn--primary" onClick={onOpenChat}>
@@ -524,7 +577,7 @@ function BlobPane({ blob: a, job, busy, onClose, onOpenChat, onRun, onSetOn, onE
       }
     >
       <PaneSection label="Now">
-        <p className={`blob-now is-${a.thread?.activity ?? "idle"}`}>{upTo(a)}</p>
+        <p className={`blob-now is-${state}`}>{nowLine(a, state, last)}</p>
         {/* Its history is its memory, so its taint stays with it until you trust it again. */}
         <ChatFlags key={a.conversationId} tainted={a.thread?.tainted} onTrust={onTrust} />
       </PaneSection>
@@ -560,7 +613,7 @@ function BlobPane({ blob: a, job, busy, onClose, onOpenChat, onRun, onSetOn, onE
                     title={momentWords(r.startedAt)}
                     meta={failed && r.error ? [errorWords(r.error)] : []}
                     status={<StatusPill state={stateOfRun(r.status)} />}
-                    time={r.durationMs ? formatDuration(r.durationMs) : <When at={r.startedAt} />}
+                    time={r.durationMs ? tookWords(r.durationMs) : ""}
                   />
                 );
               })}
