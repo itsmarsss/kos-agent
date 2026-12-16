@@ -329,6 +329,10 @@ could have triggered.
 | Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
 | Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
 | Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
+| Dec 15 | #663 re-audit | L | A revoked session's socket was sent a close and kept handling messages for up to 30 s while the close waited on the other end. | Cut at once after the close, and a socket not open hears nothing. |
+| Dec 15 | #663 re-audit | L, injection | The browser tools checked for KOS only where a call ended: a visit's earlier page, an act's steps after one landed on KOS, and a watch read whatever a redirect reached, so a public page redirecting to the dashboard handed back its text. | Checked at every landing of a visit, before each step of every act (not only one held to a site or grant), after a failed or stopped act, and where a watch lands, before it is read or kept. |
+| Dec 15 | #663 re-audit | L | KOS for Chrome compared loopback names literally, so KOS paired as 127.0.0.1 was not known at localhost. | Every loopback name (localhost, *.localhost, 127.0.0.0/8, ::1) is one host for the match. |
+| Dec 15 | #663 re-audit | L, injection | A browsing grant could name KOS's own host. | Refused for any name KOS is reached by, with or without "www.", on any port. |
 | Dec 15 | #663 audit | H, injection | The browser tools' guard against opening KOS knew only loopback names on KOS's ports, so in a KOS for Chrome session an injected step could open the dashboard by its tailnet name, signed in by the remembered cookie or an open tab, and approve its own asks. | The guard takes every name KOS is reached by; KOS for Chrome treats a paired KOS's own pages as hidden sites, for navigation and for tabs already there. |
 | Dec 15 | #663 audit | M | A revoked session's open dashboard socket stayed open: the socket checks its proof only at the upgrade. | Sockets are tagged with the session that opened them and closed on revoke, revoke-all and sign-out; `/api/sign` signs only for the token, so no ticket outlives a cookie. A new token needs a restart, which closes every socket. |
 | Dec 15 | #663 audit | L | A missing Sec-Fetch-Site counted as allowed, so over plain http on a network name a page on the sites port could send reads the cookie counted for. | The cookie counts for nothing when Origin or Referer names another origin; Remember is offered and honoured only over https or on this machine. |
@@ -628,6 +632,18 @@ What it does and does not hold:
   port and the sites port after it)
   are treated as hidden sites, so no navigation goes there and no command
   works a tab that is on one, a tab the owner already had open included.
+  The tools check where the tab is at every landing (each page of a visit,
+  before each step of an act, a watch's page before it is read), not only
+  where a call ends.
+- **Accepted, for the record.** The browser guards read where a tab is and
+  then act, so a page that navigates itself in the moment between the two
+  (a timer, a slow redirect) can put one step on KOS before the next check
+  stops the run; what that step saw is not handed back, since every call
+  is checked again where it ends. And whether a plain (non-`__Host-`)
+  cookie counts is judged by the request's Host header, which the client
+  writes: a forged `Host: localhost` from the LAN makes such a cookie
+  count, but a browser makes one only on this machine and never sends it
+  elsewhere, so whoever could send it already holds the session.
 - **Changes still need the dashboard's Origin.** A change proved by the
   cookie must carry an Origin, and `crossSiteWrite` holds it to the
   dashboard's own host, as for any change; one with none is refused.
