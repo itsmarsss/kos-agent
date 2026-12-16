@@ -686,8 +686,9 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
             }
           : {}),
         // Every tool is loaded up front: with tool search on, each turn spent a
-        // model call finding KOS's own tools before it could use one.
-        env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false" },
+        // model call finding KOS's own tools before it could use one. No forks:
+        // a full-context copy of the turn is never a helper KOS asked for.
+        env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_FORK_SUBAGENT: "0" },
         // The hand-on goes in front of the closing reply rule, which stays the last thing said.
         systemPrompt: { type: "preset", preset: "claude_code", append: split.agent ? beforeReply(options.system, SCREEN_HANDOFF) : options.system },
       },

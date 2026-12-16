@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { announce } from "@kos/kit";
+import { announce, toast } from "@kos/kit";
 
 import { api, type Attachment } from "../api.js";
 import { readFile } from "../Attachments.js";
@@ -16,13 +16,6 @@ import { joinPath, nameOf, parentOf, within } from "./model.js";
 /** The most one file may be, as the server takes it (FILE_MAX_BYTES). */
 export const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 
-/** A word on what just happened, with a way back when there is one. */
-export interface Notice {
-  text: string;
-  tone: "ok" | "err";
-  undo?: () => void;
-}
-
 export interface FinderOps {
   rename: (path: string, name: string) => Promise<string | undefined>;
   newFolder: (dir: string, name: string) => Promise<string | undefined>;
@@ -34,22 +27,23 @@ export interface FinderOps {
   copyPath: (paths: string[]) => void;
   /** How far through a batch of uploads, while one runs. */
   uploading: { done: number; total: number } | null;
-  notice: Notice | null;
-  /** Say what was done elsewhere (the trash's Restore), as the notice every op uses. */
+  /** Say what was done elsewhere (the trash's Restore), as every op does. */
   say: (text: string) => void;
-  dismiss: () => void;
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(dir === "." ? "" : dir, file) }: { onChanged: () => void; send?: (file: Attachment, dir: string) => Promise<unknown> }): FinderOps {
-  const [notice, setNotice] = useState<Notice | null>(null);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
-  const fail = (err: unknown): void => setNotice({ text: message(err), tone: "err" });
-  const say = (text: string, undo?: () => void): void => setNotice({ text, tone: "ok", ...(undo ? { undo } : {}) });
+  const fail = (err: unknown): void => void toast.error(err);
+  const say = (text: string, undo?: () => void): void => void toast.success(text, undo ? { action: { label: "Undo", run: undo } } : {});
+
+  /** What failed, said once: how many under what was being done, then each by name and why. */
+  const failedAt = (doing: string, failed: string[], noun = "item"): void =>
+    void toast.error(`Could not ${doing} ${failed.length} ${noun}${failed.length === 1 ? "" : "s"}`, { description: failed.join(" · ") });
 
   /** Each path in turn; what failed is said once, by name. */
-  const each = async <T,>(paths: string[], work: (path: string) => Promise<T>): Promise<T[]> => {
+  const each = async <T,>(doing: string, paths: string[], work: (path: string) => Promise<T>): Promise<T[]> => {
     const done: T[] = [];
     const failed: string[] = [];
     for (const path of paths) {
@@ -60,7 +54,7 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
       }
     }
     onChanged();
-    if (failed.length) setNotice({ text: failed.join(" · "), tone: "err" });
+    if (failed.length) failedAt(doing, failed);
     return done;
   };
 
@@ -76,7 +70,7 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
         const done = await api.renameFile(path, joinPath(parentOf(path), clean));
         onChanged();
         say(`Renamed to ${clean}`, () => {
-          void each([done.path], (p) => api.renameFile(p, path)).then((back) => back.length && setNotice(null));
+          void each("rename", [done.path], (p) => api.renameFile(p, path));
         });
         return done.path;
       } catch (err) {
@@ -97,7 +91,7 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
       }
     },
     duplicate: async (paths) => {
-      const made = await each(paths, async (p) => (await api.copyFile(p)).path);
+      const made = await each("duplicate", paths, async (p) => (await api.copyFile(p)).path);
       if (made.length) announce(made.length === 1 ? `Duplicated as ${nameOf(made[0]!)}` : `Duplicated ${made.length} items`);
       return made;
     },
@@ -105,19 +99,19 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
       // Not into itself, and not where it already is.
       const moving = paths.filter((p) => !within(dir, p) && parentOf(p) !== dir);
       if (!moving.length) return;
-      const moved = await each(moving, async (p) => ({ from: p, to: (await api.renameFile(p, joinPath(dir, nameOf(p)))).path }));
+      const moved = await each("move", moving, async (p) => ({ from: p, to: (await api.renameFile(p, joinPath(dir, nameOf(p)))).path }));
       if (!moved.length) return;
       say(`Moved ${moved.length === 1 ? nameOf(moved[0]!.from) : `${moved.length} items`} to ${dir === "." ? "the workspace" : nameOf(dir)}`, () => {
         const back = new Map(moved.map((m) => [m.to, m.from]));
-        void each([...back.keys()], (to) => api.renameFile(to, back.get(to)!)).then((done) => done.length === moved.length && setNotice(null));
+        void each("move back", [...back.keys()], (to) => api.renameFile(to, back.get(to)!));
       });
     },
     trash: async (paths) => {
-      const items = await each(paths, (p) => api.trashFile(p));
+      const items = await each("move to the Trash", paths, (p) => api.trashFile(p));
       if (!items.length) return;
       say(`Moved ${items.length === 1 ? items[0]!.name : `${items.length} items`} to the Trash`, () => {
-        // Only a full put-back clears the word; a failure's own words stay.
-        void each(items.map((i) => i.id), (id) => api.restoreFile(id)).then((back) => back.length === items.length && setNotice(null));
+        // A put-back that fails says so by name, as any op does.
+        void each("put back", items.map((i) => i.id), (id) => api.restoreFile(id));
       });
     },
     upload: async (files, dir) => {
@@ -135,7 +129,7 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
       }
       setUploading(null);
       onChanged();
-      if (failed.length) setNotice({ text: failed.join(" · "), tone: "err" });
+      if (failed.length) failedAt("upload", failed, "file");
       else if (fits.length) say(`Uploaded ${fits.length === 1 ? fits[0]!.name : `${fits.length} files`}`);
     },
     download: (paths) => {
@@ -144,12 +138,10 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
     copyPath: (paths) => {
       void navigator.clipboard
         .writeText(paths.join("\n"))
-        .then(() => say(paths.length === 1 ? "Copied the path" : `Copied ${paths.length} paths`))
+        .then(() => void toast(paths.length === 1 ? "Copied the path" : `Copied ${paths.length} paths`))
         .catch(fail);
     },
     uploading,
-    notice,
     say: (text) => say(text),
-    dismiss: () => setNotice(null),
   };
 }

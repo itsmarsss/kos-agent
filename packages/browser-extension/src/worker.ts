@@ -15,7 +15,7 @@ import { readPage } from "./page.js";
 import { aimOf, middleOf } from "./pointer.js";
 import { adding, readPairings, removing, replacedBy, shownOf, type Paired } from "./pairings.js";
 import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
-import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds } from "./relay.js";
+import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds } from "./relay.js";
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
@@ -138,7 +138,7 @@ const GROUP = "KOS";
 /** The overlay as each frame is given it, in its own world. */
 const OVERLAY_SOURCE = `(${installOverlay.toString()})(${JSON.stringify(CURSOR)})`;
 /** Each tab's frames in processes of their own, which the overlay reports the owner's hand from too. */
-const handFrames = new HandFrames((target, method, params) => chrome.debugger.sendCommand(target, method, params), { source: OVERLAY_SOURCE, world: WORLD, binding: BINDING }, (url) => isHidden(url, settings.hiddenSites));
+const handFrames = new HandFrames((target, method, params) => chrome.debugger.sendCommand(target, method, params), { source: OVERLAY_SOURCE, world: WORLD, binding: BINDING }, (url) => offLimits(url));
 
 let pairings: Paired[] = [];
 let settings: ExtensionSettings = DEFAULTS;
@@ -604,7 +604,16 @@ function stillIn(s: Session, tab: number): void {
   if (!s.tabs.has(tab)) throw new CallError("tab", "that tab is not one KOS was given");
 }
 
+/**
+ * Whether KOS may not see or work on a page in this Chrome: a site the owner
+ * hid, or a paired KOS's own dashboard or sites, where the owner is signed in.
+ */
+function offLimits(url: string): boolean {
+  return isHidden(url, settings.hiddenSites) || isKosPage(url, pairings.map((p) => p.url));
+}
+
 function hiddenError(url: string): CallError {
+  if (isKosPage(url, pairings.map((p) => p.url))) return new CallError("hidden_site", `${new URL(url).host} is KOS's own dashboard or sites, which KOS never works on in your Chrome`);
   return new CallError("hidden_site", `${new URL(url).host} is hidden from KOS in this Chrome`);
 }
 
@@ -830,7 +839,7 @@ async function listTabs(): Promise<ListedTab[]> {
     };
     // A tab on a hidden site, or on a page that is not on the web (a file, one of Chrome's own), is KOS's to know of, and nothing more.
     const url = tab.url ?? "";
-    if (isHidden(url, settings.hiddenSites)) out.push({ id: String(id), url: "", title: "Hidden from KOS", hidden: true, ...mark });
+    if (offLimits(url)) out.push({ id: String(id), url: "", title: "Hidden from KOS", hidden: true, ...mark });
     else if (url && !isWebPage(url)) out.push({ id: String(id), url: "", title: "Not a web page", ...mark });
     else out.push({ id: String(id), url, title: tab.title ?? "", ...mark });
   }
@@ -842,7 +851,7 @@ async function openTab(url: string): Promise<number> {
   const s = session;
   if (!s) throw new CallError("no_session", "no session is live in this Chrome");
   if (!isWebUrl(url)) throw new CallError("url", "only web pages (http and https) open in your Chrome");
-  if (isHidden(url, settings.hiddenSites)) throw hiddenError(url);
+  if (offLimits(url)) throw hiddenError(url);
   const kept = await chrome.storage.session.get("kosWindow");
   let windowId = typeof kept["kosWindow"] === "number" ? (kept["kosWindow"] as number) : undefined;
   if (windowId !== undefined && !(await chrome.windows.get(windowId).catch(() => undefined))) windowId = undefined;
@@ -1076,7 +1085,7 @@ async function tabOrigins(params: Record<string, unknown>, origin: string): Prom
   stillIn(s, tab);
   const map = await tabMap(reachOf(tab)).catch(() => undefined);
   if (!map) throw new CallError("cdp", "the tab's frames could not be read");
-  return { origins: [...new Set([...map.frames.values()].map((f) => f.origin).filter((o) => /^https?:\/\//.test(o) && !isHidden(o, settings.hiddenSites)))] };
+  return { origins: [...new Set([...map.frames.values()].map((f) => f.origin).filter((o) => /^https?:\/\//.test(o) && !offLimits(o)))] };
 }
 
 async function relayOne(s: Session, tab: number, method: string, args: Record<string, unknown>, frame?: string): Promise<Record<string, unknown>> {
@@ -1086,7 +1095,7 @@ async function relayOne(s: Session, tab: number, method: string, args: Record<st
   // Not a look, a click or a word on a hidden site, and no way there.
   await refuseHidden(tab);
   stillIn(s, tab);
-  if (method === "Page.navigate" && isHidden(str(args["url"]), settings.hiddenSites)) throw hiddenError(str(args["url"]));
+  if (method === "Page.navigate" && offLimits(str(args["url"]))) throw hiddenError(str(args["url"]));
   if (s.paused && changesPage(method)) throw pausedError();
   await attach(tab);
   // Let go of meanwhile: not held on to for a session that has gone.
@@ -1151,7 +1160,7 @@ async function refuseHidden(tab: number): Promise<void> {
   const t = await chrome.tabs.get(tab).catch(() => undefined);
   const urls = [attached.has(tab) ? tabUrls.get(tab) : undefined, t?.url, t?.pendingUrl];
   for (const url of urls) {
-    if (url && isHidden(url, settings.hiddenSites)) throw hiddenError(url);
+    if (url && offLimits(url)) throw hiddenError(url);
   }
   // Nor a page of Chrome's own or an extension's that a page went to by itself: KOS drives only the web.
   for (const url of urls) {
@@ -1168,13 +1177,13 @@ async function refuseHiddenEntry(tab: number, entryId: unknown): Promise<void> {
   const history = (await chrome.debugger.sendCommand({ tabId: tab }, "Page.getNavigationHistory", {})) as { entries?: { id?: unknown; url?: unknown }[] } | undefined;
   const url = history?.entries?.find((e) => e.id === entryId)?.url;
   if (typeof url !== "string" || !isWebPage(url)) throw notWebError();
-  if (isHidden(url, settings.hiddenSites)) throw hiddenError(url);
+  if (offLimits(url)) throw hiddenError(url);
 }
 
 /** A tab's history with the entries on hidden sites nameless: there, and nothing more. */
 function withoutHidden(history: Record<string, unknown>): Record<string, unknown> {
   if (!Array.isArray(history["entries"])) return history;
-  const entries = (history["entries"] as Record<string, unknown>[]).map((e) => (typeof e["url"] === "string" && isHidden(e["url"], settings.hiddenSites) ? { ...e, url: "", userTypedURL: "", title: "Hidden from KOS" } : e));
+  const entries = (history["entries"] as Record<string, unknown>[]).map((e) => (typeof e["url"] === "string" && offLimits(e["url"]) ? { ...e, url: "", userTypedURL: "", title: "Hidden from KOS" } : e));
   return { ...history, entries };
 }
 
@@ -1355,7 +1364,7 @@ function fromHidden(tab: number, params: Record<string, unknown>): boolean {
   const frame = params["frame"] as { url?: unknown } | undefined;
   const request = params["request"] as { url?: unknown } | undefined;
   // A dialog says the address of the frame that opened it as `url`.
-  return [tabUrls.get(tab), frame?.url, request?.url, params["documentURL"], params["url"]].some((u) => typeof u === "string" && isHidden(u, settings.hiddenSites));
+  return [tabUrls.get(tab), frame?.url, request?.url, params["documentURL"], params["url"]].some((u) => typeof u === "string" && offLimits(u));
 }
 
 // The owner's hands.
@@ -1742,7 +1751,7 @@ async function hand(tab: number, give: boolean): Promise<void> {
   if (give) {
     const t = await chrome.tabs.get(tab);
     if (!isWebUrl(t.url ?? "")) throw new Error("Only a web page can be given to KOS.");
-    if (isHidden(t.url ?? "", settings.hiddenSites)) throw new Error("That site is hidden from KOS in this Chrome.");
+    if (offLimits(t.url ?? "")) throw new Error("That page is hidden from KOS in this Chrome, or is KOS's own.");
     handed.add(tab);
     session?.tabs.add(tab);
     // To the KOS at work, or, with none at work, to every KOS that is on: the next to start a session has it.
@@ -1791,7 +1800,7 @@ function toPanels(method: string, params: Record<string, unknown>, origin: strin
 async function besideTab(panel: Panel): Promise<chrome.tabs.Tab | undefined> {
   const [tab] = await chrome.tabs.query({ active: true, windowId: panel.window });
   const url = tab?.url ?? "";
-  return tab?.id !== undefined && isWebUrl(url) && !isHidden(url, settings.hiddenSites) ? tab : undefined;
+  return tab?.id !== undefined && isWebUrl(url) && !offLimits(url) ? tab : undefined;
 }
 
 /**
@@ -1835,7 +1844,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const [front] = await chrome.tabs.query({ active: true, windowId: panel.window });
       const url = front?.url ?? "";
       const web = /^https?:\/\//.test(url);
-      const hidden = web && isHidden(url, settings.hiddenSites);
+      const hidden = web && offLimits(url);
       // What the owner selected there, as a quote from that page, when the panel
       // sends it along and it is still what the page holds: not a stale chip from a page gone.
       const offered = str(record(message["quote"])["text"]).trim();
@@ -1934,7 +1943,7 @@ async function pageRead(params: Record<string, unknown>, origin: string): Promis
   const [tab] = await chrome.tabs.query({ active: true, windowId: panel.window });
   const url = tab?.url ?? "";
   if (tab?.id === undefined || !isWebUrl(url)) throw new CallError("url", "the tab beside the side panel is not a web page");
-  if (isHidden(url, settings.hiddenSites)) throw hiddenError(url);
+  if (offLimits(url)) throw hiddenError(url);
   const readable = (): Promise<boolean> => chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] });
   // Not allowed yet: asked in the panel, where a press can grant it, and read once it is.
   if (!(await readable()) && !((await askToRead(panel, new URL(url).host)) && (await readable()))) {
@@ -1943,7 +1952,7 @@ async function pageRead(params: Record<string, unknown>, origin: string): Promis
   // The tab may have gone elsewhere while the owner was asked, or while it was read: read only the page asked about, and nothing of a hidden one.
   const stillThere = async (): Promise<void> => {
     const now = (await chrome.tabs.get(tab.id!).catch(() => undefined))?.url ?? "";
-    if (isHidden(now, settings.hiddenSites)) throw hiddenError(now);
+    if (offLimits(now)) throw hiddenError(now);
     if (!isWebUrl(now) || new URL(now).origin !== new URL(url).origin) throw new CallError("changed", "the tab beside the side panel went to another page while it was read; ask again");
   };
   await stillThere();
@@ -2020,7 +2029,7 @@ async function forgetSelections(window: number): Promise<void> {
 /** The selection on a window's tab in front, and the site it is on, to the panels open in that window; nothing from a hidden site. */
 async function tellSelection(window: number, tab: number): Promise<void> {
   const url = (await chrome.tabs.get(tab).catch(() => undefined))?.url ?? "";
-  const text = isHidden(url, settings.hiddenSites) ? "" : selectionOf(tab);
+  const text = offLimits(url) ? "" : selectionOf(tab);
   const from = (text && siteOf(url)) || "";
   for (const panel of panels) if (panel.window === window) panel.port.postMessage({ type: "selection", text, from });
 }
@@ -2029,7 +2038,7 @@ async function tellSelection(window: number, tab: number): Promise<void> {
 function keepSelection(sender: chrome.runtime.MessageSender, text: string): void {
   const tab = sender.tab;
   if (!canRead || tab?.id === undefined) return;
-  if (isHidden(tab.url ?? "", settings.hiddenSites) || isHidden(sender.url ?? "", settings.hiddenSites)) return;
+  if (offLimits(tab.url ?? "") || offLimits(sender.url ?? "")) return;
   if (![...panels].some((p) => p.window === tab.windowId)) return;
   const frames = selections.get(tab.id) ?? new Map<number, { text: string; at: number }>();
   frames.set(sender.frameId ?? 0, { text: text.slice(0, 4_000), at: Date.now() });
@@ -2056,7 +2065,7 @@ void ready.then(watchSelections).catch(() => undefined);
 /** The tab in front of a panel's window, made to report its selection, and what it holds now told. */
 async function watchFront(panel: Panel): Promise<void> {
   const [front] = await chrome.tabs.query({ active: true, windowId: panel.window });
-  if (front?.id === undefined || !/^https?:\/\//.test(front.url ?? "") || isHidden(front.url ?? "", settings.hiddenSites)) return;
+  if (front?.id === undefined || !/^https?:\/\//.test(front.url ?? "") || offLimits(front.url ?? "")) return;
   // Read fresh: what was heard before may be from a selection long gone. Put in, or asked again where it is in
   // already, every frame holding a selection says so and the top frame says what it holds, even nothing.
   selections.delete(front.id);

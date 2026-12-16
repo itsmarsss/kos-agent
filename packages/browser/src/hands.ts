@@ -112,6 +112,23 @@ export async function whereOrNowhere(page: Pick<Page, "whereAmI">): Promise<{ ur
   return page.whereAmI().catch(() => ({ url: "", title: "" }));
 }
 
+/** Why a page is one the caller keeps off (KOS's own dashboard), or undefined for one it may be on. */
+export type OffLimits = (url: string) => string | undefined;
+
+/**
+ * Refused, the tab taken off it, when the page is one the caller keeps off:
+ * nothing read there goes back. A tab that cannot say where it is is
+ * refused too, since it may be there.
+ */
+async function keepOff(page: Pick<Page, "whereAmI" | "goto">, offLimits: OffLimits | undefined): Promise<void> {
+  if (!offLimits) return;
+  const where = await page.whereAmI().catch(() => undefined);
+  const why = where ? offLimits(where.url) : "could not confirm where the tab is; try again";
+  if (!why) return;
+  await page.goto("about:blank").catch(() => undefined);
+  throw new Error(why);
+}
+
 /**
  * The page after a call, as `then` asks: its picture and index, its outline,
  * its text, or nothing. A look whose picture is the one the chat last saw
@@ -167,7 +184,7 @@ function closedNote(count: number): string {
 }
 
 /** Up to four pages, one after another, each looked at as `then` says. */
-export async function visit(tab: Tab, urls: string[], options: { then: Then; scope?: string; until?: "dom" | "load" } & SeeOptions): Promise<Seen> {
+export async function visit(tab: Tab, urls: string[], options: { then: Then; scope?: string; until?: "dom" | "load"; offLimits?: OffLimits } & SeeOptions): Promise<Seen> {
   if (urls.length === 0) throw new Error("url required");
   if (urls.length > VISIT_MAX) throw new Error(`at most ${VISIT_MAX} urls in one visit`);
   const targets = urls.map(urlFor);
@@ -180,6 +197,8 @@ export async function visit(tab: Tab, urls: string[], options: { then: Then; sco
     try {
       for (const url of targets) {
         const went = await tab.page.goto(url, options.until ?? "dom");
+        // Each page as it landed, a redirect's end included: one the caller keeps off is never read.
+        await keepOff(tab.page, options.offLimits);
         const seen = await seeAfter(tab, options.then, options.scope, options);
         parts.push(`Opened ${url}${went.stillLoading ? " (still loading at the deadline; it may fill in on another look)" : ""}\n${seen.text}`.trim());
         images.push(...seen.images);
@@ -253,6 +272,8 @@ export interface ActOptions extends SeeOptions {
    * nothing. A run stopped there says so; nothing after it runs.
    */
   grant?: GrantHold;
+  /** Pages the run keeps off (KOS's own dashboard): checked before each step and before the look after, whatever else holds the run. */
+  offLimits?: OffLimits;
 }
 
 /** What a browsing grant holds a run to. */
@@ -295,8 +316,8 @@ export function leftSite(site: string, here: string, index: number): string {
  */
 export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSignal, options: ActOptions = {}): Promise<Seen> {
   const page = tab.page;
-  const { site, grant, ...see } = options;
-  const before = site || grant
+  const { site, grant, offLimits, ...see } = options;
+  const held = site || grant
     ? async (index: number): Promise<string | undefined> => {
         const url = (await whereOrNowhere(page)).url;
         const here = hostOf(url);
@@ -310,11 +331,29 @@ export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSig
         return why ? grantStopped(why, index) : undefined;
       }
     : undefined;
+  const before = offLimits || held
+    ? async (index: number): Promise<string | undefined> => {
+        if (offLimits) {
+          const where = await page.whereAmI().catch(() => undefined);
+          const why = where ? offLimits(where.url) : "could not confirm where the tab is";
+          if (why) return `Step ${index + 1} was not run: ${why}`;
+        }
+        return held?.(index);
+      }
+    : undefined;
   return page.run(async () => {
     await page.ready();
     const from = (await whereOrNowhere(page)).url;
     try {
-      const done = await runActions(webSteps(page), steps, { ...(signal ? { signal } : {}), deadlineMs: RUN_MS, ...(before ? { before } : {}) });
+      let done: string[];
+      try {
+        done = await runActions(webSteps(page), steps, { ...(signal ? { signal } : {}), deadlineMs: RUN_MS, ...(before ? { before } : {}) });
+      } catch (err) {
+        // A run stopped or failed on a page the caller keeps off says so, and nothing of the page (a failure describes it).
+        await keepOff(page, offLimits);
+        throw err;
+      }
+      await keepOff(page, offLimits);
       // The look says where the tab ended up; asked separately only when the run does not look.
       const seen = await seeAfter(tab, then, undefined, see);
       const to = seen.url ?? (await whereOrNowhere(page)).url;
@@ -339,11 +378,12 @@ export async function look(tab: Tab, then: Then = "look", scope?: string, option
 }
 
 /** A page read as text, opened first when a url is given: what a watch compares. */
-export async function readAt(tab: Tab, url: string, selector?: string): Promise<string> {
+export async function readAt(tab: Tab, url: string, selector?: string, offLimits?: OffLimits): Promise<string> {
   return tab.page.run(async () => {
     await tab.page.ready();
     try {
       await tab.page.goto(urlFor(url), "load");
+      await keepOff(tab.page, offLimits);
       return await tab.page.read(selector);
     } finally {
       await tab.page.release();

@@ -1,4 +1,4 @@
-import { primarySessionId, type Kernel } from "@kos/harness";
+import { primarySessionId, unreadableNote, type Kernel } from "@kos/harness";
 
 import { cronCommand, type TemplateHost } from "./crontemplate.js";
 
@@ -78,7 +78,9 @@ Chat needs ANTHROPIC_API_KEY or OPENAI_API_KEY in .env.
   mcp list | enable <name> | disable <name> | remove <name>
   connections [list] | client google <file> | client microsoft <id> | add google [label] | add microsoft personal|work [label]
   connections reconnect|cancel|on|off|primary|remove <account> | rename <account> <label> | color <account> <colour>
-                       your Google and Microsoft accounts (mail, calendar, files), read-only`;
+                       your Google and Microsoft accounts (mail, calendar, files), read-only
+  sessions [list] | revoke <id> | revoke-all
+                       browsers kept signed in to the dashboard with its token`;
 
 export function statusLine(kernel: Kernel): string {
   const crons = kernel.crons.list().length;
@@ -168,8 +170,9 @@ export async function runCommand(
 
     case "snapshot": {
       await kernel.backup.ensureRepo();
-      const sha = await kernel.backup.snapshot(rest.join(" ") || undefined);
-      return sha ? `snapshot ${sha.slice(0, 10)}` : "nothing to snapshot";
+      const { sha, skipped } = await kernel.backup.take(rest.join(" ") || undefined);
+      const said = sha ? `snapshot ${sha.slice(0, 10)}` : "nothing to snapshot";
+      return skipped.length > 0 ? `${said}; ${unreadableNote(skipped)}` : said;
     }
 
     case "clear": {

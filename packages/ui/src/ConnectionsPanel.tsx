@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, EmptyState, Field, Pill, Switch, Tag, type Tone } from "@kos/kit";
+import { Chips, EmptyState, Field, Pill, Switch, Tag, toast, type Tone } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
 import { CommandLine, ConfirmButton } from "./kit.js";
 import { socket } from "./socket.js";
-import { toast } from "./Toast.js";
 
 /**
  * The owner's outside accounts (docs/connections.md): several Google and
@@ -69,8 +68,8 @@ export function removeWords(a: AccountView): string {
 
 /** What a remove did, said once it is done. */
 function removedToast(a: AccountView, removed: AccountRemoved): void {
-  if (removed.revoked === true) toast({ kind: "ok", text: `Removed ${a.label}; Google revoked KOS's access` });
-  else toast({ kind: "warn", text: `Removed ${a.label}. ${removed.revoked === false ? "Google did not confirm the revoke" : "Microsoft keeps KOS's access until you take it away"}: remove KOS at ${revokeWhere(a.provider, a.kind)}.` }, 12_000);
+  if (removed.revoked === true) toast.success(`Removed ${a.label}`, { description: "Google revoked KOS's access" });
+  else toast.warning(`Removed ${a.label}`, { description: `${removed.revoked === false ? "Google did not confirm the revoke" : "Microsoft keeps KOS's access until you take it away"}: remove KOS at ${revokeWhere(a.provider, a.kind)}`, duration: 12_000 });
 }
 
 export function ConnectionsPanel(): ReactElement {
@@ -148,7 +147,7 @@ export function ConnectionsPanel(): ReactElement {
   const was = useRef(new Map<string, AccountView["status"]>());
   useEffect(() => {
     for (const a of view?.accounts ?? []) {
-      if (was.current.get(a.id) === "signing_in" && a.status === "connected" && a.address) toast({ kind: "ok", text: `${a.label} is signed in as ${a.address}` }, 10_000);
+      if (was.current.get(a.id) === "signing_in" && a.status === "connected" && a.address) toast.success(`${a.label} is signed in`, { description: a.address, duration: 10_000 });
       was.current.set(a.id, a.status);
     }
   }, [view]);

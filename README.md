@@ -16,6 +16,8 @@ Point your coding agent (Claude Code, Codex, Cursor) at this repository and
 ask it to set KOS up. It reads [AGENTS.md](AGENTS.md) and follows
 [docs/setup.md](docs/setup.md), a step-by-step runbook with a check for
 each step, and hands you anything that needs your keys or your clicks.
+To run KOS on a cloud VM over Tailscale, [docs/vm.md](docs/vm.md) is one
+script and a short list of manual steps.
 
 ### By the numbers
 

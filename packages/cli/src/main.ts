@@ -55,6 +55,7 @@ import { deviceLoginUrl, googleSignInUrl } from "@kos/shared";
 
 import { KosClient, probeDaemon } from "@kos/client";
 import { runConnections } from "./connections.js";
+import { runSessions } from "./sessions.js";
 import { OFFLINE_COMMANDS, parseArgs, runCommand, statusLine } from "./commands.js";
 import { runDoctor } from "./doctor.js";
 import { loadEnv, REPO_ROOT } from "./env.js";
@@ -669,6 +670,18 @@ async function cmdConnections(rootDir: string, rest: string[]): Promise<void> {
   }
 }
 
+/** `kos sessions ...`, through the running host: it keeps the remembered browsers. */
+async function cmdSessions(rootDir: string, rest: string[]): Promise<void> {
+  try {
+    const live = await resolveLiveClient(rootDir);
+    if (!live) throw new Error("no host running; kos start, then try again");
+    await runSessions(live.client, rest, (line) => console.log(line));
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exitCode = 1;
+  }
+}
+
 async function cmdStop(rootDir: string): Promise<void> {
   if (!(await stopHost(rootDir))) process.exitCode = 1;
 }
@@ -898,6 +911,11 @@ async function main(): Promise<void> {
 
   if (command === "connections") {
     await cmdConnections(rootDir, rest);
+    return;
+  }
+
+  if (command === "sessions") {
+    await cmdSessions(rootDir, rest);
     return;
   }
 

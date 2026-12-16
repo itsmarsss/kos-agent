@@ -1,0 +1,442 @@
+// scripts/vm/setup.sh against a fake machine: a temporary root (KOS_SETUP_ROOT)
+// and stubs on PATH for everything that installs, mounts, signs in or builds.
+// The stubs keep their state under <root>/.stub, so a second run sees what
+// the first one did. Checks the plan, the files, the refusals and idempotence.
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "setup.sh");
+const DOCKER_FPR = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88";
+const TAILSCALE_FPR = "2596A99EAAB33821893C0A79458CA832957F5868";
+const AUTHKEY = "tskey-auth-k3epTh1sSecret";
+const HEAD = "1111111111111111111111111111111111111111";
+const EXTRA_FPR = "ABCDEF0123456789ABCDEF0123456789ABCDEF01";
+const REPO = "https://github.com/itsmarsss/kos-agent.git";
+
+const bashPath = spawnSync("sh", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim();
+const runnable = process.platform !== "win32" && bashPath !== "" && spawnSync("jq", ["--version"]).status === 0;
+
+// Each stub: $state is <root>/.stub of the test that runs it; every call is logged to $state/calls.
+const STUBS = {
+  id: `[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"`,
+  dpkg: `echo "\${FAKE_ARCH:-arm64}"`,
+  "dpkg-query": `for a; do p="$a"; done; [ -e "$state/pkg/$p" ] && printf installed || exit 1`,
+  "apt-get": `case " $* " in *" install "*) for a; do case "$a" in -*|install) ;; *) touch "$state/pkg/$a" ;; esac; done ;; esac`,
+  curl: `while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
+case "$url" in *docker*) fpr=${DOCKER_FPR} ;; *tailscale*) fpr=${TAILSCALE_FPR} ;; esac
+[ -n "\${FAKE_BAD_KEY:-}" ] && fpr=0000000000000000000000000000000000000000
+echo "KEY $fpr" >"$out"
+[ -n "\${FAKE_EXTRA_KEY:-}" ] && echo "KEY ${EXTRA_FPR}" >>"$out"; true`,
+  // A key file is lines of "KEY <fingerprint>"; each key gets a subkey, as real ones do.
+  gpg: `mode=""; for a; do case "$a" in --show-keys|--import|--export) mode="$a" ;; esac; f="$a"; done
+case "$mode" in
+  --show-keys) awk '$1 == "KEY" { print "pub:u:4096:1:" $2 ":"; print "fpr:::::::::" $2 ":"; print "sub:u:4096:1:x:"; print "fpr:::::::::5AB" substr($2, 4) ":" }' "$f" ;;
+  --import) cat "$f" >>"$GNUPGHOME/ring" ;;
+  --export) grep -x "KEY $f" "$GNUPGHOME/ring" ;;
+esac`,
+  systemctl: `case "$1" in is-active) [ -e "$state/docker-active" ] ;; enable) touch "$state/docker-active" ;; esac`,
+  getent: `echo "docker:x:999:"`,
+  timedatectl: `echo Europe/Berlin`,
+  ss: `true`,
+  findmnt: `cat "$state/mounted" 2>/dev/null`,
+  mount: `echo "/dev/loop0 ext4" >"$state/mounted"`,
+  fallocate: `for a; do f="$a"; done; : >"$f"`,
+  "mkfs.ext4": `[ -z "\${FAKE_MKFS_FAIL:-}" ] || exit 1; for a; do f="$a"; done; echo EXT4 >"$f"`,
+  blkid: `for a; do f="$a"; done; grep -q EXT4 "$f" 2>/dev/null && echo ext4 || exit 2`,
+  chown: `mkdir -p "$state/owner"; echo "$1" >"$state/owner/$(echo "$2" | tr / _)"`,
+  stat: `for a; do p="$a"; done
+owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
+mode=$(/usr/bin/stat -c %a "$p" 2>/dev/null || /usr/bin/stat -f %Lp "$p")
+echo "$owner $mode"`,
+  docker: `[ -e "$state/pkg/docker-ce-cli" ] || { echo "docker: not found" >&2; exit 127; }
+sub=""; for a; do case "$a" in --version|version|image|tag|build|ps|up) sub="$sub $a" ;; esac; done
+case "$sub" in
+  " --version") echo "Docker version 99.0.0" ;;
+  " version") [ -e "$state/pkg/docker-compose-plugin" ] ;;
+  " image") [ -e "$state/image" ] ;;
+  " tag") true ;;
+  " build") touch "$state/image" ;;
+  " ps") [ -e "$state/running" ] && echo c0ffee || true ;;
+  " up") touch "$state/running" ;;
+  *) exit 1 ;;
+esac`,
+  tailscale: `[ -e "$state/pkg/tailscale" ] || { echo "tailscale: not found" >&2; exit 127; }
+case "$1 $2" in
+  "version "*) echo 1.99.0 ;;
+  "status --json") [ -n "\${FAKE_TS_SILENT:-}" ] && exit 1
+    if [ -e "$state/ts-up" ]; then
+      certs='["vm.example.ts.net"]'; [ -n "\${FAKE_TS_NOCERTS:-}" ] && certs='[]'
+      echo "{\\"BackendState\\":\\"Running\\",\\"Self\\":{\\"DNSName\\":\\"vm.example.ts.net.\\"},\\"CertDomains\\":$certs}"
+    else echo '{"BackendState":"NeedsLogin"}'; fi ;;
+  "up "*) echo "$*" >"$state/ts-up-args"; for a; do case "$a" in --auth-key=file:*) cp "\${a#--auth-key=file:}" "$state/authkey-seen" ;; esac; done; touch "$state/ts-up" ;;
+  "serve status")
+    printf '{"TCP":{'; sep=""; for f in "$state"/serve-*; do [ -e "$f" ] || continue; printf '%s"%s":{"HTTPS":true}' "$sep" "\${f##*-}"; sep=,; done
+    printf '},"Web":{'; sep=""; for f in "$state"/serve-*; do [ -e "$f" ] || continue; printf '%s"vm.example.ts.net:%s":{"Handlers":{"/":{"Proxy":"%s"}}}' "$sep" "\${f##*-}" "$(cat "$f")"; sep=,; done
+    echo '}}' ;;
+  "serve --bg") port="\${3#--https=}"; echo "$4" >"$state/serve-$port" ;;
+  *) exit 1 ;;
+esac`,
+  // Tags: <state>/git-remote-tags/<tag> holds the commit; fetch --tags makes them local.
+  git: `[ "$1" = -C ] && { dir="$2"; shift 2; }
+case "$1" in
+  clone) for a; do d="$a"; done; mkdir -p "$d/.git" ;;
+  remote) cat "$state/git-origin" 2>/dev/null || echo ${REPO} ;;
+  status) [ -n "\${FAKE_GIT_DIRTY:-}" ] && echo " M package.json" || true ;;
+  symbolic-ref) [ -z "\${FAKE_GIT_DETACHED:-}" ] && [ ! -e "$state/git-detached" ] && echo main ;;
+  rev-parse)
+    for a; do ref="$a"; done
+    case "$ref" in
+      HEAD) cat "$state/git-head" 2>/dev/null || echo ${HEAD} ;;
+      *) cat "$state/git-local-tags/\${ref%"^{commit}"}" 2>/dev/null ;;
+    esac ;;
+  fetch) case " $* " in *" --tags "*) mkdir -p "$state/git-local-tags"; cp "$state"/git-remote-tags/* "$state/git-local-tags/" 2>/dev/null; true ;; *) exit 1 ;; esac ;;
+  checkout) for a; do c="$a"; done; echo "$c" >"$state/git-head"; touch "$state/git-detached" ;;
+  ls-remote) printf '%s\\trefs/heads/main\\n' "$(cat "$state/git-remote" 2>/dev/null || cat "$state/git-head" 2>/dev/null || echo ${HEAD})" ;;
+  pull) cp "$state/git-remote" "$state/git-head" ;;
+  *) exit 1 ;;
+esac`,
+};
+
+// The stubs are written once: macOS checks every new executable on its first run, slowly.
+let stubDir;
+let root;
+
+function osRelease(id, version, codename) {
+  writeFileSync(join(root, "etc/os-release"), `ID=${id}\nVERSION_ID="${version}"\nVERSION_CODENAME=${codename}\n`);
+}
+
+function setup(args, env = {}) {
+  const res = spawnSync(bashPath, [SCRIPT, ...args], {
+    encoding: "utf8",
+    env: {
+      PATH: `${stubDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
+      HOME: root,
+      KOS_SETUP_ROOT: root,
+      KOS_STUB_STATE: join(root, ".stub"),
+      ...env,
+    },
+  });
+  return { code: res.status, out: `${res.stdout}${res.stderr}` };
+}
+
+const planned = (out) => out.split("\n").filter((l) => l.includes("[dry-run]") || l.includes("[do]"));
+const calls = () => (existsSync(join(root, ".stub/calls")) ? readFileSync(join(root, ".stub/calls"), "utf8") : "");
+const modeOf = (p) => (statSync(join(root, p)).mode & 0o777).toString(8);
+
+// Each case runs the script several times; on a loaded machine that takes a while.
+describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
+  beforeAll(() => {
+    stubDir = mkdtempSync(join(tmpdir(), "kos-vmsetup-stubs-"));
+    for (const [name, body] of Object.entries(STUBS)) {
+      const file = join(stubDir, name);
+      writeFileSync(file, `#!/bin/sh\nstate="$KOS_STUB_STATE"\necho "${name} $*" >>"$state/calls"\n${body}\n`);
+      chmodSync(file, 0o755);
+    }
+  });
+
+  afterAll(() => {
+    rmSync(stubDir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-vmsetup-"));
+    mkdirSync(join(root, ".stub/pkg"), { recursive: true });
+    mkdirSync(join(root, "etc"), { recursive: true });
+    mkdirSync(join(root, "sys/fs/cgroup"), { recursive: true });
+    writeFileSync(join(root, "sys/fs/cgroup/cgroup.controllers"), "cpu memory pids\n");
+    writeFileSync(join(root, "etc/fstab"), "LABEL=root / ext4 defaults 0 1\n");
+    osRelease("ubuntu", "24.04", "noble");
+    for (const pkg of ["ca-certificates", "curl", "git", "jq", "openssl"]) writeFileSync(join(root, ".stub/pkg", pkg), "");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("plans every step on a fresh machine and changes nothing in a dry run", () => {
+    const { code, out } = setup(["--dry-run", "--serve", "--size", "80G"]);
+    expect(code, out).toBe(0);
+    const plan = planned(out).join("\n");
+    for (const step of [
+      "apt-get install gnupg",
+      `Docker signing key from https://download.docker.com/linux/ubuntu/gpg, check it is ${DOCKER_FPR}`,
+      "/etc/apt/sources.list.d/docker.list",
+      "apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin",
+      "Tailscale signing key from https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg",
+      "/etc/apt/sources.list.d/tailscale.list",
+      "apt-get install tailscale",
+      "make a 80G ext4 image at /var/lib/kos.img",
+      "add /srv/kos to /etc/fstab, the old one kept as /etc/fstab.kos.bak (/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2)",
+      "mount /srv/kos",
+      "make /srv/kos/workspace",
+      "/srv/kos/workspace and /srv/kos/home to 10001:10001, 700",
+      "clone https://github.com/itsmarsss/kos-agent.git",
+      "write /srv/kos/compose.env",
+      "write /usr/local/bin/kosc",
+    ]) {
+      expect(plan).toContain(step);
+    }
+    // Tailscale is not logged in and no --host: the env file, the build and serve wait.
+    expect(out).toContain("/srv/kos/env waits for this machine's name");
+    expect(out).toContain("sudo tailscale up --ssh");
+    expect(plan).not.toContain("build kos:local");
+    expect(existsSync(join(root, "srv"))).toBe(false);
+    expect(existsSync(join(root, "etc/apt"))).toBe(false);
+    expect(existsSync(join(root, "usr"))).toBe(false);
+    expect(calls()).not.toMatch(/^(apt-get|mount|fallocate|chown|curl) /m);
+    expect(calls()).not.toMatch(/^git clone/m);
+  });
+
+  it("sets the machine up, keeps the auth key and token out of its output, and does nothing on a second run", () => {
+    const args = ["--yes", "--serve", "--size", "80G", "--start"];
+    const first = setup(args, { TS_AUTHKEY: AUTHKEY });
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).not.toContain(AUTHKEY);
+    expect(readFileSync(join(root, ".stub/authkey-seen"), "utf8")).toBe(AUTHKEY);
+    expect(calls()).not.toContain(AUTHKEY);
+
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toContain("/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2\n");
+    expect(readFileSync(join(root, "etc/apt/sources.list.d/docker.list"), "utf8")).toBe(
+      "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n",
+    );
+    expect(readFileSync(join(root, "srv/kos/compose.env"), "utf8")).toBe(
+      "KOS_ENV_FILE=/srv/kos/env\nKOS_HOST_WORKSPACE=/srv/kos/workspace\nKOS_HOST_HOME=/srv/kos/home\n",
+    );
+    const env = readFileSync(join(root, "srv/kos/env"), "utf8");
+    const token = env.match(/^KOS_DASHBOARD_TOKEN=([0-9a-f]{64})$/m)?.[1];
+    expect(token).toBeDefined();
+    expect(first.out).not.toContain(token);
+    expect(env).toContain("KOS_HOST_NAMES=vm.example.ts.net\n");
+    expect(env).toContain("KOS_SITES_PUBLIC_URL=https://vm.example.ts.net:8443\n");
+    expect(env).toContain("KOS_VAULT_ALLOW_SHARED_UID=1\n");
+    expect(env).toContain("TZ=Europe/Berlin\n");
+    expect(modeOf("srv/kos/env")).toBe("600");
+    const kosc = readFileSync(join(root, "usr/local/bin/kosc"), "utf8");
+    expect(kosc).toContain('set -- docker compose --project-directory /srv/kos/src --env-file /srv/kos/compose.env "$@"');
+    expect(kosc).toContain('[ "$(id -u)" -eq 0 ] && exec "$@"\nexec sudo "$@"');
+    // As root it runs Docker directly, so it works where sudo is not installed.
+    spawnSync("sh", [join(root, "usr/local/bin/kosc"), "ps"], {
+      env: { PATH: `${stubDir}:/usr/bin:/bin`, KOS_STUB_STATE: join(root, ".stub") },
+    });
+    expect(calls()).toContain("docker compose --project-directory /srv/kos/src --env-file /srv/kos/compose.env ps\n");
+    expect(modeOf("usr/local/bin/kosc")).toBe("755");
+    for (const dir of ["srv/kos/workspace", "srv/kos/home", "srv/kos/src"]) expect(modeOf(dir)).toBe("700");
+    expect(readFileSync(join(root, ".stub/owner", `${root}/srv/kos/home`.replaceAll("/", "_")), "utf8").trim()).toBe("10001:10001");
+    expect(readFileSync(join(root, ".stub/serve-443"), "utf8").trim()).toBe("http://127.0.0.1:4317");
+    expect(readFileSync(join(root, ".stub/serve-8443"), "utf8").trim()).toBe("http://127.0.0.1:4318");
+    expect(existsSync(join(root, ".stub/running"))).toBe(true);
+    expect(first.out).not.toContain("Start KOS: kosc up -d");
+
+    const again = setup(["--dry-run", ...args]);
+    expect(again.code, again.out).toBe(0);
+    expect(planned(again.out)).toEqual([]);
+    expect(again.out).toContain("nothing: everything was already in place");
+
+    const real = setup(args);
+    expect(real.code, real.out).toBe(0);
+    expect(planned(real.out)).toEqual([]);
+    expect(readFileSync(join(root, "srv/kos/env"), "utf8")).toBe(env);
+  });
+
+  it("pulls and rebuilds only when the branch moved", () => {
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    writeFileSync(join(root, ".stub/git-remote"), "2222222222222222222222222222222222222222\n");
+    const { code, out } = setup(["--dry-run", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(planned(out).join("\n")).toContain("pull main in /srv/kos/src");
+    const real = setup(["--yes", "--host", "kos.example.net"]);
+    expect(planned(real.out).join("\n")).toMatch(/kos:previous[\s\S]*build kos:local/);
+    expect(planned(setup(["--dry-run", "--host", "kos.example.net"]).out)).toEqual([]);
+  });
+
+  it("does not start KOS without --start, and says why", () => {
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(existsSync(join(root, ".stub/running"))).toBe(false);
+    expect(out).toContain("Start KOS: kosc up -d");
+    expect(out).toContain("two hosts at once");
+  });
+
+  it("refuses a signing key with another fingerprint", () => {
+    const { code, out } = setup(["--yes"], { FAKE_BAD_KEY: "1" });
+    expect(code).toBe(1);
+    expect(out).toContain(`is not ${DOCKER_FPR}; refusing it`);
+    expect(existsSync(join(root, "etc/apt/keyrings/docker.asc"))).toBe(false);
+  });
+
+  it.each([
+    ["debian", "11", "bullseye", "unsupported system: debian 11"],
+    ["fedora", "40", "", "unsupported system: fedora 40"],
+  ])("refuses %s %s", (id, version, codename, message) => {
+    osRelease(id, version, codename);
+    const { code, out } = setup(["--dry-run"]);
+    expect(code).toBe(1);
+    expect(out).toContain(message);
+  });
+
+  it("accepts Debian 12 and Ubuntu 22.04 on amd64, refuses other architectures", () => {
+    osRelease("debian", "12", "bookworm");
+    const debian = setup(["--dry-run"], { FAKE_ARCH: "amd64" });
+    expect(debian.code, debian.out).toBe(0);
+    expect(debian.out).toContain("https://download.docker.com/linux/debian/gpg");
+    osRelease("ubuntu", "22.04", "jammy");
+    expect(setup(["--dry-run"], { FAKE_ARCH: "amd64" }).code).toBe(0);
+    const arm = setup(["--dry-run"], { FAKE_ARCH: "armhf" });
+    expect(arm.code).toBe(1);
+    expect(arm.out).toContain("unsupported architecture: armhf");
+  });
+
+  it("refuses a dirty or detached checkout", () => {
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    const dirty = setup(["--dry-run"], { FAKE_GIT_DIRTY: "1" });
+    expect(dirty.code).toBe(1);
+    expect(dirty.out).toContain("/srv/kos/src has local changes");
+    const detached = setup(["--dry-run"], { FAKE_GIT_DETACHED: "1" });
+    expect(detached.code).toBe(1);
+    expect(detached.out).toContain("detached HEAD");
+  });
+
+  it("refuses to mount a new disk over files already in /srv/kos", () => {
+    mkdirSync(join(root, "srv/kos"), { recursive: true });
+    writeFileSync(join(root, "srv/kos/.hidden"), "");
+    const { code, out } = setup(["--dry-run", "--size", "80G"]);
+    expect(code).toBe(1);
+    expect(out).toContain("already holds files");
+  });
+
+  it("makes the image whole or not at all, and refuses one with no file system", () => {
+    const failed = setup(["--yes", "--size", "80G", "--host", "kos.example.net"], { FAKE_MKFS_FAIL: "1" });
+    expect(failed.code).not.toBe(0);
+    expect(existsSync(join(root, "var/lib/kos.img"))).toBe(false);
+
+    rmSync(join(root, "var/lib/kos.img.tmp"), { force: true });
+    writeFileSync(join(root, "var/lib/kos.img"), "");
+    const empty = setup(["--dry-run", "--size", "80G"]);
+    expect(empty.code).toBe(1);
+    expect(empty.out).toContain("/var/lib/kos.img exists but holds no file system");
+
+    rmSync(join(root, "var/lib/kos.img"));
+    const made = setup(["--yes", "--size", "80G", "--host", "kos.example.net"]);
+    expect(made.code, made.out).toBe(0);
+    expect(readFileSync(join(root, "var/lib/kos.img"), "utf8")).toBe("EXT4\n");
+    expect(existsSync(join(root, "var/lib/kos.img.tmp"))).toBe(false);
+    expect(modeOf("var/lib/kos.img")).toBe("600");
+  });
+
+  it("keeps the first fstab as a backup and appends on a line of its own", () => {
+    const original = "LABEL=root / ext4 defaults 0 1";
+    writeFileSync(join(root, "etc/fstab"), original);
+    const { code, out } = setup(["--yes", "--size", "80G", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toBe(
+      `${original}\n/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2\n`,
+    );
+    expect(readFileSync(join(root, "etc/fstab.kos.bak"), "utf8")).toBe(original);
+  });
+
+  it("installs only the pinned key when the download carries another", () => {
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"], { FAKE_EXTRA_KEY: "1" });
+    expect(code, out).toBe(0);
+    expect(readFileSync(join(root, "etc/apt/keyrings/docker.asc"), "utf8")).toBe(`KEY ${DOCKER_FPR}\n`);
+    expect(readFileSync(join(root, "usr/share/keyrings/tailscale-archive-keyring.gpg"), "utf8")).toBe(`KEY ${TAILSCALE_FPR}\n`);
+
+    // A keyring that trusts a second key is replaced, once Docker is to be installed again.
+    writeFileSync(join(root, "etc/apt/keyrings/docker.asc"), `KEY ${DOCKER_FPR}\nKEY ${EXTRA_FPR}\n`);
+    rmSync(join(root, ".stub/pkg/docker-compose-plugin"));
+    const again = setup(["--dry-run", "--host", "kos.example.net"]);
+    expect(planned(again.out).join("\n")).toContain("install that key alone as /etc/apt/keyrings/docker.asc");
+  });
+
+  it("refuses a checkout of another repository", () => {
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    writeFileSync(join(root, ".stub/git-origin"), "https://example.com/someone/fork.git\n");
+    const { code, out } = setup(["--dry-run"]);
+    expect(code).toBe(1);
+    expect(out).toContain("is a clone of https://example.com/someone/fork.git, not " + REPO);
+    expect(setup(["--dry-run", "--repo", "https://example.com/someone/fork"]).code).toBe(0);
+  });
+
+  it("moves a checkout pinned to a tag to the --ref asked for", () => {
+    const v1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const v2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    mkdirSync(join(root, ".stub/git-remote-tags"), { recursive: true });
+    mkdirSync(join(root, ".stub/git-local-tags"), { recursive: true });
+    writeFileSync(join(root, ".stub/git-remote-tags/v1"), `${v1}\n`);
+    writeFileSync(join(root, ".stub/git-local-tags/v1"), `${v1}\n`);
+    writeFileSync(join(root, ".stub/git-remote-tags/v2"), `${v2}\n`);
+    writeFileSync(join(root, ".stub/git-head"), `${v1}\n`);
+    writeFileSync(join(root, ".stub/git-detached"), "");
+    expect(setup(["--yes", "--host", "kos.example.net", "--ref", "v1"]).code).toBe(0);
+
+    const pinned = setup(["--dry-run"]);
+    expect(pinned.code).toBe(1);
+    expect(pinned.out).toContain("pass --ref <tag or commit> to move it");
+
+    const moved = setup(["--yes", "--host", "kos.example.net", "--ref", "v2"]);
+    expect(moved.code, moved.out).toBe(0);
+    expect(planned(moved.out).join("\n")).toMatch(/move \/srv\/kos\/src from aaaaaaaaaaaa to v2[\s\S]*build kos:local/);
+    expect(readFileSync(join(root, ".stub/git-head"), "utf8").trim()).toBe(v2);
+    expect(planned(setup(["--dry-run", "--host", "kos.example.net", "--ref", "v2"]).out)).toEqual([]);
+  });
+
+  it("leaves a disk already mounted on /srv/kos alone, whatever --size says", () => {
+    mkdirSync(join(root, "srv/kos"), { recursive: true });
+    writeFileSync(join(root, "srv/kos/keep"), "");
+    writeFileSync(join(root, ".stub/mounted"), "/dev/sdb1 ext4\n");
+    const fstab = readFileSync(join(root, "etc/fstab"), "utf8");
+    const { code, out } = setup(["--dry-run", "--size", "80G"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("ok: /srv/kos is mounted (/dev/sdb1 ext4); --size ignored");
+    expect(planned(out).join("\n")).not.toMatch(/kos\.img|fstab|mount \/srv\/kos/);
+    expect(setup(["--yes", "--size", "80G", "--host", "kos.example.net"]).code).toBe(0);
+    expect(existsSync(join(root, "var/lib/kos.img"))).toBe(false);
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toBe(fstab);
+  });
+
+  it("finds a loop image made by hand and makes no second one", () => {
+    mkdirSync(join(root, "var/lib"), { recursive: true });
+    writeFileSync(join(root, "var/lib/kos.img"), "");
+    const fstab = "LABEL=root / ext4 defaults 0 1\n/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid 0 2\n";
+    writeFileSync(join(root, "etc/fstab"), fstab);
+    writeFileSync(join(root, ".stub/mounted"), "/dev/loop3 ext4\n");
+    const { code, out } = setup(["--yes", "--size", "40G", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("ok: /srv/kos is mounted (/dev/loop3 ext4); --size ignored");
+    expect(calls()).not.toMatch(/^(fallocate|mkfs\.ext4|mount) /m);
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toBe(fstab);
+  });
+
+  it("does not serve without HTTPS certificates, and says how to turn them on", () => {
+    const { code, out } = setup(["--yes", "--serve"], { TS_AUTHKEY: AUTHKEY, FAKE_TS_NOCERTS: "1" });
+    expect(code, out).toBe(0);
+    expect(out).toContain("HTTPS certificates are off");
+    expect(existsSync(join(root, ".stub/serve-443"))).toBe(false);
+  });
+
+  it("logs in without Tailscale SSH on --no-ts-ssh, and copes with a silent tailscale", () => {
+    const { code, out } = setup(["--yes", "--no-ts-ssh"], { TS_AUTHKEY: AUTHKEY });
+    expect(code, out).toBe(0);
+    expect(readFileSync(join(root, ".stub/ts-up-args"), "utf8")).not.toContain("--ssh");
+    const silent = setup(["--dry-run", "--serve"], { FAKE_TS_SILENT: "1" });
+    expect(silent.code, silent.out).toBe(0);
+    expect(silent.out).toContain("not served: Tailscale is not logged in");
+  });
+
+  it("refuses to run unattended without --yes", () => {
+    const { code, out } = setup([]);
+    expect(code).toBe(1);
+    expect(out).toContain("pass --yes");
+  });
+
+  it("rejects bad flag values before doing anything", () => {
+    for (const args of [["--size", "lots"], ["--host", "a b"], ["--https-port", "8443"], ["--repo", "git@x:y"], ["--ref", "-x"]]) {
+      const { code } = setup(["--dry-run", ...args]);
+      expect(code, args.join(" ")).toBe(1);
+    }
+    expect(calls()).toBe("");
+  });
+});

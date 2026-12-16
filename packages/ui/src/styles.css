@@ -583,117 +583,70 @@ select {
 }
 
 /*
- * A word from KOS about what just happened (Toast.tsx). The top-right corner,
- * under the page head: out of the composer and the thread being read. Newest
- * at the top, first in the tab order too. One column as wide as its widest
- * note, so the stack reads as one and every close lines up at its right.
- */
-.ops-toasts {
-  position: fixed;
-  /* Clear of the head's own buttons (Arrange, New schedule), which reach a little past its 3.5rem. */
-  top: calc(4.25rem + env(safe-area-inset-top, 0px));
-  bottom: auto;
-  right: 1rem;
-  left: auto;
-  z-index: 90;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: max-content;
-  max-width: min(24rem, calc(100vw - 2rem));
-  gap: 0.4rem;
-  pointer-events: none;
-}
-/*
- * Something open over the page: the stack stays over it (a note raised from
- * inside a sheet is seen) but clear of where the owner types and presses.
- * Each placement sets all four sides, and the one for what is on top wins:
- * KOS's browser, then the drawers, weigh no more than the stack's own class
- * (`:where`); the centred sheets weigh more, so a dialog opened over a drawer
- * places the notes for the dialog.
+ * The toasts (kit Toast.tsx, drawn in kit.css) with something open over the
+ * page: the stack stays over it (a toast raised from inside a sheet is seen)
+ * but clear of where the owner types and presses. Each placement sets all
+ * four sides, and the one for what is on top wins: KOS's browser, then the
+ * drawers, weigh no more than the stack's own class (`:where`); the centred
+ * sheets weigh more, so a dialog opened over a drawer places the toasts for
+ * the dialog.
  *
  * What fills the window from the top (KOS's browser maximised, the palette,
  * a dialog, Quick Look) keeps its fields and buttons at the top or to the
- * right of its foot: the notes go to the bottom left, over the page shown,
+ * right of its foot: the toasts go to the bottom left, over the page shown,
  * the dimmed page or the foot's words.
  */
-body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .ops-toasts {
+body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 1rem);
   right: auto;
   left: 1rem;
+  width: min(22.5rem, calc(100vw - 2rem));
+  flex-direction: column-reverse;
 }
-/* A drawer is filled from its head: the notes go to the bottom right, above its foot (a control's height and 0.75rem each way) and the keyboard. */
-body:has(:where(.drawer)) .ops-toasts {
+/* A drawer is filled from its head: the toasts go to the bottom right, above its foot (a control's height and 0.75rem each way) and the keyboard. */
+body:has(:where(.drawer)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + var(--control-h) + 2rem);
   right: 1rem;
   left: auto;
+  width: min(22.5rem, calc(100vw - 2rem));
+  flex-direction: column-reverse;
 }
-/* Where the window has room beside the drawer: in the corner of the dimmed page, by the drawer's head. */
+/* Where the window has room beside the drawer: in the bottom corner of the dimmed page, beside it. */
 @media (min-width: 62rem) {
-  body:has(:where(.drawer:not(.drawer--wide))) .ops-toasts {
-    top: calc(3.5rem + env(safe-area-inset-top, 0px));
-    bottom: auto;
+  body:has(:where(.drawer:not(.drawer--wide))) .kos-toasts {
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     right: 41rem;
-    left: auto;
-    max-width: min(24rem, calc(100vw - 42rem));
+    width: min(22.5rem, calc(100vw - 42rem));
   }
 }
 @media (min-width: 78rem) {
-  body:has(:where(.drawer--wide)) .ops-toasts {
-    top: calc(3.5rem + env(safe-area-inset-top, 0px));
-    bottom: auto;
+  body:has(:where(.drawer--wide)) .kos-toasts {
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     right: 57rem;
-    left: auto;
-    max-width: min(24rem, calc(100vw - 58rem));
+    width: min(22.5rem, calc(100vw - 58rem));
   }
 }
-body:has(.modal-wrap, .pal-wrap, .preview-wrap) .ops-toasts {
+body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 1rem);
   right: auto;
   left: 1rem;
-  max-width: min(24rem, calc(100vw - 2rem));
+  width: min(22.5rem, calc(100vw - 2rem));
+  flex-direction: column-reverse;
 }
-/* A dialog on a phone is nearly the window's height, its foot all buttons: the notes go over its head instead. Quick Look keeps the bottom, over the file. */
+/* A dialog on a phone is nearly the window's height, its foot all buttons: the toasts go over its head instead. Quick Look keeps the bottom, over the file. */
 @media (max-width: 40rem) {
-  body:has(.modal-wrap) .ops-toasts {
+  body:has(.modal-wrap) .kos-toasts {
     top: calc(var(--phonebar-h, 0px) + 0.5rem + env(safe-area-inset-top, 0px));
     bottom: auto;
+    right: 0.5rem;
+    left: 0.5rem;
+    width: auto;
+    flex-direction: column;
   }
 }
-.ops-toast {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  /* The window less its gutters on a phone; a comfortable line on a desk. */
-  max-width: 100%;
-  padding: 0.35rem 0.35rem 0.35rem 0.55rem;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line-strong);
-  background: var(--panel);
-  box-shadow: var(--float);
-  color: var(--text);
-  font-size: var(--text-md);
-  line-height: 1.35;
-}
-.ops-toast-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: 50%;
-}
-.ops-toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ops-toast--ok .ops-toast-icon { background: var(--ok-dim); color: var(--ok); }
-.ops-toast--info .ops-toast-icon { background: var(--panel-2); color: var(--muted); }
-.ops-toast--err { border-color: color-mix(in srgb, var(--danger) 45%, var(--line-strong)); }
-.ops-toast--warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line-strong)); }
-.ops-toast--warn .ops-toast-icon { background: var(--warn-dim); color: var(--warn); }
-.ops-toast--err .ops-toast-icon { background: var(--danger-dim); color: var(--danger); }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it
    rather than in its flow (a chat is exactly the window's height), in the
@@ -4185,6 +4138,7 @@ li:hover .chats-more,
 .set-field > .hint { max-width: 46rem; line-height: 1.45; }
 .set-token { display: flex; gap: 0.4rem; align-items: center; max-width: 28rem; }
 .set-token .kos-input { flex: 1; min-width: 0; }
+.set-remember { display: inline-flex; align-items: center; gap: 8px; margin-top: 0.5rem; color: var(--text); font-size: var(--text-sm); cursor: pointer; }
 
 /* The row variant's words: the same label and hint as a field anywhere. */
 .set-label {

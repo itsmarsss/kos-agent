@@ -329,11 +329,21 @@ could have triggered.
 | Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
 | Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
 | Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
+| Dec 15 | #663 re-audit | L | A revoked session's socket was sent a close and kept handling messages for up to 30 s while the close waited on the other end. | Cut at once after the close, and a socket not open hears nothing. |
+| Dec 15 | #663 re-audit | L, injection | The browser tools checked for KOS only where a call ended: a visit's earlier page, an act's steps after one landed on KOS, and a watch read whatever a redirect reached, so a public page redirecting to the dashboard handed back its text. | Checked at every landing of a visit, before each step of every act (not only one held to a site or grant), after a failed or stopped act, and where a watch lands, before it is read or kept. |
+| Dec 15 | #663 re-audit | L | KOS for Chrome compared loopback names literally, so KOS paired as 127.0.0.1 was not known at localhost. | Every loopback name (localhost, *.localhost, 127.0.0.0/8, ::1) is one host for the match. |
+| Dec 15 | #663 re-audit | L, injection | A browsing grant could name KOS's own host. | Refused for any name KOS is reached by, with or without "www.", on any port. |
+| Dec 15 | #663 audit | H, injection | The browser tools' guard against opening KOS knew only loopback names on KOS's ports, so in a KOS for Chrome session an injected step could open the dashboard by its tailnet name, signed in by the remembered cookie or an open tab, and approve its own asks. | The guard takes every name KOS is reached by; KOS for Chrome treats a paired KOS's own pages as hidden sites, for navigation and for tabs already there. |
+| Dec 15 | #663 audit | M | A revoked session's open dashboard socket stayed open: the socket checks its proof only at the upgrade. | Sockets are tagged with the session that opened them and closed on revoke, revoke-all and sign-out; `/api/sign` signs only for the token, so no ticket outlives a cookie. A new token needs a restart, which closes every socket. |
+| Dec 15 | #663 audit | L | A missing Sec-Fetch-Site counted as allowed, so over plain http on a network name a page on the sites port could send reads the cookie counted for. | The cookie counts for nothing when Origin or Referer names another origin; Remember is offered and honoured only over https or on this machine. |
+| Dec 15 | #663 audit | L | A page or app on the sites port could set a cookie of the session's name on the shared host and shadow the owner's; a stale cookie could not be cleared without the token. | The sites proxy strips Set-Cookie from apps; every cookie of the name is tried; Sign out clears a cookie without the token. |
+| Dec 15 | #663 | M | Asking for the 64-hex token in every new tab pushed the owner to keep it somewhere a script could read. A remembered browser's cookie is the token's equal until revoked. | A cookie of its own, never the token: HttpOnly, SameSite=Strict, `__Host-` and Secure over https, counted only from the dashboard's own origin and with its Origin on a change; kept as an HMAC keyed by the token, 90 days from last use, revocable in Settings and `kos sessions`, all signed out by a new token. |
 | Dec 15 | #660 audit | L | The sync copied `~/.kos/device-lan.pem`, the Mac's Wi-Fi listener certificate and key, to the VM. | Excluded: it belongs to the Mac's address. |
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
 | Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
 | Dec 15 | #667 | M | Google's sign-in prompt, with the app's client id and the owner's address (`login_hint`) in its address, was logged whole and reached the model, the audit log, run events and Discord inside tool errors, because KOS's own MCP call threw the server's raw error text without rewriting it. | `mcp.call` rewrites error text as it does results. The connections tools map a sign-in error to KOS's own words and mark the account Needs sign-in. The calendar says "needs you to sign in again". Every MCP, calendar and connections log line has its addresses' queries cut. |
+| Dec 15 | #662 audit | L, injection | The names of files a backup could not read went unfenced into the upkeep notice, the Discord upkeep thread and the CLI, so a file named `<@id>` would ping and markdown in a name would format. | `unreadableNote`: each name inline code, stripped of control characters, backticks and `<`, `>`, `@`, cut to 200 characters, at most 20 named. |
 
 ## Connected accounts
 
@@ -545,6 +555,105 @@ in the review before the move:
   token; devices are told apart by their pairing keys, never by address;
   ports bound to 127.0.0.1 only and Tailscale's access policy limited to
   the owner's devices.
+
+## Remembered browsers
+
+With `KOS_DASHBOARD_TOKEN` set, a browser the owner signs in with Remember
+this browser ticked gets a cookie, so a new tab or a restarted browser does
+not ask for the token again (docs/setup.md, 5d, Signing in). The cookie
+holds a random id and 32-byte secret of its own, never the token, and is
+set only by `POST /api/browser-sessions` for a request that sent the token
+itself: a wrong token is refused before anything is made (the token check
+compares in constant time), and a cookie cannot mint another session.
+KOS keeps HMAC-SHA256 of the id and secret keyed by the token, with the
+browser's name, when it was made and last used, and when it lapses (90
+days after its last use), in `~/.kos/browser-sessions.json` (0600, beside
+the write key; `-<port>` for another port). A copy of the file opens
+nothing; a row written into it without the token matches no cookie; a new
+token matches none of the rows, and they are dropped at the next start.
+What it does and does not hold:
+
+- **Theft of the cookie is theft of the token (M), until revoked.** In
+  that browser the cookie reads and changes everything the token does,
+  for up to 90 days from its last use. Mitigations: Settings, Network
+  lists every remembered browser with Revoke, and Sign out this browser;
+  `kos sessions list|revoke <id>|revoke-all`; a new token signs every
+  browser out; Remember can be unticked on a computer that is not the
+  owner's. A revoke, Revoke all and Sign out close the dashboard sockets
+  that session opened at once, rather than at their next reconnect (the
+  socket checks its proof only when it opens). Signed addresses
+  (`/api/sign`) are made only for a tab holding the token, so no ticket
+  outlives a revoked cookie. Sign out takes no token: it revokes only the
+  session the cookie itself proves, and clears a stale cookie.
+- **Reachable only over the tailnet, and only over https.** On the VM the
+  dashboard is served only by `tailscale serve`, to the owner's devices.
+  Over https the cookie is `Secure` under the `__Host-` name, so a browser
+  sends it only over https to that exact host, and no subdomain can set
+  it. KOS decides https by `X-Forwarded-Proto` or by the page's own
+  Origin, which a browser sends on the POST that makes the cookie; a
+  caller lying about it can only make the cookie stricter. Remember is
+  offered, and a browser remembered, only over https or on this machine
+  (localhost, 127.x, ::1); a cookie set over plain http counts only on a
+  loopback host. Over plain http on a network name anyone on the way could
+  read the cookie, so there the tab keeps the token for itself.
+- **No script reads it.** It is HttpOnly. Artifacts and widgets' markup
+  run in `srcdoc` frames sandboxed to `allow-scripts`, without
+  `allow-same-origin`: an opaque origin, which can neither read the
+  dashboard's cookies nor send them. Their requests are cross-site, so
+  `SameSite=Strict` withholds the cookie, and KOS also counts a cookie
+  only on a request whose `Sec-Fetch-Site` is `same-origin` or `none`
+  (the dashboard's own page, the address bar), and never on one whose
+  Origin or Referer names another origin, host and port: a browser sends
+  no `Sec-Fetch-*` over plain http on a network name. Checked in Chrome: a
+  sandboxed frame's read was 401 and its change 403 while the page itself
+  stayed signed in. A same-origin frame without a sandbox (the PDF
+  viewer) could already read the tab's token from `sessionStorage`; the
+  cookie adds nothing there.
+- **The sites port shares the host.** Cookies are not kept apart by port,
+  so the browser also sends the cookie to the sites server
+  (`<vm>:8443`). It never reaches an app: the proxy strips `cookie` with
+  the other proofs (`forwardable`), and nothing logs request headers. A
+  site's page cannot read it (HttpOnly), and its requests to the dashboard
+  are `same-site`, not `same-origin`, so the cookie counts for nothing.
+  The other way round, a page or app on the sites port could set a cookie
+  of the same name on the shared host, even a `__Host-` one over https,
+  and the browser might send it first. The proxy strips `Set-Cookie` from
+  every app's answer, and KOS tries each cookie of that name rather than
+  the first, so a planted one hides nothing; a site page's own script can
+  still plant one, which is only a cookie KOS refuses.
+- **KOS's browser tools never open KOS (H, fixed with this).** The
+  browser tools' guard knew only loopback names on KOS's ports, so in a
+  KOS for Chrome session an injected step could open
+  `https://<vm>.<tailnet>.ts.net` in the owner's Chrome, signed in by the
+  cookie (or by a dashboard tab already open), and approve its own asks.
+  Now every name KOS is reached by (`KOS_HOST_NAMES`, `KOS_PUBLIC_URL`'s
+  and `KOS_SITES_PUBLIC_URL`'s hosts, the names `http.fetch` keeps away
+  from) closes a page to the tools, by the address asked and by where the
+  tab is. KOS for Chrome refuses the same itself: a paired KOS's own pages
+  (its name on any port; on a loopback host or an address, the paired
+  port and the sites port after it)
+  are treated as hidden sites, so no navigation goes there and no command
+  works a tab that is on one, a tab the owner already had open included.
+  The tools check where the tab is at every landing (each page of a visit,
+  before each step of an act, a watch's page before it is read), not only
+  where a call ends.
+- **Accepted, for the record.** The browser guards read where a tab is and
+  then act, so a page that navigates itself in the moment between the two
+  (a timer, a slow redirect) can put one step on KOS before the next check
+  stops the run; what that step saw is not handed back, since every call
+  is checked again where it ends. And whether a plain (non-`__Host-`)
+  cookie counts is judged by the request's Host header, which the client
+  writes: a forged `Host: localhost` from the LAN makes such a cookie
+  count, but a browser makes one only on this machine and never sends it
+  elsewhere, so whoever could send it already holds the session.
+- **Changes still need the dashboard's Origin.** A change proved by the
+  cookie must carry an Origin, and `crossSiteWrite` holds it to the
+  dashboard's own host, as for any change; one with none is refused.
+- **The container's tools can read `~/.kos` (H, above).** They can read
+  the session file, which holds only HMACs, and rewrite it, which forges
+  nothing without the token; but they can read the token itself from
+  `/proc/1/environ`, so the file adds no reach. The fix is the uid split
+  above.
 
 ## Prompt injection
 

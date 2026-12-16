@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 
-import { EmptyState, NavIcon, SheetFoot, useOverlayScroll } from "@kos/kit";
+import { EmptyState, NavIcon, SheetFoot, toast, useOverlayScroll } from "@kos/kit";
 
-import { Toast } from "../Toast.js";
 import { api, type Attachment, type DirEntry, type FileSearch, type Project } from "../api.js";
 import { Drawer } from "../Drawer.js";
 import { ProjectMark } from "../ProjectMark.js";
@@ -180,7 +179,6 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const [recents, setRecents] = useState<DirEntry[] | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [trashTick, setTrashTick] = useState(0);
-  const [errorNote, setErrorNote] = useState<string | null>(null);
   const [trashCount, setTrashCount] = useState(0);
   /** In columns, the chosen folder whose contents show in the next column. */
   const [leadDir, setLeadDir] = useState<string | null>(null);
@@ -434,7 +432,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   };
   /** Show in Finder: the host Mac's own, asked of it (reveal.ts); it runs nothing. Never offered for KOS's own files, which the host refuses. */
   const showInFinder = (path: string): void => {
-    void api.revealFile(path).catch((err: unknown) => setErrorNote(err instanceof Error ? err.message : String(err)));
+    void api.revealFile(path).catch((err: unknown) => toast.error(err));
   };
   const revealable = (entry: Pick<DirEntry, "reserved"> | undefined): boolean => hostFinder && !!entry && !entry.reserved;
   const itemsFor = (entries: DirEntry[]): MenuItem[] => {
@@ -816,7 +814,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     );
   };
   const body = (): ReactElement => {
-    if (place.kind === "trash") return <TrashView key={trashTick} rootName={rootName} onChanged={() => folders.reload()} onDone={ops.say} onError={setErrorNote} onCount={setTrashCount} />;
+    if (place.kind === "trash") return <TrashView key={trashTick} rootName={rootName} onChanged={() => folders.reload()} onDone={ops.say} onError={(text) => toast.error(text)} onCount={setTrashCount} />;
     if (view === "gallery" && !found && place.kind === "folder") return <GalleryView entries={ordered} h={h} empty={empty} reading={reading} />;
     if (view === "columns" && !found && place.kind === "folder") {
       return (
@@ -876,7 +874,6 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       />
     );
   };
-  const notice = ops.notice ?? (errorNote ? { text: errorNote, tone: "err" as const } : null);
 
   return (
     <div ref={frame} className={`finder${sidebarShown ? " finder--sidebar" : ""}${narrow ? " finder--narrow" : ""}`}>
@@ -1078,19 +1075,6 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         quickLook
         {...(focus && focusLine !== undefined ? { line: { path: focus, line: focusLine } } : {})}
         actions={lookPath ? fileActions(lookPath, true) : undefined}
-      />
-      <Toast
-        note={
-          notice && {
-            kind: notice.tone,
-            text: notice.text,
-            ...("undo" in notice && notice.undo ? { undo: notice.undo } : {}),
-            onDismiss: () => {
-              ops.dismiss();
-              setErrorNote(null);
-            },
-          }
-        }
       />
     </div>
   );

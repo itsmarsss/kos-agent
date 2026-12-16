@@ -7,7 +7,7 @@ import { FilesPage } from "../FilesPage.js";
 import { position, startHistory } from "../navhistory.js";
 import { Finder } from "./Finder.js";
 import { forgetArtifactIndex, forgetHostFinder } from "./open.js";
-import { ToastHost } from "../Toast.js";
+import { clearToasts, ToastHost } from "@kos/kit";
 
 // The app mounts the one toast host; a page on its own here gets one too.
 beforeEach(() => void render(<ToastHost />));
@@ -74,6 +74,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearToasts();
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -620,7 +621,7 @@ describe("the finder", () => {
     reveal.mockRejectedValueOnce(new Error("only a Mac host can show a file in Finder"));
     fireEvent.contextMenu(row("projects/garden/b.txt"), { clientX: 5, clientY: 5 });
     fireEvent.click(screen.getByRole("menuitem", { name: "Show in Finder" }));
-    expect(await screen.findByText("only a Mac host can show a file in Finder")).toBeTruthy();
+    expect(await screen.findByText("Only a Mac host can show a file in Finder")).toBeTruthy();
     cleanup();
     render(<Finder path="." />);
     await screen.findByText("projects");

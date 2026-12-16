@@ -102,7 +102,9 @@ export function proxyToDaemon(
       headers: { ...forwardable(req.headers), host: `127.0.0.1:${target.port}` },
     },
     (answer) => {
-      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      // Nor may an app set a cookie: cookies are not kept apart by port, so one would land on the dashboard's host.
+      const { "set-cookie": _cookie, ...headers } = answer.headers;
+      res.writeHead(answer.statusCode ?? 502, headers);
       answer.pipe(res);
     },
   );

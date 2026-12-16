@@ -32,11 +32,12 @@ const SDK_SMALLEST = "haiku";
 export const MAX_IN_FLIGHT = 2;
 
 /**
- * Which model a one-shot ask runs on: the owner's cheap model when the engine
- * can run it, else the engine's smallest.
+ * Which model a one-shot ask runs on: the cheap model the owner chose when the
+ * engine can run it, else the engine's smallest. KOS's default table is not
+ * pinned over the engine's own unasked, as for a chat turn (sdkFallback).
  */
-export function sdkModelFor(cheap: Route | undefined): string {
-  return cheap?.provider === SDK_PROVIDER ? cheap.spec.model : SDK_SMALLEST;
+export function sdkModelFor(cheap: Route | undefined, chosen: TaskModelSetting | undefined): string {
+  return cheap?.provider === SDK_PROVIDER && chosen?.model ? cheap.spec.model : SDK_SMALLEST;
 }
 
 /**

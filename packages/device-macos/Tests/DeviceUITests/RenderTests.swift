@@ -1,5 +1,6 @@
 import AppKit
 import DeviceCore
+import DeviceKit
 import SwiftUI
 import Testing
 
@@ -541,5 +542,21 @@ struct RenderTests {
     // The last seconds: the bar and the words in warn, the sheet the same size.
     model.remaining = 8
     #expect(try render("consent-soon", ConsentView(model: model)) == size)
+  }
+
+  /// Every toast variant as the web kit draws it: the accent only at the edge and the mark, one height for one line.
+  @Test func toasts() throws {
+    let gallery = VStack(alignment: .trailing, spacing: 8) {
+      ToastCard("Added “Dentist”", variant: .success) {}
+      ToastCard("Could not reach the calendar", variant: .error, description: "KOS did not answer in time", action: ("Retry", {})) {}
+      ToastCard("Removed Work", variant: .warning, description: "Microsoft keeps KOS's access until you take it away") {}
+      ToastCard("Halted", variant: .info) {}
+      ToastCard("Copied the workspace path", variant: .neutral) {}
+      ToastCard("Exporting “Q4 brief” as PDF", variant: .progress)
+    }
+    .frame(width: 360)
+    .padding(24)
+    .background(Theme.bg)
+    _ = try render("toasts", gallery)
   }
 }

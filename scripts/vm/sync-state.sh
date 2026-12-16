@@ -39,8 +39,12 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 # macOS's own rsync (openrsync, or 2.6.9 on older systems) lacks what this
 # needs; Homebrew's rsync 3 does it right.
 RSYNC_BIN="${KOS_RSYNC:-rsync}"
-if ! "$RSYNC_BIN" --version 2>/dev/null | head -1 | grep -Eq '^rsync +version v?3\.'; then
-  echo "needs rsync 3.x (brew install rsync, then run with it first on PATH or KOS_RSYNC=/opt/homebrew/bin/rsync); $RSYNC_BIN is: $("$RSYNC_BIN" --version 2>&1 | head -1)" >&2
+# Read the whole output first: with pipefail, head closing the pipe early
+# fails the check through rsync's SIGPIPE.
+RSYNC_VERSION="$("$RSYNC_BIN" --version 2>&1 || true)"
+RSYNC_VERSION="${RSYNC_VERSION%%$'\n'*}"
+if [[ ! "$RSYNC_VERSION" =~ ^rsync\ +version\ v?3\. ]]; then
+  echo "needs rsync 3.x (brew install rsync, then run with it first on PATH or KOS_RSYNC=/opt/homebrew/bin/rsync); $RSYNC_BIN is: $RSYNC_VERSION" >&2
   exit 1
 fi
 
