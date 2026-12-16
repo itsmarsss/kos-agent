@@ -23,7 +23,7 @@ const STUBS = {
   id: `[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"`,
   dpkg: `echo "\${FAKE_ARCH:-arm64}"`,
   "dpkg-query": `for a; do p="$a"; done; [ -e "$state/pkg/$p" ] && printf installed || exit 1`,
-  "apt-get": `if [ "$1" = install ]; then for a; do case "$a" in -*|install) ;; *) touch "$state/pkg/$a" ;; esac; done; fi`,
+  "apt-get": `case " $* " in *" install "*) for a; do case "$a" in -*|install) ;; *) touch "$state/pkg/$a" ;; esac; done ;; esac`,
   curl: `while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
 case "$url" in *docker*) fpr=${DOCKER_FPR} ;; *tailscale*) fpr=${TAILSCALE_FPR} ;; esac
 [ -n "\${FAKE_BAD_KEY:-}" ] && fpr=0000000000000000000000000000000000000000

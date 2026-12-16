@@ -165,8 +165,7 @@ ensure_perms() {
   if [[ "$have" == "$owner $mode" ]]; then
     ok "$path is $owner, $mode"
   else
-    act "$path to $owner, $mode (was $have)" chown "$owner" "$ROOT$path"
-    act "$path mode $mode" chmod "$mode" "$ROOT$path"
+    act "$path to $owner, $mode (was $have)" sh -c 'chown "$1" "$3" && chmod "$2" "$3"' _ "$owner" "$mode" "$ROOT$path"
   fi
 }
 
@@ -178,8 +177,18 @@ pkg_installed() {
   [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" == installed ]]
 }
 
+# apt_get args: apt-get quietly, its output shown only when it fails.
+apt_get() {
+  local log rc=0
+  log="$(mktemp)"
+  env DEBIAN_FRONTEND=noninteractive apt-get -q "$@" >"$log" 2>&1 || rc=$?
+  [[ "$rc" -eq 0 ]] || tail -n 30 "$log" >&2
+  rm -f "$log"
+  return "$rc"
+}
+
 apt_install() {
-  act "apt-get install $*" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
+  act "apt-get install $*" apt_get install -y "$@"
 }
 
 # key_fingerprints file: the primary key fingerprints in a keyring or armored key.
@@ -223,7 +232,7 @@ apt_source() {
 
 apt_update() {
   [[ "$APT_UPDATED" -eq 1 ]] && return 0
-  act "apt-get update" env DEBIAN_FRONTEND=noninteractive apt-get update -q
+  act "apt-get update" apt_get update
   APT_UPDATED=1
 }
 
@@ -380,12 +389,14 @@ else
   fstab_line="$KOS_IMG $KOS_DIR ext4 loop,nodev,nosuid,nofail 0 2"
   if [[ -e "$ROOT$KOS_IMG" ]]; then
     ok "$KOS_IMG exists (not resized)"
+    # The image is KOS's whole disk, env file included: root's alone.
+    ensure_perms "$KOS_IMG" 0:0 600
   elif is_mounted; then
     die "$KOS_DIR is already a mount (a block volume?); run without --size"
   elif [[ -d "$ROOT$KOS_DIR" && -n "$(ls -A "$ROOT$KOS_DIR")" ]]; then
     die "$KOS_DIR already holds files, which mounting a new disk over it would hide; move them away or run without --size"
   else
-    act "make a $SIZE ext4 image at $KOS_IMG" sh -c 'mkdir -p "${2%/*}" && fallocate -l "$1" "$2" && mkfs.ext4 -q -F "$2"' _ "$SIZE" "$ROOT$KOS_IMG"
+    act "make a $SIZE ext4 image at $KOS_IMG" sh -c 'mkdir -p "${2%/*}" && fallocate -l "$1" "$2" && chmod 0600 "$2" && mkfs.ext4 -q -F "$2"' _ "$SIZE" "$ROOT$KOS_IMG"
   fi
   if grep -Eq "^[^#]*[[:space:]]${KOS_DIR}[[:space:]]" "$ROOT/etc/fstab" 2>/dev/null; then
     ok "/etc/fstab mounts $KOS_DIR"
