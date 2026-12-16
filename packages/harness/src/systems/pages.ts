@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, readFileSync, existsSync, lstatSync, unlinkSync, rmSync, readdirSync, renameSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { basename, dirname, join } from "node:path";
 
@@ -124,6 +124,8 @@ export interface SaveOptions {
   from?: PageOwner;
   /** Who made the version; else whoever the call runs for (authoring, then the chat calling). */
   by?: VersionAuthor;
+  /** A restore of a version that was an older widget spec, over the artifact of HTML it became: the one road a spec may take over one. */
+  overHtml?: boolean;
 }
 
 /**
@@ -508,11 +510,15 @@ export class PageStore {
    */
   private readStored(path: string): { files: ArtifactFiles; mismatched: string[] } | { error: string } {
     const read = (rel: string): string | undefined => {
+      let fd: number | undefined;
       try {
-        const abs = this.workspace.resolve(rel);
-        return lstatSync(abs).isFile() ? readFileSync(abs, "utf8") : undefined;
+        // Opened without following a link, and checked as a plain file on the handle read: nothing can swap it in between.
+        fd = openSync(this.workspace.resolve(rel), constants.O_RDONLY | constants.O_NOFOLLOW);
+        return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
       } catch {
         return undefined;
+      } finally {
+        if (fd !== undefined) closeSync(fd);
       }
     };
     if (!isFolderPath(path)) {
@@ -1019,6 +1025,8 @@ export class PageStore {
       const allowed = opts.from === undefined ? owner : opts.from;
       if (ownerKey(was) !== ownerKey(allowed)) throw new Error(`the artifact ${id} is ${ownerWords(was)}, so it is not written as ${ownerWords(owner)}`);
     }
+    // An older widget spec never replaces an artifact of HTML, by any road (a tool, a blueprint, a task list): only a restore of a version that was one.
+    if (kind === "spec" && previous?.kind === "html" && !opts.overHtml) throw new Error(`${id} is an artifact of HTML; it is not written over as an older widget spec`);
     const moving = was !== undefined && ownerKey(was) !== ownerKey(owner);
     if (!previous || moving) {
       const twin = this.db.prepare(`SELECT id FROM pages WHERE id = ? COLLATE NOCASE AND id != ?`).get(id, id) as { id: string } | undefined;
@@ -1035,6 +1043,8 @@ export class PageStore {
     const ts = this.now();
     const by = opts.by ?? currentAuthor();
     let kept: Snapshot & { version: number };
+    // The folder the new one replaced, kept until the row names the new one, so a failure can put it back.
+    let setAside: string | undefined;
     try {
       // An artifact moved between owners takes its history and captures with it, before anything else changes.
       if (moving) {
@@ -1055,8 +1065,11 @@ export class PageStore {
       if (staged) undo.push(() => rmSync(this.workspace.resolve(staged), { recursive: true, force: true }));
       kept = this.keepVersion(owner, id, { at: ts, title, kind, ...(typeof body === "string" ? { body } : isSingle(body) ? { body: body[INDEX]! } : { files: body }), meta, ...(by ? { by } : {}) });
       undo.push(() => rmSync(join(this.historyDir(owner, id), `${kept.version}.json`), { force: true }));
-      if (staged) this.swapFolder(staged, dirname(rel));
-      else {
+      if (staged) {
+        const swapped = this.swapFolder(staged, dirname(rel));
+        undo.push(swapped.undo);
+        if (swapped.old) setAside = swapped.old;
+      } else {
         mkdirSync(dirname(abs), { recursive: true });
         writeFileSync(abs, typeof body === "string" ? body : body[INDEX]!);
       }
@@ -1066,6 +1079,7 @@ export class PageStore {
       for (const step of undo.reverse()) step();
       throw err;
     }
+    if (setAside) rmSync(setAside, { recursive: true, force: true });
     // A page that changed kind, owner or form (one document, or files) leaves its old file or folder behind otherwise.
     if (previous && previous.path !== rel) this.removeStored(previous.path);
     const saved = this.row(id)!;
@@ -1109,12 +1123,19 @@ export class PageStore {
     const staged = join(folderOf(owner), `.${id}.${process.pid}.${Date.now()}.tmp`);
     try {
       mkdirSync(this.workspace.resolve(staged), { recursive: true });
-      for (const [path, text] of Object.entries(files)) {
+      const put = (path: string, text: string): void => {
         const at = this.workspace.resolve(join(staged, path));
         mkdirSync(dirname(at), { recursive: true });
-        writeFileSync(at, text);
-      }
-      writeFileSync(this.workspace.resolve(join(staged, MANIFEST)), `${JSON.stringify(manifest, null, 2)}\n`);
+        // A new file, never one already there nor through a link.
+        const fd = openSync(at, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+        try {
+          writeFileSync(fd, text);
+        } finally {
+          closeSync(fd);
+        }
+      };
+      for (const [path, text] of Object.entries(files)) put(path, text);
+      put(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
     } catch (err) {
       rmSync(this.workspace.resolve(staged), { recursive: true, force: true });
       throw err;
@@ -1122,42 +1143,87 @@ export class PageStore {
     return staged;
   }
 
-  /** A staged folder put in place of the artifact's: the old one set aside as `<staged>.old` first, then removed. */
-  private swapFolder(staged: string, dir: string): void {
+  /**
+   * A staged folder put in place of the artifact's, the old one set aside as
+   * `<staged>.old` first; a second rename that fails puts the old one back.
+   * Returns how to undo the swap, and the old folder to remove once the
+   * write has landed.
+   */
+  private swapFolder(staged: string, dir: string): { undo: () => void; old?: string } {
     const from = this.workspace.resolve(staged);
     const to = this.workspace.resolve(dir);
-    if (!existsSync(to)) return void renameSync(from, to);
+    if (!existsSync(to)) {
+      renameSync(from, to);
+      return { undo: () => renameSync(to, from) };
+    }
     const old = `${from}.old`;
     renameSync(to, old);
-    renameSync(from, to);
-    rmSync(old, { recursive: true, force: true });
+    try {
+      renameSync(from, to);
+    } catch (err) {
+      renameSync(old, to);
+      throw err;
+    }
+    return {
+      undo: () => {
+        renameSync(to, from);
+        renameSync(old, to);
+      },
+      old,
+    };
   }
 
   /**
-   * What a crash part way through a write left in the owners' folders: a
-   * staged folder never put in place is let go (its version, if kept, is
-   * ahead of what shows, never behind), and one set aside whose replacement
-   * never landed is put back.
+   * What a crash part way through a write left in the owners' folders. A
+   * folder set aside (`.<id>.<pid>.<time>.tmp.old`) is put back only where
+   * the artifact's row names that folder, it is gone, and what was set aside
+   * is a real folder (no link) holding a manifest KOS can read. A staged
+   * folder never put in place is let go once its writer is gone (no live
+   * process of that pid) or it is an hour old. Anything else is left alone.
    */
   private recoverFolders(): void {
     const folders = ["artifacts", ...["projects", "blobs"].flatMap((top) => {
-      const at = this.workspace.resolve(top);
-      return existsSync(at) ? readdirSync(at).map((name) => join(top, name, top === "projects" ? "pages" : "artifacts")) : [];
-    })];
-    for (const folder of folders) {
-      let abs: string;
       try {
-        abs = this.workspace.resolve(folder);
+        const at = this.workspace.resolve(top);
+        return existsSync(at) ? readdirSync(at).map((name) => join(top, name, top === "projects" ? "pages" : "artifacts")) : [];
+      } catch {
+        return [];
+      }
+    })];
+    const alive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code === "EPERM";
+      }
+    };
+    for (const folder of folders) {
+      let names: string[];
+      try {
+        const abs = this.workspace.resolve(folder);
+        names = existsSync(abs) ? readdirSync(abs) : [];
       } catch {
         continue;
       }
-      if (!existsSync(abs)) continue;
-      for (const name of readdirSync(abs)) {
-        const left = /^\.(.+)\.\d+\.\d+\.tmp(\.old)?$/.exec(name);
+      for (const name of names) {
+        const left = /^\.(.+)\.(\d+)\.(\d+)\.tmp(\.old)?$/.exec(name);
         if (!left) continue;
-        const target = join(abs, left[1]!);
-        if (left[2] && !existsSync(target)) renameSync(join(abs, name), target);
-        else rmSync(join(abs, name), { recursive: true, force: true });
+        const [, id, pid, at, old] = left as unknown as [string, string, string, string, string | undefined];
+        try {
+          const here = this.workspace.resolve(join(folder, name));
+          if (!lstatSync(here).isDirectory()) continue;
+          if (old) {
+            const target = join(folder, id);
+            const row = this.row(id);
+            const manifest = this.readStored(join(folder, name, MANIFEST));
+            if (row?.path === join(target, MANIFEST) && !existsSync(this.workspace.resolve(target)) && !("error" in manifest)) renameSync(here, this.workspace.resolve(target));
+          } else if (!alive(Number(pid)) || this.now() - Number(at) > 60 * 60 * 1000) {
+            rmSync(here, { recursive: true, force: true });
+          }
+        } catch {
+          // A link on the way, or a folder that went meanwhile: left as it is.
+        }
       }
     }
   }
@@ -1238,7 +1304,7 @@ export class PageStore {
     // Its files as they were, every one: an artifact kept as one document then is one again.
     if (v.kind === "html") return this.writeFiles(owner, { id, title: v.title, ...(v.meta ?? {}) }, snapshotFiles(v), { by: { kind: "restore", from: version } });
     if (projectSlug === null) throw new Error(`page ${id} version ${version} is a widget spec, which needs a project`);
-    return this.write(projectSlug, JSON.parse(v.body ?? ""));
+    return this.write(projectSlug, JSON.parse(v.body ?? ""), { overHtml: true });
   }
 
   /** The artifact as stored, for a change that keeps its document: refused when it is gone, or in the trash. */
@@ -1481,11 +1547,12 @@ const sectionsOf = (files: ArtifactFiles): string[] => {
 
 /**
  * A doc's sections when the owner keeps theirs over KOS's change: the
- * owner's order, then each section KOS added since, in its place after;
- * a section the owner edited stays even if KOS took it out, and a file no
- * section names goes, so the order and the files agree.
+ * owner's order, then each section KOS added since; a section the owner
+ * edited stays even if KOS took it out, one they did not edit stays out,
+ * and a file no section names goes, so the order and the files agree.
  */
 function keptOrder(was: ArtifactFiles, mine: ArtifactFiles, live: ArtifactFiles, merged: ArtifactFiles): ArtifactFiles {
+  // `merged` is the newest with the owner's touched files laid over it: a section KOS took out stays out unless the owner edited it.
   const before = sectionsOf(was);
   const ours = sectionsOf(mine);
   const added = sectionsOf(live).filter((id) => !before.includes(id) && !ours.includes(id));
@@ -1493,7 +1560,7 @@ function keptOrder(was: ArtifactFiles, mine: ArtifactFiles, live: ArtifactFiles,
   const out: ArtifactFiles = Object.fromEntries(Object.entries(merged).filter(([path]) => !path.startsWith("sections/")));
   for (const id of order) {
     const path = `sections/${id}.html`;
-    const text = merged[path] ?? mine[path] ?? live[path];
+    const text = merged[path];
     if (text !== undefined) out[path] = text;
   }
   out["doc.json"] = JSON.stringify({ sections: order.filter((id) => out[`sections/${id}.html`] !== undefined) });

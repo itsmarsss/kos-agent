@@ -208,7 +208,9 @@ describe("systems.migrate risk", () => {
     await registry.execute("artifacts.write", { project: slug, id: "home", title: "Home", html: "<h1>Two</h1>", base_version: 1 });
     const history = JSON.parse((await registry.execute("artifacts.history", { id: "home" })).content) as { version: number }[];
     expect(history.map((v) => v.version)).toEqual([1, 2]);
-    await registry.execute("artifacts.rollback", { id: "home", version: 1 });
+    expect((await registry.execute("artifacts.rollback", { id: "home", version: 1 })).content).toMatch(/say which version/);
+    expect((await registry.execute("artifacts.rollback", { id: "home", version: 1, base_version: 1 })).content).toMatch(/at version 2, not 1/);
+    await registry.execute("artifacts.rollback", { id: "home", version: 1, base_version: 2 });
     const got = JSON.parse((await registry.execute("artifacts.get", { id: "home" })).content) as { page: { html: string } };
     expect(got.page.html).toBe("<h1>Hi</h1>");
   });
@@ -258,7 +260,7 @@ describe("systems.migrate risk", () => {
     expect(own).toMatchObject({ blob: "noter", projectSlug: null, path: "blobs/noter/artifacts/notes.html" });
     expect(existsSync(join(root, "blobs/noter/artifacts/notes.html"))).toBe(true);
     for (const tool of ["artifacts.get", "artifacts.history", "artifacts.check"]) expect((await registry.execute(tool, { id: "notes" })).isError, tool).toBe(false);
-    expect((await registry.execute("artifacts.rollback", { id: "notes", version: 1 })).isError).toBe(false);
+    expect((await registry.execute("artifacts.rollback", { id: "notes", version: 1, base_version: 1 })).isError).toBe(false);
     // It has no tables, as a workspace artifact has none.
     const reaching = await registry.execute("artifacts.write", { id: "board", title: "Board", html: "<h1>B</h1>", headline: { label: "N", query: "SELECT 1" } });
     expect(reaching.content).toMatch(/a blob's artifact \(noter's\) belongs to no project/);

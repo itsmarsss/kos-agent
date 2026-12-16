@@ -274,11 +274,21 @@ describe("artifacts kept as files", () => {
     const dir = at("artifacts", "q3");
     const aside = at("artifacts", ".q3.1.2.tmp.old");
     renameSync(dir, aside);
-    mkdirSync(at("artifacts", ".q3.1.3.tmp"), { recursive: true });
+    mkdirSync(at("artifacts", ".q3.999999.3.tmp"), { recursive: true });
+    // Staged by a writer still running (this process): left for it.
+    mkdirSync(at("artifacts", `.q3.${process.pid}.${Date.now()}.tmp`), { recursive: true });
+    // Set aside under an id no row has, or as a link: not KOS's to put back.
+    mkdirSync(at("artifacts", ".stranger.999999.3.tmp.old"), { recursive: true });
+    writeFileSync(at("artifacts", ".stranger.999999.3.tmp.old", "manifest.json"), JSON.stringify({ kind: "deck", title: "x", version: 1, files: {} }));
+    symlinkSync(join(root, ".."), at("artifacts", ".linked.999999.3.tmp.old"));
     pages = new PageStore(ws.db, ws, new ProjectManifest(ws.db), () => (clock += EDIT_GAP_MS + 1));
     expect(existsSync(dir)).toBe(true);
     expect(existsSync(aside)).toBe(false);
-    expect(existsSync(at("artifacts", ".q3.1.3.tmp"))).toBe(false);
+    expect(existsSync(at("artifacts", ".q3.999999.3.tmp"))).toBe(false);
+    expect(readdirSync(at("artifacts")).filter((n) => n.startsWith(`.q3.${process.pid}.`))).toHaveLength(1);
+    expect(existsSync(at("artifacts", ".stranger.999999.3.tmp.old"))).toBe(true);
+    expect(existsSync(at("artifacts", "stranger"))).toBe(false);
+    expect(existsSync(at("artifacts", "linked"))).toBe(false);
     expect(pages.view("q3")!.files).toEqual(DECK);
     // A folder of the owner's own, named as a one-document deck's id, is not written over by its split.
     pages.writeHtml(null, { id: "old", kind: "deck", title: "Old", html: LEGACY_DECK });
@@ -288,6 +298,37 @@ describe("artifacts kept as files", () => {
     expect(readFileSync(at("artifacts", "old", "notes.txt"), "utf8")).toBe("mine");
     expect(existsSync(at("artifacts", "old.html"))).toBe(true);
     expect(pages.latestVersion("old")).toBe(1);
+  });
+
+  it("keeps KOS's taking out of a section the owner did not edit, when the owner keeps theirs", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, { ...DOC, "doc.json": JSON.stringify({ sections: ["intro", "beds", "water"] }), "sections/water.html": "<h2>Water</h2><p>Drip.</p>" });
+    const opened = pages.record("plan")!.updatedAt;
+    const inner = /<article data-doc>([\s\S]*)<\/article>/.exec(html("plan"))![1]!;
+    pages.change("plan", { "doc.json": JSON.stringify({ sections: ["intro", "beds"] }), "sections/water.html": null, "sections/beds.html": "<h2>Beds</h2><p>Five beds.</p>" }, { base: 1 });
+    pages.applyEdit("plan", { doc: inner.replace("Four beds, two in sun.", "Four beds, all in sun.") }, opened, { keep: "mine" });
+    expect(JSON.parse(pages.view("plan")!.files["doc.json"]!).sections).toEqual(["intro", "beds"]);
+    expect(html("plan")).not.toContain("Drip.");
+    expect(html("plan")).toContain("all in sun");
+  });
+
+  it("puts the old folder back when the write fails after the swap, and keeps no version for it", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    const store = pages as unknown as { writeRow: () => void };
+    const real = store.writeRow;
+    store.writeRow = () => {
+      throw new Error("disk full");
+    };
+    expect(() => pages.change("q3", { "slides/intro.html": '<section class="title"><h1>Q4</h1></section>' }, { base: 1 })).toThrow(/disk full/);
+    store.writeRow = real;
+    expect(pages.view("q3")!.files).toEqual(DECK);
+    expect(pages.latestVersion("q3")).toBe(1);
+    expect(readdirSync(at("artifacts")).filter((n) => n.endsWith(".tmp") || n.endsWith(".old"))).toEqual([]);
+  });
+
+  it("writes no older widget spec over an artifact of HTML, by any road but a restore", () => {
+    pages.writeFiles("demo", { id: "board", kind: "deck", title: "Board" }, DECK);
+    expect(() => pages.write("demo", { id: "board", title: "Board", widgets: [{ type: "markdown", content: "x" }] })).toThrow(/not written over as an older widget spec/);
+    expect(pages.view("board")!.files).toEqual(DECK);
   });
 
   it("keeps the owner's version when both changed the order: their sections, then KOS's new one, and their edited section even if KOS took it out", () => {

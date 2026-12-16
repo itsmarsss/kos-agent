@@ -601,13 +601,20 @@ function defineSystemsTools(ctx: ModuleContext): void {
   ctx.registerTool(
     {
       name: "artifacts.rollback",
-      description: "Put an artifact back as it was at one of its versions (artifacts.history). The rollback is itself kept as a version, so it can be undone.",
-      inputSchema: { type: "object", properties: { id: { type: "string" }, version: { type: "number" } }, required: ["id", "version"] },
+      description: "Put an artifact back as it was at one of its versions (artifacts.history), on the version it is at now (base_version, the last artifacts.history lists): one changed since, by the owner's edit, is refused. The rollback is itself kept as a version, so it can be undone.",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" }, version: { type: "number", description: "the version to put back" }, base_version: { type: "number", description: "the version it is at now, as you read it" } },
+        required: ["id", "version", "base_version"],
+      },
     },
     (input) => {
       const id = str(input, "id");
       const record = pages.record(id);
       if (record) refuseOtherOwnersPage(ownerOfRecord(record), reachOf(ctx));
+      // A restore writes every file: any change since the version read overlaps it.
+      if (record?.trashedAt !== undefined) throw new Error(`the artifact ${id} is ${IN_TRASH}`);
+      if (record) pages.assertBase(id, input.base_version);
       return JSON.stringify(pages.rollback(id, Number(input.version)));
     },
     { floor: "safe" },
