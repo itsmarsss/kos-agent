@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, When } from "@kos/kit";
-import { errorWords, fileRef, slugWords } from "@kos/shared";
+import { AgentFaces, Announcer, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
+import { fileRef, slugWords } from "@kos/shared";
 
 import {
   type FailingJob,
@@ -59,7 +59,6 @@ import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
-import { toast, ToastHost, type ToastTone } from "./Toast.js";
 import { decidedWords } from "./decidedwords.js";
 import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
@@ -271,9 +270,6 @@ export function App(): React.ReactElement {
     link.type = "image/svg+xml";
     link.href = faceDataUrl(kosLook, mood);
   }, [kosLook, status?.pendingApprovals, status?.halted]);
-
-  /** A note in the one toast queue: its own id and timer, so the same words twice show twice; a refusal in the owner's words, never a store's or a tool's own message. */
-  const flash = (kind: ToastTone, text: string): void => void toast({ kind, text: kind === "err" ? errorWords(text) : text });
 
   /**
    * One poll feeds the whole dashboard. Settled rather than all: under
@@ -489,15 +485,15 @@ export function App(): React.ReactElement {
       const kept = remember && !("remembered" in res && res.remembered === false);
       // The decision stood, and the chat that asked could not carry on from it: said in the warn tone, apart.
       if (res.resumed === false) {
-        flash("warn", `${approved ? "Approved" : "Denied"}: ${what}. The chat could not carry on: ${res.resumeError ?? "it stopped"}`);
+        toast.warning(`${approved ? "Approved" : "Denied"}: ${what}`, { description: `The chat could not carry on: ${res.resumeError ?? "it stopped"}` });
         await refresh();
         return;
       }
       // A no is said in the quiet tone: the green check is for what was done, not for what was refused.
-      flash(approved ? "ok" : "info", decidedWords(approved, what, { remember, kept, held: /still waiting/.test(res.message ?? "") }));
+      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held: /still waiting/.test(res.message ?? "") }));
       await refresh();
     } catch (err) {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
     } finally {
       setBusy(null);
       setDeciding((current) => {
@@ -519,15 +515,15 @@ export function App(): React.ReactElement {
       const result = await api.runCron(id);
       await refresh();
       if (result.ok) {
-        flash("ok", `${name} ran`);
+        toast.success(`${name} ran`);
       } else {
         // "It fired" is not "it worked". A job whose every action errored
         // fires perfectly well, and calling that a success is how someone
         // checks a broken job and walks away satisfied.
-        flash("err", `${name} failed: ${result.error ?? "unknown error"}`);
+        toast.error(`${name} failed: ${result.error ?? "unknown error"}`);
       }
     } catch (err) {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
     } finally {
       setFiring(null);
     }
@@ -539,7 +535,7 @@ export function App(): React.ReactElement {
       await api.dismissFailure(key);
       await refresh();
     } catch (err) {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
     }
   };
 
@@ -566,9 +562,9 @@ export function App(): React.ReactElement {
       setSeed({ id: started.conversationId, text: started.prompt });
       await refresh();
       go({ name: "chats", id: started.conversationId });
-      flash("ok", "KOS is looking into it");
+      toast.success("KOS is looking into it");
     } catch (err) {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
     }
   };
 
@@ -624,9 +620,10 @@ export function App(): React.ReactElement {
     try {
       await api.setKill(!status.halted);
       await refresh();
-      flash(status.halted ? "ok" : "info", status.halted ? "Resumed" : "Halted");
+      if (status.halted) toast.success("Resumed");
+      else toast.info("Halted");
     } catch (err) {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
     } finally {
       setBusy(null);
     }
@@ -644,9 +641,10 @@ export function App(): React.ReactElement {
               res.excluded.length === 1 ? "" : "s"
             } with a history of their own left out`
           : "";
-      flash("ok", res.sha ? `Backed up the workspace${omitted}` : `Nothing changed since the last backup${omitted}`);
+      if (res.sha) toast.success(`Backed up the workspace${omitted}`);
+      else toast.info(`Nothing changed since the last backup${omitted}`);
     } catch (err) {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
     } finally {
       setBusy(null);
     }
@@ -673,15 +671,15 @@ export function App(): React.ReactElement {
           go({ name: "chats", id: c.id });
         })
         .catch((err: unknown) =>
-          flash("err", err instanceof Error ? err.message : String(err)),
+          toast.error(err),
         );
     },
     openWorkspace: () => {
       void api
         .openWorkspace()
-        .then((r) => flash("ok", `Opened ${r.opened}`))
+        .then((r) => toast(`Opened ${r.opened}`))
         .catch((err: unknown) =>
-          flash("err", err instanceof Error ? err.message : String(err)),
+          toast.error(err),
         );
     },
     snapshot: () => void doSnapshot(),
@@ -698,7 +696,7 @@ export function App(): React.ReactElement {
       browserByHand.current = true;
       setBrowserOpen(true);
     },
-    setTheme: (theme) => void chooseTheme(theme, api.saveTheme).catch((err: unknown) => flash("err", `Not saved to KOS: ${err instanceof Error ? err.message : String(err)}`)),
+    setTheme: (theme) => void chooseTheme(theme, api.saveTheme).catch((err: unknown) => toast.error(`Theme not saved to KOS: ${err instanceof Error ? err.message : String(err)}`)),
     showKeys: () => setKeysOpen(true),
     openTarget: (target) => {
       const href = targetHref(target, (id) => placeOf(id, conversations.find((c) => c.id === id)));
@@ -708,7 +706,7 @@ export function App(): React.ReactElement {
       }
       // A run or a call: its record, over Runs, as a row there opens it.
       go({ name: "history" });
-      const failed = (err: unknown): void => flash("err", err instanceof Error ? err.message : String(err));
+      const failed = (err: unknown): void => void toast.error(err);
       if (target.kind === "run") void api.run(target.id).then((r) => r && openInspect({ kind: "run", data: r }, pageKeyOf({ name: "history" }))).catch(failed);
       else if (target.kind === "call") void api.call(target.id).then((t) => openInspect({ kind: "tool", data: t }, pageKeyOf({ name: "history" }))).catch(failed);
     },
@@ -719,9 +717,9 @@ export function App(): React.ReactElement {
     if (!ws) return;
     try {
       await navigator.clipboard.writeText(ws);
-      flash("ok", "Workspace path copied");
+      toast("Copied the workspace path");
     } catch {
-      flash("err", ws);
+      toast.error("Could not copy the workspace path", { description: ws });
     }
   };
 
@@ -813,7 +811,7 @@ export function App(): React.ReactElement {
   /** An empty project, from the Projects page or the Chats rail; it opens once made. */
   const createProject = async ({ name, type }: { name: string; type: string }): Promise<void> => {
     const made = await api.createProject(name, type);
-    flash("ok", `Made ${made.name}`);
+    toast.success(`Made ${made.name}`);
     await refresh();
     go({ name: "project", slug: made.slug });
   };
@@ -821,13 +819,13 @@ export function App(): React.ReactElement {
   const deleteProject = async (slug: string): Promise<void> => {
     // A refusal (its trash has nowhere to go) is said wherever it was asked from, a menu included.
     const gone = await api.deleteProject(slug).catch((err: unknown) => {
-      flash("err", err instanceof Error ? err.message : String(err));
+      toast.error(err);
       throw err;
     });
     setInspect(null);
     const name = projects.find((p) => p.slug === slug)?.name ?? slugWords(slug);
     const kept = gone.trashKept ? `; what was in its trash is in the workspace's trash` : "";
-    flash("ok", `Deleted ${name}: ${count(gone.tablesDropped.length, "table")}, ${count(gone.pagesRemoved, "artifact")}; ${count(gone.conversationsArchived, "chat")} archived, ${count(gone.jobsDisabled, "schedule")} off${kept}`);
+    toast.success(`Deleted ${name}: ${count(gone.tablesDropped.length, "table")}, ${count(gone.pagesRemoved, "artifact")}; ${count(gone.conversationsArchived, "chat")} archived, ${count(gone.jobsDisabled, "schedule")} off${kept}`);
     if (route.name === "project" && route.slug === slug) go({ name: "chats" });
     await refresh();
   };
@@ -865,8 +863,8 @@ export function App(): React.ReactElement {
         onOpenWorkspace={() => {
           void api
             .openWorkspace()
-            .then((r) => flash("ok", `Opened ${r.opened}`))
-            .catch((err: unknown) => flash("err", err instanceof Error ? err.message : String(err)));
+            .then((r) => toast(`Opened ${r.opened}`))
+            .catch((err: unknown) => toast.error(err));
         }}
         onCopyWorkspace={() => void copyWorkspace()}
         onToggleKill={() => void toggleKill()}
@@ -874,7 +872,7 @@ export function App(): React.ReactElement {
       <main className="ops" tabIndex={-1} data-focus-home aria-label={pageName(route, named)}>
         <HostBanner reach={reach} />
         <Announcer />
-        <ToastHost />
+        <ToastHost avoid=".composer-box" />
         {/* Keyed on what it shows, and still keyed on it while it shuts, so
             the drawer leaves with what it held rather than vanishing. */}
           <Inspector
@@ -909,7 +907,7 @@ export function App(): React.ReactElement {
             }}
             onSetProjectStatus={async (slug, st) => {
               await api.setProjectStatus(slug, st);
-              flash("ok", `Project ${slug} → ${st}`);
+              toast.success(`${projects.find((p) => p.slug === slug)?.name ?? slugWords(slug)} is ${st}`);
               await refresh();
             }}
             onDeleteProject={deleteProject}
@@ -943,7 +941,7 @@ export function App(): React.ReactElement {
         >
           {editingCron && (
             <CronEditor
-              onNotice={(text) => flash("ok", text)}
+              onNotice={(text) => toast.success(text)}
               projects={projects.filter((p) => p.status === "active").map((p) => ({ slug: p.slug, name: p.name }))}
               {...(editingCron.projectSlug ? { defaultProject: editingCron.projectSlug } : {})}
               {...(editingCron.job ? { job: editingCron.job } : {})}
@@ -969,7 +967,7 @@ export function App(): React.ReactElement {
                   .setCronEnabled(id, enabled)
                   .then(() => refresh())
                   .catch((err: unknown) =>
-                    flash("err", err instanceof Error ? err.message : String(err)),
+                    toast.error(err),
                   );
               }}
               onDelete={(id) => {
@@ -977,11 +975,11 @@ export function App(): React.ReactElement {
                 void api
                   .deleteCron(id)
                   .then(() => {
-                    flash("ok", "Deleted");
+                    toast.success("Deleted the schedule");
                     return refresh();
                   })
                   .catch((err: unknown) =>
-                    flash("err", err instanceof Error ? err.message : String(err)),
+                    toast.error(err),
                   );
               }}
             />
@@ -1086,7 +1084,7 @@ export function App(): React.ReactElement {
             projects={projects}
             onReload={() => api.anyPage(activePage.record.id).then(setActivePage)}
             onGone={() => go(back)}
-            onError={(text) => flash("err", text)}
+            onError={(text) => toast.error(text)}
           />
         )}
         {!activePage && !pageError && <p className="ops-muted">Loading…</p>}
@@ -1116,7 +1114,7 @@ export function App(): React.ReactElement {
         crons={crons}
         onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onAside={askAside}
-        onNotice={(text) => flash("ok", text)}
+        onNotice={(text) => toast(text)}
         onChanged={() => void refresh()}
         onDecide={decideByPendingId}
         {...(seed ? { seed } : {})}
@@ -1157,12 +1155,12 @@ export function App(): React.ReactElement {
           onBack: () => go({ name: "chats" }),
           onOpenPage: openPage,
           onOpenFile: (path) => go({ name: "files", path }),
-          onError: (text) => flash("err", text),
+          onError: (text) => toast.error(text),
         }}
         crons={crons}
         onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onAside={askAside}
-        onNotice={(text) => flash("ok", text)}
+        onNotice={(text) => toast(text)}
         onChanged={() => void refresh()}
         onDecide={decideByPendingId}
         {...(seed ? { seed } : {})}
@@ -1189,7 +1187,7 @@ export function App(): React.ReactElement {
           onAsked={(owner) => void chatOf(owner).then(go)}
           onAskFailed={(owner, message) =>
             // A send the dialog could not say failed (it had handed over, or gone): a quiet toast, unless that chat is open to show it.
-            void chatOpen(owner, parseRoute(window.location.hash)).then((open) => !open && flash("err", `Could not ask KOS: ${message}`))
+            void chatOpen(owner, parseRoute(window.location.hash)).then((open) => !open && toast.error(`Could not ask KOS: ${message}`))
           }
         />
       ),
@@ -1251,7 +1249,7 @@ export function App(): React.ReactElement {
           onBack: () => go({ name: "blobs" }),
           onOpenPage: openPage,
           onOpenFile: (path) => go({ name: "files", path }),
-          onError: (text) => flash("err", text),
+          onError: (text) => toast.error(text),
           onRemoved: () => {
             void refresh();
             go({ name: "blobs" });
@@ -1260,7 +1258,7 @@ export function App(): React.ReactElement {
         crons={crons}
         onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onAside={askAside}
-        onNotice={(text) => flash("ok", text)}
+        onNotice={(text) => toast(text)}
         onChanged={() => void refresh()}
         onDecide={decideByPendingId}
         {...(seed ? { seed } : {})}
@@ -1273,7 +1271,7 @@ export function App(): React.ReactElement {
       <AgentsPage
         {...(route.blob !== undefined ? { open: route.blob } : {})}
         onOpen={(blob) => go(blob ? { name: "blobs", blob } : { name: "blobs" })}
-        onNotice={(text) => flash("ok", text)}
+        onNotice={(text) => toast.success(text)}
         onChanged={() => void refresh()}
       />,
     );
@@ -1509,7 +1507,7 @@ export function App(): React.ReactElement {
           void api
             .run(id)
             .then((r) => r && openInspect({ kind: "run", data: r }))
-            .catch((err: unknown) => flash("err", err instanceof Error ? err.message : String(err)))
+            .catch((err: unknown) => toast.error(err))
         }
       />,
     );
@@ -1544,7 +1542,7 @@ export function App(): React.ReactElement {
   if (route.name === "memory") {
     return shell(
       <MemoryPage
-        onNotice={(text) => flash("ok", text)}
+        onNotice={(text) => toast.success(text)}
         facts={facts}
         loading={!read.has("memory")}
         tags={factTags}

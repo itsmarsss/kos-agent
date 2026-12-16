@@ -2,7 +2,7 @@ import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from "react";
 
 import type { SecretSummary, VaultStatus } from "@kos/shared";
-import { Card, clearSecretValues, EmptyState, hintWords, NavIcon, Pill, readSecretValues, SecretField, Tag, takeSecretValues } from "@kos/kit";
+import { Card, clearSecretValues, EmptyState, hintWords, NavIcon, Pill, readSecretValues, SecretField, Tag, takeSecretValues, toast } from "@kos/kit";
 
 import { useHashParam } from "./hashparams.js";
 import { PageHead } from "./PageHead.js";
@@ -248,16 +248,14 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
   const devices = status.devices ?? [];
   const [open, setOpen] = useState<"passphrase" | "wipe" | "login-on" | "login-off" | null>(null);
   const [typed, setTyped] = useState("");
-  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (op: () => Promise<VaultStatus>, done: string): Promise<void> => {
     setError(null);
-    setNote(null);
     setBusy(true);
     try {
       const s = await op();
-      setNote(done);
+      toast.success(done);
       setOpen(null);
       setTyped("");
       onChanged(s);
@@ -280,7 +278,7 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
     if (!remove && !next) return setError("Type the new passphrase.");
     void run(
       () => secretsApi.passphrase({ ...(current ? { current } : {}), ...(remove ? {} : { passphrase: next }) }),
-      remove ? "Passphrase removed; the key file opens it again." : hasPassphrase ? "Passphrase changed." : "Passphrase set; the key file is gone.",
+      remove ? "Passphrase removed; the key file opens it again" : hasPassphrase ? "Passphrase changed" : "Passphrase set; the key file is gone",
     );
   };
 
@@ -301,13 +299,12 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
         </div>
       </dl>
       <div className="secret-vault-acts">
-        <button type="button" className="btn" disabled={busy} title="Re-encrypt every secret with a fresh key; nothing else changes" onClick={() => void run(secretsApi.rotate, "Key changed.")}>
+        <button type="button" className="btn" disabled={busy} title="Re-encrypt every secret with a fresh key; nothing else changes" onClick={() => void run(secretsApi.rotate, "Key changed")}>
           Change the key
         </button>
         <button type="button" className="btn" aria-expanded={open === "passphrase"} title={hasPassphrase ? undefined : "Lock the vault behind a passphrase you type after each start"} onClick={() => toggle("passphrase")}>
           {hasPassphrase ? "Change passphrase" : "Add passphrase"}
         </button>
-        {note && <span className="hint">{note}</span>}
       </div>
       <LoginUnlock status={status} busy={busy} open={open === "login-on" || open === "login-off"} onAdd={() => toggle("login-on")} onToggleOff={() => toggle("login-off")} />
       {open === "login-on" && (
@@ -319,7 +316,7 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
             e.preventDefault();
             const { passphrase } = takeSecretValues(e.currentTarget);
             if (!passphrase) return setError("Type the passphrase.");
-            void run(() => secretsApi.addDevice(passphrase), "KOS for Mac now opens the vault at login.");
+            void run(() => secretsApi.addDevice(passphrase), "KOS for Mac now opens the vault at login");
           }}
         >
           <p className="hint">From now on the vault opens whenever KOS for Mac on this computer connects while you are logged in, with nothing typed. Type the passphrase to say so.</p>
@@ -345,7 +342,7 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
             e.preventDefault();
             const { passphrase } = takeSecretValues(e.currentTarget);
             if (!passphrase) return setError("Type the passphrase.");
-            void run(() => secretsApi.removeDevice(devices[0]!.id, passphrase), "KOS for Mac no longer opens the vault; it waits for the passphrase after each start.");
+            void run(() => secretsApi.removeDevice(devices[0]!.id, passphrase), "KOS for Mac no longer opens the vault; it waits for the passphrase after each start");
           }}
         >
           <p className="hint">After this the vault waits for the passphrase after each start. The vault gets a new key, so this Mac opens no copy of it either.</p>
@@ -410,7 +407,7 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
             e.preventDefault();
             const { passphrase } = takeSecretValues(e.currentTarget);
             if (hasPassphrase && !passphrase) return setError("Type the passphrase.");
-            void run(() => secretsApi.wipe(passphrase), "Vault wiped.");
+            void run(() => secretsApi.wipe(passphrase), "Vault wiped");
           }}
         >
           <p className="hint">Every secret goes, for good: the vault and its key are overwritten. Type wipe to confirm{hasPassphrase ? ", and the passphrase" : ""}.</p>

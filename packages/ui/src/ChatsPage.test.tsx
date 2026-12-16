@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { api, type ChatEvent, type Conversation } from "./api.js";
 import { chatRowWords, ChatsPage } from "./ChatsPage.js";
-import { ToastHost } from "./Toast.js";
+import { clearToasts, ToastHost } from "@kos/kit";
 
 /**
  * The chat as a screen reader and a keyboard meet it: a log of who said
@@ -41,6 +41,7 @@ beforeEach(() => {
   }
 });
 afterEach(() => {
+  clearToasts();
   cleanup();
   vi.restoreAllMocks();
 });
@@ -159,7 +160,7 @@ describe("the chat list's menu", () => {
     page(null);
     fireEvent.click(await screen.findByRole("button", { name: "Actions for Garden" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /^Archive/ }));
-    expect(await screen.findByText("Archived “Garden”.")).toBeTruthy();
+    expect(await screen.findByText("Archived “Garden”")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(archive).toHaveBeenLastCalledWith("c1", false));
   });

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DirEntry, type FileContent } from "./api.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
-import { ToastHost } from "./Toast.js";
+import { clearToasts, ToastHost } from "@kos/kit";
 
 // The app mounts the one toast host; a page on its own here gets one too.
 beforeEach(() => void render(<ToastHost />));
@@ -58,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearToasts();
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

@@ -11,7 +11,7 @@ import {
 
 import { AnimatePresence, m } from "motion/react";
 import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, useAutoGrow } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, Menu, ModeChip, NotFound, rise, toast, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, GearIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -70,7 +70,6 @@ import { MessageTurn, type TurnAction } from "./MessageTurn.js";
 import { UndoSheet } from "./UndoSheet.js";
 import { undoAnchors } from "./undoAnchors.js";
 import { UnsentNote } from "./UnsentNote.js";
-import { toast, Toast } from "./Toast.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
 import { useBackCloses } from "./backcloses.js";
 import { useKeptScroll } from "./scrollmemory.js";
@@ -419,14 +418,18 @@ export function ChatsPage({
   useEffect(() => setListOpen(false), [activeId]);
   useDismiss(listOpen, () => setListOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   const [showArchived, setShowArchived] = useState(false);
-  /** A chat just archived from its header, offered back for a moment. */
-  /** The chat just archived, for its toast's Undo; `reopen` when it was open, so Undo brings the owner back to it. */
-  const [undo, setUndo] = useState<{ id: string; title: string; reopen?: boolean } | null>(null);
-  useEffect(() => {
-    if (!undo) return;
-    const t = setTimeout(() => setUndo(null), 8000);
-    return () => clearTimeout(t);
-  }, [undo]);
+  /** A chat just archived, said with Undo; `reopen` when it was open, so Undo brings the owner back to it. */
+  const sayArchived = (was: { id: string; title: string; reopen?: boolean }): void =>
+    void toast.success(`Archived “${was.title}”`, {
+      action: {
+        label: "Undo",
+        run: () =>
+          void api.archiveConversation(was.id, false).then(() => {
+            onChanged();
+            if (was.reopen) onOpen(was.id);
+          }),
+      },
+    });
   /** What is typed on the landing, before there is a chat to put it in. */
   const [opening, setOpening] = useState("");
   /**
@@ -1078,7 +1081,7 @@ export function ChatsPage({
     a.download = name;
     a.click();
     URL.revokeObjectURL(url);
-    onNotice(`Saved ${name}.`);
+    toast.success(`Saved ${name}`);
   };
 
   /**
@@ -1092,12 +1095,12 @@ export function ChatsPage({
     const arg = m[2]!.trim();
     if (verb === "btw" || verb === "aside") {
       if (arg) onAside(arg);
-      else onNotice("/btw needs a question: /btw what did we decide?");
+      else toast.info("/btw needs a question", { description: "/btw what did we decide?" });
     } else if (verb === "export" || verb === "download") {
       exportTranscript();
     } else if (project) {
       if (!panelShown) togglePanel();
-      onNotice("The project's files are in the panel on the right.");
+      toast.info("The project's files are in the panel on the right");
     } else if (active?.projectSlug) {
       onOpenProject(active.projectSlug);
     } else {
@@ -1235,7 +1238,7 @@ export function ChatsPage({
       const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null });
       if (home === "bubble") unsentFiles.current.set(bubble, files);
       setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
-      if (looksLikeCommand || aside) onNotice(msg);
+      if (looksLikeCommand || aside) toast.error(msg);
       if (composed && home === "composer") {
         setDraft((d) => backInComposer(d, text));
         attachments.restore(files);
@@ -1252,8 +1255,7 @@ export function ChatsPage({
    * rewrite the record of a question that was already answered.
    */
   const queuedError = (err: unknown): void => {
-    const msg = err instanceof Error ? err.message : String(err);
-    setNotes((n) => [...n, { id: Date.now(), text: msg }]);
+    toast.error(err);
     if (activeIdRef.current) void reloadPending(activeIdRef.current);
   };
 
@@ -1355,22 +1357,9 @@ export function ChatsPage({
     void api
       .stopConversation(activeId)
       .then((res) => {
-        if (!res.stopping) {
-          setNotes((n) => [
-            ...n,
-            { id: Date.now(), text: "Nothing is running in this chat." },
-          ]);
-        }
+        if (!res.stopping) toast.info("Nothing is running in this chat");
       })
-      .catch((err: unknown) =>
-        setNotes((n) => [
-          ...n,
-          {
-            id: Date.now(),
-            text: `Could not stop: ${err instanceof Error ? err.message : String(err)}`,
-          },
-        ]),
-      )
+      .catch((err: unknown) => toast.error(`Could not stop: ${err instanceof Error ? err.message : String(err)}`))
       .finally(() => setStopping(false));
   }
 
@@ -1600,8 +1589,8 @@ export function ChatsPage({
                 act: () =>
                   void api.archiveConversation(c.id, !showArchived).then(() => {
                     onChanged();
-                    if (!showArchived) setUndo({ id: c.id, title: c.title });
-                    else toast({ kind: "ok", text: `Unarchived “${c.title}”` });
+                    if (!showArchived) sayArchived({ id: c.id, title: c.title });
+                    else toast.success(`Unarchived “${c.title}”`);
                   }),
               },
             ]}
@@ -2170,22 +2159,6 @@ export function ChatsPage({
               />
             </div>
           )}
-          <Toast
-            note={
-              undo && {
-                kind: "ok",
-                text: `Archived “${undo.title}”.`,
-                undo: () => {
-                  const back = undo;
-                  setUndo(null);
-                  void api.archiveConversation(back.id, false).then(() => {
-                    onChanged();
-                    if (back.reopen) onOpen(back.id);
-                  });
-                },
-              }
-            }
-          />
           {/* Renaming is the one thing about a chat an owner changes most,
               and it was reachable only by knowing to type /rename. */}
           <Modal
@@ -2470,7 +2443,7 @@ export function ChatsPage({
                         const was = { id: active.id, title: active.title, reopen: true };
                         void api.archiveConversation(active.id).then(() => {
                           onChanged();
-                          setUndo(was);
+                          sayArchived(was);
                           window.location.hash = "#/";
                         });
                       }}
