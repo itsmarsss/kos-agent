@@ -419,7 +419,8 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
     try {
       link = await connect(name, server);
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
+      // Shown in Settings and carried into tool errors: no address's query in it.
+      const error = withoutQueries(err instanceof Error ? err.message : String(err));
       status[name] = { connected: false, tools: [], error };
       report(`${name}: not connected (${error})`);
       return;
@@ -445,7 +446,7 @@ export function createMcpModule(options: McpModuleOptions): McpModule {
             const live = connected.get(name) ?? (await reconnect(name, server));
             const result = await live.client.callTool({ name: tool.name, arguments: input });
             const text = readable(name, server, renderContent(result.content) || (result.isError ? `${tool.name} reported an error` : ""));
-            if (result.isError) throw new Error(text);
+            if (result.isError) throw new Error(withoutQueries(text));
             const images = imagesIn(result.content);
             return images.length ? { text, images } : text;
           },
