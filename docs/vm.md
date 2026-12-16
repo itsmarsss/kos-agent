@@ -25,6 +25,9 @@ sudo bash setup.sh --ref "$ref" --serve --dry-run    # what it would do; changes
 sudo bash setup.sh --ref "$ref" --serve
 ```
 
+Add `--auto-update` to have KOS keep itself up to date (Updates, below);
+that needs the checkout on a branch, so `--ref main`.
+
 `main` works as the ref too, but then what you read is whatever `main` was
 at that moment.
 
@@ -68,6 +71,8 @@ another repository than `--repo`.
 | `--tz ZONE` | KOS's time zone, instead of the machine's |
 | `--repo URL`, `--ref REF` | another repository; a branch, tag or commit |
 | `--no-ts-ssh` | log Tailscale in without Tailscale SSH |
+| `--auto-update` | install the updater: KOS updates itself at night or from Settings (Updates, below) |
+| `--no-auto-update` | turn the updater off; its files stay |
 | `--dry-run` | print the plan, change nothing |
 | `--yes` | do not ask first |
 
@@ -99,6 +104,77 @@ The script ends with this list, minus what is done:
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
 
-Updating later: run the script again with the new `--ref` (it moves the
-checkout and rebuilds, keeping the image before as `kos:previous`), then
+## Updates
+
+By hand: run the script again with the new `--ref` (it moves the checkout
+and rebuilds, keeping the image before as `kos:previous`), then
 `kosc up -d` when no chat is mid-turn.
+
+Or let KOS update itself. On the VM, from a checkout on `main`:
+
+```bash
+sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes
+```
+
+It installs `/usr/local/sbin/kos-update` (a copy of the checkout's
+`scripts/vm/update.sh`, root's) and three systemd units: a timer every five
+minutes, a path unit that starts it at once when Settings asks, and the
+service they start. It is idempotent; run it again after an update that
+changed `update.sh` to install the newer one. `--no-auto-update` turns it
+off. Without the script, the same by hand:
+
+```bash
+sudo install -m 0755 /srv/kos/src/scripts/vm/update.sh /usr/local/sbin/kos-update
+# the three units as setup.sh writes them (its Updates step), into /etc/systemd/system, then:
+sudo systemctl daemon-reload && sudo systemctl enable --now kos-update.timer kos-update.path
+```
+
+What it does, each time it runs:
+
+- **When.** Every night in the hour Settings, System sets (04:00 at
+  first, in KOS's `TZ` from `/srv/kos/env`), and when you press Update now
+  there. Each keeps trying for an hour, then gives up and says why. The
+  nightly update is on until you turn it off in Settings.
+- **Only after CI.** It fetches the checkout's branch and asks GitHub's
+  public API, without a token, for the check runs of the new head. It moves
+  on only when there is at least one and every one finished `success`: a
+  failed, cancelled, pending or missing check, an unreachable GitHub or its
+  rate limit, and it does not touch the checkout. No code of the new
+  commit runs before that. It only fast-forwards: never on local changes,
+  a detached checkout (a tag or commit), or a branch rewritten on origin.
+- **Build while KOS runs.** `kosc build`. A build that fails leaves the
+  checkout on the new commit, the running KOS as it was, and says so; the
+  nightly update does not try that commit again, Update now does. The
+  image before is kept as `kos:previous`.
+- **Restart only when idle.** It reads `/api/status` on loopback with the
+  dashboard token and restarts (`kosc up -d --no-build`) only when no chat
+  is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
+  is never started: the image is built and left. After a restart it waits
+  for `/api/health`.
+- **Tells you.** The KOS that starts tells you on your phone, the
+  dashboard and Discord, as your notification settings say: "KOS updated to
+  `<commit>`. Unlock the vault." Every restart locks a passphrase vault, so
+  the dashboard's Needs you lists it too.
+- **One at a time,** logged to journald: `journalctl -u kos-update`.
+
+Settings, System shows the commit KOS runs, "Update available" with what
+changed, the nightly hour, what is under way and the last result. Going
+back, after an update KOS does not come up from:
+
+```bash
+sudo docker tag kos:previous kos:local && kosc up -d --no-build
+```
+
+then turn the nightly update off in Settings, or `setup.sh
+--no-auto-update`, until a fixed commit is on `main`.
+
+Why the dashboard can ask for this: it cannot run anything on the VM, and
+the container has no Docker socket (the docker group is root). It writes a
+request into KOS's own home (`~/.kos/update/request.json`: a version, the
+action `update`, a time and a name, nothing else), which the updater reads
+as KOS's uid, checks and removes; the only thing a request can ask is what
+the timer would do anyway, sooner: the same branch, the same CI and idle
+rules. The nightly setting (`config.json`: on or off and an hour) is taken
+the same way, field by field. What the updater says back (`status.json`)
+is shown, never obeyed. [security.md](security.md), The container on a VM,
+has the rest.

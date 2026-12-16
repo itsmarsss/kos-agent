@@ -665,7 +665,19 @@ sudo docker tag kos:local kos:previous && kosc up -d --build
 
 The image before stays as `kos:previous`; to go back,
 `sudo docker tag kos:previous kos:local && kosc up -d --no-build`. Logs
-are Docker's `local` driver, five files of 20 MB.
+are Docker's `local` driver, five files of 20 MB. `kosc` passes the
+commit it builds as the image's version (Settings, System, and the
+sidebar's foot; [configuration.md](configuration.md), Version); a bare
+`docker compose build` does not.
+
+Or have KOS update itself: `sudo bash /srv/kos/src/scripts/vm/setup.sh
+--auto-update --yes` installs an updater that runs on the VM as root under
+systemd, never in the container. Every night at the hour Settings, System
+sets (04:00 at first), or when you press Update now there, it
+fast-forwards `main` only once every GitHub check on the new head passed,
+builds, and restarts KOS only when no chat is mid-turn; a failed build
+leaves KOS as it was. You are told on your phone to unlock the vault
+after each update. How and why: [vm.md](vm.md), Updates.
 
 **Cloud browser (optional).** A Chromium that runs on the VM all the
 time, beside KOS in a container of its own (the Compose service

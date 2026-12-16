@@ -370,6 +370,12 @@ could have triggered.
 | Dec 16 | cloud browser | M | A viewer on the VM could hand the browser, and the sessions in it, to anyone who reaches it. | websockify basic auth on page and socket, password from a root-owned file, published on 127.0.0.1, `tailscale serve` HTTPS, owner-only policy; VNC on a 0600 socket, no port. |
 | Dec 16 | cloud browser | M, injection | A page KOS opens in the cloud browser could reach the cloud metadata service, the Docker host, other containers, KOS's sites or the tailnet. | Firewall before the capabilities drop: KOS's 4317 alone among private addresses, IPv6 off, `file://` blocked; `tag:kos` given no grant as a source. |
 | Dec 16 | cloud browser | L | A Chrome could claim to be the cloud browser. | Superseded by #666 audit H: the role is the pairing code's, never the device's word. |
+| Dec 16 | VM updates | H | Update now on the dashboard asks for a host action (build, restart), and the obvious way, Docker's socket in the container, is root on the VM. | No socket in the container. The updater runs on the host as root under systemd; the container leaves a request in its own home (`~/.kos/update/request.json`), which the host reads, checks and removes: a fixed shape (`v`, `action: "update"`, `at`, `by`), 1 KB at most, a day old at most, no field that names a repository, ref or command. It can only ask for what the timer does, sooner. Tested (scripts/vm/update.test.mjs). |
+| Dec 16 | VM updates | M | Root reading and writing in a folder the container owns could be led by a link or a pipe planted there to read or write elsewhere. | Every read, write and removal there is done as uid 10001 (`setpriv`, no groups, no new privileges), reads under a time limit; the status is written whole, through a temporary file and a rename. The host's own state is root's, in `/var/lib/kos-update`. |
+| Dec 16 | VM updates | M | Updates run a new commit's code as root (its build) and as KOS. CI status is a gate, not a guarantee: a compromised GitHub account, repository or Actions could pass the checks on a bad commit. | Only a fast-forward of the checkout's branch to the exact commit whose check runs all finished `success` (any failure, cancel, pending, none, an unreachable GitHub or its rate limit refuses), read from the public API with no token; never a dirty or detached checkout or a rewritten branch; no code of the commit runs before that; the updater is a copy setup.sh installs, never run from the new checkout. Accepted residual: a compromised GitHub. The owner turns the nightly update off in Settings, System, or the updater off on the host (`setup.sh --no-auto-update`). |
+| Dec 16 | VM updates | L | A compromised container can turn the nightly update on, move its hour, or ask for an update now. | Accepted: all it can get is the owner's branch at a commit that passed CI, built and started while idle. The host's switch (`--no-auto-update`) is out of its reach. The status it shows is the host's word, never obeyed by the host; the config is two checked fields, and anything else turns the nightly update off. |
+| Dec 16 | VM updates | L | The updater sends the dashboard token to KOS's loopback `/api/status`. | In curl's config on its stdin, never in argv, where any user of the VM could read it. |
+| Dec 16 | VM updates | L | A chat can start between the updater's idle check and the restart. | Accepted: the window is seconds after a build; the turn is marked cut short at the next start. |
 | Dec 16 | #670 | M | Settings saved a Behaviour value by posting the whole object the page held, which the host stored over what it kept: two changes in quick succession, the second carried a stale copy of the first, so a safety switch (try to fix failures, scheduled posts unasked, background memory, the engine) could flip back while both toasts said saved. The profile's name and time zone the same. | `POST /api/settings/behaviour` and `/api/settings/profile` merge a patch over what is kept; the page sends the one value changed. Tests: two changes in flight both hold. |
 | Dec 16 | #670 | L | An older toast's Undo put back the value from before its change, wiping a later change to the same setting. | One live Undo per setting: a newer change puts the older toast away, an answer to an earlier write arriving late is not shown, and Undo acts only while what it set is still what is kept. |
 
@@ -568,6 +574,18 @@ in the review before the move:
   into KOS or mount the host's disk, and so read all of the above.
   Mitigations: no one in the docker group; Docker run with `sudo`; KOS
   never managed by Dokploy, and the VM administered by the owner alone.
+- **Updates (H, M).** Update now and the nightly update need a build and a
+  restart, which the container must not be able to do: it has no Docker
+  socket. The updater (`scripts/vm/update.sh`, docs/vm.md, Updates) runs
+  on the host as root under systemd and meets KOS through files in KOS's
+  home, which it touches only as KOS's uid: a request of one fixed shape
+  that can ask only for what the timer would do anyway, sooner; a nightly
+  setting of two checked fields; a status it writes back, which is shown
+  and never obeyed. It moves `main` only by fast-forward, only to a commit
+  every GitHub check passed on, and restarts KOS only when nothing is
+  mid-turn. CI is a gate, not a guarantee: a compromised GitHub would pass
+  a bad commit, so the nightly update can be turned off in Settings and the
+  updater on the host.
 - **Certificate names are public (L).** `tailscale serve` uses a real
   certificate for `<vm>.<tailnet>.ts.net`, and every issued certificate is
   in the Certificate Transparency logs, so the machine and tailnet names
