@@ -51,9 +51,10 @@ import { registeredTables } from "./registered.js";
 
 /**
  * Artifacts: what KOS writes for the owner to read and use, indexed in SQLite
- * so the dashboard can list and render them. An artifact is an HTML document
- * of one kind (page, doc, deck or sheet; artifacts.ts in @kos/shared), the
- * way a Claude artifact is (`writeHtml`), or, from before that, a JSON spec
+ * so the dashboard can list and render them. An artifact is content files of
+ * one kind (page, doc, deck or sheet; artifacts.ts in @kos/shared) kept in its
+ * own folder and assembled into one HTML document (artifactfiles.ts,
+ * `writeFiles`), or one whole document (`writeHtml`), or, from before that, a JSON spec
  * over the widget library (`write`), which still renders as a page. It
  * belongs to a project, under the project's folder, or to no project, under
  * the workspace's `artifacts/`. Every write is kept as a version, so the
