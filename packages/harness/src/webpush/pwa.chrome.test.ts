@@ -10,6 +10,7 @@ import { findChrome } from "@kos/browser";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { BrowserSessions } from "../kernel/browsersessions.js";
 import { Kernel } from "../kernel/kernel.js";
 import { createDashboardServer } from "../kernel/server.js";
 
@@ -17,7 +18,8 @@ import { createDashboardServer } from "../kernel/server.js";
  * The built dashboard as an app, in a real Chrome at a phone's size, served
  * by KOS's own server: Chrome finds it installable, its service worker
  * keeps nothing of the API, and with KOS out of reach the page is KOS's
- * offline page rather than the browser's error. Skipped without Chrome or
+ * offline page rather than the browser's error; a remembered browser stays
+ * signed in when the app is opened afresh, its tab's storage gone. Skipped without Chrome or
  * a build of the dashboard (pnpm build).
  */
 
@@ -59,7 +61,8 @@ describe.skipIf(!CHROME || !existsSync(join(DIST, "sw.js")))("the dashboard inst
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), "kos-pwa-chrome-"));
     kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
-    server = createDashboardServer(kernel, { staticDir: DIST });
+    // KOS as it runs on a VM: a dashboard token, and browsers it remembers.
+    server = createDashboardServer(kernel, { staticDir: DIST, token: "owner-token", sessions: new BrowserSessions("owner-token", join(root, "sessions.json")) });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const port = 9960 + Math.floor(Math.random() * 30);
@@ -102,8 +105,20 @@ describe.skipIf(!CHROME || !existsSync(join(DIST, "sw.js")))("the dashboard inst
     expect(installable.installabilityErrors).toEqual([]);
   }, 30_000);
 
+  it("stays signed in once remembered, with the tab's storage gone, through the worker", async () => {
+    expect(await value<number>("fetch('/api/health').then((r) => r.status)")).toBe(401);
+    // What Remember this browser sends, with the token typed once.
+    const made = await value<number>("fetch('/api/browser-sessions', { method: 'POST', headers: { 'content-type': 'application/json', 'x-kos-token': 'owner-token' }, body: '{}' }).then((r) => r.status)");
+    expect(made).toBe(200);
+    // iOS may drop the tab's storage when it closes the app; the cookie is all that is left.
+    await value("sessionStorage.clear()");
+    await raw("Page.reload");
+    await until("Boolean(navigator.serviceWorker.controller)");
+    expect(await value<number>("fetch('/api/health').then((r) => r.status)")).toBe(200);
+  }, 30_000);
+
   it("keeps the shell and never the API", async () => {
-    await value("fetch('/api/health').then((r) => r.status)");
+    await value("fetch('/api/chats').then((r) => r.status)");
     const kept = await value<string[]>("caches.keys().then((ks) => Promise.all(ks.map((k) => caches.open(k).then((c) => c.keys())))).then((all) => all.flat().map((r) => new URL(r.url).pathname))");
     expect(kept).toContain("/offline.html");
     expect(kept.some((p) => p.startsWith("/assets/"))).toBe(true);
