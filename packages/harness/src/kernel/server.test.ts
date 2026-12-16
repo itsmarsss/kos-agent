@@ -2395,11 +2395,15 @@ describe("handleApiRequest", () => {
     expect(kernel.modelPicks.of(chat)).toBeUndefined();
   });
 
-  it("lists the engine's models for a build on the API loop too, since a build always runs on the engine", async () => {
-    vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }] });
+  it("lists the engine's models for a build on the API loop too, from what it listed last, never starting it", async () => {
+    const list = vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }] });
+    const peek = vi.spyOn(kernel.engineModels, "peek").mockReturnValue(undefined);
     expect(kernel.behaviour().engine).toBe("api");
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models" })).body).toEqual({ engine: "api" });
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models?for=builds" })).body).toMatchObject({ engine: "sdk", models: [] });
+    peek.mockReturnValue({ models: [{ value: "small", label: "Small" }] });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models?for=builds" })).body).toMatchObject({ engine: "sdk", models: [{ value: "small" }] });
+    expect(list).not.toHaveBeenCalled();
   });
 
   it("refuses a model the engine cannot run, and starts the engine only for the dashboard's page or the token", async () => {

@@ -36,6 +36,7 @@ import {
   BEHAVIOUR_LIMITS,
   parseBehaviour,
   storedBehaviour,
+  type Behaviour,
 } from "./behaviour.js";
 import { BUILD_SETTINGS_KEY, orchestratorId } from "./kernel.js";
 import { FILE_MAX_BYTES, parseAttachments } from "./attachments.js";
@@ -945,7 +946,14 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/settings/behaviour") {
     // Parsed, not trusted: these govern spend and runaway loops, so every
     // number is clamped to a range before it is stored.
-    const behaviour = parseBehaviour(body.behaviour ?? body);
+    // A patch over what is kept: a change to one value never writes back a stale copy of the rest,
+    // so two changes in quick succession both hold. A whole object is a patch of every value.
+    const raw = body.behaviour ?? body;
+    const patch: Record<string, unknown> = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+    const { screenSteps, ...kept }: Partial<Behaviour> = kernel.behaviour();
+    // Screen steps left at their own default follow a change to the steps in a turn, as they do unset.
+    const following = "maxSteps" in patch && !("screenSteps" in patch) && screenSteps === 4 * (kept.maxSteps ?? 0);
+    const behaviour = parseBehaviour({ ...kept, ...(following ? {} : { screenSteps }), ...patch });
     kernel.settings.set(BEHAVIOUR_KEY, storedBehaviour(behaviour));
     return ok({ behaviour });
   }
@@ -1031,7 +1039,8 @@ export async function handleApiRequest(
     const start = holdsToken(req, options) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
     // For builds: the engine's list whichever engine answers chats, since a build always runs on it.
     const builds = queryParams(req.url).get("for") === "builds";
-    return ok((await kernel.chatModels(id, { start, builds })) ?? { engine: kernel.behaviour().engine });
+    // Listing for a build never starts an engine that answers no chats: what it listed last, or nothing.
+    return ok((await kernel.chatModels(id, { start: start && !(builds && kernel.behaviour().engine !== "sdk"), builds })) ?? { engine: kernel.behaviour().engine });
   }
 
   /** The owner's default model on the chat engine, under any chat's own. */
@@ -2437,7 +2446,8 @@ export async function handleApiRequest(
   }
 
   if (method === "POST" && path === "/api/settings/profile") {
-    const name = typeof body.name === "string" ? body.name.trim() : "";
+    // Either may come alone, so a change to one never writes back a stale copy of the other.
+    const name = typeof body.name === "string" ? body.name.trim() : kernel.profile.name;
     const timezone = typeof body.timezone === "string" ? body.timezone.trim() : "";
     if (!name) return { status: 400, body: { error: "name required" } };
     // Checked against the runtime rather than a list: a timezone this machine
