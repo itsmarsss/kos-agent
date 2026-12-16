@@ -98,7 +98,7 @@ describe("notes on an artifact", () => {
 describe("a place in an artifact, in KOS's words", () => {
   it("names a slide by its place, and says when it is gone", () => {
     expect(describeAnchor("deck", DECK, { part: "growth" })).toEqual({ label: "Slide 2", present: true, path: "slides/growth.html", index: 1 });
-    const without = { ...DECK, "deck.json": JSON.stringify({ slides: ["intro", "close"] }) };
+    const without: ArtifactFiles = { ...DECK, "deck.json": JSON.stringify({ slides: ["intro", "close"] }) };
     delete without["slides/growth.html"];
     expect(describeAnchor("deck", without, { part: "growth" })).toEqual({ label: "A removed slide", present: false, path: "slides/growth.html" });
     // Moved, it keeps its note: the label follows its place.
