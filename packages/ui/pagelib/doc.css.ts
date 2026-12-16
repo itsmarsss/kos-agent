@@ -127,7 +127,7 @@ export const DOC_CSS = String.raw`
 /* Footnotes: the inline text hides, a number stands in, the note goes to the end. */
 :where([data-doc]) .fn { display: none; }
 .fn-ref { all: unset; cursor: pointer; font: 600 0.68em / 0 var(--font-ui); color: var(--accent); vertical-align: super; padding: 0 0.12em; border-radius: 3px; }
-.fn-ref:focus-visible, .fn-back:focus-visible, .doc-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fn-ref:focus-visible, .fn-back:focus-visible, .doc-frame > .doc-toc button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doc-notes { margin-top: 56px; font: 400 0.875rem / 1.55 var(--font-ui); color: var(--muted); }
 .doc-notes > h2 { font: 600 0.8125rem / 1.2 var(--font-ui); color: var(--muted); padding-top: 20px; border-top: 1px solid var(--line); margin: 0 0 12px; }
 .doc-notes > ol { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 8px; }
@@ -138,36 +138,37 @@ export const DOC_CSS = String.raw`
 @keyframes kos-flash { from { background: color-mix(in srgb, var(--accent) 22%, transparent); } to { background: transparent; } }
 
 /* The contents: a fold above the text when the frame is narrow; beside it, a rail of dashes at the left edge, one a heading, the one in view longer and darker, opening to the list under the pointer. */
-.doc-toc { font: 400 0.8125rem / 1.4 var(--font-ui); padding-inline: var(--doc-gutter); min-width: 0; }
-.doc-toc > details { border-block: 1px solid var(--line); padding: 10px 0; max-width: var(--doc-measure); margin-inline: auto; }
-.doc-toc summary { cursor: pointer; font-weight: 600; color: var(--muted); }
-.doc-toc ol { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.doc-toc li.sub { padding-left: 12px; }
-.doc-toc button { all: unset; cursor: pointer; display: block; padding: 4px 8px; border-radius: 6px; color: var(--muted); text-wrap: pretty; }
-.doc-toc button:hover { color: var(--text); background: var(--panel-2); }
-.doc-toc button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
+.doc-frame > .doc-toc { font: 400 0.8125rem / 1.4 var(--font-ui); padding-inline: var(--doc-gutter); min-width: 0; }
+.doc-frame > .doc-toc > details { border-block: 1px solid var(--line); padding: 10px 0; max-width: var(--doc-measure); margin-inline: auto; }
+.doc-frame > .doc-toc summary { cursor: pointer; font-weight: 600; color: var(--muted); }
+.doc-frame > .doc-toc ol { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.doc-frame > .doc-toc li.sub { padding-left: 12px; }
+.doc-frame > .doc-toc button { all: unset; cursor: pointer; display: block; padding: 4px 8px; border-radius: 6px; color: var(--muted); text-wrap: pretty; }
+.doc-frame > .doc-toc button:hover { color: var(--text); background: var(--panel-2); }
+.doc-frame > .doc-toc button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
 @media (min-width: 1100px) {
   .doc-frame.has-toc { position: relative; }
-  .doc-toc { position: absolute; z-index: 4; left: var(--doc-edge); top: clamp(120px, 30vh, 260px); padding: 8px; border: 1px solid transparent; border-radius: var(--r-md, 10px); overflow-y: auto; scrollbar-width: none; transition: background-color 140ms, border-color 140ms; }
-  .doc-toc > details { border: 0; padding: 0; margin: 0; max-width: none; }
-  .doc-toc summary { display: none; }
-  .doc-toc ol { margin: 0; gap: 7px; }
-  .doc-toc li.sub { padding-left: 0; }
+  .doc-frame > .doc-toc { position: absolute; z-index: 4; left: var(--doc-edge); top: clamp(120px, 30vh, 260px); padding: 8px; border: 1px solid transparent; border-radius: var(--r-md, 10px); overflow-y: auto; scrollbar-width: none; transition: background-color 140ms, border-color 140ms; }
+  .doc-frame > .doc-toc > details { border: 0; padding: 0; margin: 0; max-width: none; }
+  .doc-frame > .doc-toc summary { display: none; }
+  .doc-frame > .doc-toc ol { margin: 0; gap: 7px; }
+  .doc-frame > .doc-toc li.sub { padding-left: 0; }
   /*
    * At rest and open never share a rule, so no rest rule (a sub-head's
    * shorter dash) can outrank the open one and hold a dash's width around the
    * words. At rest the words take no room, but keep an ink that reads on the
    * dash, for whatever reads them.
    */
-  .doc-toc:not(:hover, :focus-within) button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: var(--text); overflow: hidden; white-space: nowrap; }
-  .doc-toc:not(:hover, :focus-within) li.sub button { width: 8px; }
-  .doc-toc:not(:hover, :focus-within) button[aria-current="true"] { width: 18px; background: var(--text); color: var(--bg); }
-  /* No shadow: the frame's edge would cut it off at the left. */
-  .doc-toc:is(:hover, :focus-within) { width: 260px; background: var(--panel); border-color: var(--line-strong, var(--line)); }
-  .doc-toc:is(:hover, :focus-within) ol { gap: 1px; }
-  .doc-toc:is(:hover, :focus-within) button { box-sizing: border-box; width: 100%; height: auto; padding: 4px 8px; border-radius: 6px; background: none; font-size: 0.8125rem; color: var(--muted); white-space: normal; }
-  .doc-toc:is(:hover, :focus-within) li.sub button { padding-left: 20px; }
-  .doc-toc:is(:hover, :focus-within) button:hover, .doc-toc:is(:hover, :focus-within) button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
+  .doc-frame > .doc-toc:not(:hover, :focus-within) button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: var(--text); overflow: hidden; white-space: nowrap; }
+  .doc-frame > .doc-toc:not(:hover, :focus-within) li.sub button { width: 8px; }
+  .doc-frame > .doc-toc:not(:hover, :focus-within) button[aria-current="true"] { width: 18px; background: var(--text); color: var(--bg); }
+  /* Opened, as wide as the room left of the text (the runtime sets --doc-rail); with too little room, a panel over the text with a shadow to say so. */
+  .doc-frame > .doc-toc:is(:hover, :focus-within) { width: var(--doc-rail, 260px); background: var(--panel); border-color: var(--line-strong, var(--line)); }
+  .doc-frame > .doc-toc[data-overlay]:is(:hover, :focus-within) { box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); }
+  .doc-frame > .doc-toc:is(:hover, :focus-within) ol { gap: 1px; }
+  .doc-frame > .doc-toc:is(:hover, :focus-within) button { box-sizing: border-box; width: 100%; height: auto; padding: 4px 8px; border-radius: 6px; background: none; font-size: 0.8125rem; color: var(--muted); white-space: normal; }
+  .doc-frame > .doc-toc:is(:hover, :focus-within) li.sub button { padding-left: 20px; }
+  .doc-frame > .doc-toc:is(:hover, :focus-within) button:hover, .doc-frame > .doc-toc:is(:hover, :focus-within) button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
 }
 
 /* To-dos: a box to tick before each item, the runtime's own button; a done one is struck through. */
@@ -297,16 +298,16 @@ html.doc-dragging, html.doc-dragging * { cursor: grabbing !important; user-selec
 :where(:root[data-surface="phone"]) :where([data-doc]) .lede { font-size: 1.0625rem; }
 :where(:root[data-surface="phone"]) :where([data-doc]) .kicker ~ .lede { margin-top: 8px; }
 :where(:root[data-surface="phone"]) :where([data-doc]) h2 { font-size: 1.25rem; }
-:where(:root[data-surface="phone"]) .doc-toc > details { max-width: none; }
+:where(:root[data-surface="phone"]) .doc-frame > .doc-toc > details { max-width: none; }
 /* On paper: white under the text, no contents to press, a heading kept with what follows it, and a figure, table, quote or code block whole on its page where it fits. */
 @media print {
   @page { size: letter; margin: 0.75in 0.8in; }
-  .doc-toc, .fn-back, .doc-handle, .doc-format, .doc-menu { display: none; }
+  .doc-frame > .doc-toc, .fn-back, .doc-handle, .doc-format, .doc-menu { display: none; }
   .todo-box { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   :where(html[data-kind="doc"]) body { background: var(--panel); }
   :where([data-doc], .doc-notes) :where(h1, h2, h3, h4) { break-after: avoid; break-inside: avoid; }
   :where([data-doc]) :where(figure, table, pre, blockquote, aside, .doc-table, img, svg) { break-inside: avoid; }
   :where([data-doc], .doc-notes) :where(p, li) { orphans: 3; widows: 3; }
 }
-@media (prefers-reduced-motion: reduce) { .flash { animation: none; } html { scroll-behavior: auto; } .todo-box, :where([data-doc]) details > summary::before { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; } html { scroll-behavior: auto; } .todo-box, :where([data-doc]) details > summary::before, .doc-frame > .doc-toc { transition: none; } }
 `;

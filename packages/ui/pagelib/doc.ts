@@ -25,6 +25,24 @@ let notice: (text: string) => void = () => undefined;
 /** How many h2s make a document long enough for a table of contents. */
 export const TOC_MIN = 4;
 
+/** The opened rail's width, the least it may shrink to beside the text, and the gap it keeps from the text. */
+const RAIL = { max: 260, min: 200, gap: 12 } as const;
+
+/**
+ * Fits the opened rail into the room left of the text column: as wide as
+ * that room allows, up to RAIL.max. Where the room is under RAIL.min, it
+ * opens full width as an overlay (data-overlay), a panel over the text.
+ */
+function fitRail(toc: HTMLElement, article: HTMLElement): void {
+  // The track sizes, without the grid's line names ("[text-start] 664px ...").
+  const cols = getComputedStyle(article).gridTemplateColumns.replace(/\[[^\]]*\]/g, " ").trim().split(/\s+/).map(parseFloat);
+  const textLeft = article.getBoundingClientRect().left + (cols[0] || 0) + (cols[1] || 0);
+  const room = Math.floor(textLeft - toc.getBoundingClientRect().left - RAIL.gap);
+  const overlay = room < RAIL.min;
+  toc.toggleAttribute("data-overlay", overlay);
+  toc.style.setProperty("--doc-rail", `${overlay ? RAIL.max : Math.min(RAIL.max, room)}px`);
+}
+
 const GEN = "data-kos-gen";
 const GEN_ID = "data-kos-gen-id";
 const GEN_ATTRS = "data-kos-gen-attrs";
@@ -174,6 +192,7 @@ export function enhance(article: HTMLElement): Enhanced {
   let toc: HTMLElement | undefined;
   let watcher: IntersectionObserver | undefined;
   let unfollow: (() => void) | undefined;
+  let fitter: ResizeObserver | undefined;
   if (sections.length >= TOC_MIN) {
     const list = el("ol");
     const byId = new Map<string, HTMLButtonElement>();
@@ -197,6 +216,11 @@ export function enhance(article: HTMLElement): Enhanced {
     toc = el("nav", { class: "doc-toc", "aria-label": "Contents" }, fold);
     frame.classList.add("has-toc");
     frame.prepend(toc);
+    if (typeof ResizeObserver === "function") {
+      const rail = toc;
+      fitter = new ResizeObserver(() => fitRail(rail, article));
+      fitter.observe(frame);
+    }
     if (typeof IntersectionObserver === "function") {
       const visible = new Set<Element>();
       watcher = new IntersectionObserver(
@@ -218,6 +242,7 @@ export function enhance(article: HTMLElement): Enhanced {
   return {
     undo() {
       watcher?.disconnect();
+      fitter?.disconnect();
       unfollow?.();
       toc?.remove();
       endnotes?.remove();
