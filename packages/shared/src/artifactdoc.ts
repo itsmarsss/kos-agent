@@ -291,8 +291,8 @@ function run(p){var art=apply(up,p,[]),out=[p];if(kind!=="doc"||!art||!C(art,"[d
 function part(e){var p=C(e,"[data-kos-part]");if(!p&&kind==="doc"){var x=e;while(x&&apply(up,x,[])&&A(apply(up,x,[]),"data-doc")===null)x=apply(up,x,[]);for(var s=x;s;s=apply(prev,s,[]))if(A(s,"data-kos-part")!==null){p=s;break}}if(!p){var inside=apply(all,e,["[data-kos-part]"]);if(inside.length===1)p=inside[0]}return p}
 function under(node,shift){var e=node&&node.nodeType===1?node:node&&apply(up,node,[]);if(!e)return null;
 if(kind==="sheet"){var sh=C(e,".sheet[data-kos-tab]"),tab=sh&&A(sh,"data-kos-tab");if(!sh||!ok(PART,tab))return null;var td=C(e,"td[data-row][data-col]");
-if(td&&apply(within,sh,[td])){var at={r:+A(td,"data-row"),c:+A(td,"data-col"),tab:tab};if(!(at.r>=1&&at.c>=0))return null;var base=shift&&from&&from.tab===tab?from:at;var got=cellsOf(sh,base,at);if(!shift||!from||from.tab!==tab)from=at;return{anchor:{tab:tab,range:got.range},els:got.els}}
-from=null;return{anchor:{tab:tab},els:[sh]}}
+if(td&&apply(within,sh,[td])){var at={r:+A(td,"data-row"),c:+A(td,"data-col"),tab:tab};if(!(at.r>=1&&at.c>=0))return null;var base=shift&&from&&from.tab===tab?from:at;var got=cellsOf(sh,base,at);return{anchor:{tab:tab,range:got.range},els:got.els,cell:base===at?at:from}}
+return{anchor:{tab:tab},els:[sh],cell:null}}
 if(kind==="deck"||kind==="doc"){var p=part(e),id=p&&A(p,"data-kos-part");return ok(PART,id)?{anchor:{part:id},els:run(p)}:null}
 for(var x=e;x&&x!==root&&x!==document.body;x=apply(up,x,[])){var v=A(x,"id");if(ok(EL,v)&&v.indexOf("kos-")!==0)return{anchor:{el:v},els:[x]}}
 return null}
@@ -311,7 +311,7 @@ if(typeof a.el==="string"&&EL.test(a.el)){var x=document.getElementById(a.el);re
 var KEEP={pointerdown:1,pointerup:1,touchstart:1,touchend:1};
 function swallow(e){if(!picking)return;if(!KEEP[e.type])e.preventDefault();e.stopImmediatePropagation()}
 ["pointerdown","mousedown","mouseup","click","dblclick","auxclick","contextmenu","touchstart","touchend","selectstart"].forEach(function(t){apply(listen,window,[t,swallow,true])});
-apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(apply(atPoint,document,[e.clientX,e.clientY])||e.target,e.shiftKey);if(!got)return;show("picked",got.els);apply(tell,gport,[{picked:got.anchor}])},true]);
+apply(listen,window,["pointerup",function(e){if(!picking)return;swallow(e);if(!e.isTrusted||!e.isPrimary||e.button>0)return;var got=under(apply(atPoint,document,[e.clientX,e.clientY])||e.target,e.shiftKey);if(!got)return;if(got.cell!==undefined)from=got.cell;show("picked",got.els);apply(tell,gport,[{picked:got.anchor}])},true]);
 apply(listen,window,["pointerover",function(e){if(picking)hover(under(e.target,false))},true]);
 apply(listen,window,["keydown",function(e){if(picking&&e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();top.postMessage({__kos:"pick-off"},"*")}},true]);
 apply(listen,window,["message",function(e){if(e.source!==top)return;var m=e.data||{};
