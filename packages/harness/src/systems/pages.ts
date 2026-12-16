@@ -85,7 +85,15 @@ export const EDIT_GAP_MS = 2000;
  * in another window, saved the artifact since. Taking it would silently
  * undo that save, so it is refused and the owner reloads.
  */
-export class EditConflict extends Error {}
+export class EditConflict extends Error {
+  /** Keeping the owner's edit replaces the newer version whole (a sheet, one document, or a version no longer kept), not only where they overlap. */
+  constructor(
+    message: string,
+    readonly whole = true,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * KOS's change made on a version that is no longer the newest: the owner
@@ -146,7 +154,7 @@ export interface ArtifactVersionEvent {
 }
 
 /** An owner's saved edit, with the parts others changed since it was opened that it kept beside it. */
-export type EditResult = PageRecord & { merged?: string[] };
+export type EditResult = PageRecord & { merged?: string[]; mergedBy?: "owner" | "kos" };
 
 export type PageKind = "spec" | "html";
 
@@ -857,7 +865,7 @@ export class PageStore {
         const reach = new Set([...touched, ...(touched.length ? ["doc.json"] : [])]);
         const overlap = since.filter((p) => reach.has(p));
         if (overlap.length && keep !== "mine") {
-          throw new EditConflict(`KOS changed ${partWords(overlap, was, live).join(", ")} since you opened it, where you edited too. Your draft is kept: keep yours, or use the new one.`);
+          throw new EditConflict(`KOS changed ${partWords(overlap, was, live).join(", ")} since you opened it, where you edited too. Your draft is kept: keep yours, or use the new one.`, false);
         }
         files = { ...live };
         for (const path of touched) {
@@ -892,7 +900,10 @@ export class PageStore {
       throw new Error(`Your version could not be put together with KOS's, so nothing was saved: ${err instanceof Error ? err.message : String(err)}. Use the new one, then make your edit again.`);
     }
     this.lastEdit.set(id, now);
-    return merged.length ? { ...record, merged } : record;
+    if (!merged.length) return record;
+    // Whose those were: the owner's own in another window, or KOS's.
+    const authors = this.history(id).filter((v) => v.at > base && v.at < record.updatedAt).map((v) => v.by?.kind);
+    return { ...record, merged, mergedBy: authors.length && authors.every((a) => a === "owner") ? "owner" : "kos" };
   }
 
   /**

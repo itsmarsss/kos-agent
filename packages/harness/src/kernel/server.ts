@@ -1820,7 +1820,7 @@ export async function handleApiRequest(
       return ok(await kernel.artifactCall(id, verb, body));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return { status: err instanceof BridgeRefusal ? 403 : err instanceof EditConflict ? 409 : 400, body: { error: message } };
+      return { status: err instanceof BridgeRefusal ? 403 : err instanceof EditConflict ? 409 : 400, body: { error: message, ...(err instanceof EditConflict ? { whole: err.whole } : {}) } };
     }
   }
 

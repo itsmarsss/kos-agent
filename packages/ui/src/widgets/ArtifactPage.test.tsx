@@ -180,7 +180,7 @@ describe("the page's frame", () => {
   });
 
   it("says once when a save lost to a newer version, keeps the draft, and lets the owner keep it or take the new one", async () => {
-    const save = vi.spyOn(api, "savePage").mockRejectedValueOnce(new SaveConflict("KOS changed Beds since you opened it, where you edited too."));
+    const save = vi.spyOn(api, "savePage").mockRejectedValueOnce(new SaveConflict("KOS changed Beds since you opened it, where you edited too.", true));
     const reload = vi.fn();
     const ref: { current: ArtifactHandle | null } = { current: null };
     const { el, pageWin } = await frame(reload, ref);
@@ -196,9 +196,21 @@ describe("the page's frame", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/Not saved\. KOS changed Beds since you opened it/);
     // The doc's own line says only that it was not saved: the words are said once, here.
     expect(replies).toContainEqual(expect.objectContaining({ __kos: "reply", id: 7, error: "Not saved: see the note above" }));
-    // Leaving now asks first, and staying keeps the draft.
-    vi.spyOn(window, "confirm").mockReturnValueOnce(false);
-    expect(await ref.current!.settle()).toBe(false);
+    // Leaving now asks first, in the dashboard's own dialog, and staying keeps the draft.
+    let left: boolean | undefined;
+    act(() => void ref.current!.settle().then((ok) => (left = ok)));
+    const dialog = await screen.findByRole("dialog", { name: "Leave without your edit?" });
+    expect(dialog.textContent).toMatch(/Leaving lets it go/);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+      await Promise.resolve();
+    });
+    expect(left).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Where nothing can be called off (the frame going already), it asks nothing.
+    expect(await ref.current!.settle(false)).toBe(true);
+    // A sheet's or one document's keep replaces KOS's changes whole, and says so.
+    expect(screen.getByRole("alert").textContent).toMatch(/Keep mine replaces KOS's changes with your version/);
     save.mockResolvedValueOnce({ id: "budget", updatedAt: 99 } as never);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));

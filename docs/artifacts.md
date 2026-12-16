@@ -44,18 +44,39 @@ of HTML (`systems/artifactfiles.ts`). Each kind keeps a fixed set of files:
 | `sheet` | `book.json`, the workbook (`SheetBook`) |
 | `page` | `index.html`, with `datasets/<id>.json` or `.csv` and `sources.json` for a page that shows data kept with it |
 
-A typed kind may add `shell.html`, the page around its content, with
-`<!--kos:content-->` inside its region element (`<main data-deck>`,
-`<article data-doc>`, the sheet's data script) where the content goes; and
-`<kind>.css`, put in the head as a `<style>`. One file, `index.html`, is a
+A typed kind may add `shell.html`, the page around its content, which marks
+where the content goes with `<!--kos:content-->`, once, inside its region
+element (`<main data-deck>`, `<article data-doc>`, the sheet's
+`<script type="application/json" data-sheet>`); and its stylesheet,
+`deck.css`, `doc.css` or `sheet.css`, plain CSS with no marker and no
+`</style>`, which KOS puts first in the head as a `<style>`. One file, `index.html`, is a
 whole document of any kind: a plain page, and every artifact from before files.
 
 Beside the files is `manifest.json`, KOS's own index: the kind, the title,
 the version, and each file's path with a hash of its content. The `pages` row
 names it as the artifact's path (`<owner folder>/<id>/manifest.json`); one
-kept as one document is `<owner folder>/<id>.html` as before. A folder is
-written whole or not at all: into a hidden folder beside it, then put in
-place.
+kept as one document is `<owner folder>/<id>.html` as before.
+
+**Writing a folder.** The files go first into a hidden folder beside it
+(`.<id>.<pid>.<time>.tmp`), then the version is kept in `.history`, then the
+folder is put in place: the old one renamed aside (`….tmp.old`), the new one
+renamed in, the old one removed. So a crash leaves history at or ahead of
+what shows, never behind it. At start KOS puts back a folder set aside whose
+new one never landed and lets go of a staged one never put in place
+(`recoverFolders`). A crash between the two renames is recovered so; between
+keeping the version and the swap, the version is kept and the old files still
+show, until the next write. A folder already there that is not the
+artifact's own (one of the owner's, named as an artifact's id) is never
+written over: the first split onto it is refused, naming it.
+
+**Reading a folder.** Each file is read through the workspace's jail
+(`resolvePath`, which refuses a link anywhere on the path) and only as a plain
+file, so a link planted in an artifact's folder pulls nothing from outside
+into the frame, KOS's reads, an export or the phone; an artifact with one is
+not read, and `artifacts.files` says why, as it does for a missing file or a
+manifest that is not one. A file whose content is not what the manifest's
+hash says (changed on disk outside KOS) is still drawn, and
+`artifacts.files` names it (`changedOnDisk`).
 
 **What the frame draws** is the document the files assemble to
 (`assemble`): a deck's slides in `deck.json`'s order inside its
@@ -128,9 +149,10 @@ split into files only on KOS's first change to one of its parts by path
 (`decompose`): its region into parts and everything around them into
 `shell.html`, byte for byte, checked by assembling the files back and
 comparing. A slide is named by its id, else by its title (deduplicated), else
-`slide-n`; a slide's `<aside class="notes">` of words and paragraphs moves to
-`deck.json`'s notes and is drawn back in its slide (one with lists or more
-stays in the slide). One that does not (anything between a deck's slides, a sheet's
+`slide-n`; a slide's `<aside class="notes">` moves to `deck.json`'s notes
+only when drawing them back gives the same words: words alone, or
+paragraphs alone, each of words and inline marks. Notes with a line break,
+a list, or words beside paragraphs stay in the slide. One that does not (anything between a deck's slides, a sheet's
 data holding a raw `<`, no one region) stays one document, and a change to
 a part is refused, saying to change `index.html`. The document it was stays
 its version before, so Undo puts it back exactly.
@@ -511,7 +533,9 @@ on the owner's edit of another. Where they overlap, or a version between is
 no longer kept, or the artifact is one document (one file), it is refused
 (`VersionConflict`) naming the version that is live and the files that
 overlap, and told to read them again and redo the change on what is there,
-never to send back what it read before. A whole rewrite overlaps everything.
+never to send back what it read before. A whole rewrite overlaps everything,
+by any road: `html`, `index.html` written by path over files, or an older
+widget spec, which is never written over an artifact of HTML.
 So the owner's hand edit made while KOS worked is never written over.
 
 A `deck.json` written without `notes` keeps the notes of the slides still in
@@ -592,10 +616,22 @@ naming the parts. The viewer keeps the owner's draft and says so once, over
 the page (the doc's own line says only "Not saved"), with **Keep mine**,
 which saves the draft over KOS's change where they overlap and keeps the rest
 (`keep: "mine"`), and **Use the new one**, which draws the newest and lets the
-draft go. Leaving with that draft held, by any road the viewer settles on (a
-route, Back, another artifact beside a chat, closing the tab), asks first,
-and staying keeps it. A sheet's edit, or a doc kept as one document, made on
-an older version is refused as before, with the same choice. A doc's edit is parsed as the
+draft go. Keeping theirs when both changed the order puts the owner's
+sections first, then each section KOS added since; a section the owner
+edited stays even if KOS took it out, and what still cannot be put together
+is said to the owner in their terms. Leaving with that draft held asks first,
+in the dashboard's own dialog, from the handler that would leave (a route,
+Back, another artifact beside a chat), and staying keeps it; closing the tab
+asks the browser's way. A move made by an effect (the frame already going)
+asks nothing. A sheet's edit, a doc kept as one document, or one made on a
+version no longer kept is refused as before, with the same choice, and there
+Keep mine says it replaces KOS's changes whole (`whole` in the 409).
+
+The owner's saves from the page are kept as `{ kind: "owner", via: "page" }`
+and shown as "You, in the page": the page relays them under the owner's
+gesture, which a script in the page could ride. A version the owner made in
+another window is told as "Changed in another window", and a merge says so
+too (`mergedBy`). A doc's edit is parsed as the
 browser parses it (parse5, `systems/markup.ts`): entities decoded, names
 lower-cased, a `>` inside a quoted attribute read as text. It is held to the
 elements and attributes a doc is made of; a link may go only to `#id` and an

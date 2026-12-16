@@ -483,12 +483,24 @@ export function convertRequest(record: PageSummary): string {
  */
 /** What whoever shows the viewer can ask of it: finish the doc's editing before it goes. */
 export interface ViewerHandle {
-  /** True once done, false when the owner chose to stay with an edit not saved. */
-  settle(): Promise<boolean>;
+  /** True once done, false when the owner chose to stay with an edit not saved; `ask: false` lets it go without asking. */
+  settle(ask?: boolean): Promise<boolean>;
 }
 
 /** Each viewer open now, so a move elsewhere in the dashboard finishes their editing first. */
 const openViewers = new Set<ViewerHandle>();
+
+/**
+ * Go elsewhere from an open viewer (another artifact in its place, Back):
+ * once it has finished its editing, and not at all when the owner chose to
+ * stay with an edit that was not saved. A handler's, never an effect's: it
+ * may ask.
+ */
+export function afterViewer(viewer: ViewerHandle | null, go: () => void): Promise<void> {
+  return (viewer?.settle() ?? Promise.resolve(true)).then((ok) => {
+    if (ok) go();
+  });
+}
 
 /** Finish the editing of every open viewer: what a route change awaits, each capped as settle is; false when any owner chose to stay. */
 export function settleOpenViewers(): Promise<boolean> {
@@ -566,7 +578,7 @@ export function ArtifactViewer({
     else setError(err instanceof Error ? err.message : String(err));
   };
   /** Whatever the doc has not saved is saved before the frame goes. */
-  const settle = (): Promise<boolean> => frame.current?.settle() ?? Promise.resolve(true);
+  const settle = (ask = true): Promise<boolean> => frame.current?.settle(ask) ?? Promise.resolve(true);
   /** Go on once whatever the doc has not saved is saved, unless the owner chose to stay with an edit that was not. */
   const then = (go: () => unknown): void => void settle().then((ok) => ok && go());
   const restore = (version: number): Promise<void> =>
@@ -575,7 +587,7 @@ export function ArtifactViewer({
   useImperativeHandle(ref, () => ({ settle }), []);
   // Known while open, so leaving for another route finishes its editing first.
   useEffect(() => {
-    const me: ViewerHandle = { settle: () => frame.current?.settle() ?? Promise.resolve(true) };
+    const me: ViewerHandle = { settle: (ask) => frame.current?.settle(ask) ?? Promise.resolve(true) };
     openViewers.add(me);
     return () => void openViewers.delete(me);
   }, []);
@@ -591,8 +603,8 @@ export function ArtifactViewer({
       show(initial);
       return;
     }
-    // Another artifact was picked: it opens whatever the owner says of the one before.
-    void settle()
+    // Another artifact was picked, its handler having asked the owner already: the one before only finishes.
+    void settle(false)
       .then(() => load())
       .catch(failed);
   }, [id]);

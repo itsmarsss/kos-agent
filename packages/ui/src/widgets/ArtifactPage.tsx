@@ -173,8 +173,10 @@ export interface ArtifactHandle {
    * artifact, away): the doc saves what is waiting and leaves editing.
    * Resolves once it has, or after a few seconds whatever happened: true,
    * or false when the owner chose to stay with an edit that was not saved.
+   * `ask: false` (where nothing can be called off: the frame is going
+   * already) lets such an edit go without asking.
    */
-  settle(): Promise<boolean>;
+  settle(ask?: boolean): Promise<boolean>;
   /** What the owner pressed among a doc's editing controls, which the viewer's head draws. */
   edit(action: EditTold["action"]): void;
   /** What the owner pressed among a deck's controls, which the viewer's head draws. */
@@ -314,7 +316,9 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   const editing = useRef(false);
   const framed = useRef(false);
   // An edit refused for overlapping a newer version: its words, and the owner's draft, held until they choose.
-  const [conflict, setConflict] = useState<{ message: string; edit: unknown; base: number }>();
+  const [conflict, setConflict] = useState<{ message: string; edit: unknown; base: number; whole: boolean }>();
+  // Leaving with that draft held: the owner's answer, asked in the dashboard's own dialog.
+  const [leaving, setLeaving] = useState<(go: boolean) => void>();
   const conflictRef = useRef(conflict);
   conflictRef.current = conflict;
   // KOS changed the artifact while the owner was editing it: said over it, and drawn again once they are done.
@@ -526,7 +530,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   const heardVersion = useCallback(
     (event: ArtifactVersionEvent): void => {
       if (event.at <= base.current) return;
-      const who = event.by?.kind === "owner" ? "You changed" : event.by?.kind === "restore" ? `Version ${event.by.from} was restored:` : "KOS changed";
+      const who = event.by?.kind === "owner" ? "Changed in another window:" : event.by?.kind === "restore" ? `Version ${event.by.from} was restored:` : "KOS changed";
       const words = `${who} ${event.parts.length ? event.parts.join(", ") : "it"}`;
       const now = editRef.current;
       if (now?.editing || now?.pending || conflictRef.current) return noteMeanwhile(`${words} while you were editing. Saving keeps both where you did not edit the same part.`);
@@ -731,14 +735,14 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
             reply(m.id, { result: saved });
             onSaved?.(saved);
             // Kept beside KOS's change to other parts: the page shows theirs once the owner is done.
-            if (saved.merged?.length) noteMeanwhile(`KOS changed ${saved.merged.join(", ")} while you edited; both are kept.`);
+            if (saved.merged?.length) noteMeanwhile(`${saved.mergedBy === "owner" ? "Changed in another window" : "KOS changed"}: ${saved.merged.join(", ")}, while you edited; both are kept.`);
             heardSaved(saved.updatedAt);
           },
           (err: unknown) => {
             const message = err instanceof Error ? err.message : String(err);
             // Said once, in full, over the page; the doc's own line says only that it was not saved.
             if (err instanceof SaveConflict) {
-              setConflict({ message, edit: args.edit, base: madeOn });
+              setConflict({ message, edit: args.edit, base: madeOn, whole: err.whole });
               reply(m.id, { error: "Not saved: see the note above" });
             } else reply(m.id, { error: message });
             heardSaved(undefined);
@@ -833,9 +837,12 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     },
     [pageWindow],
   );
-  const settle = useCallback((): Promise<boolean> => {
-    // A draft held from a refused save goes only on the owner's word.
-    if (conflictRef.current && !window.confirm("Your last edit was not saved: KOS changed the same part. Leave and lose it?")) return Promise.resolve(false);
+  const settle = useCallback((ask = true): Promise<boolean> => {
+    // A draft held from a refused save goes only on the owner's word, asked here in the dashboard.
+    if (conflictRef.current && ask) return new Promise<boolean>((answer) => setLeaving(() => (go: boolean) => {
+      setLeaving(undefined);
+      answer(go);
+    }));
     const now = editRef.current;
     if (!now || (!now.editing && !now.pending)) return Promise.resolve(true);
     editDo("done");
@@ -909,9 +916,27 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
           </button>
         </div>
       )}
+      {leaving && (
+        <Modal open title="Leave without your edit?" size="sm" onClose={() => leaving(false)}>
+          <div className="artifact-ask">
+            <p>Your last edit was not saved, because the artifact changed where you edited. Leaving lets it go.</p>
+            <div className="artifact-ask-acts">
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => leaving(true)}>
+                Leave
+              </button>
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => leaving(false)}>
+                Stay
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {conflict && (
         <div className="ops-alert ops-alert--err artifact-error" role="alert">
-          <span>Not saved. {conflict.message}</span>
+          <span>
+            Not saved. {conflict.message}
+            {conflict.whole ? " Keep mine replaces KOS's changes with your version." : ""}
+          </span>
           <span className="artifact-error-acts">
             <button type="button" className="btn btn--sm" onClick={keepMine}>
               Keep mine

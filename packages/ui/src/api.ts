@@ -862,7 +862,7 @@ export interface PageVersion {
 }
 
 /** Who made a version: the owner by hand, KOS in a chat (its title when it still has one), or a restore. */
-export type VersionAuthor = { kind: "owner" } | { kind: "kos"; chat?: string; title?: string | null } | { kind: "restore"; from: number };
+export type VersionAuthor = { kind: "owner"; via?: "page" } | { kind: "kos"; chat?: string; title?: string | null } | { kind: "restore"; from: number };
 
 /** A version as the socket tells it, the moment it is kept (channel "artifacts"). */
 export interface ArtifactVersionEvent {
@@ -876,7 +876,8 @@ export interface ArtifactVersionEvent {
 
 /** Who made a version, and what, in a line: "KOS in Garden plan: Slide 3, Background". */
 export function versionWords(v: { by?: VersionAuthor; parts?: string[] }): string {
-  const who = !v.by ? "" : v.by.kind === "owner" ? "You" : v.by.kind === "restore" ? `Restored from version ${v.by.from}` : v.by.title ? `KOS in ${v.by.title}` : "KOS";
+  // An edit saved from the page is the owner's hand there, or a script in the page under it: said as from the page.
+  const who = !v.by ? "" : v.by.kind === "owner" ? (v.by.via === "page" ? "You, in the page" : "You") : v.by.kind === "restore" ? `Restored from version ${v.by.from}` : v.by.title ? `KOS in ${v.by.title}` : "KOS";
   const what = v.parts?.length ? v.parts.slice(0, 4).join(", ") + (v.parts.length > 4 ? ` and ${v.parts.length - 4} more` : "") : "";
   return [who, what].filter(Boolean).join(": ");
 }
@@ -1482,8 +1483,20 @@ export async function readRefusal(res: Response, path: string): Promise<{ messag
   return { message: text.trim() || `${path} failed (${res.status})` };
 }
 
-/** An owner's edit refused because the artifact was saved since it was opened: reloading shows the newer one. */
-export class SaveConflict extends Error {}
+/**
+ * An owner's edit refused because the artifact was saved since it was
+ * opened: reloading shows the newer one. `whole`: keeping the owner's edit
+ * replaces the newer version whole (a sheet, one document, a version no
+ * longer kept), not only where they overlap.
+ */
+export class SaveConflict extends Error {
+  constructor(
+    message: string,
+    readonly whole = true,
+  ) {
+    super(message);
+  }
+}
 
 /** Hand bytes to the browser's own download, under this name. */
 function save(blob: Blob, name: string): void {
@@ -1967,12 +1980,15 @@ export const api = {
    * since is kept beside them (`merged` names those); `keep: "mine"` saves
    * the owner's draft over KOS's change where they overlap.
    */
-  savePage: async (id: string, edit: unknown, base: number, keep?: "mine"): Promise<PageSummary & { merged?: string[] }> => {
+  savePage: async (id: string, edit: unknown, base: number, keep?: "mine"): Promise<PageSummary & { merged?: string[]; mergedBy?: "owner" | "kos" }> => {
     const path = `/api/pages/${encodeURIComponent(id)}/save`;
     const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ edit, base, ...(keep ? { keep } : {}) }) });
-    if (res.status === 409) throw new SaveConflict(await readError(res, path));
+    if (res.status === 409) {
+      const said = (await res.json().catch(() => ({}))) as { error?: unknown; whole?: unknown };
+      throw new SaveConflict(typeof said.error === "string" ? said.error : "This artifact changed after it was opened.", said.whole !== false);
+    }
     if (!res.ok) throw new Error(await readError(res, path));
-    return (await res.json()) as PageSummary & { merged?: string[] };
+    return (await res.json()) as PageSummary & { merged?: string[]; mergedBy?: "owner" | "kos" };
   },
   /** Every artifact, across projects, blobs and the workspace, with when it was last captured. */
   artifacts: () => get<ArtifactSummary[]>("/api/artifacts"),

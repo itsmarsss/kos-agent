@@ -1585,7 +1585,7 @@ describe("handleApiRequest", () => {
       const mine = await handleApiRequest(kernel, { method: "POST", path: "/api/pages/note/save", body: { edit: { doc: "<h1>Note</h1><p>mine</p>" }, base: opened - 1, keep: "mine" } });
       expect(mine.status).toBe(200);
       const history = (await handleApiRequest(kernel, { method: "GET", path: "/api/pages/note/history" })).body as { by?: { kind: string } }[];
-      expect(history.at(-1)!.by).toEqual({ kind: "owner" });
+      expect(history.at(-1)!.by).toEqual({ kind: "owner", via: "page" });
     });
 
     it("gives a blob's artifact no tables, keeps it the blob's through an edit, and keeps it when the blob goes", async () => {
