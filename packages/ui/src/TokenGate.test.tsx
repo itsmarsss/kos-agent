@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api.js";
-import { RememberedBrowsers, TokenGate, rememberedWords } from "./TokenGate.js";
+import { DashboardAccess, TokenGate, rememberedWords } from "./TokenGate.js";
 
 /** A KOS started with KOS_DASHBOARD_TOKEN=s3cret: every route is 401 without it. */
 function tokenKos(): ReturnType<typeof vi.fn> {
@@ -81,17 +81,25 @@ describe("remember this browser", () => {
     const now = Date.now();
     const at = { createdAt: now - 3 * 864e5, lastUsedAt: now - 7_200_000, expiresAt: now + 90 * 864e5 };
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ on: true, current: "aaa", sessions: [{ id: "aaa", label: "Chrome on macOS", ...at }, { id: "bbb", label: "Safari on iOS", ...at }] }))));
-    render(<RememberedBrowsers />);
+    render(<DashboardAccess />);
     await screen.findByText("Safari on iOS");
+    expect(screen.getByText("remembered")).toBeTruthy();
     expect(screen.getByText("this browser")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out this browser" })).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
     expect(rememberedWords({ id: "aaa", label: "x", ...at }, now)).toBe("Signed in 3d ago · last used 2h ago · lapses in 90d unused");
   });
 
-  it("shows nothing when KOS has no token", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ on: false, current: null, sessions: [] }))));
-    const { container } = render(<RememberedBrowsers />);
-    await waitFor(() => expect(container.innerHTML).toBe(""));
+  it("lists nothing when KOS has no token", async () => {
+    const none = vi.fn(async () => new Response(JSON.stringify({ on: false, current: null, sessions: [] })));
+    const kosCalls = (): number => none.mock.calls.length;
+    vi.stubGlobal("fetch", none);
+    render(<DashboardAccess />);
+    await waitFor(() => expect(kosCalls()).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByText("Remembered browsers")).toBeNull();
+    expect(screen.getByText("Sign this browser in")).toBeTruthy();
   });
 });
