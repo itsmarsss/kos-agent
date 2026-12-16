@@ -1223,22 +1223,33 @@ capture listeners come before any of the page's code). What is picked is an
 id (`PartAnchor` in `@kos/shared` `artifactanchor.ts`): a slide or a doc's
 section by its `data-kos-part`, a sheet's tab by its id (the sheet runtime
 marks the tab drawn, `data-kos-tab`) with the cell or range pressed (shift
-extends one), or a page's element by the nearest `id` of its own. The
-bridge outlines it with a "Selected for KOS" tag and sends it over its own
+extends one), or a page's element by the nearest `id` of its own. A doc's
+section is picked by a press anywhere in it: its heading carries the id, and
+the section runs to the next heading that does. The press's release picks
+(a page's touch handling can cancel a click), text is not selected, and a
+press on nothing pickable keeps the pick as it was. The bridge draws a box
+around all the part covers, with a "Selected for KOS" tag in its corner (a
+sheet's own cell cursor gives way to it), and sends the pick over its own
 gesture port (which the page never holds), once per trusted release, read
 with DOM methods kept from before the page ran; the dashboard takes it only
 while picking, as an id checked by `anchorOf`, of the kind's own way of
 pointing (a part on a deck or a doc, a tab on a sheet, an element on a
 page). A page can still draw an outline of its own; the chip is what was
-picked. Escape in the frame stops picking. The chip in the
-bar says the part in KOS's words, read from the artifact's files on the
-server (`describeAnchor`: "Slide 3", a section's heading, "Tab Costs B2:B4",
-"Element orders-chart"), never from the frame. The server refuses a place
+picked. Escape stops picking, in the frame or the dashboard. After a pick
+the keys go to the bar. The chip in the
+bar says the part in words read from the artifact's files on the server
+(`describeAnchor`: "Slide 3", a section's heading, "B4" on a sheet of one
+tab or "Costs!B4" on one of several, "Element orders-chart"), never from
+the frame; after each new version it is read again, and a part since
+removed is said as removed, its name kept, and asked about no more. The server refuses a place
 of another kind, or one the artifact does not hold (`anchorRefusal`). A place the dashboard
-names (a note's, the one KOS changed) is outlined the same way
-(`{__kos: "mark", anchor, reveal}`); with `reveal` the bridge says where it
-is (`marked`, numbers only) and a page or a doc scrolls there, a deck goes
-to the slide.
+shows (a comment's) is drawn as a dashed box with no tag (`{__kos: "mark",
+anchor, show, reveal}`), apart from the pick; with `reveal` the bridge says
+where it is (`marked`, numbers only) and a page or a doc scrolls there, a
+deck goes to the slide. Each new document of the frame (a new version, or
+another artifact) is a frame element of its own, so its channel is always
+taken; picking and the pick are told to it again, and a deck goes back to
+the slide the owner was on.
 
 **The Ask KOS bar** sits at the foot of the viewer (`ArtifactAsk.tsx`). The
 owner's words and the part picked go to `POST /api/artifacts/<id>/ask`,
@@ -1250,26 +1261,38 @@ owner's words, then the artifact by id, the version open, and the place by
 its file and order ("slide 3, part plan, kept as slides/plan.html"), never
 by a title or a heading, then how to change it (read with
 `artifacts.files`, `artifacts.patch` by path on the version read). KOS's
-versions while it works are said in the bar, not in a toast: "KOS changed
-Slide 3" with View and Undo. Undo restores the version before KOS's first,
+versions from that chat while it works, and a moment after, are said in the
+bar under a line echoing the request, not in a toast: "KOS changed Slide 3"
+(by the chip's name, whatever KOS made the heading) with View and Undo; so
+are those of a comment sent to KOS. A change by anyone else lets that notice
+and its Undo go, and a late reply never writes over "Put back". Undo restores the version before KOS's first,
 through the owner's restore route, made on the version KOS kept, so a change
 since is refused rather than written over. When KOS changes nothing, the
 bar shows the first lines of what it said, with Open chat. Suggested
 follow-ups are not built.
 
-**Notes** are threads pinned to a part (or the whole artifact), in a panel
-beside the viewer (`ArtifactNotes.tsx`, the bubble in the page bar), kept in
+**Comments** (notes, in the code and the routes, but never on screen, where
+"Notes" is a deck's speaker notes) are threads pinned to a part (or the
+whole artifact), in a panel beside the viewer (`ArtifactNotes.tsx`, the
+bubble in the page bar, "Comments on it" in its menu), kept in
 KOS's own tables (`artifact_notes`, `artifact_note_replies`,
 `systems/artifactnotes.ts`), apart from the artifact's versions. A note
 names its part by id, so it survives every edit of it and moves with it; it
-is on a removed part once that id is gone from the files (read live). The
+is on a removed part once that id is gone from the files (read live), and
+keeps the part's name it was written on ("On Staff (removed)"). The
 owner writes, answers, resolves and deletes notes from the dashboard
 (`/api/artifacts/<id>/notes...`); a note naming @KOS, or Do it, sends the
 note's owner words to KOS as the Ask bar does, pinned where the note is, and
 KOS replies in the thread with `artifacts.note`, only in the note whose
-turn it is; one turn per note at a time. KOS's replies are kept as
-KOS's, marked when its turn had read text the owner did not write, and are
-never sent back to KOS as a request. A note's words are set as text.
+turn it is; one turn per note at a time. Do it leaves a line in the thread
+("Asked KOS to do it"), which is no one's words and never sent; the comment
+says KOS is working on it until KOS replies, and after two minutes that no
+reply came, with Open chat. KOS's replies are kept as KOS's, with the
+version they leave, and marked when its turn had read text the owner did
+not write: quietly when that was only this artifact (every ask starts so),
+in amber when it was more (a page, mail, another file). They are never sent
+back to KOS as a request. On a screen with a pointer, a comment's reply box
+and actions come with the hand or the keys. A note's words are set as text.
 Deleting an artifact for good, by itself or with its project, deletes its
 notes; any left at start are swept.
 
