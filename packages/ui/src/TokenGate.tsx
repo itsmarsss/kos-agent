@@ -1,34 +1,97 @@
-import { Field, Pill } from "@kos/kit";
-import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { timeWords } from "@kos/shared";
+import { EmptyState, Field, Pill } from "@kos/kit";
+import { Fragment, useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
-import { dashboardToken, kosFetch, onUnauthorized, setDashboardToken } from "./api.js";
+import { api, dashboardToken, kosFetch, onUnauthorized, setDashboardToken, type BrowserSessions, type RememberedBrowser } from "./api.js";
+import { ConfirmButton, FieldRow } from "./kit.js";
 
 /**
  * The dashboard token, held by this tab: KOS set up with KOS_DASHBOARD_TOKEN
  * (in the container, where every change needs it) asks for it, and this tab
- * sends it with every request. Kept for the tab's life, never written to disk.
+ * sends it with every request. Kept for the tab's life, never written to
+ * disk. Remembered, KOS also gives the browser a cookie of its own (never
+ * the token), so a new tab or a restarted browser is signed in already.
  */
 export function DashboardTokenField({ onHeld }: { onHeld?: () => void }): ReactElement {
   const [token, setToken] = useState(dashboardToken() ?? "");
   const [held, setHeld] = useState(dashboardToken() !== undefined);
+  const [remember, setRemember] = useState(true);
   return (
-    <Field group className="set-field" label="Sign this browser in" hint="Only when a dashboard token is set under Providers: type it here, and this tab sends it with each request and forgets it when the tab closes." badge={held ? <Pill tone="ok">held</Pill> : null}>
+    <Field group className="set-field" label="Sign this browser in" hint="Only when a dashboard token is set under Providers: type it here. Remembered, this browser stays signed in until 90 days after its last use or until you revoke it; otherwise this tab forgets the token when it closes." badge={held ? <Pill tone="ok">held</Pill> : null}>
       <form
         className="set-token"
         onSubmit={(e) => {
           e.preventDefault();
           setDashboardToken(token);
           setHeld(token.trim() !== "");
-          onHeld?.();
+          // KOS checks the token before it sets anything: a wrong one gets no cookie, and the prompt says so.
+          const remembered = token.trim() && remember ? api.rememberBrowser().catch(() => undefined) : Promise.resolve();
+          void remembered.then(() => onHeld?.());
         }}
       >
-        <input className="kos-input" type="password" autoComplete="off" value={token} placeholder="not set" onChange={(e) => setToken(e.target.value)} />
+        <input className="kos-input" type="password" autoComplete="off" aria-label="Dashboard token" value={token} placeholder="not set" onChange={(e) => setToken(e.target.value)} />
         <button type="submit" className="btn btn--sm">
           {token.trim() ? "Hold" : "Forget"}
         </button>
       </form>
+      <label className="set-remember">
+        <input type="checkbox" className="kos-check" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        Remember this browser
+      </label>
     </Field>
   );
+}
+
+/**
+ * The browsers KOS keeps signed in, each with Revoke, and this one with Sign
+ * out. Nothing when KOS has no token, since then it remembers none.
+ */
+export function RememberedBrowsers(): ReactElement | null {
+  const [listed, setListed] = useState<BrowserSessions | null>(null);
+  const load = useCallback(() => {
+    void api.browserSessions().then(setListed, () => setListed(null));
+  }, []);
+  useEffect(load, [load]);
+  if (!listed?.on) return null;
+  return (
+    <Field group className="set-field" label="Remembered browsers" hint="Browsers kept signed in by a cookie of their own. A new dashboard token signs every one of them out.">
+      {listed.sessions.length === 0 ? (
+        <EmptyState variant="inline">No browser is remembered.</EmptyState>
+      ) : (
+        <div className="set-rows">
+          {listed.sessions.map((s) => (
+            <RememberedRow key={s.id} session={s} current={s.id === listed.current} onChanged={load} />
+          ))}
+        </div>
+      )}
+    </Field>
+  );
+}
+
+function RememberedRow({ session, current, onChanged }: { session: RememberedBrowser; current: boolean; onChanged: () => void }): ReactElement {
+  return (
+    <FieldRow label={session.label} badge={current ? <Pill tone="ok">this browser</Pill> : null} hint={rememberedWords(session)}>
+      <div className="set-inline">
+        {current ? (
+          <ConfirmButton
+            label="Sign out this browser"
+            text="Sign this browser out? KOS forgets it, and this tab asks for the token again."
+            onConfirm={() => void api.signOutBrowser().then(() => {
+              setDashboardToken("");
+              location.reload();
+            }, onChanged)}
+          />
+        ) : (
+          <ConfirmButton label="Revoke" text={`Revoke ${session.label}? It asks for the token on its next request.`} onConfirm={() => void api.revokeBrowser(session.id).then(onChanged, onChanged)} />
+        )}
+      </div>
+    </FieldRow>
+  );
+}
+
+/** When a remembered browser signed in, was last used, and lapses. */
+export function rememberedWords(s: RememberedBrowser, now = Date.now()): string {
+  return `Signed in ${timeWords(s.createdAt, now)} · last used ${timeWords(s.lastUsedAt, now)} · lapses ${timeWords(s.expiresAt, now)} unused`;
 }
 
 type Gate = "checking" | "open" | "locked";

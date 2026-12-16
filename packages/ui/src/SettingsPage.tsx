@@ -21,7 +21,7 @@ import { useLeaveGuard } from "./leaveguard.js";
 import { useOpenTab } from "./opentab.js";
 import { hrefFor } from "./routes.js";
 import { Select } from "./Select.js";
-import { DashboardTokenField } from "./TokenGate.js";
+import { DashboardTokenField, RememberedBrowsers } from "./TokenGate.js";
 import { matchesSkillView, skillSummary, skillViews } from "./skillviews.js";
 import { McpAdd, SkillsAdd } from "./ExtensionBrowser.js";
 import { chooseTheme, isDensity, isTheme, readDensity, setDensity, useTheme, type Density } from "./theme.js";
@@ -1451,6 +1451,7 @@ export function SettingsPage({
               </Field>
             ))}
             <DashboardTokenField />
+            <RememberedBrowsers />
           </Section>
         )}
 
