@@ -77,7 +77,8 @@ export function createHostWebPush(options: {
 
 /** Who a notification says it is from: a reminder is one; words a turn wrote after reading outside text are its speaker's, never KOS's own. */
 export function noticeTitle(notice: OwnerNotice): string {
+  // Outside words never go out under KOS's own label, a reminder's included.
+  if (notice.outside) return `${notice.from && notice.from !== "KOS" ? notice.from : notice.kind === "reminder" ? "A reminder" : "A chat"} says`;
   if (notice.kind === "reminder") return "Reminder";
-  if (notice.outside) return `${notice.from && notice.from !== "KOS" ? notice.from : "A chat"} says`;
   return notice.from ?? "KOS";
 }

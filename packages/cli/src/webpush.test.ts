@@ -9,6 +9,7 @@ describe("a notification's title", () => {
     expect(noticeTitle({ text: "x", kind: "notice", from: "Research", outside: true })).toBe("Research says");
     expect(noticeTitle({ text: "x", kind: "notice", outside: true })).toBe("A chat says");
     expect(noticeTitle({ text: "x", kind: "notice", from: "KOS", outside: true })).toBe("A chat says");
-    expect(noticeTitle({ text: "x", kind: "reminder", outside: true })).toBe("Reminder");
+    expect(noticeTitle({ text: "x", kind: "reminder", outside: true })).toBe("A reminder says");
+    expect(noticeTitle({ text: "x", kind: "reminder" })).toBe("Reminder");
   });
 });
