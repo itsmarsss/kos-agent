@@ -108,6 +108,20 @@ function chipProps(chip: PaneBase["chip"]): { pill?: ReactNode; status?: { tone:
   return chip ? { pill: <StatusChip tone={chip.tone} word={chip.word} quiet />, status: chip } : {};
 }
 
+/** A key and what it does, kept on one line. */
+function KeyHint({ keys, children }: { keys: readonly string[]; children: ReactNode }): ReactElement {
+  return (
+    <span className="inbox-key">
+      {keys.map((k) => (
+        <kbd key={k} className="keycap">
+          {k}
+        </kbd>
+      ))}{" "}
+      {children}
+    </span>
+  );
+}
+
 export interface AskPaneProps extends PaneBase {
   w: Extract<Waiting, { kind: "ask" }>;
   deciding: ReadonlySet<number>;
@@ -135,7 +149,8 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       mark={<Mark w={w} />}
       sub={
         <>
-          {capWords(a.asker ?? "KOS", 60)} asks · #{a.id} · <When at={a.requestedAt} />
+          {/* As the page, the card says who asks itself. */}
+          {headless && `${capWords(a.asker ?? "KOS", 60)} asks · `}#{a.id} · <When at={a.requestedAt} />
         </>
       }
       {...chipProps(chip)}
@@ -180,8 +195,10 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
           <p className={`inbox-keys${onlyButton || keyNote ? " is-note" : ""}`} role="status">
             {keyNote ?? onlyButton ?? (
               <>
-                <kbd className="keycap">a</kbd> approve <kbd className="keycap">d</kbd> deny{a.conversationId && <> <kbd className="keycap">o</kbd> open the chat</>} <kbd className="keycap">j</kbd>
-                <kbd className="keycap">k</kbd> next, previous
+                <KeyHint keys={["a"]}>approve</KeyHint>
+                <KeyHint keys={["d"]}>deny</KeyHint>
+                {a.conversationId && <KeyHint keys={["o"]}>open the chat</KeyHint>}
+                <KeyHint keys={["j", "k"]}>move</KeyHint>
               </>
             )}
           </p>

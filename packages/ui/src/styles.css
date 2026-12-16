@@ -5854,8 +5854,9 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-pane-text { margin: 0; font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .inbox-pane-quote { color: var(--muted); }
 .inbox-pane-faint { color: var(--faint); font-size: var(--text-sm); }
-.inbox-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; color: var(--faint); font-size: var(--text-sm); }
-.inbox-keys .keycap { margin: 0; }
+.inbox-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--faint); font-size: var(--text-sm); }
+.inbox-key { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.inbox-key .keycap { margin: 0; }
 .inbox-keys.is-note { color: var(--muted); }
 
 /* —— runs: three pages, one strip —— */
