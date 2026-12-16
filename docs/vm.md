@@ -14,39 +14,60 @@ by hand, is in [setup.md](setup.md), 5d.
 
 ## One command
 
-On the VM, download the script, read it, then run it:
+On the VM, pick a release tag or commit of KOS (`<ref>`), download the
+script at that ref, read it, then run it, checking out the same ref:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/itsmarsss/kos-agent/main/scripts/vm/setup.sh
+ref=<tag or commit>
+curl -fsSLO "https://raw.githubusercontent.com/itsmarsss/kos-agent/$ref/scripts/vm/setup.sh"
 less setup.sh
-sudo bash setup.sh --dry-run --serve    # what it would do; changes nothing
-sudo bash setup.sh --serve
+sudo bash setup.sh --ref "$ref" --serve --dry-run    # what it would do; changes nothing
+sudo bash setup.sh --ref "$ref" --serve
 ```
+
+`main` works as the ref too, but then what you read is whatever `main` was
+at that moment.
 
 It installs Docker Engine and Tailscale from their own apt repositories
 (each signing key checked against a pinned fingerprint), makes `/srv/kos`
 (`src`, the checkout, root's; `workspace` and `home`, the container's uid
 10001, mode 0700), clones KOS, writes `/srv/kos/compose.env` and
 `/srv/kos/env` (root's, 0600, with a new dashboard token it never prints),
-installs `kosc` (`sudo docker compose` for KOS's project), builds the image
+installs `kosc` (`docker compose` for KOS's project, through sudo), builds the image
 and, with `--serve`, serves the dashboard on `https://<vm>.<tailnet>.ts.net`
 and the sites on port 8443. Every step checks first, so it is safe to run
 again: a second run changes nothing, or only what is missing.
 
 If Tailscale is not logged in yet, it says so and stops short of the env
-file: run `sudo tailscale up --ssh`, then the script again. `TS_AUTHKEY` in
-the environment logs in without a browser (`sudo TS_AUTHKEY=... bash
-setup.sh`); the key is never printed.
+file: run `sudo tailscale up --ssh`, then the script again. Or give it an
+auth key, which it passes to Tailscale through a file and never prints;
+typed at a prompt, it stays out of the command line and the shell history:
+
+```bash
+read -rs TS_AUTHKEY && export TS_AUTHKEY
+sudo --preserve-env=TS_AUTHKEY bash setup.sh --ref "$ref" --serve
+unset TS_AUTHKEY
+```
+
+It logs in with Tailscale SSH on (`--ssh`), so the VM is reachable over
+the tailnet before the cloud firewall closes port 22; `--no-ts-ssh` leaves
+it off.
+
+To update later, run it again with a newer `--ref`: a checkout pinned to a
+tag or commit moves there (tags fetched, checked out detached), and one on
+a branch is fast-forwarded. It refuses a checkout with local changes or of
+another repository than `--repo`.
 
 | Flag | |
 | --- | --- |
 | `--serve` | serve the dashboard and sites on the tailnet (`tailscale serve`) |
-| `--https-port N` | the dashboard's port when something else holds 443 (e.g. 10443) |
+| `--https-port N` | the dashboard's port when something else holds 443 (e.g. 10443; `tailscale serve` takes any port, only Funnel is limited to 443, 8443 and 10000) |
 | `--start` | start KOS once built; off by default |
-| `--size 80G` | put `/srv/kos` on a fixed-size ext4 loop file (`/var/lib/kos.img`); skipped when `/srv/kos` is already a mount |
+| `--size 80G` | put `/srv/kos` on a fixed-size ext4 loop file (`/var/lib/kos.img`); skipped when `/srv/kos` is already a mount; `/etc/fstab` kept as `/etc/fstab.kos.bak` first; refuses when `/srv/kos` holds files |
 | `--host NAME` | the name KOS is reached by, instead of the Tailscale name |
 | `--tz ZONE` | KOS's time zone, instead of the machine's |
-| `--repo URL`, `--ref REF` | another repository, branch or tag |
+| `--repo URL`, `--ref REF` | another repository; a branch, tag or commit |
+| `--no-ts-ssh` | log Tailscale in without Tailscale SSH |
 | `--dry-run` | print the plan, change nothing |
 | `--yes` | do not ask first |
 
@@ -78,7 +99,6 @@ The script ends with this list, minus what is done:
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
 
-Updating later: run the script again (it pulls the checkout's branch and
-rebuilds, keeping the image before as `kos:previous`), then `kosc up -d`
-when no chat is mid-turn. It refuses a checkout with local changes or on a
-detached HEAD.
+Updating later: run the script again with the new `--ref` (it moves the
+checkout and rebuilds, keeping the image before as `kos:previous`), then
+`kosc up -d` when no chat is mid-turn.

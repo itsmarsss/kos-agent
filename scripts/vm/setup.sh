@@ -6,23 +6,30 @@
 #   sudo bash setup.sh [--serve] [--start] [--size 80G] [--dry-run] [--yes] ...
 #
 # Ubuntu 22.04 or 24.04, or Debian 12, on amd64 or arm64. Run with --help
-# for every flag. KOS_SETUP_ROOT prefixes every path it touches (tests only).
+# for every flag.
+#
+# KOS_SETUP_ROOT is for tests only: it prefixes every path the script reads
+# or writes, so scripts/vm/setup.test.mjs can run it against a fake machine.
 set -euo pipefail
+# Files are made world-readable at most; each one's mode is set explicitly below.
+umask 022
 
 usage() {
   cat <<'EOF'
 usage: sudo bash setup.sh [options]
 
   --serve            serve the dashboard and sites on the tailnet (tailscale serve)
-  --https-port N     the dashboard's HTTPS port for --serve (default 443; e.g. 10443
-                     when something else holds 443 on this machine)
+  --https-port N     the dashboard's HTTPS port for --serve (default 443; another,
+                     e.g. 10443, when something else holds 443 on this machine)
   --start            start KOS once built (default: do not; see the summary)
   --size SIZE        put /srv/kos on a fixed-size ext4 loop file, e.g. 80G
   --host NAME        the name KOS is reached by (default: this machine's
                      Tailscale name, e.g. vm.example.ts.net)
   --tz ZONE          time zone for KOS, e.g. Europe/Berlin (default: the machine's)
   --repo URL         the KOS repository to clone (https)
-  --ref REF          branch or tag to clone (default: main)
+  --ref REF          branch, tag or commit to check out (default: the default
+                     branch); on a checkout pinned to a tag or commit, moves it there
+  --no-ts-ssh        log Tailscale in without Tailscale SSH (default: with it)
   --dry-run          print what would be done, change nothing
   --yes              do not ask before changing anything
   -h, --help         this help
@@ -55,6 +62,7 @@ DRY_RUN=0
 YES=0
 START=0
 SERVE=0
+TS_SSH=1
 # Optional services are flags of their own, each mapping to a Compose profile
 # written to compose.env (COMPOSE_PROFILES) when one exists.
 
@@ -70,6 +78,7 @@ need_value() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --serve) SERVE=1 ;;
+    --no-ts-ssh) TS_SSH=0 ;;
     --start) START=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --yes | -y) YES=1 ;;
@@ -89,7 +98,8 @@ done
 [[ -z "$HOST" || "$HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "--host is not a host name: $HOST"
 [[ -z "$TZ_NAME" || "$TZ_NAME" =~ ^[A-Za-z0-9_+/-]+$ ]] || die "--tz is not a time zone name: $TZ_NAME"
 [[ "$REPO" =~ ^https://[A-Za-z0-9./_-]+$ ]] || die "--repo must be an https URL: $REPO"
-[[ -z "$REF" || "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "--ref is not a branch or tag name: $REF"
+[[ -z "$REF" || ( "$REF" =~ ^[A-Za-z0-9._/-]+$ && "$REF" != *..* ) ]] || die "--ref is not a branch, tag or commit: $REF"
+# tailscale serve takes any port; only Funnel, never used here, is limited to 443, 8443 and 10000.
 [[ "$HTTPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$HTTPS_PORT" -le 65535 && "$HTTPS_PORT" -ne "$SITES_HTTPS_PORT" ]] ||
   die "--https-port must be a port other than $SITES_HTTPS_PORT"
 
@@ -181,7 +191,7 @@ pkg_installed() {
 apt_get() {
   local log rc=0
   log="$(mktemp)"
-  env DEBIAN_FRONTEND=noninteractive apt-get -q "$@" >"$log" 2>&1 || rc=$?
+  env DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=300 "$@" >"$log" 2>&1 || rc=$?
   [[ "$rc" -eq 0 ]] || tail -n 30 "$log" >&2
   rm -f "$log"
   return "$rc"
@@ -191,31 +201,52 @@ apt_install() {
   act "apt-get install $*" apt_get install -y "$@"
 }
 
-# key_fingerprints file: the primary key fingerprints in a keyring or armored key.
+# key_fingerprints file: the fingerprint of each primary key in a keyring or
+# key file (not its subkeys), one per line.
 key_fingerprints() {
-  gpg --batch --quiet --show-keys --with-colons "$1" 2>/dev/null | awk -F: '$1 == "fpr" { print $10 }'
+  gpg --batch --quiet --show-keys --with-colons "$1" 2>/dev/null |
+    awk -F: '$1 == "pub" { want = 1 } $1 == "sub" { want = 0 } $1 == "fpr" && want { print $10; want = 0 }'
+}
+
+# export_key from fingerprint to: writes only the pinned key of a downloaded
+# file, so a second key appended to it is never trusted. Armored for .asc.
+export_key() {
+  local from="$1" fpr="$2" to="$3" home rc=0
+  home="$(mktemp -d)"
+  local armor=()
+  [[ "$to" != *.asc ]] || armor=(--armor)
+  { GNUPGHOME="$home" gpg --batch --quiet --import "$from" &&
+    GNUPGHOME="$home" gpg --batch --quiet "${armor[@]}" --export "$fpr" >"$to"; } 2>/dev/null || rc=$?
+  rm -rf "$home"
+  return "$rc"
 }
 
 # install_key url dest fingerprint "name": downloads a repository's signing
-# key and installs it only when its fingerprint is the one pinned above.
+# key and installs only the key with the fingerprint pinned above.
 install_key() {
-  local url="$1" dest="$2" fpr="$3" name="$4" tmp
-  if [[ -f "$ROOT$dest" ]] && grep -qx "$fpr" <<<"$(key_fingerprints "$ROOT$dest")"; then
+  local url="$1" dest="$2" fpr="$3" name="$4" tmp key
+  if [[ -f "$ROOT$dest" && "$(key_fingerprints "$ROOT$dest")" == "$fpr" ]]; then
     ok "$name signing key ($fpr)"
     return 0
   fi
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    act "download $name signing key from $url, check it is $fpr, install as $dest" true
+    act "download $name signing key from $url, check it is $fpr, install that key alone as $dest" true
     return 0
   fi
-  tmp="$(mktemp)"
-  curl -fsSL --retry 3 -o "$tmp" "$url" || { rm -f "$tmp"; die "could not download $url"; }
-  if ! grep -qx "$fpr" <<<"$(key_fingerprints "$tmp")"; then
-    rm -f "$tmp"
+  tmp="$(mktemp -d)"
+  curl -fsSL --retry 3 -o "$tmp/download" "$url" || { rm -rf "$tmp"; die "could not download $url"; }
+  key="$tmp/key.${dest##*.}"
+  if ! grep -qx "$fpr" <<<"$(key_fingerprints "$tmp/download")"; then
+    rm -rf "$tmp"
     die "$name signing key from $url is not $fpr; refusing it"
   fi
-  act "install $name signing key ($fpr) as $dest" sh -c 'mkdir -p "$(dirname "$2")" && install -m 0644 "$1" "$2"' _ "$tmp" "$ROOT$dest"
-  rm -f "$tmp"
+  if ! export_key "$tmp/download" "$fpr" "$key" ||
+    [[ "$(key_fingerprints "$key")" != "$fpr" ]]; then
+    rm -rf "$tmp"
+    die "could not export $name signing key $fpr"
+  fi
+  act "install $name signing key ($fpr) alone as $dest" sh -c 'mkdir -p "$(dirname "$2")" && install -m 0644 "$1" "$2"' _ "$key" "$ROOT$dest"
+  rm -rf "$tmp"
 }
 
 # apt_source file "line": writes an apt source list unless it already says exactly that.
@@ -237,7 +268,9 @@ apt_update() {
 }
 
 ts_status() {
-  tailscale status --json 2>/dev/null || echo '{}'
+  local out
+  out="$(tailscale status --json 2>/dev/null || true)"
+  printf '%s\n' "${out:-\{\}}"
 }
 
 ts_logged_in() {
@@ -348,19 +381,23 @@ ts_up_with_key() {
   keyfile="$(mktemp)"
   chmod 0600 "$keyfile"
   printf '%s' "$TS_AUTHKEY" >"$keyfile"
-  tailscale up --ssh --auth-key="file:$keyfile" || rc=$?
+  tailscale up "${TS_UP_FLAGS[@]}" --auth-key="file:$keyfile" || rc=$?
   rm -f "$keyfile"
   return "$rc"
 }
 
+TS_UP_FLAGS=()
+[[ "$TS_SSH" -eq 0 ]] || TS_UP_FLAGS=(--ssh)
 if ts_logged_in; then
   ok "Tailscale is logged in"
 elif [[ -n "${TS_AUTHKEY:-}" ]]; then
-  act "tailscale up --ssh with the auth key from TS_AUTHKEY" ts_up_with_key
+  act "tailscale up ${TS_UP_FLAGS[*]} with the auth key from TS_AUTHKEY" ts_up_with_key
 else
   note "Tailscale is not logged in"
-  todo "Log this machine in to your tailnet: sudo tailscale up --ssh (then run this script again)"
+  todo "Log this machine in to your tailnet: sudo tailscale up ${TS_UP_FLAGS[*]} (then run this script again)"
 fi
+# Nothing after this needs the key; no later command inherits it.
+unset TS_AUTHKEY
 
 TS_NAME=""
 ts_logged_in && TS_NAME="$(ts_dns_name)"
@@ -380,6 +417,29 @@ mounted_on_kos_dir() {
   findmnt -rn -o SOURCE,FSTYPE --mountpoint "$ROOT$KOS_DIR" 2>/dev/null || true
 }
 
+# make_image size path: made beside its final name and moved into place
+# only once it holds a file system, so an interrupted run leaves no half image.
+make_image() {
+  local size="$1" img="$2"
+  mkdir -p "${img%/*}"
+  rm -f "$img.tmp"
+  fallocate -l "$size" "$img.tmp"
+  chmod 0600 "$img.tmp"
+  mkfs.ext4 -q -F "$img.tmp"
+  mv -f "$img.tmp" "$img"
+}
+
+# fstab_add line: keeps the first fstab as /etc/fstab.kos.bak, then appends
+# the line on a line of its own.
+fstab_add() {
+  local fstab="$ROOT/etc/fstab"
+  [[ -e "$fstab.kos.bak" ]] || cp -p "$fstab" "$fstab.kos.bak"
+  if [[ -s "$fstab" && -n "$(tail -c 1 "$fstab")" ]]; then
+    printf '\n' >>"$fstab"
+  fi
+  printf '%s\n' "$1" >>"$fstab"
+}
+
 mounted="$(mounted_on_kos_dir)"
 if [[ -n "$mounted" ]]; then
   # Any device: a loop file made by hand, a disk or a block volume. Never a second image.
@@ -387,20 +447,24 @@ if [[ -n "$mounted" ]]; then
 elif [[ -z "$SIZE" ]]; then
   ok "no --size: $KOS_DIR stays on the boot disk"
 else
-  fstab_line="$KOS_IMG $KOS_DIR ext4 loop,nodev,nosuid,nofail 0 2"
+  # Mounting over files would hide them, dotfiles included.
+  if [[ -d "$ROOT$KOS_DIR" && -n "$(ls -A "$ROOT$KOS_DIR")" ]]; then
+    die "$KOS_DIR already holds files, which mounting a disk over it would hide; move them away or run without --size"
+  fi
   if [[ -e "$ROOT$KOS_IMG" ]]; then
-    ok "$KOS_IMG exists (not resized)"
+    fs="$(blkid -o value -s TYPE "$ROOT$KOS_IMG" 2>/dev/null || true)"
+    [[ -n "$fs" ]] || die "$KOS_IMG exists but holds no file system (an interrupted run, or not KOS's); remove it or make one on it by hand, then run again"
+    ok "$KOS_IMG exists ($fs, not resized)"
     # The image is KOS's whole disk, env file included: root's alone.
     ensure_perms "$KOS_IMG" 0:0 600
-  elif [[ -d "$ROOT$KOS_DIR" && -n "$(ls -A "$ROOT$KOS_DIR")" ]]; then
-    die "$KOS_DIR already holds files, which mounting a new disk over it would hide; move them away or run without --size"
   else
-    act "make a $SIZE ext4 image at $KOS_IMG" sh -c 'mkdir -p "${2%/*}" && fallocate -l "$1" "$2" && chmod 0600 "$2" && mkfs.ext4 -q -F "$2"' _ "$SIZE" "$ROOT$KOS_IMG"
+    act "make a $SIZE ext4 image at $KOS_IMG" make_image "$SIZE" "$ROOT$KOS_IMG"
   fi
+  fstab_line="$KOS_IMG $KOS_DIR ext4 loop,nodev,nosuid,nofail 0 2"
   if grep -Eq "^[^#]*[[:space:]]${KOS_DIR}[[:space:]]" "$ROOT/etc/fstab" 2>/dev/null; then
     ok "/etc/fstab mounts $KOS_DIR"
   else
-    act "add $KOS_DIR to /etc/fstab ($fstab_line)" sh -c 'printf "%s\n" "$1" >>"$2"' _ "$fstab_line" "$ROOT/etc/fstab"
+    act "add $KOS_DIR to /etc/fstab, the old one kept as /etc/fstab.kos.bak ($fstab_line)" fstab_add "$fstab_line"
   fi
   act "mount $KOS_DIR" sh -c 'mkdir -p "$1" && mount "$1"' _ "$ROOT$KOS_DIR"
 fi
@@ -430,23 +494,60 @@ git_src() {
   git -C "$SRC" "$@"
 }
 
+# A commit is checked out detached; a branch or tag is cloned by name.
+is_sha() {
+  [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]
+}
+
+# same_repo a b: one repository, whatever the trailing .git or slash.
+same_repo() {
+  local a="${1%/}" b="${2%/}"
+  [[ "${a%.git}" == "${b%.git}" ]]
+}
+
+# checkout_ref ref: fetches tags and the ref, then checks it out detached.
+checkout_ref() {
+  git -C "$SRC" fetch -q --tags origin
+  if ! git -C "$SRC" rev-parse -q --verify "$1^{commit}" >/dev/null; then
+    git -C "$SRC" fetch -q origin "$1" || true
+  fi
+  local commit
+  commit="$(git -C "$SRC" rev-parse -q --verify "$1^{commit}" || true)"
+  [[ -n "$commit" ]] || die "$REF is no tag or commit of $REPO"
+  git -C "$SRC" checkout -q --detach "$commit"
+}
+
+clone_src() {
+  if [[ -n "$REF" ]] && is_sha "$REF"; then
+    git clone -q -- "$REPO" "$SRC"
+    git -C "$SRC" checkout -q --detach "$REF"
+  else
+    local by_name=()
+    [[ -z "$REF" ]] || by_name=(--branch "$REF")
+    git clone -q "${by_name[@]}" -- "$REPO" "$SRC"
+  fi
+}
+
 if [[ ! -e "$SRC/.git" ]]; then
   [[ ! -e "$SRC" || -z "$(ls -A "$SRC")" ]] || die "$KOS_DIR/src exists but is no git checkout; move it away first"
-  clone=(git clone -q)
-  [[ -z "$REF" ]] || clone+=(--branch "$REF")
-  act "clone $REPO (${REF:-default branch}) into $KOS_DIR/src" "${clone[@]}" -- "$REPO" "$SRC"
+  act "clone $REPO (${REF:-default branch}) into $KOS_DIR/src" clone_src
 else
+  origin="$(git_src remote get-url origin 2>/dev/null || true)"
+  same_repo "$origin" "$REPO" ||
+    die "$KOS_DIR/src is a clone of ${origin:-no origin}, not $REPO; pass --repo $origin to keep it, or move it away to clone $REPO"
   [[ -z "$(git_src status --porcelain)" ]] || die "$KOS_DIR/src has local changes; commit or remove them, then run again"
   branch="$(git_src symbolic-ref -q --short HEAD || true)"
   head="$(git_src rev-parse HEAD)"
   if [[ -z "$branch" ]]; then
-    if [[ -n "$REF" && "$(git_src rev-parse -q --verify "$REF^{commit}" || true)" == "$head" ]]; then
+    # Pinned to a tag or commit: stays there, or moves to the --ref asked for.
+    [[ -n "$REF" ]] || die "$KOS_DIR/src is pinned to ${head:0:12} (a detached HEAD); pass --ref <tag or commit> to move it, or check out a branch by hand"
+    if [[ "$(git_src rev-parse -q --verify "$REF^{commit}" || true)" == "$head" ]]; then
       ok "$KOS_DIR/src is at $REF"
     else
-      die "$KOS_DIR/src is on a detached HEAD; check out a branch (or pass the --ref it is at), then run again"
+      act "move $KOS_DIR/src from ${head:0:12} to $REF (fetch tags, check out detached)" checkout_ref "$REF"
     fi
   elif [[ -n "$REF" && "$REF" != "$branch" ]]; then
-    die "$KOS_DIR/src is on $branch, not $REF; switch it by hand, then run again"
+    die "$KOS_DIR/src is on branch $branch, not $REF; switch it by hand, then run again"
   else
     remote="$(git_src ls-remote -q origin "refs/heads/$branch" 2>/dev/null | cut -f1 || true)"
     if [[ -z "$remote" ]]; then
@@ -510,12 +611,15 @@ else
 fi
 
 kosc_script="#!/bin/sh
-# KOS's Compose project on this machine (scripts/vm/setup.sh). Docker needs root here.
-exec sudo docker compose --project-directory $KOS_DIR/src --env-file $KOS_DIR/compose.env \"\$@\""
+# KOS's Compose project on this machine (scripts/vm/setup.sh). Docker needs
+# root here: through sudo, or directly when already root.
+set -- docker compose --project-directory $KOS_DIR/src --env-file $KOS_DIR/compose.env \"\$@\"
+[ \"\$(id -u)\" -eq 0 ] && exec \"\$@\"
+exec sudo \"\$@\""
 if [[ -f "$ROOT$KOSC" && "$(cat "$ROOT$KOSC")" == "$kosc_script" ]]; then
   ok "$KOSC"
 else
-  printf '%s\n' "$kosc_script" | write_file "$ROOT$KOSC" 0755 "$KOSC (sudo docker compose for KOS)"
+  printf '%s\n' "$kosc_script" | write_file "$ROOT$KOSC" 0755 "$KOSC (docker compose for KOS, through sudo)"
 fi
 
 # ---------------------------------------------------------------------------
