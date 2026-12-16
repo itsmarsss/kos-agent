@@ -498,7 +498,7 @@ export function notRunNote(said: string[]): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -1268,6 +1268,8 @@ export class Kernel {
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write: a decision's resume starts tainted with it. */
       tainted?: readonly TaintSource[];
+      /** The comment on an artifact this turn was sent from: the one thread it may reply in (artifacts.note). */
+      replyNote?: { artifact: string; note: number };
     } = {},
   ): Promise<HandleResult> {
     if (this.killSwitch.halted) {
@@ -1351,7 +1353,7 @@ export class Kernel {
     /** The waiting row this turn runs, so a page showing it waiting knows which went. */
     let ran: number | undefined;
     // Heard mid-turn only when they are the owner's own words: another chat's or a door's passed on run as a turn of their own, judged as theirs.
-    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.contextTaint && !opts.roomTalk && !opts.quote) {
+    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.contextTaint && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
       const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
@@ -1429,6 +1431,8 @@ export class Kernel {
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write. */
       tainted?: readonly TaintSource[];
+      /** The comment on an artifact this turn was sent from: the one thread it may reply in. */
+      replyNote?: { artifact: string; note: number };
       /** What the words' context quoted that the owner did not write. */
       contextTaint?: TaintSource;
       /** The secrets whose values were masked out of these words on the way in. */
@@ -1444,6 +1448,8 @@ export class Kernel {
       const runId = this.runs.start("chat", sessionId);
       this.turnMarks.set(runId, this.audit.lastId());
       const turnId = String(runId);
+      // A comment's turn may reply in that comment, and no other turn may: bound to this turn, through any wait for the owner.
+      if (opts.replyNote) this.askTurns.bindTurn(turnId, opts.replyNote.artifact, opts.replyNote.note);
       // Who this turn is to the fences: attended unless the harness started it
       // or the sender was not, the owner's only when the door that took the
       // owner's own message said so.
@@ -2989,7 +2995,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[] } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3009,6 +3015,7 @@ export class Kernel {
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
+      ...(opts.replyNote ? { replyNote: opts.replyNote } : {}),
     });
     return { ...res, conversationId: id };
   }
@@ -3750,7 +3757,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[] } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3770,6 +3777,7 @@ export class Kernel {
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
+      ...(opts.replyNote ? { replyNote: opts.replyNote } : {}),
     });
     return { ...res, conversationId: id };
   }
