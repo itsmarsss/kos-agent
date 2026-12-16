@@ -506,7 +506,7 @@ function TabBar({
   return (
     <section className="tabbar" data-live={here || undefined}>
       <div className="line">
-        <span className="tile tile--sm">{tab.favIconUrl ? <img src={tab.favIconUrl} alt="" /> : <GlobeIcon size={13} />}</span>
+        <span className="icon-tile icon-tile--sm">{tab.favIconUrl ? <img src={tab.favIconUrl} alt="" /> : <GlobeIcon size={13} />}</span>
         <div className="line-text">
           <strong>{tab.title || host || "This tab"}</strong>
           <span>{here ? `${session.task} · ${minutesLeft(session.until)}` : host || url}</span>

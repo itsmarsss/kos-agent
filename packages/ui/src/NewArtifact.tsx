@@ -194,7 +194,7 @@ export function NewArtifactDialog({ open, projects, onClose, onAsked, onAskFaile
                 className={`new-artifact-kind${k.kind === kind ? " is-on" : ""}`}
                 onClick={() => setKind(k.kind)}
               >
-                <span className="tile" aria-hidden="true">
+                <span className="icon-tile" aria-hidden="true">
                   <NavIcon name={k.kind} />
                 </span>
                 <span className="new-artifact-kind-name" id={`${ids}-${k.kind}`}>

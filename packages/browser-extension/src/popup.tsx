@@ -228,7 +228,7 @@ function ThisTab({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab 
     <Section label="This tab">
       <div className="card">
         <div className="line">
-          <span className="tile">{tab.favIconUrl ? <img src={tab.favIconUrl} alt="" /> : <GlobeIcon />}</span>
+          <span className="icon-tile">{tab.favIconUrl ? <img src={tab.favIconUrl} alt="" /> : <GlobeIcon />}</span>
           <div className="line-text">
             <strong>{tab.title || host}</strong>
             <span>{hidden ? `${host} · hidden from KOS` : given ? `${host} · KOS can work here` : host}</span>

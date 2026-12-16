@@ -298,7 +298,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
   return (
     <article className={`conn-card cal-tone--${a.color}`} aria-label={`${a.label}, ${providerWord(a.provider)}, ${state.word}`}>
       <div className="conn-card-head">
-        <span className="tile" data-tone="muted" title={providerWord(a.provider)} aria-hidden="true">
+        <span className="icon-tile" data-tone="muted" title={providerWord(a.provider)} aria-hidden="true">
           {a.provider === "google" ? "G" : "M"}
         </span>
         <div className="conn-card-who">

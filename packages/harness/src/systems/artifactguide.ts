@@ -158,7 +158,7 @@ The title is a short specific noun phrase, a name and not a caption: "Halifax Re
 - Visible focus on everything that takes it (:focus-visible with an outline from a token).
 - @media (prefers-reduced-motion: reduce) turns motion off.
 - No overlapping elements at any width; no absolutely positioned text over content.
-- No cascade fights: low specificity, no !important, one rule per thing. The frame already styles plain markup and the kit classes (.grid .row .stack .stat .btn .pill .tag .label .hint .empty .table-wrap, .card for a discrete object, and .tile, which is a small fixed square); use them as they are, and never take one of those names for something else of your own.
+- No cascade fights: low specificity, no !important, one rule per thing. The frame already styles plain markup and the kit classes (.grid .row .stack .stat .btn .pill .tag .label .hint .empty .table-wrap, .card for a discrete object, and .icon-tile, which is a small fixed square); use them as they are, and never take one of those names for something else of your own.
 
 ## What the frame refuses
 
