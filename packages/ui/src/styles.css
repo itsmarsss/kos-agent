@@ -1671,7 +1671,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   margin-inline: auto;
   padding: var(--page-top) var(--page-gutter) 4rem;
 }
-.ops-page--reading { max-width: calc(var(--page-reading) + 2 * var(--page-gutter)); }
 
 /* Exactly the viewport, so nothing behind the chat can scroll. The pane takes
    whatever is left after the top bar rather than guessing at its height. */
@@ -3933,6 +3932,9 @@ li:hover .chats-more,
    own: a long section no longer carries the sections out of reach, and the
    rail's search stays where it is. Below the two-column width the page
    scrolls as one again. */
+/* Settings scrolls inside its rail and pane, so the page itself is a scroll box: its bar sits at its top, not pulled up into the padding. */
+.ops-page.ops-page--split { padding-top: 0; }
+.ops-page.ops-page--split .page-bar { margin: 0 0 0.75rem; }
 .ops-page--split {
   height: 100vh;
   height: 100dvh;
@@ -5719,8 +5721,8 @@ a.health {
 /* The page bar (kit PageBar) at the top of a list or reading page: flush
    with the window's top, its ground out to the gutters, the page's own room
    under it. A full page (a chat, Files) places it in its own layout. */
-.ops-page--list, .ops-page--reading { --bar-bleed: var(--page-gutter); }
-:is(.ops-page--list, .ops-page--reading) .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
+.ops-page--list { --bar-bleed: var(--page-gutter); }
+.ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 /* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
 .ops-page--full:has(.page-bar) { padding-top: 0; }
 /* The phone bar shows only below the width where the sidebar fits. */

@@ -136,7 +136,7 @@ describe("the chat a route shows", () => {
 });
 
 describe("the frame a page sits in", () => {
-  it("draws a workspace edge to edge, a list or an artifact in the gutter and settings in a centred column", async () => {
+  it("draws a workspace edge to edge, and a list, an artifact or settings in the gutter", async () => {
     const { frameOf } = await import("./routes.js");
     for (const route of [{ name: "chats" }, { name: "chats", id: "c1" }, { name: "project", slug: "garden" }, { name: "files" }, { name: "blobs", blob: "recap" }] as const) {
       expect(frameOf(route)).toBe("full");
@@ -145,7 +145,7 @@ describe("the frame a page sits in", () => {
       expect(frameOf(route)).toBe("list");
     }
     for (const route of [{ name: "settings" }, { name: "settings", section: "you" }] as const) {
-      expect(frameOf(route)).toBe("reading");
+      expect(frameOf(route)).toBe("list");
     }
   });
 });

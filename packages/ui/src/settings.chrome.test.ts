@@ -66,7 +66,7 @@ function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   const props = route.name === "settings" ? { ...(route.section ? { tab: route.section } : {}), ...(route.sub ? { sub: route.sub } : {}) } : {};
-  return h("main", { className: "ops-page ops-page--reading ops-page--split" }, h(SettingsPage, { key: route.section ?? "root", ...props }), h(ToastHost));
+  return h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, { key: route.section ?? "root", ...props }), h(ToastHost));
 }
 createRoot(document.getElementById("root")).render(h(StrictMode, null, h(LazyMotion, { features: domMax, strict: true }, h(App))));
 `;
@@ -159,7 +159,7 @@ describe.skipIf(!CHROME)("Settings on a phone, in a real Chrome", () => {
     expect(await value(shown(".set-pane"))).toBe(false);
     await until(`document.querySelector('.set-index-list')?.textContent.includes("Vault locked")`);
     await tap('.set-index-list a[href="#/settings/security"]');
-    await until(`location.hash === "#/settings/security" && ${shown(".set-pane .page-bar-title")}`);
+    await until(`location.hash === "#/settings/security" && ${shown(".set-pane")} && document.querySelector(".set-bar .page-bar-title")?.textContent === "Security"`);
     expect(await value(shown(".set-index-list"))).toBe(false);
     expect(await value(shown(".set-bar .page-bar-back"))).toBe(true);
     // Nothing runs off the right edge.

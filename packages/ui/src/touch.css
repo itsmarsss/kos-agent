@@ -439,5 +439,5 @@ body::before {
   }
   .set-side { top: calc(var(--phonebar-h, 0px) + var(--safe-top)); }
   /* The page bar is the phone's top bar: under the status bar's strip. */
-  :is(.ops-page--list, .ops-page--reading) .page-bar { top: var(--safe-top); }
+  .ops-page--list .page-bar { top: var(--safe-top); }
 }

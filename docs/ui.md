@@ -13,7 +13,7 @@ Where each one lives, in the dashboard, KOS for Chrome and KOS for Mac, is
   panes, keeping the gutter on a phone (Files alone goes to the edge); a
   list or a manager (the Overview, the Inbox, the indexes, Memory, Runs)
   and an artifact or page open full size take the whole width inside the
-  page gutter; Settings is a centred column. No page sets its own margins.
+  page gutter, Settings too. No page sets its own margins.
 - **Page bar** (the kit's `PageBar`): one 48 px row on every page (52 on a
   phone), sticky: back only when the page was opened from another, a
   breadcrumb ending in the page's title, one status chip only while

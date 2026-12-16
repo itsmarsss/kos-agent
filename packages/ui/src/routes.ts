@@ -258,9 +258,10 @@ export function navActive(item: Route, route: Route): boolean {
  * the files), edge to edge with no page head. list: a list or a manager
  * (the Overview, the Inbox, the indexes, Memory, Runs) and an artifact or
  * page open full size (a deck or a sheet wants the width), the whole width
- * inside the page gutter. reading: a page of settings, a centred column.
+ * inside the page gutter, Settings too, its page bar at the top as every
+ * page's, its rail and pane under it.
  */
-export type PageFrame = "full" | "list" | "reading";
+export type PageFrame = "full" | "list";
 
 export function frameOf(route: Route): PageFrame {
   switch (route.name) {
@@ -270,8 +271,6 @@ export function frameOf(route: Route): PageFrame {
       return "full";
     case "blobs":
       return route.blob !== undefined && route.blob !== "new" ? "full" : "list";
-    case "settings":
-      return "reading";
     default:
       return "list";
   }
