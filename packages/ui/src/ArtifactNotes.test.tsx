@@ -75,6 +75,8 @@ describe("the notes beside an artifact", () => {
     const ask = vi.spyOn(api, "askNote").mockResolvedValue({ note: note(), sent: "project:bakery" });
     fireEvent.click(within(card).getByRole("button", { name: "Do it" }));
     expect(ask).toHaveBeenCalledWith("q3", 1);
+    // Working until KOS answers in the thread: not sent twice.
+    expect(((await within(card).findByRole("button", { name: "Working" })) as HTMLButtonElement).disabled).toBe(true);
     const reply = vi.spyOn(api, "replyNote").mockResolvedValue({ note: note() });
     fireEvent.change(within(card).getByRole("textbox"), { target: { value: "thanks" } });
     fireEvent.click(within(card).getByRole("button", { name: "Reply" }));

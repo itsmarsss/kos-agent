@@ -2,7 +2,7 @@ import { CloseIcon, IconButton, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
-import { api, type AnchorPlace, type ArtifactNote } from "./api.js";
+import { api, type AnchorPlace, type ArtifactNote, type NoteWritten } from "./api.js";
 import { ConfirmButton } from "./kit.js";
 import { socket } from "./socket.js";
 import type { Picked } from "./ArtifactAsk.js";
@@ -30,6 +30,9 @@ export interface ArtifactNotesProps {
   onCount?: (open: number) => void;
   onClose: () => void;
 }
+
+/** How long a note sent to KOS shows as working with no reply from KOS: then Do it is offered again. */
+const NOTE_WAIT_MS = 120_000;
 
 const WHOLE: Record<ArtifactKind, string> = { deck: "The whole deck", doc: "The whole doc", sheet: "The whole sheet", page: "The whole page" };
 
@@ -168,12 +171,25 @@ function NoteCard({
   const [reply, setReply] = useState("");
   const done = note.resolvedAt !== undefined;
   const gone = note.place?.present === false;
+  // Sent to KOS and not answered yet: how many replies KOS had then, until its next lands or a while passes.
+  const fromKos = note.replies.filter((r) => r.by === "kos").length;
+  const [working, setWorking] = useState<number>();
+  const busy = working !== undefined && fromKos <= working;
+  useEffect(() => {
+    if (working === undefined) return;
+    const later = setTimeout(() => setWorking(undefined), NOTE_WAIT_MS);
+    return () => clearTimeout(later);
+  }, [working]);
+  const wrote = (sent: NoteWritten): void => {
+    if (sent.sent) setWorking(fromKos);
+    onWrote(sent);
+  };
   const send = (): void => {
     const text = reply.trim();
     if (!text) return;
     api.replyNote(artifact, note.id, text).then((sent) => {
       setReply("");
-      onWrote(sent);
+      wrote(sent);
     }, onFailed);
   };
   return (
@@ -213,8 +229,8 @@ function NoteCard({
               Reply
             </button>
           ) : (
-            <button type="button" className="btn btn--sm btn--primary" title="Send this note to KOS, pinned where it is" onClick={() => api.askNote(artifact, note.id).then(onWrote, onFailed)}>
-              Do it
+            <button type="button" className="btn btn--sm btn--primary" title={busy ? "KOS is working on this note" : "Send this note to KOS, pinned where it is"} disabled={busy} onClick={() => api.askNote(artifact, note.id).then(wrote, onFailed)}>
+              {busy ? "Working" : "Do it"}
             </button>
           )}
         </form>
