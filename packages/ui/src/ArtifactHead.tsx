@@ -103,7 +103,7 @@ function useEditStatus(edit: EditState | undefined): { tone: StatusTone; word: s
     const before = was.current;
     was.current = edit;
     // A conflict's reason and its choices are the page's note over the doc, said once there; any other refusal, in a toast.
-    if (edit?.bad && edit.status && edit.status !== before?.status && !edit.status.includes(SEE_NOTE)) toast.error(edit.status);
+    if (edit?.bad && edit.status && edit.status !== before?.status && edit.status !== `Not saved: ${SEE_NOTE}`) toast.error(edit.status);
     // From editing or saving to settled and clean: said as Saved for a moment, never left standing.
     const busy = (e: EditState | undefined): boolean => e !== undefined && (e.editing || e.pending || /saving/i.test(e.status));
     if (!busy(before) || busy(edit) || !edit || edit.bad) return;

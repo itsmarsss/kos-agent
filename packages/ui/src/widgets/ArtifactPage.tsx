@@ -85,10 +85,10 @@ function fontFile(file: string): Promise<string> {
   return got;
 }
 
-/** Drop the libraries and fonts kept: for a test that serves them afresh. */
 /** What a refused save tells the doc when the page's own note says why (a conflict, with Keep mine and Use the new one): the bar says no more. */
 export const SEE_NOTE = "see the note above";
 
+/** Drop the libraries and fonts kept: for a test that serves them afresh. */
 export function forgetAssets(): void {
   fetched.clear();
   fontFiles.clear();
