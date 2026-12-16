@@ -103,6 +103,8 @@ export interface BrowserToolsDeps {
   ownBrowser?: () => boolean;
   /** Give the calling chat a browsing grant, once the owner approved it; the words the model is told. */
   grant?: (grant: { sites: string[]; searches: string[]; purpose: string; minutes: number }) => string;
+  /** The names KOS is reached by (a tailnet's, a tunnel's, its public URL's), which no step opens or works on. */
+  ownHosts?: () => readonly string[];
   /** Of these hosts, those the owner never named in the calling chat: the card marks them as KOS's choice. */
   unnamed?: (sites: readonly string[]) => string[];
   /** Of these searches and hosts, those holding words of private data the chat read, and whether all were chosen after reading outside text with it: the card marks them. */
@@ -160,33 +162,42 @@ function grantRefusal(input: Record<string, unknown>): string | false {
 /** Said to a step that would open KOS's own dashboard or API in a browser. */
 export const KOS_PAGE_REFUSED = "That address is KOS itself, on this machine: its dashboard is the owner's, and a browser step never opens it.";
 
-/** A browser call refused when one of the addresses it would open is KOS's own. */
-function notKos(input: Record<string, unknown>): string | false {
-  const ports = kosPorts();
-  const urls = [...addressesIn(input), ...(Array.isArray(input["urls"]) ? input["urls"].filter((u): u is string => typeof u === "string") : [])];
-  return urls.some((u) => reachesKos(u, ports)) ? KOS_PAGE_REFUSED : false;
-}
-const NOT_KOS: ToolRisk = { floor: "safe", refuse: notKos };
-
-/** Whether a tab is on KOS's own dashboard or API now, by where the browser says it is: a redirect or a typed address alike. Throws when it does not say. */
-async function onKos(tab: Tab): Promise<boolean> {
-  const { url } = await tab.page.whereAmI().catch(() => {
-    throw new Error("could not confirm the tab is off KOS's dashboard; try again");
-  });
-  return reachesKos(url, kosPorts());
-}
-
-/** Refused while the tab is on KOS itself. */
-async function awayFromKos(tab: Tab): Promise<Tab> {
-  if (await onKos(tab)) throw new Error(KOS_PAGE_REFUSED);
-  return tab;
-}
-
-/** A tab that ended up on KOS itself is taken off it, and nothing it saw there is handed back. */
-async function leaveKos<T>(tab: Tab, seen: T): Promise<T> {
-  if (!(await onKos(tab))) return seen;
-  await tab.page.goto("about:blank").catch(() => undefined);
-  throw new Error(KOS_PAGE_REFUSED);
+/**
+ * The guard that keeps a browser step off KOS itself: the addresses it
+ * would open, and the tab it would work in, by where the browser says the
+ * tab is. KOS is a local host at one of its ports, or any name it is
+ * reached by (`own`), so a dashboard on a tailnet name, where the owner's
+ * Chrome is signed in, is as closed as one on loopback.
+ */
+function kosGuard(own: () => readonly string[]): {
+  notKos: (input: Record<string, unknown>) => string | false;
+  awayFromKos: (tab: Tab) => Promise<Tab>;
+  leaveKos: <T>(tab: Tab, seen: T) => Promise<T>;
+} {
+  const reaches = (url: string): boolean => reachesKos(url, kosPorts(), own());
+  /** Whether a tab is on KOS now, by where the browser says it is: a redirect or a typed address alike. Throws when it does not say. */
+  const onKos = async (tab: Tab): Promise<boolean> => {
+    const { url } = await tab.page.whereAmI().catch(() => {
+      throw new Error("could not confirm the tab is off KOS's dashboard; try again");
+    });
+    return reaches(url);
+  };
+  return {
+    notKos: (input) => {
+      const urls = [...addressesIn(input), ...(Array.isArray(input["urls"]) ? input["urls"].filter((u): u is string => typeof u === "string") : [])];
+      return urls.some(reaches) ? KOS_PAGE_REFUSED : false;
+    },
+    awayFromKos: async (tab) => {
+      if (await onKos(tab)) throw new Error(KOS_PAGE_REFUSED);
+      return tab;
+    },
+    // A tab that ended up on KOS itself is taken off it, and nothing it saw there is handed back.
+    leaveKos: async (tab, seen) => {
+      if (!(await onKos(tab))) return seen;
+      await tab.page.goto("about:blank").catch(() => undefined);
+      throw new Error(KOS_PAGE_REFUSED);
+    },
+  };
 }
 
 /**
@@ -240,6 +251,8 @@ function answer(seen: Seen): ToolOutput {
 }
 
 export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
+  const { notKos, awayFromKos, leaveKos } = kosGuard(() => deps.ownHosts?.() ?? []);
+  const NOT_KOS: ToolRisk = { floor: "safe", refuse: notKos };
   /**
    * The last picture each chat was shown, so a page that has not changed
    * since goes as words and its index: the kernel's one memory for every

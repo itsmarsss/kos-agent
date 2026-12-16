@@ -162,7 +162,7 @@ export function refusedUrl(raw: string, own: readonly string[] = [], allow?: Lan
   if (url.protocol !== "http:" && url.protocol !== "https:") return `${url.protocol} is not fetched; only http and https`;
   const host = hostOfUrl(url);
   const port = portOfUrl(url);
-  if (own.some((o) => o.toLowerCase() === host || o.toLowerCase() === `${host}:${port}`)) return `${url.host} is KOS itself, which http.fetch never reaches`;
+  if (ownHostOf(host, port, own)) return `${url.host} is KOS itself, which http.fetch never reaches`;
   if (allow?.kos.includes(port) && (LOCAL_NAMES.test(host) || (isIP(unmapped(host)) !== 0 && blockedAddress(host)))) return `${url.host} is KOS itself, which http.fetch never reaches`;
   // A name on the owner's list goes on to be resolved; the address it resolves to is checked against the list as it connects.
   if (LOCAL_NAMES.test(host) && !allow?.names.some((n) => n.name === host && n.port === port)) return `${url.host} is this machine, which http.fetch never reaches`;
@@ -191,13 +191,20 @@ export const lookupFor = (port: number, allow?: LanAllow): LookupFunction => (ho
   });
 };
 
+/** Whether a host and port are one of KOS's own (`own`, host or host:port as it is reached; a bare name on any port). */
+function ownHostOf(host: string, port: number, own: readonly string[]): boolean {
+  return own.some((o) => o.toLowerCase() === host || o.toLowerCase() === `${host}:${port}`);
+}
+
 /**
- * Whether an address a browser step would open is KOS's own dashboard or
- * API on this machine: a local host at one of KOS's ports. KOS's browser
- * may open local pages (a dev server the agent runs), but never KOS
- * itself, whose page holds the key that makes a change.
+ * Whether an address a browser step would open is KOS's own dashboard,
+ * API or sites: a local host at one of KOS's ports, or any name KOS is
+ * reached by (`own`: a tailnet's, a tunnel's, its public URL's). KOS's
+ * browser may open local pages (a dev server the agent runs), but never
+ * KOS itself, whose page holds the key, or the owner's signed-in session,
+ * that makes a change.
  */
-export function reachesKos(raw: string, ports: readonly number[]): boolean {
+export function reachesKos(raw: string, ports: readonly number[], own: readonly string[] = []): boolean {
   const spelled = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw.trim()) ? raw.trim() : `http://${raw.trim()}`;
   let url: URL;
   try {
@@ -207,6 +214,7 @@ export function reachesKos(raw: string, ports: readonly number[]): boolean {
   }
   const host = hostOfUrl(url);
   const port = portOfUrl(url);
+  if (ownHostOf(host, port, own)) return true;
   const local = LOCAL_NAMES.test(host) || (isIP(unmapped(host)) !== 0 && blockedAddress(host));
   return local && ports.includes(port);
 }

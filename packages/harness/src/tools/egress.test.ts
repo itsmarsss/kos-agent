@@ -133,5 +133,9 @@ describe("KOS's own page in a browser", () => {
     expect(reachesKos("http://192.168.1.5:4317", [4317])).toBe(true);
     expect(reachesKos("http://127.0.0.1:5173", [4317])).toBe(false);
     expect(reachesKos("https://example.com:4317", [4317])).toBe(false);
+    expect(reachesKos("https://kos.example.ts.net/#/inbox", [4317], ["kos.example.ts.net"])).toBe(true);
+    expect(reachesKos("https://kos.example.ts.net:8443/", [4317], ["kos.example.ts.net"])).toBe(true);
+    expect(reachesKos("https://public.example:443/", [4317], ["public.example:443"])).toBe(true);
+    expect(reachesKos("https://public.example:8443/", [4317], ["public.example:443"])).toBe(false);
   });
 });

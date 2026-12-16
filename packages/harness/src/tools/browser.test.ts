@@ -161,6 +161,27 @@ describe("what each tool costs in trust", () => {
     expect(bounced.content).toContain(KOS_PAGE_REFUSED);
     expect(script.url).toBe("about:blank");
   });
+
+  it("keeps off KOS by the names it is reached by, on a tailnet or a tunnel, and off a tab already there", async () => {
+    const { registry, ready, script } = harness({ ownHosts: () => ["kos.example.ts.net", "sites.example.com:8443"] });
+    await ready;
+    for (const url of ["https://kos.example.ts.net/#/inbox", "https://KOS.example.ts.net:8443/", "https://sites.example.com:8443/apps/x"]) {
+      expect(await registry.refusal("browser.visit", { url }), url).toBe(KOS_PAGE_REFUSED);
+    }
+    expect(await registry.refusal("browser.act", { steps: [{ open: "https://kos.example.ts.net/#/settings/network" }] })).toBe(KOS_PAGE_REFUSED);
+    expect(await registry.refusal("browser.visit", { url: "https://sites.example.com/" })).toBeUndefined();
+    // The owner's dashboard already open in the tab: no look, act or script on it.
+    script.url = "https://kos.example.ts.net/#/inbox";
+    for (const [name, input] of [
+      ["browser.look", {}],
+      ["browser.act", { actions: [{ click: "@e1" }] }],
+      ["browser.eval", { code: "document.title" }],
+    ] as const) {
+      const res = await registry.execute(name, input);
+      expect(res.isError, name).toBe(true);
+      expect(res.content, name).toContain(KOS_PAGE_REFUSED);
+    }
+  });
 });
 
 describe("browser.visit", () => {
