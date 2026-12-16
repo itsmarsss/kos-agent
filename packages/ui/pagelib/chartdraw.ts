@@ -265,7 +265,6 @@ function rows(el: Element, data: Series, parts: Part[], labels: string[], w: num
   const thick = Math.min(THICK, row * 0.55);
   for (let i = 0; i < n; i += 1) {
     const mid = top + 4 + i * row + row / 2;
-    const whole = (span * sums[i]!) / max;
     // Both ends of a bar are round, however many parts it has: the first part rounds its start, the last its end.
     const live = parts.flatMap((p, k) => ((p.values[i] ?? 0) > 0 ? [{ p, k, bw: (span * p.values[i]!) / max }] : []));
     let x = left;
