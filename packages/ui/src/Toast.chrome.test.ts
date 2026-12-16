@@ -1,17 +1,21 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * Where the toasts land against an open sheet, in a real Chrome with the
- * dashboard's own stylesheets. The stack is drawn over every sheet, so a note
- * raised from inside one is seen; it must still never lie on a field or a
- * button of the sheet on top. Three notes, the tallest stack there is, over
- * a drawer, a wide drawer, the palette and a dialog, at a desk, a narrow
- * window and a phone. Skipped without Chrome.
+ * Where the toasts land, in a real Chrome with the dashboard's own
+ * stylesheets: bottom right at a desk and lifted over the chat's composer,
+ * across the top under the phone bar on a phone. The stack is drawn over
+ * every sheet, so a toast raised from inside one is seen; it must still
+ * never lie on a field or a button of the sheet on top, the composer or the
+ * phone bar. Three toasts, the tallest stack there is, at a desk, a narrow
+ * window and a phone (Emulation.setDeviceMetricsOverride: headless Chrome's
+ * window is never under 500 px). With KOS_SNAPSHOT_DIR set, every variant is
+ * drawn there too, light and dark, at a desk and a phone. Skipped without
+ * Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -23,10 +27,9 @@ const ENTRY = `
 import { createElement as h, Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion, MotionConfig } from "motion/react";
-import { SheetFoot } from "@kos/kit";
+import { clearToasts, SheetFoot, toast, ToastHost } from "@kos/kit";
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
-import { ToastHost, toast, dismissToast } from "./Toast.js";
 const noop = () => {};
 const foot = h(SheetFoot, { note: "Give it a name first.", onCancel: noop, primary: h("button", { type: "button", className: "btn btn--primary" }, "Create") });
 const form = h(Fragment, null,
@@ -34,6 +37,8 @@ const form = h(Fragment, null,
   h("label", { className: "field" }, "Kind", h("select", { className: "input" }, h("option", null, "Project"))));
 const drawer = (props) => h(Drawer, { open: true, title: "New project", onClose: noop, footer: foot, ...props }, form);
 const modal = () => h(Modal, { open: true, title: "New artifact", onClose: noop, footer: foot }, form);
+const action = (label) => ({ label, run: noop });
+const held = { duration: null };
 let shut = noop;
 function Closing() {
   const [open, setOpen] = useState(true);
@@ -42,6 +47,11 @@ function Closing() {
 }
 const SHEETS = {
   none: () => null,
+  chat: () => h(Fragment, null,
+    h("header", { className: "phonebar" }, h("span", { className: "brand" }, "KOS")),
+    h("div", { className: "composer-box", style: { position: "fixed", left: innerWidth > 860 ? "18rem" : "0.75rem", right: "0.75rem", bottom: "0.75rem", height: "7rem" } },
+      h("textarea", { className: "input", "aria-label": "Message" }),
+      h("button", { type: "button", className: "btn btn--primary" }, "Send"))),
   drawer: () => drawer(),
   wide: () => drawer({ wide: true }),
   modal,
@@ -64,18 +74,40 @@ const SHEETS = {
     h("div", { className: "browserwin-nav" }, h("input", { className: "browserwin-address", defaultValue: "https://example.com" }), h("button", { type: "button" }, "Go"))),
 };
 let root = null;
-let ids = [];
-window.show = (sheet) => {
-  // A fresh host each time, so the last sheet's notes are not still on their way out.
+const mount = (sheet) => {
+  // A fresh host each time, so the last sheet's toasts are not still on their way out.
   root?.unmount();
-  for (const id of ids) dismissToast(id);
+  clearToasts();
   root = createRoot(document.getElementById("root"));
-  root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(ToastHost), SHEETS[sheet]())));
-  ids = [
-    toast({ kind: "ok", text: "Saved" }, null),
-    toast({ kind: "err", text: "Could not reach the schedule runner; it will try again in a minute." }, null),
-    toast({ kind: "ok", text: "Archived the Lisbon trip", undo: noop }, null),
-  ];
+  root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(ToastHost, { avoid: ".composer-box" }), SHEETS[sheet]())));
+};
+window.show = (sheet) => {
+  mount(sheet);
+  toast.success("Saved", held);
+  toast.error("Could not reach the schedule runner", { ...held, description: "It will try again in a minute", action: action("Retry") });
+  toast.success("Archived the Lisbon trip", { ...held, action: action("Undo") });
+};
+/** Every variant, in pages of three (the most shown at once), for the gallery. */
+const GALLERY = [
+  [
+    () => toast.success("Added “Dentist”", held),
+    () => toast.error("Could not reach the calendar", { ...held, description: "KOS did not answer in time", action: action("Retry") }),
+    () => toast.warning("Removed Work", { ...held, description: "Microsoft keeps KOS's access until you take it away: remove KOS at myapps.microsoft.com" }),
+  ],
+  [
+    () => toast.info("Halted", held),
+    () => toast("Copied the workspace path", held),
+    () => toast.progress("Exporting “Q4 brief” as PDF"),
+  ],
+  [
+    () => toast.success("Moved notes.md to the Trash", { ...held, action: action("Undo") }),
+    () => toast.success("Made the folder Receipts", { ...held, link: { label: "Open", href: "#/files/Receipts" } }),
+    () => { toast.error("Could not save", held); toast.error("Could not save", held); toast.error("Could not save", held); },
+  ],
+];
+window.gallery = (page) => {
+  mount("none");
+  for (const say of GALLERY[page]) say();
 };
 window.shut = () => shut();
 `;
@@ -89,8 +121,8 @@ const settled = (gone = ""): string => `new Promise((done, fail) => {
   const end = performance.now() + ${BOUND_MS - 1_000};
   let last = "";
   const tick = () => {
-    const rects = [...document.querySelectorAll(".ops-toast, .drawer, .modal")].map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(","); }).join(";");
-    const ready = document.querySelectorAll(".ops-toast").length === 3 && !(${JSON.stringify(gone)} && document.querySelector(${JSON.stringify(gone)}));
+    const rects = [...document.querySelectorAll(".kos-toast, .drawer, .modal")].map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(","); }).join(";");
+    const ready = document.querySelectorAll(".kos-toast").length === 3 && !(${JSON.stringify(gone)} && document.querySelector(${JSON.stringify(gone)}));
     if (ready && rects === last) return done();
     last = rects;
     if (performance.now() > end) return fail(new Error("the notes did not settle"));
@@ -99,32 +131,39 @@ const settled = (gone = ""): string => `new Promise((done, fail) => {
   tick();
 })`;
 
-/** Each note against each control of the sheet on top, and whether each note is the thing drawn at its own centre. */
+/** Each toast against each control of the sheet on top, the composer and the phone bar, and whether each toast is the thing drawn at its own centre. */
 const MEASURE = `(() => {
-  const stack = document.querySelector(".ops-toasts");
-  const notes = [...stack.querySelectorAll(".ops-toast")].map((n) => n.getBoundingClientRect());
+  const stack = document.querySelector(".kos-toasts");
+  const notes = [...stack.querySelectorAll(".kos-toast")].map((n) => n.getBoundingClientRect());
+  const over = (r) => notes.some((q) => Math.min(r.right, q.right) > Math.max(r.left, q.left) && Math.min(r.bottom, q.bottom) > Math.max(r.top, q.top));
   const sheet = [...document.querySelectorAll(".pal, .modal, .drawer, .preview, .browserwin")].at(-1);
   const hits = [];
   for (const el of sheet ? sheet.querySelectorAll("input, select, textarea, button, [role=option], .preview-name") : []) {
-    const r = el.getBoundingClientRect();
-    if (notes.some((q) => Math.min(r.right, q.right) > Math.max(r.left, q.left) && Math.min(r.bottom, q.bottom) > Math.max(r.top, q.top))) hits.push(el.getAttribute("aria-label") || el.textContent || el.tagName);
+    if (over(el.getBoundingClientRect())) hits.push(el.getAttribute("aria-label") || el.textContent || el.tagName);
   }
+  const bars = [...document.querySelectorAll(".composer-box, .phonebar")].filter((el) => el.getBoundingClientRect().height && over(el.getBoundingClientRect())).map((el) => el.className);
   const seen = notes.every((q) => stack.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)));
   const inside = notes.every((q) => q.left >= 0 && q.top >= 0 && q.right <= innerWidth && q.bottom <= innerHeight);
-  const texts = [...stack.querySelectorAll(".ops-toast-text")].map((n) => n.textContent);
-  return { count: notes.length, hits, seen, inside, texts, widths: [...new Set(notes.map((q) => Math.round(q.width)))], right: Math.round(Math.max(...notes.map((q) => q.right))), top: Math.round(Math.min(...notes.map((q) => q.top))) };
+  const texts = [...stack.querySelectorAll(".kos-toast-title")].map((n) => n.firstChild.textContent);
+  return { count: notes.length, hits, bars, seen, inside, texts, widths: [...new Set(notes.map((q) => Math.round(q.width)))], left: Math.round(Math.min(...notes.map((q) => q.left))), right: Math.round(Math.max(...notes.map((q) => q.right))), top: Math.round(Math.min(...notes.map((q) => q.top))), bottom: Math.round(Math.max(...notes.map((q) => q.bottom))), newest: Math.round(notes[0].top) };
 })()`;
 
 interface Measured {
   count: number;
   hits: string[];
+  /** The composer or the phone bar, where a toast lies on one. */
+  bars: string[];
   seen: boolean;
   inside: boolean;
   texts: string[];
   /** The notes' widths, each once: one column has one. */
   widths: number[];
+  left: number;
   right: number;
   top: number;
+  bottom: number;
+  /** The top of the newest toast. */
+  newest: number;
 }
 
 const WINDOWS = [
@@ -211,12 +250,56 @@ describe.skipIf(!CHROME)("the toasts over an open sheet, in a real Chrome", () =
         await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: w.coarse ? "coarse" : "fine" }, { name: "hover", value: w.coarse ? "none" : "hover" }] });
       });
 
-      it("keeps to the top-right corner with no sheet open, newest first, in one column", async () => {
+      it("draws one line of every variant at one height, its mark and close centred on it", async () => {
+        const rows: { variant: string; height: number; lines: number; mark: number; close: number }[] = [];
+        for (const theme of ["dark", "light"]) {
+          await value(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
+          for (let page = 0; page < 3; page++) {
+            await value(`gallery(${page})`);
+            await measured();
+            rows.push(...(await value<typeof rows>(`[...document.querySelectorAll(".kos-toast")].map((n) => {
+              const r = n.getBoundingClientRect();
+              const mid = (el) => { const b = el.getBoundingClientRect(); return Math.round(b.top + b.height / 2 - (r.top + r.height / 2)); };
+              const title = n.querySelector(".kos-toast-title");
+              return { variant: n.className.replace(/.*kos-toast--/, ""), height: Math.round(r.height), lines: n.querySelector(".kos-toast-desc") ? 2 : Math.round(title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight)), mark: mid(n.querySelector(".kos-toast-mark")), close: mid(n.querySelector(".kos-toast-close")) };
+            })`)));
+            const dir = process.env["KOS_SNAPSHOT_DIR"];
+            if (dir) {
+              mkdirSync(dir, { recursive: true });
+              const shot = (await raw("Page.captureScreenshot", { format: "png" })) as { data: string };
+              writeFileSync(join(dir, `toasts-${w.coarse ? "phone" : w.width}-${page + 1}-${theme}.png`), Buffer.from(shot.data, "base64"));
+            }
+          }
+        }
+        await value(`document.documentElement.dataset.theme = "dark"`);
+        const single = rows.filter((r) => r.lines === 1);
+        expect(single.length).toBeGreaterThan(0);
+        expect(new Set(single.map((r) => r.height)).size).toBe(1);
+        for (const r of rows) expect(Math.max(Math.abs(r.mark), Math.abs(r.close))).toBeLessThanOrEqual(1);
+      }, 60_000);
+
+      it("keeps to its corner with no sheet open, newest nearest it, in one column", async () => {
         const m = await shown("none");
         expect(m.count).toBe(3);
         expect(m.texts[0]).toBe("Archived the Lisbon trip");
-        expect(m.right).toBe(w.width - 16);
         expect(m.widths).toHaveLength(1);
+        expect(m.inside).toBe(true);
+        if (w.coarse) {
+          // Across the top under the phone bar, the newest first.
+          expect([m.left, m.right]).toEqual([8, w.width - 8]);
+          expect(m.newest).toBe(m.top);
+        } else {
+          // Bottom right, the newest at the bottom.
+          expect([m.right, m.bottom]).toEqual([w.width - 16, w.height - 16]);
+          expect(m.newest).toBeGreaterThan(m.top);
+        }
+      }, 30_000);
+
+      it("lies on neither the chat's composer nor the phone bar", async () => {
+        const m = await shown("chat");
+        expect(m.count).toBe(3);
+        expect(m.bars).toEqual([]);
+        expect(m.hits).toEqual([]);
         expect(m.inside).toBe(true);
       }, 30_000);
 
