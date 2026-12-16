@@ -1029,7 +1029,9 @@ export async function handleApiRequest(
     const id = queryParams(req.url).get("id") ?? undefined;
     // Reading the list starts the engine: only for the dashboard's own page (its write key) or the owner's token.
     const start = holdsToken(req, options) || (options.writeKey !== undefined && sameSecret(header(req.headers ?? {}, WRITE_KEY_HEADER), options.writeKey)) || (!options.token && !options.writeKey);
-    return ok((await kernel.chatModels(id, { start })) ?? { engine: kernel.behaviour().engine });
+    // For builds: the engine's list whichever engine answers chats, since a build always runs on it.
+    const builds = queryParams(req.url).get("for") === "builds";
+    return ok((await kernel.chatModels(id, { start, builds })) ?? { engine: kernel.behaviour().engine });
   }
 
   /** The owner's default model on the chat engine, under any chat's own. */

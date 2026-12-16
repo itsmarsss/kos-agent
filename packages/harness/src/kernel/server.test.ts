@@ -2395,6 +2395,13 @@ describe("handleApiRequest", () => {
     expect(kernel.modelPicks.of(chat)).toBeUndefined();
   });
 
+  it("lists the engine's models for a build on the API loop too, since a build always runs on the engine", async () => {
+    vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }] });
+    expect(kernel.behaviour().engine).toBe("api");
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models" })).body).toEqual({ engine: "api" });
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/chat/models", url: "/api/chat/models?for=builds" })).body).toMatchObject({ engine: "sdk", models: [{ value: "small" }] });
+  });
+
   it("refuses a model the engine cannot run, and starts the engine only for the dashboard's page or the token", async () => {
     const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
     kernel.settings.set("behaviour", { engine: "sdk" });

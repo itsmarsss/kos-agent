@@ -2573,8 +2573,9 @@ export class Kernel {
    * it, and the chat's own pick. Undefined on the API loop, whose chip picks
    * the reasoning route's model as it always has.
    */
-  async chatModels(conversationId?: string, { start = true }: { start?: boolean } = {}): Promise<(EngineChoice & { pick?: ModelPick }) | undefined> {
-    if (this.behaviour().engine !== "sdk") return undefined;
+  async chatModels(conversationId?: string, { start = true, builds = false }: { start?: boolean; builds?: boolean } = {}): Promise<(EngineChoice & { pick?: ModelPick }) | undefined> {
+    // A build always runs on the engine, so its model comes from the engine's list whichever answers chats.
+    if (this.behaviour().engine !== "sdk" && !builds) return undefined;
     const fallback = sdkFallback(this.inference.routeFor?.("reasoning"), parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY)).reasoning, parseModelPick(this.settings.get(ENGINE_MODEL_KEY)));
     const pick = conversationId ? this.modelPicks.of(conversationId) : undefined;
     const base = { engine: "sdk", name: SDK_ENGINE_NAME, fallback, ...(pick ? { pick } : {}) };
