@@ -8155,10 +8155,10 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    scrolls rather than growing the panel: a fixed height left a folder of two
    files a box of empty rows that pushed the artifacts and tables out of view. */
 .project-files .finder { height: auto; min-height: 13rem; max-height: clamp(18rem, 62vh, 34rem); border: 0; border-radius: 0; background: transparent; }
-/* One inset, the panel's: the finder runs to the panel's edges, so its
-   toolbar's divider spans the panel and a row's hover reaches both sides,
-   and its toolbar and rows lead from the edge every other section's
-   content does (the card's own 2px included). */
+/* One inset, the panel's: the finder runs to the panel's edges, so a row's
+   hover reaches both sides, while its toolbar's divider keeps the inset
+   every other section's divider has. Its toolbar and rows lead from the
+   edge every other section's content does (the card's own 2px included). */
 .project-files {
   --files-lead: calc(var(--panel-inset-l, 0px) + 2px);
   --files-trail: calc(var(--panel-inset-r, 0px) + 2px);
@@ -8168,7 +8168,9 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   --finder-lead: var(--files-lead);
   margin-inline: calc(-1 * var(--files-lead)) calc(-1 * var(--files-trail));
 }
-.project-files .finder-toolbar { padding-inline: calc(var(--files-lead) - 0.35rem) var(--files-trail); }
+.project-files .finder-toolbar { margin-inline: var(--panel-inset-l, 0px) var(--panel-inset-r, 0px); padding-inline: 0 2px; }
+/* The back button's glyph, not its box, on the content edge. */
+.project-files .finder-nav { margin-left: calc(2px - 0.35rem); }
 .project-files .finder-row { border-radius: 0; padding-right: var(--files-trail); }
 
 /* —— Office files, drawn (OfficeView.tsx) —— */
