@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentFaces, Announcer, PageBar, PageBarShell, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
+import { AgentFaces, Announcer, PageBar, PageBarShell, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, toast, ToastHost } from "@kos/kit";
 import { fileRef, slugWords } from "@kos/shared";
 
 import {
   type FailingJob,
   api,
-  type AuditRecord,
   type BrowserTabInfo,
   type BuildRecord,
   type CronJob,
@@ -14,13 +13,11 @@ import {
   type PageSummary,
   type PendingAction,
   type Project,
-  type RunRecord,
   type Status,
   type Conversation,
   type InboxData,
 } from "./api.js";
 import { Inspector, type InspectTarget } from "./Inspector.js";
-import { ListPage } from "./ListPage.js";
 import { m } from "motion/react";
 
 import { chatShown, frameOf, hrefFor, pageKeyOf, pageName, pageTitle, parseRoute, placeWords, type Route } from "./routes.js";
@@ -31,7 +28,8 @@ import { isSettingsTab } from "./settingsindex.js";
 import { targetHref, useCreateParam } from "./hashparams.js";
 import { CronEditor } from "./CronEditor.js";
 import { scheduleWords } from "./schedule.js";
-import { HistoryPage, type HistoryRow } from "./HistoryPage.js";
+import { HistoryPage } from "./HistoryPage.js";
+import { SchedulesPage } from "./SchedulesPage.js";
 import { HomePage } from "./HomePage.js";
 import { ChatsPage } from "./ChatsPage.js";
 import { BrowserWindow } from "./BrowserWindow.js";
@@ -51,7 +49,6 @@ import { blobThread, placeOf } from "./chattree.js";
 import { MemoryPage } from "./MemoryPage.js";
 import { SecretsPage } from "./SecretsPage.js";
 import { InboxPage } from "./InboxPage.js";
-import { RunsTabs } from "./RunsTabs.js";
 import { PhoneMenuButton, Sidebar } from "./Sidebar.js";
 import { pageBack } from "./pageback.js";
 import { CalendarPage } from "./calendar/CalendarPage.js";
@@ -67,11 +64,11 @@ import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
 import { closeTo, goBack, previousHash, replaceHash } from "./navhistory.js";
-import { jobTitle, lastRunWords } from "./schedulewords.js";
+import { jobTitle } from "./schedulewords.js";
 
 
 /** The poll's feeds a page waits on before it may say it is empty. */
-type Feed = "projects" | "crons" | "activity" | "memory" | "runs" | "conversations";
+type Feed = "projects" | "crons" | "memory" | "conversations";
 
 /** The nav entries a switched-off calendar takes away. */
 const CALENDAR_HIDDEN: ReadonlySet<Route["name"]> = new Set(["calendar"]);
@@ -116,9 +113,7 @@ export function App(): React.ReactElement {
   const [seed, setSeed] = useState<{ id: string; text: string } | null>(null);
   /** Words for a chat's composer, from asking about a file on the Files page. */
   const [compose, setCompose] = useState<{ text: string; n: number } | null>(null);
-  const [runs, setRuns] = useState<RunRecord[]>([]);
   const [pages, setPages] = useState<PageSummary[]>([]);
-  const [activity, setActivity] = useState<AuditRecord[]>([]);
   const [facts, setFacts] = useState<FactRow[]>([]);
   const [factTags, setFactTags] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -126,7 +121,6 @@ export function App(): React.ReactElement {
   const [deciding, setDeciding] = useState<ReadonlySet<number>>(new Set());
   const [activePage, setActivePage] = useState<AnyPagePayload | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
-  const [cronFilter, setCronFilter] = useState<"all" | "on" | "off">("all");
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   /** The sidebar as a drawer, on a phone: opened from the page bar's menu button, or the phone bar's on a page with no bar. */
@@ -290,8 +284,7 @@ export function App(): React.ReactElement {
     const apply = <T,>(r: PromiseSettledResult<T>, set: (v: T) => void): void => {
       if (r.status === "fulfilled") set(r.value);
     };
-    // One fewer request than this used to make: the failures-only view was a
-    // separate fetch, and History filters the rows it already has.
+    // Runs and their steps are not polled here: History reads them a page at a time, and only while it is open.
     const stamp = themeStamp();
     const settled = await Promise.allSettled([
       api.status(),
@@ -299,9 +292,7 @@ export function App(): React.ReactElement {
       api.projects(),
       api.crons(),
       api.pages(),
-      api.activity(200),
       api.memory(300),
-      api.runs(200, false),
       api.conversations(),
       api.builds(),
       api.inbox(),
@@ -310,14 +301,12 @@ export function App(): React.ReactElement {
     run.end();
     // A later refresh (decide's, say) has answered already: what this one read is older.
     if (!run.newest()) return;
-    const [s, a, p, c, pg, act, mem, r, convos, ag, ib, br] = settled;
+    const [s, a, p, c, pg, mem, convos, ag, ib, br] = settled;
     const answered = (
       [
         ["projects", p],
         ["crons", c],
-        ["activity", act],
         ["memory", mem],
-        ["runs", r],
         ["conversations", convos],
       ] as const
     )
@@ -338,12 +327,10 @@ export function App(): React.ReactElement {
     apply(p, setProjects);
     apply(c, setCrons);
     apply(pg, setPages);
-    apply(act, (v) => setActivity(v.tools));
     apply(mem, (v) => {
       setFacts(v.facts ?? []);
       setFactTags(v.tags ?? []);
     });
-    apply(r, setRuns);
     apply(convos, setConversations);
     // The sheet's transcript is the orchestrator's own thread, not whichever
     // chat happens to be newest.
@@ -590,26 +577,6 @@ export function App(): React.ReactElement {
       what: cron ? "scheduled job" : "job",
       ...(cron ? { ref: `cron #${cron[1]}` } : {}),
     });
-  };
-
-  const startFix = async (row: HistoryRow): Promise<void> => {
-    const detail =
-      row.kind === "tool"
-        ? {
-            label: row.tool.tool,
-            error: row.tool.result || "the tool reported an error",
-            what: "tool call",
-            ref: `tool call #${row.tool.id}`,
-          }
-        : {
-            label:
-              crons.find((c) => String(c.id) === row.run.ref)?.name ??
-              `${row.run.kind} run`,
-            error: row.run.error ?? "the run reported an error",
-            what: row.run.kind === "cron" ? "scheduled job" : "run",
-            ref: row.run.ref ? `${row.run.kind} #${row.run.ref}` : undefined,
-          };
-    await beginFix(detail);
   };
 
   /**
@@ -1358,16 +1325,19 @@ export function App(): React.ReactElement {
   if (route.name === "history") {
     return shell(
       <HistoryPage
-        tools={activity}
-        loading={!read.has("activity") || !read.has("runs")}
-        runs={runs}
         crons={crons}
         conversations={conversations}
         projects={projects}
-        onOpenTool={(t) => openInspect({ kind: "tool", data: t })}
-        onOpenRun={(r) => openInspect({ kind: "run", data: r })}
+        onOpenStep={(id) =>
+          void api
+            .call(id)
+            .then((t) => openInspect({ kind: "tool", data: t }))
+            .catch((err: unknown) => toast.error(err))
+        }
         onOpenChat={(id) => go({ name: "chats", id })}
-        onFix={(row) => void startFix(row)}
+        onOpenSchedule={(job) => setEditingCron({ job })}
+        onFix={beginFix}
+        onRunAgain={(job) => runCronNow(job.id, jobTitle(job.name))}
       />,
     );
   }
@@ -1376,175 +1346,26 @@ export function App(): React.ReactElement {
     // A schedule linked to that is not there: said so, rather than the list as if the link had worked.
     const wanted = route.job?.trim().toLowerCase();
     if (wanted && read.has("crons") && !crons.some((c) => c.name.toLowerCase() === wanted || String(c.id) === wanted)) {
-      return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />, "Runs", hrefFor({ name: "crons" }));
+      return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedules", href: hrefFor({ name: "crons" }) }} />, "Runs", hrefFor({ name: "crons" }));
     }
-    // Yours first, then KOS's own (kos.backup, kos.memory and the rest):
-    // the two were interleaved by id, so the owner's three sat among six
-    // of the system's and read as one list of nine.
-    const system = (c: CronJob): boolean => c.name.startsWith("kos.");
-    // A job whose project is gone keeps running under its slug; said so,
-    // rather than shown as a project that cannot be opened.
-    const projectName = (slug: string | null | undefined): string | undefined =>
-      slug ? (projects.find((p) => p.slug === slug)?.name ?? `${slug} (no such project)`) : undefined;
-    // Yours at the root, then each project's, then KOS's own. Digits, not
-    // punctuation: "~" sorted before "0" under the locale and put the
-    // system's first.
-    // A blob's schedule is the blob's, not one of yours to arrange, so the
-    // blobs' jobs stand together as KOS's own do.
-    const blob = (c: CronJob): boolean => c.name.startsWith("blob.");
-    const groupOf = (c: CronJob): string => (system(c) ? "KOS's upkeep" : blob(c) ? "Blobs" : (projectName(c.projectSlug) ?? "Yours"));
-    const rank = (c: CronJob): string => (system(c) ? "3" : blob(c) ? "2" : c.projectSlug ? `1 ${groupOf(c)}` : "0");
-    const rows = crons
-      .filter((c) => {
-        if (cronFilter === "on") return c.enabled;
-        if (cronFilter === "off") return !c.enabled;
-        return true;
-      })
-      .sort((a, b) => rank(a).localeCompare(rank(b)));
     return shell(
-      <ListPage
-        title="Runs"
-        tabs={<RunsTabs current="crons" />}
-        stackOnPhone
-        rows={rows}
+      <SchedulesPage
+        crons={crons}
+        projects={projects}
+        conversations={conversations}
         loading={!read.has("crons")}
-        rowKey={(c) => c.id}
-        empty="Nothing runs on its own yet."
-        noun="schedules"
-        onClearFilters={() => setCronFilter("all")}
-        groupBy={groupOf}
-        collapsible
-        // The address says which job is open, so it can be sent or come
-        // back to; closing the drawer takes it back off.
-        onRowClick={(c) => {
-          setEditingCron({ job: c });
-          window.location.hash = hrefFor({ name: "crons", job: String(c.id) });
+        editing={editingCron?.job?.id ?? null}
+        firing={firing}
+        calendarOn={calendarOn === true}
+        // The address says which job is open, so it can be sent or come back to; closing the drawer takes it back off.
+        onOpen={(job) => {
+          setEditingCron({ job });
+          window.location.hash = hrefFor({ name: "crons", job: String(job.id) });
         }}
-        toolbar={
-          /* Writing one by hand: everything here could be asked for in a
-             sentence, but a schedule runs while nobody is watching, so it is
-             worth being able to read exactly what will happen. Sat among the
-             filters it read as one of them. */
-          <>
-            {/* Each schedule's runs to come and past, by the day, beside everything else dated. */}
-            {calendarOn && (
-              <a className="btn page-bar-wide" href="#/calendar?view=week">
-                On the calendar
-              </a>
-            )}
-            <button
-              type="button"
-              className="btn btn--primary"
-              onClick={() => setEditingCron({})}
-            >
-              New schedule
-            </button>
-          </>
-        }
-        filters={
-          <Chips options={([["all", "All"], ["on", "On"], ["off", "Off"]] as const)} selected={cronFilter} onChoose={setCronFilter} />
-        }
-        columns={[
-          {
-            key: "name",
-            header: "Name",
-            stack: "title",
-            searchText: (c) => `${jobTitle(c.name)} ${c.name} ${c.schedule} ${c.type}`,
-            render: (c) => (
-              <span className="sched-name">
-                {/* KOS's own jobs by the names the owner knows them by, never their ids or cron lines. */}
-                <span className="sched-title">{jobTitle(c.name)}</span>
-                <span className="sched-sub">
-                  <span>{scheduleWords(c.schedule)}</span>
-                  <span>{c.type === "self_prompt" ? "Asks KOS" : "Runs its steps"}</span>
-                </span>
-              </span>
-            ),
-          },
-          {
-            key: "state",
-            header: "State",
-            width: "7rem",
-            searchText: (c) => (c.running ? "running" : c.enabled ? "on" : "off"),
-            render: (c) => <StatusPill state={c.running ? "running" : c.enabled ? "on" : "off"} />,
-          },
-          {
-            key: "next",
-            header: "Next",
-            stackLabel: true,
-            width: "9rem",
-            searchText: () => "",
-            render: (c) =>
-              c.enabled && c.nextRunAt ? (
-                <span className={`sched-when${c.nextRunAt - Date.now() < 3_600_000 ? " sched-when--soon" : ""}`}>
-                  <When at={c.nextRunAt} say="moment" />
-                </span>
-              ) : (
-                <span className="ops-muted">—</span>
-              ),
-          },
-          {
-            key: "last",
-            header: "Last run",
-            stackLabel: true,
-            width: "10rem",
-            searchText: () => "",
-            // Words, not a link: the thread its runs are written into opens from the row's own button.
-            render: (c) => <span className="ops-muted">{c.lastRunAt ? <When at={c.lastRunAt} /> : lastRunWords(null)}</span>,
-          },
-          {
-            key: "project",
-            header: "Project",
-            stackLabel: true,
-            width: "10rem",
-            searchText: (c) => projectName(c.projectSlug) ?? "",
-            render: (c) =>
-              c.projectSlug ? (
-                <span className="sched-project">
-                  {projectName(c.projectSlug)}
-                </span>
-              ) : (
-                <span className="ops-muted">—</span>
-              ),
-          },
-          {
-            // Whether a job works was otherwise answerable only by waiting for
-            // its schedule, which for a nightly job is a day per attempt.
-            key: "run",
-            header: "",
-            stack: "aside",
-            width: "8rem",
-            render: (c) => (
-              <span className="sched-acts">
-                {/* Where its runs live: a thread of its own, what it is doing now and did last week. */}
-                {c.conversationId && (
-                  <IconButton
-                    label="Open the thread its runs are written into"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      go({ name: "chats", id: c.conversationId! });
-                    }}
-                  >
-                    <ChatIcon title="" />
-                  </IconButton>
-                )}
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  disabled={firing === c.id}
-                  title="Fire it now, the way the schedule would"
-                  aria-label={`Run ${jobTitle(c.name)} now`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void runCronNow(c.id, c.name);
-                  }}
-                >
-                  {firing === c.id ? "Running…" : "Run now"}
-                </button>
-              </span>
-            ),
-          },
-        ]}
+        onNew={() => setEditingCron({})}
+        onRunNow={(job) => void runCronNow(job.id, jobTitle(job.name))}
+        onOpenChat={(id) => go({ name: "chats", id })}
+        onFix={beginFix}
       />,
     );
   }

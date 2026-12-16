@@ -842,6 +842,33 @@ export interface RunRecord {
   ref?: string | null;
   finishedAt?: number | null;
   durationMs?: number | null;
+  /** The run it ran inside (a schedule's run holds its turn); absent from an older host. */
+  parentId?: number | null;
+}
+
+/** A run on its own, with the runs it held and its steps counted across them. */
+export interface TimelineRun extends RunRecord {
+  inner: RunRecord[];
+  steps: number;
+  failedSteps: number;
+}
+
+export interface TimelinePage {
+  runs: TimelineRun[];
+  /** Where the next page starts; null once there are no more. */
+  before: number | null;
+}
+
+/** One step as a list says it: what it did and to what, in words; its arguments are the call's own. */
+export interface TimelineStep {
+  id: number;
+  runId: number | null;
+  title: string;
+  detail?: string;
+  isError: boolean;
+  /** What went wrong, cut to a line's worth. */
+  error?: string;
+  createdAt: number;
 }
 
 export interface AuditRecord {
@@ -2012,6 +2039,10 @@ export const api = {
   call: (id: number) => get<AuditRecord>(`/api/activity/call?id=${id}`),
   /** One run, by its id. */
   run: (id: number) => get<RunRecord[]>(`/api/runs?id=${id}`).then((r) => r[0]),
+  /** Runs on their own, newest first, a page at a time from `before`. */
+  timeline: (before?: number) => get<TimelinePage>(`/api/runs/timeline${before ? `?before=${before}` : ""}`),
+  /** One run's steps and its inner runs', oldest first, with how many there are in all. */
+  runSteps: (id: number) => get<{ run: RunRecord; steps: TimelineStep[]; total: number }>(`/api/runs/steps?id=${id}`),
   /** Search everything, or only `kinds`; answered by the host's deadline with what its sources found by then. */
   search: (q: string, kinds: readonly SearchKind[] = [], signal?: AbortSignal) =>
     get<SearchResults>(`/api/search?${new URLSearchParams({ q, ...(kinds.length ? { kinds: kinds.join(",") } : {}) })}`, signal),
