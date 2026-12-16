@@ -178,7 +178,41 @@ describe("the page's frame", () => {
     expect(save).toHaveBeenLastCalledWith("budget", edit, 2);
   });
 
-  it("says when a save lost to a newer version, and offers to reload", async () => {
+  it("lets the owner's bar Undo save once, by the mark it minted, and refuses a forged or replayed one", async () => {
+    const save = vi.spyOn(api, "savePage").mockResolvedValue({ ...record, updatedAt: 2 });
+    const handle = { current: null as ArtifactHandle | null };
+    render(<ArtifactPage ref={handle} record={record} page={page} />);
+    const el = (await waitFor(() => screen.getByTitle("Budget"))) as HTMLIFrameElement;
+    const pageWin = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+    Object.defineProperty(el.contentWindow!, "frames", { value: [pageWin], configurable: true });
+    const told = vi.spyOn(pageWin, "postMessage");
+    hand(false);
+    const edit = { doc: "<p>undone</p>" };
+    const saveWith = async (id: number, owner?: string): Promise<void> =>
+      act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "call", id, method: "save", args: { edit, ...(owner ? { owner } : {}) } } }));
+        await Promise.resolve();
+      });
+    // A press the browser did not mark as the owner's mints nothing.
+    act(() => handle.current!.edit("undo", false));
+    expect(told).toHaveBeenLastCalledWith({ __kos: "edit-do", action: "undo" }, "*");
+    await saveWith(30);
+    expect(save).not.toHaveBeenCalled();
+    act(() => handle.current!.edit("undo", true));
+    const mark = (told.mock.lastCall![0] as { owner?: string }).owner;
+    expect(mark).toMatch(/^[0-9a-f-]{36}$/);
+    // A mark the page made up is refused.
+    await saveWith(31, "00000000-0000-4000-8000-000000000000");
+    expect(save).not.toHaveBeenCalled();
+    // The one the dashboard minted is the owner's: one save.
+    await saveWith(32, mark);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Spent: the same mark again is refused.
+    await saveWith(33, mark);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+    it("says when a save lost to a newer version, and offers to reload", async () => {
     vi.spyOn(api, "savePage").mockRejectedValue(new SaveConflict("This artifact changed after it was opened."));
     const reload = vi.fn();
     const { el, pageWin } = await frame(reload);

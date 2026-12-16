@@ -675,7 +675,7 @@ export function ArtifactViewer({
           {...(record.artifactKind === "deck" && !older ? { onPresent: () => frame.current?.present() } : {})}
           {...(record.artifactKind === "deck" && page && deck && !deck.reading && !preview && !trashed ? { onPresentNotes: () => presentNotes(record.id, deck) } : {})}
           {...(edit ? { edit } : {})}
-          onEdit={(action) => frame.current?.edit(action)}
+          onEdit={(action, trusted) => frame.current?.edit(action, trusted)}
           {...(deck ? { deck } : {})}
           onDeck={(action) => frame.current?.deck(action)}
         />

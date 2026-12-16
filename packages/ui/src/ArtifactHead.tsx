@@ -45,7 +45,8 @@ export interface ArtifactHeadProps {
   /** Present a deck with its notes: the presenter view here, the slide in an audience window. */
   onPresentNotes?: () => void;
   edit?: EditState;
-  onEdit: (action: EditTold["action"]) => void;
+  /** `trusted`: pressed by the owner's own hand (the event's isTrusted). */
+  onEdit: (action: EditTold["action"], trusted?: boolean) => void;
   deck?: DeckView;
   onDeck: (action: DeckPress) => void;
   ref?: Ref<HTMLElement>;
@@ -114,7 +115,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
   // The menu: what the row has no room for when narrow, then the rest.
   const items: (OverflowItem & { confirm?: string })[] = [];
   if (editing) {
-    items.push({ label: "Undo", act: () => props.onEdit("undo"), narrow: true }, { label: "Redo", act: () => props.onEdit("redo"), narrow: true }, { label: "Discard changes", act: () => props.onEdit("discard"), narrow: true });
+    items.push({ label: "Undo", act: () => props.onEdit("undo", true), narrow: true }, { label: "Redo", act: () => props.onEdit("redo", true), narrow: true }, { label: "Discard changes", act: () => props.onEdit("discard"), narrow: true });
     // While editing the row holds the editing; the rest waits here.
     items.push({ label: "History", act: props.onHistory });
   } else {
@@ -200,10 +201,10 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
           )}
           {editing ? (
             <>
-              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Undo (Cmd+Z)" onClick={() => props.onEdit("undo")}>
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Undo (Cmd+Z)" onClick={(e) => props.onEdit("undo", e.isTrusted)}>
                 Undo
               </button>
-              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Redo (Shift+Cmd+Z)" onClick={() => props.onEdit("redo")}>
+              <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Redo (Shift+Cmd+Z)" onClick={(e) => props.onEdit("redo", e.isTrusted)}>
                 Redo
               </button>
               <button type="button" className="btn btn--ghost btn--sm page-bar-wide" title="Put back what is not yet saved, and stop editing" onClick={() => props.onEdit("discard")}>
