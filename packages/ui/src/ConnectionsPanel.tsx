@@ -109,19 +109,20 @@ export function ConnectionsPanel(): ReactElement {
   useEffect(() => {
     if (!waiting) return undefined;
     const since = Date.now();
-    const timer = setInterval(() => {
-      if (latest.current?.accounts.every((a) => a.status !== "signing_in") && Date.now() - since > START_WAIT_MS) return clearInterval(timer);
-      if (document.visibilityState !== "hidden") load();
-    }, POLL_MS);
     // Back on the page (from Google's tab): read now, not at the next tick.
     const back = (): void => {
       if (document.visibilityState === "visible") load();
     };
-    document.addEventListener("visibilitychange", back);
-    return () => {
+    const stop = (): void => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", back);
     };
+    const timer = setInterval(() => {
+      if (latest.current?.accounts.every((a) => a.status !== "signing_in") && Date.now() - since > START_WAIT_MS) return stop();
+      if (document.visibilityState !== "hidden") load();
+    }, POLL_MS);
+    document.addEventListener("visibilitychange", back);
+    return stop;
   }, [waiting, load]);
   useEffect(() => {
     for (const [id, { tab, sent }] of tabs.current) {
