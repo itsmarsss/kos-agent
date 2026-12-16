@@ -16,6 +16,7 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
   const [token, setToken] = useState(dashboardToken() ?? "");
   const [held, setHeld] = useState(dashboardToken() !== undefined);
   const [remember, setRemember] = useState(true);
+  const offered = rememberable(location);
   return (
     <Field group className="set-field" label="Sign this browser in" hint="Only when a dashboard token is set under Providers: type it here. Remembered, this browser stays signed in until 90 days after its last use or until you revoke it; otherwise this tab forgets the token when it closes." badge={held || remembered ? <>{held && <Pill tone="ok">held</Pill>}{remembered && <Pill tone="ok">remembered</Pill>}</> : null}>
       <form
@@ -25,7 +26,7 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
           setDashboardToken(token);
           setHeld(token.trim() !== "");
           // KOS checks the token before it sets anything: a wrong one gets no cookie, and the prompt says so.
-          const remembered = token.trim() && remember ? api.rememberBrowser().catch(() => undefined) : Promise.resolve();
+          const remembered = token.trim() && remember && offered ? api.rememberBrowser().catch(() => undefined) : Promise.resolve();
           void remembered.then(() => onHeld?.());
         }}
       >
@@ -35,12 +36,24 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
           {token.trim() ? "Hold" : "Forget this tab's token"}
         </button>
       </form>
-      <label className="set-remember">
-        <input type="checkbox" className="kos-check" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-        Remember this browser
-      </label>
+      {offered && (
+        <label className="set-remember">
+          <input type="checkbox" className="kos-check" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Remember this browser
+        </label>
+      )}
     </Field>
   );
+}
+
+/**
+ * Whether this page may remember the browser: over https, or on this
+ * machine. Over plain http on a network name, anyone on the way could read
+ * the cookie, so the tab keeps the token for itself and KOS refuses too.
+ */
+export function rememberable(at: Pick<Location, "protocol" | "hostname">): boolean {
+  const host = at.hostname.replace(/^\[|\]$/g, "");
+  return at.protocol === "https:" || host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
 }
 
 /** Settings' sign-in: the token for this tab, and the browsers KOS remembers, this one marked. */

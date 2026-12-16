@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api.js";
-import { DashboardAccess, TokenGate, rememberedWords } from "./TokenGate.js";
+import { DashboardAccess, TokenGate, rememberable, rememberedWords } from "./TokenGate.js";
 
 /** A KOS started with KOS_DASHBOARD_TOKEN=s3cret: every route is 401 without it. */
 function tokenKos(): ReturnType<typeof vi.fn> {
@@ -104,5 +104,14 @@ describe("remember this browser", () => {
     });
     expect(screen.queryByText("Remembered browsers")).toBeNull();
     expect(screen.getByText("Sign this browser in")).toBeTruthy();
+  });
+
+  it("offers to remember only over https or on this machine", () => {
+    expect(rememberable({ protocol: "https:", hostname: "kos.example.ts.net" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "localhost" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "127.0.0.1" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "[::1]" })).toBe(true);
+    expect(rememberable({ protocol: "http:", hostname: "kos.home" })).toBe(false);
+    expect(rememberable({ protocol: "http:", hostname: "192.168.1.5" })).toBe(false);
   });
 });
