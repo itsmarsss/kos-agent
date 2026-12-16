@@ -1,11 +1,10 @@
 import { m } from "motion/react";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { card, EmptyState, Face, moodOf, stagger, StatusPill } from "@kos/kit";
+import { card, EmptyState, Face, moodOf, PageBar, stagger, StatusPill } from "@kos/kit";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
 import { api, type AgentInfo, type InvalidAgent } from "./api.js";
 import { Drawer } from "./Drawer.js";
-import { PageHead } from "./PageHead.js";
 import { hrefFor } from "./routes.js";
 import { errorWords, momentWords, stateOfRun, timeWords } from "@kos/shared";
 import { scheduleWords } from "./schedule.js";
@@ -96,11 +95,10 @@ export function AgentsPage({ open, onOpen, onNotice, onChanged }: AgentsPageProp
 
   return (
     <div className="projects agents">
-      <PageHead
+      <PageBar
         title="Blobs"
         {...(agents ? { count: agents.length } : {})}
-        subtitle='A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one here.'
-        actions={
+        primary={
           <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
             New blob
           </button>

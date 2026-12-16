@@ -76,7 +76,8 @@ describe("parseRoute", () => {
     expect(navActive({ name: "history" }, { name: "builds", id: 3 })).toBe(true);
     expect(navActive({ name: "blobs" }, { name: "blobs", blob: "research" })).toBe(true);
     expect(navActive({ name: "history" }, { name: "blobs" })).toBe(false);
-    expect(navActive({ name: "projects" }, { name: "page", id: "x" })).toBe(true);
+    expect(navActive({ name: "projects" }, { name: "page", id: "x" })).toBe(false);
+    expect(navActive({ name: "artifacts" }, { name: "page", id: "x" })).toBe(true);
     // A project's workspace is a place inside Projects, like one of its pages.
     expect(navActive({ name: "projects" }, { name: "project", slug: "x" })).toBe(true);
     // Maintenance is KOS's own, listed with the chats, not a project of the owner's.
@@ -135,7 +136,7 @@ describe("the chat a route shows", () => {
 });
 
 describe("the frame a page sits in", () => {
-  it("draws a workspace edge to edge, a list or an artifact in the gutter and settings in a centred column", async () => {
+  it("draws a workspace edge to edge, and a list, an artifact or settings in the gutter", async () => {
     const { frameOf } = await import("./routes.js");
     for (const route of [{ name: "chats" }, { name: "chats", id: "c1" }, { name: "project", slug: "garden" }, { name: "files" }, { name: "blobs", blob: "recap" }] as const) {
       expect(frameOf(route)).toBe("full");
@@ -144,7 +145,7 @@ describe("the frame a page sits in", () => {
       expect(frameOf(route)).toBe("list");
     }
     for (const route of [{ name: "settings" }, { name: "settings", section: "you" }] as const) {
-      expect(frameOf(route)).toBe("reading");
+      expect(frameOf(route)).toBe("list");
     }
   });
 });
@@ -168,5 +169,14 @@ describe("a page as a place to go back to", () => {
     expect(placeWords(parseRoute("#/project/school"))).toBe("the project");
     expect(placeWords(parseRoute("#/artifacts"))).toBe("Artifacts");
     expect(placeWords(parseRoute("#/home"))).toBe("Overview");
+  });
+});
+
+describe("the artifacts' trash", () => {
+  it("is a view of the gallery by its own address, and an artifact called trash is still that artifact", () => {
+    expect(parseRoute("#/artifacts?view=trash")).toEqual({ name: "artifacts", trash: true });
+    expect(hrefFor({ name: "artifacts", trash: true })).toBe("#/artifacts?view=trash");
+    expect(parseRoute("#/artifacts/trash")).toEqual({ name: "artifacts", id: "trash" });
+    expect(parseRoute(hrefFor({ name: "artifacts", id: "trash" }))).toEqual({ name: "artifacts", id: "trash" });
   });
 });

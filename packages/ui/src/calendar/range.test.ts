@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { placeHref, rangeOf, readPlace, stepAnchor, titleOf } from "./range.js";
+import { placeHref, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf } from "./range.js";
 import { instantOf, wallOf } from "./time.js";
 
 describe("the range a view shows", () => {
@@ -58,5 +58,14 @@ describe("the owner's clock", () => {
     expect(new Date(instantOf("2026-12-03", 9 * 60, "America/Toronto")).toISOString()).toBe("2026-12-03T14:00:00.000Z");
     // Across the spring change the wall time stays: nine is nine.
     expect(new Date(instantOf("2027-03-15", 9 * 60, "America/Toronto")).toISOString()).toBe("2027-03-15T13:00:00.000Z");
+  });
+});
+
+describe("the span in a phone's bar", () => {
+  it("says a day, a week and a month in a few words, with no year on a day or week", () => {
+    expect(shortTitleOf("day", "2026-12-16")).toMatch(/^(Dec 16|16 Dec)$/);
+    expect(shortTitleOf("week", "2026-12-16")).not.toMatch(/2026/);
+    expect(shortTitleOf("week", "2026-12-16").length).toBeLessThan(titleOf("week", "2026-12-16").length);
+    expect(shortTitleOf("month", "2026-12-16")).toMatch(/Dec.*2026/);
   });
 });

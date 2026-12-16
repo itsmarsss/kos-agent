@@ -179,6 +179,41 @@ describe("the page's frame", () => {
     expect(save).toHaveBeenLastCalledWith("budget", edit, 2);
   });
 
+  it("lets the owner's own bar Undo save once, never telling the frame, and refuses a replay, a forged mark or a late save", async () => {
+    const save = vi.spyOn(api, "savePage").mockResolvedValue({ ...record, updatedAt: 2 });
+    const handle = { current: null as ArtifactHandle | null };
+    render(<ArtifactPage ref={handle} record={record} page={page} />);
+    const el = (await waitFor(() => screen.getByTitle("Budget"))) as HTMLIFrameElement;
+    const pageWin = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+    Object.defineProperty(el.contentWindow!, "frames", { value: [pageWin], configurable: true });
+    const told = vi.spyOn(pageWin, "postMessage");
+    hand(false);
+    const edit = { doc: "<p>undone</p>" };
+    const saveFromFrame = async (id: number, extra: Record<string, unknown> = {}): Promise<void> =>
+      act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "call", id, method: "save", args: { edit, ...extra } } }));
+        await Promise.resolve();
+      });
+    // A press the browser did not mark as the owner's lets nothing through, whatever the frame sends with its save.
+    act(() => handle.current!.edit("undo", false));
+    await saveFromFrame(30, { owner: { artifact: record.id } });
+    expect(save).not.toHaveBeenCalled();
+    // The owner's own press: the frame is told only to undo; no mark goes into it.
+    act(() => handle.current!.edit("undo", true));
+    expect(told).toHaveBeenLastCalledWith({ __kos: "edit-do", action: "undo" }, "*");
+    await saveFromFrame(31);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Spent: a second save in the same moment is refused.
+    await saveFromFrame(32);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Late: past DONE_MS the press is no longer the owner's word for a save.
+    const now = performance.now();
+    act(() => handle.current!.edit("redo", true));
+    vi.spyOn(performance, "now").mockReturnValue(now + DONE_MS + 50);
+    await saveFromFrame(33);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("says once when a save lost to a newer version, keeps the draft, and lets the owner keep it or take the new one", async () => {
     const save = vi.spyOn(api, "savePage").mockRejectedValueOnce(new SaveConflict("KOS changed Beds since you opened it, where you edited too.", true));
     const reload = vi.fn();

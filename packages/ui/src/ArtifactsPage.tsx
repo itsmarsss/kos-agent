@@ -1,10 +1,9 @@
-import { Chips, Count, EmptyState, Face, NavIcon, NotFound, PlusIcon, Skeleton, When, type ChipOption } from "@kos/kit";
+import { type ChipOption, Chips, Count, EmptyState, Face, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, When } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, type ArtifactKind, type HtmlPage, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
 import { api, HttpError, type AnyPagePayload, type ArtifactSummary, type PageSummary, type PageVersion, type Project } from "./api.js";
 import { chatIdOf, KIND_WORD, ownerOf, type ArtifactOwner } from "./artifactowner.js";
-import { PageHead } from "./PageHead.js";
 import { Drawer } from "./Drawer.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { VersionList } from "./PageHistory.js";
@@ -17,6 +16,7 @@ import { ConfirmButton } from "./kit.js";
 import { NewArtifactDialog, type NewArtifactProps } from "./NewArtifact.js";
 import { DeckPresenter } from "./DeckPresenter.js";
 import { openAudience, presentSession } from "./presentlink.js";
+import { previousHash } from "./navhistory.js";
 import { chatShown, hrefFor } from "./routes.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
 import { Signed } from "./signed.js";
@@ -150,7 +150,7 @@ function CardGrid({ items, label, children }: { items: ArtifactSummary[]; label:
 }
 
 /** The gallery's two views: what is in use, and what the owner put in the trash. */
-type View = "all" | "trash";
+export type View = "all" | "trash";
 
 const newestFirst = (items: ArtifactSummary[]): ArtifactSummary[] => [...items].sort((a, b) => b.updatedAt - a.updatedAt);
 const trashedFirst = (items: ArtifactSummary[]): ArtifactSummary[] => [...items].sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
@@ -160,9 +160,18 @@ export function ArtifactsPage({
   onOpen,
   onAsked,
   onAskFailed,
+  trash: inTrashRoute = false,
+  onView,
+  back,
 }: {
   projects: Project[];
   onOpen: (id: string) => void;
+  /** The trash, by the address (#/artifacts/trash). */
+  trash?: boolean;
+  /** Go to the gallery or its trash: by the address when the dashboard holds it, so Back leaves the trash. */
+  onView?: (view: View) => void;
+  /** The trash's back, when it was opened from another page. */
+  back?: { label: string; onBack: () => void };
   /** New artifact's request went to the owner's chat: go there. Without it there is no New artifact. */
   onAsked?: NewArtifactProps["onAsked"];
   onAskFailed?: NewArtifactProps["onAskFailed"];
@@ -170,7 +179,7 @@ export function ArtifactsPage({
   const theme = useDashboardTheme();
   const [list, setList] = useState<ArtifactSummary[]>();
   const [trash, setTrash] = useState<ArtifactSummary[]>();
-  const [view, setView] = useState<View>("all");
+  const [view, setView] = useState<View>(inTrashRoute ? "trash" : "all");
   const [error, setError] = useState<string>();
   /** What was just put in the trash, with a way to take it back. */
   const [trashed, setTrashed] = useState<ArtifactSummary>();
@@ -295,6 +304,7 @@ export function ArtifactsPage({
   };
   const card = (a: ArtifactSummary): ReactElement => <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;
   const show = (next: View): void => {
+    if (onView) return onView(next);
     setView(next);
     clearFilters();
     setTrashed(undefined);
@@ -307,9 +317,6 @@ export function ArtifactsPage({
   ) : null;
   const actions = inTrash ? (
     <>
-      <button type="button" className="btn" onClick={() => show("all")}>
-        Back to artifacts
-      </button>
       {trash && trash.length > 0 && (
         // Everything in the trash, said so when the filters hide some of it.
         <ConfirmButton className="btn btn--danger" label="Empty trash" text={emptyWords(trash.length, trash.length - shown.length)} disabled={ops.busy} onConfirm={() => ops.empty(trash)} />
@@ -321,13 +328,14 @@ export function ArtifactsPage({
 
   return (
     <div className={inTrash ? "artifacts is-trash" : "artifacts"}>
-      <PageHead
+      <PageBar
         title={inTrash ? "Trash" : "Artifacts"}
+        {...(inTrash ? { crumbs: [{ label: "Artifacts", href: "#/artifacts", onClick: () => show("all") }], ...(back ? { back } : {}) } : {})}
         {...(source ? { count: source.length } : {})}
-        subtitle={inTrash ? "Nothing here is deleted until you empty the trash or delete it forever." : "The pages, docs, decks and sheets KOS has made for you."}
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />
+      {inTrash && trash && trash.length > 0 && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
@@ -515,6 +523,7 @@ export function ArtifactViewer({
   onOpenChat,
   onOpenOwner,
   initial,
+  showBack,
   ref,
 }: {
   id: string;
@@ -524,6 +533,8 @@ export function ArtifactViewer({
   onBack: () => void;
   /** Where going back goes, as a place: "Artifacts", "Home", "the chat". */
   backTo?: string;
+  /** Draw back even when the viewer was not opened from another page (shown in a chat's place, back is the chat). */
+  showBack?: boolean;
   /** Go to the chat the request went to: the project's, the blob's, or KOS at the root. */
   onOpenChat: (owner: ArtifactOwner) => void;
   /** Go to whoever owns it: its project's page or its blob's. */
@@ -623,7 +634,8 @@ export function ArtifactViewer({
   };
   const ops = useArtifactOps({ projects, onChanged: changed, onError: setError });
   // Whatever the doc has not saved is saved first, so a rename, a move or an export is made on the newest version.
-  const manage = record ? ops.items(record, page).map((item) => ({ ...item, act: () => then(item.act) })) : [];
+  // The title is renamed in the bar itself; the dialog stays for the description.
+  const manage = record ? ops.items(record, page).map((item) => ({ ...item, ...(item.label === "Rename…" && !older ? { label: "Edit description…" } : {}), act: () => then(item.act) })) : [];
 
   const convert = (): void => {
     if (!record?.projectSlug) return;
@@ -653,6 +665,7 @@ export function ArtifactViewer({
   if (missing && !record) {
     return (
       <div className="artifact-view">
+        <PageBar title="Not found" crumbs={[{ label: "Artifacts", href: "#/artifacts" }]} />
         <NotFound what="artifact" name={id} back={{ label: `Back to ${backTo}`, onClick: onBack }} />
       </div>
     );
@@ -664,11 +677,11 @@ export function ArtifactViewer({
         <ArtifactHead
           ref={head}
           record={record}
-          owner={<OwnerMark record={record} projects={projects} />}
+          ownerMark={record.blob ? <Face seed={record.blob} size={16} /> : record.projectSlug ? <ProjectMark slug={record.projectSlug} name={owner} colour={projects.find((p) => p.slug === record.projectSlug)?.colour} /> : undefined}
           ownerName={owner}
           kind={older ? WIDGET_PAGE_TAG : KIND_WORD[record.artifactKind]}
-          backTo={backTo}
-          onBack={() => then(onBack)}
+          {...((showBack ?? previousHash() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(onBack) } } : {})}
+          {...(!older ? { onRename: (title: string) => then(() => ops.rename(record, title)) } : {})}
           {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}
           onHistory={() => setHistory(true)}
@@ -678,15 +691,12 @@ export function ArtifactViewer({
           {...(record.artifactKind === "deck" && !older ? { onPresent: () => frame.current?.present() } : {})}
           {...(record.artifactKind === "deck" && page && deck && !deck.reading && !preview && !trashed ? { onPresentNotes: () => presentNotes(record.id, deck) } : {})}
           {...(edit ? { edit } : {})}
-          onEdit={(action) => frame.current?.edit(action)}
+          onEdit={(action, trusted) => frame.current?.edit(action, trusted)}
           {...(deck ? { deck } : {})}
           onDeck={(action) => frame.current?.deck(action)}
         />
       ) : (
-        <div className="artifact-view-head" aria-hidden="true">
-          <Skeleton width={26} height={26} radius="50%" />
-          <Skeleton width="min(24rem, 50%)" height={16} />
-        </div>
+        <PageBar title="Artifact" crumbs={[{ label: "Artifacts", href: "#/artifacts" }]} className="artifact-view-head is-loading" />
       )}
       {asking && record && (
         <form
@@ -700,7 +710,7 @@ export function ArtifactViewer({
           <div className="artifact-ask-edit-row">
             <input id="artifact-edit-words" className="kos-input" autoFocus value={words} onChange={(e) => setWords(e.target.value)} placeholder="Add a slide on risks after the timeline" />
             <button type="submit" className="btn btn--primary btn--sm" disabled={!words.trim()}>
-              Ask KOS
+              Send
             </button>
           </div>
         </form>
@@ -772,7 +782,7 @@ export function ArtifactViewer({
             setPresenter(undefined);
             frame.current?.go(index);
             // Back on the menu it was opened from, once the dashboard is not inert.
-            requestAnimationFrame(() => head.current?.querySelector<HTMLElement>(".artifact-view-more")?.focus());
+            requestAnimationFrame(() => head.current?.querySelector<HTMLElement>(".page-bar-more")?.focus());
           }}
         />
       )}

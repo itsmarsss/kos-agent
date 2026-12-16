@@ -174,10 +174,11 @@ describe("a chat row, heard", () => {
     expect(chatRowWords("Lisbon", { activity: "idle", unread: true, updatedAt: now - 5_000 }, { queued: 2 })).toBe("Lisbon, unread, 2 queued, just now");
   });
 
-  it("names the landing's question as the page's heading", async () => {
+  it("heads the landing with the page's bar, its question the heading under it", async () => {
     serve(() => ({ events: [] }));
     page(null);
-    expect(await screen.findByRole("heading", { level: 1, name: "What do you want done?" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Chats" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "What do you want done?" })).toBeTruthy();
     expect(screen.getByRole("complementary", { name: "Chats" })).toBeTruthy();
   });
 });
@@ -285,10 +286,38 @@ describe("a blob's work for a project", () => {
           onDecide={() => undefined}
         />,
       );
-      const heading = await screen.findByRole("heading", { level: 1, name: new RegExp(c.title) });
-      expect(heading.textContent?.includes("Blob")).toBe(tagged);
+      // The role is said in the title's details, not beside the title.
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(c.title) }), { detail: 1 });
+      expect(screen.getByRole("dialog", { name: `About ${c.title}` }).textContent?.includes("Blob")).toBe(tagged);
       view.unmount();
     }
+  });
+
+  it("says on its bar that it read outside text, and opens its trust from there", async () => {
+    serve(() => ({ events: [] }));
+    const tainted: Conversation = { ...asked, id: "c-read", title: "Read the web", blob: undefined, tainted: "a web page" };
+    render(
+      <ChatsPage
+        conversations={[tainted]}
+        projects={[career]}
+        activeId={tainted.id}
+        pendingApprovals={new Set()}
+        approvals={[]}
+        deciding={new Set()}
+        agents={[]}
+        onOpenAgent={() => undefined}
+        crons={[]}
+        onEditCron={() => undefined}
+        onOpen={() => undefined}
+        onOpenProject={() => undefined}
+        onAside={() => undefined}
+        onNotice={() => undefined}
+        onChanged={() => undefined}
+        onDecide={() => undefined}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Read outside text" }));
+    expect(screen.getByRole("dialog", { name: "About Read the web" }).querySelector(".kos-chat-flags")).toBeTruthy();
   });
 
   it("is not among the chats of the project that asked", async () => {

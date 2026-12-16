@@ -266,23 +266,6 @@
   }
 }
 
-/* Typing into a chat on a phone, the keyboard takes half the screen: the
-   chat's head keeps only its title, on one line, and the room goes to the
-   messages. It was the crumbs, a title on two lines and its brief, 150 px of
-   a 500 px window. */
-@media (pointer: coarse) and (max-width: 860px) {
-  .chats:has(.composer-input textarea:focus) .chats-view-head :is(.chats-view-path, .chats-lineage, .chats-brief, .chats-meta) {
-    display: none;
-  }
-  .chats:has(.composer-input textarea:focus) .chats-view-head h1 {
-    display: block;
-    overflow: hidden;
-    font-size: var(--text-lg);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
 /* On a phone a note comes in under the bar at the top, as the phone's own
    do: at the bottom it sat over what is pinned there, Files' path, a sheet's
    Save, the composer. */
@@ -401,36 +384,6 @@
 }
 
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
-  /* The chat's head is one line: the list toggle and crumbs, the title, its actions. */
-  .chats-view-head {
-    align-items: center;
-    padding-bottom: 0.25rem;
-  }
-  .chats-view-title {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-  }
-  .chats-view-title > .chats-view-path {
-    flex: none;
-    margin: 0;
-  }
-  .chats-view-head :is(.chats-lineage, .chats-brief, .chats-meta) {
-    display: none;
-  }
-  .chats-view-head h1 {
-    display: block;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    font-size: var(--text-lg);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .chats-view-head h1 .blob {
-    display: none;
-  }
   /* Typing, the head goes too: the list and the bar are back when the keyboard is. */
   .chats:has(.composer-input textarea:focus) .chats-view-head {
     display: none;
@@ -485,5 +438,6 @@ body::before {
     padding-bottom: var(--safe-bottom);
   }
   .set-side { top: calc(var(--phonebar-h, 0px) + var(--safe-top)); }
-  .artifact-view-head { top: calc(var(--phonebar-h) + var(--safe-top)); }
+  /* The page bar is the phone's top bar: under the status bar's strip. */
+  .ops-page--list .page-bar { top: var(--safe-top); }
 }

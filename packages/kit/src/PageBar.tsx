@@ -1,0 +1,516 @@
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, m } from "motion/react";
+
+import { ChevronDown, ChevronLeft, MoreIcon, SearchIcon } from "./icons.js";
+import { Count, IconButton, type DotState } from "./kit.js";
+import { Menu, menuPlace, type MenuItem } from "./Menu.js";
+import { ease, float } from "./motion.js";
+import { SearchField } from "./PageParts.js";
+import { useDismiss } from "./useDismiss.js";
+
+/**
+ * The one head every page has: a 48 px bar (52 on a phone) that says where
+ * the page sits and what can be done on it, and sticks as the page scrolls.
+ *
+ * Back, only when the page was opened from another; the page's parents as a
+ * breadcrumb, then its own title; one status chip, only while something asks for
+ * attention; then the actions, the primary last, and a ⋯ for the rest. What
+ * a page used to say under its title (a sentence, a kind, a version, a time)
+ * is in a details card the title opens. Nine heads had grown, at four title
+ * sizes and four heights; this is the one (docs/components.md, Page bar).
+ *
+ * On a phone it is the window's only bar: the shell hands it its menu button
+ * (`PageBarShell`), which takes the leading place when there is no back, and
+ * the parents fold away behind a long press on back.
+ */
+
+/** A parent of the page, in the bar's breadcrumb: a link, or a press. */
+export interface Crumb {
+  label: string;
+  href?: string;
+  onClick?: () => void;
+  /** A small mark before the label: a project's tile, a blob's face. */
+  mark?: ReactNode;
+}
+
+/** What asks for attention now; nothing else earns a chip. */
+export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "warn" | "failed";
+
+const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", warn: "Check", failed: "Failed" };
+const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", warn: "needs-you", failed: "error" };
+
+/** A row of the ⋯ menu. `narrow` ones are on the bar's row itself while it has the room, and in the menu only when it does not. */
+export interface OverflowItem extends MenuItem {
+  narrow?: boolean;
+}
+
+/** A page's search, as the bar holds it. */
+export interface PageSearch {
+  value: string;
+  onChange: (value: string) => void;
+  /** What the page holds, for "Search <noun>": "projects", "the trash". */
+  noun: string;
+}
+
+/** What the details card says: a line about the page, then its facts. */
+export interface PageDetails {
+  about?: ReactNode;
+  facts?: { label: string; value: ReactNode }[];
+  /** Anything more, under the facts. */
+  children?: ReactNode;
+}
+
+/** What the shell gives every bar: on a phone, the menu button that opens the sidebar. */
+export const PageBarShell = createContext<{ menu?: ReactNode }>({});
+
+/** Below this width the bar keeps one line by putting the `narrow` items in its menu and dropping `page-bar-wide` actions. */
+export const NARROW_BAR = 560;
+const HOLD_MS = 500;
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
+
+export interface PageBarProps {
+  title: string;
+  /** A mark before the title: an artifact's kind, a chat's face. */
+  mark?: ReactNode;
+  /** How many the page holds, beside its title. */
+  count?: number;
+  /** A few muted words after the title that say there is more in its details (a chat's brief). */
+  hint?: string;
+  /** The page's parents, the root first; the title ends them. */
+  crumbs?: Crumb[];
+  /** Only when the page was opened from another. */
+  back?: { label: string; onBack: () => void };
+  /** The page's own control before the crumbs (the chats' list toggle). */
+  lead?: ReactNode;
+  /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
+  status?: { tone: StatusTone; word?: string; opensDetails?: boolean };
+  details?: PageDetails;
+  /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
+  onRename?: (title: string) => void | Promise<void>;
+  search?: PageSearch;
+  /** Buttons at the right, before the ⋯; a `page-bar-wide` one leaves the row when it narrows. */
+  actions?: ReactNode;
+  /** The one primary action, last, after the ⋯. */
+  primary?: ReactNode;
+  menu?: OverflowItem[];
+  /** Rows of the menu's own after its items (a confirm). */
+  menuRows?: ReactNode;
+  className?: string;
+  ref?: Ref<HTMLElement>;
+}
+
+export function PageBar(props: PageBarProps): ReactElement {
+  const { title, crumbs = [], back, details, onRename, menu = [] } = props;
+  const shell = useContext(PageBarShell);
+  const bar = useRef<HTMLElement | null>(null);
+  const narrow = useNarrow(bar);
+  const stuck = useStuck(bar);
+  const [renaming, setRenaming] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
+  /** Narrow, the search is a button until pressed, then the field in the title's place. */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
+
+  const items: OverflowItem[] = menu.filter((item) => !item.narrow || narrow);
+  // Rename first, the page's own verbs after it, the danger group last (the page orders its own).
+  if (onRename) items.unshift({ label: "Rename", act: () => setRenaming(true) });
+  /** Renaming ended by a key: the focus goes back to the title rather than to the page's body. */
+  const endRename = (byKey: boolean): void => {
+    setRenaming(false);
+    if (byKey) requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>(".page-bar-title-btn:not(.page-bar-title-btn--still), .page-bar-title")?.focus());
+  };
+
+  return (
+    <header
+      ref={(el) => {
+        bar.current = el;
+        if (typeof props.ref === "function") props.ref(el);
+        else if (props.ref) (props.ref as { current: HTMLElement | null }).current = el;
+      }}
+      className={["page-bar", stuck && "is-stuck", searching && "is-searching", props.className].filter(Boolean).join(" ")}
+      data-narrow={narrow || undefined}
+    >
+      <div className="page-bar-lead">
+        {back ? <BackButton back={back} crumbs={crumbs} /> : shell.menu}
+        {props.lead}
+      </div>
+      <div className="page-bar-where">
+        {crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
+        {renaming && onRename ? (
+          <RenameField title={title} onRename={onRename} onDone={endRename} />
+        ) : (
+          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
+        )}
+        {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
+        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+      </div>
+      <div className="page-bar-acts">
+        {props.search &&
+          (narrow && !searching ? (
+            <IconButton label={`Search ${props.search.noun}`} onClick={() => setSearchOpen(true)}>
+              <SearchIcon size={15} title="" />
+            </IconButton>
+          ) : (
+            <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} />
+          ))}
+        {props.actions}
+        {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
+        {props.primary}
+      </div>
+    </header>
+  );
+}
+
+/** The page's parents, the root first, each a link (or a press), "/" after each: the title follows it, outside the landmark. */
+export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; label?: string }): ReactElement {
+  return (
+    <nav className="crumbs" aria-label={label}>
+      <ol>
+        {crumbs.map((c, i) => {
+          const words = (
+            <>
+              {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
+              <span>{c.label}</span>
+            </>
+          );
+          return (
+            <li key={`${i}:${c.label}`} className="crumb">
+              {c.href ? (
+                <a className="crumb-link" href={c.href} onClick={c.onClick ? (e) => (e.preventDefault(), c.onClick!()) : undefined}>
+                  {words}
+                </a>
+              ) : c.onClick ? (
+                <button type="button" className="crumb-link" onClick={c.onClick}>
+                  {words}
+                </button>
+              ) : (
+                <span className="crumb-link crumb-link--still">{words}</span>
+              )}
+              <span className="crumb-sep" aria-hidden="true">
+                /
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+/** One state that asks for attention, as a chip: a dot and its word, said to a screen reader as it changes. */
+export function StatusChip({ tone, word, onOpen }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void }): ReactElement {
+  const inner = (
+    <>
+      <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
+      <span className="status-chip-word">{word ?? TONE_WORDS[tone]}</span>
+    </>
+  );
+  return onOpen ? (
+    <span role="status" className="status-chip-wrap">
+      <button type="button" className={`status-chip status-chip--${tone} status-chip--opens`} aria-haspopup="dialog" onClick={onOpen}>
+        {inner}
+      </button>
+    </span>
+  ) : (
+    <span className={`status-chip status-chip--${tone}`} role="status">
+      {inner}
+    </span>
+  );
+}
+
+/** The ⋯ and the menu it opens: the page's verbs that are not on the row. */
+export function OverflowMenu({ items, label = "More", children }: { items: MenuItem[]; label?: string; children?: ReactNode }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <IconButton ref={button} className="page-bar-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <MoreIcon title="" />
+      </IconButton>
+      <Menu open={open} onClose={() => setOpen(false)} label={label} anchor={button} items={items}>
+        {children}
+      </Menu>
+    </>
+  );
+}
+
+function Title({ title, mark, count, hint, details, open, setOpen, onRename }: { title: string; mark: ReactNode; count: number | undefined; hint: string | undefined; details: PageDetails | undefined; open: boolean; setOpen: (open: boolean | ((was: boolean) => boolean)) => void; onRename: (() => void) | undefined }): ReactElement {
+  const button = useRef<HTMLButtonElement>(null);
+  const cardId = useId();
+  const words = (
+    <>
+      {mark && <span className="page-bar-mark">{mark}</span>}
+      <span className="page-bar-title-text">{title}</span>
+      {count !== undefined && <Count n={count} />}
+      {/* Seen, not read: the card it opens says the whole of it. */}
+      {hint && details && (
+        <span className="page-bar-hint" aria-hidden="true">
+          {hint}
+        </span>
+      )}
+    </>
+  );
+  const rename = onRename
+    ? () => {
+        setOpen(false);
+        onRename();
+      }
+    : undefined;
+  return (
+    <h1 className="page-bar-title" tabIndex={-1} onDoubleClick={rename} title={rename ? `${title}. Double-click to rename.` : undefined}>
+      {details ? (
+        <>
+          <button
+            ref={button}
+            type="button"
+            className="page-bar-title-btn"
+            aria-expanded={open}
+            aria-controls={open ? cardId : undefined}
+            aria-haspopup="dialog"
+            // The second press of a double click renames; it does not shut the card it just opened.
+            onClick={(e) => e.detail < 2 && setOpen((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === "F2" && rename) {
+                e.preventDefault();
+                rename();
+              }
+            }}
+          >
+            {words}
+            <span className="page-bar-caret">
+              <ChevronDown size={12} title="" />
+            </span>
+          </button>
+          <DetailsCard id={cardId} open={open} onClose={() => setOpen(false)} anchor={button} title={title} details={details} />
+        </>
+      ) : (
+        <span className="page-bar-title-btn page-bar-title-btn--still">{words}</span>
+      )}
+    </h1>
+  );
+}
+
+/**
+ * What a page is, beyond its name: a line about it and its facts (kind,
+ * owner, saved, version, who made it). Opened from the title by a press,
+ * Enter or Space; the focus goes in, Escape or a press away shuts it and the
+ * focus goes back to the title.
+ */
+export function DetailsCard({ id, open, onClose, anchor, title, details }: { id?: string; open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
+  return createPortal(<AnimatePresence>{open && <DetailsBox id={id} onClose={onClose} anchor={anchor} title={title} details={details} />}</AnimatePresence>, document.body);
+}
+
+function DetailsBox({ id, onClose, anchor, title, details }: { id: string | undefined; onClose: () => void; anchor: RefObject<HTMLElement | null>; title: string; details: PageDetails }): ReactElement {
+  const box = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
+  useDismiss(true, onClose, { inside: [box, anchor], escape: false });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const place = menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, anchor.current?.getBoundingClientRect() ?? null, undefined, "below", "start");
+    setSpot({ left: place.left, top: place.top });
+  }, [anchor]);
+  const placed = spot !== null;
+  useLayoutEffect(() => {
+    if (placed) box.current?.focus({ preventScroll: true });
+  }, [placed]);
+  const shut = (back: boolean): void => {
+    onClose();
+    if (back) anchor.current?.focus();
+  };
+  const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      shut(true);
+      return;
+    }
+    if (e.key !== "Tab") return;
+    // Drawn at the body, the card is last in the page: Tab past its ends goes back to the bar, Shift to the title, on to what follows it.
+    const inside = [...(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
+    const at = inside.indexOf(document.activeElement as HTMLElement);
+    const leaving = e.shiftKey ? at <= 0 : at === inside.length - 1;
+    if (!leaving) return;
+    e.preventDefault();
+    if (e.shiftKey) return shut(true);
+    const from = anchor.current;
+    onClose();
+    const order = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !box.current?.contains(el));
+    const next = from ? order[order.indexOf(from) + 1] : undefined;
+    (next ?? from)?.focus();
+  };
+  return (
+    <m.div
+      ref={box}
+      id={id}
+      className="details-card kos-pop"
+      role="dialog"
+      aria-label={`About ${title}`}
+      tabIndex={-1}
+      style={spot ?? { left: 0, top: 0, visibility: "hidden" }}
+      variants={float}
+      initial="hidden"
+      animate="show"
+      exit="hidden"
+      transition={ease}
+      onKeyDown={keys}
+      onBlur={(e) => {
+        // Tabbing out of it shuts it, as a menu's Tab does.
+        const next = e.relatedTarget;
+        if (next instanceof Node && !box.current?.contains(next) && !anchor.current?.contains(next)) shut(false);
+      }}
+    >
+      <p className="details-card-title">{title}</p>
+      {details.about && <p className="details-card-about">{details.about}</p>}
+      {details.facts && details.facts.length > 0 && (
+        <dl className="details-card-facts">
+          {details.facts.map((f) => (
+            <div key={f.label}>
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {details.children}
+    </m.div>
+  );
+}
+
+function RenameField({ title, onRename, onDone }: { title: string; onRename: (title: string) => void | Promise<void>; onDone: (byKey: boolean) => void }): ReactElement {
+  const [value, setValue] = useState(title);
+  const input = useRef<HTMLInputElement>(null);
+  const settled = useRef(false);
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
+  const finish = (save: boolean, byKey: boolean): void => {
+    if (settled.current) return;
+    settled.current = true;
+    const next = value.trim();
+    if (save && next && next !== title) void onRename(next);
+    onDone(byKey);
+  };
+  return (
+    <input
+      ref={input}
+      className="page-bar-rename"
+      aria-label="Title"
+      value={value}
+      maxLength={200}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => finish(true, false)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(true, true);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          finish(false, true);
+        }
+      }}
+    />
+  );
+}
+
+/** Back, and on a long press (or a right click) the page's parents to go to instead. */
+function BackButton({ back, crumbs }: { back: { label: string; onBack: () => void }; crumbs: Crumb[] }): ReactElement {
+  const button = useRef<HTMLButtonElement>(null);
+  const [parents, setParents] = useState(false);
+  const timer = useRef(0);
+  const held = useRef(false);
+  const links = crumbs.filter((c) => c.href || c.onClick);
+  const hold = (): void => {
+    if (!links.length) return;
+    held.current = false;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      held.current = true;
+      setParents(true);
+    }, HOLD_MS);
+  };
+  const release = (): void => window.clearTimeout(timer.current);
+  useEffect(() => release, []);
+  return (
+    <>
+      <IconButton
+        ref={button}
+        className="page-bar-back"
+        label={back.label}
+        onPointerDown={hold}
+        onPointerUp={release}
+        onPointerLeave={release}
+        onPointerCancel={release}
+        onContextMenu={(e) => {
+          if (!links.length) return;
+          e.preventDefault();
+          release();
+          held.current = true;
+          setParents(true);
+        }}
+        onClick={() => {
+          // The press that ended a hold opened the parents; it does not also go back.
+          if (held.current) {
+            held.current = false;
+            return;
+          }
+          back.onBack();
+        }}
+      >
+        <ChevronLeft size={16} title="" />
+      </IconButton>
+      <Menu
+        open={parents}
+        onClose={() => setParents(false)}
+        label="Go to"
+        anchor={button}
+        align="start"
+        items={links.map((c) => ({ label: c.label, act: () => (c.onClick ? c.onClick() : void (window.location.hash = c.href!.replace(/^#/, ""))) }))}
+      />
+    </>
+  );
+}
+
+/** Whether the bar has less room than one line of everything needs. */
+function useNarrow(bar: RefObject<HTMLElement | null>): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const read = (): void => setNarrow(el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().width < NARROW_BAR);
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [bar]);
+  return narrow;
+}
+
+/** Whether the page has scrolled under the bar: its hairline shows only then. */
+function useStuck(bar: RefObject<HTMLElement | null>): boolean {
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const scroller = scrollerOf(el);
+    const target: HTMLElement | Window = scroller ?? window;
+    const read = (): void => setStuck((scroller ? scroller.scrollTop : window.scrollY) > 0);
+    read();
+    target.addEventListener("scroll", read, { passive: true });
+    return () => target.removeEventListener("scroll", read);
+  }, [bar]);
+  return stuck;
+}
+
+/** The nearest box that scrolls the bar's page, or none for the window. */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if (overflowY === "auto" || overflowY === "scroll") return at;
+  }
+  return null;
+}

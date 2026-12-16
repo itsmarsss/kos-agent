@@ -92,6 +92,20 @@ export function titleOf(view: CalView, anchor: Day, narrow = false): string {
   }
 }
 
+/** The span in the fewest words, for a phone's bar: "Dec 16", "Dec 14 – 20", "Dec 2026". */
+export function shortTitleOf(view: CalView, anchor: Day, narrow = false): string {
+  const range = rangeOf(view, anchor, narrow);
+  switch (view) {
+    case "day":
+      return fmt("short-day", { day: "numeric", month: "short" }).format(dateOf(anchor));
+    case "month":
+      return fmt("short-month", { month: "short", year: "numeric" }).format(dateOf(anchor));
+    case "week":
+    case "agenda":
+      return fmt("short-span", { day: "numeric", month: "short" }).formatRange(dateOf(range.from), dateOf(addDays(range.to, -1)));
+  }
+}
+
 /** The view and day an address asks for (`#/calendar?view=week&date=2026-12-03`), each only when it is one. */
 export function readPlace(hash: string): { view?: CalView; date?: Day } {
   const at = hash.indexOf("?");

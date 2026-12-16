@@ -978,11 +978,13 @@ has no capture, so its card draws the outline its spec gives (each widget's
 type in its width, sent with the list), and its viewer offers Convert with KOS, which asks its
 project's chat to rewrite it as an HTML artifact under the same id.
 
-Opening one shows it full size under one compact row that sticks as it
-scrolls (`ArtifactHead.tsx`): back, the owner and the title as a
-breadcrumb, the kind and when it changed, and its actions; the artifact
-keeps its own title below, so the head says it once, small, and its
-description waits in the row's menu. The frame's own controls are in that
+Opening one shows it full size under the page bar, which sticks as it
+scrolls (`ArtifactHead.tsx`, the kit's `PageBar`): back when it was opened
+from another page, then the owner, Artifacts and the title as a
+breadcrumb (Bakery / Artifacts / Ingredient costs), and its actions, Edit
+last; the kind, owner, when it was saved and its description are in the
+details card its title opens, and a double click on the title renames it
+in place. The frame's own controls are in that
 row too, so there is one toolbar: a doc's editing (below), and a deck's
 slide, notes and grid, which the deck reports (`{__kos: "deck", index,
 count, grid, notes, reading, hosted, said}`) and the dashboard presses

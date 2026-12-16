@@ -85,6 +85,9 @@ function fontFile(file: string): Promise<string> {
   return got;
 }
 
+/** What a refused save tells the doc when the page's own note says why (a conflict, with Keep mine and Use the new one): the bar says no more. */
+export const SEE_NOTE = "see the note above";
+
 /** Drop the libraries and fonts kept: for a test that serves them afresh. */
 export function forgetAssets(): void {
   fetched.clear();
@@ -177,8 +180,8 @@ export interface ArtifactHandle {
    * already) lets such an edit go without asking.
    */
   settle(ask?: boolean): Promise<boolean>;
-  /** What the owner pressed among a doc's editing controls, which the viewer's head draws. */
-  edit(action: EditTold["action"]): void;
+  /** What the owner pressed among a doc's editing controls, which the viewer's head draws; `trusted` (the event's isTrusted) lets an Undo or Redo save once. */
+  edit(action: EditTold["action"], trusted?: boolean): void;
   /** What the owner pressed among a deck's controls, which the viewer's head draws. */
   deck(action: DeckPress): void;
   /** Take a deck to a slide, numbered for its report to echo (`went`): the presenter view keeps its slides and the audience's on one place. */
@@ -724,7 +727,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
       }
       if (m.method === "save") {
         // A save is the owner's edit, so it comes with the owner's hand in this frame, or just after the dashboard's own Done: once.
-        if (!saveAllowed(frame.current, sent.current)) return reply(m.id, { error: "a save comes from the owner: press Save, or edit a cell" });
+        if (!saveAllowed(frame.current, sent.current, performance.now(), record.id)) return reply(m.id, { error: page.kind === "doc" ? "a save comes from the owner: type in the doc, or press Done" : "a save comes from the owner: press Save, or edit a cell" });
         sent.current = undefined;
         gestures.current.since = performance.now();
         const madeOn = base.current;
@@ -743,7 +746,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
             // Said once, in full, over the page; the doc's own line says only that it was not saved.
             if (err instanceof SaveConflict) {
               setConflict({ message, edit: args.edit, base: madeOn, whole: err.whole });
-              reply(m.id, { error: "Not saved: see the note above" });
+              reply(m.id, { error: `Not saved: ${SEE_NOTE}` });
             } else reply(m.id, { error: message });
             heardSaved(undefined);
           },
@@ -826,16 +829,18 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   );
 
   const editDo = useCallback(
-    (action: EditTold["action"]) => {
+    (action: EditTold["action"], trusted = false) => {
       // A Done opens a save only for what the owner's hand did in this document since it loaded or last saved.
       const touched = gestures.current.at > gestures.current.since;
-      sent.current = { action, at: performance.now(), ...(action === "done" && touched ? { touched } : {}) };
+      // The owner's own Undo or Redo, on this artifact: the one save after it is theirs. Kept here, never told to the frame.
+      const owner = trusted && (action === "undo" || action === "redo") ? { artifact: record.id } : undefined;
+      sent.current = { action, at: performance.now(), ...(action === "done" && touched ? { touched } : {}), ...(owner ? { owner } : {}) };
       if (action === "edit") editing.current = true;
       // Discard always ends it, as Done does before the doc began; a Done after, whose save may be refused, waits on the doc's word.
       else if (action === "discard" || (action === "done" && !framed.current)) editing.current = false;
       pageWindow()?.postMessage({ __kos: "edit-do", action }, "*");
     },
-    [pageWindow],
+    [pageWindow, record.id],
   );
   const settle = useCallback((ask = true): Promise<boolean> => {
     // A draft held from a refused save goes only on the owner's word, asked here in the dashboard.

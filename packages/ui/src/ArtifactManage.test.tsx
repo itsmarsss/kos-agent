@@ -43,6 +43,18 @@ function openViewer(record: ArtifactSummary, onBack = vi.fn()): void {
 /** The titles in a list of cards or rows, in order. */
 const cards = (list = "Artifacts"): string[] => [...screen.getByRole("list", { name: list }).querySelectorAll(".artifact-card-title")].map((t) => t.textContent ?? "");
 
+/** A format in the viewer's Export menu, opened from its ⋯. */
+async function exportItem(name: string): Promise<HTMLElement> {
+  fireEvent.click(await menuItem("Export…"));
+  return within(await screen.findByRole("menu", { name: "Export" })).getByRole("menuitem", { name });
+}
+
+/** The viewer's formats, its Export menu open. */
+async function exportLabels(): Promise<string[]> {
+  fireEvent.click(await menuItem("Export…"));
+  return within(await screen.findByRole("menu", { name: "Export" })).getAllByRole("menuitem").map((i) => i.textContent ?? "");
+}
+
 async function menuItem(name: string, more = "More"): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole("button", { name: more }));
   return within(screen.getByRole("menu")).getByRole("menuitem", { name });
@@ -52,7 +64,7 @@ describe("managing an artifact from its viewer", () => {
   it("renames it in a small dialog, title and description, and shows the new title", async () => {
     openViewer(BRIEF);
     const renamed = vi.spyOn(api, "renameArtifact").mockResolvedValue({ ...BRIEF, title: "Q4 decisions", description: "Each decision, with why.", updatedAt: Date.now() });
-    fireEvent.click(await menuItem("Rename…"));
+    fireEvent.click(await menuItem("Edit description…"));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
     const title = within(dialog).getByLabelText("Title") as HTMLInputElement;
     expect(title.value).toBe("Q4 brief");
@@ -67,10 +79,21 @@ describe("managing an artifact from its viewer", () => {
     expect(screen.getByRole("heading", { name: "Q4 decisions" })).toBeTruthy();
   });
 
+  it("renames its title in place from the bar, and shows the new title", async () => {
+    openViewer(BRIEF);
+    const renamed = vi.spyOn(api, "renameArtifact").mockResolvedValue({ ...BRIEF, title: "Q4 decisions", updatedAt: Date.now() });
+    fireEvent.doubleClick(await screen.findByRole("heading", { level: 1, name: /Q4 brief/ }));
+    const field = screen.getByRole("textbox", { name: "Title" });
+    fireEvent.change(field, { target: { value: "Q4 decisions" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(renamed).toHaveBeenCalledWith("brief", { title: "Q4 decisions" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Q4 decisions/ })).toBeTruthy();
+  });
+
   it("says a title too long under the field, keeps Save off, and puts the server's refusal there too", async () => {
     openViewer(BRIEF);
     const renamed = vi.spyOn(api, "renameArtifact").mockRejectedValue(new FieldError("Keep it to 120 characters; this is 121.", "name", "too_long"));
-    fireEvent.click(await menuItem("Rename…"));
+    fireEvent.click(await menuItem("Edit description…"));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
     const title = within(dialog).getByLabelText(/^Title/) as HTMLInputElement;
     fireEvent.change(title, { target: { value: "x".repeat(121) } });
@@ -100,7 +123,7 @@ describe("managing an artifact from its viewer", () => {
   it("sends only what changed", async () => {
     openViewer(BRIEF);
     const renamed = vi.spyOn(api, "renameArtifact").mockResolvedValue({ ...BRIEF, description: "New words." });
-    fireEvent.click(await menuItem("Rename…"));
+    fireEvent.click(await menuItem("Edit description…"));
     const dialog = await screen.findByRole("dialog", { name: "Rename" });
     fireEvent.change(within(dialog).getByLabelText(/Description/), { target: { value: "New words." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -187,7 +210,7 @@ describe("managing an artifact from its viewer", () => {
     fireEvent.click(await menuItem("Move to trash"));
     const notice = await screen.findByText(/This artifact is in the trash/);
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit with KOS" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask KOS" })).toBeNull();
     // The menu now holds the way back too.
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(expect.arrayContaining(["Restore", "Delete forever"]));
@@ -223,21 +246,21 @@ describe("exporting an artifact", () => {
     openViewer(BRIEF);
     let finish = (): void => undefined;
     const made = vi.spyOn(api, "exportArtifact").mockImplementation(() => new Promise<void>((done) => (finish = done)));
-    fireEvent.click(await menuItem("Export as PDF"));
+    fireEvent.click(await exportItem("Export as PDF"));
     await waitFor(() => expect(made).toHaveBeenCalledWith("brief", "pdf", { theme: "light" }));
     expect(screen.getByText("Exporting “Q4 brief” as PDF").closest(".kos-toast--progress")).toBeTruthy();
     finish();
     await waitFor(() => expect(screen.queryByText("Exporting “Q4 brief” as PDF")).toBeNull());
-    fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    expect(labels()).toEqual(expect.arrayContaining(["Export as PDF", "Export as Markdown", "Export as HTML"]));
-    expect(labels()).not.toContain("Export as CSV");
+    const formats = await exportLabels();
+    expect(formats).toEqual(expect.arrayContaining(["Export as PDF", "Export as Markdown", "Export as HTML"]));
+    expect(formats).not.toContain("Export as CSV");
   });
 
   it("draws an HTML export in the dashboard's theme, and shows why one failed", async () => {
     document.documentElement.dataset.theme = "light";
     openViewer(BRIEF);
     vi.spyOn(api, "exportArtifact").mockRejectedValue(new Error("the export took too long"));
-    fireEvent.click(await menuItem("Export as HTML"));
+    fireEvent.click(await exportItem("Export as HTML"));
     const failed = (await screen.findByText("Could not export “Q4 brief”")).closest(".kos-toast--error") as HTMLElement;
     expect(failed.querySelector(".kos-toast-desc")?.textContent).toBe("The export took too long");
     expect(api.exportArtifact).toHaveBeenCalledWith("brief", "html", { theme: "light" });
@@ -253,10 +276,9 @@ describe("exporting an artifact", () => {
     frames();
     render(<ArtifactViewer id="spend" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     const made = vi.spyOn(api, "exportArtifact").mockResolvedValue();
-    fireEvent.click(await menuItem("Export “By month” as CSV"));
+    fireEvent.click(await exportItem("Export “By month” as CSV"));
     await waitFor(() => expect(made).toHaveBeenCalledWith("spend", "csv", { tab: "By month", theme: "dark" }));
-    fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    expect(labels().filter((l) => l.startsWith("Export"))).toEqual(["Export all tabs as CSV", "Export “Expenses” as CSV", "Export “By month” as CSV", "Export as HTML"]);
+    expect(await exportLabels()).toEqual(["Export all tabs as CSV", "Export “Expenses” as CSV", "Export “By month” as CSV", "Export as HTML"]);
     cleanup();
 
     vi.spyOn(api, "artifacts").mockResolvedValue([PITCH, SHEET]);
@@ -313,7 +335,7 @@ describe("the gallery's trash", () => {
     expect(cards("Trash")).toEqual(["Old memo"]);
     // When it went, in the one time words, its date in full on the time's card.
     expect(document.querySelector(".artifact-card-time time")?.textContent).toBe("3m ago");
-    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Artifacts" }));
     expect(cards()).toEqual(["Q4 brief", "Garden pitch"]);
   });
 
@@ -329,7 +351,6 @@ describe("the gallery's trash", () => {
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete forever" }));
     await waitFor(() => expect(gone).toHaveBeenCalledWith("old"));
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
-    expect(screen.getByText(/Nothing here is deleted until you empty the trash/)).toBeTruthy();
   });
 
   it("brings one back from its row in the trash, into the gallery", async () => {
@@ -340,7 +361,7 @@ describe("the gallery's trash", () => {
     vi.spyOn(api, "restoreArtifact").mockResolvedValue({ ...OLD, trashedAt: undefined } as never);
     fireEvent.click(screen.getByRole("button", { name: "Restore Old memo" }));
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Artifacts" }));
     expect(cards()).toEqual(["Q4 brief", "Old memo"]);
   });
 });
@@ -363,7 +384,7 @@ describe("emptying the trash", () => {
     expect(await screen.findByText("The trash is empty")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Empty trash" })).toBeNull();
     expect(screen.getByRole("heading", { name: /^Trash/ }).textContent).toBe("Trash0");
-    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", { name: "Artifacts" }));
     expect(cards()).toEqual(["Q4 brief"]);
     // The way back to the trash no longer counts what went.
     expect(screen.getByRole("button", { name: /^Trash/ }).textContent).toBe("Trash");

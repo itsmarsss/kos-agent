@@ -2,10 +2,9 @@ import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useState, type FormEvent, type ReactElement } from "react";
 
 import type { SecretSummary, VaultStatus } from "@kos/shared";
-import { Card, clearSecretValues, EmptyState, hintWords, NavIcon, Pill, readSecretValues, SecretField, Tag, takeSecretValues } from "@kos/kit";
+import { Card, clearSecretValues, EmptyState, hintWords, NavIcon, PageBar, Pill, readSecretValues, SecretField, Tag, takeSecretValues } from "@kos/kit";
 
 import { useHashParam } from "./hashparams.js";
-import { PageHead } from "./PageHead.js";
 
 import { SecretSheet, type SecretSheetMode } from "./SecretSheet.js";
 import { KINDS, refusal, secretsApi, whereWords } from "./secrets.js";
@@ -60,13 +59,12 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const ready = status?.state === "ready";
   return (
     <div className="secrets">
-      <PageHead
+      <PageBar
         title="Secrets"
         {...(secrets && ready ? { count: secrets.length } : {})}
-        subtitle="Passwords, cards and keys KOS fills in for you without ever seeing them."
         {...(ready
           ? {
-              actions: (
+              primary: (
                 <button type="button" className="btn btn--primary" onClick={() => setSheet({ kind: "add" })}>
                   New secret
                 </button>

@@ -1,7 +1,6 @@
-import { EmptyState, GroupHead, listState, TableHead } from "@kos/kit";
+import { EmptyState, GroupHead, listState, PageBar, TableHead } from "@kos/kit";
 import { Fragment, useMemo, useState } from "react";
 
-import { PageHead } from "./PageHead.js";
 import { rowKeys } from "./rowkeys.js";
 
 export interface Column<T> {
@@ -28,7 +27,6 @@ export interface Column<T> {
  */
 export function ListPage<T>(props: {
   title: string;
-  subtitle?: string;
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string | number;
@@ -137,13 +135,12 @@ export function ListPage<T>(props: {
 
   return (
     <section className="list-page">
-      <PageHead
+      <PageBar
         title={props.title}
-        {...(props.subtitle ? { subtitle: props.subtitle } : {})}
         search={{ value: q, onChange: setQ, noun }}
         {...(props.toolbar ? { actions: props.toolbar } : {})}
-        {...(props.tabs ? { tabs: props.tabs } : {})}
       />
+      {props.tabs}
       {props.filters && <div className="list-filters">{props.filters}</div>}
       {/* Its line is kept while loading, so the table does not drop when the count arrives. */}
       <div className="list-meta ops-muted" {...(state === "loading" ? { "aria-hidden": true } : {})}>

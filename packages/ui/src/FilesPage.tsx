@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import { NotFound } from "@kos/kit";
+import { NotFound, PageBar } from "@kos/kit";
 
 import { api } from "./api.js";
 import { isGone } from "./found.js";
@@ -63,15 +63,25 @@ export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactE
       cancelled = true;
     };
   }, [path]);
-  if (!at) return <div className="finder finder--loading" aria-busy="true" />;
-  if ("gone" in at) return <NotFound what="file or folder" name={at.gone} back={{ label: "Back to Files", onClick: () => onOpen(".") }} />;
+  if (!at)
+    return (
+      <div className="finder finder--loading" aria-busy="true">
+        <PageBar title="Files" />
+      </div>
+    );
+  if ("gone" in at)
+    return (
+      <>
+        <PageBar title="Not found" crumbs={[{ label: "Files", onClick: () => onOpen(".") }]} />
+        <NotFound what="file or folder" name={at.gone} back={{ label: "Back to Files", onClick: () => onOpen(".") }} />
+      </>
+    );
   const shown = Number(line);
   return (
     <>
-      {/* The page's heading, for its outline and for the keys to land on; the path bar says where you are to the eye. */}
-      <h1 className="sr-only">Files</h1>
       {/* The file only while the address still names it: read for an address since left (the file view shut to its folder), it would open Quick Look on the way out. */}
       <Finder
+        page
         path={at.folder}
         {...(at.focus && at.focus === path ? (open === "1" ? { opened: at.focus } : { focus: at.focus }) : {})}
         {...(at.focus && Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {})}
