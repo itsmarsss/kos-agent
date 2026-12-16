@@ -404,6 +404,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .pane-head-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-head-top .pill { flex: none; }
 .pane-head-close { margin: -4px -4px 0 auto; }
+.pane-head-tools { display: inline-flex; flex: none; gap: 2px; margin-top: -4px; }
+.pane-head-tools + .pane-head-close { margin-left: 0; }
 .pane-head-desc { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
 
 /* —— a search box (SearchField): the glass, the words, a clear —— */
@@ -1220,7 +1222,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows-section > .group-head .group-title { font-size: var(--text-base); }
 .list-rows { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); overflow: hidden; }
 .list-rows--bare { border: 0; border-radius: 0; background: none; }
-.list-rows--bare > .list-row { padding-inline: 0; }
+/* Rows in a pane or a card: their text on the panel's text, their highlight 8 px out from it and rounded, the time 8 px in from its end. */
+.list-rows--bare > .list-row { padding-inline: 8px; margin-inline: -8px; }
+.list-rows--bare > .list-row:has(> button.list-row-main) { border-radius: var(--r-sm); }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
 .list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; max-width: 1000px; }
@@ -1240,9 +1244,12 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-split { display: flex; align-items: flex-start; gap: 20px; min-width: 0; }
 .list-split > .list-col { flex: 1; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--panel); }
-.list-pane--beside { --pane-stick: 48px; position: sticky; top: var(--pane-stick); flex: none; width: 380px; height: calc(100dvh - var(--pane-top, var(--pane-stick))); margin: 0 calc(-1 * var(--page-gutter, 0px)) 0 auto; border-left: 1px solid var(--line); }
+/* Beside the list, a card of its own: its whole border and radius, 8 px under the bar, 12 px over the window's foot. */
+.list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(100dvh - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) auto; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .list-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
-.list-pane-body > .pane-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
+.list-pane-body > .pane-head { padding: 16px; border-bottom: 1px solid var(--line); }
+/* Its line wraps rather than ending in an ellipsis beside the state and the verbs. */
+.list-pane-body > .pane-head .pane-head-sub { white-space: normal; overflow: visible; }
 /* The verbs stay in reach at the body's foot while what is above them scrolls. */
 .list-pane-acts { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel); }
 .list-pane-acts .btn { height: var(--control-h-sm, 30px); box-sizing: border-box; padding-block: 0; }
@@ -1280,7 +1287,6 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-skel-line--meta { width: 65%; height: 10px; }
 /* A filter with nothing under it, quieter than the rest until chosen. */
 .list-filter-bar .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"]) { color: var(--faint); opacity: 0.6; }
-.list-pane-head-acts { display: flex; gap: 6px; margin-top: 8px; }
 /* A phone wraps the chips rather than cutting the last one at the window's edge. */
 @media (max-width: 640px) {
   .list-filter-bar .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
