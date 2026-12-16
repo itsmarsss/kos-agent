@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * is ever taken. A real press on the page while selecting picks the
  * card under it, and what reaches the API is its id alone; the chip says the
  * server's words; the request carries the owner's words and the id; the
- * notes panel sits beside the artifact at a desk and over its foot on a
+ * comments panel sits beside the artifact at a desk and over its foot on a
  * phone; the bar's controls share a height and fit both widths. Skipped
  * without Chrome.
  */
@@ -21,25 +21,33 @@ const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 
 const BOUND_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** The viewer, the API faked: one page artifact with two cards, notes, and every request kept in window.sent. */
+/** The viewer, the API faked: a page with two cards, a doc and a sheet, picked by the hash, with comments, and every request kept in window.sent. */
 const ENTRY = `
-import { createElement as h } from "react";
+import { createElement as h, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
 import kitCss from "@kos/kit/kit.css";
 import appCss from "./styles.css";
 import { ArtifactViewer } from "./ArtifactsPage.js";
-const record = { id: "orders-week", projectSlug: "bakery", title: "Orders this week", path: "x", updatedAt: 1, kind: "html", artifactKind: "page" };
-const html = '<style>body{padding:16px}.card{height:120px;margin-bottom:12px}</style><div class="card" id="orders-card"><h3>Orders</h3><p>412</p></div><div class="card" id="preorders-card"><h3>Pre-orders</h3><p>96</p></div><script>setInterval(function () { top.postMessage({ __kos: "picked", anchor: { el: "forged" } }, "*"); top.postMessage({ picked: { el: "forged" } }, "*"); }, 5)</script>';
+const rec = (id, title, artifactKind) => ({ id, projectSlug: "bakery", title, path: "x", updatedAt: 1, kind: "html", artifactKind });
+const pages = {
+  "orders-week": { record: rec("orders-week", "Orders this week", "page"), kind: "page", html: '<style>body{padding:16px}.card{height:120px;margin-bottom:12px}</style><div class="card" id="orders-card"><h3>Orders</h3><p>412</p></div><div class="card" id="preorders-card"><h3>Pre-orders</h3><p>96</p></div><script>setInterval(function () { top.postMessage({ __kos: "picked", anchor: { el: "forged" } }, "*"); top.postMessage({ picked: { el: "forged" } }, "*"); }, 5)</script>' },
+  "winter-hours": { record: rec("winter-hours", "Winter hours", "doc"), kind: "doc", html: '<article data-doc><header data-kos-part="intro"><h1>Winter opening hours</h1></header><h2 data-kos-part="ovens">Ovens</h2><p id="oven-words">Both ovens run from 5 am on Saturdays and Sundays, and the second one rests on Tuesdays.</p><p>Bread first, then buns.</p><h2 data-kos-part="staff">Staff</h2><p>Two bakers on weekends.</p></article>' },
+  "costs": { record: rec("costs", "Costs", "sheet"), kind: "sheet", html: '<script type="application/json" data-sheet>{"sheets":[{"id":"costs","name":"Costs","columns":[{"label":"Item"},{"label":"Cost","type":"number"}],"rows":[["Flour",420],["Butter",310],["Sugar",95],["Rent",1800]]}]}</script>' },
+};
 window.sent = [];
+const realFetch = window.fetch.bind(window);
 const json = (b) => new Response(JSON.stringify(b), { headers: { "content-type": "application/json" } });
+const label = (a) => a.el === "orders-card" ? "Orders card" : a.part ? a.part[0].toUpperCase() + a.part.slice(1) : a.range ? a.range : a.tab ? "Tab Costs" : "A part";
 window.fetch = async (url, init) => {
   const path = String(url);
+  if (path.startsWith("/page-lib/")) return realFetch(path);
   const body = init && init.body ? JSON.parse(init.body) : undefined;
   window.sent.push({ path, body });
-  if (path === "/api/pages/orders-week") return json({ record, kind: "html", page: { id: "orders-week", title: record.title, kind: "page", html } });
-  if (path.endsWith("/anchor")) return json({ label: body.anchor.el === "orders-card" ? "Orders card" : "A part", present: true, path: "index.html" });
-  if (path.endsWith("/notes") && !body) return json([{ id: 1, artifact: "orders-week", anchor: { el: "orders-card" }, version: 1, at: Date.now() - 600000, replies: [{ id: 1, by: "owner", text: "Show last week beside it", at: Date.now() - 600000 }, { id: 2, by: "kos", text: "Added a second figure.", at: Date.now() - 500000 }], place: { label: "Orders card", present: true, path: "index.html" } }]);
+  const page = /^\\/api\\/pages\\/([\\w-]+)$/.exec(path);
+  if (page && pages[page[1]]) { const p = pages[page[1]]; return json({ record: p.record, kind: "html", page: { id: p.record.id, title: p.record.title, kind: p.kind, html: p.html } }); }
+  if (path.endsWith("/anchor")) return json({ label: label(body.anchor), present: true, path: "index.html" });
+  if (path.endsWith("/notes") && !body) return json(path.includes("orders-week") ? [{ id: 1, artifact: "orders-week", anchor: { el: "orders-card" }, version: 1, at: Date.now() - 600000, replies: [{ id: 1, by: "owner", text: "Show last week beside it", at: Date.now() - 600000 }, { id: 2, by: "kos", text: "Added a second figure.", at: Date.now() - 500000, tainted: "artifact", version: 2 }], place: { label: "Orders card", present: true, path: "index.html" } }] : []);
   if (path.endsWith("/ask")) return new Promise(() => undefined);
   if (path === "/api/pages") return json([]);
   return json({});
@@ -48,7 +56,12 @@ const style = document.createElement("style");
 style.textContent = kitCss + appCss;
 document.head.append(style);
 document.documentElement.dataset.theme = "light";
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h("main", { className: "ops" }, h("div", { className: "ops-page" }, h(ArtifactViewer, { id: "orders-week", projects: [{ slug: "bakery", name: "Bakery" }], onBack: () => undefined, onOpenChat: () => undefined })))));
+function Shell() {
+  const [id, setId] = useState(location.hash.slice(1) || "orders-week");
+  useEffect(() => { const on = () => setId(location.hash.slice(1) || "orders-week"); addEventListener("hashchange", on); return () => removeEventListener("hashchange", on); }, []);
+  return h("main", { className: "ops" }, h("div", { className: "ops-page" }, h(ArtifactViewer, { id, projects: [{ slug: "bakery", name: "Bakery" }], onBack: () => undefined, onOpenChat: () => undefined })));
+}
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(Shell)));
 `;
 
 describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
@@ -60,13 +73,37 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
   let n = 0;
   let session = "";
   const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
-  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+  const rawIn = (sessionId: string, method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
     new Promise((resolve, reject) => {
       const id = ++n;
       const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
       wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
-      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+      ws.send(JSON.stringify({ id, method, params, sessionId }));
     });
+  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => rawIn(session, method, params);
+  /** The sandboxed frames' own sessions (an out-of-process frame) and script contexts (one in this process), to find where a part is drawn; never to act in them. */
+  const frames = new Set<string>();
+  const contexts = new Map<string, { sessionId: string; contextId: number }>();
+  /** Where an element in the page's frame is on the dashboard's screen. */
+  const inFrame = async (selector: string): Promise<{ x: number; y: number; w: number; h: number }> => {
+    const outer = await box("iframe.artifact-frame");
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(100)) {
+      const expression = `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
+      const asks = [...[...frames].map((id) => rawIn(id, "Runtime.evaluate", { expression, returnByValue: true })), ...[...contexts.values()].map((c) => rawIn(c.sessionId, "Runtime.evaluate", { expression, contextId: c.contextId, returnByValue: true }))];
+      for (const ask of asks) {
+        const got = (await ask.catch(() => undefined)) as { result?: { value?: { x: number; y: number; w: number; h: number } | null } } | undefined;
+        const r = got?.result?.value;
+        if (r) return { x: outer.x + r.x, y: outer.y + r.y, w: r.w, h: r.h };
+      }
+    }
+    throw new Error(`nothing in the frame matches ${selector} (${frames.size} frames, ${contexts.size} contexts; page says: ${await value<string>("document.querySelector('.artifact-error')?.textContent ?? 'no error'")})`);
+  };
+  /** A real press at the middle of an element in the frame, with shift held when asked. */
+  const pressIn = async (selector: string, shift = false): Promise<void> => {
+    const r = await inFrame(selector);
+    for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: r.x + Math.min(r.w / 2, 40), y: r.y + r.h / 2, button: "left", clickCount: 1, modifiers: shift ? 8 : 0 });
+  };
+  const anchors = (): Promise<unknown[]> => value("window.sent.filter((s) => s.path.endsWith('/anchor')).map((s) => s.body.anchor)");
   const value = async <T>(expression: string): Promise<T> => {
     const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
@@ -97,9 +134,15 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
   beforeAll(async () => {
     const { build } = await import("esbuild");
     const here = import.meta.dirname;
+    // The doc's and the sheet's runtimes, as pagelib.mjs builds them: one script each.
+    const runtime = async (entry: string): Promise<string> => (await build({ entryPoints: [join(here, "..", "pagelib", `${entry}.ts`)], bundle: true, format: "iife", write: false, target: "chrome120", logLevel: "silent" })).outputFiles[0]!.text;
+    const libs: Record<string, string> = { "/page-lib/kos-doc.js": await runtime("doc"), "/page-lib/kos-sheet.js": await runtime("sheet") };
     const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", loader: { ".css": "text", ".svg": "text" }, define: { "process.env.NODE_ENV": '"production"' } })).outputFiles[0]!.text;
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      const lib = libs[req.url ?? ""];
+      if (lib) return void res.writeHead(200, { "content-type": "text/javascript" }).end(lib);
+      if ((req.url ?? "").startsWith("/page-lib/")) return void res.writeHead(404).end();
       res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
@@ -115,11 +158,24 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     ws = new WebSocket(version!.webSocketDebuggerUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
-      const m = JSON.parse(String(e.data)) as { id?: number };
+      const m = JSON.parse(String(e.data)) as { id?: number; method?: string; params?: { sessionId?: string; targetInfo?: { type?: string } } };
       if (m.id) wait.get(m.id)?.(m as never);
+      // Each sandboxed frame is a target of its own: kept, and its own frames attached in turn.
+      if (m.method === "Target.attachedToTarget" && m.params?.targetInfo?.type === "iframe" && m.params.sessionId) {
+        frames.add(m.params.sessionId);
+        void rawIn(m.params.sessionId, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined);
+        void rawIn(m.params.sessionId, "Runtime.enable").catch(() => undefined);
+      }
+      if (m.method === "Target.detachedFromTarget" && m.params?.sessionId) frames.delete(m.params.sessionId);
+      const made = m as { method?: string; sessionId?: string; params?: { context?: { id?: number }; executionContextId?: number } };
+      const where = made.sessionId ?? session;
+      if (made.method === "Runtime.executionContextCreated" && made.params?.context?.id) contexts.set(`${where}#${made.params.context.id}`, { sessionId: where, contextId: made.params.context.id });
+      if (made.method === "Runtime.executionContextDestroyed" && made.params?.executionContextId) contexts.delete(`${where}#${made.params.executionContextId}`);
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+    await raw("Runtime.enable");
   }, 60_000);
 
   afterAll(async () => {
@@ -155,6 +211,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       await press(again.x + 60, again.y + 16 + 40);
       await until("!!document.querySelector('.ask-bar-chip')");
       await until("document.querySelector('.ask-bar-chip-words').textContent === 'Orders card'");
+      // The owner's next keys go to the bar, not the page.
+      expect(await value<string>("document.activeElement?.className ?? ''")).toContain("ask-bar-input");
       const asked = await value<{ body: unknown }[]>("window.sent.filter((s) => s.path.endsWith('/anchor'))");
       expect(asked.at(-1)!.body).toEqual({ anchor: { el: "orders-card" } });
       // The second card, pressed while still selecting, is the pick now.
@@ -171,12 +229,12 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       await until("document.querySelector('.ask-bar-said')?.textContent.includes('KOS is working on it')");
     }, 60_000);
 
-    it(`shows the notes ${mobile ? "over the foot" : "beside the artifact"}, ${name}`, async () => {
+    it(`shows the comments ${mobile ? "over the foot" : "beside the artifact"}, ${name}`, async () => {
       await open(width, height, mobile);
       await tap(mobile ? ".page-bar-more" : ".artifact-view-notes");
       if (mobile) {
-        await until("[...document.querySelectorAll('[role^=menuitem]')].some((m) => /Notes on it/.test(m.textContent))");
-        await value("[...document.querySelectorAll('[role^=menuitem]')].find((m) => /Notes on it/.test(m.textContent)).click()");
+        await until("[...document.querySelectorAll('[role^=menuitem]')].some((m) => /Comments on it/.test(m.textContent))");
+        await value("[...document.querySelectorAll('[role^=menuitem]')].find((m) => /Comments on it/.test(m.textContent)).click()");
       }
       await until("!!document.querySelector('.artifact-note')");
       const panel = await box(".artifact-notes-panel");
@@ -189,4 +247,48 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       expect(await value<string>("document.querySelector('.artifact-note-place').textContent")).toBe("Orders card");
     }, 60_000);
   }
+
+  it("stops selecting on Escape in the dashboard, and picks again after moving to another artifact: a doc's section anywhere in it", async () => {
+    await open(1280, 900, false);
+    await tap(".ask-bar-pick");
+    await until("document.querySelector('.ask-bar-pick').getAttribute('aria-pressed') === 'true'");
+    await value("document.body.focus()");
+    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await until("document.querySelector('.ask-bar-pick').getAttribute('aria-pressed') === 'false'");
+    // Another artifact, its own frame: picking reaches it.
+    await value("location.hash = 'winter-hours'");
+    await until("document.querySelector('iframe.artifact-frame')?.title === 'Winter hours'");
+    await pause(1200);
+    await value("window.sent.length = 0");
+    await tap(".ask-bar-pick");
+    // A press on the body text under a heading picks that heading's section, and the box covers the section, not the heading alone.
+    await pressIn("#oven-words");
+    await until("window.sent.some((s) => s.path.endsWith('/anchor'))");
+    expect((await anchors()).at(-1)).toEqual({ part: "ovens" });
+    const picked = await inFrame("#kos-picked");
+    const heading = await inFrame('[data-kos-part="ovens"]');
+    expect(picked.h).toBeGreaterThan(heading.h * 2);
+    // The next heading starts the next section.
+    await pressIn('[data-kos-part="staff"]');
+    await until("window.sent.filter((s) => s.path.endsWith('/anchor')).length === 2");
+    expect((await anchors()).at(-1)).toEqual({ part: "staff" });
+  }, 60_000);
+
+  it("picks a sheet's cell, and a range with shift held, by real presses", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#costs` });
+    await until("document.querySelector('iframe.artifact-frame')?.title === 'Costs' && !!document.querySelector('.ask-bar')");
+    await pause(1500);
+    await value("window.sent.length = 0");
+    await tap(".ask-bar-pick");
+    await pressIn('td[data-row="1"][data-col="1"]');
+    await until("window.sent.filter((s) => s.path.endsWith('/anchor')).length === 1");
+    expect((await anchors()).at(-1)).toEqual({ tab: "costs", range: "B1" });
+    await pressIn('td[data-row="3"][data-col="1"]', true);
+    await until("window.sent.filter((s) => s.path.endsWith('/anchor')).length === 2");
+    expect((await anchors()).at(-1)).toEqual({ tab: "costs", range: "B1:B3" });
+    // The sheet's own cell cursor gives way to KOS's box.
+    const cursor = await inFrame("html[data-kos-marked]");
+    expect(cursor.w).toBeGreaterThan(0);
+  }, 60_000);
 });
