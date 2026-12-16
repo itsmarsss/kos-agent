@@ -1,25 +1,31 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Database from "better-sqlite3";
 
 import { Workspace } from "../store/workspace.js";
-import { BACKUP_GIT_DIR, DB_SNAPSHOT, WorkspaceBackup } from "./backup.js";
+import { BACKUP_GIT_DIR, DB_SNAPSHOT, MAINTAIN_EVERY_MS, unreadableNote, WorkspaceBackup } from "./backup.js";
 
 /** git on the workspace's backup repo, as a test reaches it by hand. */
 const backupGit = (root: string, args: string[]): string => execFileSync("git", [`--git-dir=${join(root, BACKUP_GIT_DIR)}`, `--work-tree=${root}`, ...args], { cwd: root }).toString();
 
-describe("WorkspaceBackup", () => {
+/** Each test runs git a dozen times, with a repack beside it: past the default 5 s on a loaded runner. */
+const GIT_HEAVY = { timeout: 20_000 };
+
+describe("WorkspaceBackup", GIT_HEAVY, () => {
   let root: string;
   let backup: WorkspaceBackup;
 
@@ -28,7 +34,9 @@ describe("WorkspaceBackup", () => {
     backup = new WorkspaceBackup(root);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // The upkeep a snapshot started, done before its repo goes.
+    await backup.maintain();
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -89,6 +97,7 @@ describe("WorkspaceBackup", () => {
       copy.close();
       // Nothing changed, nothing committed: the copy is the same bytes, and opening it left nothing beside it.
       expect(await withDb.snapshot("again")).toBeNull();
+      await withDb.maintain();
     } finally {
       ws.close();
     }
@@ -136,7 +145,7 @@ describe("WorkspaceBackup", () => {
  * every scheduled run with "does not have a commit checked out", which meant
  * the safety net for the entire workspace was off and nothing said so.
  */
-describe("WorkspaceBackup with a nested repo", () => {
+describe("WorkspaceBackup with a nested repo", GIT_HEAVY, () => {
   let root: string;
   let backup: WorkspaceBackup;
 
@@ -145,7 +154,9 @@ describe("WorkspaceBackup with a nested repo", () => {
     backup = new WorkspaceBackup(root);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // The upkeep a snapshot started, done before its repo goes.
+    await backup.maintain();
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -213,5 +224,235 @@ describe("WorkspaceBackup with a nested repo", () => {
     nestedRepo("projects/site", false);
     await backup.snapshot("first");
     expect(await backup.excluded()).toEqual(["projects/site"]);
+  });
+});
+
+describe("unreadableNote", () => {
+  it("shows a name as inline code that neither pings nor formats", () => {
+    const note = unreadableNote(["<@123> **bold** `tick`.md", "line\nbreak\u0007.md"]);
+    expect(note).toBe("backed up all but 2 unreadable: `123 **bold** tick.md`, `linebreak.md`");
+    expect(note).not.toMatch(/<@|\n/);
+  });
+
+  it("names twenty, counts the rest, and cuts a long name", () => {
+    const names = [`${"x".repeat(300)}.md`, ...Array.from({ length: 24 }, (_, i) => `f${i}.md`)];
+    const note = unreadableNote(names);
+    expect(note).toContain(`\`${"x".repeat(200)}...\``);
+    expect(note).toContain("`f18.md`");
+    expect(note).not.toContain("`f19.md`");
+    expect(note.endsWith(" and 5 more")).toBe(true);
+  });
+});
+
+/**
+ * The repo's upkeep. On the owner's Mac it grew to 5 GB, 4 of it loose
+ * objects no commit reached: whole database copies hashed by snapshots that
+ * then failed, and nothing ever pruned them.
+ */
+describe("WorkspaceBackup upkeep", GIT_HEAVY, () => {
+  let root: string;
+  let clock: number;
+  let backup: WorkspaceBackup;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-upkeep-"));
+    clock = 1_800_000_000_000;
+    backup = new WorkspaceBackup(root, undefined, undefined, () => clock);
+  });
+
+  afterEach(async () => {
+    await backup.maintain();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  /** Objects nothing reaches: no ref, reflog or the index. */
+  const unreachable = (): string[] =>
+    backupGit(root, ["fsck", "--unreachable"])
+      .split("\n")
+      // With no commit yet, fsck calls them dangling.
+      .filter((l) => /^(unreachable|dangling) /.test(l))
+      .map((l) => l.split(" ")[2] ?? "");
+
+  /** Every loose object and pack made two days old, past the prune grace. */
+  const age = (): void => {
+    const objects = join(root, BACKUP_GIT_DIR, "objects");
+    const then = new Date(Date.now() - 2 * MAINTAIN_EVERY_MS);
+    for (const dir of readdirSync(objects)) {
+      for (const file of readdirSync(join(objects, dir))) utimesSync(join(objects, dir, file), then, then);
+    }
+  };
+
+  /** A blob written as a killed `git add` leaves one: hashed, never indexed. */
+  const orphan = (body: string): string => {
+    const file = join(root, ".kos", "orphan");
+    writeFileSync(file, body);
+    const sha = backupGit(root, ["hash-object", "-w", file]).trim();
+    rmSync(file);
+    return sha;
+  };
+
+  it.skipIf(process.getuid?.() === 0)("backs up past an unreadable file, names it, and keeps the database copy", async () => {
+    const ws = Workspace.open(root);
+    try {
+      const withDb = new WorkspaceBackup(root, undefined, ws.db, () => clock);
+      await withDb.ensureRepo();
+      ws.db.exec("CREATE TABLE notes (body TEXT)");
+      writeFileSync(join(root, "a.md"), "readable");
+      writeFileSync(join(root, "locked.md"), "unreadable");
+      chmodSync(join(root, "locked.md"), 0o000);
+      const taken = await withDb.take("past it");
+      chmodSync(join(root, "locked.md"), 0o600);
+      expect(taken.sha).toBeTruthy();
+      expect(taken.skipped).toEqual(["locked.md"]);
+      expect(await withDb.tracked()).toEqual(["a.md", DB_SNAPSHOT]);
+      await withDb.maintain();
+    } finally {
+      ws.close();
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)("names skipped files on a host in another language, and no name a file's own name fakes", async () => {
+    await backup.ensureRepo();
+    const was = process.env.LC_ALL;
+    process.env.LC_ALL = "fr_FR.UTF-8";
+    // Its name prints a second "unable to index" line, for a file that is not there.
+    const sly = "sly\nerror: unable to index file 'ghost.md'";
+    try {
+      writeFileSync(join(root, "a.md"), "readable");
+      for (const name of ["locked.md", sly]) {
+        writeFileSync(join(root, name), "unreadable");
+        chmodSync(join(root, name), 0o000);
+      }
+      const taken = await backup.take("in french");
+      expect(taken.sha).toBeTruthy();
+      expect(taken.skipped).toEqual(["locked.md"]);
+    } finally {
+      if (was === undefined) delete process.env.LC_ALL;
+      else process.env.LC_ALL = was;
+      for (const name of ["locked.md", sly]) chmodSync(join(root, name), 0o600);
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)("restores a file it could not read to its last committed copy", async () => {
+    await backup.ensureRepo();
+    const file = join(root, "notes.md");
+    writeFileSync(file, "v1");
+    const s1 = await backup.snapshot("readable");
+    writeFileSync(file, "v2");
+    chmodSync(file, 0o000);
+    const taken = await backup.take("unreadable");
+    chmodSync(file, 0o600);
+    expect(taken.skipped).toEqual(["notes.md"]);
+    expect(backupGit(root, ["show", "HEAD:notes.md"])).toBe("v1");
+    await backup.restore(taken.sha ?? s1!);
+    expect(readFileSync(file, "utf8")).toBe("v1");
+  });
+
+  it("clears an index.lock a killed git left an hour ago, and not a fresh one", async () => {
+    await backup.ensureRepo();
+    const lock = join(root, BACKUP_GIT_DIR, "index.lock");
+    writeFileSync(join(root, "a.md"), "a");
+    writeFileSync(lock, "");
+    await expect(backup.snapshot("held")).rejects.toThrow(/index\.lock/);
+    // Not while a git of its own runs, as the upkeep that failed snapshot started does.
+    await backup.maintain();
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(lock, hourAgo, hourAgo);
+    expect(await backup.snapshot("cleared")).toBeTruthy();
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it("prunes an aborted run's garbage once it is a day old", async () => {
+    await backup.ensureRepo();
+    writeFileSync(join(root, "a.md"), "kept");
+    await backup.snapshot("first");
+    await backup.maintain();
+    const garbage = orphan("a database copy nobody committed");
+    expect(unreachable()).toContain(garbage);
+    clock += MAINTAIN_EVERY_MS;
+    age();
+    expect(await backup.maintain()).toBe(true);
+    expect(unreachable()).toEqual([]);
+    expect(() => backupGit(root, ["cat-file", "-e", garbage])).toThrow();
+  });
+
+  it("keeps garbage younger than a day: a snapshot may be writing it", async () => {
+    await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
+    const fresh = orphan("being added right now");
+    expect(await backup.maintain()).toBe(true);
+    expect(unreachable()).toContain(fresh);
+  });
+
+  it("never removes what a snapshot, a reflog or the index reaches", async () => {
+    await backup.ensureRepo();
+    const file = join(root, "data.txt");
+    writeFileSync(file, "v1");
+    const s1 = await backup.snapshot("first");
+    writeFileSync(file, "v2");
+    await backup.snapshot("second");
+    // Staged, not yet committed: the index reaches it.
+    writeFileSync(join(root, "staged.txt"), "staged");
+    backupGit(root, ["add", "staged.txt"]);
+    const staged = backupGit(root, ["rev-parse", ":staged.txt"]).trim();
+    await backup.maintain();
+    clock += MAINTAIN_EVERY_MS;
+    age();
+    expect(await backup.maintain()).toBe(true);
+    backupGit(root, ["fsck", "--full", "--strict"]);
+    expect(backupGit(root, ["cat-file", "-t", staged]).trim()).toBe("blob");
+    expect((await backup.list()).map((s) => s.message)).toEqual(["second", "first"]);
+    await backup.restore(s1!);
+    expect(readFileSync(file, "utf8")).toBe("v1");
+  });
+
+  it("logs a failed run and tries again after an hour, not a day", async () => {
+    await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      backupGit(root, ["config", "gc.auto", "many"]);
+      expect(await backup.maintain()).toBe(false);
+      expect(said).toHaveBeenCalledWith(expect.stringMatching(/^\[backup\] upkeep failed: /));
+      backupGit(root, ["config", "--unset", "gc.auto"]);
+      clock += 60 * 60 * 1000 - 1;
+      expect(await backup.maintain()).toBe(false);
+      clock += 1;
+      expect(await backup.maintain()).toBe(true);
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("leaves a new repo alone for an interval: it has nothing to tidy", async () => {
+    await backup.ensureRepo();
+    expect(await backup.maintain()).toBe(false);
+    clock += MAINTAIN_EVERY_MS;
+    expect(await backup.maintain()).toBe(true);
+  });
+
+  it("treats a stamp from a clock since set back as stale", async () => {
+    await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
+    expect(await backup.maintain()).toBe(true);
+    clock -= 30 * MAINTAIN_EVERY_MS;
+    expect(await backup.maintain()).toBe(true);
+    expect(await backup.maintain()).toBe(false);
+  });
+
+  it("runs after a snapshot at most once per interval", async () => {
+    await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
+    writeFileSync(join(root, "a.md"), "a");
+    await backup.snapshot("first");
+    // The snapshot started it; this joins that run.
+    expect(await backup.maintain()).toBe(true);
+    writeFileSync(join(root, "a.md"), "b");
+    await backup.snapshot("second");
+    expect(await backup.maintain()).toBe(false);
+    clock += MAINTAIN_EVERY_MS - 1;
+    expect(await backup.maintain()).toBe(false);
+    clock += 1;
+    expect(await backup.maintain()).toBe(true);
   });
 });

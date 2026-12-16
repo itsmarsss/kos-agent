@@ -296,6 +296,7 @@ describe("KOS's own hosts", () => {
   it("names every address it answers to on its port, and a tunnel's or a proxy's name on any", () => {
     const env = { KOS_DEVICE_LAN_HOST: "192.168.1.5", KOS_PUBLIC_URL: "https://kos.example.ts.net", KOS_HOST_NAMES: "kos.home, localhost" };
     expect(ownHostsOf("127.0.0.1", 4317, env)).toEqual(["127.0.0.1:4317", "192.168.1.5:4317", "kos.example.ts.net:4317", "kos.home:4317", "localhost:4317", "kos.example.ts.net", "kos.home"]);
+    expect(ownHostsOf("0.0.0.0", 4317, { KOS_SITES_PUBLIC_URL: "https://sites.example.com:8443" })).toEqual(["0.0.0.0:4317", "sites.example.com:8443"]);
     expect(ownHostsOf("0.0.0.0", 4317, {})).toEqual(["0.0.0.0:4317"]);
   });
 });

@@ -311,10 +311,6 @@
   .page-tab {
     padding-inline: 0.55rem;
   }
-  /* Under the phone bar, each note its own width at the right, as at a desk: stretched, three covered the page's head. */
-  .ops-toasts {
-    top: calc(var(--phonebar-h) + 0.5rem + env(safe-area-inset-top, 0px));
-  }
 }
 
 /*

@@ -589,6 +589,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
       tabs: () => kernelRef?.browserTabs() ?? [],
       mine: () => kernelRef?.browserTabsOfCaller() ?? [],
       where: () => kernelRef?.browserWhere() ?? "KOS's own browser",
+      ...(options.ownHosts ? { ownHosts: options.ownHosts } : {}),
       ownBrowser: () => ownBrowserHere(settings, options.chrome?.exists),
       grant: (grant) => {
         if (!kernelRef) throw new Error("not booted");

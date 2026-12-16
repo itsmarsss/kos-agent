@@ -1,4 +1,4 @@
-import { Face, Field, NavIcon, PlacePicker, SheetFoot, type Place } from "@kos/kit";
+import { Face, Field, NavIcon, PlacePicker, SheetFoot, toast, type Place } from "@kos/kit";
 import { checkName, EXPORT_WORDS, KIND_EXPORTS, RENAME_DESCRIPTION_MAX, RENAME_TITLE_MAX, WORKSPACE_SCOPE, sheetDataOf, type ExportFormat, type HtmlPage, slugWords, timeWords } from "@kos/shared";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 
@@ -7,7 +7,6 @@ import type { MenuItem } from "./ArtifactHead.js";
 import { ConfirmButton } from "./kit.js";
 import { Modal } from "./Modal.js";
 import { ProjectMark } from "./ProjectMark.js";
-import { Toast } from "./Toast.js";
 
 /**
  * The owner's own handles on an artifact, wherever it is shown (its viewer's
@@ -131,15 +130,8 @@ export interface ArtifactOps {
 export function useArtifactOps({ projects, onChanged, onError }: { projects: Project[]; onChanged: (change: ArtifactChange) => void; onError: (text: string) => void }): ArtifactOps {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
-  /** The export being made, said while the server draws or prints it: a PDF can take a few seconds. */
-  const [exporting, setExporting] = useState<string>();
-  /** What was just done that has nowhere else to say so (a restore), for a moment. */
-  const [said, setSaid] = useState<string>();
-  useEffect(() => {
-    if (!said) return;
-    const t = window.setTimeout(() => setSaid(undefined), 3200);
-    return () => window.clearTimeout(t);
-  }, [said]);
+  /** An export under way, said in a progress toast while the server draws or prints it: a PDF can take a few seconds. */
+  const [exporting, setExporting] = useState(false);
   const [blobs, setBlobs] = useState<string[]>([]);
   const moving = dialog?.kind === "move";
   // The living blobs, read when the picker opens: one made since the page loaded is offered too.
@@ -176,7 +168,7 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
   const restore = (record: PageSummary): void =>
     void run(() =>
       did("restore", api.restoreArtifact(record.id)).then((change) => {
-        setSaid(`Restored “${record.title}”`);
+        toast.success(`Restored “${record.title}”`);
         return change;
       }),
     );
@@ -201,11 +193,16 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
 
   const exportAs = (record: PageSummary, format: ExportFormat, tab?: string): void => {
     if (exporting) return;
-    setExporting(`Exporting “${tab ?? record.title}” as ${EXPORT_WORDS[format]}`);
-    void api
-      .exportArtifact(record.id, format, { ...(tab !== undefined ? { tab } : {}), theme: format === "pdf" ? "light" : drawnTheme() })
-      .catch((err: unknown) => onError(`Could not export “${record.title}”: ${err instanceof Error ? err.message : String(err)}`))
-      .finally(() => setExporting(undefined));
+    const what = `“${tab ?? record.title}” as ${EXPORT_WORDS[format]}`;
+    setExporting(true);
+    void toast
+      .promise(api.exportArtifact(record.id, format, { ...(tab !== undefined ? { tab } : {}), theme: format === "pdf" ? "light" : drawnTheme() }), {
+        pending: `Exporting ${what}`,
+        success: `Exported ${what}`,
+        error: `Could not export “${record.title}”`,
+      })
+      .catch(() => undefined)
+      .finally(() => setExporting(false));
   };
   const exports = (record: PageSummary, page?: HtmlPage): MenuItem[] => exportItems(record, page, (format, tab) => exportAs(record, format, tab)).map((item, i) => (i === 0 ? { ...item, divided: true } : item));
 
@@ -247,7 +244,6 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
   const titleError = dialog?.kind === "rename" ? (dialog.refused ?? checkName(dialog.title, { noun: "artifact", max: RENAME_TITLE_MAX })?.message ?? null) : null;
   const dialogs = (
     <>
-      <Toast note={exporting ? { kind: "info", text: exporting, working: true } : said ? { kind: "ok", text: said } : null} />
       <Modal
         open={dialog?.kind === "rename"}
         title="Rename"

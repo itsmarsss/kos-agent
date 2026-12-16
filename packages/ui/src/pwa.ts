@@ -1,7 +1,7 @@
+import { toast } from "@kos/kit";
 import { useSyncExternalStore } from "react";
 
 import { kosFetch } from "./api.js";
-import { toast } from "./Toast.js";
 
 /**
  * The dashboard as an app on a phone's Home Screen (docs/pwa.md): its
@@ -59,18 +59,17 @@ let offered = false;
 function offerReload(waiting: ServiceWorker): void {
   if (offered) return;
   offered = true;
-  toast(
-    {
-      kind: "info",
-      text: "KOS was updated.",
-      action: "Reload",
-      undo: () => {
+  toast.info("KOS was updated.", {
+    description: "Reload to use the new version.",
+    duration: null,
+    action: {
+      label: "Reload",
+      run: () => {
         navigator.serviceWorker.addEventListener("controllerchange", () => window.location.reload(), { once: true });
         waiting.postMessage({ type: "skip-waiting" });
       },
     },
-    null,
-  );
+  });
 }
 
 // —— installing ——

@@ -1,8 +1,6 @@
 import { useState, type ReactElement } from "react";
 
-import { CheckIcon, CopyIcon, EditIcon, ForkIcon, IconButton, MessageTime, RetryIcon, UndoIcon } from "@kos/kit";
-
-import { toast } from "./Toast.js";
+import { CheckIcon, CopyIcon, EditIcon, ForkIcon, IconButton, MessageTime, RetryIcon, toast, UndoIcon } from "@kos/kit";
 
 /**
  * What you can do with a message you sent, or one you got back.
@@ -45,10 +43,10 @@ export function MessageActions({
       .writeText(text)
       .then(() => {
         setCopied(true);
-        toast({ kind: "ok", text: `Copied ${of.replace(/ “.*$|,[^,]*$/, "")}` });
+        toast(`Copied ${of.replace(/ “.*$|,[^,]*$/, "")}`);
         window.setTimeout(() => setCopied(false), 1200);
       })
-      .catch(() => toast({ kind: "err", text: "Could not copy: this browser did not allow it" }));
+      .catch(() => toast.error("Could not copy", { description: "This browser did not allow it" }));
   };
 
   return (

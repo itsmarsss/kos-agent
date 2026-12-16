@@ -1,9 +1,8 @@
-import { Pill, Switch, When } from "@kos/kit";
+import { Pill, Switch, toast, When } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { ConfirmButton, FieldRow } from "./kit.js";
 import { currentSubscription, isStandalone, platform, pushApi, pushSupport, subscribeHere, unsubscribeHere, useInstallPrompt, type PushBrowser, type PushSupport } from "./pwa.js";
-import { toast } from "./Toast.js";
 
 /**
  * The dashboard on a phone (docs/pwa.md), under Settings, Devices: how to
@@ -29,7 +28,7 @@ export function PhoneApp(): ReactElement {
   const turn = (on: boolean): void => {
     setBusy(true);
     void (on ? subscribeHere().then((b) => setHere(b.id)) : unsubscribeHere().then(() => setHere(null)))
-      .catch((err: unknown) => toast({ kind: "err", text: err instanceof Error ? err.message : String(err) }))
+      .catch((err: unknown) => toast.error(err))
       .finally(() => {
         setBusy(false);
         load();
@@ -48,7 +47,7 @@ export function PhoneApp(): ReactElement {
           <button
             type="button"
             className="btn btn--sm"
-            onClick={() => void pushApi.test(here).then((r) => toast({ kind: r.sent ? "ok" : "warn", text: r.sent ? "Sent. It should show in a moment." : "The push service did not take it; try turning notifications off and on." }), () => undefined)}
+            onClick={() => void pushApi.test(here).then((r) => (r.sent ? toast.success("Sent. It should show in a moment.") : toast.warning("The push service did not take it; try turning notifications off and on.")), (err: unknown) => toast.error(err))}
           >
             Send a test
           </button>

@@ -31,10 +31,15 @@ const ask = (signal = AbortSignal.timeout(6_000)) => ({ system: "Title it.", tex
 
 describe("which model a one-shot ask runs on", () => {
   it("is the owner's cheap model when the engine can run it, and the engine's smallest when it cannot", () => {
-    expect(sdkModelFor({ provider: "anthropic", spec: { model: "chosen-cheap" } })).toBe("chosen-cheap");
-    expect(sdkModelFor({ provider: "openai", spec: { model: "gpt-mini" } })).toBe("haiku");
-    expect(sdkModelFor({ provider: "custom", spec: { model: "llama-local" } })).toBe("haiku");
-    expect(sdkModelFor(undefined)).toBe("haiku");
+    expect(sdkModelFor({ provider: "anthropic", spec: { model: "chosen-cheap" } }, { model: "chosen-cheap" })).toBe("chosen-cheap");
+    expect(sdkModelFor({ provider: "openai", spec: { model: "gpt-mini" } }, { model: "gpt-mini" })).toBe("haiku");
+    expect(sdkModelFor({ provider: "custom", spec: { model: "llama-local" } }, { model: "llama-local" })).toBe("haiku");
+    expect(sdkModelFor(undefined, undefined)).toBe("haiku");
+  });
+
+  it("is the engine's smallest when the cheap model is KOS's default, not one the owner chose", () => {
+    expect(sdkModelFor({ provider: "anthropic", spec: { model: "table-default" } }, undefined)).toBe("haiku");
+    expect(sdkModelFor({ provider: "anthropic", spec: { model: "table-default" } }, { effort: "low" })).toBe("haiku");
   });
 });
 

@@ -188,7 +188,8 @@ describe("the leak suite on Claude Code: no key in what the CLI keeps", { timeou
     const started = handed().find((h) => h.argv)!;
     expect(started.argv).toContain("--strict-mcp-config");
     expect(started.argv!.join(" ")).toContain('"disableClaudeAiConnectors":true');
-    expect(started.argv).toContain("--permission-prompt-tool");
+    // Every permission comes back to KOS over stdio (the SDK passes it as one argument since 0.3.3xx).
+    expect(started.argv).toContain("--permission-prompt-tool=stdio");
     expect(started.env!["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
     expect(leaks(JSON.stringify(handed()))).toEqual([]);
     expect(transcripts()).toEqual([]);

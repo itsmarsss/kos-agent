@@ -58,12 +58,69 @@ export const BACKUP_GIT_DIR = ".kos/backup.git";
 /** The database as a snapshot keeps it: a consistent copy, at the workspace's root. */
 export const DB_SNAPSHOT = "kos.snapshot.sqlite";
 
+/** How often the repo is tidied: after a snapshot, at most this often. */
+export const MAINTAIN_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Unreachable objects younger than this stay: one a snapshot is writing
+ * right now is unreachable until its commit lands.
+ */
+const PRUNE_EXPIRE = "1.day.ago";
+
+/** The whole tidy-up's time budget; a step still running past it is killed. */
+const MAINTAIN_BUDGET_MS = 10 * 60 * 1000;
+
+/** After a tidy-up that failed, how long until the next may try. */
+const MAINTAIN_RETRY_MS = 60 * 60 * 1000;
+
+/** In the git dir: when the repo may next be tidied, in ms since the epoch. */
+const MAINTAINED = "kos-maintained";
+
+/** An index.lock this old is left by a git that died, not one still running. */
+const STALE_LOCK_MS = 60 * 60 * 1000;
+
+/** Room for git's output: a large workspace's ls-files or status runs to megabytes. */
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+/** Of a snapshot's skipped files, how many a note names, and how much of each name. */
+const NOTE_NAMES = 20;
+const NOTE_NAME_MAX = 200;
+
+/**
+ * A snapshot's skipped files, said in a line bound for the owner's notice,
+ * Discord's upkeep thread and a terminal. The names are anyone's to write:
+ * each is inline code, stripped of control characters, backticks and the
+ * <, > and @ that make a mention, and cut short, so a file called <@id>
+ * neither pings nor formats.
+ */
+export function unreadableNote(skipped: readonly string[]): string {
+  const shown = skipped.slice(0, NOTE_NAMES).map((name) => {
+    const plain = name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "").replace(/[`<>@]/g, "");
+    return `\`${plain.length > NOTE_NAME_MAX ? `${plain.slice(0, NOTE_NAME_MAX)}...` : plain}\``;
+  });
+  const more = skipped.length > NOTE_NAMES ? ` and ${skipped.length - NOTE_NAMES} more` : "";
+  return `backed up all but ${skipped.length} unreadable: ${shown.join(", ")}${more}`;
+}
+
+/** What one snapshot did. */
+export interface SnapshotTaken {
+  /** The commit, or null when nothing changed. */
+  sha: string | null;
+  /** Files git could not read, left out of this snapshot; their last committed copy stays as it was. */
+  skipped: string[];
+}
+
 export class WorkspaceBackup {
+  private upkeep: Promise<boolean> | null = null;
+  /** Git commands of this instance still running: a lock is only cleared when none is. */
+  private running = 0;
+
   constructor(
     private readonly root: string,
     private readonly author: BackupAuthor = { name: "KOS", email: "kos@local" },
     /** The live database, copied into DB_SNAPSHOT before each commit. */
     private readonly db?: Pick<Db, "backup">,
+    private readonly now: () => number = Date.now,
   ) {}
 
   /** The database copied whole through SQLite's backup API, then moved into place, so a snapshot never holds half of one. */
@@ -87,8 +144,14 @@ export class WorkspaceBackup {
     return join(this.root, BACKUP_GIT_DIR);
   }
 
-  private git(args: string[]): Promise<{ stdout: string; stderr: string }> {
-    return exec("git", [`--git-dir=${this.gitDir}`, `--work-tree=${this.root}`, ...args], { cwd: this.root });
+  private async git(args: string[], timeout = 0): Promise<{ stdout: string; stderr: string }> {
+    this.running++;
+    try {
+      // LC_ALL=C: git's messages in English whatever the host's language, so the ones read here parse.
+      return await exec("git", [`--git-dir=${this.gitDir}`, `--work-tree=${this.root}`, ...args], { cwd: this.root, timeout, maxBuffer: GIT_MAX_BUFFER, env: { ...process.env, LC_ALL: "C" } });
+    } finally {
+      this.running--;
+    }
   }
 
   /**
@@ -115,6 +178,8 @@ export class WorkspaceBackup {
       // init leaves a .git file at the root naming the repo; the repo is found by its path alone.
       rmSync(join(this.root, ".git"), { force: true });
       await this.git(["config", "core.worktree", this.root]);
+      // A new repo holds no garbage: its first tidy is a full interval away.
+      writeFileSync(join(this.gitDir, MAINTAINED), String(this.now() + MAINTAIN_EVERY_MS));
     }
   }
 
@@ -206,15 +271,37 @@ export class WorkspaceBackup {
 
   /** Commit the current workspace state. Returns the sha, or null if unchanged. */
   async snapshot(message?: string): Promise<string | null> {
-    const msg = message ?? `snapshot ${new Date().toISOString()}`;
+    return (await this.take(message)).sha;
+  }
+
+  /**
+   * Commit the current workspace state, saying what it had to leave out.
+   * Then, in the background, the repo is tidied if it is due (maintain).
+   */
+  async take(message?: string): Promise<SnapshotTaken> {
+    try {
+      return await this.commit(message ?? `snapshot ${new Date().toISOString()}`);
+    } finally {
+      // A failed snapshot leaves the most garbage, so it is tidied after too. Never awaited: a snapshot taken in a turn does not wait on a repack.
+      void this.maintain().catch(() => undefined);
+    }
+  }
+
+  private async commit(msg: string): Promise<SnapshotTaken> {
     // Before add, because a folder that gained its own repo since the last
     // snapshot is exactly the case that used to break this.
     this.syncExcludes();
+    this.clearStaleLock();
     await this.copyDb();
     await this.untrackUnkept();
-    await this.git(["add", "-A"]);
-    const { stdout: status } = await this.git(["status", "--porcelain"]);
-    if (status.trim() === "") return null;
+    const skipped = await this.addWorkspace();
+    // The database copy, by far the largest file, is added only once the
+    // rest of the workspace went in (addWorkspace says why).
+    if (existsSync(join(this.root, DB_SNAPSHOT))) await this.git(["add", "--", DB_SNAPSHOT]);
+    else await this.git(["rm", "-q", "--cached", "--ignore-unmatch", "--", DB_SNAPSHOT]);
+    // What is staged, not the work tree: a skipped file still differs there.
+    const { stdout: staged } = await this.git(["diff", "--cached", "--name-only"]);
+    if (staged.trim() === "") return { sha: null, skipped };
     await this.git([
       "-c",
       `user.name=${this.author.name}`,
@@ -226,7 +313,96 @@ export class WorkspaceBackup {
       msg,
     ]);
     const { stdout } = await this.git(["rev-parse", "HEAD"]);
-    return stdout.trim();
+    return { sha: stdout.trim(), skipped };
+  }
+
+  /**
+   * Stage the workspace but the database copy. Returns the files git could not read.
+   *
+   * Every file add hashes is written as an object before the index is, so
+   * an add that fails partway or is killed leaves what it hashed
+   * unreachable (maintain prunes it). One unreadable file used to fail the
+   * add, and with it every snapshot after, until someone noticed: now the
+   * add is retried past it, and the snapshot says what it left out.
+   */
+  private async addWorkspace(): Promise<string[]> {
+    const add = ["add", "-A", "--", ".", `:(exclude)${DB_SNAPSHOT}`];
+    try {
+      await this.git(add);
+      return [];
+    } catch {
+      try {
+        await this.git([...add.slice(0, 2), "--ignore-errors", ...add.slice(2)]);
+        return [];
+      } catch (err) {
+        // With --ignore-errors, git indexes what it can and exits 1 naming the
+        // rest. A file's name can hold a newline and so a line of its own: only
+        // a name git also still lists as not staged counts.
+        const stderr = (err as { stderr?: string }).stderr ?? "";
+        const named = [...stderr.matchAll(/^error: unable to index file '(.+)'$/gm)].map((m) => m[1] ?? "");
+        const unstaged = new Set(
+          [
+            (await this.git(["ls-files", "-z", "-m", "--", ".", `:(exclude)${DB_SNAPSHOT}`])).stdout,
+            (await this.git(["ls-files", "-z", "--others", "--exclude-standard", "--", ".", `:(exclude)${DB_SNAPSHOT}`])).stdout,
+          ].flatMap((out) => out.split("\0")),
+        );
+        const skipped = named.filter((name) => unstaged.has(name));
+        if (skipped.length === 0) throw err;
+        return skipped;
+      }
+    }
+  }
+
+  /**
+   * Remove an index.lock a killed git left behind, which would fail every
+   * add after it. Only when old, and only when no git of this instance runs;
+   * a git another process is running would not hold its lock an hour.
+   */
+  private clearStaleLock(): void {
+    const lock = join(this.gitDir, "index.lock");
+    if (this.running > 0 || !existsSync(lock)) return;
+    if (Date.now() - statSync(lock).mtimeMs >= STALE_LOCK_MS) rmSync(lock, { force: true });
+  }
+
+  /**
+   * Tidy the repo, at most once per MAINTAIN_EVERY_MS: pack loose objects,
+   * then prune unreachable ones older than PRUNE_EXPIRE, which is what an
+   * aborted snapshot leaves (each a whole database copy). Git's own auto gc
+   * never got to them: it waits for thousands of loose objects, and prunes
+   * only after two weeks. Nothing reachable from a ref, a reflog or the index
+   * is pruned, so every snapshot list() shows can still be restored. Resolves
+   * whether it ran; a call while one runs joins it. A failure is logged,
+   * and tried again after MAINTAIN_RETRY_MS rather than a day later.
+   */
+  maintain(): Promise<boolean> {
+    this.upkeep ??= this.tidy().finally(() => {
+      this.upkeep = null;
+    });
+    return this.upkeep;
+  }
+
+  private async tidy(): Promise<boolean> {
+    if (!existsSync(this.gitDir)) return false;
+    const stamp = join(this.gitDir, MAINTAINED);
+    const due = existsSync(stamp) ? Number(readFileSync(stamp, "utf8")) : Number.NaN;
+    const now = this.now();
+    // A stamp further out than one interval was written by a clock since set back: stale.
+    if (now < due && due - now <= MAINTAIN_EVERY_MS) return false;
+    // Stamped first: a run that overruns is not retried on every snapshot.
+    writeFileSync(stamp, String(now + MAINTAIN_EVERY_MS));
+    const deadline = Date.now() + MAINTAIN_BUDGET_MS;
+    const left = (): number => Math.max(1, deadline - Date.now());
+    try {
+      await this.git(["repack", "-d", "-q"], left());
+      await this.git(["prune", `--expire=${PRUNE_EXPIRE}`], left());
+      // Folds the daily packs together once there are enough of them; in the foreground, so the budget holds it.
+      await this.git(["-c", "gc.autoDetach=false", "gc", "--auto", "--quiet"], left());
+      return true;
+    } catch (err) {
+      console.error(`[backup] upkeep failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (existsSync(this.gitDir)) writeFileSync(stamp, String(now + MAINTAIN_RETRY_MS));
+      return false;
+    }
   }
 
   async list(limit = 20): Promise<Snapshot[]> {
