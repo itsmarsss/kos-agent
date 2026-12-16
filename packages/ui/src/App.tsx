@@ -1041,6 +1041,15 @@ export function App(): React.ReactElement {
     </ErrorBoundary>
   );
 
+  /** An address that names nothing: said so under a bar that leads back up. */
+  const gone = (said: React.ReactElement, parent: string, href: string): React.ReactElement =>
+    shell(
+      <>
+        <PageBar title="Not found" crumbs={[{ label: parent, href }]} />
+        {said}
+      </>,
+    );
+
   if (route.name === "missing") {
     return shell(
       <>
@@ -1148,7 +1157,7 @@ export function App(): React.ReactElement {
     const slug = route.slug;
     // No such project: said in words with the way back, not a rail of chats to start in it.
     if (projectsRead && !projects.some((p) => p.slug === slug)) {
-      return shell(<NotFound what="project" name={slug} back={{ label: "Back to Projects", href: hrefFor({ name: "projects" }) }} />);
+      return gone(<NotFound what="project" name={slug} back={{ label: "Back to Projects", href: hrefFor({ name: "projects" }) }} />, "Projects", hrefFor({ name: "projects" }));
     }
     return shell(
       <ChatsPage
@@ -1226,7 +1235,7 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "builds") {
-    if (buildFound === "gone") return shell(<NotFound what="build" name={`#${route.id}`} back={{ label: "Back to Builds", href: hrefFor({ name: "builds" }) }} />);
+    if (buildFound === "gone") return gone(<NotFound what="build" name={`#${route.id}`} back={{ label: "Back to Builds", href: hrefFor({ name: "builds" }) }} />, "Builds", hrefFor({ name: "builds" }));
     return shell(
       <BuildsPage
         deciding={deciding}
@@ -1245,7 +1254,7 @@ export function App(): React.ReactElement {
      */
     const name = route.blob;
     // No such blob: said in its page's place, not a blob page stood up around a name.
-    if (blobFound === "gone") return shell(<NotFound what="blob" name={name} back={{ label: "Back to Blobs", href: hrefFor({ name: "blobs" }) }} />);
+    if (blobFound === "gone") return gone(<NotFound what="blob" name={name} back={{ label: "Back to Blobs", href: hrefFor({ name: "blobs" }) }} />, "Blobs", hrefFor({ name: "blobs" }));
     return shell(
       <ChatsPage
         conversations={conversations}
@@ -1295,7 +1304,7 @@ export function App(): React.ReactElement {
 
   if (route.name === "settings") {
     if (route.section !== undefined && !isSettingsTab(route.section)) {
-      return shell(<NotFound what="setting" name={route.section} back={{ label: "Back to Settings", href: hrefFor({ name: "settings" }) }} />);
+      return gone(<NotFound what="setting" name={route.section} back={{ label: "Back to Settings", href: hrefFor({ name: "settings" }) }} />, "Settings", hrefFor({ name: "settings" }));
     }
     return shell(
       <SettingsPage
@@ -1343,7 +1352,7 @@ export function App(): React.ReactElement {
     // A schedule linked to that is not there: said so, rather than the list as if the link had worked.
     const wanted = route.job?.trim().toLowerCase();
     if (wanted && read.has("crons") && !crons.some((c) => c.name.toLowerCase() === wanted || String(c.id) === wanted)) {
-      return shell(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />);
+      return gone(<NotFound what="schedule" name={route.job!} back={{ label: "Back to Schedule", href: hrefFor({ name: "crons" }) }} />, "Schedule", hrefFor({ name: "crons" }));
     }
     // Yours first, then KOS's own (kos.backup, kos.memory and the rest):
     // the two were interleaved by id, so the owner's three sat among six
@@ -1531,7 +1540,7 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "inbox") {
-    if (approvalFound === "gone") return shell(<NotFound what="approval" name={`#${route.id}`} back={{ label: "Back to Inbox", href: hrefFor({ name: "inbox" }) }} />);
+    if (approvalFound === "gone") return gone(<NotFound what="approval" name={`#${route.id}`} back={{ label: "Back to Inbox", href: hrefFor({ name: "inbox" }) }} />, "Inbox", hrefFor({ name: "inbox" }));
     return shell(
       <InboxPage
         data={inbox}

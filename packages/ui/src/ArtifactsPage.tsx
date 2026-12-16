@@ -642,6 +642,7 @@ export function ArtifactViewer({
   if (missing && !record) {
     return (
       <div className="artifact-view">
+        <PageBar title="Not found" crumbs={[{ label: "Artifacts", href: "#/artifacts" }]} />
         <NotFound what="artifact" name={id} back={{ label: `Back to ${backTo}`, onClick: onBack }} />
       </div>
     );
