@@ -93,10 +93,16 @@ describe("Settings, System's version and updates", () => {
     expect(screen.getByText("Needs a hand update")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(true);
     const steps = document.querySelector(".update-hand-steps")?.textContent ?? "";
-    expect(steps).toContain(`sudo git -C /srv/kos/src diff HEAD ${NEW} -- docker-compose.yml scripts/vm/update.sh`);
-    expect(steps).toContain(`sudo git -C /srv/kos/src merge --ff-only ${NEW}`);
-    expect(steps).toContain("setup.sh --auto-update --yes");
-    expect(steps).toContain("kosc up -d");
+    // Generic: no commit and no file from the status, which the container writes.
+    expect(steps).not.toContain(NEW);
+    expect(steps).not.toContain("update.sh");
+    expect(steps).toContain('g log --stat --summary HEAD..origin/"$b"');
+    expect(steps).toContain("g diff HEAD origin/\"$b\" -- scripts/vm docker '*Dockerfile*' '*compose*' .dockerignore .github");
+    expect(steps).toContain('g merge --ff-only origin/"$b"');
+    expect(steps).toContain("setup.sh --print-deploy");
+    expect(steps).toMatch(/setup\.sh --auto-update\n/);
+    expect(steps).not.toContain("--yes");
+    expect(screen.getByText(/not on this page, which KOS itself serves/)).toBeTruthy();
   });
 
   it("says when the updater has gone quiet", async () => {

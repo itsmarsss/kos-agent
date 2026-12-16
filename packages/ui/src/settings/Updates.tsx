@@ -48,21 +48,26 @@ function lastWords(status: UpdateStatus): string | null {
 }
 
 /**
- * The commands for an update the updater will not take by itself: it
- * changes what runs as root on the VM, so the owner reads it first. `host`
- * is the name this dashboard is reached by, the VM's.
+ * The commands for an update the updater will not take by itself. The same
+ * for every update: they name no commit and no file from the status, which
+ * the container writes (and a container that is not KOS's own could serve
+ * this page). They resolve the branch's head on the VM, show the whole
+ * change and the files that build or run as root, and deploy only after
+ * the owner read what Compose would run. `host` is the name the browser
+ * reached the dashboard by.
  */
-export function handSteps(sha: string, files: string[], host: string): string {
-  const src = "sudo git -C /srv/kos/src";
-  const plain = files.map((f) => f.replace(/ \(a symlink\)$/, "")).filter((f) => /^[A-Za-z0-9._/-]+$/.test(f));
+export function handSteps(host: string): string {
   return [
     `ssh <you>@${host}`,
-    `${src} fetch -q origin`,
-    plain.length === files.length && files.length ? `${src} diff HEAD ${sha} -- ${plain.join(" ")}` : `${src} diff --stat HEAD ${sha}`,
-    `${src} merge --ff-only ${sha}`,
-    // Deploys the Compose file and the updater from the checkout, seals them, builds.
-    "sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes",
-    "kosc config | less",
+    "g() { sudo git -c core.fsmonitor= -c core.hooksPath=/dev/null -C /srv/kos/src \"$@\"; }",
+    'b=$(g symbolic-ref --short HEAD) && g fetch origin "$b"',
+    'g log --stat --summary HEAD..origin/"$b"',
+    "g diff HEAD origin/\"$b\" -- scripts/vm docker '*Dockerfile*' '*compose*' .dockerignore .github",
+    'g merge --ff-only origin/"$b"',
+    "# what Compose would run, before anything is deployed:",
+    "sudo bash /srv/kos/src/scripts/vm/setup.sh --print-deploy | less",
+    "# it asks before it changes anything:",
+    "sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update",
     "kosc up -d",
   ].join("\n");
 }
@@ -104,7 +109,6 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   const busy = progress(status, view.requested);
   // An update the updater holds for the owner: one that changes Compose, an image, the updater or CI, or a Compose project it refused.
   const heldSha = available && available.held.length > 0 ? available.sha : status?.last?.result === "held" && status.last.to && status.last.to !== version?.sha ? status.last.to : null;
-  const heldFiles = heldSha && available?.sha === heldSha ? available.held : [];
   const updateNow = (): void => {
     void api.updateNow().then(
       (v) => {
@@ -159,11 +163,9 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                   below: (
                     <div className="update-hand">
                       <p>
-                        {heldFiles.length
-                          ? `It changes ${heldFiles.join(", ")}: what runs as root on the VM, or the checks that let an update through. KOS does not take that by itself. Read it, then on the VM:`
-                          : "The VM's updater found the deployed Compose project or the checkout's git config changed. Read them, then on the VM:"}
+                        An update changes what builds or runs as root on the VM, or the VM's setup changed, so KOS does not take it by itself. These steps are the same for every update: read the change on the VM, from GitHub, not on this page, which KOS itself serves.
                       </p>
-                      <pre className="update-hand-steps">{handSteps(heldSha, heldFiles, window.location.hostname)}</pre>
+                      <pre className="update-hand-steps">{handSteps(window.location.hostname)}</pre>
                     </div>
                   ),
                 }
