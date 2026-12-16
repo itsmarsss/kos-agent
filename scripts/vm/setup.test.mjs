@@ -33,8 +33,8 @@ echo "KEY $fpr" >"$out"`,
   getent: `echo "docker:x:999:"`,
   timedatectl: `echo Europe/Berlin`,
   ss: `true`,
-  mountpoint: `[ -e "$state/mounted" ]`,
-  mount: `touch "$state/mounted"`,
+  findmnt: `cat "$state/mounted" 2>/dev/null`,
+  mount: `echo "/dev/loop0 ext4" >"$state/mounted"`,
   fallocate: `for a; do f="$a"; done; : >"$f"`,
   "mkfs.ext4": `true`,
   chown: `mkdir -p "$state/owner"; echo "$1" >"$state/owner/$(echo "$2" | tr / _)"`,
@@ -150,8 +150,8 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
       "Tailscale signing key from https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg",
       "/etc/apt/sources.list.d/tailscale.list",
       "apt-get install tailscale",
-      "make a 80G ext4 image at /srv/kos.img",
-      "add /srv/kos to /etc/fstab (/srv/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2)",
+      "make a 80G ext4 image at /var/lib/kos.img",
+      "add /srv/kos to /etc/fstab (/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2)",
       "mount /srv/kos",
       "make /srv/kos/workspace",
       "/srv/kos/workspace and /srv/kos/home to 10001:10001, 700",
@@ -180,7 +180,7 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(readFileSync(join(root, ".stub/authkey-seen"), "utf8")).toBe(AUTHKEY);
     expect(calls()).not.toContain(AUTHKEY);
 
-    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toContain("/srv/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2\n");
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toContain("/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid,nofail 0 2\n");
     expect(readFileSync(join(root, "etc/apt/sources.list.d/docker.list"), "utf8")).toBe(
       "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n",
     );
@@ -282,6 +282,33 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     const { code, out } = setup(["--dry-run", "--size", "80G"]);
     expect(code).toBe(1);
     expect(out).toContain("already holds files");
+  });
+
+  it("leaves a disk already mounted on /srv/kos alone, whatever --size says", () => {
+    mkdirSync(join(root, "srv/kos"), { recursive: true });
+    writeFileSync(join(root, "srv/kos/keep"), "");
+    writeFileSync(join(root, ".stub/mounted"), "/dev/sdb1 ext4\n");
+    const fstab = readFileSync(join(root, "etc/fstab"), "utf8");
+    const { code, out } = setup(["--dry-run", "--size", "80G"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("ok: /srv/kos is mounted (/dev/sdb1 ext4); --size ignored");
+    expect(planned(out).join("\n")).not.toMatch(/kos\.img|fstab|mount \/srv\/kos/);
+    expect(setup(["--yes", "--size", "80G", "--host", "kos.example.net"]).code).toBe(0);
+    expect(existsSync(join(root, "var/lib/kos.img"))).toBe(false);
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toBe(fstab);
+  });
+
+  it("finds a loop image made by hand and makes no second one", () => {
+    mkdirSync(join(root, "var/lib"), { recursive: true });
+    writeFileSync(join(root, "var/lib/kos.img"), "");
+    const fstab = "LABEL=root / ext4 defaults 0 1\n/var/lib/kos.img /srv/kos ext4 loop,nodev,nosuid 0 2\n";
+    writeFileSync(join(root, "etc/fstab"), fstab);
+    writeFileSync(join(root, ".stub/mounted"), "/dev/loop3 ext4\n");
+    const { code, out } = setup(["--yes", "--size", "40G", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("ok: /srv/kos is mounted (/dev/loop3 ext4); --size ignored");
+    expect(calls()).not.toMatch(/^(fallocate|mkfs\.ext4|mount) /m);
+    expect(readFileSync(join(root, "etc/fstab"), "utf8")).toBe(fstab);
   });
 
   it("does not serve without HTTPS certificates, and says how to turn them on", () => {

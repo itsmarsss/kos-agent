@@ -43,7 +43,7 @@ setup.sh`); the key is never printed.
 | `--serve` | serve the dashboard and sites on the tailnet (`tailscale serve`) |
 | `--https-port N` | the dashboard's port when something else holds 443 (e.g. 10443) |
 | `--start` | start KOS once built; off by default |
-| `--size 80G` | put `/srv/kos` on a fixed-size ext4 loop file (`/srv/kos.img`) |
+| `--size 80G` | put `/srv/kos` on a fixed-size ext4 loop file (`/var/lib/kos.img`); skipped when `/srv/kos` is already a mount |
 | `--host NAME` | the name KOS is reached by, instead of the Tailscale name |
 | `--tz ZONE` | KOS's time zone, instead of the machine's |
 | `--repo URL`, `--ref REF` | another repository, branch or tag |

@@ -34,7 +34,7 @@ EOF
 
 ROOT="${KOS_SETUP_ROOT:-}"
 KOS_DIR=/srv/kos
-KOS_IMG=/srv/kos.img
+KOS_IMG=/var/lib/kos.img
 KOS_UID=10001
 KOSC=/usr/local/bin/kosc
 DASHBOARD_PORT=4317
@@ -375,24 +375,23 @@ fi
 # ---------------------------------------------------------------------------
 header "Disk for $KOS_DIR"
 
-is_mounted() {
-  mountpoint -q "$ROOT$KOS_DIR" 2>/dev/null
+# What is mounted on /srv/kos, e.g. "/dev/loop0 ext4"; empty when nothing is.
+mounted_on_kos_dir() {
+  findmnt -rn -o SOURCE,FSTYPE --mountpoint "$ROOT$KOS_DIR" 2>/dev/null || true
 }
 
-if [[ -z "$SIZE" ]]; then
-  if is_mounted; then
-    ok "$KOS_DIR is a mount of its own"
-  else
-    ok "no --size: $KOS_DIR stays on the boot disk"
-  fi
+mounted="$(mounted_on_kos_dir)"
+if [[ -n "$mounted" ]]; then
+  # Any device: a loop file made by hand, a disk or a block volume. Never a second image.
+  ok "$KOS_DIR is mounted ($mounted)${SIZE:+; --size ignored}"
+elif [[ -z "$SIZE" ]]; then
+  ok "no --size: $KOS_DIR stays on the boot disk"
 else
   fstab_line="$KOS_IMG $KOS_DIR ext4 loop,nodev,nosuid,nofail 0 2"
   if [[ -e "$ROOT$KOS_IMG" ]]; then
     ok "$KOS_IMG exists (not resized)"
     # The image is KOS's whole disk, env file included: root's alone.
     ensure_perms "$KOS_IMG" 0:0 600
-  elif is_mounted; then
-    die "$KOS_DIR is already a mount (a block volume?); run without --size"
   elif [[ -d "$ROOT$KOS_DIR" && -n "$(ls -A "$ROOT$KOS_DIR")" ]]; then
     die "$KOS_DIR already holds files, which mounting a new disk over it would hide; move them away or run without --size"
   else
@@ -403,11 +402,7 @@ else
   else
     act "add $KOS_DIR to /etc/fstab ($fstab_line)" sh -c 'printf "%s\n" "$1" >>"$2"' _ "$fstab_line" "$ROOT/etc/fstab"
   fi
-  if is_mounted; then
-    ok "$KOS_DIR is mounted"
-  else
-    act "mount $KOS_DIR" sh -c 'mkdir -p "$1" && mount "$1"' _ "$ROOT$KOS_DIR"
-  fi
+  act "mount $KOS_DIR" sh -c 'mkdir -p "$1" && mount "$1"' _ "$ROOT$KOS_DIR"
 fi
 
 # ---------------------------------------------------------------------------
