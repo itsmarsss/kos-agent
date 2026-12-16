@@ -174,8 +174,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
       await open(width, height, mobile);
       await tap(mobile ? ".page-bar-more" : ".artifact-view-notes");
       if (mobile) {
-        await until("[...document.querySelectorAll('[role=menuitem]')].some((m) => /Notes on it/.test(m.textContent))");
-        await value("[...document.querySelectorAll('[role=menuitem]')].find((m) => /Notes on it/.test(m.textContent)).click()");
+        await until("[...document.querySelectorAll('[role^=menuitem]')].some((m) => /Notes on it/.test(m.textContent))");
+        await value("[...document.querySelectorAll('[role^=menuitem]')].find((m) => /Notes on it/.test(m.textContent)).click()");
       }
       await until("!!document.querySelector('.artifact-note')");
       const panel = await box(".artifact-notes-panel");
