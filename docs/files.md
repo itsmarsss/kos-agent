@@ -27,15 +27,23 @@ older KOS holds `kos.sqlite` itself, with its `-wal` and `-shm` as they were
 at that moment, and no `kos.snapshot.sqlite`: checked out, those three files
 are the database, and may be torn.
 
-A snapshot that fails partway (an unreadable file) or is killed leaves
-what it hashed in the repo, unreachable; the database copy is added last,
-so only once the rest went in. After a snapshot, at most once a day and in
-the background (ten-minute budget), the repo is tidied: `git repack -d`,
-`git prune --expire=1.day.ago`, then `git gc --auto`. Nothing a ref, a
-reflog or the index reaches is pruned. An install grown large before this
-can be cleaned once, with the host stopped:
-`git --git-dir=<workspace>/.kos/backup.git gc --prune=now` (the workspace
-is `~/kos-workspace` unless `KOS_WORKSPACE` says otherwise).
+A file git cannot read does not stop a snapshot: the rest is committed,
+its last committed copy stays as it was, and the snapshot names it (the
+`skipped` list of `POST /api/snapshot`, the `snapshot` command's reply, and
+a scheduled backup's run, marked partial and told as a failure is). An
+`index.lock` over an hour old, left by a git that was killed, is removed
+before the next snapshot.
+
+A snapshot killed partway leaves what it hashed in the repo, unreachable;
+the database copy is added last, so only once the rest went in. After a
+snapshot, at most once a day and in the background (ten-minute budget),
+the repo is tidied: `git repack -d`, `git prune --expire=1.day.ago`, then
+`git gc --auto`. Nothing a ref, a reflog or the index reaches is pruned. A
+tidy-up that fails is logged (`[backup] upkeep failed`) and tried again an
+hour later. The first one after an upgrade frees only loose garbage over a
+day old; an install grown large before this is cleaned once by hand, with
+the host stopped: `git --git-dir=<workspace>/.kos/backup.git gc --prune=now`
+(the workspace is `~/kos-workspace` unless `KOS_WORKSPACE` says otherwise).
 
 ## Office views
 

@@ -47,7 +47,7 @@ export interface CronServiceDeps {
   health: { failing: () => { key: string }[]; forget: (key: string) => void };
   /** Tell the caretaker how the job did, so a failure is noticed and told. */
   report: (key: string, label: string, ok: boolean, error: string | null) => void;
-  backup: { ensureRepo: () => Promise<void>; snapshot: (message: string) => Promise<unknown> };
+  backup: { ensureRepo: () => Promise<void>; take: (message: string) => Promise<{ skipped: string[] }> };
   /** Run the job in its own thread with the guarded toolbox. The kernel's. */
   run: (job: CronJob) => Promise<CronExecResult>;
   /**
@@ -160,9 +160,11 @@ export class CronService {
       // The built-in workspace backup runs outside the tool path.
       if (job.name === BACKUP_JOB && job.type === "actions") {
         await this.deps.backup.ensureRepo();
-        await this.deps.backup.snapshot("scheduled backup");
-        this.deps.runs.finish(runId, "ok");
-        this.deps.report(key, job.name, true, null);
+        const { skipped } = await this.deps.backup.take("scheduled backup");
+        // Taken, but short of files git could not read: told as a failure is, so it is fixed rather than lost.
+        const short = skipped.length > 0 ? `backed up all but ${skipped.length} unreadable: ${skipped.join(", ")}` : null;
+        this.deps.runs.finish(runId, short ? "partial" : "ok", short);
+        this.deps.report(key, job.name, short === null, short);
         return { ran: true, type: "actions", results: [] };
       }
       const result = await this.deps.run(job);
