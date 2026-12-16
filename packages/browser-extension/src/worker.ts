@@ -2,6 +2,7 @@ import { tabMap } from "@kos/browser/frames";
 import { KOS_SEED, drawingOf, eyeAt, lookOf, outline, readDashboardTheme, smoothPath, type DashboardTheme, type FaceDrawing } from "@kos/shared";
 
 import { kosAddress, parsePairing, type Pairing } from "./address.js";
+import { readCloud, type Cloud } from "./cloud.js";
 import { ENDED_KEY, HELD_KEY, afterRestart, endedFor, endedWords, helloSession, readEnded, readHeld, type Ended, type HeldSession } from "./held.js";
 import { forgetKeys, keepKeys, keysFor, newKeys, publicKey } from "./keys.js";
 import { Link, type Hello, type LinkState } from "./link.js";
@@ -148,6 +149,8 @@ let sentTheme: DashboardTheme | undefined;
 let held = new Set<string>();
 /** This extension's build, from the stamp beside its code as Chrome loaded it; none for a build from before stamps. */
 let build: Build | undefined;
+/** Set when this is KOS's cloud browser, the Chromium beside KOS on its server (cloud.ts). */
+let cloud: Cloud | undefined;
 /** How Chrome says it was installed. */
 let installType: string | undefined;
 /** The build this extension last reloaded itself into, and when, so one that comes back the same does not reload again. */
@@ -225,6 +228,7 @@ async function load(): Promise<void> {
   const local = await chrome.storage.local.get(["pairings", "paired", "settings", "held", SENT_THEME_KEY, RELOADED_KEY]);
   build = await runningBuild(area(chrome.storage.session), area(chrome.storage.local), ownBuild);
   installType = (await chrome.management.getSelf().catch(() => undefined))?.installType;
+  cloud = await ownCloud();
   const last = local[RELOADED_KEY] as Partial<Reloaded> | undefined;
   reloaded = typeof last?.build === "string" && typeof last.at === "number" ? { build: last.build, at: last.at } : undefined;
   pairings = readPairings(local["pairings"], local["paired"]);
@@ -291,6 +295,16 @@ async function ownFile(file: string): Promise<string | undefined> {
   }
 }
 
+/** Whether this is KOS's cloud browser: the cloud.json its image wrote beside the code, read. */
+async function ownCloud(): Promise<Cloud | undefined> {
+  const text = await ownFile("cloud.json");
+  try {
+    return text ? readCloud(JSON.parse(text)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The stamp the build wrote beside this extension's code (docs/computer.md, Builds). */
 async function ownBuild(): Promise<Build | undefined> {
   const text = await ownFile("build.json");
@@ -324,6 +338,7 @@ function hello(id: string): Hello {
     displays: [],
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
+    ...(cloud ? { role: "cloud" as const } : {}),
     ...(live ? { session: live } : {}),
   };
 }
@@ -1640,7 +1655,9 @@ function popupState(): PopupState {
  * Pair with a KOS, by its address and code as the popup asks, or by the link the dashboard gives: another line beside the
  * rest, or in place of the one to the same KOS, which keeps its rule about asking first.
  */
-async function pair({ url, code }: Pairing, name: string): Promise<void> {
+async function pair(given: Pairing, name: string): Promise<void> {
+  // The cloud browser reaches KOS only at its own forward, whatever address the dashboard's link names; the code is the proof.
+  const { url, code } = cloud ? { ...given, url: cloud.kos } : given;
   const keys = await newKeys();
   // Sent as plain text, a request a page may make without asking first; KOS reads it as JSON, and lets any origin read its answer.
   const res = await fetch(`${url}/api/devices/pair`, {
@@ -1653,7 +1670,8 @@ async function pair({ url, code }: Pairing, name: string): Promise<void> {
   if (body["protocol"] !== PROTOCOL || typeof body["device"] !== "string" || typeof body["hostKey"] !== "string") throw new Error("KOS answered in a way this extension does not understand; update it");
   const next: Paired = { url, device: body["device"], hostKey: body["hostKey"], name };
   const replaced = replacedBy(next, pairings);
-  const keep = replaced[0] ? asksFirst(settings, replaced[0].device) : true;
+  // Nobody sits at the cloud browser's screen to answer an ask there, so a first pairing leaves sessions to KOS's approvals.
+  const keep = replaced[0] ? asksFirst(settings, replaced[0].device) : !cloud;
   // That KOS made a new device for this pairing; the old one goes from its list, and its key with it, before the new key is kept:
   // a KOS that gave the same id again must not lose the key just kept for it.
   for (const old of replaced) {

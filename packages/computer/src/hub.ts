@@ -53,6 +53,8 @@ export interface DeviceStatus {
   build?: Build;
   /** Connected from the computer KOS runs on. */
   local?: boolean;
+  /** KOS's cloud browser, a Chromium beside KOS on its server, rather than the owner's own Chrome. */
+  cloud?: boolean;
   /** The live session on it, when there is one. */
   session?: { conversation: string; task: string; until: number; paused: boolean; target: Target };
 }
@@ -268,6 +270,7 @@ export class DeviceHub {
     this.log(`devices: ${this.named(id)} line up${app}${link.build ? ` build ${loggable(link.build.id, 40)}` : ""}${older ? ", replacing an older line" : ""}`);
     this.settleHeld(link);
     this.deps.store.seen(id);
+    if (kindOf(link.device!) === "browser" && link.device!.role !== link.role) this.deps.store.setRole(id, link.role);
     this.showFace(link);
     this.showTheme(link);
     this.changed();
@@ -419,6 +422,7 @@ export class DeviceHub {
       ...(link?.app ? { version: link.app.version, os: link.app.os } : {}),
       ...(link?.build ? { build: link.build } : {}),
       ...(link?.ready ? { local: link.local } : {}),
+      ...(this.isCloud(d) ? { cloud: true } : {}),
       ...(session ? { session: { conversation: session.conversation, task: session.task, until: session.until, paused: session.paused, target: session.target } } : {}),
     };
   }
@@ -439,6 +443,35 @@ export class DeviceHub {
     if (byId) return byId;
     const exact = devices.filter((d) => d.name.toLowerCase() === raw);
     return exact.length ? one(exact) : one(devices.filter((d) => d.name.toLowerCase().includes(raw)));
+  }
+
+  /** Whether a Chrome is KOS's cloud browser: as it says on its line now, else as it last said. */
+  isCloud(device: Device): boolean {
+    const link = this.links.get(device.id);
+    return kindOf(device) === "browser" && (link?.ready ? link.role : device.role) === "cloud";
+  }
+
+  /**
+   * The Chrome a start that names none means, by the owner's choice in
+   * Settings, Devices: the preferred kind while one of it is online, else the
+   * other kind while one is (the cloud browser falls back to the owner's
+   * Chrome, and the other way about), else the one that fits offline, so the
+   * refusal says it is offline. "ask" picks only where one Chrome is meant, as
+   * `find` does. Undefined when several could be meant.
+   */
+  defaultChrome(): Device | undefined {
+    const choice = this.deps.store.settings().browser;
+    if (choice === "ask") return this.find(undefined, "browser");
+    const chromes = this.deps.store.list().filter((d) => kindOf(d) === "browser");
+    const cloud = chromes.filter((d) => this.isCloud(d));
+    const owners = chromes.filter((d) => !this.isCloud(d));
+    const [first, second] = choice === "cloud" ? [cloud, owners] : [owners, cloud];
+    const only = (ds: Device[]): Device | undefined => (ds.length === 1 ? ds[0] : undefined);
+    for (const kind of [first, second]) {
+      const online = kind.filter((d) => this.links.get(d.id)?.ready);
+      if (online.length) return only(online);
+    }
+    return only(first) ?? only(second);
   }
 
   /** How a device's sessions are allowed: on the device itself, or through KOS's approvals. */

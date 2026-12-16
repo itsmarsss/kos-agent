@@ -654,6 +654,8 @@ export interface PairedDevice {
   build?: DeviceBuild;
   /** Connected from the computer KOS runs on. */
   local?: boolean;
+  /** KOS's cloud browser, a Chromium beside KOS on its server, rather than the owner's own Chrome. */
+  cloud?: boolean;
   update?: DeviceUpdate;
   /** A phone's: whether it gave KOS a token to push asks to, and for which of APNs' gateways. */
   push?: { on: boolean; env?: "sandbox" | "production" };
@@ -668,6 +670,8 @@ export interface ComputerSettings {
   lan: boolean;
   /** Whether a device app behind KOS's build updates on its own; KOS for Mac only once signing is set up. */
   autoUpdate: boolean;
+  /** Which Chrome KOS works in when a chat names none: its cloud browser, the owner's own, or ask. */
+  browser: "cloud" | "owner" | "ask";
 }
 
 /** Where the Wi-Fi listener for phones stands. */

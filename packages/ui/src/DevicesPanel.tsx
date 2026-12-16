@@ -51,6 +51,29 @@ function SessionRules({ settings, onChange }: { settings: ComputerSettings; onCh
   );
 }
 
+const BROWSER_CHOICES: { value: ComputerSettings["browser"]; label: string }[] = [
+  { value: "cloud", label: "The cloud browser" },
+  { value: "owner", label: "Your Chrome" },
+  { value: "ask", label: "Ask each time" },
+];
+
+/** Which paired Chrome KOS works in when a chat names none. */
+function BrowserRules({ settings, onChange }: { settings: ComputerSettings; onChange: (patch: Partial<ComputerSettings>) => void }): ReactElement {
+  return (
+    <div className="set-group device-rules">
+      <h2>Browser</h2>
+      <Field
+        group
+        className="set-field"
+        label="KOS works in"
+        hint="When a chat names no Chrome. The cloud browser while it is online, else your Chrome; your Chrome while it is online, else the cloud browser; or KOS asks you which. Naming one in a chat always wins, and the side panel works in its own Chrome."
+      >
+        <Select label="KOS works in" value={settings.browser} options={BROWSER_CHOICES} onChange={(v) => onChange({ browser: v as ComputerSettings["browser"] })} />
+      </Field>
+    </div>
+  );
+}
+
 /** Whether a device app behind KOS's build updates on its own. */
 function UpdateRules({ settings, onChange }: { settings: ComputerSettings; onChange: (patch: Partial<ComputerSettings>) => void }): ReactElement {
   return (
@@ -254,10 +277,12 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
   }
   if (!d.online) return d.lastSeen ? `Offline, last seen ${timeWords(d.lastSeen, now)}` : browser ? "Never connected. Pair it from KOS for Chrome." : "Never connected. Open KOS for Mac on it.";
   const parts = [
-    browser
+    browser && d.cloud
+      ? "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer"
+      : browser
       ? `Your own Chrome${d.os ? ` on ${d.os}` : ""}, through KOS for Chrome; not KOS's browser`
       : `Your computer${[platformName(d.platform), d.os].filter(Boolean).length ? `, ${[platformName(d.platform), d.os].filter(Boolean).join(" ")}` : ""}, through KOS for Mac`,
-    browser ? "asks in Chrome" : d.consent === "kos" ? "starts through your approvals" : "asks on the computer",
+    browser && d.consent !== "kos" ? "asks in Chrome" : d.consent === "kos" ? "starts through your approvals" : "asks on the computer",
     missing(d),
   ].filter(Boolean);
   if (d.session) {
@@ -492,6 +517,7 @@ export function DevicesPanel(): ReactElement {
         </div>
       )}
       {settings && <SessionRules settings={settings} onChange={change} />}
+      {settings && devices.some((d) => d.kind === "browser") && <BrowserRules settings={settings} onChange={change} />}
       {settings && <PhoneRules settings={settings} lan={lan} onChange={change} />}
       {push && (
         <details className="settings-more" open={push.configured || Boolean(push.problem)}>

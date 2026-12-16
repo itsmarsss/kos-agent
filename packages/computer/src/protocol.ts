@@ -26,6 +26,9 @@ export const CLOSE = {
 
 export type Consent = "device" | "kos";
 
+/** What a paired Chrome is besides the owner's own: KOS's cloud browser, which runs beside KOS on its server. */
+export type DeviceRole = "cloud";
+
 export interface Permissions {
   screen: boolean;
   input: boolean;
@@ -91,6 +94,8 @@ export interface Hello extends DeviceState {
   install?: string;
   /** KOS for Mac's proof that it runs on the computer KOS runs on (keys.ts, hereProof). */
   here?: string;
+  /** A Chrome's: `cloud` when it is KOS's cloud browser, a Chromium on KOS's server rather than the owner's own. */
+  role?: DeviceRole;
   /** The session the device held when its line last dropped: still live, or lost while it was away and why. */
   session?: HeldSession;
 }
@@ -347,6 +352,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(build ? { build } : {}),
         ...(isString(raw.install) && raw.install.length <= 20 ? { install: raw.install } : {}),
         ...(isString(raw.here) && raw.here.length <= 64 ? { here: raw.here } : {}),
+        ...(raw.role === "cloud" ? { role: "cloud" as const } : {}),
         ...(held ? { session: held } : {}),
         consent,
         permissions,

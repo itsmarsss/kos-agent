@@ -118,6 +118,7 @@ export function deviceRoutes(
           if (body.unattended !== undefined) patch.unattended = body.unattended === true;
           if (body.lan !== undefined) patch.lan = body.lan === true;
           if (body.autoUpdate !== undefined) patch.autoUpdate = body.autoUpdate === true;
+          if (body.browser !== undefined) patch.browser = body.browser as ComputerSettings["browser"];
           let next: ComputerSettings;
           try {
             next = hub.updateSettings(patch);
