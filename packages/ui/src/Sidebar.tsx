@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
 
-import type { Status } from "./api.js";
+import type { KosVersion, Status } from "./api.js";
 import { useEdgeFade } from "./edgefade.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
 import { swipedShut, watchEdgeSwipe } from "./touch.js";
+import { commitDay, commitUrl } from "./version.js";
 
 /**
  * The shell's left edge: where you are, where else you can be, and whether
@@ -321,8 +322,32 @@ export function Sidebar({
               )}
             </span>
           </a>
+          {/* The commit KOS runs, on GitHub: what an update would move from. */}
+          {status?.version && <VersionLine version={status.version} />}
         </div>
       </aside>
     </>
+  );
+}
+
+/** The footer's version: the short commit, linked when KOS knows where it lives, and its day. */
+function VersionLine({ version }: { version: KosVersion }): ReactElement {
+  const day = commitDay(version.date);
+  const url = commitUrl(version, version.sha);
+  const words = (
+    <>
+      <span className="side-version-sha">{version.short}</span>
+      {day && <span> · {day}</span>}
+    </>
+  );
+  const title = `KOS runs commit ${version.short}${version.branch ? ` of ${version.branch}` : ""}${day ? `, from ${day}` : ""}`;
+  return url ? (
+    <a className="side-version" href={url} target="_blank" rel="noreferrer" title={`${title}. Opens it on GitHub.`}>
+      {words}
+    </a>
+  ) : (
+    <span className="side-version" title={title}>
+      {words}
+    </span>
   );
 }

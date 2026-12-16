@@ -25,6 +25,9 @@ sudo bash setup.sh --ref "$ref" --serve --dry-run    # what it would do; changes
 sudo bash setup.sh --ref "$ref" --serve
 ```
 
+Add `--auto-update` to have KOS keep itself up to date (Updates, below);
+that needs the checkout on a branch, so `--ref main`.
+
 `main` works as the ref too, but then what you read is whatever `main` was
 at that moment.
 
@@ -68,6 +71,9 @@ another repository than `--repo`.
 | `--tz ZONE` | KOS's time zone, instead of the machine's |
 | `--repo URL`, `--ref REF` | another repository; a branch, tag or commit |
 | `--no-ts-ssh` | log Tailscale in without Tailscale SSH |
+| `--auto-update` | install the updater: KOS updates itself at night or from Settings (Updates, below) |
+| `--no-auto-update` | turn the updater off; its files stay |
+| `--print-deploy` | print the Compose file a run would deploy (against the deployed one) and the project it resolves to; changes nothing |
 | `--dry-run` | print the plan, change nothing |
 | `--yes` | do not ask first |
 
@@ -99,6 +105,185 @@ The script ends with this list, minus what is done:
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
 
-Updating later: run the script again with the new `--ref` (it moves the
-checkout and rebuilds, keeping the image before as `kos:previous`), then
+## Updates
+
+By hand: run the script again with the new `--ref` (it moves the checkout
+and rebuilds, keeping the image before as `kos:previous`), then
 `kosc up -d` when no chat is mid-turn.
+
+Or let KOS update itself. On the VM, from a checkout on `main`:
+
+```bash
+sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes
+```
+
+It installs `/usr/local/sbin/kos-update` (a copy of the checkout's
+`scripts/vm/update.sh`, root's) and three systemd units: a timer every five
+minutes, a path unit that starts it at once when Settings asks, and the
+service they start. It is idempotent; run it again after an update that
+changed `update.sh` to install the newer one. `--no-auto-update` turns it
+off. Without the script, the same by hand:
+
+```bash
+sudo install -m 0755 /srv/kos/src/scripts/vm/update.sh /usr/local/sbin/kos-update
+# the three units as setup.sh writes them (its Updates step), into /etc/systemd/system, then:
+sudo systemctl daemon-reload && sudo systemctl enable --now kos-update.timer kos-update.path
+```
+
+**First: no GitHub write credential on the VM.** An update is code from
+`main` run as root on the VM (its build, its Compose file) and as KOS. The
+checks that gate it are the commit's own workflows, so whoever can push to
+`main` can make them pass. KOS on the VM, its home, its vault and its env
+file must hold no token or key that can push to the repository or change
+its settings or Actions: a compromised KOS holding one would update the VM
+to anything it liked. Keep such credentials on your own machines.
+
+**Compose never reads the checkout.** `kosc` runs
+`docker compose -f /srv/kos/deploy/docker-compose.yml --project-directory /srv/kos/deploy`:
+a root-owned copy of the checkout's `docker-compose.yml` that only
+`setup.sh`, run by hand, writes. No Compose file of the checkout configures
+anything, and an override there (`docker-compose.override.yml`,
+`compose.override.yaml`) is never loaded. Only the build reads the checkout
+(`KOS_BUILD_CONTEXT=/srv/kos/src`, the Dockerfiles there). Paths the
+Compose file leaves relative land in `/srv/kos/deploy`, never the
+checkout. An install from before this: run `setup.sh --auto-update` once,
+which makes `/srv/kos/deploy`, rewrites `kosc` and seals both.
+
+What it does, each time it runs:
+
+- **When.** Every night in the hour Settings, System sets (04:00 at
+  first, in KOS's `TZ` from `/srv/kos/env`), and when you press Update now
+  there. Each keeps trying for an hour, then gives up and says why. The
+  nightly update is on until you turn it off in Settings.
+- **Only after CI.** It fetches the checkout's branch and asks GitHub's
+  public API, without a token, for every page of the check runs and check
+  suites of the new head (a suite of an App that ran nothing on it left
+  out). It moves on only when there is at least one of each and every one
+  finished `success`: a failed, cancelled, pending or missing check, an
+  unreachable GitHub or its rate limit, and it does not touch the checkout.
+  No code of the new commit runs before that. It only fast-forwards: never
+  on local changes, a detached checkout (a tag or commit), or a branch
+  rewritten on origin.
+- **Never what builds or runs as root.** A commit that changes any
+  Dockerfile, any Compose file anywhere (`*compose*.yml` or `.yaml`, so a
+  new one is held too, for you to deploy), `docker/`, `.dockerignore`,
+  `scripts/vm/` or `.github/workflows/`, or that adds, changes or removes a
+  symlink anywhere, is not taken, at night or on Update now (which the
+  container asks for, so it is no proof of you): it waits for your hand.
+  The paths come from `git diff --no-renames --raw -z`, so a rename or an
+  odd file name cannot hide one, and a diff git cannot make holds the
+  update too. Control characters in a name never reach the journal or the
+  status. Settings, System says "Needs a hand
+  update" with the commands, and you are told once on your phone, the
+  dashboard and Discord.
+- **The deployed project, as deployed.** Before it builds and again
+  before it starts KOS, the Compose project as Compose resolves it
+  (`kosc config`, parsed as KOS's uid) must be the one `setup.sh` sealed,
+  but for the version build arguments and the environment (keys rotate).
+  Anything else waits for your hand.
+- **Git as root, guarded.** Before any git command it checks that the
+  checkout's `.git`, `.git/config` and `.git/hooks` are root's and that the
+  config and hooks are as `setup.sh` sealed them, with no `include` or
+  `includeIf` (refused at the seal and before every run); git then runs with no
+  system or global config, no fsmonitor, no hooks and no LFS filters, the
+  checkout alone trusted. A planted fsmonitor or hook never runs as root.
+- **Room first.** It fetches and builds only with 5 GB free under
+  `/srv/kos` and under Docker's root; else it says how much is free.
+- **Build while KOS runs.** `kosc build`. A build that fails leaves the
+  checkout on the new commit, the running KOS as it was, and says so; the
+  nightly update does not try that commit again, Update now does. The
+  image before is kept as `kos:previous`; once KOS runs well on the new one,
+  the image that was `kos:previous` before goes, so images do not pile up.
+- **Restart only when idle.** It reads `/api/status` on loopback with the
+  dashboard token and restarts (`kosc up -d --no-build`) only when no chat
+  is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
+  is never started: the image is built and left. After a restart it waits
+  for `/api/health`.
+- **Tells you.** The KOS that starts tells you on your phone, the
+  dashboard and Discord, as your notification settings say: "KOS updated to
+  `<commit>`. Unlock the vault." Every restart locks a passphrase vault, so
+  the dashboard's Needs you lists it too.
+- **One at a time** (`flock` on `/run/kos-update/lock`), logged to
+  journald: `journalctl -u kos-update`. A failed build's last lines are
+  there; the status KOS reads has only the updater's own words.
+
+**A hand update.** The same steps for every update, as Settings shows
+them. They name no commit and no file: Settings is served by KOS, whose
+status the container writes, so read the change on the VM, from GitHub,
+never on the dashboard.
+
+```bash
+g() { sudo git -c core.fsmonitor= -c core.hooksPath=/dev/null -C /srv/kos/src "$@"; }
+b=$(g symbolic-ref --short HEAD) && g fetch origin "$b"
+g log --stat --summary HEAD..origin/"$b"     # every commit, its files, any symlink or mode change
+g diff HEAD origin/"$b" -- scripts/vm docker '*Dockerfile*' '*compose*' .dockerignore .github
+g merge --ff-only origin/"$b"
+sudo bash /srv/kos/src/scripts/vm/setup.sh --print-deploy | less   # what Compose would run; changes nothing
+sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update           # asks before it changes anything
+kosc up -d
+```
+
+`setup.sh` refuses a `docker-compose.yml` in the checkout that is a
+symlink. Run without `--yes`, it asks first; if origin moved since you
+read the diff, it fast-forwards there too, so read again if a day passed.
+
+**Going back.** Retagging alone is not enough: the build reads the
+checkout, which an update left on the new commit (the deployed Compose
+file changes only by hand). The
+commit before is the last result's "from" in Settings, or the old image's
+label:
+
+```bash
+prev=$(sudo docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' kos:previous)
+sudo git -C /srv/kos/src checkout -q --detach "$prev"
+sudo docker tag kos:previous kos:local && kosc up -d --no-build   # or kosc up -d --build
+```
+
+The detached checkout also pauses the updater: it refuses a checkout not
+on a branch. Once a fixed commit is on `main`,
+`sudo git -C /srv/kos/src checkout -q main` lets it go on (or turn the
+nightly update off in Settings first, or `setup.sh --no-auto-update`).
+
+**Checks to run once on the VM.** The updater drops to uid 10001 with
+`setpriv --reset-env`; `setup.sh --auto-update` gives that uid a system
+user (`kosupd`, no login, home `/nonexistent`) when it has none. That it
+works:
+
+```bash
+sudo setpriv --reuid=10001 --regid=10001 --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs --reset-env -- id
+# uid=10001(kosupd) gid=10001(...) groups=10001(...)
+```
+
+**The cloud's metadata service.** A build (`RUN` steps of a Dockerfile)
+and the containers can reach the cloud's instance metadata at
+169.254.169.254 over Docker's bridge, as any process on the VM can. On
+Oracle Cloud give the VM no instance principal: no dynamic group and no
+policy naming it, so its metadata holds no credentials. Or block it for
+containers: `sudo iptables -I DOCKER-USER -d 169.254.169.254 -j REJECT`
+(kept with `netfilter-persistent save`).
+
+**The units.** The service runs with `ProtectSystem=strict` (writable:
+`/srv/kos`, KOS's home under it (setup.sh refuses a `KOS_HOST_HOME`
+elsewhere), Docker's socket, its own `/var/lib/kos-update` and
+`/run/kos-update`), `ProtectHome`, `PrivateTmp`, `NoNewPrivileges` and
+`UMask=0077`, with git's and Docker's own files under `/var/lib/kos-update`
+(`HOME`, `DOCKER_CONFIG`). If `kosc build` or `up` fails there and not from
+a shell, `journalctl -u kos-update` says which path it was refused; widen
+`ReadWritePaths` in `/etc/systemd/system/kos-update.service` and tell us.
+At most 12 starts in 10 minutes: past that systemd starts none until the
+10 minutes are up, then the timer goes on. The path unit stops watching
+after 10 triggers in a minute (`sudo systemctl restart kos-update.path`
+brings it back); the timer still runs every five minutes.
+
+Why the dashboard can ask for this: it cannot run anything on the VM, and
+the container has no Docker socket (the docker group is root). It writes a
+request into a folder of KOS's own home (`~/.kos/update/requests/request.json`:
+a version, the action `update`, a time and a name, nothing else), which the
+updater reads as KOS's uid (no capabilities, no groups, a clean
+environment), parses as that uid, and removes; one it cannot remove is
+ignored, and none is taken twice. The only thing a request can ask is what
+the timer would do anyway, sooner: the same branch, the same CI, idle and
+hand-update rules. The nightly setting (`config.json`: on or off and an
+hour) is taken the same way, field by field. What the updater says back
+(`status.json`) is shown, never obeyed. [security.md](security.md), The
+container on a VM, has the rest.

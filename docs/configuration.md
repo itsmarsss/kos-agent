@@ -65,6 +65,11 @@ KOS_APNS_KEY_FILE=       the APNs .p8 key that pushes asks to paired iPhones, ou
 KOS_APNS_KEY_ID=         that key's 10-character id
 KOS_APNS_TEAM_ID=        the Apple developer team's 10-character id
 KOS_APNS_TOPIC=          KOS for iPhone's bundle id
+KOS_VERSION_SHA=         the commit the image was built from; kosc and scripts/vm/setup.sh pass it, with the three below, as build arguments (Version, below)
+KOS_VERSION_DATE=        that commit's date, ISO 8601
+KOS_VERSION_BRANCH=      the branch it was built on
+KOS_VERSION_REPO=        the checkout's origin; a GitHub one links the commit
+KOS_UPDATE_DIR=          where KOS and the VM's updater leave each other files, default ~/.kos/update (docs/vm.md, Updates)
 ```
 
 Every request that changes something carries this boot's write key
@@ -107,6 +112,28 @@ runs `shell.run` there unasked. KOS's browser never works a tab that is on
 its dashboard.
 Apps the agent runs are served on the sites server's origin, never the
 dashboard's, without your token, key or cookies.
+
+### Version
+
+The sidebar, under the health line, and Settings, System show the commit
+KOS runs and its date, linked to it on GitHub. In the container the image
+carries it: `kosc build` (and `scripts/vm/setup.sh`) read the checkout's
+commit, date, branch and origin and pass them as the Dockerfile's
+`KOS_VERSION_*` build arguments, which the image keeps as environment
+variables and as the `org.opencontainers.image.revision` label; the image
+never holds `.git`. A plain `docker compose build` passes none, and the
+version shows as not known; to pass them by hand:
+
+```bash
+KOS_VERSION_SHA=$(git rev-parse HEAD) KOS_VERSION_DATE=$(git log -1 --format=%cI) \
+KOS_VERSION_BRANCH=$(git symbolic-ref -q --short HEAD) KOS_VERSION_REPO=$(git remote get-url origin) \
+docker compose build
+```
+
+On a Mac the host reads the same from the checkout it runs from, once at
+start. `/api/status` answers it as `version` (`sha`, `short`, `date`,
+`branch`, `repo`), with `available` (`sha`, `count`) when the VM's updater
+has seen a newer commit whose checks passed ([vm.md](vm.md), Updates).
 
 Computer use and pairing a device: [computer.md](computer.md).
 

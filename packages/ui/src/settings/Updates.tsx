@@ -1,0 +1,204 @@
+import { Pill, SettingsCard, Switch, toast, useInstantSetting, type Tone } from "@kos/kit";
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
+
+import { api, type UpdateStatus, type UpdateView } from "../api.js";
+import { Select } from "../Select.js";
+import { commitCount, commitDay, commitUrl, compareUrl } from "../version.js";
+import { Note, Row } from "./rows.js";
+
+const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, "0")}:00` }));
+const hourWords = (h: number): string => `${String(h).padStart(2, "0")}:00`;
+
+/** A time the updater wrote, said as the footer says a day, with the time. */
+function when(ms: number | null): string {
+  if (ms === null) return "";
+  const at = new Date(ms);
+  return `${commitDay(at.toISOString()) ?? ""}, ${at.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}
+
+/** What the updater is doing, in a pill, while it is doing something. */
+function progress(status: UpdateStatus | null, requested: number | null): { tone: Tone; words: string } | null {
+  if (status?.state === "building") return { tone: "warn", words: "Building" };
+  if (status?.state === "starting") return { tone: "warn", words: "Restarting" };
+  if (status?.state === "waiting") return { tone: "warn", words: "Waiting" };
+  if (requested !== null || status?.requested) return { tone: "warn", words: "Asked for" };
+  return null;
+}
+
+/** The last update, in a line. */
+function lastWords(status: UpdateStatus): string | null {
+  const last = status.last;
+  if (!last) return null;
+  const to = last.to ? last.to.slice(0, 7) : "";
+  const at = when(last.finished);
+  switch (last.result) {
+    case "updated":
+      return `Updated to ${to}, ${at}.`;
+    case "built":
+      return `Built ${to}, ${at}, not started: ${last.error ?? "KOS was not running"}.`;
+    case "failed":
+      return `Failed, ${at}: ${last.error ?? "see journalctl -u kos-update"}.`;
+    case "refused":
+      return `Not updated, ${at}: ${last.error ?? "refused"}.`;
+    case "skipped":
+      return `Skipped, ${at}: ${last.error ?? "it waited too long"}.`;
+    case "held":
+      return `Waiting for you, ${at}: ${to} ${last.error ?? "needs a hand update"}.`;
+  }
+}
+
+/**
+ * The commands for an update the updater will not take by itself. The same
+ * for every update: they name no commit and no file from the status, which
+ * the container writes (and a container that is not KOS's own could serve
+ * this page). They resolve the branch's head on the VM, show the whole
+ * change and the files that build or run as root, and deploy only after
+ * the owner read what Compose would run. `host` is the name the browser
+ * reached the dashboard by.
+ */
+export function handSteps(host: string): string {
+  return [
+    `ssh <you>@${host}`,
+    "g() { sudo git -c core.fsmonitor= -c core.hooksPath=/dev/null -C /srv/kos/src \"$@\"; }",
+    'b=$(g symbolic-ref --short HEAD) && g fetch origin "$b"',
+    'g log --stat --summary HEAD..origin/"$b"',
+    "g diff HEAD origin/\"$b\" -- scripts/vm docker '*Dockerfile*' '*compose*' .dockerignore .github",
+    'g merge --ff-only origin/"$b"',
+    "# what Compose would run, before anything is deployed:",
+    "sudo bash /srv/kos/src/scripts/vm/setup.sh --print-deploy | less",
+    "# it asks before it changes anything:",
+    "sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update",
+    "kosc up -d",
+  ].join("\n");
+}
+
+/**
+ * The version KOS runs, and on a VM with the updater, updating it
+ * (docs/vm.md, Updates): Update now, the nightly hour, what happened last.
+ * The dashboard cannot run anything on the VM; it leaves the updater a
+ * request, and reads back what the updater says.
+ */
+export function UpdatesCard({ contained }: { contained: boolean }): ReactElement | null {
+  const [view, setView] = useState<UpdateView | null>(null);
+  const read = useCallback(() => {
+    void api.update().then(setView, () => undefined);
+  }, []);
+  // Read again while the tab is open, so an update's progress shows as it goes.
+  useEffect(() => {
+    read();
+    const t = window.setInterval(read, 3000);
+    return () => window.clearInterval(t);
+  }, [read]);
+
+  const tz = view?.status?.tz ?? "the VM's time zone";
+  const enabled = useInstantSetting<boolean>({
+    value: view?.config.enabled ?? true,
+    save: (on) => api.saveUpdateConfig({ enabled: on }).then((v) => (setView(v), v.config.enabled)),
+    words: (on) => (on ? "Nightly update on" : "Nightly update off"),
+    note: (on) => (on ? `At ${hourWords(view?.config.hour ?? 4)}, ${tz}.` : "Update now still works."),
+  });
+  const hour = useInstantSetting<number>({
+    value: view?.config.hour ?? 4,
+    save: (h) => api.saveUpdateConfig({ hour: h }).then((v) => (setView(v), v.config.hour)),
+    words: (h) => `Nightly update at ${hourWords(h)}`,
+    note: () => tz,
+  });
+
+  if (!view) return null;
+  const { version, status, available } = view;
+  const busy = progress(status, view.requested);
+  // An update the updater holds for the owner: one that changes Compose, an image, the updater or CI, or a Compose project it refused.
+  const heldSha = available && available.held.length > 0 ? available.sha : status?.last?.result === "held" && status.last.to && status.last.to !== version?.sha ? status.last.to : null;
+  const updateNow = (): void => {
+    void api.updateNow().then(
+      (v) => {
+        setView(v);
+        toast.success(available ? "Update asked for" : "Check asked for", { description: "The VM takes it within a minute. It updates once main's checks passed and no chat is running." });
+      },
+      (err: unknown) => toast.error(err),
+    );
+  };
+  const changes = version && available ? compareUrl(version, version.sha, available.sha) : null;
+  const versionUrl = version ? commitUrl(version, version.sha) : null;
+  const day = commitDay(version?.date ?? null);
+  const lastLine = status ? lastWords(status) : null;
+
+  let note: ReactNode = null;
+  if (busy && status?.detail) note = <Note>{`Updating: ${status.detail}. KOS restarts when it is built; the page reconnects on its own.`}</Note>;
+  else if (status?.problem) note = <Note>{status.problem}</Note>;
+  else if (view.installed && !view.running) note = <Note>{`The updater has not checked in since ${when(status?.tick ?? null)}. On the VM: sudo systemctl status kos-update.timer`}</Note>;
+
+  return (
+    <SettingsCard title={contained || view.installed ? "Version and updates" : "Version"} {...(note ? { note } : {})}>
+      <Row
+        label="Version"
+        description={version ? [day, version.branch ? `on ${version.branch}` : null].filter(Boolean).join(", ") || "The commit KOS was built from." : "Not known: this KOS was built without its commit (kosc build sets it)."}
+      >
+        {version &&
+          (versionUrl ? (
+            <a className="setting-value setting-value--mono" href={versionUrl} target="_blank" rel="noreferrer" title="Opens the commit on GitHub">
+              {version.short}
+            </a>
+          ) : (
+            <span className="setting-value setting-value--mono">{version.short}</span>
+          ))}
+      </Row>
+      {view.installed ? (
+        <>
+          <Row
+            label="Updates"
+            pills={
+              busy ? (
+                <Pill tone={busy.tone}>{busy.words}</Pill>
+              ) : heldSha ? (
+                <Pill tone="warn">Needs a hand update</Pill>
+              ) : available ? (
+                <Pill tone="accent">{`Update available: ${commitCount(available.count)}`}</Pill>
+              ) : (
+                <Pill tone="ok">Up to date</Pill>
+              )
+            }
+            {...(heldSha
+              ? {
+                  below: (
+                    <div className="update-hand">
+                      <p>
+                        An update changes what builds or runs as root on the VM, or the VM's setup changed, so KOS does not take it by itself. These steps are the same for every update: read the change on the VM, from GitHub, not on this page, which KOS itself serves.
+                      </p>
+                      <pre className="update-hand-steps">{handSteps(window.location.hostname)}</pre>
+                    </div>
+                  ),
+                }
+              : {})}
+            description={
+              <>
+                {status?.checkedAt ? `Checked ${when(status.checkedAt)}.` : "Not checked yet."}{" "}
+                {changes && (
+                  <a className="link" href={changes} target="_blank" rel="noreferrer">
+                    What changed
+                  </a>
+                )}
+              </>
+            }
+          >
+            <button type="button" className={`btn btn--sm${available && !heldSha ? " btn--primary" : ""}`} disabled={busy !== null || heldSha !== null} onClick={updateNow}>
+              {available ? "Update now" : "Check now"}
+            </button>
+          </Row>
+          <Row
+            label="Update every night"
+            more="Only to the head of the branch the VM's checkout is on, only once every GitHub check on it passed, and only while no chat is mid-turn. A build that fails leaves KOS as it is. Every update restarts KOS, which locks the vault: you are told on your phone to unlock it."
+            description={enabled.value ? `At ${hourWords(hour.value)}, ${tz}, when there is an update.` : "Off: KOS updates only when you press Update now."}>
+            <Switch label="Update every night" on={enabled.value} onChange={enabled.set} />
+          </Row>
+          <Row label="Nightly hour" description={`${tz}, KOS's time zone.`} more="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
+            <Select label="Nightly hour" value={String(hour.value)} options={HOURS} disabled={!enabled.value} onChange={(h) => hour.set(Number(h))} />
+          </Row>
+          {lastLine && <Row label="Last update" description={lastLine} />}
+        </>
+      ) : (
+        contained && <Row label="Updates" description="By hand: no updater on this VM. To have KOS update itself, run scripts/vm/setup.sh --auto-update on the VM (docs/vm.md, Updates)." />
+      )}
+    </SettingsCard>
+  );
+}
