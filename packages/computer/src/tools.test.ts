@@ -174,16 +174,16 @@ describe("the computer tools", () => {
   });
 
   it("start a session with no Chrome named in the one the owner chose, and say which it is", async () => {
-    const { call, hub, module } = setup();
+    const { call, hub, module, tools } = setup();
     const chromes = [
       { name: "Chrome on macOS", cloud: false },
       { name: "Cloud browser", cloud: true },
     ].map(({ name, cloud }) => {
       const fake = new FakeDevice();
-      fake.id = hub.pair({ code: hub.issueCode().code, name, platform: "chrome", publicKey: fake.publicKey }).device;
+      fake.id = hub.pair({ code: hub.issueCode(cloud ? "cloud" : "device").code, name, platform: "chrome", publicKey: fake.publicKey }).device;
       fake.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000 } }));
       hub.accept(fake.socket);
-      fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "Linux" }, permissions: { tabs: true }, displays: [], ...(cloud ? { role: "cloud" } : {}) });
+      fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "Linux" }, permissions: { tabs: true }, displays: [] });
       return fake;
     });
     await new Promise((r) => setTimeout(r, 0));
@@ -196,6 +196,12 @@ describe("the computer tools", () => {
     expect(chromes[0]!.calls).toEqual([]);
     expect(started).toMatch(/^Working in KOS's cloud browser \(Cloud browser\).*watch, take over or stop it in the cloud browser's viewer/s);
     await call("chrome.end");
+    // The Chrome is pinned by id before the call is judged, so the yes and the run mean one device.
+    const stamp = tools.get("chrome.start")!.risk!.stamp!;
+    expect(await stamp({ task: "t" })).toEqual({ task: "t", chrome: chromes[1]!.id });
+    hub.updateSettings({ browser: "owner" });
+    expect(await stamp({ task: "t", chrome: chromes[1]!.id })).toEqual({ task: "t", chrome: chromes[1]!.id });
+    expect(await stamp({ task: "t" })).toEqual({ task: "t", chrome: chromes[0]!.id });
     hub.updateSettings({ browser: "ask" });
     expect(module.paired()).toContain("The owner chose to be asked which browser to use");
     await expect(attendance.run(true, () => call("chrome.start", { task: "find a flight" }))).rejects.toThrow(/chose to be asked which browser.*Paired:/s);

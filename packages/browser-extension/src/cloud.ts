@@ -5,11 +5,12 @@
  * That image writes `cloud.json` into the build it loads, naming the address
  * the container reaches KOS at, a port on its own loopback forwarded to KOS
  * over the compose network. Every other build carries an empty one, and is
- * the owner's own Chrome. A cloud browser says so in its hello, so KOS tells
- * it apart from the owner's Chrome; pairs with that address whatever the
- * pasted link names, since the link carries the dashboard's tailnet name,
- * which the container cannot reach; and leaves a new pairing's sessions to
- * KOS's approvals, since nobody sits at its screen to answer an ask there.
+ * the owner's own Chrome. A cloud browser pairs with that address whatever
+ * the pasted link names, since the link carries the dashboard's tailnet
+ * name, which the container cannot reach; and leaves a new pairing's
+ * sessions to KOS's approvals, since nobody sits at its screen to answer an
+ * ask there. KOS knows it for the cloud browser by the code it pairs with,
+ * never by anything it says.
  */
 
 import { kosAddress } from "./address.js";

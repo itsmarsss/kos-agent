@@ -36,7 +36,9 @@ import type { DeviceEvent, PanelMessage, PanelMethod } from "./protocol.js";
  * place. A turn taken somewhere else, on the dashboard say, is told as it
  * goes too, the way Discord's thread is. Every device
  * paired with this KOS is the owner's, since only the owner can make a
- * pairing code, so each is a sender the owner speaks as.
+ * pairing code, so each is a sender the owner speaks as: all but KOS's
+ * cloud browser, which runs unwatched on a server and is only a session
+ * target, so none of its chat, approvals or dashboard reach this panel.
  */
 
 /** Where a panel is drawn: its surface, the devices it is on, its chat's name before it has one, and where the owner was. */
@@ -135,6 +137,9 @@ const QUOTE_FROM_MAX = 300;
 /** The longest message the panel sends, and how much of the chat it is shown. */
 const MAX_TEXT = 20_000;
 const SHOWN = 200;
+/** Asks remembered as shown on a panel, for deciding; an ask settles long before this many more are asked. */
+const SHOWN_ASKS_KEPT = 500;
+
 /** How many waiting asks a glance carries. */
 const GLANCE_ASKS = 10;
 /** How many of the newest step pictures ride with the chat as it is drawn; older ones come from the device's own cache, or not at all. */
@@ -204,6 +209,8 @@ export class DevicePanel implements ChannelAdapter {
   private stopping: ((conversation: string) => void) | undefined;
   /** Told each time the last turn in the panel's chats ends. */
   private readonly settled = new Set<() => void>();
+  /** The approvals this panel showed its devices, by id, with the chat each is for: the only ones a device here may decide. */
+  private readonly shownAsks = new Map<string, string>();
   /** The state each chat's devices were last told, so a change is told once. */
   private readonly told = new Map<string, string>();
   /** Files on their way from each device, ahead of the words they go with. */
@@ -307,7 +314,7 @@ export class DevicePanel implements ChannelAdapter {
   /** A chat's model changed elsewhere (the dashboard, a fallback), or the default for every chat: the devices showing it redraw the chip. */
   modelChanged(conversation?: string): void {
     if (conversation !== undefined && conversation !== this.deps.current()?.id) return;
-    for (const device of this.hub?.list().filter((d) => d.online && d.kind === this.place.kind) ?? []) void this.modelsTo(device.id, () => this.deps.models?.());
+    for (const device of this.devices().filter((d) => d.online)) void this.modelsTo(device.id, () => this.deps.models?.());
   }
 
   /** A chat's mode changed elsewhere (the dashboard, Auto ending with its task): the devices showing it redraw. */
@@ -371,11 +378,13 @@ export class DevicePanel implements ChannelAdapter {
   async requestApproval(_recipient: string, req: ApprovalRequest): Promise<void> {
     const chat = req.asker?.conversationId;
     if (!chat || chat !== this.deps.current()?.id) return;
+    this.showAsk(req.id, chat);
     await this.everyDevice("chat.ask", { chat, approval: approvalOf(req) });
     this.tellState();
   }
 
   async settleApproval(id: string, outcome: ApprovalOutcome): Promise<void> {
+    this.shownAsks.delete(id);
     await this.everyDevice("chat.settled", { approval: id, outcome });
     this.tellState();
   }
@@ -612,7 +621,10 @@ export class DevicePanel implements ChannelAdapter {
     await this.show(device);
     const chat = this.deps.current();
     if (!chat) return;
-    for (const req of this.deps.waiting?.(chat.id) ?? []) await this.tell(device, "chat.ask", { chat: chat.id, approval: approvalOf(req) });
+    for (const req of this.deps.waiting?.(chat.id) ?? []) {
+      this.showAsk(req.id, chat.id);
+      await this.tell(device, "chat.ask", { chat: chat.id, approval: approvalOf(req) });
+    }
     const running = this.running;
     if (running?.conversation === chat.id) {
       if (running.said) await this.tell(device, "chat.status", this.statusOf(chat.id, { said: running.said, taken: true, command: false, since: running.since }));
@@ -680,6 +692,10 @@ export class DevicePanel implements ChannelAdapter {
       }
       case "chat.decide":
         if (typeof data["approval"] === "string" && typeof data["approved"] === "boolean") {
+          if (!this.mayDecide(data["approval"])) {
+            this.said(device, `chat.decide for approval ${loggable(data["approval"])}: not one this panel showed, refused`);
+            return;
+          }
           const remember = data["approved"] && data["remember"] === true;
           const code = data["approved"] && typeof data["code"] === "string" ? { code: data["code"] } : {};
           void this.decisions?.({ id: data["approval"], approved: data["approved"], deciderId: device, ...(remember ? { remember } : {}), ...code });
@@ -787,8 +803,32 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /** A device of the kind this panel is drawn on: a Chrome's words are never the Mac window's, nor the other way round. */
+  /** The devices this panel is drawn on: of its kind, never KOS's cloud browser, which speaks for nobody. */
+  private devices(): ReturnType<DeviceHub["list"]> {
+    return this.hub?.list().filter((d) => d.kind === this.place.kind && !d.cloud) ?? [];
+  }
+
   private isMine(id: string): boolean {
-    return this.hub?.list().some((d) => d.id === id && d.kind === this.place.kind) ?? false;
+    return this.devices().some((d) => d.id === id);
+  }
+
+  /** An ask shown on this panel's devices, kept until it settles; the oldest go past a few hundred. */
+  private showAsk(id: string, chat: string): void {
+    this.shownAsks.set(id, chat);
+    while (this.shownAsks.size > SHOWN_ASKS_KEPT) this.shownAsks.delete(this.shownAsks.keys().next().value!);
+  }
+
+  /**
+   * Whether a device's yes or no may settle an approval. KOS for Chrome and
+   * KOS for Mac decide only what their panel showed for the chat it shows
+   * now, never another chat's. A phone is the owner's decider for every
+   * ask (its glance lists them all and each is pushed to its lock screen),
+   * so it may decide any that is open.
+   */
+  private mayDecide(id: string): boolean {
+    if (this.place.kind === "phone") return true;
+    const chat = this.deps.current()?.id;
+    return chat !== undefined && this.shownAsks.get(id) === chat;
   }
 
   /** Said to a device, which shows it if its panel is open; one that is off is not told. */
@@ -804,7 +844,7 @@ export class DevicePanel implements ChannelAdapter {
 
   /** Said to every device of the panel's kind that is on, but the one left out. */
   private async everyDevice(method: PanelMethod, params: Record<string, unknown>, except?: string): Promise<void> {
-    const on = this.hub?.list().filter((d) => d.kind === this.place.kind && d.online && d.id !== except) ?? [];
+    const on = this.devices().filter((d) => d.online && d.id !== except);
     await Promise.all(on.map((d) => this.tell(d.id, method, params)));
   }
 }

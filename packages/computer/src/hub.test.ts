@@ -64,12 +64,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A KOS for Chrome paired and connected, saying in its hello whether it is KOS's cloud browser. */
+/** A KOS for Chrome paired and connected, with a cloud browser's code or a device's. */
 async function chromeAs(hub: DeviceHub, name: string, cloud: boolean): Promise<FakeDevice> {
   const fake = new FakeDevice();
-  fake.id = hub.pair({ code: hub.issueCode().code, name, platform: "chrome", publicKey: fake.publicKey }).device;
+  fake.id = hub.pair({ code: hub.issueCode(cloud ? "cloud" : "device").code, name, platform: "chrome", publicKey: fake.publicKey }).device;
   hub.accept(fake.socket);
-  fake.hello({ ...CHROME_APP, ...(cloud ? { role: "cloud" } : {}) });
+  fake.hello(CHROME_APP);
   await Promise.resolve();
   return fake;
 }
@@ -122,29 +122,31 @@ describe("the Chrome KOS works in when none is named", () => {
     expect(alone.defaultChrome()?.id).toBe(gone.id);
   });
 
-  it("knows an offline cloud browser by what it last said, and forgets it once it says it is not one", async () => {
+  it("is a cloud browser by the code it paired with, offline too, and never by its own word", async () => {
     const { hub, store } = setup();
     const cloud = await chromeAs(hub, "Cloud browser", true);
     cloud.drop();
     await settle();
     expect(store.get(cloud.id)?.role).toBe("cloud");
     expect(hub.list()[0]?.cloud).toBe(true);
-    hub.accept(cloud.socket);
-    cloud.hello(CHROME_APP);
-    await Promise.resolve();
-    expect(store.get(cloud.id)?.role).toBeUndefined();
-    expect(hub.list()[0]?.cloud).toBeUndefined();
-  });
-
-  it("is never a computer that says it is a cloud browser", async () => {
-    const { hub, store } = setup();
+    // A Chrome paired with a device's code that says in its hello it is one is still the owner's own.
     const fake = new FakeDevice();
-    fake.id = hub.pair({ code: hub.issueCode().code, name: "Studio MacBook", platform: "macos", publicKey: fake.publicKey }).device;
+    fake.id = hub.pair({ code: hub.issueCode().code, name: "Chrome", platform: "chrome", publicKey: fake.publicKey }).device;
     hub.accept(fake.socket);
-    fake.hello({ role: "cloud" });
+    fake.hello({ ...CHROME_APP, role: "cloud" });
     await Promise.resolve();
     expect(store.get(fake.id)?.role).toBeUndefined();
-    expect(hub.defaultChrome()).toBeUndefined();
+    expect(hub.list().find((d) => d.id === fake.id)?.cloud).toBeUndefined();
+  });
+
+  it("refuses a cloud browser's code to anything but a Chrome, without spending it", () => {
+    const { hub } = setup();
+    const { code } = hub.issueCode("cloud");
+    const mac = new FakeDevice();
+    expect(() => hub.pair({ code, name: "Studio MacBook", platform: "macos", publicKey: mac.publicKey })).toThrow(/pairs KOS's cloud browser/);
+    const chrome = new FakeDevice();
+    const paired = hub.pair({ code, name: "Cloud browser", platform: "chrome", publicKey: chrome.publicKey });
+    expect(hub.list().find((d) => d.id === paired.device)?.cloud).toBe(true);
   });
 });
 

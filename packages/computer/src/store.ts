@@ -76,7 +76,7 @@ export interface Device {
   publicKey: string;
   pairedAt: number;
   lastSeen: number | null;
-  /** KOS's cloud browser, as the Chrome last said in its hello; none for the owner's own. */
+  /** KOS's cloud browser, set by the code it paired with; none for the owner's own devices. */
   role?: DeviceRole;
 }
 
@@ -149,17 +149,17 @@ export class DeviceStore {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
-    // Added with the cloud browser: a store made before it has no role column.
+    // Added with the cloud browser: a store made before it has no role column, and its devices are none of them cloud browsers.
     const columns = this.db.prepare(`PRAGMA table_info(devices)`).all() as { name: string }[];
     if (!columns.some((c) => c.name === "role")) this.db.exec(`ALTER TABLE devices ADD COLUMN role TEXT`);
   }
 
-  add(input: { name: string; platform: string; publicKey: string }): Device {
+  add(input: { name: string; platform: string; publicKey: string; role?: DeviceRole }): Device {
     const id = `dev_${randomBytes(9).toString("base64url")}`;
     const name = this.unique(cleanName(input.name) || "Computer");
     this.db
-      .prepare(`INSERT INTO devices (id, name, platform, public_key, paired_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(id, name, input.platform.slice(0, 20), input.publicKey, this.now());
+      .prepare(`INSERT INTO devices (id, name, platform, public_key, paired_at, role) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(id, name, input.platform.slice(0, 20), input.publicKey, this.now(), input.role ?? null);
     return this.get(id)!;
   }
 
@@ -184,11 +184,6 @@ export class DeviceStore {
 
   list(): Device[] {
     return (this.db.prepare(`SELECT * FROM devices ORDER BY paired_at`).all() as Row[]).map(toDevice);
-  }
-
-  /** What a Chrome said it is when it connected, kept so an offline one is still told apart. */
-  setRole(id: string, role: DeviceRole | undefined): void {
-    this.db.prepare(`UPDATE devices SET role = ? WHERE id = ?`).run(role ?? null, id);
   }
 
   rename(id: string, name: string): Device | undefined {

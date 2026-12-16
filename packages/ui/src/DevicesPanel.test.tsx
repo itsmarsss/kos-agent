@@ -204,6 +204,16 @@ describe("the Devices panel", () => {
     expect(set).toHaveBeenCalledWith({ autoUpdate: false });
   });
 
+  it("makes a cloud browser's code apart from a device's, with its own steps", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
+    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000 });
+    render(<DevicesPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add the cloud browser" }));
+    expect(made).toHaveBeenCalledWith(true);
+    expect(await screen.findByText(/It pairs as KOS's cloud browser/)).toBeTruthy();
+    expect(screen.queryByText("Open KOS for Mac")).toBeNull();
+  });
+
   it("offers the browser KOS works in only once a Chrome is paired, and keeps the choice", async () => {
     const settings = { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" as const };
     const chrome: PairedDevice = { ...laptop, id: "dev_3", name: "Cloud browser", platform: "chrome", kind: "browser", cloud: true };

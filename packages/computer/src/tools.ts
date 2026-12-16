@@ -527,6 +527,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     },
     why: "works in the owner's own Chrome, signed in as them",
     startsSession: true,
+    // The Chrome judged is the Chrome started: resolved once, by id, before the ask, so a choice or a line that changes between the yes and the run moves nothing.
+    stamp: (input) => {
+      const device = chromeFor(deps.caller(), str(input.chrome));
+      return device ? { ...input, chrome: device.id } : input;
+    },
   };
 
   /**

@@ -395,7 +395,12 @@ function PairingCode({ code, now, onDone }: { code: DeviceCode; now: number; onD
           ? `This code works once, for ${left} more minute${left === 1 ? "" : "s"}.`
           : "This code has expired. Make another."}
       </p>
-      {left > 0 && (
+      {left > 0 && code.cloud && (
+        <p className="hint">
+          In the cloud browser's viewer: open KOS for Chrome from the puzzle piece, paste the link from Copy link, name it Cloud browser, and Pair. It pairs as KOS's cloud browser: KOS works in it, and nothing typed or decided there speaks for you.
+        </p>
+      )}
+      {left > 0 && !code.cloud && (
         <ol className="device-steps hint">
           <li>On this Mac: press Open KOS for Mac below, and it pairs on its own.</li>
           <li>On another Mac: open KOS for Mac, choose Add a KOS, and paste the link from Copy link. Or type this KOS's address, {origin}, and the code.</li>
@@ -409,9 +414,11 @@ function PairingCode({ code, now, onDone }: { code: DeviceCode; now: number; onD
         </p>
       )}
       <div className="set-inline">
-        <a className="btn btn--primary btn--sm" href={link}>
-          Open KOS for Mac
-        </a>
+        {!code.cloud && (
+          <a className="btn btn--primary btn--sm" href={link}>
+            Open KOS for Mac
+          </a>
+        )}
         <button type="button" className="btn btn--sm" onClick={() => copy("link", link)}>
           {copied === "link" ? "Link copied" : "Copy link"}
         </button>
@@ -488,9 +495,9 @@ export function DevicesPanel(): ReactElement {
     void api.setPush(patch).then(setPush, (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
-  const add = (): void => {
+  const add = (cloud: boolean): void => {
     setJoined(null);
-    void api.deviceCode().then(setCode, (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+    void api.deviceCode(cloud).then((made) => setCode(cloud ? { ...made, cloud } : made), (err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   };
 
   if (error) return <p className="hint">{error}</p>;
@@ -511,8 +518,11 @@ export function DevicesPanel(): ReactElement {
         <PairingCode code={code} now={now} onDone={() => setCode(null)} />
       ) : (
         <div className="set-inline" data-field="Add a device">
-          <button type="button" className="btn btn--sm" onClick={add}>
+          <button type="button" className="btn btn--sm" onClick={() => add(false)}>
             Add a device
+          </button>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => add(true)}>
+            Add the cloud browser
           </button>
         </div>
       )}

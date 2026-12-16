@@ -5,7 +5,7 @@ import type { DashboardTheme, FaceDrawing } from "@kos/shared";
 import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
-import { PairingCodes, type PairingCode } from "./pairing.js";
+import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
 import { BROWSER_PLATFORM, CLOSE, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
@@ -186,8 +186,9 @@ export class DeviceHub {
     return () => this.deviceListeners.delete(listener);
   }
 
-  issueCode(): PairingCode {
-    return this.codes.issue();
+  /** A code for any device, or one that pairs KOS's cloud browser: the owner's choice, made behind the dashboard's token. */
+  issueCode(kind: CodeKind = "device"): PairingCode {
+    return this.codes.issue(kind);
   }
 
   /**
@@ -208,9 +209,12 @@ export class DeviceHub {
     if (this.codes.shutOut(source)) throw new PairError(403, "that code is wrong or has expired; make a new one in KOS");
     // Already paired, with a code that is right: the code is kept for the owner to pair it again once it is removed.
     if (this.deps.store.byKey(publicKey) && this.codes.has(code)) throw new PairError(409, "this device is already paired");
+    // A cloud browser's code pairs a Chrome alone, refused before it is spent.
+    const cloud = this.codes.kindOf(code) === "cloud";
+    if (cloud && platform !== BROWSER_PLATFORM) throw new PairError(400, "that code pairs KOS's cloud browser, a Chrome; make a device code in KOS");
     if (!this.codes.redeem(code, source)) throw new PairError(403, "that code is wrong or has expired; make a new one in KOS");
     if (this.deps.store.byKey(publicKey)) throw new PairError(409, "this device is already paired");
-    const device = this.deps.store.add({ name, platform, publicKey });
+    const device = this.deps.store.add({ name, platform, publicKey, ...(cloud ? { role: "cloud" as const } : {}) });
     this.changed();
     return { device: device.id, hostKey: this.deps.hostKey.publicKey, protocol: PROTOCOL_VERSION };
   }
@@ -270,7 +274,6 @@ export class DeviceHub {
     this.log(`devices: ${this.named(id)} line up${app}${link.build ? ` build ${loggable(link.build.id, 40)}` : ""}${older ? ", replacing an older line" : ""}`);
     this.settleHeld(link);
     this.deps.store.seen(id);
-    if (kindOf(link.device!) === "browser" && link.device!.role !== link.role) this.deps.store.setRole(id, link.role);
     this.showFace(link);
     this.showTheme(link);
     this.changed();
@@ -445,10 +448,13 @@ export class DeviceHub {
     return exact.length ? one(exact) : one(devices.filter((d) => d.name.toLowerCase().includes(raw)));
   }
 
-  /** Whether a Chrome is KOS's cloud browser: as it says on its line now, else as it last said. */
-  isCloud(device: Device): boolean {
-    const link = this.links.get(device.id);
-    return kindOf(device) === "browser" && (link?.ready ? link.role : device.role) === "cloud";
+  /**
+   * Whether a Chrome is KOS's cloud browser: paired with a cloud browser's
+   * code, as its row says. Never its own word: such a device is a session
+   * target only, and speaks for nobody (panel.ts).
+   */
+  isCloud(device: Pick<Device, "platform" | "role">): boolean {
+    return kindOf(device) === "browser" && device.role === "cloud";
   }
 
   /**

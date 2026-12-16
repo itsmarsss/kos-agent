@@ -338,7 +338,6 @@ function hello(id: string): Hello {
     displays: [],
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
-    ...(cloud ? { role: "cloud" as const } : {}),
     ...(live ? { session: live } : {}),
   };
 }

@@ -131,6 +131,8 @@ export function deviceRoutes(
         }
         case `POST ${PREFIX}/pairings`: {
           // While phones may pair over Wi-Fi, the code carries where and how a phone reaches KOS.
+          // KOS's cloud browser has a code of its own, so its pairing, not its word, makes it a session target only.
+          if (body.cloud === true) return ok(hub.issueCode("cloud"));
           const forPhone = lan?.pairing();
           return ok({ ...hub.issueCode(), ...(forPhone ? { lan: forPhone } : {}) });
         }

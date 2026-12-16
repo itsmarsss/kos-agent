@@ -708,6 +708,8 @@ export interface DeviceCode {
   expiresAt: number;
   /** While phones may pair over Wi-Fi: where a phone reaches KOS, and the certificate it pins. */
   lan?: { url: string; urls: string[]; pin: string; words: string };
+  /** Made for KOS's cloud browser, as the owner asked: the dashboard's own note, not the server's word. */
+  cloud?: boolean;
 }
 
 /** What a job's runs have cost, once it has run. */
@@ -2254,7 +2256,8 @@ export const api = {
   devices: () => get<{ devices: PairedDevice[]; settings: ComputerSettings; lan?: LanStatus; push?: PushStatus }>("/api/devices"),
   setPush: (patch: Partial<PushSettings>) => post<PushStatus>("/api/devices/push", patch),
   setComputerSettings: (patch: Partial<ComputerSettings>) => post<ComputerSettings>("/api/devices/settings", patch),
-  deviceCode: () => post<DeviceCode>("/api/devices/pairings"),
+  /** A code for any device, or one that pairs KOS's cloud browser, which is then only ever a session target. */
+  deviceCode: (cloud = false) => post<DeviceCode>("/api/devices/pairings", cloud ? { cloud: true } : {}),
   renameDevice: (id: string, name: string) => post<PairedDevice>("/api/devices/rename", { id, name }),
   removeDevice: (id: string) => post<{ removed: string }>("/api/devices/remove", { id }),
   stopDevice: (id: string) => post<{ stopped: boolean }>("/api/devices/stop", { id }),
