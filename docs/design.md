@@ -165,6 +165,14 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 - Card padding 12 by 14, its rows 10 apart; sections 14 apart, a label 8
   above its card.
 - Button 6.5 by 12, chip 5.5 by 10, field 8 by 10, pill 3 by 8.
+- A phone (under 640 px) has one tighter scale, declared once in the
+  dashboard's `:root` and read by the kit: gutter 12 (`--page-gutter`), a
+  card's, a settings card's and a panel's insets 10 by 12 (`--card-pad-y`,
+  `--card-pad-x`), sections 12 apart (`--stack-gap`), an empty list's box 16
+  by 12 (`--empty-pad`), a sheet's sides 12 (`--sheet-x`). A desk declares
+  none of them, so each piece keeps its own there. A chat's thread and
+  composer sit 4 inside the gutter. Only the room shrinks: targets stay 44
+  and words their size.
 
 ## Elevation
 
@@ -459,7 +467,13 @@ the window draws it natively, and shows LaTeX as written.
   the field borderless inside it, the chips under it (model, mode, context,
   the app in front), and a 30 px round send button in the accent, `line`
   with a `faint` arrow when there is nothing to send. The whole box takes
-  the focus ring. Its hint, in `faint`, is "Message <who>, / for commands,
+  the focus ring. On a phone, padded 6 (10 at its start), its controls are
+  one row: attach, voice, the model by its short name (`briefModel`: an
+  id's maker and date go, "claude-opus-4-8" is "opus-4-8") cut at its end
+  before anything else gives way, the mode (in Ask the chip alone, its
+  press opening the menu), memory and Send; the meter's figure is said in
+  memory's panel instead, and the thinking chip leaves the row (the default
+  from Settings, Models holds). Its hint, in `faint`, is "Message <who>, / for commands,
   @ to name things", on one line, cut short when the box is narrow.
 - **Chips:** 12, `muted` on a `panel-2` capsule with no edge, padded 3 by
   10, 24 high; the accent's tint when on. A long one is cut at its end,
