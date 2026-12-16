@@ -624,7 +624,8 @@ What it does and does not hold:
   and `KOS_SITES_PUBLIC_URL`'s hosts, the names `http.fetch` keeps away
   from) closes a page to the tools, by the address asked and by where the
   tab is. KOS for Chrome refuses the same itself: a paired KOS's own pages
-  (its name on any port; on a loopback host or an address, its ports)
+  (its name on any port; on a loopback host or an address, the paired
+  port and the sites port after it)
   are treated as hidden sites, so no navigation goes there and no command
   works a tab that is on one, a tab the owner already had open included.
 - **Changes still need the dashboard's Origin.** A change proved by the
