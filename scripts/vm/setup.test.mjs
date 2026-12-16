@@ -50,6 +50,8 @@ esac`,
   // Runs what follows "--", as setpriv does once it has dropped to the uid.
   setpriv: `while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
   flock: `true`,
+  // Runs what follows "--", as sudo -u does once it is that user.
+  sudo: `while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
   getent: `case "$1 $2" in
   "group docker") echo "docker:x:999:" ;;
   "passwd alice") echo "alice:x:1000:1000::/home/alice:/bin/bash" ;;
@@ -562,6 +564,26 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(out).toContain("sed -i '/^[[:space:]]*alias[[:space:]]\\+kosc=/d' /home/alice/.bashrc");
     expect(readFileSync(join(root, "home/alice/.bashrc"), "utf8")).toContain("alias kosc=");
     expect(setup(["--yes"], { SUDO_USER: "bob" }).out).not.toContain("WARNING");
+  });
+
+  it("reads the admin user's rc files as that user, a linked one too", () => {
+    mkdirSync(join(root, "home/alice/dotfiles"), { recursive: true });
+    writeFileSync(join(root, "home/alice/dotfiles/zshrc"), "alias kosc='docker compose'\n");
+    symlinkSync(join(root, "home/alice/dotfiles/zshrc"), join(root, "home/alice/.zshrc"));
+    const { out } = setup(["--yes"], { SUDO_USER: "alice" });
+    expect(out).toContain("/d' /home/alice/.zshrc");
+    expect(calls()).toMatch(/^sudo -n -u alice -- grep -Eqs .* \S*\/home\/alice\/\.zshrc$/m);
+  });
+
+  it("refuses a checkout that is a symlink, before giving anything to root", () => {
+    mkdirSync(join(root, "elsewhere"), { recursive: true });
+    mkdirSync(join(root, "srv/kos"), { recursive: true });
+    symlinkSync(join(root, "elsewhere"), join(root, "srv/kos/src"));
+    const { code, out } = setup(["--yes"]);
+    expect(code).toBe(1);
+    expect(out).toContain("/srv/kos/src is a symlink; it must be a real folder");
+    expect(calls()).not.toMatch(/^(chown|chmod) .*\/srv\/kos\/src$/m);
+    expect(calls()).not.toMatch(/^git clone /m);
   });
 
   it("makes kosc say so when it cannot read the checkout's commit, and still run", () => {
