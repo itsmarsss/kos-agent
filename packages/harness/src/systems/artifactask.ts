@@ -47,12 +47,14 @@ export function askRequest({ words, artifact, version, at, note }: AskInput): st
 /**
  * The asks about artifacts that are running: one at a time per artifact from
  * the Ask bar and per note from Do it or @KOS, so a second press cannot pile
- * a turn on one still working; and, for a turn a note started, which note it
- * may answer: KOS replies only in the thread that asked it.
+ * a turn on one still working; and, for a turn a comment started (by the
+ * turn's own id, which it keeps through a wait for the owner's approval),
+ * which comment it may answer: KOS replies only in the thread that asked
+ * it, and no other turn in that chat may.
  */
 export class AskTurns {
   private readonly running = new Set<string>();
-  private readonly replies = new Map<string, Set<string>>();
+  private readonly replies = new Map<string, string>();
 
   /** Take the place for one turn about this key ("ask:<artifact>", "note:<artifact>#<n>"); false when one is running. */
   begin(key: string): boolean {
@@ -70,20 +72,18 @@ export class AskTurns {
     this.running.delete(key);
   }
 
-  /** The chat's turn about this note may reply in it, until forgotten. */
-  expectReply(chat: string, artifact: string, note: number): void {
-    const set = this.replies.get(chat) ?? new Set<string>();
-    set.add(`${artifact}#${note}`);
-    this.replies.set(chat, set);
+  /** A turn (by its id) a comment was sent to KOS in: it may reply in that comment, and only it, until forgotten. */
+  bindTurn(turn: string, artifact: string, note: number): void {
+    this.replies.set(turn, `${artifact}#${note}`);
   }
 
-  forgetReply(chat: string, artifact: string, note: number): void {
-    const set = this.replies.get(chat);
-    set?.delete(`${artifact}#${note}`);
-    if (set && !set.size) this.replies.delete(chat);
+  /** The comment's turns are over (ended, after any wait for the owner): none may reply in it now. */
+  forgetNote(artifact: string, note: number): void {
+    for (const [turn, key] of this.replies) if (key === `${artifact}#${note}`) this.replies.delete(turn);
   }
 
-  mayReply(chat: string | undefined, artifact: string, note: number): boolean {
-    return chat !== undefined && this.replies.get(chat)?.has(`${artifact}#${note}`) === true;
+  mayReply(turn: string | undefined, artifact: string, note: number): boolean {
+    return turn !== undefined && this.replies.get(turn) === `${artifact}#${note}`;
   }
+
 }

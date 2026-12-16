@@ -176,7 +176,8 @@ export class ArtifactNotes {
     const note = this.get(artifact, id);
     if (!note) throw new NoteRefusal(`no note ${id} on ${artifact}`);
     const body = words(text);
-    if (note.replies.length >= REPLIES_MAX) throw new NoteRefusal(`a note's thread holds at most ${REPLIES_MAX} replies: start a new note`);
+    // A line saying it went to KOS is no reply, and never fills a thread.
+    if (by !== "asked" && this.full(note)) throw new NoteRefusal(`a comment's thread holds at most ${REPLIES_MAX} replies: start a new comment`);
     this.db
       .prepare(`INSERT INTO artifact_note_replies (note, author, body, chat, tainted, version, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run(id, by, body, by === "kos" ? from.chat ?? null : null, by === "kos" ? (from.tainted === "other" ? 2 : from.tainted === "artifact" ? 1 : 0) : 0, by === "kos" ? from.version ?? null : null, this.now());
@@ -184,6 +185,11 @@ export class ArtifactNotes {
     if (by === "owner" && note.resolvedAt !== undefined) this.db.prepare(`UPDATE artifact_notes SET resolved_at = NULL WHERE id = ?`).run(id);
     this.told(artifact);
     return this.get(artifact, id)!;
+  }
+
+  /** Whether a thread has no room for another reply (the lines saying it went to KOS not counted). */
+  full(note: ArtifactNote): boolean {
+    return note.replies.filter((r) => r.by !== "asked").length >= REPLIES_MAX;
   }
 
   /** Resolve a note, or open it again. */

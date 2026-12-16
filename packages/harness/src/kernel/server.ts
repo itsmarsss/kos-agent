@@ -666,8 +666,8 @@ export function streamTo(body: Readable, res: Writable): void {
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[] } = {}): ReturnType<Kernel["handleMessage"]> {
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}) };
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number } } = {}): ReturnType<Kernel["handleMessage"]> {
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}) };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -1960,11 +1960,13 @@ export async function handleApiRequest(
     if (!kernel.askTurns.begin(key)) return { status: 409, body: { error: "KOS is still working on your last ask about this artifact; wait for it to finish" } };
     try {
       const res = await ownerTurn(kernel, made.session, made.request, { tainted: made.tainted });
+      // A turn waiting on the owner's yes holds the place until it really ends.
+      if (res.ended) void res.ended.then(() => kernel.askTurns.end(key), () => kernel.askTurns.end(key));
+      else kernel.askTurns.end(key);
       return ok({ chat: made.session, version: made.version, reply: res.reply });
     } catch (err) {
-      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
-    } finally {
       kernel.askTurns.end(key);
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
     }
   }
   // A place the owner picked, in KOS's words from the artifact's files: the Ask bar's chip.
@@ -1993,25 +1995,41 @@ export async function handleApiRequest(
     } else if (method !== "POST") return { status: 404, body: { error: "not found" } };
     const noteId = notesRoute[2] ? Number(notesRoute[2]) : undefined;
     const verb = notesRoute[3] ?? "create";
-    // A note sent to KOS: its owner words, anchored where it is, to the owning chat; the turn runs on its own and KOS replies in the thread.
-    const sendNote = (note: ArtifactNote): { sent?: string; error?: string; busy?: true } => {
+    /*
+     * A note sent to KOS: its owner words, anchored where it is, to the owning
+     * chat; the turn runs on its own and KOS replies in the thread. The place
+     * for one turn per note is taken first, and held, with the turn's leave
+     * to reply in this note, until the turn has really ended, through any
+     * wait for the owner's yes. `before` runs once the place is taken and
+     * before the turn starts (Do it's line in the thread).
+     */
+    const sendNote = (note: ArtifactNote, before?: () => ArtifactNote): { note: ArtifactNote; sent?: string; error?: string; busy?: true } => {
       const words = note.replies.filter((r) => r.by === "owner").map((r) => r.text).join("\n\n");
       // A note on a part that is gone goes about the whole artifact.
       const view = kernel.pages.view(id);
       const anchor = note.anchor && view && !anchorRefusal(view.kind, view.files, note.anchor) ? note.anchor : null;
       const made = artifactRequest(kernel, id, words, anchor, note.id);
-      if ("status" in made) return { error: (made.body as { error: string }).error };
+      if ("status" in made) return { note, error: (made.body as { error: string }).error };
       const key = `note:${id}#${note.id}`;
-      if (!kernel.askTurns.begin(key)) return { error: "KOS is still working on this note", busy: true };
-      // This turn, in that chat, may answer this note and no other.
-      kernel.askTurns.expectReply(made.session, id, note.id);
-      void ownerTurn(kernel, made.session, made.request, { tainted: made.tainted })
-        .catch((err: unknown) => console.error(`note ${note.id} on ${id}: ${err instanceof Error ? err.message : String(err)}`))
-        .finally(() => {
-          kernel.askTurns.forgetReply(made.session, id, note.id);
-          kernel.askTurns.end(key);
+      if (!kernel.askTurns.begin(key)) return { note, error: "KOS is still working on this comment", busy: true };
+      let shown = note;
+      try {
+        shown = before?.() ?? note;
+      } catch (err) {
+        kernel.askTurns.end(key);
+        throw err;
+      }
+      const over = (): void => {
+        kernel.askTurns.forgetNote(id, note.id);
+        kernel.askTurns.end(key);
+      };
+      void ownerTurn(kernel, made.session, made.request, { tainted: made.tainted, replyNote: { artifact: id, note: note.id } })
+        .then((res) => (res.ended ? res.ended.then(over, over) : over()))
+        .catch((err: unknown) => {
+          over();
+          console.error(`note ${note.id} on ${id}: ${err instanceof Error ? err.message : String(err)}`);
         });
-      return { sent: made.session };
+      return { note: shown, sent: made.session };
     };
     try {
       if (got.record.trashedAt !== undefined && verb !== "delete") return { status: 409, body: { error: "this artifact is in the trash; restore it to write notes on it" } };
@@ -2021,20 +2039,22 @@ export async function handleApiRequest(
         if (typeof place === "string") return { status: 400, body: { error: place } };
         const label = place && view ? describeAnchor(view.kind, view.files, place).label : undefined;
         const note = kernel.notes.create(id, { anchor: place, text: body.text, version: kernel.pages.latestVersion(id) ?? 0, ...(label ? { label } : {}) });
-        return ok({ note, ...(namesKos(String(body.text)) ? sendNote(note) : {}) });
+        return ok(namesKos(String(body.text)) ? sendNote(note) : { note });
       }
       if (verb === "reply") {
         const note = kernel.notes.reply(id, noteId!, "owner", body.text);
-        return ok({ note, ...(namesKos(String(body.text)) ? sendNote(note) : {}) });
+        return ok(namesKos(String(body.text)) ? sendNote(note) : { note });
       }
       if (verb === "resolve") return ok({ note: kernel.notes.resolve(id, noteId!, body.resolved !== false) });
       if (verb === "delete") return kernel.notes.remove(id, noteId!) ? ok({ deleted: true }) : { status: 404, body: { error: "no such note" } };
       const note = kernel.notes.get(id, noteId!);
       if (!note) return { status: 404, body: { error: "no such note" } };
-      const sent = sendNote(note);
+      // KOS's reply would not fit: said before anything starts.
+      if (kernel.notes.full(note)) return { status: 409, body: { error: "this comment's thread is full; start a new comment to ask KOS again" } };
+      // A line in the thread saying it went to KOS, written before the turn starts: neither the owner's words nor KOS's, and never sent.
+      const sent = sendNote(note, () => kernel.notes.reply(id, note.id, "asked", "Asked KOS to do it"));
       if (sent.error) return { status: 409, body: { error: sent.error, ...(sent.busy ? { busy: true } : {}) } };
-      // A line in the thread saying it went to KOS: neither the owner's words nor KOS's, and never sent.
-      return ok({ note: kernel.notes.reply(id, note.id, "asked", "Asked KOS to do it"), ...sent });
+      return ok(sent);
     } catch (err) {
       return { status: err instanceof NoteRefusal ? 400 : 500, body: { error: err instanceof Error ? err.message : String(err) } };
     }

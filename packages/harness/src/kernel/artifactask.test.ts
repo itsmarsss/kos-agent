@@ -7,7 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import type { GenerateRequest, ModelResponse } from "../models/types.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import type { ArtifactFiles } from "../systems/artifactfiles.js";
-import type { ArtifactNote } from "../systems/artifactnotes.js";
+import { REPLIES_MAX, type ArtifactNote } from "../systems/artifactnotes.js";
 import type { ArtifactVersionEvent } from "../systems/pages.js";
 import { Kernel } from "./kernel.js";
 import { handleApiRequest } from "./server.js";
@@ -219,5 +219,75 @@ describe("asking KOS about an artifact, and notes on it", () => {
     // Deleted from the trash for good: its notes go too.
     expect((await post("/api/artifacts/memo/delete")).status).toBe(200);
     expect(kernel.notes.list("memo")).toEqual([]);
+  }, 20_000);
+
+  it("queues an ask behind a turn running in the owning chat, never steering it in: tainted, the place held until it ends", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const queue = [call("t1", "no.such.tool", {}), said("ok"), said("It is a slide about growth.")];
+    const seen: string[] = [];
+    let calls = 0;
+    root = mkdtempSync(join(tmpdir(), "kos-ask-"));
+    kernel = await Kernel.boot({
+      rootDir: root,
+      secrets: new SecretsRegistry(),
+      profileOverrides: { name: "Sam", timezone: "UTC" },
+      inference: {
+        async generate(task, req) {
+          if (task === "cheap") return said('{"facts":[]}');
+          calls += 1;
+          if (calls === 1) await held;
+          seen.push(JSON.stringify(req.messages));
+          return queue.shift() ?? said("done");
+        },
+      },
+    });
+    kernel.manifest.createProject({ name: "Bakery", type: "tracker" });
+    kernel.pages.writeFiles("bakery", { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
+    const chat = kernel.handleProjectTurn("bakery", "hello", { channel: "dashboard", owner: true });
+    await vi.waitFor(() => expect(calls).toBe(1));
+    const ask = post("/api/artifacts/q3/ask", { text: "what is this", anchor: { part: "growth" } });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(kernel.askTurns.busy("ask:q3")).toBe(true);
+    release();
+    const res = await ask;
+    await chat;
+    // A turn of its own, which answered it.
+    expect((res.body as { reply: string }).reply).toContain("slide about growth");
+    expect(kernel.askTurns.busy("ask:q3")).toBe(false);
+    expect(kernel.chatTaint("project:bakery")).toContainEqual(expect.objectContaining({ kind: "file", where: "artifact q3" }));
+  }, 30_000);
+
+  it("replays a parked ask after a restart still tainted", async () => {
+    await boot([]);
+    kernel.pages.writeFiles("bakery", { id: "memo", kind: "deck", title: "Memo" }, DECK);
+    kernel.pending.add("project:bakery", "what is this", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "file", where: "artifact memo" }], replyNote: { artifact: "memo", note: 1 } });
+    kernel.close();
+    const model = scripted([said("ok")]);
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model.inference, profileOverrides: { name: "Sam", timezone: "UTC" } });
+    kernel.replayQueued();
+    await vi.waitFor(() => expect(model.seen.length).toBeGreaterThan(0), { timeout: 10_000 });
+    await vi.waitFor(() => expect(kernel.chatTaint("project:bakery")).toContainEqual(expect.objectContaining({ kind: "file", where: "artifact memo" })), { timeout: 10_000 });
+  }, 30_000);
+
+  it("lets only the comment's own turn reply in it, not another turn in the same chat", async () => {
+    await boot([call("n1", "artifacts.note", { id: "q3", note: 1, text: "from another turn" }), said("done")]);
+    await post("/api/artifacts/q3/notes", { anchor: { part: "growth" }, text: "plain" });
+    // The comment's leave is held for a turn of its own; a turn in that chat that it did not start may not use it.
+    kernel.askTurns.bindTurn("not-this-turn", "q3", 1);
+    expect((await post("/api/artifacts/q3/ask", { text: "say hi" })).status).toBe(200);
+    expect(kernel.notes.get("q3", 1)?.replies.map((r) => r.by)).toEqual(["owner"]);
+  }, 20_000);
+
+  it("refuses Do it on a full thread before writing or starting anything", async () => {
+    const { seen } = await boot([]);
+    const made = await post("/api/artifacts/q3/notes", { anchor: null, text: "first" });
+    const id = (made.body as { note: ArtifactNote }).note.id;
+    for (let i = 1; i < REPLIES_MAX; i++) kernel.notes.reply("q3", id, "owner", `more ${i}`);
+    const res = await post(`/api/artifacts/q3/notes/${id}/ask`);
+    expect(res.status).toBe(409);
+    expect(kernel.notes.get("q3", id)?.replies.some((r) => r.by === "asked")).toBe(false);
+    expect(kernel.askTurns.busy(`note:q3#${id}`)).toBe(false);
+    expect(seen).toEqual([]);
   }, 20_000);
 });
