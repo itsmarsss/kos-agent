@@ -113,6 +113,18 @@ export function ConnectionsPanel(): ReactElement {
       tabs.current.delete(id);
     }
   }, [view]);
+  /**
+   * Each account's status at the last read: a sign-in that lands says which
+   * address it landed as, so a sign-in as an account the owner did not mean
+   * (someone else's return address pasted) is caught at once.
+   */
+  const was = useRef(new Map<string, AccountView["status"]>());
+  useEffect(() => {
+    for (const a of view?.accounts ?? []) {
+      if (was.current.get(a.id) === "signing_in" && a.status === "connected" && a.address) toast({ kind: "ok", text: `${a.label} is signed in as ${a.address}` }, 10_000);
+      was.current.set(a.id, a.status);
+    }
+  }, [view]);
   // A tab still blank when the page goes is shut with it.
   useEffect(() => {
     const open = tabs.current;
@@ -175,6 +187,7 @@ export function ConnectionsPanel(): ReactElement {
       tabs.current.delete(a.id);
       run(api.cancelAccountSignIn(a.id));
     },
+    returned: (a: AccountView, url: string, done: () => void) => run(api.returnAccountSignIn(a.id, url), done),
     primary: (a: AccountView) => run(api.setPrimaryAccount(a.id)),
     remove: (a: AccountView) => run(api.removeAccount(a.id), (next) => removedToast(a, next.removed)),
   };
@@ -239,6 +252,8 @@ interface CardActs {
   patch: (a: AccountView, patch: AccountPatch) => void;
   signIn: (a: AccountView) => void;
   cancel: (a: AccountView) => void;
+  /** Hand KOS the address Google's page sent the browser back to; `done` once it was taken. */
+  returned: (a: AccountView, url: string, done: () => void) => void;
   primary: (a: AccountView) => void;
   remove: (a: AccountView) => void;
 }
@@ -348,7 +363,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
 /** What an account's state asks of the owner: the sign-in step, the admin's approval, why it stopped, a missing jail. */
 function AccountNotes({ account: a, busy, act, msClient }: { account: AccountView; busy: boolean; act: CardActs; msClient: string | undefined }): ReactElement | null {
   const notes: ReactNode[] = [];
-  if (a.status === "signing_in") notes.push(<SignInStep key="signin" account={a} busy={busy} onCancel={() => act.cancel(a)} />);
+  if (a.status === "signing_in") notes.push(<SignInStep key="signin" account={a} busy={busy} onCancel={() => act.cancel(a)} onReturned={(url, done) => act.returned(a, url, done)} />);
   if (a.status === "needs_admin") notes.push(<AdminStep key="admin" account={a} msClient={msClient} />);
   if (a.error && a.status !== "signing_in" && a.status !== "needs_admin")
     notes.push(
@@ -372,7 +387,7 @@ function AccountNotes({ account: a, busy, act, msClient }: { account: AccountVie
 }
 
 /** A sign-in waiting: Google's consent page to open, or Microsoft's code and the page to type it at. */
-function SignInStep({ account: a, busy, onCancel }: { account: AccountView; busy: boolean; onCancel: () => void }): ReactElement {
+function SignInStep({ account: a, busy, onCancel, onReturned }: { account: AccountView; busy: boolean; onCancel: () => void; onReturned: (url: string, done: () => void) => void }): ReactElement {
   const url = signInUrlOf(a.provider, a.signInUrl);
   const cancel = (
     <button type="button" className="btn btn--sm btn--ghost" disabled={busy} onClick={onCancel}>
@@ -396,6 +411,7 @@ function SignInStep({ account: a, busy, onCancel }: { account: AccountView; busy
           </a>
           {cancel}
         </span>
+        <ReturnAddress busy={busy} onReturned={onReturned} />
       </div>
     );
   return (
@@ -414,6 +430,52 @@ function SignInStep({ account: a, busy, onCancel }: { account: AccountView; busy
       )}
       {cancel}
     </div>
+  );
+}
+
+/** Whether this page is served from the machine the browser runs on, where Google's return to localhost reaches KOS by itself. */
+export function servedLocally(hostname: string = window.location.hostname): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+}
+
+/**
+ * Google sends the browser back to localhost, which is KOS only when KOS runs
+ * on this machine. From anywhere else that page fails to load, and its
+ * address, pasted here, finishes the sign-in. Open when KOS is elsewhere,
+ * folded on this machine, where it is needed only if the return fails.
+ */
+function ReturnAddress({ busy, onReturned }: { busy: boolean; onReturned: (url: string, done: () => void) => void }): ReactElement {
+  const [text, setText] = useState("");
+  const send = (): void => onReturned(text.trim(), () => setText(""));
+  const form = (
+    <div className="conn-return">
+      <p className="hint">If the page after signing in fails to load, copy its address from your browser and paste it here.</p>
+      <span className="set-inline">
+        <input
+          className="kos-input conn-client"
+          type="url"
+          spellCheck={false}
+          autoComplete="off"
+          aria-label="The address the page failed to load"
+          placeholder="http://localhost:…/oauth2callback?state=…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && text.trim() && !busy) send();
+          }}
+        />
+        <button type="button" className="btn btn--sm" disabled={busy || !text.trim()} onClick={send}>
+          Finish sign-in
+        </button>
+      </span>
+    </div>
+  );
+  if (!servedLocally()) return form;
+  return (
+    <details className="settings-more">
+      <summary>The page after signing in did not load?</summary>
+      {form}
+    </details>
   );
 }
 

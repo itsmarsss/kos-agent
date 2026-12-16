@@ -19,6 +19,18 @@ export interface SignInStart {
   code?: string;
 }
 
+/**
+ * A sign-in finished from the address the owner's browser was sent back to,
+ * pasted where the browser could not reach the callback itself (KOS on
+ * another machine): checked, then delivered to the sign-in's own server.
+ */
+export interface PastedReturn {
+  /** The request to deliver, from what was pasted and the sign-in's consent address; throws saying what is wrong, never repeating it. */
+  check(pasted: unknown, signInUrl: string): string;
+  /** Deliver it; whether the server took it. */
+  deliver(checked: string, signal: AbortSignal): Promise<boolean>;
+}
+
 /** How a sign-in ended on the provider's side, for one that says. */
 export type SignInEnd = { ok: true } | { ok: false; message: string; admin?: boolean };
 
@@ -85,6 +97,8 @@ export interface ProviderAdapter {
   install?(context: AccountContext): InstallRun | undefined;
   /** Whether the account's server is installed and can start; a server not installed is installed first, and tried again on a backoff when that fails. */
   installed?(context: AccountContext): boolean;
+  /** Finishing a sign-in from a pasted return address, for a provider whose sign-in returns to a local callback. */
+  readonly pastedReturn?: PastedReturn;
   /** Bring up a sign-in for the account, given up on when the signal aborts. */
   signIn(context: AccountContext, signal: AbortSignal): Promise<SignInSession>;
   /**

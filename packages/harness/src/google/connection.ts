@@ -12,6 +12,7 @@ import { googleKind } from "../connections/registry.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import { renderContent, type McpServerConfig } from "../tools/mcp.js";
+import { callbackPath, deliverCallback } from "./callback.js";
 import { forget, googlePort, otherAccounts, preparePlaces, readAccount, type ServerPlaces, type RevokeFetch } from "./account.js";
 import { hasClient, parseClientJson, readClient, storeClient, vaultProblem } from "./client.js";
 
@@ -299,6 +300,10 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
     },
     installed: (context) => googleInstalled(context.places),
     install: (context) => installRun(context).run,
+    pastedReturn: {
+      check: (pasted, signInUrl) => callbackPath(pasted, port, signInUrl),
+      deliver: async (path, signal) => (await deliverCallback(port, path, signal)).ok,
+    },
     async signIn(context, signal) {
       const { config } = spawnConfig(context, true);
       return (options.authSession ?? spawnAuthSession)(config, signal);

@@ -43,12 +43,12 @@ const fail = (status: number, err: unknown): ApiResponse => ({ status, body: { e
 
 const isProvider = (v: unknown): v is Provider => typeof v === "string" && (PROVIDERS as readonly string[]).includes(v);
 
-const ACCOUNT = /^\/api\/connections\/accounts\/(acc_[0-9a-f]{10})(\/signin|\/signin\/cancel|\/primary|\/remove)?$/;
+const ACCOUNT = /^\/api\/connections\/accounts\/(acc_[0-9a-f]{10})(\/signin|\/signin\/cancel|\/signin\/return|\/primary|\/remove)?$/;
 
 export async function connectionsRoute(kernel: Kernel, method: string, path: string, body: Record<string, unknown>): Promise<ApiResponse | undefined> {
   if (path !== CONNECTIONS_PREFIX && !path.startsWith(`${CONNECTIONS_PREFIX}/`)) return undefined;
   const { connections } = kernel;
-  const audit = (tool: string, args: Record<string, unknown>, result: string): void => void kernel.audit.record({ tool: `connections.${tool}`, args, result, isError: false, userId: kernel.profile.ownerId });
+  const audit = (tool: string, args: Record<string, unknown>, result: string, isError = false): void => void kernel.audit.record({ tool: `connections.${tool}`, args, result, isError, userId: kernel.profile.ownerId });
   const view = (): ConnectionsView => connectionsView(kernel);
 
   if (method === "GET" && path === CONNECTIONS_PREFIX) return ok(view());
@@ -118,6 +118,18 @@ export async function connectionsRoute(kernel: Kernel, method: string, path: str
           if (cancelled) audit("signin", { id }, "cancelled");
           return ok({ cancelled, ...view() });
         }
+        case "/signin/return":
+          // What was pasted holds the sign-in's code: it goes to the sign-in's server alone, never into the audit log or an answer,
+          // and the scrubber looks for it from now on, should anything echo it.
+          watchCode(kernel, body.url);
+          try {
+            await connections.finishSignIn(id, body.url);
+          } catch (err) {
+            audit("signin", { id }, `return address refused: ${err instanceof Error ? err.message : String(err)}`, true);
+            throw err;
+          }
+          audit("signin", { id }, "return address pasted and delivered");
+          return ok(view());
         case "/primary":
           await connections.setPrimary(id);
           audit("primary", { id }, "saved");
@@ -135,4 +147,18 @@ export async function connectionsRoute(kernel: Kernel, method: string, path: str
   }
 
   return undefined;
+}
+
+/** The scrubber's name for the latest pasted sign-in code: one at a time, each spent once delivered. */
+const PASTED_CODE = "connections.signin.code";
+
+/** Have the scrubber look for the code in a pasted return address, whatever else is wrong with it. */
+function watchCode(kernel: Kernel, pasted: unknown): void {
+  if (typeof pasted !== "string") return;
+  try {
+    const code = new URL(pasted.trim()).searchParams.get("code");
+    if (code && code.length >= 16) kernel.secrets.watch(PASTED_CODE, code);
+  } catch {
+    // Not an address: there is no code in it to look for.
+  }
 }

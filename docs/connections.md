@@ -174,6 +174,21 @@ is down meanwhile). A sign-in that holds more than read-only is revoked
 first, so Google cannot hand an earlier write grant back. `400` while one
 waits.
 
+### `POST /api/connections/accounts/<id>/signin/return`
+
+`{ "url": "<the address Google's page was sent back to>" }`: finishes a
+waiting Google sign-in where the browser could not reach its callback (see
+Google on a remote host). `400` unless it is
+`http://localhost:<port>/oauth2callback` (or `127.0.0.1`) carrying only
+Google's parameters (`code`, `state`, `scope`, `authuser`, `prompt`,
+`iss`, `hd`), each once, with a code and the waiting sign-in's own state;
+nothing is sent then and the sign-in still waits. A good one is delivered
+once to the sign-in's server on 127.0.0.1, and the sign-in then lands as
+any other (poll `GET`). `400` for a second paste, a Microsoft account, or
+no sign-in waiting; one the server refuses (an expired or used code) ends
+the sign-in, which is started again, unless the sign-in landed anyway. The audit log records the account and
+the outcome, never the address.
+
 ### `POST /api/connections/accounts/<id>/signin/cancel`
 
 `{ "cancelled": boolean, ...view }`.
@@ -193,6 +208,50 @@ anyway; the owner can remove KOS at myaccount.google.com/permissions);
 `null` for Microsoft, which has no revoke a public client can call (the
 owner removes KOS at account.microsoft.com/privacy/app-access, or
 myapps.microsoft.com for a work or school account).
+
+## Google on a remote host
+
+Google sends the browser back to `http://localhost:<port>/oauth2callback`
+(4327 unless `KOS_GOOGLE_PORT`), served by the sign-in's own workspace-mcp,
+bound to 127.0.0.1 where KOS runs. When KOS runs on another machine (a VM
+or a container reached over Tailscale) and the owner signs in from the
+dashboard on their own computer, that address is their computer, and the
+page fails to load. The sign-in is not lost: the address holds what KOS
+needs.
+
+1. Settings > Connections > Reconnect (or Add account), and sign in on
+   Google's page as usual.
+2. When the page after signing in fails to load, copy its whole address
+   from the browser's address bar.
+3. Paste it into the account's card on Settings > Connections ("If the
+   page after signing in fails to load...") and press Finish sign-in;
+   never paste it in a chat, where the model would read the code. KOS
+   checks it against the waiting sign-in and delivers it to its server
+   itself; the card turns Connected and names the address that signed in.
+   Check it is the account you meant.
+
+The field is open on a dashboard reached by any name but `localhost` or
+`127.0.0.1`, and folded under "The page after signing in did not load?"
+on the machine KOS runs on. The code in the address is good for minutes
+and once: paste it straight away, and start the sign-in again if it was
+refused. Only the owner's dashboard sends it, and KOS never shows it or
+writes it down (docs/security.md, Connected accounts).
+
+### Fewer sign-ins: out of Testing
+
+A Google app in Testing signs every account out after 7 days. Publishing
+the app (OAuth consent screen > Publish app, "In production") ends that:
+refresh tokens then last until revoked or unused for six months. Gmail
+and Drive read scopes are restricted, though, and Docs and Calendar
+sensitive: a published app asking for them must pass Google's
+verification (a privacy policy, a demo video and, for restricted scopes,
+a yearly third-party security assessment) before anyone but its own
+Workspace domain can sign in without the "Google hasn't verified this
+app" warning, and an unverified one is capped at 100 users. For an app
+only its owner uses, publishing without verification works: each sign-in
+shows the unverified warning (Advanced > Go to the app) and the 7-day
+limit no longer applies. A school Workspace may still block an
+unverified app. KOS asks for nothing more either way.
 
 ## Admin approval
 
@@ -283,7 +342,7 @@ One OAuth client serves every Google account.
 2. OAuth consent screen: External, in Testing. Add every Google address
    you will connect (personal and school) as a test user. Scopes: the four
    read-only scopes above. In Testing, Google signs an account out after 7
-   days; reconnect it then. A school Google Workspace may block apps its
+   days; reconnect it then, or see Fewer sign-ins: out of Testing. A school Google Workspace may block apps its
    admin has not allowed: the sign-in then shows Google's refusal and never
    finishes.
 3. Credentials: Create OAuth client ID, Desktop app. Download its JSON.

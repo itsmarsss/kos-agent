@@ -331,6 +331,8 @@ could have triggered.
 | Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
 | Dec 15 | #660 audit | L | The sync copied `~/.kos/device-lan.pem`, the Mac's Wi-Fi listener certificate and key, to the VM. | Excluded: it belongs to the Mac's address. |
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
+| Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
+| Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
 
 ## Connected accounts
 
@@ -407,6 +409,30 @@ and what holds:
   read-only scopes, and its tools: Microsoft's `download-bytes` takes only
   a plain relative Graph path, and the tool that mints download links is
   not enabled. A supply-chain change needs a new pin, reviewed.
+- **A pasted Google return address.** On a KOS the browser cannot reach
+  at localhost (a VM, a container), Google's return to
+  `http://localhost:<port>/oauth2callback` fails to load and the owner
+  pastes its address on Settings > Connections
+  (`POST /api/connections/accounts/<id>/signin/return`,
+  `google/callback.ts`). Only the owner sends it: a route behind the
+  token, the write key and the cross-site check, never a tool. KOS takes
+  `http` on `localhost` or `127.0.0.1` at the callback port and the path
+  `/oauth2callback` alone, Google's parameters alone (`code`, `state`,
+  `scope`, `authuser`, `prompt`, `iss`, `hd`), each once and of Google's
+  shape, and a `state` equal to the one on the waiting sign-in's own
+  Google page: workspace-mcp in single-user mode would otherwise take a
+  stateless callback as the latest sign-in's. The request it delivers is
+  rebuilt from those parameters, to `127.0.0.1` (where workspace-mcp
+  2.7.0 binds its callback: the host of `WORKSPACE_MCP_BASE_URI`,
+  `localhost`, as IPv4), never to the pasted host, so the paste cannot
+  point KOS at another address or path. One delivery per sign-in: the
+  server spends the state on it, so a second paste, or one after the
+  sign-in ended, is refused before it is sent; one the server refuses
+  ends the sign-in, unless its sign-in landed all the same. The code is a secret: never in an answer, an error
+  or the audit log (which records only the account and the outcome),
+  watched for by the scrubber from the moment it arrives, and the
+  server's answer page is not passed on. What lands is then checked as
+  any sign-in is (the pinned address, read-only scopes).
 - **Device login.** Microsoft's sign-in is a device code. The code and its
   page are shown on Settings and in `kos connections` alone, never to the
   model, and only Microsoft's own device-login page is shown or opened.

@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type AccountView, type ConnectionsView } from "./api.js";
-import { ConnectionsPanel, removeWords, standing } from "./ConnectionsPanel.js";
+import { ConnectionsPanel, removeWords, servedLocally, standing } from "./ConnectionsPanel.js";
+import { ToastHost } from "./Toast.js";
 
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?client_id=1&state=s";
 const MS_CLIENT = "00000000-0000-0000-0000-000000000001";
@@ -145,6 +146,46 @@ describe("adding an account", () => {
     await waitFor(() => expect(tab.location.replace).toHaveBeenCalledWith(GOOGLE_URL));
     expect(open).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "Open Google's sign-in" }).getAttribute("href")).toBe(GOOGLE_URL);
+  });
+
+  it("finishes a Google sign-in from the address its page failed to load, pasted back", async () => {
+    const waiting = account({ id: "acc_0000000001", address: null, kind: null, label: "Google", status: "signing_in", server: null, connectedAt: null, signInUrl: GOOGLE_URL });
+    vi.spyOn(api, "connections").mockResolvedValue(view([waiting]));
+    const returned = vi.spyOn(api, "returnAccountSignIn").mockResolvedValue(view([waiting]));
+    render(<ConnectionsPanel />);
+    // On this machine Google's return reaches KOS by itself: the paste is folded away, there for when it does not.
+    expect(await screen.findByText("The page after signing in did not load?")).toBeTruthy();
+    expect(screen.getByText("If the page after signing in fails to load, copy its address from your browser and paste it here.")).toBeTruthy();
+    const field = screen.getByRole("textbox", { name: "The address the page failed to load" }) as HTMLInputElement;
+    const finish = screen.getByRole("button", { name: "Finish sign-in" }) as HTMLButtonElement;
+    expect(finish.disabled).toBe(true);
+    const back = "http://localhost:4327/oauth2callback?state=s&code=4/0Aabc";
+    fireEvent.change(field, { target: { value: ` ${back} ` } });
+    fireEvent.click(finish);
+    await waitFor(() => expect(returned).toHaveBeenCalledWith(waiting.id, back));
+    await waitFor(() => expect(field.value).toBe(""));
+  });
+
+  it("says which address a sign-in landed as", async () => {
+    const waiting = account({ status: "signing_in", server: null, signInUrl: GOOGLE_URL });
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([waiting]));
+    render(
+      <>
+        <ToastHost />
+        <ConnectionsPanel />
+      </>,
+    );
+    await screen.findByText("The page after signing in did not load?");
+    connections.mockResolvedValue(view([PERSONAL]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(await screen.findByText("Personal is signed in as me@gmail.com")).toBeTruthy();
+  });
+
+  it("knows a page served from this machine from one reached over the network", () => {
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) expect(servedLocally(host)).toBe(true);
+    for (const host of ["kos.tailnet.ts.net", "100.64.0.7", "kos-vm"]) expect(servedLocally(host)).toBe(false);
   });
 
   it("signs in with Microsoft as work or school: the device code to copy and Microsoft's page, polled until done", async () => {
