@@ -75,6 +75,43 @@ export const FILES_LAYOUT: ColumnLayout = { storeKey: LIST_WIDTHS_KEY, specs: LI
 export const PANEL_LAYOUT: ColumnLayout = { storeKey: PANEL_WIDTHS_KEY, specs: PANEL_COLUMNS };
 export const TRASH_LAYOUT: ColumnLayout = { storeKey: TRASH_WIDTHS_KEY, specs: TRASH_COLUMNS, tail: 240 };
 
+/**
+ * The columns view's panes, sized as Finder sizes them: each by the divider
+ * on its right edge, kept per depth (the first pane, the second, ...), so a
+ * folder opened at a depth gets the width its pane was given there.
+ */
+export const STRIP_WIDTHS_KEY = "kos.finder.stripColumns";
+/** A pane's width until it is dragged, its least and its most. */
+export const STRIP_WIDTH = 232;
+export const STRIP_MIN = 160;
+export const STRIP_MAX = COLUMN_MAX;
+
+/** The panes' widths this browser keeps, by depth, each held to the bounds; an empty list for none. */
+export function readStripWidths(): number[] {
+  try {
+    const kept = JSON.parse(localStorage.getItem(STRIP_WIDTHS_KEY) ?? "null") as unknown;
+    if (!Array.isArray(kept)) return [];
+    return kept.map((w) => (typeof w === "number" && Number.isFinite(w) ? Math.round(Math.min(Math.max(w, STRIP_MIN), STRIP_MAX)) : STRIP_WIDTH));
+  } catch {
+    return [];
+  }
+}
+
+export function saveStripWidths(widths: readonly number[]): void {
+  try {
+    localStorage.setItem(STRIP_WIDTHS_KEY, JSON.stringify(widths));
+  } catch {
+    // Kept for this visit only.
+  }
+}
+
+/** A pane's new width at its depth, the ones before it kept or given the default. */
+export function withStripWidth(widths: readonly number[], depth: number, width: number): number[] {
+  const next = Array.from({ length: Math.max(widths.length, depth + 1) }, (_, i) => widths[i] ?? STRIP_WIDTH);
+  next[depth] = width;
+  return next;
+}
+
 export const clampWidth = (width: number, spec: ColumnSpec, max = COLUMN_MAX): number => Math.round(Math.min(Math.max(width, spec.min), Math.max(spec.min, Math.min(max, COLUMN_MAX))));
 
 const defaults = (specs: readonly ColumnSpec[]): ColumnWidths => Object.fromEntries(specs.map((s) => [s.key, s.width]));
@@ -216,12 +253,18 @@ export function useColumns({ storeKey, specs, tail = 0, nameMin = NAME_MIN }: Co
   return { style, headRef, shown: shownKeys, divider };
 }
 
-function Divider({ spec, width, max, onPreview, onResize, onFit }: { spec: ColumnSpec; width: number; max: number; onPreview: (width: number) => void; onResize: (width: number) => void; onFit: () => void }): ReactElement {
+/**
+ * A column's divider: on its left edge (a list's columns after Name) or its
+ * right (a pane of the columns view), dragged, fitted with a double-click or
+ * Enter, moved with the arrow keys.
+ */
+export function Divider({ spec, width, max, side = "left", onPreview, onResize, onFit }: { spec: ColumnSpec; width: number; max: number; side?: "left" | "right"; onPreview: (width: number) => void; onResize: (width: number) => void; onFit: () => void }): ReactElement {
   const drag = useRef<{ x: number; width: number; max: number } | null>(null);
+  // On a left edge, dragged left the column grows; on a right edge, dragged right.
+  const grow = side === "left" ? -1 : 1;
   const at = (e: PointerEvent<HTMLSpanElement>): number => {
     const d = drag.current!;
-    // The divider is the column's left edge: dragged left, the column grows.
-    return clampWidth(d.width + d.x - e.clientX, spec, d.max);
+    return clampWidth(d.width + grow * (e.clientX - d.x), spec, d.max);
   };
 
   const down = (e: PointerEvent<HTMLSpanElement>): void => {
@@ -250,7 +293,7 @@ function Divider({ spec, width, max, onPreview, onResize, onFit }: { spec: Colum
       return;
     }
     const step = (e.shiftKey ? 4 : 1) * KEY_STEP;
-    const by = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0;
+    const by = e.key === "ArrowRight" ? grow * step : e.key === "ArrowLeft" ? -grow * step : 0;
     if (!by) return;
     e.preventDefault();
     onResize(clampWidth(width + by, spec, max));
@@ -266,7 +309,7 @@ function Divider({ spec, width, max, onPreview, onResize, onFit }: { spec: Colum
       aria-valuemax={max}
       data-divider={spec.key}
       tabIndex={0}
-      className="finder-divider"
+      className={`finder-divider finder-divider--${side}`}
       title="Drag to resize, double-click to fit"
       onPointerDown={down}
       onPointerMove={move}

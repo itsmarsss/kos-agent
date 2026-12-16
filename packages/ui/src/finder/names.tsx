@@ -39,7 +39,7 @@ export function middleEllipsis(name: string, fits: (text: string) => boolean, is
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** How wide `text` is drawn in `font`, or undefined where nothing can measure (jsdom). */
-function measure(text: string, font: string): number | undefined {
+export function measure(text: string, font: string): number | undefined {
   if (canvas === undefined) {
     try {
       canvas = typeof OffscreenCanvas === "function" ? (new OffscreenCanvas(1, 1).getContext("2d") as unknown as CanvasRenderingContext2D | null) : null;

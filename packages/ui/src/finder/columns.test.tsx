@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DirEntry } from "../api.js";
-import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readWidths, saveWidths, TRASH_COLUMNS, TRASH_WIDTHS_KEY, widestOf } from "./columns.js";
+import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readStripWidths, readWidths, saveWidths, STRIP_MAX, STRIP_MIN, STRIP_WIDTH, STRIP_WIDTHS_KEY, TRASH_COLUMNS, TRASH_WIDTHS_KEY, widestOf, withStripWidth } from "./columns.js";
+import { ColumnsView } from "./ColumnsView.js";
 import { ListView } from "./ListView.js";
 import type { RowHandlers } from "./rows.js";
 import { TrashView } from "./TrashView.js";
@@ -203,5 +204,71 @@ describe("the trash's columns", () => {
     expect(cols()).toBe("minmax(0, 1fr) 216px 88px 240px");
     expect(kept(TRASH_WIDTHS_KEY)).toEqual({ trashed: 216, size: 88 });
     expect(kept(LIST_WIDTHS_KEY)).toBeNull();
+  });
+});
+
+describe("the columns view's panes", () => {
+  const dir = (name: string): DirEntry => ({ name, path: `school/${name}`, kind: "dir", size: 0, modifiedAt: 1 });
+  const strip = (): void => {
+    render(
+      <ColumnsView
+        columns={[
+          { path: ".", entries: [dir("school")], chosen: "school" },
+          { path: "school", entries: [entry("2026 Fall Budget Plan Updated.pdf")], chosen: null },
+        ]}
+        preview={null}
+        rootName="Workspace"
+        h={h}
+      />,
+    );
+  };
+  const widths = (): string[] => [...document.querySelectorAll<HTMLElement>(".finder-column")].map((c) => c.style.width);
+
+  it("keeps widths by depth, held to their bounds, filling the depths before with the default", () => {
+    expect(readStripWidths()).toEqual([]);
+    localStorage.setItem(STRIP_WIDTHS_KEY, JSON.stringify([40, 9999, "x"]));
+    expect(readStripWidths()).toEqual([STRIP_MIN, STRIP_MAX, STRIP_WIDTH]);
+    localStorage.setItem(STRIP_WIDTHS_KEY, "{");
+    expect(readStripWidths()).toEqual([]);
+    expect(withStripWidth([], 2, 300)).toEqual([STRIP_WIDTH, STRIP_WIDTH, 300]);
+  });
+
+  it("gives each pane a divider on its right edge: a focusable separator saying its width", () => {
+    strip();
+    const seps = screen.getAllByRole("separator");
+    expect(seps.map((s) => s.getAttribute("aria-label"))).toEqual(["Resize the Workspace column", "Resize the school column"]);
+    expect(seps[1]!.getAttribute("aria-orientation")).toBe("vertical");
+    expect(seps[1]!.getAttribute("aria-valuenow")).toBe(String(STRIP_WIDTH));
+    expect(seps[1]!.tabIndex).toBe(0);
+    expect(widths()).toEqual([`${STRIP_WIDTH}px`, `${STRIP_WIDTH}px`]);
+  });
+
+  it("grows as its divider is dragged right, only that pane, and keeps the width by depth", () => {
+    strip();
+    const school = screen.getByRole("separator", { name: "Resize the school column" });
+    fireEvent.pointerDown(school, { button: 0, clientX: 500, pointerId: 1 });
+    fireEvent.pointerMove(school, { clientX: 580, pointerId: 1 });
+    expect(widths()).toEqual([`${STRIP_WIDTH}px`, `${STRIP_WIDTH + 80}px`]);
+    expect(kept(STRIP_WIDTHS_KEY)).toBeNull();
+    fireEvent.pointerUp(school, { clientX: 600, pointerId: 1 });
+    expect(kept(STRIP_WIDTHS_KEY)).toEqual([STRIP_WIDTH, STRIP_WIDTH + 100]);
+    expect(widths()).toEqual([`${STRIP_WIDTH}px`, `${STRIP_WIDTH + 100}px`]);
+  });
+
+  it("moves with the arrows, right wider, never under its least nor past its most", () => {
+    strip();
+    const first = screen.getByRole("separator", { name: "Resize the Workspace column" });
+    fireEvent.keyDown(first, { key: "ArrowRight", shiftKey: true });
+    expect(widths()[0]).toBe(`${STRIP_WIDTH + 32}px`);
+    for (let i = 0; i < 10; i++) fireEvent.keyDown(first, { key: "ArrowLeft", shiftKey: true });
+    expect(widths()[0]).toBe(`${STRIP_MIN}px`);
+    for (let i = 0; i < 20; i++) fireEvent.keyDown(first, { key: "ArrowRight", shiftKey: true });
+    expect(widths()[0]).toBe(`${STRIP_MAX}px`);
+  });
+
+  it("opens at the widths this browser kept", () => {
+    localStorage.setItem(STRIP_WIDTHS_KEY, JSON.stringify([200, 360]));
+    strip();
+    expect(widths()).toEqual(["200px", "360px"]);
   });
 });
