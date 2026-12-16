@@ -33,6 +33,9 @@ usage: sudo bash setup.sh [options]
   --auto-update      install the updater: KOS updates itself at night, or when
                      Settings asks, once main's checks passed (docs/vm.md, Updates)
   --no-auto-update   turn the updater off (its files stay)
+  --print-deploy     print what this script would deploy for Compose (the
+                     checkout's docker-compose.yml against the deployed one,
+                     and the project as Compose resolves it), change nothing
   --dry-run          print what would be done, change nothing
   --yes              do not ask before changing anything
   -h, --help         this help
@@ -68,6 +71,7 @@ SERVE=0
 TS_SSH=1
 # 1 installs the updater, 0 turns it off, empty leaves it as it is.
 AUTO_UPDATE=""
+PRINT_DEPLOY=0
 UPDATER=/usr/local/sbin/kos-update
 UNITS=/etc/systemd/system
 # Optional services are flags of their own, each mapping to a Compose profile
@@ -88,6 +92,7 @@ while [[ $# -gt 0 ]]; do
     --no-ts-ssh) TS_SSH=0 ;;
     --auto-update) AUTO_UPDATE=1 ;;
     --no-auto-update) AUTO_UPDATE=0 ;;
+    --print-deploy) PRINT_DEPLOY=1 ;;
     --start) START=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --yes | -y) YES=1 ;;
@@ -111,6 +116,21 @@ done
 # tailscale serve takes any port; only Funnel, never used here, is limited to 443, 8443 and 10000.
 [[ "$HTTPS_PORT" =~ ^[1-9][0-9]{0,4}$ && "$HTTPS_PORT" -le 65535 && "$HTTPS_PORT" -ne "$SITES_HTTPS_PORT" ]] ||
   die "--https-port must be a port other than $SITES_HTTPS_PORT"
+
+# --print-deploy: what a hand update would deploy, read before it is: the
+# Compose file against the one deployed, and the project it resolves to
+# (without the environment, which holds keys). Writes and seals nothing.
+if [[ "$PRINT_DEPLOY" -eq 1 ]]; then
+  [[ "$(id -u)" -eq 0 ]] || die "run as root: sudo bash setup.sh --print-deploy"
+  src_compose="$ROOT/srv/kos/src/docker-compose.yml"
+  [[ -f "$src_compose" && ! -L "$src_compose" ]] || die "/srv/kos/src/docker-compose.yml is missing or a symlink"
+  echo "== /srv/kos/src/docker-compose.yml against /srv/kos/deploy/docker-compose.yml (what would change)"
+  diff -u "$ROOT/srv/kos/deploy/docker-compose.yml" "$src_compose" || true
+  echo "== The project it resolves to, without the environment"
+  KOS_BUILD_CONTEXT="$ROOT/srv/kos/src" docker compose -f "$src_compose" --project-directory "$ROOT/srv/kos/deploy" \
+    --env-file "$ROOT/srv/kos/compose.env" config --format json | jq 'del(.services[]?.environment)'
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # Output and actions. Every change goes through act() or write_file(), so
@@ -813,6 +833,15 @@ seal_updater() {
 
 if [[ "$AUTO_UPDATE" == 1 ]]; then
   have setpriv || die "the updater needs setpriv (util-linux), which is not installed"
+  # The updater drops to uid 10001 with setpriv --reset-env, which takes the
+  # environment from that uid's passwd entry: a system user with no login.
+  if getent passwd "$KOS_UID" >/dev/null 2>&1; then
+    ok "uid $KOS_UID has a passwd entry ($(getent passwd "$KOS_UID" | cut -d: -f1))"
+  else
+    getent group "$KOS_UID" >/dev/null 2>&1 || act "add group kosupd ($KOS_UID)" groupadd --system --gid "$KOS_UID" kosupd
+    act "add system user kosupd ($KOS_UID; no login, no home) for the updater" \
+      useradd --system --uid "$KOS_UID" --gid "$KOS_UID" --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin kosupd
+  fi
   have flock || die "the updater needs flock (util-linux), which is not installed"
   # The unit may write only under /srv/kos (ProtectSystem=strict), and it writes KOS's home as KOS.
   [[ "$kos_home" == "$KOS_DIR/"* && "$kos_home" != *..* ]] ||

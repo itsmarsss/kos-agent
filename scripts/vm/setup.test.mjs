@@ -50,7 +50,13 @@ esac`,
   // Runs what follows "--", as setpriv does once it has dropped to the uid.
   setpriv: `while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; shift; exec "$@"`,
   flock: `true`,
-  getent: `echo "docker:x:999:"`,
+  getent: `case "$1 $2" in
+  "group docker") echo "docker:x:999:" ;;
+  "passwd 10001"|"group 10001") [ -e "$state/user-10001" ] && echo "kosupd:x:10001:10001::/nonexistent:/usr/sbin/nologin" || exit 2 ;;
+  *) exit 2 ;;
+esac`,
+  useradd: `touch "$state/user-10001"`,
+  groupadd: `true`,
   timedatectl: `echo Europe/Berlin`,
   ss: `true`,
   findmnt: `cat "$state/mounted" 2>/dev/null`,
@@ -511,6 +517,25 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     const { code, out } = setup(["--yes", "--host", "kos.example.net", "--auto-update"]);
     expect(code).toBe(1);
     expect(out).toContain("the updater needs KOS's home under /srv/kos");
+  });
+
+  it("gives uid 10001 a system user with no login for the updater's setpriv, once", () => {
+    expect(setup(["--yes", "--host", "kos.example.net", "--auto-update"]).code).toBe(0);
+    expect(calls()).toMatch(/^groupadd --system --gid 10001 kosupd$/m);
+    expect(calls()).toMatch(/^useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir \/nonexistent --shell \/usr\/sbin\/nologin kosupd$/m);
+    expect(setup(["--dry-run", "--host", "kos.example.net", "--auto-update"]).out).toContain("ok: uid 10001 has a passwd entry (kosupd)");
+  });
+
+  it("prints what a hand update would deploy, and changes nothing", () => {
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    writeFileSync(join(root, "srv/kos/src/docker-compose.yml"), "services:\n  kos:\n    privileged: true\n");
+    const before = readFileSync(join(root, "srv/kos/deploy/docker-compose.yml"), "utf8");
+    const { code, out } = setup(["--print-deploy"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("+    privileged: true");
+    expect(out).toContain('"context": "/srv/kos/src"');
+    expect(readFileSync(join(root, "srv/kos/deploy/docker-compose.yml"), "utf8")).toBe(before);
+    expect(planned(out)).toEqual([]);
   });
 
   it("refuses to run unattended without --yes", () => {
