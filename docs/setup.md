@@ -713,7 +713,8 @@ Settings, Devices lists it as KOS's cloud browser. That code is what makes
 it one: KOS works in it, and nothing typed, decided or set in its side
 panel speaks for the owner (KOS ignores it). Paired with an ordinary
 device code it would be one more Chrome of the owner's, its panel the
-owner's voice: remove it and pair it again with the cloud browser's code.
+owner's voice: remove it and pair it again with the cloud browser's code
+(a cloud browser from this build refuses a device code anyway).
 The link names the dashboard's tailnet address, which the container
 cannot reach; the cloud browser pairs with KOS over the compose network
 instead (a forward on its own loopback to `kos:4317`), so `KOS_HOST_NAMES`

@@ -69,8 +69,6 @@ RUN chmod 0755 /usr/local/bin/kos-browser-init /usr/local/bin/kos-browser-start 
 
 
 ENV HOME=/home/browser
-# Where init.sh finds the viewer's password, a root-owned file the compose file mounts.
-RUN mkdir -p /run/kos
 VOLUME ["/home/browser"]
 EXPOSE 6080
 

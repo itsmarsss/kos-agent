@@ -18,7 +18,8 @@ rm -f "$run/vnc.sock" "$run/viewer.pass" /tmp/.X1-lock /tmp/.X11-unix/X1
 # The viewer's password, from the file init.sh opened as fd 3, into a file only this uid reads; never an argument or the environment.
 (umask 0377 && cat <&3 >"$run/viewer.pass")
 exec 3<&-
-chars="$(tr -d '\n' <"$run/viewer.pass" | wc -c)"
+# Counted as viewerauth.py reads it: the file's text with the whitespace around it stripped.
+chars="$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().strip()))' "$run/viewer.pass")"
 if [ "$chars" -lt 16 ]; then
   echo "kos-browser: the viewer password must be 16 characters or more" >&2
   exit 1

@@ -778,6 +778,8 @@ its own); one beyond that is answered 503.
 ```
 
 answers `{ "device": "dev_...", "hostKey": "<base64, 32 bytes>", "protocol": 1 }`.
+KOS's cloud browser adds `"cloud": true`, and is refused (400, its code
+left unspent) any code but a cloud browser's.
 A wrong code is a 403. Wrong codes are counted by where they came from (an
 address on the Wi-Fi listener; on KOS's own port, a browser page's origin,
 else the sender as the device socket counts it): ten from one source in ten

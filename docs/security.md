@@ -344,6 +344,9 @@ could have triggered.
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
 | Dec 15 | #662 audit | L, injection | The names of files a backup could not read went unfenced into the upkeep notice, the Discord upkeep thread and the CLI, so a file named `<@id>` would ping and markdown in a name would format. | `unreadableNote`: each name inline code, stripped of control characters, backticks and `<`, `>`, `@`, cut to 200 characters, at most 20 named. |
 | Dec 16 | #666 audit | H | Every paired device speaks as the owner: panel events run as owner turns and commands, set Auto and decide any approval id; the unsandboxed, unwatched cloud browser could be driven to type and approve as the owner, ending in unjailed commands in KOS's container. | Cloud capability bound at pairing by its own code kind on the device row, never the hello; from a cloud device every panel event is refused and it is never a decider; every device decides only asks its panel showed for its chat (a phone any open one). Tested. |
+| Dec 16 | #666 re-audit | L | A cloud browser's own reported consent ("asks on the device") skipped KOS's approval on its session starts, and its grant set their length, a site's steps unasked and extensions. | A cloud device's consent is always KOS's approvals; its sessions run for KOS's minutes, with no site grant and no extension from it. Tested. |
+| Dec 16 | #666 re-audit | L | A cloud browser could still be paired with an ordinary device code, becoming the owner's voice. | The cloud build sends `cloud: true` at pairing and KOS refuses it a device's code, unspent (a claim that only narrows). Tested. Re-pair one ever paired with a device code. |
+| Dec 16 | #666 re-audit | L | The viewer password's copy in the container is readable by uid 10002, which a renderer exploit runs as. | Accepted: websockify runs as that uid; the password guards the viewer, not the container, and the tailnet bounds who can try it. |
 | Dec 16 | #666 audit | M | `--disable-background-networking` turned off Safe Browsing, CRLSet and component updates. | Dropped; telemetry stays off by policy. |
 | Dec 16 | #666 audit | L | The viewer password was in websockify's argv and PID 1's environment. | A root-owned 0400 file read at start, handed on as an open file; a websockify plugin reads its 0400 copy and compares in constant time. |
 | Dec 16 | #666 audit | L | 4317 was allowed to the whole compose subnet. | KOS's own address, resolved at every start; the browser restarts with KOS. |
@@ -591,8 +594,14 @@ of #666:
   its panel nothing, and never counts it as a decider: it is only where
   sessions run. For every device, a decision is taken only for an approval
   its panel showed for the chat it shows now (a phone, the owner's decider
-  for every ask, may decide any open one). Pairings made before this are
-  none of them cloud browsers.
+  for every ask, may decide any open one). Its session starts are always
+  KOS's approvals, whatever consent it reports, and run for the minutes KOS
+  asked, with no site's steps unasked and no extension from its side. The
+  cloud build says it is one when it pairs, so a device's code is refused
+  it. A row the branch's first build marked cloud from the device's own
+  word stays cloud; a cloud browser ever paired with a device's code is
+  one of the owner's devices until it is removed and paired again with
+  the cloud browser's code.
 - **Signed-in sessions live on the VM (M).** Whatever the owner signs in
   to in the viewer stays in the Chromium profile (`/srv/kos/browser`),
   cookies under Chromium's `basic` store, which is not encryption in any

@@ -17,6 +17,7 @@ REALM = 'Basic realm="KOS cloud browser", charset="UTF-8"'
 class ViewerAuth:
     def __init__(self, src=None):
         with open(src, encoding="utf-8") as f:
+            # The whitespace around it stripped, as start.sh counts it.
             self.expected = f"{USER}:{f.read().strip()}".encode()
 
     def authenticate(self, headers, target_host, target_port):
