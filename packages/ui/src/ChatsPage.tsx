@@ -1046,7 +1046,7 @@ export function ChatsPage({
   const panelFits = pageW === 0 || pageW > PANEL_ROOM;
   /** The panel as drawn, and as wide as a drag may take it: the chat keeps its room beside it. */
   /** No rail: shut by the owner, or a blob's page, whose chats are in its panel. */
-  const shut = (collapsed && !narrow) || agent !== undefined;
+  const shut = (collapsed || agent !== undefined) && !narrow;
   const panelShownW = panelWidthFor(panelW, pageW, shut ? 0 : railW, PANEL_W.min);
   const panelMaxW = panelWidthFor(PANEL_W.max, pageW, shut ? 0 : railW, PANEL_W.min);
   const drawer = usePanelDrawer(root, panelFits);
@@ -1816,7 +1816,10 @@ export function ChatsPage({
               </ul>
             </div>
           </aside>
-        ) : agent ? null : (
+        ) : agent ? (
+          /* No rail, but its place in the grid kept at 0 px, so the thread and the panel stay in their columns. */
+          narrow ? null : <div className="chats-rail-none" aria-hidden="true" />
+        ) : (
           <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
             {/* On a phone the list is the page until a chat is open: it has the page's bar, and the menu in it. */}
             {narrow && !(active || composing) && <PageBar className="chats-rail-bar" title="Chats" />}
@@ -2385,6 +2388,7 @@ export function ChatsPage({
                       ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} onConfirm={blobBar.remove} /> }
                       : {})}
                     menu={[
+                      ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
                       ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
                       { label: editing ? "Close settings" : "Configure…", act: () => setEditing((v) => !v) },
                       ...(kosOwn
@@ -2406,8 +2410,9 @@ export function ChatsPage({
                     ]}
                     actions={
                       <>
+                        {/* Wide enough, in the row; narrow, in the ⋯ (the menu's narrow item). */}
                         {agent && blobBar?.run && (
-                          <button type="button" className="btn btn--sm" disabled={blobBar.running} onClick={blobBar.run}>
+                          <button type="button" className="btn btn--sm page-bar-wide" disabled={blobBar.running} onClick={blobBar.run}>
                             {blobBar.running ? "Running…" : "Run now"}
                           </button>
                         )}

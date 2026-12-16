@@ -127,8 +127,8 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   const top = usePaneTop(box, mode === "beside");
   usePageEscape(mode === "page", props.onClose);
 
-  // As the page, its bar says the title: the head keeps the face and the line under it.
-  const head = <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
+  // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
+  const head = <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })} />;
   const acts = mode !== "page" && (props.primary || props.actions) && (
     <div className="detail-acts">
       {props.primary}

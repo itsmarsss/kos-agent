@@ -218,6 +218,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     // The bar says the title and the state in a word; the head does not repeat the title.
     expect(await value<string>(`document.querySelector(".detail-pane--page .page-bar .status-chip-word")?.textContent ?? ""`)).toBe("Working");
     expect(await value<boolean>(`!document.querySelector(".detail-pane--page .pane-head h2")`)).toBe(true);
+    expect(await value<number>(`document.querySelectorAll(".detail-pane--page .status-chip").length`)).toBe(1);
     await key("Escape");
     await until(`document.querySelectorAll(".row").length === 4`, "the list again, by Escape");
     await key("Enter");

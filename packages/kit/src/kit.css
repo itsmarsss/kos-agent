@@ -1104,7 +1104,10 @@ p.list-loading { padding: 4px 0; }
 .page-bar-mark, .crumb-mark { display: inline-flex; flex: none; color: var(--muted); }
 .page-bar-title:focus { outline: none; }
 /* A few words of what the details hold (a chat's brief), quiet after the title. */
-.page-bar-hint { min-width: 0; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-md); font-weight: 400; }
+/* The hint gives way before the crumbs and the title do; a narrow bar has no hint, and shrinks them as before. */
+.page-bar:not([data-narrow]) .page-bar-where:has(.page-bar-hint) .crumbs,
+.page-bar:not([data-narrow]) .page-bar-title-btn:has(.page-bar-hint) .page-bar-title-text { flex-shrink: 0; }
+.page-bar-hint { flex: 0 100 auto; min-width: 0; max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-md); font-weight: 400; }
 .page-bar-where > :is(.status-chip, .status-chip-wrap) { margin-left: 8px; flex: none; }
 .status-chip-wrap { display: inline-flex; }
 button.status-chip { font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
