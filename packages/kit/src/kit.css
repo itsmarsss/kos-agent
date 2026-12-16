@@ -969,3 +969,87 @@ p.list-loading { padding: 4px 0; }
     flex-direction: column;
   }
 }
+
+/* —— Settings (Settings.tsx): a row per setting, the card that holds them, the strip of facts atop a tab, the danger zone —— */
+.settings-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; min-width: 0; }
+.settings-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; min-height: 3rem; padding: 0.55rem 1.15rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.settings-card-words { min-width: 0; flex: 1 1 16rem; }
+.settings-card-title { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--text); }
+.settings-card-sub { margin: 0.1rem 0 0; font-size: var(--text-sm); color: var(--muted); line-height: 1.4; }
+.settings-card-action { display: flex; align-items: center; gap: 0.45rem; flex: none; margin-left: auto; }
+.settings-card-action .btn { height: var(--control-h-sm, 1.875rem); padding-block: 0; }
+.settings-card-note { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 1.15rem; background: var(--bg); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
+.settings-card-note > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
+.settings-card-foot { padding: 0.7rem 1.15rem; border-top: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: var(--text-base); }
+.settings-card > .settings-card-head:last-child { border-bottom: 0; }
+.settings-card--danger { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
+.settings-card--danger .settings-card-title { color: var(--danger); }
+.settings-card--danger > .settings-card-head { border-bottom-color: color-mix(in srgb, var(--danger) 25%, var(--line)); }
+/* Anything else a card holds (a form, a list, a step) sits on the rows' inset. */
+.settings-card-body { padding: 0.8rem 1.15rem; display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+.settings-card > * + .settings-card-body,
+.settings-card > .setting-row + .settings-card-body,
+.settings-card > .settings-card-body + .setting-row { border-top: 1px solid var(--line); }
+.settings-card > .settings-card-head + .settings-card-body { border-top: 0; }
+
+/* The one row: words at the left, the control at the right, every control one height. */
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1.25rem; min-height: 3.6rem; padding: 0.65rem 1.15rem; box-sizing: border-box; }
+.setting-row + .setting-row { border-top: 1px solid var(--line); }
+.setting-row--item { grid-template-columns: auto minmax(0, 1fr) auto; }
+.setting-text { min-width: 0; }
+.setting-label { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-weight: 500; color: var(--text); }
+.setting-name { min-width: 0; overflow-wrap: anywhere; }
+.setting-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.setting-desc { margin: 0.15rem 0 0; color: var(--muted); font-size: var(--text-base); line-height: 1.4; }
+.setting-desc--more { margin-top: 0.35rem; }
+.setting-more { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }
+.setting-more:hover { text-decoration: underline; }
+.setting-ctl { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.45rem; min-width: 0; }
+.setting-ctl :is(.sel-button, .kos-input, .btn) { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; padding-block: 0; font-size: var(--text-base); }
+.setting-ctl .chips button { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; padding: 0 0.65rem; }
+.setting-ctl .sel-button { min-width: 11rem; justify-content: space-between; }
+.setting-ctl .kos-input { width: 13rem; }
+.setting-ctl .kos-input.setting-num { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.setting-unit { min-width: 3.25rem; color: var(--muted); font-size: var(--text-base); white-space: nowrap; }
+.setting-value { color: var(--muted); font-size: var(--text-base); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
+.setting-value--mono { font-family: var(--mono); font-size: var(--text-sm); }
+.setting-mark { display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-sm); background: var(--panel-2); color: var(--muted); font-weight: 700; font-size: var(--text-sm); }
+.setting-below { grid-column: 1 / -1; min-width: 0; margin-top: 0.5rem; }
+.setting-below .kos-input { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; }
+.setting-row--item .setting-below { grid-column: 2 / -1; }
+/* A row KOS cannot act on where it runs: said, greyed, no control. */
+.setting-row--off .setting-name { color: var(--muted); }
+.scope-pill { display: inline-flex; align-items: center; height: 1.25rem; padding: 0 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: var(--text-xs); font-weight: 500; white-space: nowrap; box-sizing: border-box; }
+
+/* A tab's facts, as tiles in one card. */
+.status-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.status-tile { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.8rem 1rem; min-width: 0; }
+.status-tile + .status-tile { border-left: 1px solid var(--line); }
+.status-tile-label { display: flex; align-items: center; gap: 0.4rem; margin: 0; }
+.status-tile-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.status-tile-dot--ok { background: var(--ok); }
+.status-tile-dot--warn { background: var(--warn); }
+.status-tile-dot--danger { background: var(--danger); }
+.status-tile-value { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-tile-detail { margin: 0; font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 52rem) {
+  .setting-row { padding: 0.65rem 0.9rem; min-height: var(--tap, 44px); }
+  .settings-card-head, .settings-card-note, .settings-card-foot, .settings-card-body { padding-inline: 0.9rem; }
+  /* A wide control goes under its words, the whole width; a switch stays at the right. */
+  .setting-row--wide { grid-template-columns: minmax(0, 1fr); row-gap: 0.5rem; }
+  .setting-row--wide.setting-row--item { grid-template-columns: auto minmax(0, 1fr); }
+  .setting-row--wide.setting-row--item > .setting-ctl { grid-column: 2; }
+  .setting-row--wide > .setting-ctl { justify-content: flex-start; }
+  .setting-row--wide > .setting-ctl :is(.sel, .sel-button, .kos-input:not(.setting-num)) { flex: 1 1 100%; width: 100%; min-width: 0; max-width: none; }
+  .setting-row--wide > .setting-ctl .setting-value { flex: 1 1 auto; max-width: none; }
+  .setting-ctl :is(.sel-button, .kos-input, .btn) { height: 2.5rem; }
+  .setting-ctl .chips button { height: 2.5rem; }
+  /* One fact a line: the label at the left, the value and its detail at the right. */
+  .status-strip { grid-template-columns: minmax(0, 1fr); }
+  .status-tile { display: grid; grid-template-columns: 7rem minmax(0, 1fr); column-gap: 0.75rem; align-items: baseline; padding: 0.6rem 0.9rem; }
+  .status-tile + .status-tile { border-left: 0; border-top: 1px solid var(--line); }
+  .status-tile-value { font-size: var(--text-md); grid-column: 2; grid-row: 1; }
+  .status-tile-label { grid-column: 1; grid-row: 1 / span 2; }
+  .status-tile-detail { grid-column: 2; }
+}

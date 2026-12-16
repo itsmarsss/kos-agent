@@ -1,5 +1,7 @@
 /** Hash routes for the ops UI. */
 
+import { settingsPlace } from "./settingsindex.js";
+
 export type Route =
   | { name: "home" }
   | { name: "inbox"; id?: number }
@@ -18,7 +20,10 @@ export type Route =
   /** `compose`: the landing, to start a new chat; on a phone, where the list is the page until a chat is open, it is shown in the list's place. */
   | { name: "chats"; id?: string; compose?: true }
   | { name: "files"; path?: string }
-  | { name: "settings"; section?: string }
+  /** A tab of Settings, and the tab inside it (Connections' Channels). */
+  | { name: "settings"; section?: string; sub?: string }
+  /** What KOS has spent: tokens by model and by day, and the rates they cost. */
+  | { name: "usage" }
   /** The vault: what KOS may fill in without seeing it. */
   | { name: "secrets" }
   /**
@@ -80,8 +85,15 @@ export function parseRoute(hash: string): Route {
   if (path === "/files") return { name: "files" };
   if (path === "/settings") return { name: "settings" };
   if (path === "/secrets") return { name: "secrets" };
-  const settings = path.match(/^\/settings\/([a-z]+)$/);
-  if (settings?.[1]) return { name: "settings", section: settings[1] };
+  if (path === "/usage" || path === "/spend") return { name: "usage" };
+  // A tab of the seventeen there were lands where its settings went; a name no tab ever had is said not found.
+  const settings = path.match(/^\/settings\/([a-z]+)(?:\/([a-z]+))?$/);
+  if (settings?.[1]) {
+    const place = settingsPlace(settings[1], settings[2]);
+    if (place === "usage") return { name: "usage" };
+    if (!place) return { name: "settings", section: settings[1] };
+    return place.sub ? { name: "settings", section: place.tab, sub: place.sub } : { name: "settings", section: place.tab };
+  }
   if (path === "/builds") return { name: "builds" };
   const build = path.match(/^\/builds\/(\d+)$/);
   if (build?.[1]) return { name: "builds", id: Number(build[1]) };
@@ -154,7 +166,7 @@ export function hrefFor(route: Route): string {
     case "inbox":
       return route.id !== undefined ? `#/inbox/${route.id}` : "#/inbox";
     case "settings":
-      return route.section ? `#/settings/${route.section}` : "#/settings";
+      return route.section ? `#/settings/${route.section}${route.sub ? `/${route.sub}` : ""}` : "#/settings";
     case "missing":
       return `#${route.path}`;
     default:
@@ -183,7 +195,7 @@ export const NAV_SECTIONS: Readonly<Record<Exclude<NavSection, "home" | "daily">
  *
  * Eleven entries in one column read as a list to scan, not a place to
  * know: the owner called it messy. Seven stay in view, in two sections;
- * the three a day rarely needs fold under System, which opens itself while
+ * the four a day rarely needs fold under System, which opens itself while
  * one of them is the page. Nothing went: each is still a link here, a "Go
  * to" in the palette (built from this list), and a page by its address.
  * Labels name what you would go looking for, not the table the data happens
@@ -205,6 +217,8 @@ export const NAV: Array<{ route: Route; label: string; section: NavSection }> = 
   // Builds, Schedule and History are one entry: all what KOS does on its own, none a daily visit.
   { route: { name: "history" }, label: "Runs", section: "system" },
   { route: { name: "secrets" }, label: "Secrets", section: "system" },
+  // A report, not a setting: what KOS spent, and what each model costs.
+  { route: { name: "usage" }, label: "Usage", section: "system" },
 ];
 
 /** The Runs entry covers three routes; this says which. */
@@ -272,6 +286,7 @@ const PAGE_NAMES: Record<Route["name"], string> = {
   chats: "Chats",
   files: "Files",
   settings: "Settings",
+  usage: "Usage",
   secrets: "Secrets",
   blobs: "Blobs",
   builds: "Builds",

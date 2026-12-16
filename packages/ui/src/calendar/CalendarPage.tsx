@@ -384,7 +384,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       <section className="cal-page">
         <PageHead title="Calendar" />
         <EmptyState title="The calendar is switched off">
-          KOS keeps no calendar while it is off. <a className="link" href="#/settings/modules">Switch it on in Settings, Modules.</a>
+          KOS keeps no calendar while it is off. <a className="link" href="#/settings/extensions/modules">Switch it on in Settings, Extensions.</a>
         </EmptyState>
       </section>
     );
@@ -543,7 +543,7 @@ export function AccountsLine({ feed, refreshing, onRefresh }: { feed: CalendarFe
     return (
       <p className="cal-accounts">
         No account's calendar is connected.{" "}
-        <a className="link" href="#/settings/connections">
+        <a className="link" href="#/settings/connections/accounts">
           Add one in Settings
         </a>
       </p>
@@ -591,7 +591,7 @@ function AccountTrouble({ account: a }: { account: CalendarAccountStatus }): Rea
               Last read <When at={read} />.
             </>
           ) : null}{" "}
-          <a className="link" href="#/settings/connections">
+          <a className="link" href="#/settings/connections/accounts">
             Sign in again
           </a>
         </span>

@@ -222,9 +222,9 @@ input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px 
 .btn--icon { display: inline-flex; align-items: center; gap: 5px; }
 .btn--icon svg { display: block; flex: none; }
 
-/* —— a setting: what it is, what it does, its control —— */
-.setting { display: flex; align-items: flex-start; gap: 12px; }
-.setting--stacked { flex-direction: column; gap: 8px; }
+/* —— a setting: the kit's SettingRow, set into a card's own inset —— */
+.card > .setting-row, .stack > .setting-row { padding: 0; min-height: 0; }
+.setting-row .btn { flex: none; }
 
 /* —— the hidden sites: chips to remove, a field to add —— */
 .add-site { display: flex; gap: 8px; }
@@ -258,7 +258,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .tabbar { margin: 10px 12px 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--line); transition: border-color 200ms ease; }
 .tabbar[data-live] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 /* A row's title in the popup and the tab card at the control size, as KOS for Mac sets its rows (KOSType.control). */
-.setting .line-text strong,
+.setting-row .setting-name,
 .tabbar .line-text strong { font-size: 12.5px; }
 .icon-tile--sm { width: 26px; height: 26px; border-radius: var(--r-sm); }
 .row--between { justify-content: space-between; }

@@ -23,6 +23,7 @@ const COPIES: Record<string, string> = {
   "ui/src/kit.tsx": "a command to run in Terminal",
   "ui/src/Lightbox.tsx": "a step's picture",
   "ui/src/MessageActions.tsx": "a message's words",
+  "ui/src/settings/General.tsx": "the owner's id, which names them on every channel",
 };
 
 const packages = fileURLToPath(new URL("../..", import.meta.url));

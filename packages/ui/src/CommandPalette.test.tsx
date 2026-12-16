@@ -189,10 +189,11 @@ describe("what Everywhere searches", () => {
   });
 
   it("finds settings by their words everywhere, by their letters under settings:", () => {
-    expect(settingsHits(parseQuery("timezone"))[0]).toMatchObject({ kind: "settings", title: "Timezone", hint: "You", target: { kind: "settings", section: "you" } });
+    expect(settingsHits(parseQuery("timezone"))[0]).toMatchObject({ kind: "settings", title: "Time zone", hint: "General", target: { kind: "settings", section: "general" } });
+    expect(settingsHits(parseQuery("bot token"))[0]).toMatchObject({ hint: "Connections · Channels", target: { kind: "settings", section: "connections", sub: "channels" } });
     expect(settingsHits(parseQuery("tmzn"))).toEqual([]);
-    expect(settingsHits(parseQuery("settings:tmzn"))[0]?.title).toBe("Timezone");
-    expect(settingsHits(parseQuery("settings:")).map((h) => h.target)).toContainEqual({ kind: "settings", section: "network" });
+    expect(settingsHits(parseQuery("settings:tmzn"))[0]?.title).toBe("Time zone");
+    expect(settingsHits(parseQuery("settings:")).map((h) => h.target)).toContainEqual({ kind: "settings", section: "security" });
     expect(settingsHits(parseQuery("msg:timezone"))).toEqual([]);
   });
 

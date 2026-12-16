@@ -50,7 +50,7 @@ KOS_HOST=                default 127.0.0.1; anything else exposes KOS to the net
 KOS_PORT=                default 4317; sites are served on the next port
 KOS_SITES_PUBLIC_URL=    where you open the sites, when it is not where KOS binds them: a container's or a proxy's address (https://my-vm.tail1234.ts.net:8443 under tailscale serve). Links to sites and apps use it when it is an http or https URL; unset or not one, they use the address the sites server bound
 KOS_DASHBOARD_TOKEN=     bearer token for every API route; required to listen beyond loopback
-KOS_HOOK_SECRET=         enables POST /api/hooks/<job>; or set it in Settings, Providers, where KOS keeps only a check of it
+KOS_HOOK_SECRET=         enables POST /api/hooks/<job>; or set it in Settings, Models, where KOS keeps only a check of it
 KOS_ALLOWED_HOSTS=       hosts http.fetch reads without asking; any other host asks you first, and a yes you remember stands for that host
 KOS_FETCH_LAN=           places on your own network http.fetch may reach, empty by default: host:port, address:port or CIDR:port, and loopback:<port> for a program on this machine, comma separated (192.168.1.0/24:8123, nas.local:5000, loopback:8080); KOS's own ports never, whatever is listed
 KOS_HOST_NAMES=          other names you reach KOS by, comma separated: a tunnel's (Cloudflare, ngrok), your tailnet's (my-mac.tail1234.ts.net under tailscale serve), a proxy's, the host Twilio posts to when it is not KOS_PUBLIC_URL's. Every route answers only to localhost, the bound host, KOS_PUBLIC_URL's host, KOS_DEVICE_LAN_HOST, these, or an address; any other name is refused with 421
@@ -80,7 +80,7 @@ scrubs it like any credential, so a pasted copy is masked. In the container, whe
 agent's programs share loopback with KOS, there is no key: every change
 needs `KOS_DASHBOARD_TOKEN`. A tab without it is asked for it before the
 dashboard draws (and again whenever KOS answers 401); it is also in
-Settings, Network, Sign this browser in. The tab keeps it in session
+Settings, Security, Sign this browser in. The tab keeps it in session
 storage (gone when it closes, never on disk) and sends it as `x-kos-token`
 with every request. With Remember this browser ticked (the default) KOS
 also sets a cookie of the browser's own, never the token, which counts as
@@ -120,7 +120,7 @@ The keys KOS runs on (the model keys above, `DISCORD_TOKEN`,
 `TWILIO_AUTH_TOKEN`, any `KOS_SECRET_NAME`) are read from this file when
 they are set here, which always wins, else from the encrypted vault: an API
 key there whose `use.harness` names them (`openai`, `discord`, `twilio`,
-`name`). Settings, Providers saves into the vault while it is open (and
+`name`). Settings, Models saves into the vault while it is open (and
 takes the name out of this file) and into this file only when there is no
 vault; each key says where its live value is read from. `kos secrets
 migrate-env` moves what this file holds into the vault, after a confirm,
@@ -167,7 +167,7 @@ Whether KOS tries to fix a failing job on its own, steps per turn and per
 fix attempt, self-prompts per hour, the heartbeat interval (0 is off), and
 background memory extraction with its threshold.
 
-## Appearance (Settings, Appearance)
+## Appearance (Settings, General, Appearance)
 
 Theme: dark, light or system (the default). KOS's own setting,
 `appearance.theme` in the workspace (`GET`/`POST /api/settings/theme`, and

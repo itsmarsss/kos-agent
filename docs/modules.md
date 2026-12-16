@@ -5,7 +5,7 @@ The kernel is primitives. A feature is a module.
 ## Built-ins
 
 Tasks, sites, export and builds ship with the kernel and switch off under
-Settings, Modules. Off takes their tools away at once.
+Settings, Extensions, Modules. Off takes their tools away at once.
 
 ## Workspace modules
 
@@ -52,7 +52,7 @@ of changes), the pages and the jobs, with the project's slug replaced by
 
 A new instance is a new project made from it: the schema replayed under the
 new slug, the pages written for it, its jobs made and left off. Make one
-under Settings, Modules, or with `modules.instantiate`. A module with both
+under Settings, Extensions, Modules, or with `modules.instantiate`. A module with both
 a server and a blueprint has its tools scoped to its instances.
 
 ## Whose tables are whose
@@ -123,7 +123,7 @@ kos module remove notes
 kos module list
 ```
 
-The same from Settings, Modules. Installed is off; the manifest is checked
+The same from Settings, Extensions, Modules. Installed is off; the manifest is checked
 and a folder that is not a module is removed again.
 
 ## Events
@@ -151,7 +151,7 @@ kos mcp add --json '{"mcpServers":{"browser":{"command":"npx","args":["@playwrig
 kos mcp list | enable <name> | disable <name> | remove <name>
 ```
 
-The same from Settings, MCP servers: a name and a command line or URL, or
+The same from Settings, Extensions, MCP servers: a name and a command line or URL, or
 a block pasted from a README in Claude Code's `mcpServers` shape. A server
 added while the host runs is brought up at once and the page says whether
 it answered. Tools are risky until floored safe by name or glob in the
@@ -175,7 +175,7 @@ the model between markers that say so.
 
 Chrome runs headless on DevTools port 9225, with its profile in
 `.kos/browser-profile` under the workspace, one tab per conversation in a
-window of its own. Settings > Browser has its window (shown or not), the
+window of its own. Settings > Devices > Browser has its window (shown or not), the
 binary, unpacked extension folders (loaded at each start, Google Chrome
 included) and the address bar's search; a change takes effect when Chrome
 next starts. Sign-ins survive restarts: Chrome drops a cookie with no
@@ -223,7 +223,7 @@ kos skill remove pdf-tables
 kos skill list
 ```
 
-The same from Settings, Skills. Installed is off: a script from outside and
+The same from Settings, Extensions, Skills. Installed is off: a script from outside and
 instructions from outside both wait for you to switch them on. A folder that
 is not a skill is removed again, and the reason is said.
 
@@ -235,7 +235,7 @@ any of them, or a link among them, and it asks again. Tested or for real,
 a script only runs in the jail (the container, or the macOS sandbox: no
 owner's home, no KOS settings or keys; under test no network and writes
 only to a scratch copy), and where there is none it is refused.
-Settings, Skills shows every skill, or one project's own, by kind or by
+Settings, Extensions, Skills shows every skill, or one project's own, by kind or by
 state, says which scripts are promoted, and opens each one's file; a
 project's drawer lists its own. The Schedule page's Run a script template
 schedules a promoted one as a fixed-calls job, no model turn.

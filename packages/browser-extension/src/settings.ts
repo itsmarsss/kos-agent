@@ -8,6 +8,10 @@
  * first, and the theme. Nothing KOS sends reaches them; only the
  * extension's own pages change them, and what is stored is read through
  * here, so a bad value is the default rather than a surprise.
+ *
+ * What is stored is only what the owner chose: a setting never chosen is
+ * absent and follows the default, so a changed default reaches exactly the
+ * owners who never chose.
  */
 
 import { readDashboardTheme, type ThemeMode } from "@kos/shared/design";
@@ -66,9 +70,9 @@ export const CHOICES = {
 export const DEFAULT_HIDDEN = ["1password.com", "bitwarden.com", "lastpass.com", "dashlane.com", "keepersecurity.com"];
 
 export const DEFAULTS: ExtensionSettings = {
-  longestMinutes: 120,
+  longestMinutes: 60,
   promptWaitSeconds: 60,
-  idleMinutes: 5,
+  idleMinutes: 3,
   takeover: "clicksAndKeys",
   connectOnStart: true,
   timeOnIcon: true,
@@ -100,6 +104,23 @@ export function readSettings(raw: unknown): ExtensionSettings {
     theme: THEME_CHOICES.find((t) => t === r["theme"]) ?? DEFAULTS.theme,
   };
 }
+
+/** The settings the owner chose, as stored: one never chosen is absent. */
+export type Chosen = Partial<ExtensionSettings>;
+
+/**
+ * The owner's choices from what was stored, each checked. Whatever is stored
+ * is kept as chosen, an older record's too: a value an older version wrote
+ * without asking cannot be told from one the owner picked, so none is moved.
+ */
+export function readChosen(raw: unknown): Chosen {
+  const r: Record<string, unknown> = isRecord(raw) ? raw : {};
+  const read = readSettings(r);
+  return Object.fromEntries(Object.keys(DEFAULTS).filter((key) => key in r).map((key) => [key, read[key as keyof ExtensionSettings]])) as Chosen;
+}
+
+/** What to store for the owner's choices: those alone, so a setting never chosen follows the default. */
+export const storedOf = (chosen: Chosen): Record<string, unknown> => ({ ...chosen });
 
 /** Whether a KOS asks here before each session: yes unless the owner said otherwise for it. */
 export function asksFirst(settings: ExtensionSettings, kos: string): boolean {

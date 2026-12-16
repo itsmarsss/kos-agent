@@ -527,6 +527,17 @@ export function NavIcon({ name }: { name: string }): ReactElement {
     // A speech bubble with a question mark: a quick question on the side.
     case "browser": return p("c12,12,9|M3 12h18|M12 3a14 14 0 0 1 0 18|M12 3a14 14 0 0 0 0 18");
     case "ask": return p("M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 4 11.5 8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z|M10.2 9.4a2.3 2.3 0 1 1 3.2 2.1c-.6.3-.9.8-.9 1.4|M12.5 16h.01");
+    // Settings' nine tabs, and Usage.
+    case "set-general": return p("M4 6h10|M18 6h2|M4 12h4|M12 12h8|M4 18h12|c16,6,2|c10,12,2|c18,18,2");
+    case "set-models": return p("M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z|M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4");
+    case "set-connections": return p("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1|M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1");
+    case "set-devices": return p("M5 5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z|M1 20h22");
+    case "set-behaviour": return p("M12 21a9 9 0 1 1 9-9|M12 12l5-4|c12,12,1.2");
+    case "set-memory": return p("M5 4h11l3 3v13H5z|M9 9h6M9 13h6M9 17h4");
+    case "set-security": return p("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z|M9 12l2 2 4-4");
+    case "set-extensions": return p("M10 4h4v3a2 2 0 1 0 4 0V4h2v6h-3a2 2 0 1 0 0 4h3v6H4v-6h3a2 2 0 1 0 0-4H4V4h6z");
+    case "set-system": return p("M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z|M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z|M7 7.5h.01M7 16.5h.01");
+    case "usage": return p("M4 20V10|M10 20V4|M16 20v-7|M22 20H2");
     case "more": return p("c5,12,1|c12,12,1|c19,12,1");
     // The artifacts, and each of their four kinds.
     case "artifacts": return p("M7 3h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z|M9 21h8a2 2 0 0 0 2-2|M9 8h6|M9 12h6");
