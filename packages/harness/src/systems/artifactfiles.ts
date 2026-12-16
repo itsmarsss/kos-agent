@@ -679,15 +679,18 @@ export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor:
     const ids = deck ? order?.slides : order?.sections;
     const at = Array.isArray(ids) ? ids.indexOf(anchor.part) : -1;
     const path = `${deck ? "slides" : "sections"}/${anchor.part}.html`;
-    if (deck) return { label: at >= 0 ? `Slide ${at + 1}` : "A removed slide", present: at >= 0, path, ...(at >= 0 ? { index: at } : {}) };
+    if (deck) return { label: at >= 0 ? `Slide ${at + 1}` : "A slide", present: at >= 0, path, ...(at >= 0 ? { index: at } : {}) };
     const label = headingOf(files[path]) ?? (at === 0 ? "The header" : `Section ${anchor.part}`);
-    return { label: at >= 0 ? label : "A removed section", present: kind === "doc" && at >= 0, path };
+    return { label: at >= 0 ? label : "A section", present: kind === "doc" && at >= 0, path };
   }
   if ("tab" in anchor) {
     const book = parsed(files["book.json"]) as SheetBook | undefined;
     const tab = kind === "sheet" ? book?.sheets?.find((t) => t.id === anchor.tab) : undefined;
-    const range = anchor.range ? ` ${anchor.range}` : "";
-    return { label: tab ? `Tab ${tab.name}${range}` : `A removed tab${range}`, present: tab !== undefined, path: "book.json" };
+    // A range as a sheet writes one: "Costs!B4", or "B4" on a sheet of one tab.
+    const one = (book?.sheets?.length ?? 0) <= 1;
+    const name = tab?.name ?? anchor.tab;
+    const label = anchor.range ? (one ? anchor.range : `${name}!${anchor.range}`) : `Tab ${name}`;
+    return { label, present: tab !== undefined, path: "book.json" };
   }
   const present = Object.entries(files).some(([path, text]) => path.endsWith(".html") && [...elements(parse(text))].some((el) => el.attrs.some((a) => a.name === "id" && a.value === anchor.el)));
   // An element's own id, said as one: never in a shape that reads as KOS's own words for a slide or a section.

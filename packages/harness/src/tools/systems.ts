@@ -707,8 +707,11 @@ function defineSystemsTools(ctx: ModuleContext): void {
       const chat = caller.getStore();
       // Only in the note whose request started this turn: never another thread on it, by a number the turn read or guessed.
       if (!Number.isInteger(n) || !notes.get(id, n) || !askTurns?.mayReply(chat, id, n)) throw new Error(`reply only in the note the request named; note ${String(input.note)} on ${id} did not ask this chat`);
-      // Kept as KOS's, and marked when this turn read text the owner did not write.
-      const note = notes.reply(id, n, "kos", input.text, { ...(chat ? { chat } : {}), tainted: turnTaint()?.tainted === true });
+      // Kept as KOS's, with the version it leaves, and marked when this turn read text the owner did not write: this artifact alone, or more.
+      const taint = turnTaint();
+      const tainted = !taint?.tainted ? undefined : taint.sources.every((t) => t.kind === "file" && t.where === `artifact ${id}`) ? ("artifact" as const) : ("other" as const);
+      const version = pages.latestVersion(id);
+      const note = notes.reply(id, n, "kos", input.text, { ...(chat ? { chat } : {}), ...(tainted ? { tainted } : {}), ...(version !== undefined ? { version } : {}) });
       return JSON.stringify({ note: note.id, replies: note.replies.length });
     },
     { floor: "safe" },

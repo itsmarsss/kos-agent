@@ -716,7 +716,12 @@ function placeIn(view: { kind: ArtifactKind; files: Record<string, string> }, gi
 /** An artifact's notes, each pinned one with its place in KOS's words and whether that place is still there. */
 function notesOf(kernel: Kernel, id: string): (ArtifactNote & { place?: AnchorView })[] {
   const view = kernel.pages.view(id);
-  return kernel.notes.list(id).map((note) => (note.anchor && view ? { ...note, place: describeAnchor(view.kind, view.files, note.anchor) } : note));
+  return kernel.notes.list(id).map((note) => {
+    if (!note.anchor || !view) return note;
+    const place = describeAnchor(view.kind, view.files, note.anchor);
+    // A part since removed is still called what it was called.
+    return { ...note, place: place.present || !note.label ? place : { ...place, label: note.label } };
+  });
 }
 
 export async function handleApiRequest(
@@ -2014,7 +2019,8 @@ export async function handleApiRequest(
         const view = kernel.pages.view(id);
         const place = view ? placeIn(view, body.anchor) : null;
         if (typeof place === "string") return { status: 400, body: { error: place } };
-        const note = kernel.notes.create(id, { anchor: place, text: body.text, version: kernel.pages.latestVersion(id) ?? 0 });
+        const label = place && view ? describeAnchor(view.kind, view.files, place).label : undefined;
+        const note = kernel.notes.create(id, { anchor: place, text: body.text, version: kernel.pages.latestVersion(id) ?? 0, ...(label ? { label } : {}) });
         return ok({ note, ...(namesKos(String(body.text)) ? sendNote(note) : {}) });
       }
       if (verb === "reply") {
@@ -2026,7 +2032,9 @@ export async function handleApiRequest(
       const note = kernel.notes.get(id, noteId!);
       if (!note) return { status: 404, body: { error: "no such note" } };
       const sent = sendNote(note);
-      return sent.error ? { status: 409, body: { error: sent.error, ...(sent.busy ? { busy: true } : {}) } } : ok({ note, ...sent });
+      if (sent.error) return { status: 409, body: { error: sent.error, ...(sent.busy ? { busy: true } : {}) } };
+      // A line in the thread saying it went to KOS: neither the owner's words nor KOS's, and never sent.
+      return ok({ note: kernel.notes.reply(id, note.id, "asked", "Asked KOS to do it"), ...sent });
     } catch (err) {
       return { status: err instanceof NoteRefusal ? 400 : 500, body: { error: err instanceof Error ? err.message : String(err) } };
     }

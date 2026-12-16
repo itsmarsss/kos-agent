@@ -42,6 +42,12 @@ describe("notes on an artifact", () => {
     expect(notes.get("other", note.id)).toBeUndefined();
   });
 
+  it("keeps the place's words it was written on, and a line for a send to KOS that is no one's words", () => {
+    const note = notes.create("q3", { anchor: { part: "growth" }, text: "x", version: 1, label: "Slide 2" });
+    expect(note.label).toBe("Slide 2");
+    expect(notes.reply("q3", note.id, "asked", "Asked KOS to do it").replies.map((r) => r.by)).toEqual(["owner", "asked"]);
+  });
+
   it("pins only to an id, or the whole artifact, and refuses empty or long words", () => {
     expect(notes.create("q3", { anchor: undefined, text: "whole", version: 1 }).anchor).toBeNull();
     expect(notes.create("q3", { anchor: { tab: "spend", range: "B2:C4" }, text: "range", version: 1 }).anchor).toEqual({ tab: "spend", range: "B2:C4" });
@@ -53,10 +59,10 @@ describe("notes on an artifact", () => {
 
   it("keeps who wrote each reply, KOS's with its chat and whether it had read outside text", () => {
     const { id } = notes.create("q3", { anchor: { part: "growth" }, text: "why 12%?", version: 1 });
-    notes.reply("q3", id, "kos", "From the Q3 sheet.", { chat: "project:demo", tainted: true });
+    notes.reply("q3", id, "kos", "From the Q3 sheet.", { chat: "project:demo", tainted: "other", version: 3 });
     const thread = notes.reply("q3", id, "owner", "thanks").replies;
     expect(thread.map((r) => [r.by, r.text])).toEqual([["owner", "why 12%?"], ["kos", "From the Q3 sheet."], ["owner", "thanks"]]);
-    expect(thread[1]).toMatchObject({ chat: "project:demo", tainted: true });
+    expect(thread[1]).toMatchObject({ chat: "project:demo", tainted: "other", version: 3 });
     expect(thread[2]!.chat).toBeUndefined();
     expect(() => notes.reply("other", id, "owner", "not its note")).toThrow(/no note/);
   });
@@ -108,7 +114,7 @@ describe("a place in an artifact, in KOS's words", () => {
     expect(describeAnchor("deck", DECK, { part: "growth" })).toEqual({ label: "Slide 2", present: true, path: "slides/growth.html", index: 1 });
     const without: ArtifactFiles = { ...DECK, "deck.json": JSON.stringify({ slides: ["intro", "close"] }) };
     delete without["slides/growth.html"];
-    expect(describeAnchor("deck", without, { part: "growth" })).toEqual({ label: "A removed slide", present: false, path: "slides/growth.html" });
+    expect(describeAnchor("deck", without, { part: "growth" })).toEqual({ label: "A slide", present: false, path: "slides/growth.html" });
     // Moved, it keeps its note: the label follows its place.
     expect(describeAnchor("deck", { ...DECK, "deck.json": JSON.stringify({ slides: ["growth", "intro", "close"] }) }, { part: "growth" }).label).toBe("Slide 1");
   });
@@ -118,8 +124,12 @@ describe("a place in an artifact, in KOS's words", () => {
     expect(describeAnchor("doc", doc, { part: "beds" })).toMatchObject({ label: "Raised beds", present: true, path: "sections/beds.html" });
     expect(describeAnchor("doc", doc, { part: "intro" })).toMatchObject({ label: "The header", present: true });
     const book = normalised("sheet", { "book.json": JSON.stringify({ sheets: [{ id: "spend", name: "Spend", columns: [{ label: "Item" }], rows: [["Rent"]] }] }) });
-    expect(describeAnchor("sheet", book, { tab: "spend", range: "A1:A3" })).toEqual({ label: "Tab Spend A1:A3", present: true, path: "book.json" });
-    expect(describeAnchor("sheet", book, { tab: "gone" })).toMatchObject({ label: "A removed tab", present: false });
+    // A range as a sheet writes one: no tab name on a sheet of one tab, "Tab!B4" on one of several.
+    expect(describeAnchor("sheet", book, { tab: "spend", range: "A1:A3" })).toEqual({ label: "A1:A3", present: true, path: "book.json" });
+    expect(describeAnchor("sheet", book, { tab: "spend" })).toMatchObject({ label: "Tab Spend" });
+    const two = normalised("sheet", { "book.json": JSON.stringify({ sheets: [{ id: "spend", name: "Spend", columns: [{ label: "A" }], rows: [] }, { id: "costs", name: "Costs", columns: [{ label: "A" }], rows: [] }] }) });
+    expect(describeAnchor("sheet", two, { tab: "costs", range: "B4" }).label).toBe("Costs!B4");
+    expect(describeAnchor("sheet", book, { tab: "gone" })).toMatchObject({ present: false });
     const page = { "index.html": '<div class="card" id="ordersChart"><h3>Orders</h3></div>' };
     // An element is said as one, never in the shape of KOS's words for a slide: "Element Slide-3", not "Slide 3".
     expect(describeAnchor("page", page, { el: "ordersChart" })).toEqual({ label: "Element ordersChart", present: true, path: "index.html" });

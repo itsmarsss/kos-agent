@@ -17,7 +17,8 @@ import type { Db } from "../store/db.js";
  * request (Do it, @KOS); KOS's replies are shown, never sent back as asks.
  */
 
-export type NoteAuthor = "owner" | "kos";
+/** The owner's words, KOS's, or a line saying the owner sent the note to KOS (Do it), which is neither's words and never sent. */
+export type NoteAuthor = "owner" | "kos" | "asked";
 
 export interface NoteReply {
   id: number;
@@ -26,8 +27,14 @@ export interface NoteReply {
   at: number;
   /** KOS's: the chat it wrote from. */
   chat?: string;
-  /** KOS's, written after its turn read text the owner did not write. */
-  tainted?: true;
+  /**
+   * KOS's, written after its turn read text the owner did not write: only
+   * this artifact (every ask about one starts so), or other things too (a
+   * page, mail, another file).
+   */
+  tainted?: "artifact" | "other";
+  /** KOS's: the artifact's version as it wrote this, the one its change made. */
+  version?: number;
 }
 
 export interface ArtifactNote {
@@ -35,6 +42,8 @@ export interface ArtifactNote {
   artifact: string;
   /** Where it is pinned; null for the whole artifact. */
   anchor: PartAnchor | null;
+  /** The place's words when the note was written: what it says of a part since removed. */
+  label?: string;
   /** The version it was written on. */
   version: number;
   at: number;
@@ -53,6 +62,7 @@ CREATE TABLE IF NOT EXISTS artifact_notes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   artifact TEXT NOT NULL,
   anchor TEXT,
+  label TEXT,
   version INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   resolved_at INTEGER
@@ -65,6 +75,7 @@ CREATE TABLE IF NOT EXISTS artifact_note_replies (
   body TEXT NOT NULL,
   chat TEXT,
   tainted INTEGER NOT NULL DEFAULT 0,
+  version INTEGER,
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS artifact_note_replies_note ON artifact_note_replies (note);
@@ -85,6 +96,7 @@ interface NoteRow {
   id: number;
   artifact: string;
   anchor: string | null;
+  label: string | null;
   version: number;
   created_at: number;
   resolved_at: number | null;
@@ -97,6 +109,7 @@ interface ReplyRow {
   body: string;
   chat: string | null;
   tainted: number;
+  version: number | null;
   at: number;
 }
 
@@ -108,6 +121,10 @@ export class ArtifactNotes {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    // A workspace whose tables came before these columns gets them.
+    const has = (table: string, column: string): boolean => (this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === column);
+    if (!has("artifact_notes", "label")) this.db.exec(`ALTER TABLE artifact_notes ADD COLUMN label TEXT`);
+    if (!has("artifact_note_replies", "version")) this.db.exec(`ALTER TABLE artifact_note_replies ADD COLUMN version INTEGER`);
   }
 
   /** Hear of every change to an artifact's notes, by the artifact's id; the returned function stops. */
@@ -138,7 +155,7 @@ export class ArtifactNotes {
   }
 
   /** The owner's new note, pinned where they say (an anchor checked as anchorOf checks one, or null for the whole artifact). */
-  create(artifact: string, given: { anchor: unknown; text: unknown; version: number }): ArtifactNote {
+  create(artifact: string, given: { anchor: unknown; text: unknown; version: number; label?: string }): ArtifactNote {
     const anchor = given.anchor === null || given.anchor === undefined ? null : anchorOf(given.anchor);
     if (anchor === undefined) throw new NoteRefusal("a note is pinned to a part by its id, or to the whole artifact");
     const text = words(given.text);
@@ -146,7 +163,7 @@ export class ArtifactNotes {
     if (count >= NOTES_MAX) throw new NoteRefusal(`an artifact holds at most ${NOTES_MAX} notes: delete some resolved ones first`);
     const at = this.now();
     const id = this.db.transaction(() => {
-      const made = Number(this.db.prepare(`INSERT INTO artifact_notes (artifact, anchor, version, created_at) VALUES (?, ?, ?, ?)`).run(artifact, anchor ? JSON.stringify(anchor) : null, given.version, at).lastInsertRowid);
+      const made = Number(this.db.prepare(`INSERT INTO artifact_notes (artifact, anchor, label, version, created_at) VALUES (?, ?, ?, ?, ?)`).run(artifact, anchor ? JSON.stringify(anchor) : null, anchor ? given.label?.slice(0, 120) ?? null : null, given.version, at).lastInsertRowid);
       this.db.prepare(`INSERT INTO artifact_note_replies (note, author, body, at) VALUES (?, 'owner', ?, ?)`).run(made, text, at);
       return made;
     })();
@@ -155,14 +172,14 @@ export class ArtifactNotes {
   }
 
   /** A reply in a note's thread: the owner's from the dashboard, KOS's from its tool, with the chat it wrote from and whether it had read outside text. */
-  reply(artifact: string, id: number, by: NoteAuthor, text: unknown, from: { chat?: string; tainted?: boolean } = {}): ArtifactNote {
+  reply(artifact: string, id: number, by: NoteAuthor, text: unknown, from: { chat?: string; tainted?: "artifact" | "other"; version?: number } = {}): ArtifactNote {
     const note = this.get(artifact, id);
     if (!note) throw new NoteRefusal(`no note ${id} on ${artifact}`);
     const body = words(text);
     if (note.replies.length >= REPLIES_MAX) throw new NoteRefusal(`a note's thread holds at most ${REPLIES_MAX} replies: start a new note`);
     this.db
-      .prepare(`INSERT INTO artifact_note_replies (note, author, body, chat, tainted, at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(id, by, body, by === "kos" ? from.chat ?? null : null, by === "kos" && from.tainted ? 1 : 0, this.now());
+      .prepare(`INSERT INTO artifact_note_replies (note, author, body, chat, tainted, version, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, by, body, by === "kos" ? from.chat ?? null : null, by === "kos" ? (from.tainted === "other" ? 2 : from.tainted === "artifact" ? 1 : 0) : 0, by === "kos" ? from.version ?? null : null, this.now());
     // An answer the owner gives opens a resolved note again; KOS's reply leaves it as the owner left it.
     if (by === "owner" && note.resolvedAt !== undefined) this.db.prepare(`UPDATE artifact_notes SET resolved_at = NULL WHERE id = ?`).run(id);
     this.told(artifact);
@@ -209,16 +226,18 @@ export class ArtifactNotes {
       id: row.id,
       artifact: row.artifact,
       anchor,
+      ...(row.label ? { label: row.label } : {}),
       version: row.version,
       at: row.created_at,
       ...(row.resolved_at !== null ? { resolvedAt: row.resolved_at } : {}),
       replies: replies.map((r) => ({
         id: r.id,
-        by: r.author === "kos" ? "kos" : "owner",
+        by: r.author === "kos" ? "kos" : r.author === "asked" ? "asked" : "owner",
         text: r.body,
         at: r.at,
         ...(r.chat ? { chat: r.chat } : {}),
-        ...(r.tainted ? { tainted: true as const } : {}),
+        ...(r.tainted ? { tainted: r.tainted === 2 ? ("other" as const) : ("artifact" as const) } : {}),
+        ...(r.version !== null ? { version: r.version } : {}),
       })),
     };
   }
