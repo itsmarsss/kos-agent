@@ -35,7 +35,7 @@ export interface AskHandle {
 
 /** What the bar is saying about the last ask. */
 type Said =
-  | { state: "working"; chat: string; request?: string }
+  | { state: "working"; chat: string; request?: string; nudged?: boolean }
   | { state: "changed"; parts: string[]; askedOn: number; at: number; request?: string }
   | { state: "replied"; text: string; request?: string }
   | { state: "undone" }
@@ -114,21 +114,18 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
           setSaid((was) => (was?.state === "changed" || was?.state === "undone" ? undefined : was));
           return false;
         }
-        // The part picked is named as its chip names it, not by a heading KOS may just have rewritten.
+        // The part picked is named as its chip named it when picked, not by a heading KOS may just have rewritten.
         const chip = sentFrom.current?.place;
         const parts = chip && event.changed.includes(chip.path) ? [chip.label, ...event.parts.filter((_, i) => i > 0 || event.changed.length > 1)] : event.parts;
-        setSaid((was) => ({
-          state: "changed",
-          parts: [...new Set([...(was?.state === "changed" ? was.parts : []), ...parts])],
-          askedOn: was?.state === "changed" ? was.askedOn : event.version - 1,
-          at: event.at,
-          ...(now.request ? { request: now.request } : {}),
-        }));
+        // Each change its own notice, its Undo one version back: never folded into an earlier change, nor undoing one before it.
+        setSaid({ state: "changed", parts, askedOn: event.version - 1, at: event.at, ...(now.request ? { request: now.request } : {}) });
         return true;
       },
       expect: (chat) => {
         sentFrom.current = undefined;
         asked.current = { chat, until: Date.now() + COMMENT_WAIT_MS };
+        // An earlier ask's notice is not this comment's.
+        setSaid((was) => (was?.state === "working" ? was : undefined));
       },
       focus: () => box.current?.focus(),
     }),
@@ -138,7 +135,12 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
   const gone = picked?.place?.present === false;
   const send = (): void => {
     const text = words.trim();
-    if (!text || said?.state === "working" || gone) return;
+    if (said?.state === "working") {
+      // Said, not ignored: this one is still with KOS.
+      if (text) setSaid({ ...said, nudged: true });
+      return;
+    }
+    if (!text || gone) return;
     sentFrom.current = picked;
     setWords("");
     onPicking(false);
@@ -149,11 +151,14 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
       (res) => {
         // Heard a moment longer, then no more: a later change by the same chat is another turn's.
         if (asked.current?.request === request) asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS, request };
-        // Said only while the bar still waits on it: a change, or the owner's Undo since, stands.
-        setSaid((was) => (was?.state === "working" ? { state: "replied", text: res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat.", request } : was));
+        // Said only while the bar still waits on it: a change stands; after the owner's Undo, the reply is said as undone.
+        const reply = res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat.";
+        setSaid((was) => (was?.state === "working" ? { state: "replied", text: reply, request } : was?.state === "undone" ? { state: "replied", text: `${reply} (undone)`, request } : was));
       },
       (err: unknown) => {
         asked.current = undefined;
+        // Refused: the owner's words come back to the box, to send again.
+        setWords((now) => now || text);
         setSaid({ state: "failed", text: `Not sent: ${err instanceof Error ? err.message : String(err)}` });
       },
     );
@@ -187,7 +192,7 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
         <div className={`ask-bar-said is-${said.state}`} role="status" aria-live="polite">
           <span className="ask-bar-said-words">
             {request && <span className="ask-bar-echo">“{request}”</span>}
-            {said.state === "working" && <span>Sent to {said.chat}. KOS is working on it.</span>}
+            {said.state === "working" && <span>{said.nudged ? "Waiting for KOS…" : `Sent to ${said.chat}. KOS is working on it.`}</span>}
             {said.state === "changed" && <span>KOS changed {said.parts.length ? said.parts.map(inSentence).join(", ") : "it"}</span>}
             {said.state === "replied" && <span className="ask-bar-reply">{said.text}</span>}
             {said.state === "undone" && <span>Put back.</span>}
@@ -261,7 +266,7 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
               } else if (e.key === "Escape" && picking) onPicking(false);
             }}
           />
-          <button type="submit" className="send" aria-label="Ask KOS" title="Ask KOS (Enter)" disabled={!words.trim() || said?.state === "working" || gone}>
+          <button type="submit" className="send" aria-label="Ask KOS" title={said?.state === "working" ? "Waiting for KOS" : "Ask KOS (Enter)"} disabled={!words.trim() || gone}>
             <SendIcon />
           </button>
         </div>

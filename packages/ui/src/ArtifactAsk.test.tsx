@@ -58,16 +58,18 @@ describe("the Ask KOS bar", () => {
     expect(told).toBe(true);
     act(() => void handle.current!.heard({ id: "q3", version: 6, at: 60, changed: [], parts: ["Slide 3"], by: { kind: "kos", chat: "project:bakery" } }));
     await act(async () => answer({ chat: "project:bakery", version: 4, reply: "Done." }));
-    expect(screen.getByText("KOS changed Slide 2, Slide 3")).toBeTruthy();
+    // Each change is its own notice: the newest, Slide 3.
+    expect(screen.getByText("KOS changed Slide 3")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "View" }));
-    expect(onView).toHaveBeenCalledWith(undefined, ["Slide 2", "Slide 3"]);
+    expect(onView).toHaveBeenCalledWith(undefined, ["Slide 3"]);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(rollback).toHaveBeenCalledWith("q3", 4, 60);
+    // Undo goes one version back, to the one right before this change, made on it.
+    expect(rollback).toHaveBeenCalledWith("q3", 5, 60);
     expect(await screen.findByText("Put back.")).toBeTruthy();
     expect(onReload).toHaveBeenCalled();
     // The restore Undo made is said here, not again in a toast; another restore is not it.
     expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 2 } })).toBe(false);
-    expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 4 } })).toBe(true);
+    expect(handle.current!.heard({ id: "q3", version: 8, at: 80, changed: [], parts: [], by: { kind: "restore", from: 5 } })).toBe(true);
   });
 
   it("takes no other chat's change as its own, and lets an old notice and its Undo go when someone else changes it", async () => {
@@ -111,6 +113,44 @@ describe("the Ask KOS bar", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
   });
 
+  it("never folds a later change into an earlier notice: two asks and a comment, Undo takes back only the last", async () => {
+    const rollback = vi.spyOn(api, "pageRollback").mockResolvedValue(record);
+    vi.spyOn(api, "askArtifact").mockResolvedValue({ chat: "project:bakery", version: 1, reply: "Done." });
+    const { handle } = bar({ picked: { anchor: { part: "orders" }, place: { label: "Slide 2", present: true, path: "slides/orders.html", index: 1 } } });
+    const kos = (version: number, parts: string[]) => act(() => void handle.current!.heard({ id: "q3", version, at: version * 10, changed: ["slides/orders.html"], parts, by: { kind: "kos", chat: "project:bakery" } }));
+    ask("punchier");
+    kos(2, ["Orders are up!"]);
+    await act(async () => undefined);
+    // Named by the chip's words when picked, not the heading KOS wrote.
+    expect(screen.getByText("KOS changed Slide 2")).toBeTruthy();
+    ask("shorter");
+    kos(3, ["Orders up"]);
+    // A comment sent to KOS in that chat, its change v4.
+    act(() => handle.current!.expect("project:bakery"));
+    act(() => void handle.current!.heard({ id: "q3", version: 4, at: 40, changed: ["slides/orders.html"], parts: ["Slide 2"], by: { kind: "kos", chat: "project:bakery" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(rollback).toHaveBeenCalledWith("q3", 3, 40);
+  });
+
+  it("says Waiting for KOS on a second send, keeps the words of a refused one, and marks a late reply after Undo as undone", async () => {
+    let answer!: (v: { chat: string; version: number; reply: string }) => void;
+    vi.spyOn(api, "askArtifact").mockReturnValueOnce(new Promise((r) => (answer = r))).mockRejectedValueOnce(new Error("KOS is halted"));
+    vi.spyOn(api, "pageRollback").mockResolvedValue(record);
+    const { handle } = bar();
+    ask("Round it");
+    ask("and again");
+    expect(screen.getByText("Waiting for KOS…")).toBeTruthy();
+    act(() => void handle.current!.heard({ id: "q3", version: 5, at: 50, changed: [], parts: ["B4"], by: { kind: "kos", chat: "project:bakery" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Put back.")).toBeTruthy();
+    await act(async () => answer({ chat: "project:bakery", version: 4, reply: "Rounded it." }));
+    expect(screen.getByText("Rounded it. (undone)")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "try once more" } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
+    expect(await screen.findByText("Not sent: KOS is halted")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Ask KOS" }) as HTMLTextAreaElement).value).toBe("try once more");
+  });
+
   it("asks about one cell in words, and keeps a later reply from undoing what the owner put back", async () => {
     let answer!: (v: { chat: string; version: number; reply: string }) => void;
     vi.spyOn(api, "askArtifact").mockReturnValue(new Promise((r) => (answer = r)));
@@ -122,8 +162,7 @@ describe("the Ask KOS bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("Put back.")).toBeTruthy();
     await act(async () => answer({ chat: "project:bakery", version: 4, reply: "Rounded it." }));
-    expect(screen.getByText("Put back.")).toBeTruthy();
-    expect(screen.queryByText("Rounded it.")).toBeNull();
+    expect(screen.getByText("Rounded it. (undone)")).toBeTruthy();
   });
 
   it("stops taking KOS's versions as its answer a moment after the turn ends", async () => {
