@@ -58,7 +58,8 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onOpenChat, on
   const [draft, setDraft] = useState("");
   const [showResolved, setShowResolved] = useState(false);
   const [waiting, setWaiting] = useState<Record<number, Waiting>>({});
-  const [now, setNow] = useState(Date.now());
+  /** Comments KOS has not answered in NOTE_WAIT_MS: said so, and no longer timed. */
+  const [late, setLate] = useState<ReadonlyMap<number, number>>(new Map());
 
   const load = useCallback((): void => {
     api.notes(id).then(
@@ -79,13 +80,27 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onOpenChat, on
       }),
     [id, load],
   );
-  // While any comment waits on KOS, the clock moves, so one waiting too long says so.
-  const anyWaiting = Object.keys(waiting).length > 0;
+  // A comment KOS answered waits no more, nor stays late.
   useEffect(() => {
-    if (!anyWaiting) return;
-    const tick = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(tick);
-  }, [anyWaiting]);
+    if (!notes) return;
+    const answered = (id: number, from: number): boolean => (notes.find((n) => n.id === id)?.replies.filter((r) => r.by === "kos").length ?? 0) > from;
+    setWaiting((w) => {
+      const kept = Object.fromEntries(Object.entries(w).filter(([id, at]) => !answered(Number(id), at.from)));
+      return Object.keys(kept).length === Object.keys(w).length ? w : kept;
+    });
+  }, [notes]);
+  // One timer for the earliest still waiting: when it runs out, that comment is late and leaves the timed set; none waiting, no timer.
+  useEffect(() => {
+    const ids = Object.keys(waiting).map(Number);
+    if (!ids.length) return;
+    const first = Math.min(...ids.map((id) => waiting[id]!.at));
+    const timer = setTimeout(() => {
+      const due = ids.filter((id) => Date.now() - waiting[id]!.at >= NOTE_WAIT_MS);
+      setLate((l) => new Map([...l, ...due.map((id) => [id, waiting[id]!.from] as const)]));
+      setWaiting((w) => Object.fromEntries(Object.entries(w).filter(([id]) => !due.includes(Number(id)))));
+    }, Math.max(0, first + NOTE_WAIT_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [waiting]);
   const open = notes?.filter((n) => n.resolvedAt === undefined) ?? [];
   const resolved = notes?.filter((n) => n.resolvedAt !== undefined) ?? [];
   useEffect(() => onCount?.(open.length), [open.length, onCount]);
@@ -95,6 +110,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onOpenChat, on
     setNotes((all) => (all ?? []).filter((n) => n.id !== sent.note.id).concat(sent.note).sort((a, b) => a.id - b.id));
     if (sent.sent) {
       setWaiting((w) => ({ ...w, [sent.note.id]: { from: sent.note.replies.filter((r) => r.by === "kos").length, at: Date.now() } }));
+      setLate((l) => (l.has(sent.note.id) ? new Map([...l].filter(([x]) => x !== sent.note.id)) : l));
       onSent?.(sent.sent);
     }
     if (sent.error) setError(`Not sent to KOS: ${sent.error}`);
@@ -162,7 +178,8 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onOpenChat, on
           const w = waiting[note.id];
           const kosNow = note.replies.filter((r) => r.by === "kos").length;
           // KOS answered: it no longer waits.
-          const state = !w || kosNow > w.from ? undefined : now - w.at > NOTE_WAIT_MS ? "late" : "working";
+          const lateFrom = late.get(note.id);
+          const state = w && kosNow <= w.from ? "working" : lateFrom !== undefined && kosNow <= lateFrom ? "late" : undefined;
           return (
             <NoteCard
               key={note.id}
