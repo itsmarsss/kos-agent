@@ -711,8 +711,9 @@ server-side checks; it never writes. It then measures the frame
 - and, as small findings after the rest, the generated look the guide warns
   of: a large area in the other theme's brightness (an inverted slide or
   band), three or more wide bordered boxes each wrapping a section (a head
-  and a table, list, chart, form or box; not cards for objects, nor lanes
-  side by side), big figures reading a placeholder or a whole row of zeros,
+  and a list or another box; not a dashboard's data cards, which hold
+  figures, a chart, a table or a form and no box of their own, nor cards for
+  objects, nor lanes side by side), big figures reading a placeholder or a whole row of zeros,
   bar tracks that all draw no fill, and, from an artifact that declares no
   token plan of its own, an inverted area or a ground other than KOS's.
 

@@ -70,7 +70,7 @@ const DOC = `<article data-doc><header><h1>Setting up the recipe server</h1><p c
 <h2>Overview</h2><p>A small server on a spare machine gives the household one shared cookbook.</p>
 <table><thead><tr><th>Part</th><th>What it does</th><th>Notes</th></tr></thead><tbody><tr><td>Mini PC</td><td>Runs the server and its database</td><td>Any machine from the last eight years will do</td></tr></tbody></table>
 <aside class="callout warn"><p><strong>Keep a backup.</strong> The first import writes many rows at once.</p></aside>
-<h2>Install</h2><pre><code class="language-bash">docker compose up -d</code></pre><ol><li>Pick the machine.</li><li>Reserve its address.</li></ol></article>`;
+<h2>Install</h2><pre><code class="language-bash">docker compose up -d</code></pre><pre class="long"><code class="language-bash">sudo chown -R 1000:1000 ~/recipes/photos &amp;&amp; docker compose restart importer &amp;&amp; docker compose logs --tail 20 importer &amp;&amp; docker compose exec database pg_dump --username recipes --format custom --file /backups/first-run.dump recipes</code></pre><ol><li>Pick the machine.</li><li>Reserve its address.</li></ol></article>`;
 
 const DECK = `<main data-deck><section class="title"><p class="kicker">Owners' meeting</p><h1>Online pre-orders</h1><p>Why the counter needs the morning back.</p></section><section class="statement"><p class="kicker">Last four weeks</p><p><span class="big">212</span></p><p>calls before nine.</p></section></main>`;
 
@@ -88,6 +88,8 @@ interface Measure {
   rows: { heights: number[]; where: string }[];
   chartText: { size: number; text: string }[];
   kicker?: { kicker: number; statement: number };
+  /** A doc's code block too long for any width: how wide it is drawn, where its right edge falls, and whether it scrolls itself. */
+  longCode?: { width: number; right: number; scrolls: boolean; overflowX: string; text: number };
 }
 
 /** What the page is measured for, run in it once it has drawn. */
@@ -105,7 +107,9 @@ const MEASURE = `(() => {
   });
   const st = document.querySelector("section.statement");
   const kicker = st && { kicker: parseFloat(getComputedStyle(st.querySelector(".kicker")).fontSize), statement: parseFloat(getComputedStyle(st.querySelector("p:last-child")).fontSize) };
-  return { overflow: document.documentElement.scrollWidth - innerWidth, rows, chartText, ...(kicker ? { kicker } : {}) };
+  const pre = document.querySelector("pre.long");
+  const longCode = pre && { width: pre.getBoundingClientRect().width, right: pre.getBoundingClientRect().right, scrolls: pre.scrollWidth > pre.clientWidth, overflowX: getComputedStyle(pre).overflowX, text: document.querySelector("[data-doc] p").getBoundingClientRect().width };
+  return { overflow: document.documentElement.scrollWidth - innerWidth, rows, chartText, ...(kicker ? { kicker } : {}), ...(longCode ? { longCode } : {}) };
 })()`;
 
 describe.skipIf(!CHROME)("the artifact look in a real Chrome", () => {
@@ -195,6 +199,14 @@ describe.skipIf(!CHROME)("the artifact look in a real Chrome", () => {
           expect(small.map((t) => `${t.text} at ${t.size.toFixed(1)} px`)).toEqual([]);
           if (sample.name === "dashboard") expect(m.chartText.length).toBeGreaterThan(20);
           if (m.kicker) expect(m.kicker.kicker).toBeLessThan(m.kicker.statement / 2);
+          // A long line runs the block out past the text to the wide measure (980 px) or the page's edge, and scrolls inside it.
+          if (m.longCode) {
+            expect(m.longCode.overflowX).toBe("auto");
+            expect(m.longCode.scrolls).toBe(true);
+            expect(m.longCode.right).toBeLessThanOrEqual(width);
+            expect(m.longCode.width).toBeLessThanOrEqual(980);
+            if (width > 1000) expect(m.longCode.width).toBeGreaterThan(m.longCode.text);
+          }
         }, 30_000);
       }
     }

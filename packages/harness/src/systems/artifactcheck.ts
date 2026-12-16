@@ -658,7 +658,7 @@ export function findingsOf(renders: Render[], tokenPlan = false): Finding[] {
         add(
           "boxes",
           "boxes",
-          `${wrappers.length} wide bordered boxes wrap sections at 1280 px (${wrappers.slice(0, 3).map((w) => w.name).join("; ")})${deepest >= 2 ? `, nested ${deepest} deep` : ""}. Set sections apart with a heading, space and a 1 px rule (border-top: 1px solid var(--line)), and keep a card for a discrete object.`,
+          `${wrappers.length} wide bordered boxes wrap sections at 1280 px (${wrappers.slice(0, 3).map((w) => w.name).join("; ")})${deepest >= 2 ? `, nested ${deepest} deep` : ""}. Set sections of words apart with a heading, space and a 1 px rule (border-top: 1px solid var(--line)), and keep a card for data (figures, a chart, a table, a form) or a discrete object, never one in another.`,
           true,
         );
       }

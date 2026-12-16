@@ -104,7 +104,7 @@ Pair deliberately (a serif body with grotesque labels, or one sans with a mono f
 - overflow-x: auto only on tables, code and diagrams, inside their own wrapper. The body never scrolls sideways.
 - Never hide overflow to make something fit: it cuts a label off the moment its box is narrower than its words, as on a phone. A row of figures goes to two columns, then one, first.
 - Repeated elements share edges, baselines and padding.
-- Sections, not cards: a heading, space and a 1 px rule (border-top: 1px solid var(--line)) set a section apart. A card (panel fill, 1 px line, radius 10) is for a discrete object the owner compares or acts on, a book or a ride; never one around every section, never one in another.
+- Prose sections, not cards: a heading, space and a 1 px rule set them apart. A .card is for data, a chart, a table or a form on a dashboard, or an object the owner acts on; never one around words alone, never one in another.
 - Big figures only when the numbers are the point, and only with real values: a figure reading 0, a dash or "n/a" at rest is noise, so leave it out or say what is missing. Figures sit in a .grid of .stat, which the frame boxes.
 
 ## Charts

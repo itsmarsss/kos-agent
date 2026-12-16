@@ -230,6 +230,8 @@ export function probe(colourOf: (css: string) => Rgba | undefined, sameGround: (
   const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   // What a section holds; a button alone is an object's action, not structure.
   const STRUCTURE = "table,ul,ol,svg,canvas,input,select,textarea,figure";
+  // What makes a box a data card on a dashboard (a figure, a chart, a table, a form), which a box is for; one of words and lists only is a section boxed for show.
+  const DATA = "table,svg,canvas,figure,input,select,textarea,.stat,.stat-value";
   // A runtime's own furniture (a sheet's grid and charts, a doc's contents, a deck's frames) is KOS's, not the artifact's.
   const runtimes = (el: Element): boolean => typeof el.className === "string" && /(^|\s)(sheet|doc|deck)-/.test(el.className);
   const ZERO = /^[$€£]?\s?0([.,]0+)?\s?%?$/;
@@ -298,7 +300,7 @@ export function probe(colourOf: (css: string) => Rgba | undefined, sameGround: (
   for (const figures of figureRows.values()) {
     if (figures.length >= 2 && figures.every((f) => f.blank)) for (const f of figures) if (ZERO.test(f.text)) blankFigures.push({ name: f.name, text: f.text });
   }
-  // A section wrapper: a wide box with a border all round, holding a head and structure (a table, a list, a chart, a form, another box), and not one of a set of objects.
+  // A section wrapper: a wide box with a border all round, holding a head and structure (a list, another box), and not one of a set of objects. A data card (a box of figures, a chart, a table or a form, holding no box of its own) is not one.
   for (const el of boxes) {
     const r = el.getBoundingClientRect();
     if (r.width < view.width * 0.25 || r.height < 80 || listed(el, r) || !headed(el)) continue;
@@ -306,6 +308,7 @@ export function probe(colourOf: (css: string) => Rgba | undefined, sameGround: (
     if (!holds) continue;
     let depth = 1;
     for (let n = el.parentElement; n; n = n.parentElement) if (boxes.has(n)) depth += 1;
+    if (depth === 1 && !holdsBoxes(el) && el.querySelector(DATA)) continue;
     wrappers.push({ name: named(el), depth });
   }
   // A deck's slides, every one: each slide's fill over the stage, against the brightness most slides share.
