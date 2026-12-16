@@ -2274,6 +2274,7 @@ export const api = {
   browserSessions: () => get<BrowserSessions>("/api/browser-sessions"),
   /** Keep this browser signed in: KOS sets its cookie for the token this tab just sent, and never for a wrong one. */
   rememberBrowser: () => post<{ session: RememberedBrowser }>("/api/browser-sessions", {}),
+  renameBrowser: (id: string, label: string) => post<{ session: RememberedBrowser }>("/api/browser-sessions/rename", { id, label }),
   revokeBrowser: (id: string) => post<{ revoked: string }>("/api/browser-sessions/revoke", { id }),
   /** Forget this browser: KOS revokes its session and takes its cookie back. */
   signOutBrowser: () => post<{ signedOut: string | null }>("/api/browser-sessions/sign-out", {}),

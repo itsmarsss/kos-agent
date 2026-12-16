@@ -29,9 +29,10 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
           void remembered.then(() => onHeld?.());
         }}
       >
-        <input className="kos-input" type="password" autoComplete="off" aria-label="Dashboard token" value={token} placeholder="not set" onChange={(e) => setToken(e.target.value)} />
-        <button type="submit" className="btn btn--sm">
-          {token.trim() ? "Hold" : "Forget"}
+        <input className="kos-input" type="password" autoComplete="off" aria-label="Dashboard token" value={token} placeholder={remembered && !held ? "Signed in on this browser" : "not set"} onChange={(e) => setToken(e.target.value)} />
+        {/* Forgetting is this tab's token only; signing the browser out is its row's button below. */}
+        <button type="submit" className="btn btn--sm" disabled={!token.trim() && !held}>
+          {token.trim() ? "Hold" : "Forget this tab's token"}
         </button>
       </form>
       <label className="set-remember">
@@ -79,29 +80,53 @@ export function RememberedBrowsers({ listed, onChanged }: { listed: BrowserSessi
 }
 
 function RememberedRow({ session, current, onChanged }: { session: RememberedBrowser; current: boolean; onChanged: () => void }): ReactElement {
+  const [name, setName] = useState<string | null>(null);
+  const save = (): void => {
+    const next = name?.trim();
+    setName(null);
+    if (next && next !== session.label) void api.renameBrowser(session.id, next).then(onChanged, onChanged);
+  };
   return (
     <FieldRow label={session.label} badge={current ? <Pill tone="ok">this browser</Pill> : null} hint={rememberedWords(session)}>
-      <div className="set-inline">
-        {current ? (
-          <ConfirmButton
-            label="Sign out this browser"
-            text="Sign this browser out? KOS forgets it, and this tab asks for the token again."
-            onConfirm={() => void api.signOutBrowser().then(() => {
-              setDashboardToken("");
-              location.reload();
-            }, onChanged)}
-          />
-        ) : (
-          <ConfirmButton label="Revoke" text={`Revoke ${session.label}? It asks for the token on its next request.`} onConfirm={() => void api.revokeBrowser(session.id).then(onChanged, onChanged)} />
-        )}
-      </div>
+      {name !== null ? (
+        <input
+          className="kos-input"
+          value={name}
+          autoFocus
+          aria-label="Browser name"
+          onChange={(e) => setName(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") save();
+            if (e.key === "Escape") setName(null);
+          }}
+        />
+      ) : (
+        <div className="set-inline">
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => setName(session.label)}>
+            Rename
+          </button>
+          {current ? (
+            <ConfirmButton
+              label="Sign out this browser"
+              text="Sign this browser out? KOS forgets it, and this tab asks for the token again."
+              onConfirm={() => void api.signOutBrowser().then(() => {
+                setDashboardToken("");
+                location.reload();
+              }, onChanged)}
+            />
+          ) : (
+            <ConfirmButton label="Revoke" text={`Revoke ${session.label}? It asks for the token on its next request.`} onConfirm={() => void api.revokeBrowser(session.id).then(onChanged, onChanged)} />
+          )}
+        </div>
+      )}
     </FieldRow>
   );
 }
 
-/** When a remembered browser signed in, was last used, and lapses. */
+/** When a remembered browser signed in, was last used, and lapses, and the start of its id, which tells two of one name apart. */
 export function rememberedWords(s: RememberedBrowser, now = Date.now()): string {
-  return `Signed in ${timeWords(s.createdAt, now)} · last used ${timeWords(s.lastUsedAt, now)} · lapses ${timeWords(s.expiresAt, now)} unused`;
+  return `Signed in ${timeWords(s.createdAt, now)} · last used ${timeWords(s.lastUsedAt, now)} · lapses ${timeWords(s.expiresAt, now)} unused · ${s.id.slice(0, 6)}`;
 }
 
 type Gate = "checking" | "open" | "locked";
