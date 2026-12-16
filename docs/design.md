@@ -166,13 +166,14 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   above its card.
 - Button 6.5 by 12, chip 5.5 by 10, field 8 by 10, pill 3 by 8.
 - A phone (under 640 px) has one tighter scale, declared once in the
-  dashboard's `:root` and read by the kit: gutter 12 (`--page-gutter`), a
-  card's, a settings card's and a panel's insets 10 by 12 (`--card-pad-y`,
-  `--card-pad-x`), sections 12 apart (`--stack-gap`), an empty list's box 16
-  by 12 (`--empty-pad`), a sheet's sides 12 (`--sheet-x`). A desk declares
-  none of them, so each piece keeps its own there. A chat's thread and
-  composer sit 4 inside the gutter. Only the room shrinks: targets stay 44
-  and words their size.
+  dashboard's `:root` and read by the kit: gutter 10 (`--page-gutter`), 4
+  over the page, a card's, a settings card's and a panel's insets 8 by 10
+  (`--card-pad-y`, `--card-pad-x`), sections 8 apart (`--stack-gap`), an
+  empty list's box 12 by 10 (`--empty-pad`), a sheet's sides 10
+  (`--sheet-x`), the page bar 48 (`--page-bar-h`). A desk declares none of
+  them, so each piece keeps its own there. A chat's thread and composer sit
+  2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
+  stay 44 and words their size.
 
 ## Elevation
 
@@ -290,7 +291,8 @@ fingertip does not scale with the density setting.
 - **Fields.** Every field's words are at least 16, or iOS zooms the page in
   on focus and leaves it there. The one `!important` in the sheets.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
-  message's actions, a claim's Pin, Edit and Forget (Forget set apart). A
+  message's actions (on a phone the last message's, and a tapped one's:
+  Chat), a claim's Pin, Edit and Forget (Forget set apart). A
   setting's words are whole, not cut at two lines. Keyboard shortcuts (⌘K,
   a menu row's keys, the search's key help) are not offered; the search has
   a Cancel instead of Escape.
@@ -435,7 +437,9 @@ the window draws it natively, and shows LaTeX as written.
 - **Spacing:** 10 between messages, 16 at the column's sides, 8 between
   blocks of a reply; a list indents 19. A message's actions take a row
   under it, kept while hidden, the row's room trimmed to the icons: never
-  over the words, and nothing moves when they show.
+  over the words, and nothing moves when they show. On a phone the row is
+  the last message's alone, and any other's while it is tapped (a tap
+  again, a tap elsewhere or 4 s puts it away), drawn close under its words.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
@@ -467,13 +471,14 @@ the window draws it natively, and shows LaTeX as written.
   the field borderless inside it, the chips under it (model, mode, context,
   the app in front), and a 30 px round send button in the accent, `line`
   with a `faint` arrow when there is nothing to send. The whole box takes
-  the focus ring. On a phone, padded 6 (10 at its start), its controls are
+  the focus ring. On a phone, padded 6 (8 at its start), the field close
+  over its controls, they are
   one row: attach, voice, the model by its short name (`briefModel`: an
   id's maker and date go, "claude-opus-4-8" is "opus-4-8") cut at its end
   before anything else gives way, the mode (in Ask the chip alone, its
   press opening the menu), memory and Send; the meter's figure is said in
-  memory's panel instead, and the thinking chip leaves the row (the default
-  from Settings, Models holds). Its hint, in `faint`, is "Message <who>, / for commands,
+  memory's panel instead, and the thinking chip's choices join the model
+  chip's menu. Its hint, in `faint`, is "Message <who>, / for commands,
   @ to name things", on one line, cut short when the box is narrow.
 - **Chips:** 12, `muted` on a `panel-2` capsule with no edge, padded 3 by
   10, 24 high; the accent's tint when on. A long one is cut at its end,
