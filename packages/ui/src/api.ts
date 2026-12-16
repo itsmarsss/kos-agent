@@ -2231,7 +2231,8 @@ export const api = {
   saveAgent: (draft: AgentDraft, opts: { create?: boolean } = {}) => post<{ agent: AgentInfo }>("/api/agents/save", { ...draft, ...(opts.create ? { create: true } : {}) }),
   deleteAgent: (name: string) => post<{ removed: string }>("/api/agents/delete", { name }),
   /** Run its scheduled prompt now, in its own thread. */
-  runAgent: (name: string) => post<{ fired: boolean }>("/api/agents/run", { name }),
+  /** Its schedule's prompt, now; answered once the run is done, with how it went. */
+  runAgent: (name: string) => post<{ ok: boolean; error?: string }>("/api/agents/run", { name }),
   /** KOS's own face, kept in the workspace. */
   kosFace: () => get<{ face: FaceLook }>("/api/settings/face"),
   saveKosFace: (face: FaceLook) => post<{ face: FaceLook }>("/api/settings/face", { face }),

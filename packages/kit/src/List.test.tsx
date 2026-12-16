@@ -1,0 +1,419 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { useRef, useState, type ReactElement } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { DetailPane, ListLayout, paneModeOf, PaneSection, type PaneMode } from "./DetailPane.js";
+import { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice } from "./List.js";
+import { useListKeys } from "./useListKeys.js";
+
+beforeAll(() => {
+  window.matchMedia ??= (() => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+  Element.prototype.scrollIntoView ??= () => undefined;
+});
+afterEach(cleanup);
+
+const press = (key: string, init: KeyboardEventInit = {}, target: Element | Document = document.body): void => {
+  fireEvent.keyDown(target, { key, ...init });
+};
+
+describe("Row", () => {
+  it("draws its title over its meta joined by dots, and its status and time at the right", () => {
+    const { container } = render(
+      <ul>
+        <Row id="recap" title="Recap" meta={["Writes a recap", null, "Every day"]} status={<span className="st">Working</span>} time="now" />
+      </ul>,
+    );
+    expect(container.querySelector(".list-row")?.classList.contains("list-row--two")).toBe(true);
+    expect([...container.querySelectorAll(".list-row-bit")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
+    expect(container.querySelector(".list-row-trail .st")?.textContent).toBe("Working");
+    expect(container.querySelector(".list-row-time")?.textContent).toBe("now");
+  });
+
+  it("is one line without meta, and the size it is given otherwise", () => {
+    const { container, rerender } = render(<ul><Row id="a" title="A" /></ul>);
+    expect(container.querySelector(".list-row--one")).not.toBeNull();
+    rerender(<ul><Row id="a" title="A" size="compact" meta={["hidden"]} /></ul>);
+    expect(container.querySelector(".list-row--compact")).not.toBeNull();
+    expect(container.querySelector(".list-row-meta")).toBeNull();
+  });
+
+  it("opens on a press, says it is open, and is the one tab stop when current", () => {
+    const onOpen = vi.fn();
+    render(<ul><Row id="recap" title="Recap" open current onOpen={onOpen} /></ul>);
+    const main = screen.getByRole("button", { name: "Recap" });
+    expect(main.getAttribute("aria-current")).toBe("true");
+    expect(main.tabIndex).toBe(0);
+    fireEvent.click(main);
+    expect(onOpen).toHaveBeenCalledWith("recap");
+  });
+
+  it("is no button when nothing opens it", () => {
+    render(<ul><Row id="r" title="Done" /></ul>);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("chooses from its lead, Shift extending, and draws the lead as a ticked box once chosen", () => {
+    const onChoose = vi.fn();
+    const { container, rerender } = render(<ul><Row id="recap" title="Recap" lead={<i className="face" />} onChoose={onChoose} /></ul>);
+    const box = screen.getByRole("checkbox", { name: "Choose Recap" });
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(box, { shiftKey: true });
+    expect(onChoose).toHaveBeenCalledWith("recap", true);
+    rerender(<ul><Row id="recap" title="Recap" lead={<i className="face" />} chosen onChoose={onChoose} /></ul>);
+    expect(box.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector(".list-row-box")).not.toBeNull();
+    expect(container.querySelector(".face")).toBeNull();
+  });
+
+  it("is a tab stop of its own outside a keyed list, says it is chosen, and tells the list when it takes the focus", () => {
+    const onFocus = vi.fn();
+    const { rerender } = render(<ul><Row id="own" title="Its own chat" onOpen={() => undefined} onFocus={onFocus} /></ul>);
+    const main = screen.getByRole("button", { name: "Its own chat" });
+    expect(main.tabIndex).toBe(0);
+    fireEvent.focus(main);
+    expect(onFocus).toHaveBeenCalledWith("own");
+    rerender(<ul><Row id="own" title="Its own chat" current={false} chosen onOpen={() => undefined} onChoose={() => undefined} /></ul>);
+    expect(main.tabIndex).toBe(-1);
+    expect(main.getAttribute("aria-label")).toBe("Its own chat, chosen");
+  });
+
+  it("chooses rather than opens on a Cmd or Ctrl press, and extends on a Shift one", () => {
+    const onOpen = vi.fn();
+    const onChoose = vi.fn();
+    render(<ul><Row id="recap" title="Recap" onOpen={onOpen} onChoose={onChoose} /></ul>);
+    const main = screen.getByRole("button", { name: "Recap" });
+    fireEvent.click(main, { metaKey: true });
+    fireEvent.click(main, { ctrlKey: true });
+    fireEvent.click(main, { shiftKey: true });
+    expect(onChoose.mock.calls).toEqual([["recap", false], ["recap", false], ["recap", true]]);
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(main);
+    expect(onOpen).toHaveBeenCalledWith("recap");
+  });
+
+  it("keeps its actions in the time's box, so they take its place without moving the row", () => {
+    const { container } = render(<ul><Row id="a" title="A" time="2d" actions={<button type="button">Run</button>} /></ul>);
+    const end = container.querySelector(".list-row-end")!;
+    expect(end.querySelector(".list-row-time")?.textContent).toBe("2d");
+    expect(end.querySelector(".list-row-acts button")?.textContent).toBe("Run");
+  });
+});
+
+describe("RowGroup", () => {
+  it("is a named list under its group head, or a bare list in a pane", () => {
+    const { container, rerender } = render(
+      <RowGroup title="Yours" count={2}>
+        <Row id="a" title="A" />
+        <Row id="b" title="B" />
+      </RowGroup>,
+    );
+    expect(container.querySelector(".group-head")?.textContent).toBe("Yours2");
+    expect(within(screen.getByRole("list", { name: "Yours" })).getAllByRole("listitem")).toHaveLength(2);
+    rerender(
+      <RowGroup bare label="Last runs">
+        <Row id="a" title="A" />
+      </RowGroup>,
+    );
+    expect(container.querySelector(".group-head")).toBeNull();
+    expect(screen.getByRole("list", { name: "Last runs" }).classList.contains("list-rows--bare")).toBe(true);
+  });
+});
+
+describe("RowsLoading", () => {
+  it("is the group's frame with its rows' shapes, busy and hidden from a screen reader row by row", () => {
+    const { container } = render(<RowsLoading rows={2} label="Blobs" />);
+    const group = screen.getByRole("list", { name: "Blobs" });
+    expect(group.getAttribute("aria-busy")).toBe("true");
+    expect(container.querySelectorAll(".list-row.list-row--two[aria-hidden='true']")).toHaveLength(2);
+  });
+});
+
+describe("FilterBar and BulkBar", () => {
+  it("holds the chips with their counts and the tail", () => {
+    const onChip = vi.fn();
+    render(<FilterBar chips={{ options: [["all", "All 4"], ["working", "Working 1"]], value: "all", onChange: onChip, label: "Show" }} tail="4 blobs" />);
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Working 1" }));
+    expect(onChip).toHaveBeenCalledWith("working");
+    expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
+  });
+
+  it("says how many are chosen, holds the verbs and clears", () => {
+    const onClear = vi.fn();
+    render(
+      <BulkBar count={2} noun={{ one: "blob", many: "blobs" }} onClear={onClear}>
+        <button type="button">Pause</button>
+      </BulkBar>,
+    );
+    const bar = screen.getByRole("toolbar", { name: "2 blobs chosen" });
+    expect(within(bar).getByRole("button", { name: "Pause" })).toBeTruthy();
+    fireEvent.click(within(bar).getByRole("button", { name: "Clear the choice" }));
+    expect(onClear).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useChoice", () => {
+  it("toggles, extends from the last chosen, chooses all and clears", () => {
+    const { result } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b", "c", "d"] } });
+    act(() => result.current.toggle("b"));
+    expect([...result.current.chosen]).toEqual(["b"]);
+    act(() => result.current.toggle("d", true));
+    expect([...result.current.chosen].sort()).toEqual(["b", "c", "d"]);
+    act(() => result.current.toggle("c"));
+    expect([...result.current.chosen].sort()).toEqual(["b", "d"]);
+    act(() => result.current.all());
+    expect(result.current.chosen.size).toBe(4);
+    act(() => result.current.clear());
+    expect(result.current.chosen.size).toBe(0);
+  });
+
+  it("extends from the last chosen, or from where the move began, letting none go", () => {
+    const { result } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b", "c", "d"] } });
+    act(() => result.current.extend("b", "a"));
+    expect([...result.current.chosen].sort()).toEqual(["a", "b"]);
+    act(() => result.current.extend("d", "c"));
+    expect([...result.current.chosen].sort()).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("lets go of rows no longer shown for good, not until they show again", () => {
+    const { result, rerender } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b"] } });
+    act(() => result.current.all());
+    rerender({ ids: ["a"] });
+    rerender({ ids: ["a", "b"] });
+    expect([...result.current.chosen]).toEqual(["a"]);
+  });
+
+  it("lets go of rows no longer shown", () => {
+    const { result, rerender } = renderHook(({ ids }) => useChoice(ids), { initialProps: { ids: ["a", "b"] } });
+    act(() => result.current.toggle("a"));
+    act(() => result.current.toggle("b"));
+    rerender({ ids: ["b"] });
+    expect([...result.current.chosen]).toEqual(["b"]);
+  });
+});
+
+/** A list with the keys wired as a page wires them. */
+function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: string) => void; onPreview?: (id: string) => void; onEdit?: (id: string) => void; verb?: (id: string) => void; extra?: ReactElement }): ReactElement {
+  const ids = ["a", "b", "c"];
+  const [current, setCurrent] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const choice = useChoice(ids);
+  const list = useRef<HTMLUListElement>(null);
+  useListKeys({
+    ids,
+    current,
+    setCurrent,
+    list,
+    onOpen: (id) => {
+      setOpen(id);
+      onOpen?.(id);
+    },
+    ...(onPreview ? { onPreview } : {}),
+    ...(onEdit ? { onEdit } : {}),
+    onChoose: choice.toggle,
+    onExtend: choice.extend,
+    onChooseAll: choice.all,
+    onEscape: () => {
+      if (open) {
+        setOpen(null);
+        return true;
+      }
+      if (choice.chosen.size) {
+        choice.clear();
+        return true;
+      }
+      return false;
+    },
+    ...(verb ? { verbs: { o: verb } } : {}),
+  });
+  return (
+    <>
+      <ul ref={list}>
+        {ids.map((id) => (
+          <Row key={id} id={id} title={id.toUpperCase()} current={id === (current ?? "a")} open={id === open} chosen={choice.chosen.has(id)} onOpen={setOpen} onChoose={choice.toggle} />
+        ))}
+      </ul>
+      <output data-testid="state">{`${current ?? "-"}|${open ?? "-"}|${[...choice.chosen].sort().join(",")}`}</output>
+      {extra}
+    </>
+  );
+}
+
+const state = (): string => screen.getByTestId("state").textContent ?? "";
+
+describe("useListKeys", () => {
+  it("moves with j and k and the arrows, focusing the row, and stops at the ends", () => {
+    render(<Keyed />);
+    press("j");
+    expect(state()).toBe("a|-|");
+    expect(document.activeElement?.textContent).toBe("A");
+    press("ArrowDown");
+    press("j");
+    press("j");
+    expect(state()).toBe("c|-|");
+    press("k");
+    press("ArrowUp");
+    press("k");
+    expect(state()).toBe("a|-|");
+  });
+
+  it("opens with Enter, previews with Space, and Escape shuts the pane before it clears the choice", () => {
+    const onPreview = vi.fn();
+    render(<Keyed onPreview={onPreview} />);
+    press("j");
+    press("j");
+    press("Enter", {}, document.activeElement!);
+    expect(state()).toBe("b|b|");
+    press(" ", {}, document.activeElement!);
+    expect(onPreview).toHaveBeenCalledWith("b");
+    press("x");
+    expect(state()).toBe("b|b|b");
+    press("Escape");
+    expect(state()).toBe("b|-|b");
+    press("Escape");
+    expect(state()).toBe("b|-|");
+  });
+
+  it("chooses with x, extends with Shift+X, and every row with Cmd+A", () => {
+    render(<Keyed />);
+    press("j");
+    press("x");
+    press("j");
+    press("j");
+    press("X", { shiftKey: true });
+    expect(state()).toBe("c|-|a,b,c");
+    press("Escape");
+    press("a", { metaKey: true });
+    expect(state()).toBe("c|-|a,b,c");
+  });
+
+  it("takes Cmd+A only from the list or the page's body, never from another control", () => {
+    render(<Keyed extra={<button type="button">Elsewhere</button>} />);
+    press("a", { metaKey: true }, screen.getByRole("button", { name: "Elsewhere" }));
+    expect(state()).toBe("-|-|");
+    press("a", { metaKey: true }, screen.getByRole("button", { name: "B" }));
+    expect(state()).toBe("-|-|a,b,c");
+  });
+
+  it("never fires inside plain-text editable content", () => {
+    render(<Keyed extra={<div contentEditable="plaintext-only" data-testid="ed" />} />);
+    press("j", {}, screen.getByTestId("ed"));
+    expect(state()).toBe("-|-|");
+  });
+
+  it("chooses as it moves with Shift+j and Shift+k", () => {
+    render(<Keyed />);
+    press("j");
+    press("J", { shiftKey: true });
+    expect(state()).toBe("b|-|a,b");
+    press("J", { shiftKey: true });
+    expect(state()).toBe("c|-|a,b,c");
+  });
+
+  it("edits with e and runs a page's own verb by its letter", () => {
+    const onEdit = vi.fn();
+    const verb = vi.fn();
+    render(<Keyed onEdit={onEdit} verb={verb} />);
+    press("j");
+    press("e");
+    press("o");
+    expect(onEdit).toHaveBeenCalledWith("a");
+    expect(verb).toHaveBeenCalledWith("a");
+  });
+
+  it("never fires while typing, with a modifier held, or for a focused button's own Enter", () => {
+    const onOpen = vi.fn();
+    render(<Keyed onOpen={onOpen} extra={<><input aria-label="Search" /><button type="button">Run now</button></>} />);
+    const field = screen.getByRole("textbox", { name: "Search" });
+    press("j", {}, field);
+    press("x", {}, field);
+    expect(state()).toBe("-|-|");
+    press("j", { ctrlKey: true });
+    press("j", { altKey: true });
+    expect(state()).toBe("-|-|");
+    press("j");
+    press("Enter", {}, screen.getByRole("button", { name: "Run now" }));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("leaves a key already taken alone, and does not take one it has no use for", () => {
+    render(<Keyed />);
+    const taken = new KeyboardEvent("keydown", { key: "j", cancelable: true });
+    taken.preventDefault();
+    act(() => void window.dispatchEvent(taken));
+    expect(state()).toBe("-|-|");
+    const unused = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    act(() => void window.dispatchEvent(unused));
+    expect(unused.defaultPrevented).toBe(false);
+  });
+});
+
+function Pane({ mode, onClose = () => undefined }: { mode: PaneMode; onClose?: () => void }): ReactElement {
+  return (
+    <ListLayout mode={mode} bar={<header className="the-bar">Blobs</header>} filter={<div className="the-filter" />} pane={<DetailPane title="Recap" mark={<i />} sub="Writes a recap" backLabel="Blobs" onClose={onClose} primary={<button type="button">Open its chat</button>} actions={<button type="button">Pause</button>} danger={<button type="button">Delete</button>}><PaneSection label="Now"><p>Working</p></PaneSection></DetailPane>}>
+      <ul className="the-list" />
+    </ListLayout>
+  );
+}
+
+describe("DetailPane", () => {
+  it("is beside the list from 1100 px, a sheet from 640, the page below", () => {
+    expect([1440, 1100, 1099, 640, 639, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
+  });
+
+  it("beside, sits after the list under the bar and the filters, with its actions and danger line", () => {
+    const onClose = vi.fn();
+    const { container } = render(<Pane mode="beside" onClose={onClose} />);
+    const split = container.querySelector(".list-split")!;
+    expect(split.querySelector(".the-list")).not.toBeNull();
+    const pane = split.querySelector(".list-pane--beside")!;
+    expect(pane.getAttribute("role")).toBeNull();
+    expect(container.querySelector(".the-bar")).not.toBeNull();
+    expect(container.querySelector(".the-filter")).not.toBeNull();
+    expect([...pane.querySelectorAll(".list-pane-acts button")].map((b) => b.textContent)).toEqual(["Open its chat", "Pause"]);
+    expect(pane.querySelector(".list-pane-danger button")?.textContent).toBe("Delete");
+    expect(within(pane as HTMLElement).getByRole("region", { name: "Now" })).toBeTruthy();
+    fireEvent.click(within(pane as HTMLElement).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("as a sheet, is a modal dialog over the list that Escape and the backdrop shut", () => {
+    const onClose = vi.fn();
+    const { container } = render(<Pane mode="sheet" onClose={onClose} />);
+    expect(container.querySelector(".the-list")).not.toBeNull();
+    const dialog = screen.getByRole("dialog", { name: "Recap" });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(container.contains(dialog)).toBe(false);
+    press("Escape", {}, dialog);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(document.querySelector(".list-pane-backdrop")!);
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("on a phone, is the page: its own bar with back, the primary pair at the thumb, the list gone", () => {
+    const onClose = vi.fn();
+    const { container } = render(<Pane mode="page" onClose={onClose} />);
+    expect(container.querySelector(".the-list")).toBeNull();
+    expect(container.querySelector(".the-bar")).toBeNull();
+    const page = screen.getByRole("region", { name: "Recap" });
+    expect(page.querySelector(".page-bar")).not.toBeNull();
+    expect(page.querySelector(".list-pane-bottom button")?.textContent).toBe("Open its chat");
+    expect(page.querySelector(".list-pane-acts")).toBeNull();
+    expect(within(page).queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.click(within(page).getByRole("button", { name: "Back to Blobs" }));
+    expect(onClose).toHaveBeenCalledOnce();
+    press("Escape");
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(page.querySelector(".pane-head h2")).toBeNull();
+  });
+
+  it("leaves the list whole when nothing is open", () => {
+    const { container } = render(
+      <ListLayout mode="page" bar={<header className="the-bar" />}>
+        <ul className="the-list" />
+      </ListLayout>,
+    );
+    expect(container.querySelector(".the-list")).not.toBeNull();
+    expect(container.querySelector(".list-pane")).toBeNull();
+  });
+});

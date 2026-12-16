@@ -29,15 +29,18 @@ export type EmptyStateProps = {
    */
   shape?: "rows" | "cards";
   itemHeight?: number;
-  /** What was searched for: "claims", "projects". Given, the words are the no-match ones. */
-  query?: { noun: string; onClear?: () => void };
+  /** What was searched for: "claims", "projects", and the words typed when there are some. Given, the words are the no-match ones. */
+  query?: { noun: string; words?: string; onClear?: () => void };
+  /** The empty page's one primary, under its sentence. */
+  action?: ReactNode;
   className?: string;
   children?: ReactNode;
 } & ({ variant?: "page" | "inline" } | { variant: "row"; columns: number });
 
 /** The words a search that found nothing says, on every page. */
-export function noMatchWords(noun: string): { title: string; line: string } {
-  return { title: "Nothing matches", line: `No ${noun} match these words and filters.` };
+export function noMatchWords(noun: string, words?: string): { title: string; line: string } {
+  const typed = words?.trim();
+  return { title: "Nothing matches", line: typed ? `No ${noun} match “${typed}” and these filters.` : `No ${noun} match these words and filters.` };
 }
 
 /** What a list shows: where it will be, that it is empty, that nothing matched, or its rows. */
@@ -58,7 +61,7 @@ export function EmptyState(props: EmptyStateProps): ReactElement {
   const { title, query, className, children } = props;
   const variant = props.variant ?? "page";
   if (props.loading) return <Loading {...props} />;
-  const words = query ? noMatchWords(query.noun) : undefined;
+  const words = query ? noMatchWords(query.noun, query.words) : undefined;
   const clear = query?.onClear ? (
     <button type="button" className="btn btn--sm empty-clear" onClick={query.onClear}>
       Clear filters
@@ -72,6 +75,7 @@ export function EmptyState(props: EmptyStateProps): ReactElement {
         {head && <strong className="empty-title">{head}</strong>}
         <p className="empty-text">{words?.line ?? children}</p>
         {clear}
+        {!words && props.action}
       </div>
     );
   }

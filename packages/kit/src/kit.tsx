@@ -66,7 +66,11 @@ export function StatusDot({ state, label }: { state: DotState; label: string }):
 
 /** How many there are, beside a title or a group's name: a small capsule in the accent (or the card's tint). `more` says there are more than were counted ("500+"). */
 export function Count({ n, more = false }: { n: number; more?: boolean }): ReactElement {
-  return <span className="count">{more ? `${n}+` : n}</span>;
+  return (
+    <span className="count" data-n={n}>
+      {more ? `${n}+` : n}
+    </span>
+  );
 }
 
 export interface CardProps {

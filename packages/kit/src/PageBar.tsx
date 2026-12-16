@@ -35,10 +35,10 @@ export interface Crumb {
 }
 
 /** What asks for attention now; nothing else earns a chip. */
-export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "warn" | "failed";
+export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "warn" | "failed" | "off";
 
-const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", warn: "Check", failed: "Failed" };
-const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", warn: "needs-you", failed: "error" };
+const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", warn: "Check", failed: "Failed", off: "Off" };
+const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", warn: "needs-you", failed: "error", off: "off" };
 
 /** A row of the ⋯ menu. `narrow` ones are on the bar's row itself while it has the room, and in the menu only when it does not. */
 export interface OverflowItem extends MenuItem {
@@ -51,6 +51,8 @@ export interface PageSearch {
   onChange: (value: string) => void;
   /** What the page holds, for "Search <noun>": "projects", "the trash". */
   noun: string;
+  /** Escape in the field: it clears, then this (a list takes the focus back). */
+  onEscape?: () => void;
 }
 
 /** What the details card says: a line about the page, then its facts. */
@@ -152,7 +154,7 @@ export function PageBar(props: PageBarProps): ReactElement {
               <SearchIcon size={15} title="" />
             </IconButton>
           ) : (
-            <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} />
+            <SearchField className="page-bar-search" value={props.search.value} onChange={props.search.onChange} noun={props.search.noun} autoFocus={searchOpen} onBlur={() => setSearchOpen(false)} {...(props.search.onEscape ? { onKeyDown: searchEscape(props.search) } : {})} />
           ))}
         {props.actions}
         {(items.length > 0 || props.menuRows) && <OverflowMenu items={items}>{props.menuRows}</OverflowMenu>}
@@ -198,8 +200,13 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
   );
 }
 
-/** One state that asks for attention, as a chip: a dot and its word, said to a screen reader as it changes. */
-export function StatusChip({ tone, word, onOpen }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void }): ReactElement {
+/**
+ * One state that asks for attention, as a chip: a dot and its word, said to a
+ * screen reader as it changes. `quiet` for a row's state at its trail: the
+ * same chip, read with its row rather than announced, so a list that polls
+ * does not talk over the page.
+ */
+export function StatusChip({ tone, word, onOpen, quiet = false }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; quiet?: boolean }): ReactElement {
   const inner = (
     <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
@@ -213,7 +220,7 @@ export function StatusChip({ tone, word, onOpen }: { tone: StatusTone; word?: st
       </button>
     </span>
   ) : (
-    <span className={`status-chip status-chip--${tone}`} role="status">
+    <span className={`status-chip status-chip--${tone}`} {...(quiet ? {} : { role: "status" })}>
       {inner}
     </span>
   );
@@ -472,6 +479,16 @@ function BackButton({ back, crumbs }: { back: { label: string; onBack: () => voi
       />
     </>
   );
+}
+
+/** Escape in the bar's search, for a page that takes the focus back: the words cleared, then the page's move. */
+function searchEscape(search: PageSearch): (e: KeyboardEvent<HTMLInputElement>) => void {
+  return (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    search.onChange("");
+    search.onEscape?.();
+  };
 }
 
 /** Whether the bar has less room than one line of everything needs. */

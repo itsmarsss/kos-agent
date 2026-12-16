@@ -203,6 +203,14 @@ export const PlayIcon = ({ size, title = "Resume" }: IconProps = {}): ReactEleme
   </Icon>
 );
 
+/** Resume: play after a bar, apart from a plain play's Run now. */
+export const ResumeIcon = ({ size, title = "Resume" }: IconProps = {}): ReactElement => (
+  <Icon title={title} size={size}>
+    <path d="M6 5.5v13" />
+    <path d="M10 5.5v13l9-6.5-9-6.5Z" />
+  </Icon>
+);
+
 /** A glyph that only decorates its button: the button carries the name and the tooltip. */
 function Glyph({ children, size }: { children: ReactNode; size: number }): ReactElement {
   return (

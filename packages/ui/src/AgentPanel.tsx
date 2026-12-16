@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
-import { Card, ChatFlags, Face, lookOf, moodOf, NotFound, PaneHead, StatusPill, Tag, When } from "@kos/kit";
-import { errorWords, momentWords, timeWords, type State } from "@kos/shared";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { Card, ChatFlags, Face, Facts, lookOf, moodOf, NotFound, PaneHead, Row, RowGroup, StatusChip, StatusPill, Tag, When, type StatusTone } from "@kos/kit";
+import { momentWords } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
-import { api, type AgentInfo } from "./api.js";
+import { api, type AgentInfo, type Conversation, type CronJob } from "./api.js";
+import { lastRunFact, useRunNow } from "./blobparts.js";
+import { blobChip, blobStateOf, lastRunOf, nowLine } from "./blobstate.js";
 import { scheduleWords } from "./schedule.js";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
@@ -11,14 +13,34 @@ import { panelFrame } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { hrefFor } from "./routes.js";
 import { groupsOf } from "./ToolPicker.js";
-import { lastRunWords, runDays, WEEK } from "./schedulewords.js";
 
 /**
  * The column beside a blob's thread: who it is, how it is doing,
- * when it runs, what it may reach, and what is in its folder. The thread
- * is where the agent is talked to; this is where it is kept. The column
- * takes the agent's own colour, so each one's page is its own.
+ * when it runs, its chats, what it may reach, and what is in its folder. The
+ * thread is where the agent is talked to; this is where it is kept. The
+ * column takes the agent's own colour, so each one's page is its own.
  */
+
+/** What the page's bar says and does for the blob, from its panel: its state, Run now, Edit, Delete. */
+export interface BlobControls {
+  title: string;
+  chip: { tone: StatusTone; word: string } | null;
+  /** Run its schedule now; absent without a schedule. */
+  run?: () => void;
+  running: boolean;
+  edit: () => void;
+  remove: () => void;
+}
+
+/** Its chats: its own, then each one a project asked it for. */
+export interface BlobChats {
+  own?: Conversation;
+  asked: readonly { chat: Conversation; project: string }[];
+  activeId?: string;
+  onOpen: (id: string) => void;
+  /** A chat's live marks after its name: working, waiting on you, unread, queued. */
+  mark?: (chat: Conversation) => ReactNode;
+}
 
 export interface AgentPanelProps {
   name: string;
@@ -37,30 +59,19 @@ export interface AgentPanelProps {
   onClose?: () => void;
   /** The artifacts of the projects it works in, listed under its folder. */
   rail?: ReactNode;
+  /** The schedules, for its last run. */
+  crons?: readonly CronJob[];
+  chats?: BlobChats;
+  /** Its state and verbs as they change, for the page's bar. */
+  onControls?: (controls: BlobControls | null) => void;
 }
 
 const POLL_MS = 5000;
 
-/** How each state reads as a pill. */
-/** How the blob is doing, as the state its pill draws. */
-const HERO_STATE = { working: "running", "needs-you": "waiting", error: "failed", asleep: "off", idle: "idle" } as const satisfies Record<string, State>;
-
-/** How the agent is doing, in a line, with a tone for the dot beside it. */
-export function stateOf(a: AgentInfo, paused: boolean): { tone: "working" | "needs-you" | "error" | "asleep" | "idle"; text: string } {
-  const t = a.thread;
-  if (t?.activity === "working") return { tone: "working", text: "Working now" };
-  if (t?.activity === "needs-you") return { tone: "needs-you", text: "Waiting on you" };
-  if (t?.activity === "error") return { tone: "error", text: `Last turn failed${t.lastError ? `: ${errorWords(t.lastError)}` : ""}` };
-  // The pill beside it says Off or Quiet; the line says what the pill cannot.
-  if (paused) return { tone: "asleep", text: "Its schedule is off" };
-  if (t?.lastSaid) return { tone: "idle", text: `Last spoke ${timeWords(t.updatedAt)}` };
-  return { tone: "idle", text: "Nothing said yet" };
-}
-
 /** What each blob's panel last showed, so opening it again does not pass through "Loading…". */
 const remembered = new Map<string, AgentInfo | null>();
 
-export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onError, onNotice, onRemoved, hidden = false, modal = false, onClose, rail }: AgentPanelProps): ReactElement {
+export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onError, onNotice, onRemoved, hidden = false, modal = false, onClose, rail, crons = [], chats, onControls }: AgentPanelProps): ReactElement {
   const [agent, setAgent] = useState<AgentInfo | null | undefined>(remembered.get(name));
   const [invalidReason, setInvalidReason] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -106,6 +117,47 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
     }
   };
 
+  const { running: runs, run: runBlob } = useRunNow(() => {
+    void load();
+    onChanged();
+  });
+  const running = runs.has(name);
+  const job = agent?.job ? crons.find((c) => c.id === agent.job!.id) : undefined;
+  const last = agent ? lastRunOf(agent, job) : null;
+  const state = agent ? blobStateOf(agent, last, job) : "idle";
+  const chip = running ? blobChip("working") : blobChip(state);
+  const title = titleOf(name);
+
+  const runNow = (): void => runBlob(name);
+  const remove = (): void => {
+    void run(async () => {
+      await api.deleteAgent(name);
+    }, `Deleted ${title}; its thread stays as a chat`).then(onRemoved);
+  };
+
+  // The bar's verbs call the latest of these, so telling the page again is only for what it draws.
+  const verbs = useRef({ runNow, remove, edit: () => setEditing(true) });
+  verbs.current = { runNow, remove, edit: () => setEditing(true) };
+  const scheduled = Boolean(agent?.job);
+  const present = agent !== null && agent !== undefined;
+  useEffect(() => {
+    if (!onControls) return;
+    if (!present) {
+      onControls(null);
+      return;
+    }
+    onControls({
+      title,
+      chip,
+      ...(scheduled ? { run: () => verbs.current.runNow() } : {}),
+      running,
+      edit: () => verbs.current.edit(),
+      remove: () => verbs.current.remove(),
+    });
+    // The chip's words, not its object: a poll that changes nothing tells the page nothing.
+  }, [onControls, present, title, chip?.tone, chip?.word, scheduled, running]);
+  useEffect(() => () => onControls?.(null), [onControls]);
+
   if (agent === undefined) {
     return (
       <aside className="project-panel agent-panel" {...panelFrame(hidden, modal)}>
@@ -133,70 +185,46 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   }
 
   const paused = Boolean(agent.job && !agent.job.enabled);
-  const state = stateOf(agent, paused);
   const hue = lookOf(agent.name, agent.face ?? {}).hue;
-  const days = agent.job ? runDays(agent.job.schedule) : null;
-  const title = titleOf(agent.name);
 
   return (
     <aside className="project-panel agent-panel" {...panelFrame(hidden, modal)} aria-label={`${title}, the blob`} style={{ "--blob-h": String(hue) } as CSSProperties}>
-      {/* Who it is, as a project's pane says it: its face, its name, how it is doing, what it is for. */}
+      {/* Who it is, as a project's pane says it: its face, its name, how it is doing, what it is for. One state, the list's. */}
       <PaneHead
         {...(modal && onClose ? { onClose } : {})}
         mark={<Face seed={agent.name} look={agent.face ?? {}} size={36} mood={moodOf(agent.thread?.activity, { paused })} />}
         title={title}
-        sub={state.text}
-        pill={<StatusPill state={HERO_STATE[state.tone]} />}
+        sub={nowLine(agent, running ? "working" : state, last)}
+        pill={chip ? <StatusChip tone={chip.tone} word={chip.word} quiet /> : agent.job && <StatusPill state="on" />}
         desc={agent.description}
       >
         <div className="project-head-acts">
           <button type="button" className="btn btn--sm" title="Its folder on the Files page" onClick={() => onOpenFile(agent.folder)}>
             Open in Files
           </button>
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setEditing(true)}>
+            Edit
+          </button>
         </div>
       </PaneHead>
 
-      <Card title="Schedule" pill={agent.job ? <StatusPill state={paused ? "off" : "on"} /> : undefined}>
+      {/* Its sections as a project's panel draws them: under a hairline each. */}
+      <Card className="project-panel-section" title="Schedule">
         {agent.job ? (
           <>
-            <p className="agent-when">
-              {scheduleWords(agent.job.schedule)}
-            </p>
-            {days && (
-              <div className="agent-week" aria-label="Days it runs">
-                {WEEK.map((d, i) => (
-                  <span key={i} className={days.has(i) ? "is-on" : ""} aria-label={days.has(i) ? "runs" : "rests"}>
-                    {d}
-                  </span>
-                ))}
-              </div>
-            )}
-            <ul className="agent-kv">
-              <li>
-                <span>Next run</span>
-                <b>{agent.job.nextRunAt ? momentWords(agent.job.nextRunAt) : paused ? "When it is on" : "On its schedule"}</b>
-              </li>
-              <li>
-                <span>Last run</span>
-                <b>{agent.job.lastRunAt ? <When at={agent.job.lastRunAt} /> : lastRunWords(null)}</b>
-              </li>
-            </ul>
+            <Facts
+              facts={[
+                { label: "Runs", value: paused ? `${scheduleWords(agent.job.schedule)}, paused` : scheduleWords(agent.job.schedule) },
+                { label: "Next", value: agent.job.nextRunAt ? momentWords(agent.job.nextRunAt) : paused ? "When it is resumed" : "On its schedule" },
+                { label: "Last run", value: lastRunFact(last) },
+              ]}
+            />
+            {/* Run now is the bar's, over the thread it runs in. */}
             <div className="agent-acts">
-              <button
-                type="button"
-                className="btn btn--sm"
-                disabled={busy}
-                title="Run its scheduled prompt now, in its thread"
-                onClick={() => void run(() => api.runAgent(agent.name).then(() => undefined), `${title} is running`)}
-              >
-                Run now
-              </button>
               <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void run(() => api.setCronEnabled(agent.job!.id, paused).then(() => undefined), paused ? "Resumed" : "Paused")}>
                 {paused ? "Resume" : "Pause"}
               </button>
             </div>
-            {/* Its history is its memory, so its taint stays with it until you trust it again. */}
-            <ChatFlags key={agent.conversationId} tainted={agent.thread?.tainted} onTrust={() => run(() => api.trustChat(agent.conversationId).then(() => undefined), `${title} is trusted again`)} />
           </>
         ) : (
           <>
@@ -204,9 +232,31 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
             <p className="hint">It works when you speak to it or KOS dispatches it. Edit to give it a schedule.</p>
           </>
         )}
+        {/* Its history is its memory, so its taint stays with it until you trust it again. */}
+        <ChatFlags key={agent.conversationId} tainted={agent.thread?.tainted} onTrust={() => run(() => api.trustChat(agent.conversationId).then(() => undefined), `${title} is trusted again`)} />
       </Card>
 
-      <Card title="Reach">
+      {chats && (
+        <Card className="project-panel-section" title="Chats">
+          <RowGroup bare label="Its chats">
+            {chats.own && (
+              <Row id={chats.own.id} size="one" title="Its own chat" status={chats.mark?.(chats.own)} open={chats.activeId === chats.own.id} time={<When at={chats.own.updatedAt} />} onOpen={chats.onOpen} />
+            )}
+            {chats.asked.map(({ chat, project }) => (
+              <Row key={chat.id} id={chat.id} title={project} status={chats.mark?.(chat)} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
+            ))}
+          </RowGroup>
+          {chats.asked.length === 0 && <p className="hint">No project has asked it for help yet. A project's orchestrator can ask it, and its work shows here.</p>}
+        </Card>
+      )}
+
+      {/* Its folder, browsed in place as a project's is: blob.md says what
+          it is, and the rest is what it has made. */}
+      <ProjectExplorer label={agent.name} root={agent.folder} upload={(file, dir) => api.uploadFile(dir ? `${agent.folder}/${dir}` : agent.folder, file)} onOpenInFiles={onOpenFile} {...(onAskAboutFiles ? { onAsk: onAskAboutFiles } : {})} onChanged={onChanged} paused={hidden} />
+
+      {rail}
+
+      <Card className="project-panel-section" title="Reach">
         <div className="tags">
           {agent.tools?.length ? (
             groupsOf(agent.tools).map((g) => (
@@ -223,27 +273,10 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
         </div>
       </Card>
 
-      {/* Its folder, browsed in place as a project's is: agent.md says what
-          it is, and the rest is what it has made. */}
-      <ProjectExplorer label={agent.name} root={agent.folder} upload={(file, dir) => api.uploadFile(dir ? `${agent.folder}/${dir}` : agent.folder, file)} onOpenInFiles={onOpenFile} {...(onAskAboutFiles ? { onAsk: onAskAboutFiles } : {})} onChanged={onChanged} paused={hidden} />
-
-      {rail}
-
+      {/* Delete is also in the bar's ⋯, so it is never only past the fold. */}
       <footer className="agent-foot">
-        <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setEditing(true)}>
-          Edit
-        </button>
-        <ConfirmButton
-          label="Delete"
-          confirmLabel="Delete for good"
-          text={`Delete ${title}? Its thread stays as a chat.`}
-          disabled={busy}
-          onConfirm={() => {
-            void run(async () => {
-              await api.deleteAgent(agent.name);
-            }, `Removed ${agent.name}; its thread stays as a chat`).then(onRemoved);
-          }}
-        />
+        <span className="hint">Delete takes it away for good; its thread stays as a chat.</span>
+        <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={remove} />
       </footer>
 
       <Drawer open={editing} title={`Edit ${title}`} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(false)}>

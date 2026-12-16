@@ -60,4 +60,7 @@ export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, ScopePill, SCOPE_WORDS, SettingRow, SettingsCard, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
+export { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice, type Choice, type ListChoice, type RowProps, type RowSize, type RowTone } from "./List.js";
+export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
+export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";

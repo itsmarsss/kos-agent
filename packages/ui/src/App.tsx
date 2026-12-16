@@ -1320,8 +1320,8 @@ export function App(): React.ReactElement {
       <AgentsPage
         {...(route.blob !== undefined ? { open: route.blob } : {})}
         onOpen={(blob) => go(blob ? { name: "blobs", blob } : { name: "blobs" })}
-        onNotice={(text) => toast.success(text)}
         onChanged={() => void refresh()}
+        crons={crons}
       />,
     );
   }
