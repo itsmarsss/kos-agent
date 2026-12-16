@@ -197,6 +197,19 @@ describe("looking after failures", () => {
     expect(broken.store.get("primary:owner")?.[0]?.content[0]).toMatchObject({ text: "hello again" });
   });
 
+  it("tells the owner's devices too, unless the notice is silent, surface or none", () => {
+    const told: unknown[] = [];
+    for (const notify of [undefined, async () => undefined]) {
+      const c = new Caretaker(deps({ notify, onNotice: (n) => void told.push(n) }));
+      c.tell("Nightly failed", { place: "cron:7", from: { name: "Garden" } });
+      c.tell("Back again", { silent: true });
+    }
+    expect(told).toEqual([
+      { text: "Nightly failed", kind: "notice", from: "Garden", place: "cron:7" },
+      { text: "Nightly failed", kind: "notice", from: "Garden", place: "cron:7" },
+    ]);
+  });
+
   it("points the fix at the job by name or id, else at the longest matching project", async () => {
     const c = new Caretaker(deps());
     const byName = await c.startFix({ label: "Nightly", error: "x", what: "scheduled job" });

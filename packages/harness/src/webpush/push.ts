@@ -68,9 +68,9 @@ export function safeRoute(url: string): string {
 }
 
 /** The message a browser is sent, cut and cleaned: what the service worker shows. */
-export function payloadOf(note: PushNote, scrub: (text: string) => string = (t) => t): { title: string; body: string; url: string; tag?: string } {
+export function payloadOf(note: PushNote, scrub: (text: string) => string = (t) => t, timeZone?: string): { title: string; body: string; url: string; tag?: string } {
   const tag = note.tag ? topicOf(note.tag) : undefined;
-  return { title: plainLine(scrub(note.title), TITLE_MAX) || "KOS", body: plainLine(scrub(note.body), BODY_MAX), url: safeRoute(note.url), ...(tag ? { tag } : {}) };
+  return { title: plainLine(scrub(note.title), TITLE_MAX, timeZone) || "KOS", body: plainLine(scrub(note.body), BODY_MAX, timeZone), url: safeRoute(note.url), ...(tag ? { tag } : {}) };
 }
 
 /** A Topic header (RFC 8030 5.4): at most 32 characters of base64url's alphabet. */
@@ -81,6 +81,8 @@ export interface WebPushDeps {
   /** KOS's VAPID key, loaded or made on first use. */
   key: () => VapidKey;
   scrub?: (text: string) => string;
+  /** The owner's zone, for a time a message names. */
+  timeZone?: () => string | undefined;
   fetch?: typeof fetch;
   log?: (line: string) => void;
   now?: () => number;
@@ -119,7 +121,7 @@ export class WebPush {
     const targets = this.deps.store.all().filter((s) => only === undefined || s.id === only);
     const outcome: PushOutcome = { sent: 0, dropped: 0, failed: 0 };
     if (!targets.length) return outcome;
-    const body = Buffer.from(JSON.stringify(payloadOf(note, this.deps.scrub)));
+    const body = Buffer.from(JSON.stringify(payloadOf(note, this.deps.scrub, this.deps.timeZone?.())));
     await Promise.all(
       targets.map(async (sub) => {
         const status = await this.post(sub, body, note).catch((err: unknown) => {

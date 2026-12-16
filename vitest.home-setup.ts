@@ -22,6 +22,7 @@ const OVERRIDES = [
   "KOS_DEVICE_LOCAL_KEY_FILE",
   "KOS_DEVICE_LAN_CERT_FILE",
   "KOS_APNS_KEY_FILE",
+  "KOS_WEBPUSH_KEY_FILE",
 ];
 
 export default function setup(): () => void {

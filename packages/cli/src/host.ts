@@ -62,6 +62,7 @@ import { KOS_SEED, drawingOf, lookOf } from "@kos/shared";
 type PanelSurface = "chrome" | "mac" | "phone";
 
 import { deviceUpdates } from "./deviceupdates.js";
+import { createHostWebPush } from "./webpush.js";
 import { envFilePath } from "./env.js";
 import { tightenKosHome } from "./hygiene.js";
 import { ThreadMirror } from "./threadmirror.js";
@@ -809,6 +810,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   const browserPort = Number(process.env.KOS_BROWSER_PORT ?? "");
 
 
+  // The dashboard's own notifications, to each browser that turned them on (docs/pwa.md).
+  const webPush = createHostWebPush({ port: options.port, scrub: (text) => secrets.scrub(text), timezone: () => boot.current?.profile.timezone });
+
   const kernel = await Kernel.boot({
     rootDir: options.rootDir,
     secrets,
@@ -819,6 +823,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     extraModules: [computer.module],
     features: [{ name: "computer", description: "Use a paired computer: its screen, pointer and keyboard" }],
     ...(notify ? { notify } : {}),
+    onOwnerNotice: (notice) => webPush.told(notice),
     // The server's channels as tools, so KOS opens or closes one when the
     // owner says so. The adapter is made after boot; these reach for it then.
     // With --no-discord there is no server: no tools for it, and no upkeep chat.
@@ -926,6 +931,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       void computer.phone.requestApproval("owner", request);
       // A phone whose app is not open hears of it by a notification.
       computer.push.asked(request);
+      webPush.asked(request);
     }),
   });
   boot.set(kernel);
@@ -972,6 +978,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     meta,
     extensions: [
       computer.routes,
+      webPush.routes,
       secretsRoutes({
         vault,
         secrets: kernel.secrets,
