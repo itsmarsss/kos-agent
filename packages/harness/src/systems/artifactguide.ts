@@ -35,7 +35,7 @@ ${CHECK_STEPS}
 
 - Read the files you will change with artifacts.files({ id, paths }); it gives their version.
 - Change only what was asked, in its file: artifacts.patch({ id, path, base_version, edits }), each find copied exactly from the file and occurring once; artifacts.write({ id, path, content, base_version }) for one file, or files: { path: text, other: null } for several (null deletes).
-- base_version is the version you read. If the owner edited it since, KOS refuses and names the files that changed: read them again and redo your change. Never send back what you read before: that would undo the owner's edit.
+- base_version is the version you read. A change goes ahead when nothing it touches (nor deck.json or doc.json, the order) changed since; otherwise KOS refuses and names the files that changed: read them again and redo your change. Never send back what you read before: that would undo the owner's edit.
 - Keep the ids of slides, sections and tabs: notes and links find a part by them.
 - Write it whole again only for a redesign or a new structure: html, with base_version.
 
@@ -303,7 +303,7 @@ A deck is a presentation. The kos-deck runtime fits each slide to the frame at 1
 ## Files
 
 A deck is kept as files: deck.json, { "slides": ["title", "calls", "decision"], "notes": { "calls": "Open with the call volume number." } }, the slides in order and what to say on each, as plain text, a paragraph a line; one slides/<id>.html per slide, holding its one <section> and nothing else; and deck.css (optional), the deck's own style. An <id> is lower-case letters, digits and dashes, saying what the slide is.
-- KOS writes the <main data-deck> around the slides, in deck.json's order, and puts the notes in each slide. Keep notes in deck.json, not in an <aside> of the slide.
+- KOS writes the <main data-deck> around the slides, in deck.json's order, and puts the notes in each slide. Keep notes in deck.json, not in an <aside> of the slide. deck.json written without "notes" keeps those of the slides still in it; "notes": {} clears them.
 - To change a slide, patch or write its file alone; the others stay as they are. To add one, write its file and its id into deck.json in one write; to move one, change deck.json alone.
 - shell.html (rare): the page around the slides, with <!--kos:content--> inside its <main data-deck>.
 
