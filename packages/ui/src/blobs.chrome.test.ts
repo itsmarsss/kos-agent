@@ -173,6 +173,20 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await key("Escape");
     await key("Escape");
     await until(`!document.querySelector(".list-bulk") && !!document.querySelector(".list-filter-bar")`, "the filters back");
+    // From the page's body, j steps back into the list.
+    await value(`document.activeElement.blur(), true`);
+    expect(await value<string>(`document.activeElement.tagName`)).toBe("BODY");
+    await key("j");
+    expect(await value<string | null>(`document.activeElement.closest(".list-row")?.dataset.rowId ?? null`)).not.toBeNull();
+    // A Cmd press chooses a row and puts the keys on it, so Shift+J goes on from there.
+    const inbox = (await rect('[data-row-id="inbox-sorter"] [data-row-main]'))!;
+    for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: inbox.left + 20, y: inbox.top + 10, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, modifiers: 4 });
+    await until(`!!document.querySelector(".list-bulk")`, "the bulk bar from a Cmd press");
+    expect(await value<boolean>(`!document.querySelector(".list-pane")`)).toBe(true);
+    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "J", code: "KeyJ", windowsVirtualKeyCode: 74, modifiers: 8, ...(type === "keyDown" ? { text: "J" } : {}) });
+    await until(`document.querySelector(".list-bulk")?.getAttribute("aria-label") === "2 blobs chosen"`, "two chosen by Shift+J");
+    expect(await value<string[]>(`[...document.querySelectorAll(".list-row.is-chosen")].map((r) => r.dataset.rowId)`)).toEqual(["inbox-sorter", "study-buddy"]);
+    await key("Escape");
   });
 
   it("between 640 and 1100, opens the pane as a sheet over the list that Escape shuts", async () => {
