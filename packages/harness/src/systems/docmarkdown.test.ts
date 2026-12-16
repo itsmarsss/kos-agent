@@ -25,6 +25,11 @@ describe("a doc as Markdown", () => {
     );
   });
 
+  it("says a byline's chips apart, as the page shows them", () => {
+    const md = docMarkdown('<article data-doc><header><h1>Plan</h1><p class="byline"><span>Ops team</span><time datetime="2026-12-01">December 2026</time> <span>For the <em>board</em></span></p></header></article>');
+    expect(md).toContain("*Ops team · December 2026 · For the *board**");
+  });
+
   it("keeps lists nested and tight, checklists ticked, and an ordered list's start", () => {
     const md = docMarkdown(doc(`<ul><li>Tanks<ul><li>four</li><li>by the sheds</li></ul></li><li>Pipes</li></ul><ol start="3"><li>Order</li><li>Fit</li></ol><ul class="checklist"><li data-checked="true">Quote</li><li data-checked="false">Permit</li></ul>`));
     expect(md).toBe("- Tanks\n  - four\n  - by the sheds\n- Pipes\n\n3. Order\n4. Fit\n\n- [x] Quote\n- [ ] Permit\n");

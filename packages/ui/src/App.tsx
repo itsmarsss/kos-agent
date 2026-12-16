@@ -83,6 +83,9 @@ export function App(): React.ReactElement {
   const [route, setRoute] = useState<Route>(() =>
     parseRoute(window.location.hash),
   );
+  // The route on screen, for a move the owner called off to put its address back.
+  const shown = useRef(route);
+  shown.current = route;
   const [status, setStatus] = useState<Status | null>(null);
   /** Whether the calendar module is on: its nav entry and Home's strip go while it is off. */
   const calendarOn = useCalendarOn();
@@ -422,8 +425,11 @@ export function App(): React.ReactElement {
     let moves = 0;
     const sync = (): void => {
       const move = ++moves;
-      void settleOpenViewers().then(() => {
-        if (move === moves) show(parseRoute(window.location.hash));
+      void settleOpenViewers().then((ok) => {
+        if (move !== moves) return;
+        // The owner chose to stay with an edit not saved: the address goes back to the page they are on.
+        if (!ok) return void history.replaceState(history.state, "", hrefFor(shown.current));
+        show(parseRoute(window.location.hash));
       });
     };
     const show = (next: Route): void => {

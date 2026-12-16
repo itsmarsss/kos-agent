@@ -2,7 +2,7 @@ import { timeWords } from "@kos/shared";
 import { EmptyState, Pill } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
-import { api, type PageSummary, type PageVersion } from "./api.js";
+import { api, versionWords, type PageSummary, type PageVersion } from "./api.js";
 import { ConfirmButton } from "./kit.js";
 import { Select } from "./Select.js";
 
@@ -115,6 +115,7 @@ export function VersionList({
                   {ago(v.at)}
                   {v.title !== record.title ? `, titled "${v.title}"` : ""}
                 </span>
+                {versionWords(v) && <span className="versions-what">{versionWords(v)}</span>}
               </span>
               {v.version === current ? (
                 <Pill tone="ok">Current</Pill>

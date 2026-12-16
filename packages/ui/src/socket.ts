@@ -11,7 +11,7 @@
 
 import { dashboardToken, signedUrl } from "./api.js";
 
-export type Channel = "events" | "browser" | "builds" | "connections";
+export type Channel = "events" | "browser" | "builds" | "connections" | "artifacts";
 
 /** A browser frame as it arrives: its header, and the JPEG as a blob. */
 export interface FrameMessage {

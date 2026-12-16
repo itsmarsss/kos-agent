@@ -296,6 +296,8 @@ function writeTasksPage(
 ): void {
   const table = itemsTable(slug);
   const pageId = `tasks_${slug}`.replace(/[^a-z0-9_-]/gi, "_").toLowerCase();
+  // A page of that id already there (perhaps rewritten as an artifact since) is the owner's: left as it is.
+  if (pages.record(pageId)) return;
   // A list rather than a table. The table rendered `done` as the 0 or 1 it is
   // in SQLite and offered no way to change it, so the one thing a task list
   // exists for -- ticking something off -- could only be done by asking the

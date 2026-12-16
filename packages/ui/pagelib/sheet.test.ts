@@ -2,7 +2,7 @@
 import type { SheetBook } from "@kos/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ROW_FIELDS_MAX, ROW_VALUE_MAX, SAVE_DELAY_MS, SAVE_GAP_MS, cellFromInput, keyColumn, markUnder, readBook, rowReport, startSheets, viewRows } from "./sheet.js";
+import { ROW_FIELDS_MAX, ROW_VALUE_MAX, SAVE_DELAY_MS, SAVE_GAP_MS, cellFromInput, chartsOn, keyColumn, markUnder, readBook, rowReport, startSheets, viewRows } from "./sheet.js";
 
 const BOOK: SheetBook = {
   sheets: [
@@ -205,11 +205,13 @@ describe("kos-sheet in a page", () => {
       ["Groceries", "$145.50"],
       ["Fuel", "$52.00"],
     ]);
+    // The chart is bound to its tab: drawn there, and on no other.
+    expect(root.querySelector(".sheet-charts figcaption")!.textContent).toBe("Spend by category");
+    expect(root.querySelectorAll(".sheet-charts .mark").length).toBe(3);
     tab(root, "Check");
     expect(cells(root)[0]).toEqual(["$145.50"]);
     expect(root.querySelector("td.formula")!.getAttribute("title")).toContain("SUMIF");
-    expect(root.querySelector(".sheet-charts figcaption")!.textContent).toBe("Spend by category");
-    expect(root.querySelectorAll(".sheet-charts .mark").length).toBe(3);
+    expect(root.querySelector(".sheet-charts")).toBeNull();
   });
 
   it("is read only without kos.save", () => {
@@ -666,5 +668,15 @@ describe("a held grid at rest", () => {
     markUnder(table, 300);
     markUnder(table, undefined);
     expect(under(1).every((u) => !u)).toBe(true);
+  });
+});
+
+describe("a sheet's charts", () => {
+  it("shows each chart on the tab it is bound to, one with no tab on the first, and one naming no tab there is on the first", () => {
+    const tab = (name: string) => ({ name, columns: [{ label: "x" }], rows: [] });
+    const chart = (title: string, sheet?: string) => ({ type: "bar" as const, title, labels: "A1:A2", values: "B1:B2", ...(sheet ? { sheet } : {}) });
+    const book = { sheets: [tab("Spend"), tab("Budget")], charts: [chart("first"), chart("budget", "budget "), chart("lost", "Nowhere"), chart("spend", "Spend")] };
+    expect(chartsOn(book, 0).map((c) => c.title)).toEqual(["first", "lost", "spend"]);
+    expect(chartsOn(book, 1).map((c) => c.title)).toEqual(["budget"]);
   });
 });

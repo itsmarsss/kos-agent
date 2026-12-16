@@ -30,7 +30,7 @@ import { railRowKeys, railSearchKeys } from "./railkeys.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { ProjectPanel } from "./ProjectPanel.js";
 import { ArtifactRail, ArtifactStrip, type RailOwner, useArtifactTitles, useOwnedArtifacts } from "./ArtifactRail.js";
-import { ArtifactViewer, rootChatId, type ViewerHandle } from "./ArtifactsPage.js";
+import { ArtifactViewer, afterViewer, rootChatId, type ViewerHandle } from "./ArtifactsPage.js";
 import { chatIdOf } from "./artifactowner.js";
 import { PANEL_ROOM, panelWidthFor, usePanelDrawer, useWidthOf } from "./paneldrawer.js";
 import { ArtifactOpen, type ArtifactOpeners } from "./ArtifactStep.js";
@@ -870,7 +870,7 @@ export function ChatsPage({
    */
   const [inline, setInline] = useState<string>();
   // Back shuts the artifact open in place of the thread, once its editing is finished, and leaves the chat.
-  useBackCloses(inline !== undefined, () => void (viewer.current?.settle() ?? Promise.resolve()).then(() => setInline(undefined)));
+  useBackCloses(inline !== undefined, () => void afterViewer(viewer.current, () => setInline(undefined)));
   const projectSlug = project?.slug;
   const agentName = agent?.name;
   const railOwner = useMemo<RailOwner | undefined>(
@@ -889,7 +889,8 @@ export function ChatsPage({
     let stale = false;
     // Closed only if it is still the one being finished: one opened during the wait stays.
     const settling = shown.current;
-    void (viewer.current?.settle() ?? Promise.resolve()).then(() => !stale && setInline((now) => (now === settling ? undefined : now)));
+    // Moved here by a route, whose change asked the owner already: the frame only finishes, asking nothing from an effect.
+    void (viewer.current?.settle(false) ?? Promise.resolve(true)).then(() => !stale && setInline((now) => (now === settling ? undefined : now)));
     return () => {
       stale = true;
     };
@@ -897,7 +898,8 @@ export function ChatsPage({
   const openOwned = (a: PageSummary): void => {
     // An older widget page has no viewer of its own here; it opens on its page.
     if (a.kind !== "html") (project ?? agent)?.onOpenPage(a.id);
-    else setInline(a.id);
+    // Another artifact in place of the one open: the owner says first whether an edit not saved goes.
+    else void afterViewer(viewer.current, () => setInline(a.id));
   };
   const railProps = { items: owned, ...(inline ? { open: inline } : {}), onOpen: openOwned };
   // An artifact a turn made opens on its own page, or here in place of the thread, as the rail opens one.

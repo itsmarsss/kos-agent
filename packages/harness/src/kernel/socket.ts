@@ -34,7 +34,7 @@ const PING_MS = 25_000;
 /** Bytes waiting to go out past which a frame is dropped. */
 const FRAME_BACKLOG = 1_000_000;
 
-export type Channel = "events" | "browser" | "builds" | "connections";
+export type Channel = "events" | "browser" | "builds" | "connections" | "artifacts";
 
 export interface DashboardSocketOptions {
   /** The dashboard's token, when it has one: the socket asks for it as the API does. */
@@ -144,7 +144,7 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
   };
 }
 
-const CHANNELS: readonly Channel[] = ["events", "browser", "builds", "connections"];
+const CHANNELS: readonly Channel[] = ["events", "browser", "builds", "connections", "artifacts"];
 
 function isChannel(value: unknown): value is Channel {
   return CHANNELS.includes(value as Channel);
@@ -185,6 +185,9 @@ function serve(kernel: Kernel, ws: WebSocket, holder: string, hands: boolean): v
           if (build) send({ channel, build });
         }),
       );
+    } else if (channel === "artifacts") {
+      // Each version as it is kept, by anyone: an open viewer draws it again, or says so to the owner editing it.
+      watching.set(channel, kernel.pages.watch((event) => send({ channel, type: "version", ...event })));
     } else if (channel === "connections") {
       // Only that something changed: the page reads the accounts again through the API, as it always does.
       watching.set(channel, kernel.connections.watch(() => send({ channel, type: "changed" })));

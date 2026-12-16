@@ -76,7 +76,7 @@ function namesIn(sql: string): string[] {
 }
 
 /** Families whose answer is the owner's own data: memory, their chats, their artifacts, their tasks, what is kept, their connected accounts. */
-const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "tasks.list", "calendar.range", "context.recall", "search.", "connections."];
+const PRIVATE_READS = ["memory.", "chats.read", "chats.search", "secrets.list", "artifacts.get", "artifacts.files", "tasks.list", "calendar.range", "context.recall", "search.", "connections."];
 
 /**
  * Whether a call read the owner's own data: memory, their files, their
@@ -136,7 +136,8 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     const stored = sql ? namesIn(sql).find((n) => (context.taintedTables ?? []).includes(n)) : undefined;
     return stored ? { kind: "stored", where: stored } : undefined;
   }
-  if (tool === "artifacts.get") {
+  // An artifact's text, whole or as its files, may carry outside text it was written from.
+  if (tool === "artifacts.get" || tool === "artifacts.files") {
     const id = str(input, "id");
     return { kind: "file", where: id ? `artifact ${id}` : "an artifact" };
   }

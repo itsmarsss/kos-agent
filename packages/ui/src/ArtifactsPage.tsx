@@ -475,7 +475,7 @@ const ownerName = (r: Pick<PageSummary, "projectSlug" | "blob" | "blobRemoved">,
 
 /** What "Edit with KOS" sends: the owner's words, then which artifact they are about. */
 export function editRequest(words: string, record: PageSummary): string {
-  return `${words.trim()}\n\nThis is about @page:${record.id}, the ${KIND_WORD[record.artifactKind].toLowerCase()} "${record.title}". Read it with artifacts.get and change only what is asked with artifacts.patch, which checks it as it saves. Only for a redesign, write it whole with artifacts.write under the same id, leaving project out so it stays where it is, and check it once with artifacts.check.`;
+  return `${words.trim()}\n\nThis is about @page:${record.id}, the ${KIND_WORD[record.artifactKind].toLowerCase()} "${record.title}". Read the files it is kept as with artifacts.files and change only what is asked with artifacts.patch by path, on the version you read, which checks it as it saves. Only for a redesign, write it whole with artifacts.write under the same id, leaving project out so it stays where it is, and check it once with artifacts.check.`;
 }
 
 /** What "Convert with KOS" sends to the owning chat: rewrite the widget page as an artifact under the same id. */
@@ -491,15 +491,28 @@ export function convertRequest(record: PageSummary): string {
  */
 /** What whoever shows the viewer can ask of it: finish the doc's editing before it goes. */
 export interface ViewerHandle {
-  settle(): Promise<void>;
+  /** True once done, false when the owner chose to stay with an edit not saved; `ask: false` lets it go without asking. */
+  settle(ask?: boolean): Promise<boolean>;
 }
 
 /** Each viewer open now, so a move elsewhere in the dashboard finishes their editing first. */
 const openViewers = new Set<ViewerHandle>();
 
-/** Finish the editing of every open viewer: what a route change awaits, each capped as settle is. */
-export function settleOpenViewers(): Promise<void> {
-  return Promise.all([...openViewers].map((v) => v.settle())).then(() => undefined);
+/**
+ * Go elsewhere from an open viewer (another artifact in its place, Back):
+ * once it has finished its editing, and not at all when the owner chose to
+ * stay with an edit that was not saved. A handler's, never an effect's: it
+ * may ask.
+ */
+export function afterViewer(viewer: ViewerHandle | null, go: () => void): Promise<void> {
+  return (viewer?.settle() ?? Promise.resolve(true)).then((ok) => {
+    if (ok) go();
+  });
+}
+
+/** Finish the editing of every open viewer: what a route change awaits, each capped as settle is; false when any owner chose to stay. */
+export function settleOpenViewers(): Promise<boolean> {
+  return Promise.all([...openViewers].map((v) => v.settle())).then((all) => all.every(Boolean));
 }
 
 export function ArtifactViewer({
@@ -576,15 +589,16 @@ export function ArtifactViewer({
     else setError(err instanceof Error ? err.message : String(err));
   };
   /** Whatever the doc has not saved is saved before the frame goes. */
-  const settle = (): Promise<void> => frame.current?.settle() ?? Promise.resolve();
+  const settle = (ask = true): Promise<boolean> => frame.current?.settle(ask) ?? Promise.resolve(true);
+  /** Go on once whatever the doc has not saved is saved, unless the owner chose to stay with an edit that was not. */
+  const then = (go: () => unknown): void => void settle().then((ok) => ok && go());
   const restore = (version: number): Promise<void> =>
     settle()
-      .then(() => api.pageRollback(id, version, latest.current?.updatedAt))
-      .then(load);
+      .then((ok) => (ok ? api.pageRollback(id, version, latest.current?.updatedAt).then(load) : undefined));
   useImperativeHandle(ref, () => ({ settle }), []);
   // Known while open, so leaving for another route finishes its editing first.
   useEffect(() => {
-    const me: ViewerHandle = { settle: () => frame.current?.settle() ?? Promise.resolve() };
+    const me: ViewerHandle = { settle: (ask) => frame.current?.settle(ask) ?? Promise.resolve(true) };
     openViewers.add(me);
     return () => void openViewers.delete(me);
   }, []);
@@ -600,8 +614,9 @@ export function ArtifactViewer({
       show(initial);
       return;
     }
-    void settle()
-      .then(load)
+    // Another artifact was picked, its handler having asked the owner already: the one before only finishes.
+    void settle(false)
+      .then(() => load())
       .catch(failed);
   }, [id]);
 
@@ -620,7 +635,7 @@ export function ArtifactViewer({
   const ops = useArtifactOps({ projects, onChanged: changed, onError: setError });
   // Whatever the doc has not saved is saved first, so a rename, a move or an export is made on the newest version.
   // The title is renamed in the bar itself; the dialog stays for the description.
-  const manage = record ? ops.items(record, page).map((item) => ({ ...item, ...(item.label === "Rename…" && !older ? { label: "Edit description…" } : {}), act: () => void settle().then(item.act) })) : [];
+  const manage = record ? ops.items(record, page).map((item) => ({ ...item, ...(item.label === "Rename…" && !older ? { label: "Edit description…" } : {}), act: () => then(item.act) })) : [];
 
   const convert = (): void => {
     if (!record?.projectSlug) return;
@@ -665,9 +680,9 @@ export function ArtifactViewer({
           ownerMark={record.blob ? <Face seed={record.blob} size={16} /> : record.projectSlug ? <ProjectMark slug={record.projectSlug} name={owner} colour={projects.find((p) => p.slug === record.projectSlug)?.colour} /> : undefined}
           ownerName={owner}
           kind={older ? WIDGET_PAGE_TAG : KIND_WORD[record.artifactKind]}
-          {...((showBack ?? previousHash() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => void settle().then(onBack) } } : {})}
-          {...(!older ? { onRename: (title: string) => void settle().then(() => ops.rename(record, title)) } : {})}
-          {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => void settle().then(() => onOpenOwner(whose)) } : {})}
+          {...((showBack ?? previousHash() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(onBack) } } : {})}
+          {...(!older ? { onRename: (title: string) => then(() => ops.rename(record, title)) } : {})}
+          {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}
           onHistory={() => setHistory(true)}
           {...(!record.blobRemoved && !older && !trashed ? { onAsk: () => setAsking((v) => !v) } : {})}
@@ -791,13 +806,15 @@ export function ArtifactViewer({
             {...(!older
               ? {
                   onPreview: (version: PageVersion) =>
-                    void settle()
-                      .then(() => api.pageVersion(record.id, version.version))
-                      .then((got) => {
-                        setPreview({ version, page: got });
-                        setHistory(false);
-                      })
-                      .catch(failed),
+                    then(() =>
+                      api
+                        .pageVersion(record.id, version.version)
+                        .then((got) => {
+                          setPreview({ version, page: got });
+                          setHistory(false);
+                        })
+                        .catch(failed),
+                    ),
                 }
               : {})}
           />

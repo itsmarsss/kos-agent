@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 
 import type { PageSummary } from "./api.js";
 import { ConfirmButton } from "./kit.js";
-import type { DeckPress, DeckView, EditState } from "./widgets/ArtifactPage.js";
+import { SEE_NOTE, type DeckPress, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
 import type { EditTold } from "./widgets/frameheight.js";
 
 /**
@@ -102,7 +102,8 @@ function useEditStatus(edit: EditState | undefined): { tone: StatusTone; word: s
   useEffect(() => {
     const before = was.current;
     was.current = edit;
-    if (edit?.bad && edit.status && edit.status !== before?.status) toast.error(edit.status);
+    // A conflict's reason and its choices are the page's note over the doc, said once there; any other refusal, in a toast.
+    if (edit?.bad && edit.status && edit.status !== before?.status && !edit.status.includes(SEE_NOTE)) toast.error(edit.status);
     // From editing or saving to settled and clean: said as Saved for a moment, never left standing.
     const busy = (e: EditState | undefined): boolean => e !== undefined && (e.editing || e.pending || /saving/i.test(e.status));
     if (!busy(before) || busy(edit) || !edit || edit.bad) return;

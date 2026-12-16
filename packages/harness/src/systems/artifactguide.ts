@@ -22,14 +22,22 @@ const NO_CHECK_STEPS = `4. This KOS has no Chrome to render artifacts in, so art
 
 const GENERAL = `# How KOS makes an artifact
 
-An artifact is one HTML document KOS writes for the owner: a page (an app, dashboard or tool), a doc, a deck or a sheet. All four run in the same sandboxed frame, take KOS's tokens and look by default, and reach data only through window.kos. The kind decides which runtime KOS adds beside the document and which defaults it starts from.
+An artifact is what KOS makes for the owner: a page (an app, dashboard or tool), a doc, a deck or a sheet, kept as files in its own folder that KOS assembles into one HTML document. All four kinds run in the same sandboxed frame, take KOS's tokens and look by default, and reach data only through window.kos. The kind decides which runtime KOS adds beside the document, which files it keeps and which defaults it starts from.
 
 ## Workflow
 
 1. Read this guide for the kind you are making: artifacts.guide({ kind }).
 2. Decide the treatment and the subject (below) before writing markup.
-3. Write it with artifacts.write: project (omit it for a new workspace artifact, which then has no tables or files to read; rewriting an existing id without it keeps the artifact where it is), id, kind, title, description, html, and fonts, capabilities, libraries or headline when needed. To change one that exists, read it with artifacts.get and change only what was asked with artifacts.patch: each find copied exactly from the stored HTML and occurring once, or an element's id. Write it whole again only for a redesign or a new structure.
+3. Write it with artifacts.write: project (omit it for a new workspace artifact, which then has no tables or files to read), id, kind, title, description, its files ({ path: text }, the kind's part below says which), and fonts, capabilities, libraries or headline when needed. A page that is only a page may give html instead of files: one whole document, kept as index.html.
 ${CHECK_STEPS}
+
+## Changing one that exists
+
+- Read the files you will change with artifacts.files({ id, paths }); it gives their version.
+- Change only what was asked, in its file: artifacts.patch({ id, path, base_version, edits }), each find copied exactly from the file and occurring once; artifacts.write({ id, path, content, base_version }) for one file, or files: { path: text, other: null } for several (null deletes).
+- base_version is the version you read. A change goes ahead when nothing it touches (nor deck.json or doc.json, the order) changed since; otherwise KOS refuses and names the files that changed: read them again and redo your change. Never send back what you read before: that would undo the owner's edit.
+- Keep the ids of slides, sections and tabs: notes and links find a part by them.
+- Write it whole again only for a redesign or a new structure: html, with base_version.
 
 ## Decide the treatment first
 
@@ -199,7 +207,14 @@ headline: { label, query } puts one figure on the project's card on Home: a SELE
 - Loading: show the layout with its labels immediately and fill numbers when the query returns; never a blank page with a spinner.
 - Errors from a query or write appear next to what failed, in words the owner can act on.
 - From 390 px: figures stack, tables scroll inside their wrapper, controls stay at least 40 px tall to tap.
-- A page that throws shows the error with a button that asks you to fix it; read it back with artifacts.get first.`;
+- A page that throws shows the error with a button that asks you to fix it; read it back with artifacts.files first.
+
+## Files
+
+A page is index.html, the page itself. A page that shows data kept with it (a dashboard over a CSV the owner sent, figures from a report) keeps that data beside it rather than pasting it into the markup:
+- datasets/<id>.json: any JSON; datasets/<id>.csv: a table with a header row, given to the page as { columns, rows } with every value as text.
+- sources.json (optional): where each dataset came from, { "<id>": { "from": "the shop's export", "at": "2026-12-01" } }.
+KOS puts each dataset in the page as a JSON script, so its code reads it without a request: JSON.parse(document.querySelector('[data-kos-dataset="sales"]').textContent). Data from a project's tables is still read live with kos.query; a dataset is for data that lives nowhere else. To change a figure, write the dataset, not the page.`;
 
 const DOC = `# Doc: a designed document
 
@@ -230,6 +245,10 @@ What the runtime does:
 - A to-do list is <ul class="checklist"> with <li data-checked="true"> or "false"; the runtime draws the boxes, and the owner ticks them while reading. A toggle is <details><summary>The line</summary><p>What opens</p></details>. Code is <pre><code class="language-python">. Words can be <mark> (highlighted) or <s>; write no inputs or buttons.
 - Tables run out of the text column to the right, up to a wide measure, with a hairline round every cell and a lightly filled head; they scroll sideways on their own when wider still. Give numeric cells class num (td.num, th.num) to align them on the right in tabular figures. A code block shows its language over the code and widens the same way when its lines are long.
 - --doc-measure sets the column width (default 41.5rem), --doc-wide-measure how far a table may run (default 61.25rem) and --doc-size the body size (default 1rem). Override them on :root rather than setting widths on paragraphs.
+
+## Files
+
+A doc is kept as doc.json, { "sections": ["intro", "why-now"] }, the sections in order, and one sections/<id>.html per section (an <id> is lower-case letters, digits and dashes): the header first, then each <h2> with what follows it up to the next. KOS writes the <article data-doc> around them; write no <article> yourself. doc.css (optional) is its own style. To add a section, write its file and its id in doc.json in one write.
 
 ## Editing
 
@@ -274,12 +293,19 @@ A deck is a presentation. The kos-deck runtime fits each slide to the frame at 1
       <section class="closing"><h2>Decision needed by Friday</h2></section>
     </main>
 
-- One <section> per slide, in order. Presenter notes go in <aside class="notes"> inside the slide; they never show on the slide itself.
+- One <section> per slide, in order. Presenter notes never show on the slide itself.
 - Slide classes: .title (the opening slide), .statement (one large sentence or number), .split (two halves: text and a visual), .closing (the ask or summary), .bleed (a visual edge to edge).
 - Helpers: .cols lays children in equal columns that stack on a phone; .big sets a key number very large; .kicker is a small label above a title; small or .muted is secondary text; td.num aligns figures.
 - The runtime wraps each section in its own slide frame, so style slides with section or .deck-slide > section, never main > section, which no longer matches.
 - Sizes come from the runtime's container units: --deck-title, --deck-heading, --deck-body, --deck-small, --deck-pad and --deck-gap. Use them, or calc() of them, for every font size and padding inside slides. Never px or rem font sizes in a slide: they do not scale with the slide.
 - Slides are KOS's panel with a 1 px line, on KOS's ground, and follow the theme like everything else. --slide-bg and --slide-ink recolour them, for a distinctive deck only, with a value for each theme.
+
+## Files
+
+A deck is kept as files: deck.json, { "slides": ["title", "calls", "decision"], "notes": { "calls": "Open with the call volume number." } }, the slides in order and what to say on each, as plain text, a paragraph a line; one slides/<id>.html per slide, holding its one <section> and nothing else; and deck.css (optional), the deck's own style. An <id> is lower-case letters, digits and dashes, saying what the slide is.
+- KOS writes the <main data-deck> around the slides, in deck.json's order, and puts the notes in each slide. Keep notes in deck.json, not in an <aside> of the slide. deck.json written without "notes" keeps those of the slides still in it; "notes": {} clears them.
+- To change a slide, patch or write its file alone; the others stay as they are. To add one, write its file and its id into deck.json in one write; to move one, change deck.json alone.
+- shell.html (rare): the page around the slides, with <!--kos:content--> inside its <main data-deck>.
 
 ## Principles
 
@@ -324,6 +350,10 @@ Put a short header (an h1 and one line of context) before the data, then one scr
 - pivot: columns are referred to by label or letter. Declare the pivot tab's own columns (the group, then one per value) to name and format them; otherwise a sum keeps the column's name and the others say what they are ("Average Amount", "Count of Amount").
 - freeze: how many columns from the left stay in view when scrolling sideways. The header row is always frozen.
 - charts: bar, line or pie, each with a title, the tab, and A1-style ranges of one column each for labels and values.
+
+## Files
+
+A sheet is kept as book.json, the workbook above with no script around it, and shell.html, the page around the grid: the header, then <script type="application/json" data-sheet><!--kos:content--></script>. Each tab has an id ("expenses") that stays when it is renamed; KOS gives one to a tab without. Patch book.json for a few cells; the owner's edits in the grid are saved to it too.
 
 ## Formulas
 

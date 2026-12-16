@@ -2055,7 +2055,7 @@ describe("KOS end-to-end flows", () => {
     // Asked to turn its pages into artifacts, it had no page tool at all.
     const model = scripted([
       toolCall("c1", "artifacts.get", { id: "shelf" }),
-      toolCall("c2", "artifacts.write", { project: "books", id: "shelf", title: "Shelf", html: "<h1>Shelf</h1>" }),
+      toolCall("c2", "artifacts.write", { project: "books", id: "shelf", title: "Shelf", html: "<h1>Shelf</h1>", base_version: 1 }),
       toolCall("c3", "artifacts.write", { project: "notes", id: "jot", title: "Jot", html: "<h1>Jot</h1>" }),
       // Naming another project's page as its own: page ids are shared, so this would take Notes' memo over.
       toolCall("c4", "artifacts.write", { project: "books", id: "memo", title: "Memo", html: "<h1>Taken</h1>" }),

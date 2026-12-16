@@ -899,6 +899,31 @@ export interface PageVersion {
   at: number;
   title: string;
   kind: "html" | "spec";
+  /** The files it changed, and those as parts in words ("Slide 3", "Background"). */
+  changed?: string[];
+  parts?: string[];
+  by?: VersionAuthor;
+}
+
+/** Who made a version: the owner by hand, KOS in a chat (its title when it still has one), or a restore. */
+export type VersionAuthor = { kind: "owner"; via?: "page" } | { kind: "kos"; chat?: string; title?: string | null } | { kind: "restore"; from: number };
+
+/** A version as the socket tells it, the moment it is kept (channel "artifacts"). */
+export interface ArtifactVersionEvent {
+  id: string;
+  version: number;
+  at: number;
+  changed: string[];
+  parts: string[];
+  by?: VersionAuthor;
+}
+
+/** Who made a version, and what, in a line: "KOS in Garden plan: Slide 3, Background". */
+export function versionWords(v: { by?: VersionAuthor; parts?: string[] }): string {
+  // An edit saved from the page is the owner's hand there, or a script in the page under it: said as from the page.
+  const who = !v.by ? "" : v.by.kind === "owner" ? (v.by.via === "page" ? "You, in the page" : "You") : v.by.kind === "restore" ? `Restored from version ${v.by.from}` : v.by.title ? `KOS in ${v.by.title}` : "KOS";
+  const what = v.parts?.length ? v.parts.slice(0, 4).join(", ") + (v.parts.length > 4 ? ` and ${v.parts.length - 4} more` : "") : "";
+  return [who, what].filter(Boolean).join(": ");
 }
 
 /** An HTML page, loaded to render in its frame. */
@@ -1502,8 +1527,20 @@ export async function readRefusal(res: Response, path: string): Promise<{ messag
   return { message: text.trim() || `${path} failed (${res.status})` };
 }
 
-/** An owner's edit refused because the artifact was saved since it was opened: reloading shows the newer one. */
-export class SaveConflict extends Error {}
+/**
+ * An owner's edit refused because the artifact was saved since it was
+ * opened: reloading shows the newer one. `whole`: keeping the owner's edit
+ * replaces the newer version whole (a sheet, one document, a version no
+ * longer kept), not only where they overlap.
+ */
+export class SaveConflict extends Error {
+  constructor(
+    message: string,
+    readonly whole = true,
+  ) {
+    super(message);
+  }
+}
 
 /** Hand bytes to the browser's own download, under this name. */
 function save(blob: Blob, name: string): void {
@@ -1546,8 +1583,9 @@ export function onUnauthorized(listener: () => void): () => void {
  * 401 told to the token prompt. Each one tells `reach` whether KOS answered,
  * and one that never arrived throws `Unreached` rather than the browser's
  * "Failed to fetch". A change refused for an old write key (KOS restarted
- * under this tab) renews the key from the page KOS serves now and goes
- * again, once; past that the page is stale and says so.
+ * under this tab), or for none at all (a page that came without KOS's meta),
+ * fetches the key from the page KOS serves now and goes again, once; past
+ * that the page is stale and says so.
  */
 export async function kosFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const change = (init.method ?? "GET").toUpperCase() !== "GET";
@@ -1565,7 +1603,8 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
   };
   const given = init.headers as Record<string, string> | undefined;
   let res = await send(given);
-  if (change && given?.[WRITE_HEADER] !== undefined && (await refusedForKey(res))) {
+  // Refused for its key, or for having none (a page opened without KOS's meta, as a navigation by the extension loads it).
+  if (change && (await refusedForKey(res))) {
     const key = await renewWriteKey();
     if (key === undefined) {
       wentStale();
@@ -1985,13 +2024,21 @@ export const api = {
   anyPage: (id: string) => get<AnyPagePayload>(`/api/pages/${encodeURIComponent(id)}`),
   /** An HTML page's window.kos calls, checked by the server against its declarations. */
   pageCall: (id: string, verb: "query" | "write" | "file", args: Record<string, unknown>) => post<unknown>(`/api/pages/${encodeURIComponent(id)}/${verb}`, args),
-  /** The owner's edit to a doc or a sheet, made on the version `base` (its record's updatedAt). */
-  savePage: async (id: string, edit: unknown, base: number): Promise<PageSummary> => {
+  /**
+   * The owner's edit to a doc or a sheet, made on the version `base` (its
+   * record's updatedAt). A doc's edit of other sections than KOS changed
+   * since is kept beside them (`merged` names those); `keep: "mine"` saves
+   * the owner's draft over KOS's change where they overlap.
+   */
+  savePage: async (id: string, edit: unknown, base: number, keep?: "mine"): Promise<PageSummary & { merged?: string[]; mergedBy?: "owner" | "kos" }> => {
     const path = `/api/pages/${encodeURIComponent(id)}/save`;
-    const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ edit, base }) });
-    if (res.status === 409) throw new SaveConflict(await readError(res, path));
+    const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ edit, base, ...(keep ? { keep } : {}) }) });
+    if (res.status === 409) {
+      const said = (await res.json().catch(() => ({}))) as { error?: unknown; whole?: unknown };
+      throw new SaveConflict(typeof said.error === "string" ? said.error : "This artifact changed after it was opened.", said.whole !== false);
+    }
     if (!res.ok) throw new Error(await readError(res, path));
-    return (await res.json()) as PageSummary;
+    return (await res.json()) as PageSummary & { merged?: string[]; mergedBy?: "owner" | "kos" };
   },
   /** Every artifact, across projects, blobs and the workspace, with when it was last captured. */
   artifacts: () => get<ArtifactSummary[]>("/api/artifacts"),

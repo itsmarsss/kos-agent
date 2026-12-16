@@ -147,6 +147,16 @@ describe("the dashboard's socket", () => {
     expect(heard).toHaveLength(1);
   });
 
+  it("tells each version of an artifact as it is kept, with what changed and who made it", async () => {
+    await start();
+    const { ws, heard } = await connect();
+    ws.send(JSON.stringify({ op: "watch", channel: "artifacts" }));
+    await new Promise((r) => setTimeout(r, 30));
+    kernel.pages.writeFiles(null, { id: "pitch", kind: "deck", title: "Pitch" }, { "deck.json": '{"slides":["a"]}', "slides/a.html": "<section><h1>Hi</h1></section>" }, { by: { kind: "owner" } });
+    await until(() => heard.length > 0);
+    expect(heard).toEqual([{ channel: "artifacts", type: "version", id: "pitch", version: 1, at: kernel.pages.record("pitch")!.updatedAt, changed: ["deck.json", "slides/a.html"], parts: ["Slide order", "Slide 1"], by: { kind: "owner" } }]);
+  });
+
   it("tells the browser's status, and says why a hand on a tab that is not there went nowhere", async () => {
     await start();
     const { ws, heard } = await connect();

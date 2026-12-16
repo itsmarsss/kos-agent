@@ -1,8 +1,10 @@
-import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync, rmSync, readdirSync, renameSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { basename, dirname, join } from "node:path";
 
 import {
   assertName,
+  isArtifactKind,
   isReadOnlyQuery,
   isValidPageSpec,
   sheetDataOf,
@@ -22,11 +24,28 @@ import {
 } from "@kos/shared";
 
 import { ROLE_NAME, RoleStore } from "../agents/roles.js";
+import { caller } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
 import { ownerOf, projectTable } from "./identifiers.js";
 import type { ProjectManifest } from "./manifest.js";
-import { unsavableDocText, withDocText } from "./artifactedit.js";
+import { docTextOf, unsavableDocText, withDocText } from "./artifactedit.js";
+import {
+  INDEX,
+  MANIFEST,
+  assemble,
+  assemblyRefusal,
+  changedPaths,
+  decompose,
+  fileHashes,
+  filesErrors,
+  isSingle,
+  normalised,
+  partWords,
+  pathRefusal,
+  withDocSections,
+  type ArtifactFiles,
+} from "./artifactfiles.js";
 import { applyPatch, type PatchEdit } from "./artifactpatch.js";
 import { BlobIds } from "./blobids.js";
 import { markupExits } from "./markup.js";
@@ -35,9 +54,10 @@ import { registeredTables } from "./registered.js";
 
 /**
  * Artifacts: what KOS writes for the owner to read and use, indexed in SQLite
- * so the dashboard can list and render them. An artifact is an HTML document
- * of one kind (page, doc, deck or sheet; artifacts.ts in @kos/shared), the
- * way a Claude artifact is (`writeHtml`), or, from before that, a JSON spec
+ * so the dashboard can list and render them. An artifact is content files of
+ * one kind (page, doc, deck or sheet; artifacts.ts in @kos/shared) kept in its
+ * own folder and assembled into one HTML document (artifactfiles.ts,
+ * `writeFiles`), or one whole document (`writeHtml`), or, from before that, a JSON spec
  * over the widget library (`write`), which still renders as a page. It
  * belongs to a project, under the project's folder, or to no project, under
  * the workspace's `artifacts/`. Every write is kept as a version, so the
@@ -65,7 +85,36 @@ export const EDIT_GAP_MS = 2000;
  * in another window, saved the artifact since. Taking it would silently
  * undo that save, so it is refused and the owner reloads.
  */
-export class EditConflict extends Error {}
+export class EditConflict extends Error {
+  /** Keeping the owner's edit replaces the newer version whole (a sheet, one document, or a version no longer kept), not only where they overlap. */
+  constructor(
+    message: string,
+    readonly whole = true,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * KOS's change made on a version that is no longer the newest: the owner
+ * edited it, or another write landed, since KOS read it. Taking it would
+ * write over that, so it is refused, naming the version that is live and
+ * the files that changed, and KOS reads them again and redoes its change.
+ */
+export class VersionConflict extends Error {
+  constructor(
+    readonly id: string,
+    readonly live: number,
+    readonly changed: string[],
+    base: number,
+  ) {
+    super(
+      base > live
+        ? `the artifact ${id} has no version ${base}; it is at version ${live}`
+        : `the artifact ${id} is at version ${live}, not ${base}, and ${changed.length ? `${changed.join(", ")} changed since` : "versions since are no longer kept"}: what this change writes, or the order it sits in (an edit of the owner's, or another write). Read them again with artifacts.files, make your change on what is there now, and send it with base_version ${live}; never send back what you read before, or the owner's edit is lost.`,
+    );
+  }
+}
 
 /** A change asked of an artifact in the trash: it is left as it is until the owner restores it. */
 export class ArtifactTrashed extends Error {}
@@ -73,7 +122,41 @@ export class ArtifactTrashed extends Error {}
 /** A write's leave to move an artifact: the owner the caller checked it has now. Without it, a write keeps it where it is. */
 export interface SaveOptions {
   from?: PageOwner;
+  /** Who made the version; else whoever the call runs for (authoring, then the chat calling). */
+  by?: VersionAuthor;
+  /** A restore of a version that was an older widget spec, over the artifact of HTML it became: the one road a spec may take over one. */
+  overHtml?: boolean;
 }
+
+/**
+ * Who made a version: the owner (by hand in the page, `via: "page"`, which a
+ * script in the page could also have sent under their gesture, or from the
+ * dashboard's own menus), KOS in a chat, or a restore of an older version.
+ */
+export type VersionAuthor = { kind: "owner"; via?: "page" } | { kind: "kos"; chat?: string } | { kind: "restore"; from: number };
+
+/** Who the writes made in a call are by, where the caller knows (the dashboard's routes: the owner). */
+export const authoring = new AsyncLocalStorage<VersionAuthor>();
+
+/** The author of a write made now: as the call says, or KOS in the chat that called. */
+const currentAuthor = (): VersionAuthor | undefined => {
+  const chat = caller.getStore();
+  return authoring.getStore() ?? (chat ? { kind: "kos", chat } : undefined);
+};
+
+/** A version as it is kept, told to whoever watches artifacts (the dashboard's socket). */
+export interface ArtifactVersionEvent {
+  id: string;
+  version: number;
+  /** The record's updatedAt: an owner's save names its version by it. */
+  at: number;
+  changed: string[];
+  parts: string[];
+  by?: VersionAuthor;
+}
+
+/** An owner's saved edit, with the parts others changed since it was opened that it kept beside it. */
+export type EditResult = PageRecord & { merged?: string[]; mergedBy?: "owner" | "kos" };
 
 export type PageKind = "spec" | "html";
 
@@ -118,8 +201,19 @@ export interface PageRecord {
   description?: string;
 }
 
-/** A page as stored: a spec for the widget library, or an HTML page. */
-export type LoadedPage = { record: PageRecord; kind: "spec"; spec: PageSpec } | { record: PageRecord; kind: "html"; page: HtmlPage };
+/** A page as stored: a spec for the widget library, or an HTML page, its document assembled from its files (artifactfiles.ts). */
+export type LoadedPage = { record: PageRecord; kind: "spec"; spec: PageSpec } | { record: PageRecord; kind: "html"; page: HtmlPage; files: ArtifactFiles };
+
+/** An artifact's files as KOS's tools see them: as stored, or one document shown split as it would be kept once changed by path. */
+export interface ArtifactView {
+  kind: ArtifactKind;
+  version: number;
+  /** How it is kept now: one document (index.html), or files in its own folder. */
+  stored: "document" | "files";
+  files: ArtifactFiles;
+  /** Files whose content is not what KOS kept (changed on disk outside KOS): read and drawn as they are. */
+  changedOnDisk?: string[];
+}
 
 /** One kept write of a page, newest last. */
 export interface PageVersion {
@@ -127,7 +221,41 @@ export interface PageVersion {
   at: number;
   title: string;
   kind: PageKind;
+  /** The files this version changed from the one before it. */
+  changed?: string[];
+  /** Those changes in a person's words: "Slide 3", "Background". */
+  parts?: string[];
+  by?: VersionAuthor;
 }
+
+/** One kept version as written in .history: a whole document's body, or an artifact's files. */
+interface Snapshot {
+  at: number;
+  title: string;
+  kind: PageKind;
+  body?: string;
+  files?: ArtifactFiles;
+  meta: HtmlMeta | null;
+  changed?: string[];
+  parts?: string[];
+  by?: VersionAuthor;
+}
+
+/** A snapshot's files: those it kept, or its one document. */
+const snapshotFiles = (v: Snapshot): ArtifactFiles => v.files ?? { [INDEX]: v.body ?? "" };
+
+/** What an artifact's folder says of it beside its files. */
+interface Manifest {
+  kind: ArtifactKind;
+  title: string;
+  version: number;
+  /** Each file's path and a hash of its content: the folder's index. */
+  files: Record<string, string>;
+}
+
+/** A row's path when the artifact is kept as files: its folder's manifest. */
+const isFolderPath = (path: string): boolean => basename(path) === MANIFEST;
+
 
 interface Row {
   id: string;
@@ -199,6 +327,18 @@ const repairClosingTags = (html: string): string => html.replace(/<\\\//g, "</")
 const withRepairedClosingTags = (input: unknown): unknown =>
   input !== null && typeof input === "object" && typeof (input as { html?: unknown }).html === "string" ? { ...input, html: repairClosingTags((input as { html: string }).html) } : input;
 
+/** What is wrong with an HTML artifact's document, as sentences: every check a write holds it to before it is kept. */
+function documentErrors(page: HtmlPage): string[] {
+  const errors = validateHtmlPage(page);
+  // The exits again, from the document as the browser parses it: a pattern misses one behind an entity or a quoted >.
+  const exits = errors.length === 0 ? markupExits(page.html) : [];
+  if (exits.length) errors.push(`a page cannot leave its frame, so it may not hold ${exits.join("; ")}; keep everything on the page and reach data through window.kos`);
+  // A doc's article is what the owner edits, and the editor saves only what a doc is made of: held to that now, not on their first save.
+  const unsavable = errors.length === 0 && page.kind === "doc" ? unsavableDocText(page.html) : undefined;
+  if (unsavable) errors.push(`the text inside <article data-doc> is what the owner edits, and the editor could not save it back: ${unsavable}. Keep the article to text, headings, lists, tables, figures and SVG with plain styles; put scripts, styles and anything else outside it, or add data-locked to the article if it is not to be edited`);
+  return errors;
+}
+
 /** What each source tab reads of its table, by tab: its key, its order and its columns (in any order). */
 const sourceColumns = (book: SheetBook): string =>
   JSON.stringify(book.sheets.map((s) => (s.source ? [s.source.key, s.source.orderBy ?? "", ...s.columns.map((c) => c.column ?? c.label).sort()] : null)));
@@ -206,6 +346,12 @@ const sourceColumns = (book: SheetBook): string =>
 export class PageStore {
   /** When each artifact last took one of the owner's edits. */
   private readonly lastEdit = new Map<string, number>();
+  /** Why an artifact could not be read, by id, the last time it was asked for. */
+  private readonly unreadable = new Map<string, string>();
+  /** Files changed on disk since KOS kept them (their hash is not the manifest's), by id: still drawn, and said. */
+  private readonly mismatched = new Map<string, string[]>();
+  /** Who hears of each version as it is kept. */
+  private readonly watchers = new Set<(event: ArtifactVersionEvent) => void>();
   /** Which blob is which, by id. */
   readonly blobIds: BlobIds;
 
@@ -229,6 +375,7 @@ export class PageStore {
     if (!cols.has("trashed_at")) this.db.exec(`ALTER TABLE pages ADD COLUMN trashed_at INTEGER`);
     this.blobIds = new BlobIds(db, now);
     this.giveBlobIds();
+    this.recoverFolders();
   }
 
   /**
@@ -303,7 +450,8 @@ export class PageStore {
     const at = parts[0] === "projects" && parts[2] === "pages" ? 3 : parts[0] === "blobs" && parts[2] === "artifacts" ? 3 : parts[0] === "artifacts" ? 1 : -1;
     if (at < 0 || parts.length <= at) return undefined;
     const rest = parts.slice(at);
-    const id = rest[0] === ".history" || rest[0] === ".captures" ? rest[1] : rest.length === 1 ? rest[0]!.replace(/\.(html|json)$/, "") : undefined;
+    // Its file, a version or capture, or anything inside its own folder (an artifact kept as files).
+    const id = rest[0] === ".history" || rest[0] === ".captures" ? rest[1] : rest.length === 1 ? rest[0]!.replace(/\.(html|json)$/, "") : rest[0];
     if (!id) return undefined;
     const folder = parts.slice(0, at).join("/");
     const rows = this.db.prepare(`SELECT ${COLS} FROM ${FROM} WHERE p.id = ? COLLATE NOCASE`).all(id) as Row[];
@@ -333,13 +481,139 @@ export class PageStore {
   get(id: string): LoadedPage | undefined {
     const row = this.row(id);
     if (!row) return undefined;
-    const abs = this.workspace.resolve(row.path);
-    if (!existsSync(abs)) return undefined;
     const record = recordOf(row);
     if (record.kind === "html") {
-      return { record, kind: "html", page: { id: row.id, title: row.title, html: readFileSync(abs, "utf8"), ...metaOf(row) } };
+      const stored = this.readStored(row.path);
+      if ("error" in stored) {
+        this.unreadable.set(id, stored.error);
+        return undefined;
+      }
+      this.unreadable.delete(id);
+      const files = stored.files;
+      if (stored.mismatched.length) this.mismatched.set(id, stored.mismatched);
+      else this.mismatched.delete(id);
+      const meta = metaOf(row);
+      return { record, kind: "html", page: { id: row.id, title: row.title, html: assemble(meta.kind ?? "page", files), ...meta }, files };
     }
+    const abs = this.workspace.resolve(row.path);
+    if (!existsSync(abs)) return undefined;
     return { record, kind: "spec", spec: JSON.parse(readFileSync(abs, "utf8")) as PageSpec };
+  }
+
+  /**
+   * An HTML artifact's files as stored: its one document, or what its
+   * folder's manifest lists, each read through the workspace's jail (no link
+   * anywhere on its path) and only as a plain file; with the files whose
+   * content is not what the manifest's hash says, which are still read. Why
+   * it cannot be read, in words, when a file is missing, linked or not a
+   * file, or the manifest is not one.
+   */
+  private readStored(path: string): { files: ArtifactFiles; mismatched: string[] } | { error: string } {
+    const read = (rel: string): string | undefined => {
+      let fd: number | undefined;
+      try {
+        // Opened without following a link, and checked as a plain file on the handle read: nothing can swap it in between.
+        fd = openSync(this.workspace.resolve(rel), constants.O_RDONLY | constants.O_NOFOLLOW);
+        return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
+      } catch {
+        return undefined;
+      } finally {
+        if (fd !== undefined) closeSync(fd);
+      }
+    };
+    if (!isFolderPath(path)) {
+      const text = read(path);
+      return text === undefined ? { error: `${path} is not there, or is not a plain file` } : { files: { [INDEX]: text }, mismatched: [] };
+    }
+    const index = read(path);
+    let manifest: Manifest | undefined;
+    try {
+      manifest = index === undefined ? undefined : (JSON.parse(index) as Manifest);
+    } catch {
+      manifest = undefined;
+    }
+    if (!manifest || typeof manifest.files !== "object" || manifest.files === null) return { error: `${path} is missing or is not KOS's index of the artifact's files` };
+    const files: ArtifactFiles = {};
+    for (const file of Object.keys(manifest.files)) {
+      const text = /^[a-z0-9][a-z0-9./-]*$/.test(file) && !file.split("/").includes("..") ? read(join(dirname(path), file)) : undefined;
+      if (text === undefined) return { error: `${file} is missing, or is a link or not a plain file, so the artifact is not read` };
+      files[file] = text;
+    }
+    const hashes = fileHashes(files);
+    return { files, mismatched: Object.keys(files).filter((f) => hashes[f] !== manifest.files[f]).sort() };
+  }
+
+  /** Why an artifact could not be read the last time it was asked for, if it could not. */
+  whyUnreadable(id: string): string | undefined {
+    return this.unreadable.get(id);
+  }
+
+  /**
+   * An artifact's files as KOS's tools see them, with the version they are
+   * at. One document of a deck, doc or sheet is shown as the files it would
+   * be kept as once changed by path, when it splits into them unchanged.
+   */
+  view(id: string): ArtifactView | undefined {
+    const got = this.get(id);
+    if (!got || got.kind !== "html") return undefined;
+    const kind = got.page.kind ?? "page";
+    const single = isSingle(got.files);
+    const split = single ? decompose(kind, got.files[INDEX]!) : undefined;
+    const changedOnDisk = this.mismatched.get(id);
+    return { kind, version: this.latestVersion(id) ?? 0, stored: single ? "document" : "files", files: split ?? got.files, ...(changedOnDisk ? { changedOnDisk } : {}) };
+  }
+
+  /** Hear of every version kept, from any road (KOS, the owner, a restore); the returned function stops. */
+  watch(listener: (event: ArtifactVersionEvent) => void): () => void {
+    this.watchers.add(listener);
+    return () => this.watchers.delete(listener);
+  }
+
+  /**
+   * Refuse a change KOS made on a version that is no longer the newest when
+   * it overlaps what changed since (VersionConflict, naming those files): the
+   * files it writes (`touched`), and the ones they hang on (`deps`, a deck's
+   * or a doc's order). A change to other files goes ahead on the newest, so
+   * KOS's patch to one slide never waits on the owner's edit of another.
+   * With no `touched`, or versions between no longer kept, any change since
+   * refuses it. The owner's own saves name their version by its time
+   * instead (applyEdit).
+   */
+  assertBase(id: string, base: unknown, touched?: string[], deps: string[] = []): void {
+    const live = this.latestVersion(id) ?? 0;
+    if (typeof base !== "number" || !Number.isInteger(base)) {
+      throw new Error(`say which version this change was made on: base_version, the version artifacts.files or artifacts.get gave (${id} is at ${live})`);
+    }
+    if (base === live) return;
+    if (base > live) throw new VersionConflict(id, live, [], base);
+    const later = this.history(id).filter((v) => v.version > base);
+    const complete = later.length === live - base && later.every((v) => v.changed !== undefined);
+    const since = [...new Set(later.flatMap((v) => v.changed ?? []))].sort();
+    const reach = touched === undefined ? undefined : new Set([...touched, ...deps]);
+    const overlap = reach === undefined ? since : since.filter((p) => reach.has(p));
+    if (!complete || overlap.length) throw new VersionConflict(id, live, complete ? overlap : [], base);
+  }
+
+  /** assertBase for a change to these paths of a loaded artifact: one kept as one document is one file, so any change since overlaps. */
+  private refuseStale(got: Extract<LoadedPage, { kind: "html" }>, base: unknown, paths: string[]): void {
+    const kind = got.page.kind ?? "page";
+    const order = kind === "deck" ? "deck.json" : kind === "doc" ? "doc.json" : undefined;
+    const deps = order && paths.some((p) => p.startsWith("slides/") || p.startsWith("sections/")) ? [order] : [];
+    // One document, or index.html written whole over files, replaces everything: any change since overlaps it.
+    const whole = isSingle(got.files) || paths.includes(INDEX);
+    this.assertBase(got.record.id, base, whole ? undefined : paths, deps);
+  }
+
+  /** The files an artifact had at the version kept at this time (a record's updatedAt), while that version is kept. */
+  private filesAt(id: string, at: number): ArtifactFiles | undefined {
+    const row = this.row(id);
+    if (!row) return undefined;
+    const dir = this.historyDir(ownerOfRow(row), id);
+    for (const version of this.versionNumbers(dir).reverse()) {
+      const v = JSON.parse(readFileSync(join(dir, `${version}.json`), "utf8")) as Snapshot;
+      if (v.at === at) return v.kind === "html" ? snapshotFiles(v) : undefined;
+    }
+    return undefined;
   }
 
   /**
@@ -477,17 +751,33 @@ export class PageStore {
     this.refuseUnknownOwner(owner);
     // Repaired before anything reads it, so every check sees the bytes that are stored: a <\/ in a title or a script's text is a real end tag once stored.
     const input = withRepairedClosingTags(given);
-    const errors = validateHtmlPage(input);
-    // The exits again, from the document as the browser parses it: a pattern misses one behind an entity or a quoted >.
-    const exits = errors.length === 0 ? markupExits((input as HtmlPage).html) : [];
-    if (exits.length) errors.push(`a page cannot leave its frame, so it may not hold ${exits.join("; ")}; keep everything on the page and reach data through window.kos`);
-    // A doc's article is what the owner edits, and the editor saves only what a doc is made of: held to that now, not on their first save.
-    const unsavable = errors.length === 0 && (input as HtmlPage).kind === "doc" ? unsavableDocText((input as HtmlPage).html) : undefined;
-    if (unsavable) errors.push(`the text inside <article data-doc> is what the owner edits, and the editor could not save it back: ${unsavable}. Keep the article to text, headings, lists, tables, figures and SVG with plain styles; put scripts, styles and anything else outside it, or add data-locked to the article if it is not to be edited`);
+    if (typeof (input as { html?: unknown } | null)?.html !== "string") throw new Error(`invalid artifact: ${validateHtmlPage(input).join("; ")}`);
+    const { html, ...page } = input as HtmlPage;
+    return this.writeFiles(owner, page, { [INDEX]: html }, opts);
+  }
+
+  /**
+   * Validate and write an HTML artifact from its files (artifactfiles.ts):
+   * each path one its kind keeps, each file within its size, the files a
+   * whole artifact of the kind, then the document they assemble to held to
+   * every check a written document is (documentErrors) and its reach to its
+   * owner's. One file, index.html, is a whole document, kept as one.
+   */
+  writeFiles(owner: PageOwner, given: Omit<HtmlPage, "html">, files: ArtifactFiles, opts: SaveOptions = {}): PageRecord {
+    this.refuseUnknownOwner(owner);
+    const kind = isArtifactKind(given.kind) ? given.kind : "page";
+    const repaired: ArtifactFiles = Object.fromEntries(Object.entries(files).map(([path, text]) => [path, typeof text === "string" && path.endsWith(".html") ? repairClosingTags(text) : text]));
+    if (!isSingle(repaired)) {
+      const errors = filesErrors(kind, repaired);
+      const refused = errors.length === 0 ? assemblyRefusal(kind, repaired) : undefined;
+      if (errors.length || refused) throw new Error(`invalid artifact: ${[...errors, refused].filter(Boolean).join("; ")}`);
+    }
+    const kept = normalised(kind, repaired);
+    const page = { ...given, html: assemble(kind, kept) } as HtmlPage;
+    const errors = documentErrors(page);
     if (errors.length > 0) throw new Error(`invalid artifact: ${errors.join("; ")}`);
-    const page = input as HtmlPage;
     this.refuseOutsideOwner(owner, page);
-    return this.keepHtml(owner, page, opts);
+    return this.keepHtml(owner, page, kept, opts);
   }
 
   /** An owner a write can name: a project the manifest has, a blob by a blob's name, or the workspace. */
@@ -538,11 +828,11 @@ export class PageStore {
     }
   }
 
-  /** An HTML artifact's file and row, its declarations kept on the row: the last step of every write, after its checks. */
-  private keepHtml(owner: PageOwner, page: HtmlPage, opts: SaveOptions): PageRecord {
+  /** An HTML artifact's files and row, its declarations kept on the row: the last step of every write, after its checks. */
+  private keepHtml(owner: PageOwner, page: HtmlPage, files: ArtifactFiles, opts: SaveOptions): PageRecord {
     const { id: _id, title: _title, html: _html, ...declared } = page;
     const meta: HtmlMeta = Object.fromEntries(Object.entries(declared).filter(([, v]) => v !== undefined && v !== "")) as HtmlMeta;
-    return this.save(owner, page.id, page.title, "html", page.html, meta, opts);
+    return this.save(owner, page.id, page.title, "html", files, meta, opts);
   }
 
   /**
@@ -556,36 +846,70 @@ export class PageStore {
    * refused, and an artifact takes one edit every EDIT_GAP_MS, so a page that
    * calls kos.save in a loop cannot fill its history.
    */
-  applyEdit(id: string, edit: ArtifactEdit, base: unknown): PageRecord {
+  applyEdit(id: string, edit: ArtifactEdit, base: unknown, { keep }: { keep?: "mine" } = {}): EditResult {
     const got = this.get(id);
     if (!got || got.kind !== "html") throw new Error(`artifact not found: ${id}`);
     if (typeof base !== "number") throw new Error("an edit says which version it was made on");
-    if (base !== got.record.updatedAt) {
-      throw new EditConflict("This artifact changed after it was opened: KOS or another window saved a newer version. Reload it to see that one, then make the edit again.");
+    const { html: _html, ...page } = got.page;
+    const single = isSingle(got.files);
+    const live = got.files;
+    // A doc kept as files, edited on an older version: the edit is read against the files it was made on, and goes ahead where KOS changed other sections.
+    const stale = base !== got.record.updatedAt;
+    const was = stale && !single && page.kind === "doc" && "doc" in edit ? this.filesAt(id, base) : undefined;
+    if (stale && !was && keep !== "mine") {
+      throw new EditConflict("This artifact changed after it was opened: KOS or another window saved a newer version. Your draft is kept: keep yours, or use the new one.");
     }
-    const page = got.page;
-    let html: string;
+    let files: ArtifactFiles;
+    let merged: string[] = [];
     if ("doc" in edit && page.kind === "doc" && typeof edit.doc === "string") {
-      html = withDocText(page.html, edit.doc);
+      if (single) files = { [INDEX]: withDocText(got.page.html, edit.doc) };
+      else if (!was || isSingle(was)) files = withDocSections(live, docTextOf(edit.doc));
+      else {
+        const mine = withDocSections(was, docTextOf(edit.doc));
+        const touched = changedPaths(was, mine);
+        const since = changedPaths(was, live);
+        const reach = new Set([...touched, ...(touched.length ? ["doc.json"] : [])]);
+        const overlap = since.filter((p) => reach.has(p));
+        if (overlap.length && keep !== "mine") {
+          throw new EditConflict(`KOS changed ${partWords(overlap, was, live).join(", ")} since you opened it, where you edited too. Your draft is kept: keep yours, or use the new one.`, false);
+        }
+        files = { ...live };
+        for (const path of touched) {
+          if (mine[path] === undefined) delete files[path];
+          else files[path] = mine[path]!;
+        }
+        if (keep === "mine") files = keptOrder(was, mine, live, files);
+        merged = partWords(since.filter((p) => !touched.includes(p)), was, live);
+      }
     } else if ("sheet" in edit && page.kind === "sheet") {
       const errors = sheetErrors(edit.sheet);
       if (errors.length) throw new Error(`the sheet cannot be saved: ${errors.join("; ")}`);
-      const before = JSON.parse(sheetDataOf(page.html) ?? "{}") as SheetBook;
+      const before = JSON.parse(sheetDataOf(got.page.html) ?? "{}") as SheetBook;
       // The owner edits the data, not where it comes from: a tab's live source stays as written.
       if (JSON.stringify(sheetTables(before)) !== JSON.stringify(sheetTables(edit.sheet))) throw new Error("an edit cannot change which tables the sheet reads");
       // Nor which of their columns: a table's columns are its migrations', so the owner renames and retypes what shows them, and asks KOS for more.
       if (sourceColumns(before) !== sourceColumns(edit.sheet)) throw new Error("an edit cannot change which columns of its tables the sheet reads, nor their key or order; a table's columns change through KOS");
-      html = withSheetData(page.html, edit.sheet);
+      files = single ? { [INDEX]: withSheetData(got.page.html, edit.sheet) } : normalised("sheet", { ...live, "book.json": JSON.stringify(edit.sheet) });
     } else {
       throw new Error(page.kind === "doc" || page.kind === "sheet" ? "that edit does not fit this artifact" : "only a doc or a sheet is edited in place");
     }
-    if (html === page.html) throw new Error("nothing changed: the edit leaves the artifact as it is");
+    if (changedPaths(live, files).length === 0) throw new Error("nothing changed: the edit leaves the artifact as it is");
     const now = this.now();
     const last = this.lastEdit.get(id);
     if (last !== undefined && now - last < EDIT_GAP_MS) throw new Error("saved a moment ago; wait a second and save again");
-    const record = this.writeHtml(ownerOfRecord(got.record), { ...page, html });
+    let record: PageRecord;
+    try {
+      record = this.writeFiles(ownerOfRecord(got.record), page, files, { by: { kind: "owner", via: "page" } });
+    } catch (err) {
+      // Put together on the owner's word, what still does not fit is said to them, not in a model's terms.
+      if (keep !== "mine" || !was) throw err;
+      throw new Error(`Your version could not be put together with KOS's, so nothing was saved: ${err instanceof Error ? err.message : String(err)}. Use the new one, then make your edit again.`);
+    }
     this.lastEdit.set(id, now);
-    return record;
+    if (!merged.length) return record;
+    // Whose those were: the owner's own in another window, or KOS's.
+    const authors = this.history(id).filter((v) => v.at > base && v.at < record.updatedAt).map((v) => v.by?.kind);
+    return { ...record, merged, mergedBy: authors.length && authors.every((a) => a === "owner") ? "owner" : "kos" };
   }
 
   /**
@@ -596,16 +920,80 @@ export class PageStore {
    * widget page, which has no HTML to patch. Who may patch it is the
    * caller's to check, as for a write.
    */
-  patch(id: string, edits: PatchEdit[]): { record: PageRecord; before: string; after: string; replaced: number } {
+  patch(id: string, edits: PatchEdit[], { path = INDEX, base }: { path?: string; base?: unknown } = {}): { record: PageRecord; path: string; before: string; after: string; replaced: number } {
     const got = this.loaded(id);
     if (got.kind !== "html") throw new Error(`${id} is an older widget page, which has no HTML to patch; rewrite it as an artifact with artifacts.write`);
+    const kind = got.page.kind ?? "page";
+    const refused = pathRefusal(kind, path);
+    if (refused) throw new Error(refused);
+    if (base !== undefined) this.refuseStale(got, base, [path]);
+    // A whole document is patched as it is stored; a part, from the files it is kept as, or would be.
+    const files = path === INDEX ? got.files : this.startingFiles(got, [path]);
+    const before = files[path];
+    if (before === undefined) throw new Error(`${id} has no ${path}; its files are ${Object.keys(files).sort().join(", ")}, which artifacts.files reads`);
     // Compared as it will be stored: a <\/ is a </ once saved, so an edit that only writes one so changes nothing.
-    const patched = applyPatch(got.page.html, edits);
-    const html = repairClosingTags(patched.html);
-    const { replaced } = patched;
-    if (html === got.page.html) throw new Error("nothing changed: every edit leaves the artifact as it is");
-    const record = this.writeHtml(ownerOfRecord(got.record), { ...got.page, html });
-    return { record, before: got.page.html, after: html, replaced };
+    const patched = applyPatch(before, edits);
+    const after = path.endsWith(".html") ? repairClosingTags(patched.html) : patched.html;
+    if (after === before) throw new Error("nothing changed: every edit leaves the artifact as it is");
+    const { html: _html, ...page } = got.page;
+    const record = this.writeFiles(ownerOfRecord(got.record), page, { ...files, [path]: after });
+    return { record, path, before, after, replaced: patched.replaced };
+  }
+
+  /**
+   * Files of an artifact written by path, the rest kept as they are: each
+   * one's new text, or null to delete it, made on `base` (assertBase), then
+   * written through writeFiles with every check. Its declarations may change
+   * with them (`page`); its kind may not. One document of a deck, doc or
+   * sheet becomes its files on its first change by path, unchanged but for
+   * that change (decompose), and the document it was stays its version
+   * before, so Undo puts it back.
+   */
+  change(id: string, changes: Record<string, string | null>, { base, page: declared = {} }: { base: unknown; page?: Partial<Omit<HtmlPage, "id" | "html" | "kind">> }): { record: PageRecord; changed: string[]; notes?: { kept: string[]; dropped: string[] } } {
+    const got = this.loaded(id);
+    if (got.kind !== "html") throw new Error(`${id} is an older widget page, which has no files; rewrite it as an artifact with artifacts.write`);
+    const kind = got.page.kind ?? "page";
+    const paths = Object.keys(changes);
+    if (paths.length === 0) throw new Error("name at least one file to write");
+    for (const path of paths) {
+      const refused = pathRefusal(kind, path);
+      if (refused) throw new Error(refused);
+    }
+    this.refuseStale(got, base, paths);
+    const start = this.startingFiles(got, paths);
+    const files = { ...start };
+    for (const [path, text] of Object.entries(changes)) {
+      if (text === null) {
+        if (files[path] === undefined) throw new Error(`${id} has no ${path} to delete`);
+        delete files[path];
+      } else if (typeof text !== "string") throw new Error(`${path}: a file's content is text, or null to delete it`);
+      else files[path] = text;
+    }
+    const notes = kind === "deck" ? keptNotes(start["deck.json"], files["deck.json"]) : undefined;
+    if (notes) files["deck.json"] = notes.text;
+    const { html: _html, ...page } = got.page;
+    const next = { ...page, ...declared };
+    if (changedPaths(start, files).length === 0 && JSON.stringify(next) === JSON.stringify(page)) throw new Error("nothing changed: the files are as they were");
+    const record = this.writeFiles(ownerOfRecord(got.record), next, files);
+    return { record, changed: this.history(id).at(-1)?.changed ?? [], ...(notes ? { notes: { kept: notes.kept, dropped: notes.dropped } } : {}) };
+  }
+
+  /**
+   * The files a change to these paths starts from. Kept as files, or a page,
+   * or a change to index.html: as stored. One document of a deck, doc or
+   * sheet changed in one of its parts: split into its files first, refused
+   * when it does not split unchanged. A typed kind's index.html written
+   * whole, when it is kept as files, replaces them all.
+   */
+  private startingFiles(got: Extract<LoadedPage, { kind: "html" }>, paths: string[]): ArtifactFiles {
+    const kind = got.page.kind ?? "page";
+    const single = isSingle(got.files);
+    if (kind === "page") return got.files;
+    if (paths.includes(INDEX)) return single ? got.files : {};
+    if (!single) return got.files;
+    const split = decompose(kind, got.files[INDEX]!);
+    if (!split) throw new Error(`${got.record.id} is kept as one document, which does not split into a ${kind}'s files unchanged; change it as index.html`);
+    return split;
   }
 
   /** The number of an artifact's newest kept version, or undefined before its first. */
@@ -627,7 +1015,7 @@ export class PageStore {
    * undoes what it did if any step fails, so a failed move leaves the
    * artifact whole where it was.
    */
-  private save(owner: PageOwner, id: string, title: string, kind: PageKind, body: string, meta: HtmlMeta | null, opts: SaveOptions): PageRecord {
+  private save(owner: PageOwner, id: string, title: string, kind: PageKind, body: string | ArtifactFiles, meta: HtmlMeta | null, opts: SaveOptions): PageRecord {
     const projectSlug = projectOf(owner);
     const blob = blobOf(owner);
     const previous = this.row(id);
@@ -637,14 +1025,26 @@ export class PageStore {
       const allowed = opts.from === undefined ? owner : opts.from;
       if (ownerKey(was) !== ownerKey(allowed)) throw new Error(`the artifact ${id} is ${ownerWords(was)}, so it is not written as ${ownerWords(owner)}`);
     }
+    // An older widget spec never replaces an artifact of HTML, by any road (a tool, a blueprint, a task list): only a restore of a version that was one.
+    if (kind === "spec" && previous?.kind === "html" && !opts.overHtml) throw new Error(`${id} is an artifact of HTML; it is not written over as an older widget spec`);
     const moving = was !== undefined && ownerKey(was) !== ownerKey(owner);
     if (!previous || moving) {
       const twin = this.db.prepare(`SELECT id FROM pages WHERE id = ? COLLATE NOCASE AND id != ?`).get(id, id) as { id: string } | undefined;
       if (twin) throw new Error(`the id ${id} is ${twin.id} in another case, which another artifact holds, and a disk that ignores case would take one for the other; give it another id`);
     }
-    const rel = join(folderOf(owner), `${id}.${kind === "html" ? "html" : "json"}`);
+    // One document is a file; an artifact kept as files, a folder of its own holding them and its manifest.
+    const folder = typeof body !== "string" && !isSingle(body);
+    const rel = folder ? join(folderOf(owner), id, MANIFEST) : join(folderOf(owner), `${id}.${kind === "html" ? "html" : "json"}`);
     const abs = this.workspace.resolve(rel);
+    const target = folder ? dirname(abs) : abs;
+    // A folder there that is not this artifact's own (a first split onto a name already taken) is never written over.
+    if (folder && existsSync(target) && previous?.path !== rel && !moving) throw new Error(`${dirname(rel)} is already there and is not this artifact's, so KOS does not write over it; give the artifact another id`);
     const undo: (() => void)[] = [];
+    const ts = this.now();
+    const by = opts.by ?? currentAuthor();
+    let kept: Snapshot & { version: number };
+    // The folder the new one replaced, kept until the row names the new one, so a failure can put it back.
+    let setAside: string | undefined;
     try {
       // An artifact moved between owners takes its history and captures with it, before anything else changes.
       if (moving) {
@@ -657,23 +1057,34 @@ export class PageStore {
           renameSync(from, to);
           undo.push(() => renameSync(to, from));
         }
-        if (existsSync(abs)) throw new Error(`${rel} is already there, so the artifact ${id} is not moved over it`);
+        if (existsSync(target)) throw new Error(`${folder ? dirname(rel) : rel} is already there, so the artifact ${id} is not moved over it`);
       }
-      mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, body);
-      if (moving) undo.push(() => unlinkSync(abs));
-      this.writeRow({ id, projectSlug: projectSlug ?? WORKSPACE, title, path: rel, ts: this.now(), kind, meta: meta ? JSON.stringify(meta) : null, blob: blob?.blob ?? null, blobId: blob?.id ?? null });
+      const version = (this.versionNumbers(this.historyDir(owner, id)).at(-1) ?? 0) + 1;
+      // Files first in a hidden folder, then the version, then the files in place: a crash leaves history at or ahead of what shows, never behind it.
+      const staged = folder ? this.stageFolder(owner, id, body as ArtifactFiles, { kind: meta?.kind ?? "page", title, version, files: fileHashes(body as ArtifactFiles) }) : undefined;
+      if (staged) undo.push(() => rmSync(this.workspace.resolve(staged), { recursive: true, force: true }));
+      kept = this.keepVersion(owner, id, { at: ts, title, kind, ...(typeof body === "string" ? { body } : isSingle(body) ? { body: body[INDEX]! } : { files: body }), meta, ...(by ? { by } : {}) });
+      undo.push(() => rmSync(join(this.historyDir(owner, id), `${kept.version}.json`), { force: true }));
+      if (staged) {
+        const swapped = this.swapFolder(staged, dirname(rel));
+        undo.push(swapped.undo);
+        if (swapped.old) setAside = swapped.old;
+      } else {
+        mkdirSync(dirname(abs), { recursive: true });
+        writeFileSync(abs, typeof body === "string" ? body : body[INDEX]!);
+      }
+      if (moving) undo.push(() => rmSync(target, { recursive: true, force: true }));
+      this.writeRow({ id, projectSlug: projectSlug ?? WORKSPACE, title, path: rel, ts, kind, meta: meta ? JSON.stringify(meta) : null, blob: blob?.blob ?? null, blobId: blob?.id ?? null });
     } catch (err) {
       for (const step of undo.reverse()) step();
       throw err;
     }
-    // A page that changed kind or owner leaves its old file behind otherwise.
-    if (previous && previous.path !== rel) {
-      const old = this.workspace.resolve(previous.path);
-      if (existsSync(old)) unlinkSync(old);
-    }
+    if (setAside) rmSync(setAside, { recursive: true, force: true });
+    // A page that changed kind, owner or form (one document, or files) leaves its old file or folder behind otherwise.
+    if (previous && previous.path !== rel) this.removeStored(previous.path);
     const saved = this.row(id)!;
-    this.keepVersion(owner, id, { at: saved.updated_at, title, kind, body, meta });
+    const event: ArtifactVersionEvent = { id, version: kept.version, at: saved.updated_at, changed: kept.changed ?? [], parts: kept.parts ?? [], ...(by ? { by } : {}) };
+    for (const watcher of this.watchers) watcher(event);
     if (projectSlug) this.manifest.touchProject(projectSlug);
     return recordOf(saved);
   }
@@ -707,13 +1118,139 @@ export class PageStore {
     return this.workspace.resolve(join(folderOf(owner), ".history", id));
   }
 
-  private keepVersion(owner: PageOwner, id: string, snapshot: { at: number; title: string; kind: PageKind; body: string; meta: HtmlMeta | null }): void {
+  /** Where a folder is written before it is put in place: hidden beside it, and named so a start after a crash finds it (recoverFolders). */
+  private stageFolder(owner: PageOwner, id: string, files: ArtifactFiles, manifest: Manifest): string {
+    const staged = join(folderOf(owner), `.${id}.${process.pid}.${Date.now()}.tmp`);
+    try {
+      mkdirSync(this.workspace.resolve(staged), { recursive: true });
+      const put = (path: string, text: string): void => {
+        const at = this.workspace.resolve(join(staged, path));
+        mkdirSync(dirname(at), { recursive: true });
+        // A new file, never one already there nor through a link.
+        const fd = openSync(at, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+        try {
+          writeFileSync(fd, text);
+        } finally {
+          closeSync(fd);
+        }
+      };
+      for (const [path, text] of Object.entries(files)) put(path, text);
+      put(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
+    } catch (err) {
+      rmSync(this.workspace.resolve(staged), { recursive: true, force: true });
+      throw err;
+    }
+    return staged;
+  }
+
+  /**
+   * A staged folder put in place of the artifact's, the old one set aside as
+   * `<staged>.old` first; a second rename that fails puts the old one back.
+   * Returns how to undo the swap, and the old folder to remove once the
+   * write has landed.
+   */
+  private swapFolder(staged: string, dir: string): { undo: () => void; old?: string } {
+    const from = this.workspace.resolve(staged);
+    const to = this.workspace.resolve(dir);
+    if (!existsSync(to)) {
+      renameSync(from, to);
+      return { undo: () => renameSync(to, from) };
+    }
+    const old = `${from}.old`;
+    renameSync(to, old);
+    try {
+      renameSync(from, to);
+    } catch (err) {
+      renameSync(old, to);
+      throw err;
+    }
+    return {
+      undo: () => {
+        renameSync(to, from);
+        renameSync(old, to);
+      },
+      old,
+    };
+  }
+
+  /**
+   * What a crash part way through a write left in the owners' folders. A
+   * folder set aside (`.<id>.<pid>.<time>.tmp.old`) is put back only where
+   * the artifact's row names that folder, it is gone, and what was set aside
+   * is a real folder (no link) holding a manifest KOS can read. A staged
+   * folder never put in place is let go once its writer is gone (no live
+   * process of that pid) or it is an hour old. Anything else is left alone.
+   */
+  private recoverFolders(): void {
+    const folders = ["artifacts", ...["projects", "blobs"].flatMap((top) => {
+      try {
+        const at = this.workspace.resolve(top);
+        return existsSync(at) ? readdirSync(at).map((name) => join(top, name, top === "projects" ? "pages" : "artifacts")) : [];
+      } catch {
+        return [];
+      }
+    })];
+    const alive = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (err) {
+        return (err as NodeJS.ErrnoException).code === "EPERM";
+      }
+    };
+    for (const folder of folders) {
+      let names: string[];
+      try {
+        const abs = this.workspace.resolve(folder);
+        names = existsSync(abs) ? readdirSync(abs) : [];
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        const left = /^\.(.+)\.(\d+)\.(\d+)\.tmp(\.old)?$/.exec(name);
+        if (!left) continue;
+        const [, id, pid, at, old] = left as unknown as [string, string, string, string, string | undefined];
+        try {
+          const here = this.workspace.resolve(join(folder, name));
+          if (!lstatSync(here).isDirectory()) continue;
+          if (old) {
+            const target = join(folder, id);
+            const row = this.row(id);
+            const manifest = this.readStored(join(folder, name, MANIFEST));
+            if (row?.path === join(target, MANIFEST) && !existsSync(this.workspace.resolve(target)) && !("error" in manifest)) renameSync(here, this.workspace.resolve(target));
+          } else if (!alive(Number(pid)) || this.now() - Number(at) > 60 * 60 * 1000) {
+            rmSync(here, { recursive: true, force: true });
+          }
+        } catch {
+          // A link on the way, or a folder that went meanwhile: left as it is.
+        }
+      }
+    }
+  }
+
+  /** An artifact's stored file, or its folder, taken away. */
+  private removeStored(path: string): void {
+    const abs = this.workspace.resolve(path);
+    if (isFolderPath(path)) rmSync(dirname(abs), { recursive: true, force: true });
+    else if (existsSync(abs)) unlinkSync(abs);
+  }
+
+  /** Keep a write as the next version, with the files it changed from the one before (all of them for the first), and those as parts in words. */
+  private keepVersion(owner: PageOwner, id: string, snapshot: Snapshot): Snapshot & { version: number } {
     const dir = this.historyDir(owner, id);
     mkdirSync(dir, { recursive: true });
     const numbers = this.versionNumbers(dir);
     const next = (numbers.at(-1) ?? 0) + 1;
+    if (snapshot.kind === "html") {
+      const last = numbers.at(-1);
+      const before = last === undefined ? {} : snapshotFiles(JSON.parse(readFileSync(join(dir, `${last}.json`), "utf8")) as Snapshot);
+      const after = snapshotFiles(snapshot);
+      snapshot.changed = changedPaths(before, after);
+      snapshot.parts = partWords(snapshot.changed, before, after);
+    }
     writeFileSync(join(dir, `${next}.json`), JSON.stringify(snapshot));
     for (const old of numbers.slice(0, Math.max(0, numbers.length + 1 - VERSIONS_KEPT))) unlinkSync(join(dir, `${old}.json`));
+    return { ...snapshot, version: next };
   }
 
   private versionNumbers(dir: string): number[] {
@@ -731,8 +1268,8 @@ export class PageStore {
     if (!row) return [];
     const dir = this.historyDir(ownerOfRow(row), id);
     return this.versionNumbers(dir).map((version) => {
-      const v = JSON.parse(readFileSync(join(dir, `${version}.json`), "utf8")) as { at: number; title: string; kind: PageKind };
-      return { version, at: v.at, title: v.title, kind: v.kind };
+      const v = JSON.parse(readFileSync(join(dir, `${version}.json`), "utf8")) as Snapshot;
+      return { version, at: v.at, title: v.title, kind: v.kind, ...(v.changed ? { changed: v.changed } : {}), ...(v.parts ? { parts: v.parts } : {}), ...(v.by ? { by: v.by } : {}) };
     });
   }
 
@@ -742,8 +1279,8 @@ export class PageStore {
     if (!row || !Number.isInteger(version)) return undefined;
     const file = join(this.historyDir(ownerOfRow(row), id), `${version}.json`);
     if (!existsSync(file)) return undefined;
-    const v = JSON.parse(readFileSync(file, "utf8")) as { title: string; kind: PageKind; body: string; meta: HtmlMeta | null };
-    return v.kind === "html" ? { id, title: v.title, html: v.body, ...(v.meta ?? {}) } : undefined;
+    const v = JSON.parse(readFileSync(file, "utf8")) as Snapshot;
+    return v.kind === "html" ? { id, title: v.title, html: assemble(v.meta?.kind ?? "page", snapshotFiles(v)), ...(v.meta ?? {}) } : undefined;
   }
 
   /**
@@ -763,10 +1300,11 @@ export class PageStore {
     const projectSlug = projectOf(owner);
     const file = join(this.historyDir(owner, id), `${version}.json`);
     if (!Number.isInteger(version) || !existsSync(file)) throw new Error(`page ${id} has no version ${version}`);
-    const v = JSON.parse(readFileSync(file, "utf8")) as { title: string; kind: PageKind; body: string; meta: HtmlMeta | null };
-    if (v.kind === "html") return this.writeHtml(owner, { id, title: v.title, html: v.body, ...(v.meta ?? {}) });
+    const v = JSON.parse(readFileSync(file, "utf8")) as Snapshot;
+    // Its files as they were, every one: an artifact kept as one document then is one again.
+    if (v.kind === "html") return this.writeFiles(owner, { id, title: v.title, ...(v.meta ?? {}) }, snapshotFiles(v), { by: { kind: "restore", from: version } });
     if (projectSlug === null) throw new Error(`page ${id} version ${version} is a widget spec, which needs a project`);
-    return this.write(projectSlug, JSON.parse(v.body));
+    return this.write(projectSlug, JSON.parse(v.body ?? ""), { overHtml: true });
   }
 
   /** The artifact as stored, for a change that keeps its document: refused when it is gone, or in the trash. */
@@ -797,10 +1335,13 @@ export class PageStore {
       const { description, ...rest } = got.page;
       const about = change.description ?? description;
       const page: HtmlPage = { ...rest, id: change.id ?? rest.id, title: change.title ?? rest.title, ...(about ? { description: about } : {}) };
-      if (checks === "all") return this.writeHtml(owner, page, opts);
+      if (checks === "all") {
+        const { html: _html, ...declared } = page;
+        return this.writeFiles(owner, declared, got.files, opts);
+      }
       this.refuseUnknownOwner(owner);
       if (checks === "reach") this.refuseOutsideOwner(owner, page);
-      return this.keepHtml(owner, page, opts);
+      return this.keepHtml(owner, page, got.files, opts);
     }
     const project = projectOf(owner);
     if (project === null) throw new Error(`${got.record.id} is an older widget page, which needs a project`);
@@ -895,8 +1436,7 @@ export class PageStore {
   remove(id: string): boolean {
     const record = this.record(id);
     if (!record) return false;
-    const abs = this.workspace.resolve(record.path);
-    if (existsSync(abs)) unlinkSync(abs);
+    this.removeStored(record.path);
     rmSync(this.historyDir(ownerOfRecord(record), id), { recursive: true, force: true });
     rmSync(this.capturesDir(id), { recursive: true, force: true });
     this.db.prepare(`DELETE FROM pages WHERE id = ?`).run(id);
@@ -946,7 +1486,7 @@ export class PageStore {
   /** A trashed artifact of a project going away, given to the workspace as it is: its file, versions and captures, its declarations of the project's data dropped. */
   private toWorkspaceTrash(row: Row): void {
     const moves = trashMoves(row);
-    const rel = moves[0]![1];
+    const rel = isFolderPath(row.path) ? join(moves[0]![1], MANIFEST) : moves[0]![1];
     for (const [was, to] of moves) {
       const src = this.workspace.resolve(was);
       if (!existsSync(src)) continue;
@@ -961,9 +1501,68 @@ export class PageStore {
   }
 }
 
-/** Where a project's trashed artifact goes in the workspace's trash, as [from, to] pairs: its file first, then its versions and captures. */
+/** Where a project's trashed artifact goes in the workspace's trash, as [from, to] pairs: its file (or its folder) first, then its versions and captures. */
 function trashMoves(row: Row): [string, string][] {
   const from = ownerOfRow(row);
-  const file: [string, string] = [row.path, join(folderOf(null), row.path.split(/[\\/]/).at(-1)!)];
+  const file: [string, string] = isFolderPath(row.path) ? [dirname(row.path), join(folderOf(null), row.id)] : [row.path, join(folderOf(null), row.path.split(/[\\/]/).at(-1)!)];
   return [file, ...[".history", ".captures"].map((sub): [string, string] => [join(folderOf(from), sub, row.id), join(folderOf(null), sub, row.id)])];
+}
+
+
+/**
+ * A deck.json written without its notes keeps the notes it had for the
+ * slides still in it, and drops those of slides taken out, so rewriting the
+ * order never loses what to say. Undefined when nothing is kept or dropped
+ * (notes given, none before, or not JSON: the write's checks say so).
+ */
+function keptNotes(before: string | undefined, after: string | undefined): { text: string; kept: string[]; dropped: string[] } | undefined {
+  if (before === undefined || after === undefined || before === after) return undefined;
+  let was: { notes?: Record<string, string> };
+  let now: { slides?: unknown; notes?: unknown };
+  try {
+    was = JSON.parse(before) as { notes?: Record<string, string> };
+    now = JSON.parse(after) as { slides?: unknown; notes?: unknown };
+  } catch {
+    return undefined;
+  }
+  if (typeof now !== "object" || now === null || "notes" in now || !was.notes || !Array.isArray(now.slides)) return undefined;
+  const slides = now.slides as unknown[];
+  const kept = Object.keys(was.notes).filter((id) => slides.includes(id));
+  const dropped = Object.keys(was.notes).filter((id) => !slides.includes(id));
+  if (!kept.length && !dropped.length) return undefined;
+  const notes = Object.fromEntries(kept.map((id) => [id, was.notes![id]!]));
+  const text = JSON.stringify({ ...now, ...(kept.length ? { notes } : {}) }, null, after.includes("\n") ? 2 : undefined);
+  return { text, kept, dropped };
+}
+
+/** A doc.json's sections, or none when it has no list. */
+const sectionsOf = (files: ArtifactFiles): string[] => {
+  try {
+    const v = JSON.parse(files["doc.json"] ?? "{}") as { sections?: unknown };
+    return Array.isArray(v.sections) ? v.sections.filter((s): s is string => typeof s === "string") : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * A doc's sections when the owner keeps theirs over KOS's change: the
+ * owner's order, then each section KOS added since; a section the owner
+ * edited stays even if KOS took it out, one they did not edit stays out,
+ * and a file no section names goes, so the order and the files agree.
+ */
+function keptOrder(was: ArtifactFiles, mine: ArtifactFiles, live: ArtifactFiles, merged: ArtifactFiles): ArtifactFiles {
+  // `merged` is the newest with the owner's touched files laid over it: a section KOS took out stays out unless the owner edited it.
+  const before = sectionsOf(was);
+  const ours = sectionsOf(mine);
+  const added = sectionsOf(live).filter((id) => !before.includes(id) && !ours.includes(id));
+  const order = [...ours, ...added];
+  const out: ArtifactFiles = Object.fromEntries(Object.entries(merged).filter(([path]) => !path.startsWith("sections/")));
+  for (const id of order) {
+    const path = `sections/${id}.html`;
+    const text = merged[path];
+    if (text !== undefined) out[path] = text;
+  }
+  out["doc.json"] = JSON.stringify({ sections: order.filter((id) => out[`sections/${id}.html`] !== undefined) });
+  return out;
 }

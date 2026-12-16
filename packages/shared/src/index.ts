@@ -267,6 +267,7 @@ export {
   isArtifactKind,
   ARTIFACT_ID_RE,
   DOC_EDIT_MAX,
+  PART_ID_RE,
   sheetErrors,
   sheetTables,
   type ArtifactEdit,

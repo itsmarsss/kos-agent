@@ -320,6 +320,8 @@ export function instantiateBlueprint(
       // A page id is global, so each instance's pages carry its slug, once: an id
       // that already named the project (school_dashboard) has it from the token.
       const id = concrete.id.startsWith(`${project.slug}_`) ? concrete.id : `${project.slug}_${concrete.id}`;
+      // An import makes new pages: one whose id is taken anywhere is refused, never written over.
+      if (dst.pages.record(id)) throw new Error(`the page ${id} is already there, so the blueprint is not imported over it`);
       if (isHtml(concrete)) dst.pages.writeHtml(project.slug, { ...htmlOf(concrete), id });
       else dst.pages.write(project.slug, { ...concrete, id });
     }

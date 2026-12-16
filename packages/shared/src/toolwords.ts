@@ -47,6 +47,7 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "artifacts.check": "Check an artifact",
   "artifacts.guide": "Read the artifact guide",
   "artifacts.get": "Read an artifact",
+  "artifacts.files": "Read an artifact's files",
   "artifacts.list": "List artifacts",
   "artifacts.history": "Read an artifact's history",
   "artifacts.rollback": "Restore an artifact's version",
