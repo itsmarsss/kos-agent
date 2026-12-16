@@ -7867,8 +7867,6 @@ button.artifact-view-owner:focus-visible { outline: 2px solid var(--accent); out
 }
 .finder-nav { display: flex; align-items: center; gap: 0.1rem; min-width: 0; flex: 1 1 0; }
 .finder-title { display: flex; min-width: 0; flex: 1 1 auto; margin: 0 0 0 0.3rem; font-size: var(--text-lg); font-weight: 600; }
-/* On the Files page the folder is the page's title: a workspace head's size and weight, as a chat's and an artifact's. */
-.ops-page--full > .finder :is(.finder-title-words, .finder-where-crumbs .finder-crumb.is-here) { font-size: var(--text-2xl); font-weight: var(--title-weight); letter-spacing: -0.02em; }
 .finder-title-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .finder-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.3rem; flex: 0 1 auto; min-width: 0; }
 .finder-tools-wide, .finder-tools-narrow { display: contents; }
@@ -7912,7 +7910,9 @@ button.finder-crumb { cursor: pointer; }
 button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
 .finder-crumb.is-here { color: var(--text); cursor: default; }
 .finder-crumb.is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
-/* In the title: the folder in the title's weight, the way to it quieter. */
+/* In the title, on the Files page and in a project's panel alike: the folder
+   one step up in the same face (the title's size and 600, the text colour),
+   the way to it quieter; never a display size beside its own crumbs. */
 .finder-where-crumbs .finder-crumb { height: 1.75rem; font-weight: 500; }
 .finder-where-crumbs .finder-crumb:not(.is-here) { font-size: var(--text-base); }
 .finder-where-crumbs .finder-crumb.is-here { font-weight: 600; }
@@ -8277,8 +8277,6 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    its columns giving way by rank (finder/columns.tsx). */
 @container finder (max-width: 640px) {
   .finder-toolbar { padding: 0.4rem 0.45rem; gap: 0.4rem; }
-  /* The folder's name a step down on a phone, so the folders before it keep their names rather than a mark each. */
-  .ops-page--full > .finder :is(.finder-title-words, .finder-where-crumbs .finder-crumb.is-here) { font-size: var(--text-lg); }
   .finder-tools-wide { display: none; }
   .finder-tools-narrow { display: contents; }
   .finder-search { display: none; }
