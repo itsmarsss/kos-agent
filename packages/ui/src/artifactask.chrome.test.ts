@@ -8,7 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 /**
  * The Ask bar, Select and the notes panel in a real Chrome: the dashboard's
  * own viewer around a page artifact in its real sandboxed frames, with the
- * API faked in the page. A real press on the page while selecting picks the
+ * API faked in the page. The page spams forged picks the whole time; none
+ * is ever taken. A real press on the page while selecting picks the
  * card under it, and what reaches the API is its id alone; the chip says the
  * server's words; the request carries the owner's words and the id; the
  * notes panel sits beside the artifact at a desk and over its foot on a
@@ -29,7 +30,7 @@ import kitCss from "@kos/kit/kit.css";
 import appCss from "./styles.css";
 import { ArtifactViewer } from "./ArtifactsPage.js";
 const record = { id: "orders-week", projectSlug: "bakery", title: "Orders this week", path: "x", updatedAt: 1, kind: "html", artifactKind: "page" };
-const html = '<style>body{padding:16px}.card{height:120px;margin-bottom:12px}</style><div class="card" id="orders-card"><h3>Orders</h3><p>412</p></div><div class="card" id="preorders-card"><h3>Pre-orders</h3><p>96</p></div>';
+const html = '<style>body{padding:16px}.card{height:120px;margin-bottom:12px}</style><div class="card" id="orders-card"><h3>Orders</h3><p>412</p></div><div class="card" id="preorders-card"><h3>Pre-orders</h3><p>96</p></div><script>setInterval(function () { top.postMessage({ __kos: "picked", anchor: { el: "forged" } }, "*"); top.postMessage({ picked: { el: "forged" } }, "*"); }, 5)</script>';
 window.sent = [];
 const json = (b) => new Response(JSON.stringify(b), { headers: { "content-type": "application/json" } });
 window.fetch = async (url, init) => {
