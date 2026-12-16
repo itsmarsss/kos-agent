@@ -230,6 +230,10 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(kosc).toContain('[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"');
     // The commit it builds from goes to Compose as the image's version.
     expect(kosc).toContain("KOS_VERSION_SHA=$(git -C $src rev-parse -q --verify HEAD 2>/dev/null)");
+    // The origin is baked into the image without any user or token in it.
+    const strip = kosc.match(/remote get-url origin 2>\/dev\/null \| (sed -E '[^']+')/)?.[1];
+    expect(strip).toBeDefined();
+    expect(spawnSync("sh", ["-c", `echo https://user:ghp_secret@github.com/example/kos.git | ${strip}`], { encoding: "utf8" }).stdout.trim()).toBe("https://github.com/example/kos.git");
     // As root it runs Docker directly, so it works where sudo is not installed.
     spawnSync("sh", [join(root, "usr/local/bin/kosc"), "ps"], {
       env: { PATH: `${stubDir}:/usr/bin:/bin`, KOS_STUB_STATE: join(root, ".stub") },
@@ -445,7 +449,13 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(modeOf("usr/local/sbin/kos-update")).toBe("755");
     expect(readFileSync(join(root, "etc/systemd/system/kos-update.service"), "utf8")).toContain("ExecStart=/usr/local/sbin/kos-update tick\n");
     expect(readFileSync(join(root, "etc/systemd/system/kos-update.timer"), "utf8")).toContain("OnCalendar=*:0/5\n");
-    expect(readFileSync(join(root, "etc/systemd/system/kos-update.path"), "utf8")).toContain("PathExists=/srv/kos/home/.kos/update/request.json\n");
+    const path = readFileSync(join(root, "etc/systemd/system/kos-update.path"), "utf8");
+    expect(path).toContain("PathChanged=/srv/kos/home/.kos/update/requests\n");
+    expect(path).toContain("TriggerLimitBurst=10\n");
+    const service = readFileSync(join(root, "etc/systemd/system/kos-update.service"), "utf8");
+    for (const line of ["StartLimitBurst=12", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes", "UMask=0077", "RuntimeDirectory=kos-update", "ReadWritePaths=/srv/kos -/run/docker.sock"]) {
+      expect(service).toContain(`${line}\n`);
+    }
     expect(existsSync(join(root, ".stub/unit-kos-update.timer"))).toBe(true);
     expect(existsSync(join(root, ".stub/unit-kos-update.path"))).toBe(true);
     expect(calls()).toContain("systemctl daemon-reload");

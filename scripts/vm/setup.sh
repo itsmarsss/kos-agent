@@ -301,7 +301,8 @@ export_version() {
   KOS_VERSION_SHA="$(git -C "$src" rev-parse -q --verify HEAD 2>/dev/null || true)"
   KOS_VERSION_DATE="$(git -C "$src" log -1 --format=%cI 2>/dev/null || true)"
   KOS_VERSION_BRANCH="$(git -C "$src" symbolic-ref -q --short HEAD 2>/dev/null || true)"
-  KOS_VERSION_REPO="$(git -C "$src" remote get-url origin 2>/dev/null || true)"
+  # Without any user or token a URL may carry: it is baked into the image.
+  KOS_VERSION_REPO="$(git -C "$src" remote get-url origin 2>/dev/null | sed -E 's#^([a-z]+://)[^/@]*@#\1#' || true)"
   export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO
 }
 
@@ -640,7 +641,7 @@ src=$KOS_DIR/src
 KOS_VERSION_SHA=\$(git -C \$src rev-parse -q --verify HEAD 2>/dev/null)
 KOS_VERSION_DATE=\$(git -C \$src log -1 --format=%cI 2>/dev/null)
 KOS_VERSION_BRANCH=\$(git -C \$src symbolic-ref -q --short HEAD 2>/dev/null)
-KOS_VERSION_REPO=\$(git -C \$src remote get-url origin 2>/dev/null)
+KOS_VERSION_REPO=\$(git -C \$src remote get-url origin 2>/dev/null | sed -E 's#^([a-z]+://)[^/@]*@#\\1#')
 export KOS_VERSION_SHA KOS_VERSION_DATE KOS_VERSION_BRANCH KOS_VERSION_REPO
 exec docker compose --project-directory \$src --env-file $KOS_DIR/compose.env \"\$@\""
 if [[ -f "$ROOT$KOSC" && "$(cat "$ROOT$KOSC")" == "$kosc_script" ]]; then
@@ -711,13 +712,31 @@ update_service="[Unit]
 Description=KOS updater (docs/vm.md, Updates)
 After=docker.service network-online.target
 Wants=network-online.target
+# A request that keeps starting it is cut off here: past the burst no start
+# is made until the interval has passed, then the timer starts it again.
+StartLimitIntervalSec=10min
+StartLimitBurst=12
 
 [Service]
 Type=oneshot
 ExecStart=$UPDATER tick
-# A build takes minutes; a stuck one is ended, and its lock taken over.
+# A build takes minutes; a stuck one is ended, and its lock goes with it.
 TimeoutStartSec=2h
-Nice=10"
+Nice=10
+UMask=0077
+# Its state and its lock, made by systemd, root's alone.
+StateDirectory=kos-update
+StateDirectoryMode=0700
+RuntimeDirectory=kos-update
+RuntimeDirectoryMode=0700
+# git and docker keep their own files there, not in /root.
+Environment=HOME=/var/lib/kos-update DOCKER_CONFIG=/var/lib/kos-update/docker
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+# What it changes: the checkout, the built mark, KOS's home (as KOS), and Docker through its socket.
+ReadWritePaths=$KOS_DIR -/run/docker.sock"
 update_timer="[Unit]
 Description=KOS updater, every five minutes: the nightly update and an Update now
 
@@ -731,8 +750,12 @@ update_path="[Unit]
 Description=KOS updater, at once when Settings asks for an update
 
 [Path]
-PathExists=$kos_home/.kos/update/request.json
+# The requests folder alone: the status written beside it never starts it again.
+PathChanged=$kos_home/.kos/update/requests
 Unit=kos-update.service
+# Past this the path unit stops watching (systemctl restart kos-update.path); the timer goes on.
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=10
 
 [Install]
 WantedBy=paths.target"
