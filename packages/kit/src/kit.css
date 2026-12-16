@@ -359,7 +359,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
    declares them under 640 px, one scale for the whole page: --card-pad-y
    and --card-pad-x inside a card, a settings card, a panel or a tile;
    --empty-pad round an empty list's words; --sheet-x a sheet's inset at
-   its sides, its head's, body's and foot's alike. */
+   its sides, its head's, body's and foot's alike; --page-bar-h the page
+   bar's height. */
 
 /* —— a boxed section: a small uppercase head, then its body —— */
 .card { flex: none; display: flex; flex-direction: column; gap: 0.5rem; padding: var(--card-pad-y, 0.75rem) var(--card-pad-x, 0.85rem); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
@@ -1062,7 +1063,7 @@ p.list-loading { padding: 4px 0; }
   .status-tile-detail { grid-column: 2; }
 }
 
-/* —— the page bar (PageBar.tsx): one 48 px row on every page, 52 on a phone, sticky, frosted —— */
+/* —— the page bar (PageBar.tsx): one 48 px row on every page, 52 in a narrow window, 48 on a phone, sticky, frosted —— */
 .page-bar {
   --bar-h: 48px;
   position: sticky;
@@ -1155,7 +1156,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .details-card-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 @media (max-width: 860px) {
-  .page-bar { --bar-h: 52px; }
+  .page-bar { --bar-h: var(--page-bar-h, 52px); }
   .page-bar-menu { display: inline-grid; place-items: center; flex: none; }
   /* A phone: the back or the menu, then the title alone; the parents are a long press on back. */
   .page-bar .crumbs { display: none; }
