@@ -178,6 +178,8 @@ export class WorkspaceBackup {
       // init leaves a .git file at the root naming the repo; the repo is found by its path alone.
       rmSync(join(this.root, ".git"), { force: true });
       await this.git(["config", "core.worktree", this.root]);
+      // A new repo holds no garbage: its first tidy is a full interval away.
+      writeFileSync(join(this.gitDir, MAINTAINED), String(this.now() + MAINTAIN_EVERY_MS));
     }
   }
 

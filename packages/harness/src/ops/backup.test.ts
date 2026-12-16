@@ -378,6 +378,7 @@ describe("WorkspaceBackup upkeep", GIT_HEAVY, () => {
 
   it("keeps garbage younger than a day: a snapshot may be writing it", async () => {
     await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
     const fresh = orphan("being added right now");
     expect(await backup.maintain()).toBe(true);
     expect(unreachable()).toContain(fresh);
@@ -407,6 +408,7 @@ describe("WorkspaceBackup upkeep", GIT_HEAVY, () => {
 
   it("logs a failed run and tries again after an hour, not a day", async () => {
     await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       backupGit(root, ["config", "gc.auto", "many"]);
@@ -422,8 +424,16 @@ describe("WorkspaceBackup upkeep", GIT_HEAVY, () => {
     }
   });
 
+  it("leaves a new repo alone for an interval: it has nothing to tidy", async () => {
+    await backup.ensureRepo();
+    expect(await backup.maintain()).toBe(false);
+    clock += MAINTAIN_EVERY_MS;
+    expect(await backup.maintain()).toBe(true);
+  });
+
   it("treats a stamp from a clock since set back as stale", async () => {
     await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
     expect(await backup.maintain()).toBe(true);
     clock -= 30 * MAINTAIN_EVERY_MS;
     expect(await backup.maintain()).toBe(true);
@@ -432,6 +442,7 @@ describe("WorkspaceBackup upkeep", GIT_HEAVY, () => {
 
   it("runs after a snapshot at most once per interval", async () => {
     await backup.ensureRepo();
+    clock += MAINTAIN_EVERY_MS;
     writeFileSync(join(root, "a.md"), "a");
     await backup.snapshot("first");
     // The snapshot started it; this joins that run.
