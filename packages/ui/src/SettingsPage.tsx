@@ -256,7 +256,9 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
                     <span className="set-index-name">{t.label}</span>
                     <span className="set-index-sub">{tm.line}</span>
                   </span>
-                  <RailMeta meta={tm} />
+                  <span className="set-index-meta">
+                    <RailMeta meta={tm} />
+                  </span>
                   <ChevronRight size={14} title="" />
                 </a>
               );

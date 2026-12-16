@@ -58,6 +58,7 @@ function KosBrowserRows(): ReactElement {
       <TextRow label="Chrome to run" scope="mac-host" onVm="hide" mono description={read?.found ? `Blank runs the first found: ${read.found}.` : "Blank runs the first Chrome found; none is found here."} placeholder="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" control={read ? chrome : null} />
       <Row
         label="Unpacked extension folders"
+        wide
         scope="mac-host"
         onVm="hide"
         description="Loaded each time KOS's Chrome starts. Extensions installed through its window load too."

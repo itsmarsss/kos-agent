@@ -1,4 +1,4 @@
-import { Chips, KOS_SEED, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting, type FaceLook } from "@kos/kit";
+import { Chips, Face, KOS_SEED, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting, type FaceLook } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api } from "../api.js";
@@ -13,7 +13,7 @@ import { Note, Row, TextRow } from "./rows.js";
 import { onMacHost } from "./scope.js";
 
 /** Where a rule the owner states lives: Memory for every chat, a chat's Brief for one. */
-export const STANDING_RULES_HINT = "A rule for every chat, such as “never message me after 10pm”, is kept in Memory, pinned so every chat reads it. A rule for one chat goes in that chat's Brief.";
+export const STANDING_RULES_HINT = "“Never message me after 10pm” lives in Memory, pinned so every chat reads it; a rule for one chat, in its Brief.";
 
 /** The zones this machine knows, so a typo cannot break every schedule. */
 function timezones(): string[] {
@@ -110,7 +110,7 @@ export function GeneralTab(): ReactElement {
           {needs.map((n) => (
             <SettingRow key={n.id} label={n.title} description={n.detail}>
               {"href" in n.action ? (
-                <a className="btn btn--sm btn--primary" href={n.action.href}>
+                <a className={`btn btn--sm${n.id.startsWith("account:") ? " btn--primary" : ""}`} href={n.action.href}>
                   {n.action.label}
                 </a>
               ) : (
@@ -165,6 +165,7 @@ export function GeneralTab(): ReactElement {
           <Chips small label="Density" options={DENSITIES} selected={density.value} onChoose={density.set} />
         </Row>
         <Row label="KOS's face" description="The blob in the sidebar, the chats and the tab icon. Left alone, it comes from the name." below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
+          {!faceOpen && <Face seed={KOS_SEED} look={face.value} size={24} label="" />}
           <button type="button" className="btn btn--sm" aria-expanded={faceOpen} onClick={() => setFaceOpen((v) => !v)}>
             {faceOpen ? "Done" : "Change"}
           </button>

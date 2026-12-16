@@ -5,12 +5,12 @@ import { Pill, SettingRow, SettingsCard, StatusStrip, Switch, toast, type Tone }
 import type { SecretSummary } from "@kos/shared";
 
 import { api, type ComputerSettings, type DeviceBuild, type DeviceCode, type LanStatus, type PairedDevice, type PushSettings, type PushStatus } from "./api.js";
-import { CommandLine, ConfirmButton } from "./kit.js";
+import { CommandLine } from "./kit.js";
 
 import { secretsApi } from "./secrets.js";
 import { Select } from "./Select.js";
 import { useScope } from "./settings/data.js";
-import { Row } from "./settings/rows.js";
+import { MenuRow, Row } from "./settings/rows.js";
 import { onMacHost } from "./settings/scope.js";
 
 /**
@@ -264,9 +264,13 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
   const note = [...(device.online ? [buildWords(device.build), update?.why] : []), pushWords(device, push)].filter(Boolean).join(" · ") || undefined;
   const command = device.online ? device.update?.command : undefined;
   return (
-    <SettingRow
+    <MenuRow
       label={device.name}
       field="Devices"
+      actions={[
+        { label: "Rename", act: () => setName(device.name) },
+        { label: "Remove", danger: true, act: () => void api.removeDevice(device.id).then(onChanged, onChanged), confirm: { text: `Unpair ${device.name}? KOS forgets its key and cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },
+      ]}
       mark={MARKS[device.kind]}
       pills={
         <>
@@ -302,18 +306,9 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
               {device.update?.reason === "signing" ? "Update anyway" : "Update now"}
             </button>
           )}
-          <button type="button" className="btn btn--sm btn--ghost" onClick={() => setName(device.name)}>
-            Rename
-          </button>
-          <ConfirmButton
-            label="Remove"
-            className="btn btn--sm btn--ghost"
-            text={`Unpair ${device.name}? KOS forgets its key and cannot use it until you pair it again.`}
-            onConfirm={() => void api.removeDevice(device.id).then(onChanged, onChanged)}
-          />
         </>
       )}
-    </SettingRow>
+    </MenuRow>
   );
 }
 

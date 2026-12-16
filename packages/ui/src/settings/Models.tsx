@@ -97,6 +97,7 @@ export function ModelsTab(): ReactElement {
 
   const sdk = engine.value === "sdk";
   const engineName = engineList?.name ?? "the chat engine";
+  const EngineName = engineName.charAt(0).toUpperCase() + engineName.slice(1);
   const known = engineList && pick.value.model ? engineModel(engineList, pick.value.model) : undefined;
   const efforts = engineList ? (engineModel(engineList, pick.value.model)?.efforts ?? []) : (read?.efforts ?? []);
   const keys = PROVIDER_KEYS.filter((k) => s.payload.secrets[k]);
@@ -133,7 +134,7 @@ export function ModelsTab(): ReactElement {
         ]}
       />
       <SettingsCard title="Chat engine">
-        <SettingRow label="Engine" description={`${engineName} uses your subscription to it. A model provider bills your API key by use. Either way, anything risky asks you first.`} wide>
+        <SettingRow label="Engine" description={`${EngineName} uses your subscription to it. A model provider bills your API key by use. Either way, anything risky asks you first.`} wide>
           <Chips small label="Engine" options={[["api", "Model provider"], ["sdk", engineList?.name ?? "Chat engine"]] as const} selected={engine.value} onChoose={engine.set} />
         </SettingRow>
         {sdk && (

@@ -30,8 +30,8 @@ Read these before anything else and keep to them throughout.
    store an API key, bot token, password, passphrase, PIN or phone
    credential, and do not ask the user to paste one into the chat. They go
    in one of three places, and the user puts them there:
-   - the dashboard: Settings, Providers (model keys, the Discord token and
-     owner id);
+   - the dashboard: Settings, Models (model keys) and Settings, Connections,
+     Channels (the Discord token and owner id);
    - the env file (`~/.kos/env` on a new install, `.env` in the repository
      root on one made before), edited by the user in their own editor;
    - the vault, through the Secrets page or `kos secrets add`, which reads
@@ -77,7 +77,7 @@ Fixes:
 - ripgrep: `brew install ripgrep` on macOS, `sudo apt-get install ripgrep`
   on Debian or Ubuntu (ask before `sudo`).
 - Chrome: KOS also finds Chromium and Chrome Canary in their usual places.
-  One elsewhere is named in Settings, Browser, or with `KOS_BROWSER_CHROME`
+  One elsewhere is named in Settings, Devices, Browser, or with `KOS_BROWSER_CHROME`
   in `.env`.
 
 **Linux needs a jail: bubblewrap or Docker.** On macOS a sandbox profile is
@@ -220,8 +220,8 @@ is chosen in Settings, Models.
 
 | Provider | Where its key goes | Notes |
 | --- | --- | --- |
-| Anthropic API | `ANTHROPIC_API_KEY`, or Settings, Providers | preferred when both keys are set |
-| OpenAI API | `OPENAI_API_KEY`, or Settings, Providers | works alone; also gives semantic memory its embeddings |
+| Anthropic API | `ANTHROPIC_API_KEY`, or Settings, Models | preferred when both keys are set |
+| OpenAI API | `OPENAI_API_KEY`, or Settings, Models | works alone; also gives semantic memory its embeddings |
 | Any OpenAI-compatible endpoint (a local server such as Ollama, a gateway, a self-hosted model) | `KOS_CUSTOM_BASE_URL` (or Settings, Models, custom endpoint), and its key, if it has one, in `KOS_SECRET_CUSTOM` | then pick `custom` as the provider for each class in Settings, Models |
 | Claude subscription, through the Claude Agent SDK | no key: Claude Code installed and signed in on this machine (run `claude` and sign in) | Settings, Models, Chat engine: Claude Agent SDK. Chat turns then run on the subscription, each chat on the model its composer chip picks from the engine's own list, or the default for Claude Code in Settings, Models; the per-class model choices still apply to the rest |
 
@@ -235,7 +235,7 @@ Settings, Models, and keep the reasoning class for chat. Spend, under
 Housekeeping, shows what each model costs.
 
 Ask the user which provider they want, then have them put the key in
-`.env` themselves (or in Settings, Providers once the host is up). Check
+`.env` themselves (or in Settings, Models once the host is up). Check
 without printing it:
 
 ```bash
@@ -345,7 +345,7 @@ docker compose up -d --build
 
 The env file is `.env` in the checkout unless `KOS_ENV_FILE` names another
 (5d keeps it outside the checkout). The user then copies the token from it
-into the dashboard, Settings, Network, Sign this browser in (or the prompt
+into the dashboard, Settings, Security, Sign this browser in (or the prompt
 a new tab shows). With Remember this browser ticked, as it is by default,
 KOS keeps that browser signed in (5d, Signing in); unticked, the tab keeps
 the token until it closes. Check:
@@ -356,7 +356,7 @@ docker compose exec kos node packages/cli/dist/main.js status
 ```
 
 In the container, keys go in the env file on the host followed by
-`docker compose up -d`. Settings, Providers writes only to `/tmp/kos.env`
+`docker compose up -d`. Settings, Models writes only to `/tmp/kos.env`
 inside the container (`KOS_ENV_FILE`, pinned by the image and the compose
 file), which the next start forgets; KOS never reads or writes
 `~/.kos/env` there. The `kos` command runs inside it as
@@ -368,7 +368,7 @@ Chrome), as Settings, Devices, KOS works in chooses. Discord is on when the env 
 (`KOS_SECRET_DISCORD`, `DISCORD_TOKEN` or `DISCORD_BOT_TOKEN`): the image
 then runs `serve --discord`, which also requires `KOS_OWNER_DISCORD` and
 refuses to start without it. With no token it runs `serve`, and the log
-says "Discord: off". Settings, Workspace, Restart KOS
+says "Discord: off". Settings, System, Restart KOS
 stops the host and exits, and Docker starts it again. The vault in the
 container opens with its passphrase on the dashboard after every start,
 and only with `KOS_VAULT_ALLOW_SHARED_UID=1` in the env file (see
@@ -573,7 +573,7 @@ HttpOnly, SameSite=Strict, and over https Secure under the `__Host-` name.
 KOS keeps only an HMAC of it, keyed by the token, in
 `~/.kos/browser-sessions.json` (`/srv/kos/home/.kos` on the VM), with the
 browser's name and when it was last used. A remembered browser stays signed
-in until 90 days after its last use. Settings, Network lists them: Revoke
+in until 90 days after its last use. Settings, Security lists them: Revoke
 signs one out, Sign out this browser signs out the one in use. From the
 VM: `kosc exec kos node packages/cli/dist/main.js sessions list`, `sessions
 revoke <id>` or `sessions revoke-all`. A new `KOS_DASHBOARD_TOKEN` (in
@@ -589,7 +589,7 @@ On the Mac with no token nothing changes: there is nothing to sign in to.
 the dashboard, Secrets, and unlock it with the passphrase. Until then
 anything that needs a saved secret waits or fails, and a channel whose key
 is only in the vault waits for it. Unlock at login through KOS for Mac
-works only on the computer KOS runs on, so not here. Settings, Workspace,
+works only on the computer KOS runs on, so not here. Settings, System,
 Restart KOS, a crash and every `kosc up` that recreates the container lock
 it again.
 
@@ -654,7 +654,7 @@ Mac, then `kos service install` on the Mac. The Mac comes back as it was
 at the cutover; what happened on the VM since stays on the VM and is
 copied back only by hand.
 
-**Updating.** From the VM, with no chat mid-turn (Settings, Workspace
+**Updating.** From the VM, with no chat mid-turn (Settings, System
 shows it):
 
 ```bash
@@ -764,7 +764,7 @@ restart holds the old key, and its changes fail with 403 "A change to KOS
 needs this boot's write key". Reads keep working, which is why it looks
 half broken. A program that sends no key is not the owner, by design.
 
-Restart from the dashboard with Settings, Workspace, Restart KOS: it waits
+Restart from the dashboard with Settings, System, Restart KOS: it waits
 until no chat is mid-turn and no build is running. From a terminal,
 `curl -s http://127.0.0.1:4317/api/status` shows `restart.busy`, the work
 a restart would cut; restart when it is `[]`.
@@ -827,7 +827,7 @@ not hold the passphrase); the host line is the one that matters, and says
 Adding secrets is the user's job. Either:
 
 - the dashboard's Secrets page (`http://127.0.0.1:4317/#/secrets`, also
-  under Settings, Permissions, Open Secrets), or
+  under Settings, Security, Remembered approvals, Open Secrets), or
 - `kos secrets add <login|card|apikey|note> <label> [--hosts a,b]
   [--origins https://x]`, which asks for each value at a prompt that does
   not echo. A value may also be piped in, for example
@@ -848,7 +848,7 @@ Ask the user to choose each of these; the defaults are the safe side.
   switch, or a shell line outside a short reading and building list. See
   [browser-extension.md](browser-extension.md), The chat's mode.
 - **Hosts read without asking:** `KOS_ALLOWED_HOSTS` (comma separated), or
-  Settings, Network. A read from any other host asks; a remembered yes
+  Settings, Security. A read from any other host asks; a remembered yes
   stands for that host. Writing to any host asks.
 - **The local network:** `KOS_FETCH_LAN`, empty by default, so
   `http.fetch` reaches nothing on this machine or the home network. List
@@ -867,7 +867,7 @@ Ask the user to choose each of these; the defaults are the safe side.
   the user switches them on.
 
 An edit to `.env` takes effect at `kos restart`; then reload the
-dashboard. A value saved in Settings, Network applies as the page says
+dashboard. A value saved in Settings, Security applies as the page says
 (the allowed hosts at once, ports and the bind address at the next start).
 
 ## 8. Channels (optional)
@@ -892,7 +892,7 @@ The user does, in the Discord developer portal:
    their own name, Copy User ID; for a server layout, right-click the
    server, Copy Server ID.
 
-Then in `.env`, or Settings, Providers and Settings, Network:
+Then in `.env`, or Settings, Models and Settings, Security:
 
 ```
 KOS_SECRET_DISCORD=     the bot token (the user pastes it)
@@ -926,7 +926,7 @@ Only the user can grant, in System Settings, Privacy and Security:
 
 Check after `kos restart`: `daemon.log` says `iMessage: watching your own
 thread`. If it says `iMessage: not started.` it names the permission and
-the binary that still need it; Settings, Providers says the same.
+the binary that still need it; Settings, Models says the same.
 
 ### SMS through Twilio
 
@@ -1056,12 +1056,12 @@ free port; sites use the next port, and the Wi-Fi listener, when it is on,
 the one after.
 
 **Chrome not found.** A browser tool fails with "no Chrome found; name its
-path under Settings > Browser". Install Google Chrome, or name the binary
-in Settings, Browser or with `KOS_BROWSER_CHROME=/path/to/chrome`, then
+path under Settings > Devices > Browser". Install Google Chrome, or name the binary
+in Settings, Devices, Browser or with `KOS_BROWSER_CHROME=/path/to/chrome`, then
 `kos restart`. KOS's Chrome uses DevTools port 9225; a second KOS on one
 machine needs `KOS_BROWSER_PORT`.
 
-**"computer use is switched off".** Settings, Modules, switch the built-in
+**"computer use is switched off".** Settings, Extensions, Modules, switch the built-in
 `computer` module on. Pairing and the devices list answer again at once.
 
 **Discord never connects.** `kos status` says `discord: off`:
@@ -1084,7 +1084,7 @@ machine needs `KOS_BROWSER_PORT`.
 
 **Dashboard 403 after a restart.** "A change to KOS needs this boot's write
 key": reload the tab. With `KOS_DASHBOARD_TOKEN` set (always in Docker),
-enter the token in Settings, Network, Sign this browser in. A 401
+enter the token in Settings, Security, Sign this browser in. A 401
 "unauthorized" means a token is set and this tab or script does not send
 it, or this browser's remembered session was revoked, lapsed or made under
 an older token: enter the token again.

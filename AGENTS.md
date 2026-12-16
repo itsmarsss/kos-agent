@@ -25,7 +25,7 @@ not apply: start from the guides in [docs/](docs/).
 
 - Type, paste, echo or store the user's API keys, tokens, passwords,
   passphrases or PINs, or ask for them in chat. The user puts them in
-  `.env` in their own editor, in Settings, Providers, or through
+  `.env` in their own editor, in Settings, Models, or through
   `kos secrets add`, which prompts without echo.
 - Click through a GUI grant, Keychain or signing PIN, OAuth sign-in, or
   developer portal for the user. Stop, say exactly what to do, wait, then

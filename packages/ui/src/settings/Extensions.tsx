@@ -129,11 +129,9 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
         })}
       </SettingsCard>
       <Invalid list={listed?.invalid ?? []} />
-      <SettingsCard title="Add a skill">
-        <div className="settings-card-body">
-          <SkillsAdd onInstalled={reload} />
-        </div>
-      </SettingsCard>
+      <section className="settings-card" data-field="Add a skill">
+        <div className="settings-card-body"><SkillsAdd onInstalled={reload} /></div>
+      </section>
     </>
   );
 }
@@ -162,11 +160,9 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
           </MenuRow>
         ))}
       </SettingsCard>
-      <SettingsCard title="Add a server">
-        <div className="settings-card-body">
-          <McpAdd onAdded={reload} />
-        </div>
-      </SettingsCard>
+      <section className="settings-card" data-field="Add a server">
+        <div className="settings-card-body"><McpAdd onAdded={reload} /></div>
+      </section>
     </>
   );
 }

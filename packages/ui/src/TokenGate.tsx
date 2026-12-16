@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactElement, type Rea
 
 import { api, dashboardToken, kosFetch, onUnauthorized, setDashboardToken, type BrowserSessions, type RememberedBrowser } from "./api.js";
 import { ConfirmButton } from "./kit.js";
+import { MenuRow } from "./settings/rows.js";
 
 /**
  * The dashboard token, held by this tab: KOS set up with KOS_DASHBOARD_TOKEN
@@ -117,7 +118,7 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
     if (next && next !== session.label) void api.renameBrowser(session.id, next).then(onChanged, onChanged);
   };
   return (
-    <SettingRow label={session.label} field="Remembered browsers" mark={session.label.charAt(0).toUpperCase()} pills={current ? <Pill tone="accent">This browser</Pill> : undefined} description={rememberedWords(session)}>
+    <MenuRow label={session.label} field="Remembered browsers" actions={[{ label: "Rename", act: () => setName(session.label) }]} mark={session.label.charAt(0).toUpperCase()} pills={current ? <Pill tone="accent">This browser</Pill> : undefined} description={rememberedWords(session)}>
       {name !== null ? (
         <input
           className="kos-input"
@@ -133,9 +134,6 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
         />
       ) : (
         <>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={() => setName(session.label)}>
-            Rename
-          </button>
           {current ? (
             <ConfirmButton
               label="Sign out this browser"
@@ -151,7 +149,7 @@ function RememberedRow({ session, current, onChanged }: { session: RememberedBro
           )}
         </>
       )}
-    </SettingRow>
+    </MenuRow>
   );
 }
 

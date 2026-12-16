@@ -7,7 +7,7 @@ uses, all over Chrome's own DevTools protocol (CDP) on one connection. The
 
 ## The one Chrome
 
-KOS runs a single Chrome, headless unless Settings > Browser shows its
+KOS runs a single Chrome, headless unless Settings > Devices > Browser shows its
 window, on DevTools port 9225 (`KOS_BROWSER_PORT` names another, for a
 second KOS on the same machine), with its profile in `.kos/browser-profile`
 under the workspace. A Chrome already answering on that port is adopted.
@@ -24,7 +24,7 @@ out (`cookies.ts`). Chrome then keeps it with its other cookies, encrypted,
 in the profile. When KOS stops, Chrome is closed properly rather than left
 to be killed.
 
-Unpacked extensions named in Settings > Browser are loaded over the
+Unpacked extensions named in Settings > Devices > Browser are loaded over the
 protocol at each start (`Extensions.loadUnpacked`), since Google Chrome 137
 and later ignores `--load-extension`.
 

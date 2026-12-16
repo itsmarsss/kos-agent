@@ -113,7 +113,7 @@ servers already running keep the env they were started with. A provider key from
 where the env's would (`api.openai.com`, `api.anthropic.com`) unless its
 entry names hosts; `KOS_SECRET_<NAME>_HOSTS` and `_MCP` still bind by name.
 
-The dashboard's Settings, Providers, saves a key into the vault while it is
+The dashboard's Settings, Models, saves a key into the vault while it is
 open, and takes it out of `.env` under every name it is read by, so the env
 does not shadow it; into `.env` only when there is no vault; and refuses
 while the vault is locked. Each key says where its live value is read from

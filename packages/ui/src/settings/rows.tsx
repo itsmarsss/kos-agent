@@ -76,7 +76,10 @@ export function NumberRow({ control, label, unit, range, after, ...rest }: Omit<
           if (e.key === "Escape") setDraft(null);
         }}
       />
-      {unit && <span className="setting-unit">{unit}</span>}
+      {/* Always there, so a column of numbers lines up whether each has a unit or not. */}
+      <span className="setting-unit" aria-hidden={unit ? undefined : true}>
+        {unit}
+      </span>
       {after}
     </Row>
   );

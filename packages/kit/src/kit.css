@@ -972,13 +972,14 @@ p.list-loading { padding: 4px 0; }
 
 /* —— Settings (Settings.tsx): a row per setting, the card that holds them, the strip of facts atop a tab, the danger zone —— */
 .settings-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; min-width: 0; }
-.settings-card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 3rem; padding: 0.55rem 1.15rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
-.settings-card-words { min-width: 0; }
+.settings-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; min-height: 3rem; padding: 0.55rem 1.15rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.settings-card-words { min-width: 0; flex: 1 1 16rem; }
 .settings-card-title { margin: 0; font-size: var(--text-lg); font-weight: 600; color: var(--text); }
 .settings-card-sub { margin: 0.1rem 0 0; font-size: var(--text-sm); color: var(--muted); line-height: 1.4; }
-.settings-card-action { display: flex; align-items: center; gap: 0.45rem; flex: none; }
+.settings-card-action { display: flex; align-items: center; gap: 0.45rem; flex: none; margin-left: auto; }
 .settings-card-action .btn { height: var(--control-h-sm, 1.875rem); padding-block: 0; }
 .settings-card-note { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 1.15rem; background: var(--bg); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--text-base); line-height: 1.45; }
+.settings-card-note > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; }
 .settings-card-foot { padding: 0.7rem 1.15rem; border-top: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: var(--text-base); }
 .settings-card > .settings-card-head:last-child { border-bottom: 0; }
 .settings-card--danger { border-color: color-mix(in srgb, var(--danger) 40%, var(--line)); }
@@ -1008,11 +1009,12 @@ p.list-loading { padding: 4px 0; }
 .setting-ctl .sel-button { min-width: 11rem; justify-content: space-between; }
 .setting-ctl .kos-input { width: 13rem; }
 .setting-ctl .kos-input.setting-num { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
-.setting-unit { color: var(--muted); font-size: var(--text-base); white-space: nowrap; }
+.setting-unit { min-width: 3.25rem; color: var(--muted); font-size: var(--text-base); white-space: nowrap; }
 .setting-value { color: var(--muted); font-size: var(--text-base); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
 .setting-value--mono { font-family: var(--mono); font-size: var(--text-sm); }
 .setting-mark { display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-sm); background: var(--panel-2); color: var(--muted); font-weight: 700; font-size: var(--text-sm); }
 .setting-below { grid-column: 1 / -1; min-width: 0; margin-top: 0.5rem; }
+.setting-below .kos-input { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; }
 .setting-row--item .setting-below { grid-column: 2 / -1; }
 /* A row KOS cannot act on where it runs: said, greyed, no control. */
 .setting-row--off .setting-name { color: var(--muted); }

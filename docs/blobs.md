@@ -76,7 +76,7 @@ own (a square and a hue strip, with the hex) for any other. A picked colour
 is the body as you chose it; its hue colours the accents around the blob,
 and the eyes go pale on a dark body so they still show. The eyes and gait
 are choices; what is left unset still comes from the name. KOS has a face of the same kind, in the sidebar, the
-chat rail, the landing and the tab icon, set under Settings, Appearance.
+chat rail, the landing and the tab icon, set under Settings, General, Appearance.
 
 The face is also a file: `face.png` and `face.svg` sit in the blob's
 folder beside `blob.md`, drawn by KOS from the same numbers the dashboard

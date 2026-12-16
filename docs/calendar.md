@@ -5,7 +5,7 @@ reminders; every connected account's calendar (Google and Microsoft,
 personal and work or school, read-only; docs/connections.md); schedules'
 runs, to come and past; and tasks with a due date. It is the `calendar` module
 (`packages/harness/src/calendar/`), a built-in feature the owner can switch
-off in Settings, Modules. This page is the contract the dashboard, KOS for
+off in Settings, Extensions, Modules. This page is the contract the dashboard, KOS for
 Mac and KOS for iPhone build their calendar from.
 
 Whether the calendar is on is `calendar` (a boolean) on `GET /api/status`,

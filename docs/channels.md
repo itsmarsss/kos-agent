@@ -123,7 +123,7 @@ its buttons and a line saying where it came from).
 under its own name and wearing its own face, through a webhook of its own
 in the channel, not as the bot, and the story of its steps is told the
 same way, so a turn reads as one speaker. The bot itself wears KOS's face,
-the one set under Settings, Appearance, and changes it when that does.
+the one set under Settings, General, Appearance, and changes it when that does.
 `Projects` holds a
 channel per project, its orchestrator, so "add a tracker for this" said
 there lands in that project; and under each project's channel, a thread
