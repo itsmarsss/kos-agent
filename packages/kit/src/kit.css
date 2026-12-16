@@ -1157,6 +1157,7 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 /* A row: lead, title over a faint meta line, one status and the time; 56 px two-line, 40 one-line, 34 compact; 60 on a phone. */
 .row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 12px; min-height: 56px; padding: 0 14px; box-sizing: border-box; list-style: none; transition: background var(--hover); }
 .row + .row { border-top: 1px solid var(--line); }
+.row:not(:has(> .row-lead)) { grid-template-columns: minmax(0, 1fr) auto; }
 .row--one { min-height: 40px; }
 .row--compact { min-height: 34px; column-gap: 8px; }
 .row:hover { background: color-mix(in srgb, var(--panel-2) 70%, transparent); }

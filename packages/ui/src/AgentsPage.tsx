@@ -557,8 +557,8 @@ function BlobPane({ blob: a, job, busy, onClose, onOpenChat, onRun, onSetOn, onE
                   <Row
                     key={r.id}
                     id={String(r.id)}
-                    size="one"
-                    title={failed && r.error ? errorWords(r.error) : momentWords(r.startedAt)}
+                    title={momentWords(r.startedAt)}
+                    meta={failed && r.error ? [errorWords(r.error)] : []}
                     status={<StatusPill state={stateOfRun(r.status)} />}
                     time={r.durationMs ? formatDuration(r.durationMs) : <When at={r.startedAt} />}
                   />
