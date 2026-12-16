@@ -60,9 +60,9 @@ export const TOAST_MS: Readonly<Record<Exclude<ToastVariant, "progress">, number
 /** At least this long for a toast holding a button or a link, so it can be reached. */
 export const TOAST_ACTION_MS = 10_000;
 /** At most this many on screen; the rest wait their turn, oldest first. */
-export const TOAST_MOST = 3;
+const TOAST_MOST = 3;
 /** The key that takes the focus to the toasts and back. */
-export const TOAST_KEY = "F8";
+const TOAST_KEY = "F8";
 
 /** How long a toast stays: progress until it resolves, an error with an action until it is answered. */
 export function toastDuration(variant: ToastVariant, options: ToastOptions = {}): number | null {
@@ -81,9 +81,8 @@ export interface ToastEntry extends Omit<ToastOptions, "duration"> {
   count: number;
 }
 
-/** Its time: the span it was given, what is left of it, and the timer running it while it is on screen and not held. */
+/** Its time: what is left of it, and the timer running it while it is on screen and not held. */
 interface Clock {
-  span: number | null;
   left: number | null;
   started: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -128,7 +127,7 @@ function stop(c: Clock): void {
 function restart(id: number, span: number | null): void {
   const c = clocks.get(id);
   if (c) stop(c);
-  clocks.set(id, { span, left: span, started: 0 });
+  clocks.set(id, { left: span, started: 0 });
 }
 
 function close(id: number, byOwner: boolean): void {
