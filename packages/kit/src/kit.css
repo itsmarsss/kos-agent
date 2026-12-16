@@ -1243,7 +1243,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane--beside { --pane-stick: 48px; position: sticky; top: var(--pane-stick); flex: none; width: 380px; height: calc(100dvh - var(--pane-top, var(--pane-stick))); margin: 0 calc(-1 * var(--page-gutter, 0px)) 0 auto; border-left: 1px solid var(--line); }
 .list-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .list-pane-body > .pane-head { padding: 14px 16px 12px; border-bottom: 1px solid var(--line); }
-.list-pane-acts { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; }
+/* The verbs stay in reach at the body's foot while what is above them scrolls. */
+.list-pane-acts { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel); }
 .list-pane-acts .btn { height: var(--control-h-sm, 30px); box-sizing: border-box; padding-block: 0; }
 .list-pane-danger { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid color-mix(in srgb, var(--danger) 25%, var(--line)); color: var(--muted); font-size: var(--text-sm); }
 .list-pane-section { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); min-width: 0; }
