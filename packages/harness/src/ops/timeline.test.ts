@@ -1,0 +1,186 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { ranIn } from "../kernel/caller.js";
+import { Workspace } from "../store/workspace.js";
+import { AuditLog } from "./audit.js";
+import { RunsLog } from "./runs.js";
+import { runSteps, STEP_ERROR_MAX, timeline } from "./timeline.js";
+
+/** The two tables as a build from before run ids made them. */
+const OLD_AUDIT = `CREATE TABLE audit_log (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, result TEXT NOT NULL, is_error INTEGER NOT NULL, risk_tier TEXT, user_id TEXT, created_at INTEGER NOT NULL, conversation_id TEXT, approved_by TEXT, decided_via TEXT, approval_id INTEGER, turn_id TEXT)`;
+const OLD_RUNS = `CREATE TABLE runs_log (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT, status TEXT NOT NULL, error TEXT, started_at INTEGER NOT NULL, finished_at INTEGER, duration_ms INTEGER)`;
+
+const columnsOf = (ws: Workspace, table: string): string[] => (ws.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+
+describe("run ids on the audit and parents on runs", () => {
+  let root: string;
+  let ws: Workspace;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-timeline-"));
+    ws = Workspace.open(root);
+  });
+
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("makes a fresh workspace's tables with both columns", () => {
+    new AuditLog(ws.db);
+    new RunsLog(ws.db);
+    expect(columnsOf(ws, "audit_log")).toContain("run_id");
+    expect(columnsOf(ws, "runs_log")).toContain("parent_id");
+  });
+
+  it("gives an existing workspace the columns, names old calls by their turn, and nests old schedule turns by their window", () => {
+    ws.db.exec(OLD_AUDIT);
+    ws.db.exec(OLD_RUNS);
+    const run = ws.db.prepare(`INSERT INTO runs_log (kind, ref, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?)`);
+    run.run("cron", "7", "ok", 1000, 1900); // 1
+    run.run("chat", "cron:7", "ok", 1010, 1800); // 2: its schedule's turn
+    run.run("chat", "cron:7", "ok", 2500, 2600); // 3: the owner in the thread later, outside any run
+    run.run("chat", "c1", "ok", 3000, 3100); // 4: a chat of its own
+    run.run("heartbeat", "heartbeat:owner", "ok", 4000, 4500); // 5
+    run.run("chat", "heartbeat:owner", "ok", 4001, 4400); // 6
+    const call = ws.db.prepare(`INSERT INTO audit_log (tool, args, result, is_error, created_at, conversation_id, turn_id) VALUES ('files.read', '{}', 'ok', 0, ?, ?, ?)`);
+    call.run(1020, "cron:7", "2");
+    call.run(3050, "c1", null);
+    call.run(3060, "c1", "not-a-run");
+
+    new AuditLog(ws.db);
+    new RunsLog(ws.db);
+
+    expect(ws.db.prepare(`SELECT run_id FROM audit_log ORDER BY id`).pluck().all()).toEqual([2, null, null]);
+    expect(ws.db.prepare(`SELECT parent_id FROM runs_log ORDER BY id`).pluck().all()).toEqual([null, 1, null, null, null, 5]);
+  });
+
+  it("runs again without change, and an older build's rows go in and read back with no run", () => {
+    new AuditLog(ws.db);
+    const runs = new RunsLog(ws.db);
+    const parent = runs.start("cron", "1");
+    runs.start("chat", "cron:1", parent);
+    // A second boot: no column added twice, nothing renested.
+    const again = new AuditLog(ws.db);
+    new RunsLog(ws.db);
+    expect(columnsOf(ws, "audit_log").filter((c) => c === "run_id")).toHaveLength(1);
+    expect(ws.db.prepare(`SELECT parent_id FROM runs_log ORDER BY id`).pluck().all()).toEqual([null, parent]);
+    // An older build names its columns and leaves the new ones alone.
+    ws.db.exec(`INSERT INTO audit_log (tool, args, result, is_error, created_at) VALUES ('sql', '{}', 'ok', 0, 5)`);
+    ws.db.exec(`INSERT INTO runs_log (kind, ref, status, started_at) VALUES ('chat', 'c9', 'ok', 5)`);
+    expect(again.recent(1)[0]).toMatchObject({ tool: "sql", runId: null });
+    expect(runs.recent(1)[0]).toMatchObject({ ref: "c9", parentId: null });
+  });
+
+  it("keeps the run on a call: as said, else the calling work's", () => {
+    const audit = new AuditLog(ws.db);
+    const said = audit.record({ tool: "a", args: {}, result: "", isError: false, runId: 3 });
+    const within = ranIn.run(4, () => audit.record({ tool: "b", args: {}, result: "", isError: false }));
+    const none = audit.record({ tool: "c", args: {}, result: "", isError: false });
+    expect([said, within, none].map((id) => audit.get(id)?.runId)).toEqual([3, 4, null]);
+  });
+});
+
+describe("timeline", () => {
+  let root: string;
+  let ws: Workspace;
+  let clock: number;
+  let audit: AuditLog;
+  let runs: RunsLog;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-timeline-"));
+    ws = Workspace.open(root);
+    clock = 1000;
+    audit = new AuditLog(ws.db, undefined, () => clock);
+    runs = new RunsLog(ws.db, () => clock);
+  });
+
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const step = (runId: number | undefined, tool: string, isError = false, conversationId = "c1", result = "done"): number => {
+    clock += 1;
+    return audit.record({ tool, args: { path: `notes/${tool}.md` }, result, isError, conversationId, ...(runId !== undefined ? { runId } : {}) });
+  };
+
+  it("lists runs on their own with the runs they held inside them, steps counted across both", () => {
+    const job = runs.start("cron", "7");
+    step(job, "files.read");
+    const turn = runs.start("chat", "cron:7", job);
+    step(turn, "files.write");
+    step(turn, "web.fetch", true);
+    runs.finish(turn, "ok");
+    runs.finish(job, "error", "the portal asked for a sign-in");
+    const chat = runs.start("chat", "c2");
+    runs.finish(chat, "ok");
+
+    const page = timeline(ws.db);
+    expect(page.runs.map((r) => r.id)).toEqual([chat, job]);
+    const sched = page.runs[1]!;
+    expect(sched.inner.map((r) => r.id)).toEqual([turn]);
+    expect([sched.steps, sched.failedSteps]).toEqual([3, 1]);
+    expect(page.runs[0]).toMatchObject({ steps: 0, inner: [] });
+    expect(page.before).toBeNull();
+  });
+
+  it("reads a run's steps and its inner runs' in order, in words, a failure's text cut", () => {
+    const job = runs.start("cron", "7");
+    step(job, "files.read");
+    const turn = runs.start("chat", "cron:7", job);
+    step(turn, "web.fetch", true, "cron:7", `refused\n${"x".repeat(STEP_ERROR_MAX * 3)}`);
+    step(runs.start("chat", "other"), "files.write");
+
+    const found = runSteps(ws.db, job)!;
+    expect(found.total).toBe(2);
+    expect(found.steps.map((s) => [s.runId, s.isError])).toEqual([
+      [job, false],
+      [turn, true],
+    ]);
+    expect(found.steps[0]).toMatchObject({ detail: "notes/files.read.md" });
+    expect(found.steps[0]).not.toHaveProperty("error");
+    expect(found.steps[1]!.error!.length).toBe(STEP_ERROR_MAX);
+    expect(found.steps[1]!.error!.startsWith("refused x")).toBe(true);
+    expect(runSteps(ws.db, 9999)).toBeUndefined();
+  });
+
+  it("finds an older run's steps by its chat and window, and leaves a run that named its own alone", () => {
+    const old = runs.start("chat", "c1");
+    step(undefined, "files.read");
+    step(undefined, "files.write", true);
+    step(undefined, "elsewhere", false, "c2");
+    runs.finish(old, "ok");
+    clock += 10;
+    step(undefined, "after");
+    const named = runs.start("chat", "c1");
+    step(named, "files.read");
+    clock += 1;
+    step(undefined, "route.call");
+    runs.finish(named, "ok");
+
+    const [late, early] = timeline(ws.db).runs;
+    expect([early!.steps, early!.failedSteps]).toEqual([2, 1]);
+    expect(late!.steps).toBe(1);
+    expect(runSteps(ws.db, old)!.steps.map((s) => s.runId)).toEqual([old, old]);
+    expect(runSteps(ws.db, named)!.total).toBe(1);
+  });
+
+  it("pages by id, and keeps only the failed when asked", () => {
+    const ids = Array.from({ length: 5 }, (_, i) => {
+      const id = runs.start("chat", `c${i}`);
+      runs.finish(id, i % 2 === 0 ? "error" : "ok", i % 2 === 0 ? "boom" : null);
+      return id;
+    });
+    const first = timeline(ws.db, { limit: 2 });
+    expect(first.runs.map((r) => r.id)).toEqual([ids[4], ids[3]]);
+    const second = timeline(ws.db, { limit: 2, before: first.before! });
+    expect(second.runs.map((r) => r.id)).toEqual([ids[2], ids[1]]);
+    expect(timeline(ws.db, { limit: 2, before: second.before! })).toEqual({ runs: [expect.objectContaining({ id: ids[0] })], before: null });
+    expect(timeline(ws.db, { failed: true }).runs.map((r) => r.id)).toEqual([ids[4], ids[2], ids[0]]);
+  });
+});

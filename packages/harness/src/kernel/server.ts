@@ -62,6 +62,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
+import { runSteps, timeline, TIMELINE_PAGE } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -1706,6 +1707,26 @@ export async function handleApiRequest(
     return ok(
       onlyFailed ? kernel.runs.failures(limit) : kernel.runs.recent(limit),
     );
+  }
+
+  if (method === "GET" && path === "/api/runs/timeline") {
+    // Runs on their own, a page at a time, each with the runs it held and its steps counted; steps are read when one is opened.
+    const q = queryParams(req.url);
+    const before = Number(q.get("before"));
+    return ok(
+      timeline(kernel.workspace.db, {
+        ...(Number.isInteger(before) && before > 0 ? { before } : {}),
+        limit: clampLimit(q.get("limit"), TIMELINE_PAGE),
+        failed: q.get("failed") === "1",
+      }),
+    );
+  }
+
+  if (method === "GET" && path === "/api/runs/steps") {
+    const id = Number(queryParams(req.url).get("id"));
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    const found = runSteps(kernel.workspace.db, id);
+    return found ? ok(found) : { status: 404, body: { error: "no such run" } };
   }
 
   if (method === "GET" && path === "/api/failed") {

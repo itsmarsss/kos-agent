@@ -50,6 +50,18 @@ describe("GuardedTools", () => {
     expect(isAttended()).toBe(true);
   });
 
+  it("keeps the run on each call's audit row, a refused call's too, on either engine's path", async () => {
+    registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => "ok");
+    await guarded({ conversationId: "c1", runId: 41 }).execute("probe", {});
+    await guarded({ conversationId: "c1", runId: 41, halted: () => true }).execute("probe", {});
+    await guarded({ conversationId: "c1" }).execute("probe", {});
+    expect(audit.recent().map((r) => [r.isError, r.runId])).toEqual([
+      [false, null],
+      [true, 41],
+      [false, 41],
+    ]);
+  });
+
   it("tells a tool the turn is the owner's only when its door said so, and never an unattended one's", async () => {
     registry.register({ name: "whose", description: "w", inputSchema: { type: "object" } }, () => (isOwnerTurn() ? "owner" : "not"));
     expect((await guarded({ conversationId: "c1", owner: true }).execute("whose", {})).content).toBe("owner");

@@ -8,6 +8,7 @@ import { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
 import { RunsLog } from "../ops/runs.js";
 import { Workspace } from "../store/workspace.js";
+import { ranIn } from "./caller.js";
 import { CronService, type CronServiceDeps } from "./cronservice.js";
 
 describe("CronService", () => {
@@ -101,6 +102,18 @@ describe("CronService", () => {
     await service().fire(j.id);
     await new Promise((r) => setTimeout(r, 0));
     expect(log).toContain("finish:7:error:Stopped before it finished: the SDK process exited");
+  });
+
+  it("runs the job inside its run, so the turn and the steps it starts nest under it", async () => {
+    const j = job("tidy");
+    let within: number | undefined;
+    runResult = async () => {
+      within = ranIn.getStore();
+      return { ran: true, type: "actions", results: [] };
+    };
+    await service().fire(j.id);
+    expect(within).toBe(7);
+    expect(ranIn.getStore()).toBeUndefined();
   });
 
   it("puts a run on the record and tells the caretaker it went well", async () => {

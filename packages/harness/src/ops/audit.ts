@@ -4,7 +4,7 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Db } from "../store/db.js";
 import type { RiskTier } from "../risk/tiers.js";
 import type { StepTally } from "./outcome.js";
-import { caller, turn } from "../kernel/caller.js";
+import { caller, ranIn, turn } from "../kernel/caller.js";
 
 export interface AuditEntry {
   tool: string;
@@ -23,6 +23,8 @@ export interface AuditEntry {
   conversationId?: string;
   /** The turn that made the call; the calling turn's when not said. */
   turnId?: string;
+  /** The run the call is a step of; the calling work's when not said. */
+  runId?: number;
 }
 
 export interface AuditRecord {
@@ -38,6 +40,8 @@ export interface AuditRecord {
   decidedVia: DecidedVia | null;
   approvalId: number | null;
   conversationId: string | null;
+  /** The run it is a step of; null for a call outside any run, and for one kept before runs were named. */
+  runId: number | null;
   createdAt: number;
 }
 
@@ -74,6 +78,7 @@ interface Row {
   decided_via: string | null;
   approval_id: number | null;
   conversation_id: string | null;
+  run_id?: number | null;
   created_at: number;
 }
 
@@ -90,6 +95,7 @@ function toRecord(row: Row): AuditRecord {
     decidedVia: row.decided_via ?? null,
     approvalId: row.approval_id ?? null,
     conversationId: row.conversation_id ?? null,
+    runId: row.run_id ?? null,
     createdAt: row.created_at,
   };
 }
@@ -111,6 +117,17 @@ export function ensureAuditSchema(db: Db): void {
   if (!columns.some((c) => c.name === "approval_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN approval_id INTEGER`);
   // Which turn made a call: two turns of one chat (a scheduled run waiting on the owner, the next run) are then told apart.
   if (!columns.some((c) => c.name === "turn_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN turn_id TEXT`);
+  // The run each call is a step of, so a run's steps are read by its id and not guessed from its chat and time.
+  if (!columns.some((c) => c.name === "run_id")) {
+    db.transaction(() => {
+      db.exec(`ALTER TABLE audit_log ADD COLUMN run_id INTEGER`);
+      // A turn's id has been its run's id since turns were kept, so those calls are named exactly; older ones stay null and are read by chat and time.
+      db.exec(`UPDATE audit_log SET run_id = CAST(turn_id AS INTEGER) WHERE turn_id IS NOT NULL AND turn_id != '' AND turn_id NOT GLOB '*[^0-9]*'`);
+    })();
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_run ON audit_log (run_id) WHERE run_id IS NOT NULL`);
+  // Calls with no run, by chat and time: how a run from before run ids finds its steps.
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun ON audit_log (conversation_id, created_at) WHERE run_id IS NULL`);
 }
 
 /**
@@ -148,8 +165,8 @@ export class AuditLog {
     const result = this.redact(entry.result);
     const info = this.db
       .prepare(
-        `INSERT INTO audit_log (tool, args, result, is_error, risk_tier, user_id, approved_by, decided_via, approval_id, conversation_id, turn_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO audit_log (tool, args, result, is_error, risk_tier, user_id, approved_by, decided_via, approval_id, conversation_id, turn_id, run_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.tool,
@@ -163,6 +180,7 @@ export class AuditLog {
         entry.approvalId ?? null,
         entry.conversationId ?? caller.getStore() ?? null,
         entry.turnId ?? turn.getStore() ?? null,
+        entry.runId ?? ranIn.getStore() ?? null,
         this.now(),
       );
     return Number(info.lastInsertRowid);

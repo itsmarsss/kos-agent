@@ -94,6 +94,14 @@ export function ownWordsOn(surface: string): string | undefined {
 export const turn = new AsyncLocalStorage<string>();
 
 /**
+ * The run the current work is part of: its row in the runs log. A turn's
+ * calls are its own run's; a schedule's run holds the turn it starts, and
+ * a call outside any turn (a job's fixed actions) the run that made it. The
+ * audit keeps it on each call, so a run's steps are read by its id.
+ */
+export const ranIn = new AsyncLocalStorage<number>();
+
+/**
  * The stop of the turn making the current call. A tool that runs something
  * which outlives a promise (a child process) ends it when this aborts, so
  * pressing Stop leaves nothing running behind the turn.

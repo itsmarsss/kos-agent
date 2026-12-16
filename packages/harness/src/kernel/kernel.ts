@@ -155,7 +155,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, ranIn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -1427,7 +1427,9 @@ export class Kernel {
     if (this.killSwitch.halted) return { reply: "KOS is halted (kill switch engaged).", halted: true };
     {
       // Kept with the chat it ran in, so a run in the log leads to its chat.
-      const runId = this.runs.start("chat", sessionId);
+      // Inside the run that started it while that run is going (a schedule's, or a turn that passed work on); a finished one is a stale context, not a parent.
+      const within = ranIn.getStore();
+      const runId = this.runs.start("chat", sessionId, within !== undefined && this.runs.get(within)?.status === "running" ? within : null);
       this.turnMarks.set(runId, this.audit.lastId());
       const turnId = String(runId);
       // Who this turn is to the fences: attended unless the harness started it
@@ -1526,6 +1528,7 @@ export class Kernel {
           // The owner's calendar goes where their accounts go: nowhere others read the answer.
           ...(ownersAlone ? {} : { withhold: [CONNECTIONS_FAMILY, CALENDAR_FAMILY] }),
           turnId,
+          runId,
           signal: stop.signal,
           // A schedule's prompt, a blob's own timer, a guest: the owner did not start this one.
           attended,
@@ -5066,6 +5069,8 @@ export class Kernel {
     conversationId?: string;
     /** The turn making the calls. */
     turnId?: string;
+    /** The run the calls are steps of. */
+    runId?: number;
     /** Hard allow-list from the conversation, when it is a scoped agent. */
     allow?: string[];
     /** Families withheld whatever the allow-list says. */
@@ -5121,6 +5126,7 @@ export class Kernel {
       // so. Scoping is for the many-modules case it was written for.
       ...(opts.conversationId ? { conversationId: opts.conversationId } : {}),
       ...(opts.turnId ? { turnId: opts.turnId } : {}),
+      ...(opts.runId !== undefined ? { runId: opts.runId } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
       permissions: this.permissions,
       browseGrants: this.browseGrants,
