@@ -333,6 +333,7 @@ export {
   type ChatModeName,
 } from "./chatmode.js";
 export {
+  briefModel,
   effectivePick,
   engineModel,
   ENGINE_SIGNED_OUT,

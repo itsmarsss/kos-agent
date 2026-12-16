@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
+import { briefModel, effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
 
 import { api, type Conversation } from "./api.js";
 import { hrefFor } from "./routes.js";
@@ -25,10 +25,6 @@ export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
 const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
 
-/** A model's name without what it adds after: "Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)" is "Sonnet 5". */
-export function briefModel(label: string): string {
-  return label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
-}
 
 function openModels(): void {
   window.location.hash = MODELS_HREF;

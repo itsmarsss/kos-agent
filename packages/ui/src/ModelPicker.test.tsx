@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Conversation } from "./api.js";
-import { briefModel, MODELS_HREF, ModelPicker } from "./ModelPicker.js";
+import { briefModel } from "@kos/shared";
+
+import { MODELS_HREF, ModelPicker } from "./ModelPicker.js";
 
 afterEach(() => {
   cleanup();
