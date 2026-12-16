@@ -20,7 +20,7 @@ import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKos
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
-import { DEFAULTS, SENT_THEME_KEY, asksFirst, isHidden, readSettings, siteOf, themeOf, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, SENT_THEME_KEY, asksFirst, isHidden, readChosen, readSettings, siteOf, storedOf, themeOf, type Chosen, type ExtensionSettings } from "./settings.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
 
 /**
@@ -143,6 +143,8 @@ const handFrames = new HandFrames((target, method, params) => chrome.debugger.se
 
 let pairings: Paired[] = [];
 let settings: ExtensionSettings = DEFAULTS;
+/** What of the settings the owner chose, all that is stored: the rest follow the defaults. */
+let chosen: Chosen = {};
 /** The dashboard's theme of the KOS the toolbar speaks of, as the pages are told it; none before that KOS has sent one. */
 let sentTheme: DashboardTheme | undefined;
 /** KOS the owner disconnected, kept across the worker's sleeps. */
@@ -237,7 +239,8 @@ async function load(): Promise<void> {
     await chrome.storage.local.remove("paired");
     note(`moved the one pairing, ${hostOf(pairings[0]!)}, into the list`);
   }
-  settings = readSettings(local["settings"]);
+  chosen = readChosen(local["settings"]);
+  settings = readSettings(chosen);
   sentTheme = readDashboardTheme(local[SENT_THEME_KEY]);
   held = new Set(Array.isArray(local["held"]) ? (local["held"] as unknown[]).filter((v): v is string => typeof v === "string") : []);
   const kept = await chrome.storage.session.get(["handed", "bar", HELD_KEY, ENDED_KEY, WAITING_KEY, TAINTS_KEY]);
@@ -321,7 +324,7 @@ function area(of: chrome.storage.StorageArea): Kept {
 }
 
 const savePairings = (): Promise<void> => chrome.storage.local.set({ pairings });
-const saveSettings = (): Promise<void> => chrome.storage.local.set({ settings });
+const saveSettings = (): Promise<void> => chrome.storage.local.set({ settings: storedOf({ ...chosen, askFirst: settings.askFirst }) });
 const saveHeld = (): Promise<void> => chrome.storage.local.set({ held: [...held] });
 const saveHanded = (): Promise<void> => chrome.storage.session.set({ handed: [...handed] });
 const saveTaints = (): Promise<void> => chrome.storage.session.set({ [TAINTS_KEY]: Object.fromEntries(taints) });
@@ -1743,8 +1746,14 @@ async function setAskFirst(id: string, on: boolean): Promise<void> {
   note(`${hostOf(pairingOf(id) ?? { url: id })}: ${on ? "asks here first" : "its approvals decide"}`);
 }
 
+/** The owner chose these: kept as chosen, and the settings follow. */
+function chooseSettings(patch: Record<string, unknown>): void {
+  chosen = readChosen(storedOf({ ...chosen, ...patch, askFirst: settings.askFirst }));
+  settings = readSettings(chosen);
+}
+
 async function changeSettings(patch: Record<string, unknown>): Promise<void> {
-  settings = readSettings({ ...settings, ...patch, askFirst: settings.askFirst });
+  chooseSettings(patch);
   await saveSettings();
   await badge();
   await paint();
@@ -1754,13 +1763,13 @@ async function changeSettings(patch: Record<string, unknown>): Promise<void> {
 async function hide(text: string): Promise<void> {
   const site = siteOf(text);
   if (!site) throw new Error("That is not a site. Type one like example.com.");
-  settings = readSettings({ ...settings, hiddenSites: [...settings.hiddenSites, site] });
+  chooseSettings({ hiddenSites: [...settings.hiddenSites, site] });
   await saveSettings();
   note(`hid ${site}`);
 }
 
 async function unhide(site: string): Promise<void> {
-  settings = readSettings({ ...settings, hiddenSites: settings.hiddenSites.filter((s) => s !== site) });
+  chooseSettings({ hiddenSites: settings.hiddenSites.filter((s) => s !== site) });
   await saveSettings();
 }
 

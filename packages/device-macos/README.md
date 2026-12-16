@@ -102,10 +102,9 @@ hoc.
 
 - Every session is allowed here first, unless you turn off Ask before each
   session on that KOS's card; then that KOS's approval queue decides instead.
-- Touch the mouse, trackpad or keyboard and KOS pauses. Resume or Stop from
-  the bar at the top of the screen, or from the menu. Settings, What pauses
-  KOS sets how much of a move it takes: any move, a real move (the default), or
-  only clicks and keys.
+- Click or type and KOS pauses. Resume or Stop from the bar at the top of the
+  screen, or from the menu. Settings, What pauses KOS sets how much it takes:
+  any move, a real move, or only clicks and keys (the default).
 - Password fields are never typed into. Apps under Hidden from KOS are left out
   of what KOS sees and cannot be clicked or typed in; password managers are
   there from the start.

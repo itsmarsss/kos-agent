@@ -16,7 +16,7 @@ import DeviceUI
 final class OwnerInputMonitor {
   private static let travelWindow: TimeInterval = 0.5
 
-  private var takeover = Takeover.deliberate
+  private var takeover = Takeover.standard
 
   private var monitors: [Any] = []
   private var graceUntil = Date.distantPast

@@ -8,6 +8,10 @@
  * first, and the theme. Nothing KOS sends reaches them; only the
  * extension's own pages change them, and what is stored is read through
  * here, so a bad value is the default rather than a surprise.
+ *
+ * What is stored is only what the owner chose: a setting never chosen is
+ * absent and follows the default, so a changed default reaches exactly the
+ * owners who never chose.
  */
 
 import { readDashboardTheme, type ThemeMode } from "@kos/shared/design";
@@ -66,9 +70,9 @@ export const CHOICES = {
 export const DEFAULT_HIDDEN = ["1password.com", "bitwarden.com", "lastpass.com", "dashlane.com", "keepersecurity.com"];
 
 export const DEFAULTS: ExtensionSettings = {
-  longestMinutes: 120,
+  longestMinutes: 60,
   promptWaitSeconds: 60,
-  idleMinutes: 5,
+  idleMinutes: 3,
   takeover: "clicksAndKeys",
   connectOnStart: true,
   timeOnIcon: true,
@@ -100,6 +104,30 @@ export function readSettings(raw: unknown): ExtensionSettings {
     theme: THEME_CHOICES.find((t) => t === r["theme"]) ?? DEFAULTS.theme,
   };
 }
+
+/** The settings the owner chose, as stored: one never chosen is absent. */
+export type Chosen = Partial<ExtensionSettings>;
+
+/** The stored shape since only chosen settings are kept. */
+export const STORED_VERSION = 2;
+
+/**
+ * The defaults before version 2. Every save then wrote every setting, chosen
+ * or not, so a stored value equal to one of these cannot be told from one
+ * never chosen; it is taken as never chosen, so it moves to today's default.
+ */
+const OLD_DEFAULTS: Chosen = { longestMinutes: 120, idleMinutes: 5 };
+
+/** The owner's choices from what was stored, each checked; an older full record keeps all but its untouched old defaults. */
+export function readChosen(raw: unknown): Chosen {
+  const r: Record<string, unknown> = isRecord(raw) ? { ...raw } : {};
+  if (r["version"] !== STORED_VERSION) for (const [key, value] of Object.entries(OLD_DEFAULTS)) if (r[key] === value) delete r[key];
+  const read = readSettings(r);
+  return Object.fromEntries(Object.keys(DEFAULTS).filter((key) => key in r).map((key) => [key, read[key as keyof ExtensionSettings]])) as Chosen;
+}
+
+/** What to store for the owner's choices. */
+export const storedOf = (chosen: Chosen): Record<string, unknown> => ({ ...chosen, version: STORED_VERSION });
 
 /** Whether a KOS asks here before each session: yes unless the owner said otherwise for it. */
 export function asksFirst(settings: ExtensionSettings, kos: string): boolean {

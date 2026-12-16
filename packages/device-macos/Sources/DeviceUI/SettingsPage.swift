@@ -68,8 +68,8 @@ struct SettingsPage: View {
           }
           Hairline()
           SwitchRow(
-            "Connect when KOS for Mac opens",
-            model.connectWhenOpened ? "Each KOS can reach this Mac as soon as it opens." : "Off: each waits for Connect, so KOS cannot reach this Mac until you say.",
+            "Connect when opened",
+            model.connectWhenOpened ? "Each KOS can reach this Mac as soon as KOS for Mac opens." : "Off: each waits for Connect, so KOS cannot reach this Mac until you say.",
             isOn: model.connectWhenOpened, set: model.actions.setConnectWhenOpened)
           Hairline()
           SwitchRow(
@@ -78,7 +78,7 @@ struct SettingsPage: View {
             isOn: model.sounds, set: model.actions.setSounds)
           Hairline()
           SwitchRow(
-            "Time left in the menu bar", "Beside the KOS for Mac icon, while a session runs.",
+            "Show time left", "In the menu bar, beside the KOS for Mac icon, while a session runs.",
             isOn: model.timeInMenuBar, set: model.actions.setTimeInMenuBar)
         }
       }

@@ -25,6 +25,16 @@ public enum Takeover: String, CaseIterable, Sendable {
   /// Only a click or a key; moving the pointer and scrolling never do.
   case clicksAndKeys
 
+  /// What an owner who never chose gets, on the Mac as in Chrome.
+  public static let standard = Takeover.clicksAndKeys
+
+  /// The owner's choice as kept: one they made stays theirs; none kept, or
+  /// one this version does not know, is the standard. Nothing is kept until
+  /// they choose, so a changed standard reaches only those who never chose.
+  public init(kept: String?) {
+    self = kept.flatMap(Takeover.init(rawValue:)) ?? .standard
+  }
+
   public var label: String {
     switch self {
     case .anyMove: return "Any move"
@@ -241,7 +251,7 @@ public final class HomeModel: ObservableObject {
   @Published public var idleMinutes = 3
   @Published public var openAtLogin: LoginState = .off
   @Published public var connectWhenOpened = true
-  @Published public var takeover: Takeover = .deliberate
+  @Published public var takeover: Takeover = .standard
   @Published public var pace: Pace = .shown
   @Published public var sounds = true
   @Published public var timeInMenuBar = true
