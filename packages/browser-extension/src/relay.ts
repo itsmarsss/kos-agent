@@ -150,11 +150,10 @@ function sharedHost(host: string): boolean {
  * Whether a page is a paired KOS's own: its dashboard, its API or its
  * sites. A name KOS is reached by (a tailnet's, a tunnel's) is KOS's on
  * every port, its sites beside its dashboard. On a loopback name or an
- * address, where the owner's other programs answer too, only KOS's own
- * ports are: the dashboard and the sites after it, and from a pairing by
- * the Wi-Fi listener (the dashboard's port plus two) the two before it.
- * KOS never drives its own pages in the owner's Chrome, where the owner is
- * signed in to them: an injected step could approve its own asks.
+ * address, where the owner's other programs answer too, only the paired
+ * origin's port and the sites' after it (KOS's default) are. KOS never
+ * drives its own pages in the owner's Chrome, where the owner is signed in
+ * to them: an injected step could approve its own asks.
  */
 export function isKosPage(url: string, kos: readonly string[]): boolean {
   const page = placeOf(url);
@@ -162,7 +161,7 @@ export function isKosPage(url: string, kos: readonly string[]): boolean {
   return kos.some((k) => {
     const paired = placeOf(k);
     if (!paired || paired.host !== page.host) return false;
-    return !sharedHost(page.host) || (page.port >= paired.port - 2 && page.port <= paired.port + 1);
+    return !sharedHost(page.host) || page.port === paired.port || page.port === paired.port + 1;
   });
 }
 

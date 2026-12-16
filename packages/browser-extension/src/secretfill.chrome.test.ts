@@ -29,6 +29,22 @@ const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 
 const DIST = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
 const BUILT = existsSync(join(DIST, "worker.js"));
 
+/**
+ * The KOS this Chrome pairs to: the same answers as the pages' server, on a
+ * port of its own whose sites port is not the pages'. KOS for Chrome never
+ * works on a paired KOS's own pages, its dashboard's port or its sites'.
+ */
+async function kosBeside(pages: Server): Promise<Server> {
+  const pagesPort = (pages.address() as AddressInfo).port;
+  for (;;) {
+    const kos = createServer((req, res) => pages.emit("request", req, res));
+    await new Promise<void>((r) => kos.listen(0, "127.0.0.1", r));
+    const port = (kos.address() as AddressInfo).port;
+    if (port !== pagesPort && port + 1 !== pagesPort) return kos;
+    await new Promise((r) => kos.close(r));
+  }
+}
+
 const rand = (n: number): string => [...randomBytes(n)].map((b) => (b % 36).toString(36)).join("");
 const PASSWORD = `Pw-${rand(14)}`;
 const CARD = `4${Array.from({ length: 15 }, () => Math.floor(Math.random() * 10)).join("")}`;
@@ -142,6 +158,8 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
   const host = generateKeyPairSync("ed25519");
   const hostRaw = host.publicKey.export({ format: "der", type: "spki" }).subarray(12);
   let site: Server;
+  /** The KOS this Chrome pairs to, apart from the pages. */
+  let kos: Server;
   let pay: Server;
   /** A server of another site than the page's (localhost beside 127.0.0.1): Chrome puts its frames in a process of their own. */
   let cross: Server;
@@ -253,7 +271,10 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
       if (req.url === "/checkout-sw") return void res.writeHead(200, { "content-type": "text/html" }).end(CHECKOUT(crossBase).replace("/elements", "/sw/elements"));
       res.writeHead(200, { "content-type": "text/html" }).end(PAGE(payBase));
     });
-    sockets = new WebSocketServer({ server: site, path: "/api/devices/socket" });
+    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
+    kos = await kosBeside(site);
+    sockets = new WebSocketServer({ server: kos, path: "/api/devices/socket" });
     sockets.on("connection", (ws) => {
       const challenge = randomBytes(32).toString("base64");
       ws.send(JSON.stringify({ t: "challenge", protocol: 1, nonce: challenge }));
@@ -270,8 +291,6 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
         else if (m["t"] === "reply") replies.get(Number(m["id"]))?.(m);
       });
     });
-    await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
-    base = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 
     profile = mkdtempSync(join(tmpdir(), "kos-secretfill-"));
     const port = await freePort();
@@ -293,7 +312,7 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
       await devtools.send("Page.reload", {}, popup).catch(() => undefined);
       await new Promise((r) => setTimeout(r, 200));
     }
-    const link = `kos-device://pair?url=${encodeURIComponent(base)}&code=test-code`;
+    const link = `kos-device://pair?url=${encodeURIComponent(`http://127.0.0.1:${(kos.address() as AddressInfo).port}`)}&code=test-code`;
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(link)}, name: "Test Chrome" })`)).toMatchObject({ ok: true });
     await until(() => device !== undefined);
     // Its approvals decide: the session starts without the consent window.
@@ -317,7 +336,7 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
       await exited;
     }
     sockets?.close();
-    for (const s of [site, pay, cross]) {
+    for (const s of [site, kos, pay, cross]) {
       s?.closeAllConnections();
       s?.close();
     }
