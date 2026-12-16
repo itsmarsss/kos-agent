@@ -329,6 +329,7 @@ could have triggered.
 | Dec 15 | VM review | L | Tailscale's HTTPS certificate puts the VM's and tailnet's names in public Certificate Transparency logs. | A machine name that says nothing; serve only, never funnel. |
 | Dec 15 | VM review | L | Behind docker-proxy and `tailscale serve` every device reaches KOS from one address, so none is told apart by it. | The dashboard token on every request (no write key in the container), pairing keys per device, ports on 127.0.0.1, a Tailscale policy limited to the owner's devices. |
 | Dec 15 | #660 audit | M | In the container `envFilePath()` fell back to `~/.kos/env`, now in the persisted home: Settings, Providers would write a lasting key file there, outliving the host's env file and its rotations, and the sync script would have carried a Mac's `~/.kos/env` across. | `KOS_ENV_FILE=/tmp/kos.env` pinned by the image and the compose file, so the container never reads or keeps `~/.kos/env`; the sync skips `env` and `env.*`. |
+| Dec 15 | feat/remember-browser | M | Asking for the 64-hex token in every new tab pushed the owner to keep it somewhere a script could read. A remembered browser's cookie is the token's equal until revoked. | A cookie of its own, never the token: HttpOnly, SameSite=Strict, `__Host-` and Secure over https, counted only from the dashboard's own origin and with its Origin on a change; kept as an HMAC keyed by the token, 90 days from last use, revocable in Settings and `kos sessions`, all signed out by a new token. |
 | Dec 15 | #660 audit | L | The sync copied `~/.kos/device-lan.pem`, the Mac's Wi-Fi listener certificate and key, to the VM. | Excluded: it belongs to the Mac's address. |
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
 | Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
@@ -544,6 +545,63 @@ in the review before the move:
   token; devices are told apart by their pairing keys, never by address;
   ports bound to 127.0.0.1 only and Tailscale's access policy limited to
   the owner's devices.
+
+## Remembered browsers
+
+With `KOS_DASHBOARD_TOKEN` set, a browser the owner signs in with Remember
+this browser ticked gets a cookie, so a new tab or a restarted browser does
+not ask for the token again (docs/setup.md, 5d, Signing in). The cookie
+holds a random id and 32-byte secret of its own, never the token, and is
+set only by `POST /api/browser-sessions` for a request that sent the token
+itself: a wrong token is refused before anything is made (the token check
+compares in constant time), and a cookie cannot mint another session.
+KOS keeps HMAC-SHA256 of the id and secret keyed by the token, with the
+browser's name, when it was made and last used, and when it lapses (90
+days after its last use), in `~/.kos/browser-sessions.json` (0600, beside
+the write key; `-<port>` for another port). A copy of the file opens
+nothing; a row written into it without the token matches no cookie; a new
+token matches none of the rows, and they are dropped at the next start.
+What it does and does not hold:
+
+- **Theft of the cookie is theft of the token (M), until revoked.** In
+  that browser the cookie reads and changes everything the token does,
+  for up to 90 days from its last use. Mitigations: Settings, Network
+  lists every remembered browser with Revoke, and Sign out this browser;
+  `kos sessions list|revoke <id>|revoke-all`; a new token signs every
+  browser out; Remember can be unticked on a computer that is not the
+  owner's.
+- **Reachable only over the tailnet.** On the VM the dashboard is served
+  only by `tailscale serve`, to the owner's devices. Over https the cookie
+  is `Secure` under the `__Host-` name, so a browser sends it only over
+  https to that exact host, and no subdomain can set or shadow it. KOS
+  decides https by `X-Forwarded-Proto` or by the page's own Origin, which
+  a browser sends on the POST that makes the cookie; a caller lying about
+  it can only make the cookie stricter.
+- **No script reads it.** It is HttpOnly. Artifacts and widgets' markup
+  run in `srcdoc` frames sandboxed to `allow-scripts`, without
+  `allow-same-origin`: an opaque origin, which can neither read the
+  dashboard's cookies nor send them. Their requests are cross-site, so
+  `SameSite=Strict` withholds the cookie, and KOS also counts a cookie
+  only on a request whose `Sec-Fetch-Site` is `same-origin` or `none`
+  (the dashboard's own page, the address bar). Checked in Chrome: a
+  sandboxed frame's read was 401 and its change 403 while the page itself
+  stayed signed in. A same-origin frame without a sandbox (the PDF
+  viewer) could already read the tab's token from `sessionStorage`; the
+  cookie adds nothing there.
+- **The sites port shares the host.** Cookies are not kept apart by port,
+  so the browser also sends the cookie to the sites server
+  (`<vm>:8443`). It never reaches an app: the proxy strips `cookie` with
+  the other proofs (`forwardable`), and nothing logs request headers. A
+  site's page cannot read it (HttpOnly), and its requests to the dashboard
+  are `same-site`, not `same-origin`, so the cookie counts for nothing.
+- **Changes still need the dashboard's Origin.** A change proved by the
+  cookie must carry an Origin, and `crossSiteWrite` holds it to the
+  dashboard's own host, as for any change; one with none is refused.
+- **The container's tools can read `~/.kos` (H, above).** They can read
+  the session file, which holds only HMACs, and rewrite it, which forges
+  nothing without the token; but they can read the token itself from
+  `/proc/1/environ`, so the file adds no reach. The fix is the uid split
+  above.
 
 ## Prompt injection
 
