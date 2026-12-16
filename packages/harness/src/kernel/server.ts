@@ -113,6 +113,7 @@ import { saveProfile } from "./profile.js";
 import { isInside, isWritableKey, WRITABLE_SETTINGS } from "../secrets/envfile.js";
 import { keyStoreOf, KeyStoreError, maskedKeys, saveSettingsKeys } from "../secrets/keystore.js";
 import type { Verifiers } from "../secrets/verifiers.js";
+import type { KosVersion } from "../update/version.js";
 import { contextWindowFor } from "../models/windows.js";
 
 export interface ApiRequest {
@@ -202,6 +203,13 @@ export interface DashboardServerOptions {
   host?: string;
   /** Hosted-mode metadata for /api/health and /api/status (daemon). */
   meta?: DaemonMeta;
+  /**
+   * The commit KOS was built from, and a newer one whose checks passed when
+   * the VM's updater has seen one (update/files.ts), for /api/status: the
+   * sidebar and Settings, System show it. Read on each status, since the
+   * updater's file changes while KOS runs. Absent when nothing says.
+   */
+  version?: () => (KosVersion & { available?: { sha: string; count: number | null } }) | null;
   /**
    * The dotenv file this host reads, so the settings page can write it. Must
    * be outside the workspace; writing is refused otherwise.
@@ -816,6 +824,7 @@ export async function handleApiRequest(
   }
 
   if (method === "GET" && path === "/api/status") {
+    const version = options.version?.();
     return ok({
       halted: kernel.killSwitch.halted,
       queueDepth: kernel.queue.depth,
@@ -851,6 +860,7 @@ export async function handleApiRequest(
       // show it, rather than only in a log line at boot.
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
       host: hostFacts(options.opener ?? hostOpener(), options.contained),
+      ...(version ? { version } : {}),
     });
   }
 

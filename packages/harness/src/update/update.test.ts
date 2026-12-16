@@ -1,0 +1,189 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { Inference } from "../agent/loop.js";
+import { Kernel } from "../kernel/kernel.js";
+import { handleApiRequest } from "../kernel/server.js";
+import { SecretsRegistry } from "../secrets/secrets.js";
+import { availableUpdate, readUpdateConfig, readUpdateStatus, requestUpdate, saveUpdateConfig, updateNotice, updateView, UPDATER_STALE_MS } from "./files.js";
+import { updateRoutes } from "./routes.js";
+import { githubRepo, readVersion, versionFromCheckout, versionFromEnv, type KosVersion } from "./version.js";
+
+const OLD = "1111111111111111111111111111111111111111";
+const NEW = "2222222222222222222222222222222222222222";
+const NOW = 1_800_000_000_000;
+
+const version: KosVersion = { sha: OLD, short: "1111111", date: "2026-12-16T09:00:00.000Z", branch: "main", repo: "https://github.com/example/kos-agent" };
+
+let dir: string;
+
+/** A status as the host writes it: times in seconds. */
+function hostStatus(extra: Record<string, unknown> = {}): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "status.json"),
+    JSON.stringify({ v: 1, tick: NOW / 1000 - 60, enabled: true, hour: 4, tz: "Europe/Berlin", branch: "main", problem: null, state: "idle", detail: null, checkedAt: NOW / 1000 - 600, requested: null, available: null, last: null, ...extra }),
+  );
+}
+
+beforeEach(() => {
+  dir = join(mkdtempSync(join(tmpdir(), "kos-update-")), "update");
+});
+
+afterEach(() => {
+  rmSync(join(dir, ".."), { recursive: true, force: true });
+});
+
+describe("the version KOS runs", () => {
+  it("is the image's, from its build arguments", () => {
+    expect(versionFromEnv({ KOS_VERSION_SHA: NEW.toUpperCase(), KOS_VERSION_DATE: "2026-12-16T10:11:12+01:00", KOS_VERSION_BRANCH: "main", KOS_VERSION_REPO: "https://github.com/example/kos-agent.git" })).toEqual({
+      sha: NEW,
+      short: "2222222",
+      date: "2026-12-16T09:11:12.000Z",
+      branch: "main",
+      repo: "https://github.com/example/kos-agent",
+    });
+  });
+
+  it("is nothing from an image built without one, and keeps only what it can trust of the rest", () => {
+    expect(versionFromEnv({ KOS_VERSION_SHA: "" })).toBeNull();
+    expect(versionFromEnv({ KOS_VERSION_SHA: "abc" })).toBeNull();
+    expect(versionFromEnv({ KOS_VERSION_SHA: NEW, KOS_VERSION_DATE: "yesterday", KOS_VERSION_BRANCH: "a b", KOS_VERSION_REPO: "https://example.com/x/y" })).toMatchObject({ date: null, branch: null, repo: null });
+  });
+
+  it("is the checkout's on a Mac, when the image says nothing", () => {
+    const answers: Record<string, string> = {
+      "rev-parse -q --verify HEAD": OLD,
+      "log -1 --format=%cI": "2026-12-16T09:00:00Z",
+      "symbolic-ref -q --short HEAD": "main",
+      "remote get-url origin": "git@github.com:example/kos-agent.git",
+    };
+    const git = (_dir: string, args: string[]): string | undefined => answers[args.join(" ")];
+    expect(versionFromCheckout("/repo", git)).toEqual(version);
+    expect(readVersion({ KOS_VERSION_SHA: NEW }, "/repo", git)?.sha).toBe(NEW);
+    expect(readVersion({}, undefined, git)).toBeNull();
+    expect(versionFromCheckout("/repo", () => undefined)).toBeNull();
+  });
+
+  it("links only to GitHub", () => {
+    expect(githubRepo("https://github.com/example/kos-agent")).toBe("https://github.com/example/kos-agent");
+    expect(githubRepo("https://github.com/example/kos-agent/")).toBe("https://github.com/example/kos-agent");
+    expect(githubRepo("https://github.com.evil.example/x/y")).toBeNull();
+    expect(githubRepo("javascript:alert(1)")).toBeNull();
+  });
+});
+
+describe("the updater's files, on KOS's side", () => {
+  it("reads the host's status, its times in ms, and drops what is not its shape", () => {
+    hostStatus({ available: { sha: NEW, count: 3, ci: "success" }, last: { result: "updated", from: "x", to: NEW, started: 100, finished: 160, error: "line‮one\nline two" } });
+    const s = readUpdateStatus(dir);
+    expect(s).toMatchObject({ tick: NOW - 60_000, enabled: true, hour: 4, tz: "Europe/Berlin", state: "idle", available: { sha: NEW, count: 3, ci: "success" } });
+    expect(s?.last).toEqual({ result: "updated", from: null, to: NEW, started: 100_000, finished: 160_000, error: "line one line two" });
+
+    hostStatus({ state: "rm -rf" });
+    expect(readUpdateStatus(dir)).toBeNull();
+    writeFileSync(join(dir, "status.json"), "null");
+    expect(readUpdateStatus(dir)).toBeNull();
+    writeFileSync(join(dir, "status.json"), `{"v":1,"tick":1,"state":"idle","pad":"${"x".repeat(20_000)}"}`);
+    expect(readUpdateStatus(dir)).toBeNull();
+    rmSync(join(dir, "status.json"));
+    expect(readUpdateStatus(dir)).toBeNull();
+  });
+
+  it("writes a request of one shape, whole, owner-only", () => {
+    requestUpdate(dir, NOW);
+    const file = join(dir, "request.json");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 1, action: "update", at: NOW, by: "dashboard" });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expect(updateView(version, dir, NOW).requested).toBe(NOW);
+  });
+
+  it("keeps the nightly setting in the host's shape, on at 04:00 until set", () => {
+    expect(readUpdateConfig(dir)).toEqual({ enabled: true, hour: 4 });
+    expect(saveUpdateConfig(dir, { hour: 23 })).toEqual({ enabled: true, hour: 23 });
+    expect(saveUpdateConfig(dir, { enabled: false })).toEqual({ enabled: false, hour: 23 });
+    expect(JSON.parse(readFileSync(join(dir, "config.json"), "utf8"))).toEqual({ v: 1, enabled: false, hour: 23 });
+    expect(() => saveUpdateConfig(dir, { hour: 24 })).toThrow("0 to 23");
+    expect(() => saveUpdateConfig(dir, { hour: 3.5 })).toThrow("0 to 23");
+    expect(() => saveUpdateConfig(dir, { enabled: "yes" })).toThrow("true or false");
+    expect(readUpdateConfig(dir)).toEqual({ enabled: false, hour: 23 });
+  });
+
+  it("offers a newer commit only once its checks passed", () => {
+    hostStatus({ available: { sha: NEW, count: 2, ci: "pending" } });
+    expect(availableUpdate(version, readUpdateStatus(dir))).toBeNull();
+    hostStatus({ available: { sha: NEW, count: 2, ci: "success" } });
+    expect(availableUpdate(version, readUpdateStatus(dir))).toEqual({ sha: NEW, count: 2 });
+    expect(availableUpdate({ ...version, sha: NEW }, readUpdateStatus(dir))).toBeNull();
+  });
+
+  it("knows a host with an updater, and one gone quiet", () => {
+    expect(updateView(version, dir, NOW)).toMatchObject({ installed: false, running: false, status: null });
+    hostStatus();
+    expect(updateView(version, dir, NOW)).toMatchObject({ installed: true, running: true });
+    expect(updateView(version, dir, NOW + UPDATER_STALE_MS)).toMatchObject({ installed: true, running: false });
+  });
+
+  it("tells the owner of an update once, and of the locked vault", () => {
+    const updated = { last: { result: "updated", from: OLD, to: NEW, started: NOW / 1000 - 300, finished: NOW / 1000 - 30, error: null } };
+    hostStatus(updated);
+    const now = { ...version, sha: NEW, short: "2222222" };
+    expect(updateNotice(version, readUpdateStatus(dir), dir, true, NOW)).toBeNull();
+    expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)).toBe("KOS updated to 2222222. Unlock the vault.");
+    expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)).toBeNull();
+    rmSync(join(dir, "announced"));
+    expect(updateNotice(now, readUpdateStatus(dir), dir, false, NOW)).toBe("KOS updated to 2222222.");
+    rmSync(join(dir, "announced"));
+    // Old news is not told at a later restart.
+    expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW + 7 * 3_600_000)).toBeNull();
+    hostStatus({ last: { ...updated.last, result: "failed" } });
+    expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)).toBeNull();
+  });
+});
+
+describe("/api/update", () => {
+  const call = (method: string, path: string, body?: unknown) => updateRoutes(version, dir, () => NOW).handle({ method, path, ...(body ? { body } : {}) });
+
+  it("answers the version, and refuses Update now where no updater is", () => {
+    expect(call("GET", "/api/update")).toMatchObject({ status: 200, body: { version, installed: false } });
+    expect(call("POST", "/api/update/now")).toMatchObject({ status: 409 });
+    expect(existsSync(join(dir, "request.json"))).toBe(false);
+  });
+
+  it("asks the host to update, and keeps the nightly setting", () => {
+    hostStatus();
+    expect(call("POST", "/api/update/now")).toMatchObject({ status: 200, body: { requested: NOW } });
+    expect(call("POST", "/api/update/config", { hour: 2 })).toMatchObject({ status: 200, body: { config: { enabled: true, hour: 2 } } });
+    expect(call("POST", "/api/update/config", { hour: "2; reboot" })).toMatchObject({ status: 400 });
+    expect(call("GET", "/api/elsewhere")).toBeUndefined();
+  });
+});
+
+describe("/api/status's version", () => {
+  const stub: Inference = {
+    async generate() {
+      return { content: [{ type: "text", text: "hi" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
+    },
+  };
+  let root: string;
+  let kernel: Kernel;
+
+  beforeEach(async () => {
+    root = mkdtempSync(join(tmpdir(), "kos-update-ws-"));
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+  });
+
+  afterEach(() => {
+    kernel.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("carries the commit and a newer one waiting, and nothing when none is known", async () => {
+    const withUpdate = { ...version, available: { sha: NEW, count: 2 } };
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { version: () => withUpdate })).body).toMatchObject({ version: withUpdate });
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { version: () => null })).body).not.toHaveProperty("version");
+  });
+});

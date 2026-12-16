@@ -57,6 +57,12 @@ import {
   type OutboundMessage,
   type PendingAction,
   Verifiers,
+  availableUpdate,
+  readUpdateStatus,
+  readVersion,
+  updateDir,
+  updateNotice,
+  updateRoutes,
 } from "@kos/harness";
 import { createComputerUse, enginePanelModels, readApnsEnv, type Glance, type PanelArtifact, type PanelArtifacts, type PanelDeps, type PanelModels, type PanelPlaceOf } from "@kos/computer";
 import { KOS_SEED, drawingOf, lookOf } from "@kos/shared";
@@ -979,6 +985,14 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     workspace: kernel.workspace.root,
   };
 
+  /*
+   * The commit KOS runs: baked into the image in the container, read from
+   * the checkout this host runs from on a Mac (update/version.ts). The VM's
+   * updater says, in KOS's home, when a newer one passed its checks.
+   */
+  const kosVersion = readVersion(process.env, contained ? undefined : fileURLToPath(new URL("../../../", import.meta.url)));
+  const updates = updateDir();
+
   /** The dashboard as the server answers it, but for the token, which a phone's asks of it go without. */
   const dashboard: DashboardServerOptions = {
     ...(staticDir ? { staticDir } : {}),
@@ -990,9 +1004,14 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     verifiers: new Verifiers(join(homedir(), ".kos")),
     host: options.host,
     meta,
+    version: () => {
+      const available = kosVersion ? availableUpdate(kosVersion, readUpdateStatus(updates)) : null;
+      return kosVersion ? { ...kosVersion, ...(available ? { available } : {}) } : null;
+    },
     extensions: [
       computer.routes,
       webPush.routes,
+      updateRoutes(kosVersion, updates),
       secretsRoutes({
         vault,
         secrets: kernel.secrets,
@@ -1620,6 +1639,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    * the job was marked failing, the caretaker opened a fix chat for it, and
    * the chat found nothing wrong, at a model turn's cost, on every restart.
    */
+  // The first start on a commit the VM's updater moved KOS to: the owner hears it, and that the restart locked the vault.
+  const updated = updateNotice(kosVersion, readUpdateStatus(updates), updates, vault.status().state === "locked");
+  if (updated) kernel.caretaker.tell(updated);
+
   // What was waiting behind a turn when the last process stopped runs now,
   // or is named in its chat to send again.
   kernel.replayQueued();
