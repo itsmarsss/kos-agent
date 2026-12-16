@@ -807,7 +807,8 @@ p.list-loading { padding: 4px 0; }
 .ask-value-more { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 
 /* —— overlay scrollbars (OverlayScroll.ts): the native bar hidden, a thin thumb laid over the edge —— */
-.kos-scroll { scrollbar-width: none; }
+/* Its own stacking context, so a sticky head inside (z-index 3, say) stays under the thumb laid beside it. */
+.kos-scroll { scrollbar-width: none; isolation: isolate; }
 /* Safari before 18.2 has no scrollbar-width; this hides its bar. */
 .kos-scroll::-webkit-scrollbar { display: none; }
 /* Beside the element in its parent, low in the stack, so the menus and popovers around it stay above it.
