@@ -28,6 +28,12 @@ hands `@kos/browser` drives its own Chrome with.
    switch; one other work started (a schedule, a dispatch) ends with its turn
    unless `keep`.
 
+The same extension runs in KOS's cloud browser, a Chromium beside KOS on
+its server ([setup.md](setup.md) 5d, Cloud browser): its image writes a
+`cloud.json` beside the code (`src/cloud.ts`), so it reaches KOS on its own
+loopback, says it is the cloud browser, and leaves sessions to KOS's
+approvals. Every other build carries an empty one.
+
 To give KOS a tab you are on, click the KOS icon there and press Give this
 tab to KOS. The extension needs no access to your sites to work in a tab: it
 asks Chrome for the debugger, tabs, tab groups, the side panel and its own

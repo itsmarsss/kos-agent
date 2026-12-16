@@ -19,6 +19,15 @@ Two packages, one protocol:
   and proves itself as the others do, but offers KOS no screen, no input and
   no browser (see [A phone](#a-phone)).
 
+KOS's **cloud browser** is KOS for Chrome too, in a Chromium that runs
+beside KOS on a server (`docker/browser`, the Compose profile `browser`;
+[setup.md](setup.md) 5d, Cloud browser). It pairs and proves itself like
+any Chrome and says `"role": "cloud"` in its hello (see
+[Handshake](#handshake)); `chrome.start` with no Chrome named uses it while
+it is online, or the owner's Chrome, as Settings, Devices, KOS works in
+chooses (`browser`: `cloud`, the default, `owner` or `ask`). Its security:
+[security.md](security.md), The cloud browser.
+
 The computer KOS runs on and a laptop across the internet are the same case:
 KOS for Mac on the host Mac dials `127.0.0.1`, on the laptop it dials the
 server. The device always connects out, so nothing listens on it.
@@ -800,6 +809,10 @@ link for a phone over Wi-Fi adds `&pin=<pin>`, the certificate the phone pins
    `here` goes only to a Mac that proved it is here, and proves KOS is
    the one on this computer too; KOS for Mac answers the vault calls only
    on a line that carried it.
+
+`role`, from a Chrome only, is `"cloud"` when it is KOS's cloud browser;
+KOS keeps the last one said, so an offline one is still told apart, and it
+changes only which Chrome is preferred and how it is described.
 
 `build` is which build of the app this is, as its build stamped it (see
 [Builds and updates](#builds-and-updates)). An app that sends none, or one

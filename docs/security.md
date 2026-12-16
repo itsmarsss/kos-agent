@@ -333,6 +333,11 @@ could have triggered.
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
 | Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
+| Dec 16 | cloud browser | M | The cloud browser's profile on the VM holds the owner's signed-in sessions, readable by root, the docker group and backups. | Its own uid and 0700 folder; password manager and browser sign-in off by policy; account hosts refused under grants; sign in only where needed. Accepted. |
+| Dec 16 | cloud browser | M | Chromium's sandbox cannot run in the container without opening user namespaces in seccomp and AppArmor. | `--no-sandbox`, the container as the boundary: uid 10002, no capabilities, no-new-privileges, default seccomp and AppArmor, limits, root-owned extension. Accepted. |
+| Dec 16 | cloud browser | M | A viewer on the VM could hand the browser, and the sessions in it, to anyone who reaches it. | websockify basic auth on page and socket, password from its own env file, 127.0.0.1 only, `tailscale serve` HTTPS, owner-only policy; VNC on a 0600 socket, no port. |
+| Dec 16 | cloud browser | M, injection | A page KOS opens in the cloud browser could reach the cloud metadata service, the Docker host, other containers, KOS's sites or the tailnet. | Firewall before the capabilities drop: KOS's 4317 alone among private addresses, IPv6 off, `file://` blocked; `tag:kos` given no grant as a source. |
+| Dec 16 | cloud browser | L | A Chrome could claim to be the cloud browser. | Only a paired device's word; it picks the default Chrome and its description, nothing a session may do. |
 
 ## Connected accounts
 
@@ -544,6 +549,73 @@ in the review before the move:
   token; devices are told apart by their pairing keys, never by address;
   ports bound to 127.0.0.1 only and Tailscale's access policy limited to
   the owner's devices.
+
+## The cloud browser
+
+An always-on Chromium beside KOS on the VM (docs/setup.md 5d, Cloud
+browser): KOS for Chrome in a container of its own, paired like any
+device, with a noVNC viewer the owner watches and takes over in. What it
+holds and what holds it, from the review that came with it:
+
+- **Signed-in sessions live on the VM (M).** Whatever the owner signs in
+  to in the viewer stays in the Chromium profile (`/srv/kos/browser`),
+  cookies under Chromium's `basic` store, which is not encryption in any
+  real sense: root on the VM, the docker group, a backup of the folder and
+  anything that breaks into the container read them all. Mitigations: the
+  folder is uid 10002's, mode 0700, apart from KOS's; Chromium's password
+  manager and browser sign-in are off by policy, so no saved password or
+  Google account sits there; sign in only where KOS's work needs it; the
+  browsing grant still refuses banks, mail, admin, learning and account
+  hosts, and every rule (taint, grants, approvals, hidden sites, password
+  fields) is the same as for the owner's own Chrome. Removing the device
+  and the folder forgets them.
+- **No Chromium sandbox (M).** Chromium's sandbox needs unprivileged user
+  namespaces. Docker's default seccomp profile refuses them, and Ubuntu
+  24.04's AppArmor (`apparmor_restrict_unprivileged_userns`) refuses them
+  to an unconfined profile, so the choice was a custom seccomp profile and
+  an AppArmor profile allowing `userns`, or `--no-sandbox` with the
+  container as the boundary. Opening user namespaces to a container that
+  loads hostile pages widens the host kernel's attack surface for every
+  page it loads, to protect the one container's own data; the container
+  is chosen: a renderer that is broken into runs as uid 10002 with no
+  capabilities (dropped with the bounding set, `no-new-privileges`),
+  under Docker's default seccomp and AppArmor, 3 GB, 1.5 CPUs and 512
+  processes, and reaches the profile and nothing of KOS's. The extension's
+  code is root's in the image, so it cannot be changed from there. A
+  renderer exploit still reads the sessions above; that is the cost.
+- **The viewer's password (M).** noVNC is served by websockify with HTTP
+  basic auth over both the page and its socket (user `kos`, the password
+  from the browser's own env file, 16 characters or more), on 127.0.0.1
+  only, reached through `tailscale serve` over HTTPS and Tailscale's
+  policy, which admits the owner's devices alone. The VNC server listens
+  on no port: a unix socket mode 0600, which only websockify (the same
+  uid) opens. The password is never in KOS's env file, which KOS's
+  programs can read. Residual: websockify compares it in plain string
+  equality and counts no failed tries; the tailnet is the bound on who
+  may try.
+- **It cannot read KOS's data (L).** Separate container, uid and volume;
+  no workspace, no `/home/kos`, no Docker socket. On the compose network a
+  firewall set before it drops its capabilities (`docker/browser/init.sh`)
+  lets it reach KOS's dashboard port (4317) and nothing else private: not
+  KOS's sites (4318), not the Docker host, other containers, the cloud
+  metadata service at 169.254.169.254, the tailnet (100.64.0.0/10) or any
+  other private range; only the public internet. On 4317 it holds what any
+  paired device holds: pairing by code, the signed device socket; every
+  other route needs the dashboard token, which it does not have. `file://`
+  is blocked by policy, so no page or step reads its own disk.
+- **Plain http to KOS (L).** The extension refuses plain http to anything
+  but loopback and the tailnet; the cloud browser reaches KOS at
+  `http://127.0.0.1:4317` in its own container, forwarded by socat to
+  `kos:4317` over the compose network's bridge, which never leaves the VM.
+  `cloud.json`, written by the image, sets that address, and only a
+  loopback one is read; a pairing link's address is replaced by it, the
+  code still the proof.
+- **It says it is the cloud browser (L).** A paired Chrome's hello says
+  `role: "cloud"`, and KOS believes it, as it believes a device's name:
+  the word changes which Chrome a start with none named prefers and how it
+  is described, never what a session may do, what asks, or what a grant
+  covers. Its sessions start through KOS's approvals by default, since no
+  one is at its screen to answer an ask there.
 
 ## Prompt injection
 
