@@ -120,4 +120,21 @@ describe("an instant setting", () => {
     rerender(<Steps save={save} value={42} />);
     expect(shown()).toBe("42");
   });
+
+  it("falls back to what the host kept when the newest write fails after an older one landed", async () => {
+    let first: (n: number) => void = () => undefined;
+    let fail: (e: Error) => void = () => undefined;
+    const save = vi
+      .fn<(n: number) => Promise<number>>()
+      .mockImplementationOnce(() => new Promise<number>((resolve) => (first = resolve)))
+      .mockImplementationOnce(() => new Promise<number>((_, reject) => (fail = reject)));
+    render(<Steps save={save} />);
+    fireEvent.click(screen.getByText("Twenty"));
+    fireEvent.click(screen.getByText("Thirty"));
+    await act(async () => first(20));
+    await act(async () => fail(new Error("refused")));
+    await settle();
+    // The host keeps 20, from the first write: never the 10 from before both.
+    expect(shown()).toBe("20");
+  });
 });

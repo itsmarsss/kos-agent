@@ -72,6 +72,7 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
   const [devices, setDevices] = useState<PairedDevice[] | null>(null);
   const [showHidden, setShowHiddenState] = useState(readShowHidden);
   const howRef = useRef<Behaviour | null>(null);
+  const howSaves = useRef(0);
 
   const reload = useCallback(() => {
     void api.settings().then(
@@ -115,9 +116,12 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
   const saveHow = useCallback(async <K extends keyof Behaviour>(key: K, value: Behaviour[K]): Promise<Behaviour[K]> => {
     if (!howRef.current) throw new Error("Behaviour is not read yet");
     // Only what changed: the host merges it over what it keeps, so a change made while another is on its way never undoes it.
+    const mine = ++howSaves.current;
     const r = await api.saveBehaviour({ [key]: value });
-    howRef.current = r.behaviour;
-    setHowState(r.behaviour);
+    // The newest save's answer is the whole truth; an older one, answered late, moves only its own key.
+    const now: Behaviour = mine === howSaves.current || !howRef.current ? r.behaviour : { ...howRef.current, [key]: r.behaviour[key] };
+    howRef.current = now;
+    setHowState(now);
     return r.behaviour[key];
   }, []);
 

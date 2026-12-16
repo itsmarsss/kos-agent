@@ -47,6 +47,8 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
   const live = useRef<ToastHandle | null>(null);
   /** The latest write's number: an answer to an earlier one, arriving late, is not shown or said. */
   const latestWrite = useRef(0);
+  // The newest write the host has answered: what it keeps, even when a newer one is still on its way.
+  const answered = useRef(0);
   // A new value from where it is kept replaces what is shown, unless a write of this hook's own is still on its way.
   if (!same(value, synced)) {
     setSynced(value);
@@ -69,9 +71,13 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
     live.current = null;
     void store(next).then(
       (answer) => {
-        if (mine !== latestWrite.current) return;
         const now = answer === undefined ? next : answer;
-        kept.current = now;
+        if (mine > answered.current) {
+          answered.current = mine;
+          kept.current = now;
+        }
+        // An older write's answer moves only what is kept: what is shown and the toast follow the newest.
+        if (mine !== latestWrite.current) return;
         setShown(now);
         tell?.(now);
         const description = line?.(now);
