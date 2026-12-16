@@ -7,10 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * The finder in a project's panel, in a real Chrome with the dashboard's
- * own sheets: one inset, the panel's. Its rows and the toolbar's divider
- * run to the panel's edges, and what a row and the toolbar lead with sits
- * on the edge every other section's content does, in the column beside
- * the chat and in the drawer a phone opens. Skipped without Chrome.
+ * own sheets: one inset, the panel's. Its rows run to the panel's edges,
+ * the toolbar's divider spans what every other section's divider does, and
+ * what a row and the toolbar lead with sits on the edge every other
+ * section's content does, in the column beside the chat and in the drawer
+ * a phone opens. Skipped without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -46,6 +47,8 @@ window.mount = (width, drawer) => {
 interface Edges {
   panel: { left: number; right: number };
   section: number;
+  /** The other section's divider: its card's top border. */
+  divider: { left: number; right: number };
   toolbar: { left: number; right: number; lead: number };
   row: { left: number; right: number; lead: number };
 }
@@ -77,6 +80,7 @@ describe.skipIf(!CHROME)("the finder in a project's panel, in a real Chrome", ()
       return {
         panel: { left, right: left + panel.clientWidth },
         section: r(".project-panel-section:not(.project-files) .card-title").left,
+        divider: { left: r(".project-panel-section:not(.project-files)").left, right: r(".project-panel-section:not(.project-files)").right },
         toolbar: { left: r(".finder-toolbar").left, right: r(".finder-toolbar").right, lead: r(".finder-toolbar .icon-btn svg").left },
         row: { left: r(".finder-row").left, right: r(".finder-row").right, lead: r(".finder-row .finder-col--name > :first-child").left },
       };
@@ -129,12 +133,13 @@ describe.skipIf(!CHROME)("the finder in a project's panel, in a real Chrome", ()
   });
 
   for (const [where, width, drawer] of [["beside the chat", 1200, false], ["in a phone's drawer", 390, true]] as const) {
-    it(`runs the rows and the divider to the panel's edges, and leads from the sections' edge, ${where}`, async () => {
+    it(`runs the rows to the panel's edges, the divider as wide as the others, and leads from the sections' edge, ${where}`, async () => {
       const e = await edges(width, drawer);
-      for (const box of [e.toolbar, e.row]) {
-        expect(box.left).toBeCloseTo(e.panel.left, 0);
-        expect(box.right).toBeCloseTo(e.panel.right, 0);
-      }
+      expect(e.row.left).toBeCloseTo(e.panel.left, 0);
+      expect(e.row.right).toBeCloseTo(e.panel.right, 0);
+      // The toolbar's divider (its bottom border) starts and ends where every other section's does.
+      expect(e.toolbar.left).toBeCloseTo(e.divider.left, 0);
+      expect(e.toolbar.right).toBeCloseTo(e.divider.right, 0);
       // The row's first glyph and the toolbar's first button sit on the other section's content edge, not a second inset in.
       expect(Math.abs(e.row.lead - e.section)).toBeLessThanOrEqual(1);
       expect(Math.abs(e.toolbar.lead - e.section)).toBeLessThanOrEqual(7);
