@@ -42,7 +42,15 @@ describe("a model's short name, for a narrow composer", () => {
     expect(briefModel("Opus 5 with 1M context")).toBe("Opus 5");
     expect(briefModel("Sonnet 5 (new)")).toBe("Sonnet 5");
     expect(briefModel("Haiku 5 · fast")).toBe("Haiku 5");
-    expect(briefModel("claude-opus-5")).toBe("claude-opus-5");
+  });
+
+  it("drops an id's date stamp, and its maker's word before a named, versioned model", () => {
+    expect(briefModel("claude-opus-4-8")).toBe("opus-4-8");
+    expect(briefModel("claude-haiku-4-5-20251001")).toBe("haiku-4-5");
+    expect(briefModel("gpt-4o-2024-08-06")).toBe("gpt-4o");
+    expect(briefModel("gpt-5-mini")).toBe("gpt-5-mini");
+    expect(briefModel("deepseek-chat")).toBe("deepseek-chat");
+    expect(briefModel("qwen2.5-coder-32b")).toBe("qwen2.5-coder-32b");
   });
 });
 

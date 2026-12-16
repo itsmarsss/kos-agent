@@ -81,6 +81,7 @@ function RouteModelPicker(): ReactElement | null {
       className="composer-model"
       label="The model for thinking"
       value={current}
+      brief={briefModel(current)}
       disabled={busy}
       options={[...choices.map((m) => ({ value: m, label: m })), MORE]}
       onChange={(model) => {

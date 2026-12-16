@@ -88,7 +88,17 @@ export function pickLabel(choice: Pick<EngineChoice, "models" | "standard">, mod
   return choice.standard?.description?.split(" · ")[0]?.trim() || "Engine default";
 }
 
-/** A model's name without what it adds after: "Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)" is "Sonnet 5". Where a chip has little room. */
+/**
+ * A model's name without what it adds, where a chip has little room: after
+ * a name, its notes ("Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)"
+ * is "Sonnet 5"); in an id, its date stamp and its maker's word before a
+ * named, versioned model ("claude-opus-4-8" is "opus-4-8", "gpt-4o-2024-08-06"
+ * is "gpt-4o"; "gpt-5-mini" keeps its word, the rest being a bare version).
+ */
 export function briefModel(label: string): string {
-  return label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
+  const named = label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
+  if (/\s/.test(named)) return named;
+  const id = named.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "");
+  const maker = /^[a-z]+-([a-z]+-.*\d.*)$/i.exec(id);
+  return maker?.[1] ?? id;
 }
