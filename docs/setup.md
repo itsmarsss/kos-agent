@@ -646,19 +646,23 @@ Chrome has no Linux ARM64 build), headed on a virtual display, with noVNC
 as the viewer. What it holds and what holds it: [security.md](security.md),
 The cloud browser.
 
-Its own env file, root's and 0600 like KOS's, never KOS's own (every value
-there is readable by KOS's programs), with the viewer's password:
+The viewer's password in a file of its own, root's and 0400, never in
+KOS's env file (every value there is readable by KOS's programs) and never
+in any environment; the browser's settings in another, with no secret:
 
 ```bash
-sudo install -m 0600 -o root -g root /dev/null /srv/kos/browser.env
-printf 'KOS_BROWSER_VIEWER_PASSWORD=%s\nTZ=<zone, as in /srv/kos/env>\n' "$(openssl rand -hex 24)" | sudo tee /srv/kos/browser.env >/dev/null
+sudo sh -c 'umask 077 && openssl rand -hex 24 > /srv/kos/browser-viewer.pass && chmod 0400 /srv/kos/browser-viewer.pass'
+sudo sh -c 'umask 077 && echo "TZ=<zone, as in /srv/kos/env>" > /srv/kos/browser.env'
 sudo mkdir -p /srv/kos/browser && sudo chown 10002:10002 /srv/kos/browser && sudo chmod 0700 /srv/kos/browser
-printf '%s\n' KOS_BROWSER_ENV_FILE=/srv/kos/browser.env KOS_HOST_BROWSER=/srv/kos/browser | sudo tee -a /srv/kos/compose.env >/dev/null
+printf '%s\n' KOS_BROWSER_PASSWORD_FILE=/srv/kos/browser-viewer.pass KOS_BROWSER_ENV_FILE=/srv/kos/browser.env KOS_HOST_BROWSER=/srv/kos/browser \
+  | sudo tee -a /srv/kos/compose.env >/dev/null
 ```
 
-`KOS_BROWSER_SIZE` (default `1440x900`) sets the screen. `/srv/kos/browser`
-holds the Chromium profile, signed-in sessions included; uid 10002 owns it,
-apart from KOS's 10001.
+`KOS_BROWSER_SIZE` in `browser.env` (default `1440x900`) sets the screen.
+`/srv/kos/browser` holds the Chromium profile, signed-in sessions
+included; uid 10002 owns it, apart from KOS's 10001. The container starts
+as root only to set its firewall and read the password file, then runs as
+10002 with no capabilities, its image read-only.
 
 ```bash
 kosc --profile browser build browser
@@ -668,21 +672,29 @@ sudo tailscale serve --bg --https=6080 http://127.0.0.1:6080
 sudo ss -tlnp | grep ':6080\b'             # 127.0.0.1 only
 ```
 
-The viewer is `https://<vm>.<tailnet>.ts.net:6080`: the browser asks for
-a name and password (`kos`, and `KOS_BROWSER_VIEWER_PASSWORD`, read with
-`sudo cat /srv/kos/browser.env`), then Connect. Without them it answers
-401. Tailscale's policy above must let the owner reach `tcp:6080`.
+The viewer is `https://<vm>.<tailnet>.ts.net:6080`, opened in Chrome: it
+asks for a name and password (`kos`, and the password, read with
+`sudo cat /srv/kos/browser-viewer.pass`), then Connect. Without them it
+answers 401. Safari may not send the password on the viewer's live
+connection, so it can show the page and fail to connect. Tailscale's
+policy above must let the owner reach `tcp:6080`.
 
-**Pair it, once.** In the VM's dashboard, Settings, Devices, Add a device,
-Copy link. In the viewer: the puzzle piece in Chromium's toolbar, KOS for
-Chrome (pin it), paste the link, name it `Cloud browser`, Pair; it shows
-Connected, and Settings, Devices lists it as KOS's cloud browser. The link
-names the dashboard's tailnet address, which the container cannot reach;
-the cloud browser pairs with KOS over the compose network instead (a
-forward on its own loopback to `kos:4317`), so `KOS_HOST_NAMES` needs
-nothing new. Its sessions start through KOS's approvals, not an ask on its
-screen nobody watches (the popup's Ask here first, off for it). The
-pairing and the profile outlive restarts and rebuilds.
+**Pair it, once, with its own code.** In the VM's dashboard, Settings,
+Devices, **Add the cloud browser** (not Add a device), Copy link. In the
+viewer: the puzzle piece in Chromium's toolbar, KOS for Chrome (pin it),
+paste the link, name it `Cloud browser`, Pair; it shows Connected, and
+Settings, Devices lists it as KOS's cloud browser. That code is what makes
+it one: KOS works in it, and nothing typed, decided or set in its side
+panel speaks for the owner (KOS ignores it). Paired with an ordinary
+device code it would be one more Chrome of the owner's, its panel the
+owner's voice: remove it and pair it again with the cloud browser's code.
+The link names the dashboard's tailnet address, which the container
+cannot reach; the cloud browser pairs with KOS over the compose network
+instead (a forward on its own loopback to `kos:4317`), so `KOS_HOST_NAMES`
+needs nothing new. Its sessions start through KOS's approvals, decided on
+the dashboard or another device, never on its own screen. The pairing and
+the profile outlive restarts and rebuilds; it is started again whenever
+KOS is, to find KOS's address afresh.
 
 **Which browser KOS uses.** Settings, Devices, Browser, KOS works in: the
 cloud browser while it is online, else the owner's Chrome (the default);
