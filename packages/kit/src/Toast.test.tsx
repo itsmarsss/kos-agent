@@ -242,6 +242,24 @@ describe("a toast's buttons", () => {
     expect(gone).toHaveBeenCalledOnce();
   });
 
+  it("tells its owner when its time runs out, never when it is answered or put away", () => {
+    const expired = vi.fn();
+    const undoable = { action: { label: "Undo", run: () => undefined }, onExpire: expired };
+    render(<ToastHost />);
+    act(() => void toast.success("Forgot city", undoable));
+    act(() => vi.advanceTimersByTime(TOAST_ACTION_MS - 1));
+    expect(expired).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(expired).toHaveBeenCalledOnce();
+    expect(titles()).toEqual([]);
+    act(() => void toast.success("Forgot city", undoable));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    act(() => void toast.success("Forgot city", undoable));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    act(() => vi.advanceTimersByTime(TOAST_ACTION_MS * 2));
+    expect(expired).toHaveBeenCalledOnce();
+  });
+
   it("is put away with Escape, and gives the focus back to where it came from", () => {
     render(
       <>
