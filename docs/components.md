@@ -139,18 +139,18 @@ those to this table by hand.
 Every list page is drawn with these: one row, one group, one row of
 filters under the bar, one pane. Rows are for what is scanned and acted on
 one at a time; cards only for something with a picture or a figure.
-Proven on Blobs; Inbox, Runs, Memory, Secrets and Files move to them.
+Proven on Blobs and Memory; Inbox, Runs, Secrets and Files move to them.
 
 | Component | What it is | Web | Mac |
 | --- | --- | --- | --- |
-| `Row` | One thing in a list: a lead (the kind's icon on its tone, or a face as `bareLead`), the title at 14/500 over a faint meta line (its bits joined by dots, one ellipsis at its end, so the title always wins), then one status and the time, right-aligned at one width. 56 px two lines, 40 one (`size="one"`), 34 compact (Files, steps), 60 on a phone. Under the pointer or the focus its `actions` take the time's place in the same box, so nothing moves; on touch they are not drawn. `open` tints it with a 2 px accent edge (shown in the pane); `chosen` turns the lead into a ticked box (a press on the lead, a Cmd or Ctrl press on the row, or x; Shift extends); `current` makes it the list's one tab stop (left out, outside a keyed list, the row is a tab stop of its own); its focus tells the list (`onFocus`), so the keys go on from a row pressed; chosen is said with its name. A row with no `onOpen` is words, not a button. On a phone the time takes only its own width | kit (`List.tsx`, `.list-row` in `kit.css`: every list class is `list-`, as the kit's CSS is in each artifact's frame beside page.css, whose `.row` is an artifact's own); Blobs, a blob's pane and panel | `PageRowLabel` and `RowTime` (`PageKit.swift`, the phone); the Mac, not yet |
+| `Row` | One thing in a list: a lead (the kind's icon on its tone, or a face as `bareLead`), the title at 14/500 over a faint meta line (its bits joined by dots, one ellipsis at its end, so the title always wins), then one status and the time, right-aligned at one width. 56 px two lines, 40 one (`size="one"`), 34 compact (Files, steps), 60 on a phone. Under the pointer or the focus its `actions` take the time's place in the same box, so nothing moves; on touch they are not drawn. `edit` is a form that takes the words' and the trail's place while the row is edited in place (Memory's claim: Enter saves, Escape puts it back), the lead kept. `open` tints it with a 2 px accent edge (shown in the pane); `chosen` turns the lead into a ticked box (a press on the lead, a Cmd or Ctrl press on the row, or x; Shift extends); `current` makes it the list's one tab stop (left out, outside a keyed list, the row is a tab stop of its own); its focus tells the list (`onFocus`), so the keys go on from a row pressed; chosen is said with its name. A row with no `onOpen` is words, not a button. On a phone the time takes only its own width | kit (`List.tsx`, `.list-row` in `kit.css`: every list class is `list-`, as the kit's CSS is in each artifact's frame beside page.css, whose `.row` is an artifact's own); Blobs, a blob's pane and panel, Memory | `PageRowLabel` and `RowTime` (`PageKit.swift`, the phone); the Mac, not yet |
 | `RowGroup` | Rows under a `GroupHead` (13/600 and a `Count`), 6 px over them, in the `SettingsCard`'s frame: one border, a hairline between rows; `bare` for rows inside a pane or a card | kit; Blobs | `PageList` and `GroupHead` (`PageKit.swift`, the phone); the Mac, not yet |
-| `FilterBar` | The one row under the `PageBar`, 40 px, at most one: the filters as `Chips` each with its `Count` (one row, wrapping on a phone; a filter with none is quieter), a quiet tail (a count, a hint); sub-pages and a select join it with the first page that needs them. Search is never here: it is the bar's | kit; Blobs | `FilterChips` (`PageKit.swift`, the phone); the Mac, not yet |
-| `BulkBar` | The FilterBar's place while rows are chosen, at its height: "2 blobs chosen", the verbs, an × that clears. A reversible verb acts at once with an Undo toast; an irreversible one is a `ConfirmButton` | kit; Blobs (Pause, Resume, Delete) | not yet |
+| `FilterBar` | The one row under the `PageBar`, 40 px, at most one: a page's sub-pages first as one segmented control (`pages`), then the filters as `Chips` each with its `Count` (a filter with none is quieter; a sub-page with no filters passes none), a `Select` for a long list (`select`: a subject, a project), and a quiet tail (a count, a hint). On a phone the chips wrap; with sub-pages the whole row scrolls sideways instead. Search is never here: it is the bar's | kit; Blobs, Memory (Claims, Notes, Conversations) | `FilterChips` (`PageKit.swift`, the phone); the Mac, not yet |
+| `BulkBar` | The FilterBar's place while rows are chosen, at its height: "2 blobs chosen", the verbs, an × that clears. A reversible verb acts at once with an Undo toast; an irreversible one is a `ConfirmButton` | kit; Blobs (Pause, Resume, Delete), Memory (Pin, Tag, Forget) | not yet |
 | `RowsLoading` | A list being read: the group's frame with a few rows' skeletons at the row's height | kit; Blobs | not yet |
 | `useChoice` | What is chosen in a list, by id: toggle, Shift extends from the last chosen, `extend` for a Shift move, all, clear; rows no longer shown leave the choice | kit; Blobs | not yet |
 | `ListLayout`, `DetailPane` | A list page's frame and what a row opens. `paneModeOf(width)`: from 1100 px the 380 px pane is beside the list, sticky under the bar down to the window's foot; from 640 a sheet from the right over the list (`role="dialog"`, `useFocusTrap`, Escape and the backdrop shut it); below 640 the pane is the page, the `PageBar`'s back returning to the list, the primary pair (`primary`) in a bar at the thumb and the rest in the bar's ⋯ (`menu`); the bar says the title, so the head keeps only the mark and its line, and Escape is back. Its head is the `PaneHead` (mark, title over a line, a pill, ×, and `headActs`: Edit), then `PaneSection`s (a label over what it holds) and `Facts` (a dl of label and value), the action row (`primary`, `actions`), and the danger line at its foot (`danger`, a `ConfirmButton`). Back closes a sheet or a page (`useBackCloses`, the page's) | kit (`DetailPane.tsx`); Blobs | not yet |
-| `useListKeys` | The one keyboard model for a list, below. A key counts only with nothing typed into, no modifier but Shift (Cmd+A excepted), no sheet open, and no one else having taken it; Enter and Space on a focused button stay the button's. Moving focuses the row. Cmd+A counts only from the list or the page's body with nothing selected. A page's own verbs come by their letter (`verbs`) and may not reuse j, k, x or e | kit (`useListKeys.ts`); Blobs | not yet |
+| `useListKeys` | The one keyboard model for a list, below. A key counts only with nothing typed into, no modifier but Shift (Cmd+A excepted), no sheet open, and no one else having taken it; Enter and Space on a focused button stay the button's. Moving focuses the row. Cmd+A counts only from the list or the page's body with nothing selected. A page's own verbs come by their letter or a named key (`verbs`: Memory's `p`, `Delete`) and may not reuse j, k, x or e | kit (`useListKeys.ts`); Blobs, Memory | not yet |
 | Row state | The state at a row's trail is the bar's `StatusChip` with `quiet` (read with its row, not announced as a poll changes it); `off` is its quiet Off; a run's state stays a `StatusPill` | kit | `Pill` (Controls) |
 
 **Empty and loading.** Loading is `RowsLoading`, the rows' shapes in the group's frame,
@@ -171,11 +171,13 @@ Clear filters (`listState` says which).
 | `⌘A` | Choose every row shown |
 | Esc | Shut the pane (or the page on a phone), then clear the choice |
 | `/` | The bar's search (the app's own key) |
-| `e` | Edit (Blobs: the blob's form) |
-| `o` | A page's verb: Blobs opens the blob's chat |
+| `e` | Edit (Blobs: the blob's form; Memory: the claim in its row) |
+| `o` | A page's verb: Blobs opens the blob's chat; Conversations, the chat a line was said in |
+| `p` | A page's verb: Memory pins or unpins the claim |
+| Delete | A page's verb: Memory forgets the claim, held for the toast's Undo |
 
-The calendar's J and K, Memory's P and E and Files' keys are their pages'
-own; no list page shares a page with them.
+The calendar's J and K and Files' keys are their pages' own; no list page
+shares a page with them.
 
 ## Toasts
 
@@ -205,7 +207,7 @@ and KOS for iPhone).
 | `neutral` (`toast()`) | A plain acknowledgement, a command's reply | bell, muted | 4 s |
 | `progress` | Under way; its handle or `toast.promise` turns it into success or error | spinner, `--accent` | until resolved |
 
-A toast with an action or a link stays at least 10 s. The variant is only an
+A toast with an action or a link stays at least 10 s. `onExpire` is told when its time runs out (never when it is answered or put away), for an act held for its Undo: Memory's forget is sent then, or when the toast is put away or the page left, as it cannot be taken back once sent. The variant is only an
 accent, the 3 px edge at its left and its mark, never a fill; the body is
 the panel with a strong hairline and the floating shadow, in both themes.
 
