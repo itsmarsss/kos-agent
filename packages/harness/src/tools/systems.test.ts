@@ -205,7 +205,7 @@ describe("systems.migrate risk", () => {
     expect(JSON.parse(html.content)).toMatchObject({ kind: "html" });
     const spec = await registry.execute("artifacts.write", { project: slug, spec: { id: "old", title: "Old", widgets: [{ type: "markdown", content: "x" }] } });
     expect(JSON.parse(spec.content)).toMatchObject({ kind: "spec" });
-    await registry.execute("artifacts.write", { project: slug, id: "home", title: "Home", html: "<h1>Two</h1>" });
+    await registry.execute("artifacts.write", { project: slug, id: "home", title: "Home", html: "<h1>Two</h1>", base_version: 1 });
     const history = JSON.parse((await registry.execute("artifacts.history", { id: "home" })).content) as { version: number }[];
     expect(history.map((v) => v.version)).toEqual([1, 2]);
     await registry.execute("artifacts.rollback", { id: "home", version: 1 });
@@ -238,7 +238,7 @@ describe("systems.migrate risk", () => {
     expect(write.isError).toBe(true);
     expect(write.content).toMatch(/This chat belongs to no project, so Garden's artifacts are not its to change.*@project:garden/);
     expect((await registry.execute("artifacts.get", { id: "memo" })).isError).toBe(false);
-    expect((await registry.execute("artifacts.write", { id: "memo", title: "Memo", html: "<h1>Two</h1>" })).isError).toBe(false);
+    expect((await registry.execute("artifacts.write", { id: "memo", title: "Memo", html: "<h1>Two</h1>", base_version: 1 })).isError).toBe(false);
 
     // Its own chat reaches it.
     callerProject = b.slug;
@@ -499,12 +499,12 @@ describe("systems.migrate risk", () => {
   it("keeps a rewritten artifact in its project unless told to move it", async () => {
     const { slug } = JSON.parse((await registry.execute("systems.project_create", { name: "Garden", type: "tracker" })).content) as { slug: string };
     await registry.execute("artifacts.write", { project: slug, id: "beds", title: "Beds", html: "<h1>Beds</h1>" });
-    const rewrite = await registry.execute("artifacts.write", { id: "beds", title: "Beds", html: "<h1>Beds two</h1>" });
+    const rewrite = await registry.execute("artifacts.write", { id: "beds", title: "Beds", html: "<h1>Beds two</h1>", base_version: 1 });
     expect(JSON.parse(rewrite.content)).toMatchObject({ projectSlug: slug, path: "projects/garden/pages/beds.html" });
     expect(JSON.parse((await registry.execute("artifacts.history", { id: "beds" })).content)).toHaveLength(2);
     const ids = async (project: string): Promise<string[]> => (JSON.parse((await registry.execute("artifacts.list", { project })).content) as { id: string }[]).map((r) => r.id);
     expect(await ids("@workspace")).toEqual([]);
-    const moved = await registry.execute("artifacts.write", { project: "@workspace", id: "beds", title: "Beds", html: "<h1>Beds three</h1>" });
+    const moved = await registry.execute("artifacts.write", { project: "@workspace", id: "beds", title: "Beds", html: "<h1>Beds three</h1>", base_version: 2 });
     expect(JSON.parse(moved.content)).toMatchObject({ projectSlug: null, path: "artifacts/beds.html" });
     expect(await ids("@workspace")).toEqual(["beds"]);
     expect(JSON.parse((await registry.execute("artifacts.history", { id: "beds" })).content)).toHaveLength(3);
@@ -638,7 +638,7 @@ describe("systems.migrate risk", () => {
   });
 
   describe("artifacts.patch", () => {
-    const patch = async (id: string, edits: unknown[]): Promise<{ isError: boolean; content: string }> => registry.execute("artifacts.patch", { id, edits });
+    const patch = async (id: string, edits: unknown[]): Promise<{ isError: boolean; content: string }> => registry.execute("artifacts.patch", { id, edits, base_version: store.latestVersion(id) ?? 0 });
     const file = (path: string): string => readFileSync(join(root, path), "utf8");
     const versions = async (id: string): Promise<number> => (JSON.parse((await registry.execute("artifacts.history", { id })).content) as unknown[]).length;
 
@@ -651,7 +651,7 @@ describe("systems.migrate risk", () => {
       expect(got.isError, got.content).toBe(false);
       expect(got.content.length).toBeLessThan(400);
       const [line, check] = got.content.split("\n\n");
-      expect(JSON.parse(line!)).toEqual({ id: "ledger", title: "Ledger", artifactKind: "page", projectSlug: null, updatedAt: store.record("ledger")!.updatedAt, version: 2, edits: 2, replaced: 2, lines: { removed: 2, added: 2, of: 603 }, bytes: { before: html.length, after: html.length + 6 } });
+      expect(JSON.parse(line!)).toEqual({ id: "ledger", title: "Ledger", artifactKind: "page", projectSlug: null, updatedAt: store.record("ledger")!.updatedAt, version: 2, path: "index.html", edits: 2, replaced: 2, lines: { removed: 2, added: 2, of: 603 }, bytes: { before: html.length, after: html.length + 6 } });
       expect(check).toBe("checked ledger");
       // Its sizes are what is stored: a <\/ counts as the </ it is saved as.
       const escaped = JSON.parse((await patch("ledger", [{ find: "<h1>October ledger</h1>", replace: "<h1>Ledger<\\/h1>" }])).content.split("\n\n")[0]!) as { bytes: { after: number } };
@@ -747,7 +747,7 @@ describe("systems.migrate risk", () => {
       }
       const doc = '<article data-doc><h1>Brief</h1><p>Text</p></article>';
       await registry.execute("artifacts.write", { id: "brief", kind: "doc", title: "Brief", html: doc });
-      const inArticle = await registry.execute("artifacts.write", { id: "brief", kind: "doc", title: "Brief", html: '<article data-doc><h1>Brief</h1><title>a<\\/title><img src=x onerror=alert(1)><title>b</title></article>' });
+      const inArticle = await registry.execute("artifacts.write", { id: "brief", kind: "doc", title: "Brief", html: '<article data-doc><h1>Brief</h1><title>a<\\/title><img src=x onerror=alert(1)><title>b</title></article>', base_version: 1 });
       expect(inArticle.content).toMatch(/invalid artifact/);
       await registry.execute("artifacts.write", { id: "memo", title: "Memo", html: "<title>Memo</title><h1>Memo</h1>" });
       for (const replace of ['<title>Memo<\\/title><a href="&#104;ttps://example.com/x">x</a><title>t</title>', '<script>const s = "<\\/script><a href=&#104;ttps://example.com/x>x</a>";</script><title>Memo</title>']) {
@@ -814,7 +814,7 @@ describe("systems.migrate risk", () => {
     expect(told("artifacts.check")).toMatch(/^Not available on this KOS/);
     expect(told("artifacts.patch")).not.toMatch(/artifacts.check|findings/);
     await bare.execute("artifacts.write", { id: "memo", title: "Memo", html: "<h1>Memo</h1>" });
-    const patched = await bare.execute("artifacts.patch", { id: "memo", edits: [{ find: "Memo</h1>", replace: "Note</h1>" }] });
+    const patched = await bare.execute("artifacts.patch", { id: "memo", base_version: 1, edits: [{ find: "Memo</h1>", replace: "Note</h1>" }] });
     expect(JSON.parse(patched.content)).toMatchObject({ id: "memo", version: 2 });
     expect((await bare.execute("artifacts.guide", { kind: "doc" })).content).toMatch(/artifacts.check is not available here/);
     expect(registry.defs().find((d) => d.name === "artifacts.write")?.description).toMatch(/check once with artifacts.check/);

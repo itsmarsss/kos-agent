@@ -11,7 +11,25 @@ import { ARTIFACT_KINDS, WORKSPACE_SCOPE, isArtifactKind } from "@kos/shared";
 import { maintains, reachable, type Reach } from "./fence.js";
 import { reachOf } from "./sql.js";
 import { turn } from "../kernel/caller.js";
-import { ownerOfRecord, type PageOwner, type PageStore } from "../systems/pages.js";
+import { ownerKey, ownerOfRecord, type PageOwner, type PageStore } from "../systems/pages.js";
+import { INDEX } from "../systems/artifactfiles.js";
+import type { HtmlPage } from "@kos/shared";
+
+/**
+ * The files a write names: one by path and content, or several by files (a
+ * text each, or null to delete one); undefined when it names none.
+ */
+function fileChanges(path: unknown, content: unknown, files: unknown): Record<string, string | null> | undefined {
+  if (path === undefined && content === undefined) {
+    if (files === undefined) return undefined;
+    if (typeof files !== "object" || files === null || Array.isArray(files)) throw new Error("files maps each path to its text");
+    return files as Record<string, string | null>;
+  }
+  if (files !== undefined) throw new Error("give path and content for one file, or files for several, not both");
+  if (typeof path !== "string" || path === "") throw new Error("path names the file to write, with content");
+  if (typeof content !== "string") throw new Error(`content is ${path}'s whole new text; to delete it, give files: { "${path}": null }`);
+  return { [path]: content };
+}
 
 /**
  * Systems tools: project creation, guarded migrate, and artifacts. These are
@@ -28,10 +46,11 @@ import { ownerOfRecord, type PageOwner, type PageStore } from "../systems/pages.
  */
 function writeDescription(canCheck: boolean): string {
   return [
-    "Save an artifact: one self-contained HTML document of a kind (page: an app, dashboard or tool; doc: a designed document; deck: slides; sheet: a spreadsheet). It shows on the dashboard in a sandboxed frame with no network, reaching data only through window.kos, and every save keeps the old one as a version (artifacts.history, artifacts.rollback).",
+    "Save an artifact of a kind (page: an app, dashboard or tool; doc: a designed document; deck: slides; sheet: a spreadsheet), as files kept by path in its own folder: a deck is deck.json and slides/<id>.html, a doc doc.json and sections/<id>.html, a sheet book.json, a page index.html with datasets/<id>.json or .csv. It shows on the dashboard in a sandboxed frame with no network, reaching data only through window.kos, and every save keeps the old one as a version (artifacts.history, artifacts.rollback).",
     canCheck
-      ? "Read artifacts.guide({ kind }) first, every time: it says how KOS artifacts are designed, the structure each kind's runtime reads, the fonts, and what the frame refuses. Then write, check once with artifacts.check, fix what it reports in one pass with artifacts.patch, and finish. To change an artifact that exists, use artifacts.patch; write it whole again only for a redesign."
-      : "Read artifacts.guide({ kind }) first, every time: it says how KOS artifacts are designed, the structure each kind's runtime reads, the fonts, and what the frame refuses. This KOS has no Chrome, so artifacts.check is not available: write once, carefully, and finish.",
+      ? "Read artifacts.guide({ kind }) first, every time: it says how KOS artifacts are designed, each kind's files, the fonts, and what the frame refuses. Then write, check once with artifacts.check, fix what it reports in one pass with artifacts.patch, and finish."
+      : "Read artifacts.guide({ kind }) first, every time: it says how KOS artifacts are designed, each kind's files, the fonts, and what the frame refuses. This KOS has no Chrome, so artifacts.check is not available: write once, carefully, and finish.",
+    "A new artifact: id, kind, title, and its files ({ path: text }), or html for one whole document. One that exists: read it with artifacts.files, then write only the files that change, { id, path, content, base_version } or { id, files: { path: text or null to delete }, base_version }, with base_version the version you read. A stale base_version is refused with the version that is live: read again and redo the change, never resend what you read before. html rewrites it whole, only for a redesign, with base_version too.",
     `project is the project whose data it shows. Omit it for a new workspace artifact that belongs to no project (a memo, a deck from notes); it then has no tables or files to read. In a blob's own thread, an artifact written without project is the blob's own, kept with its files, and like a workspace one it reads no tables. Rewriting an existing id without project keeps it where it is; name a project, or "${WORKSPACE_SCOPE}", only to move it. If a project fits but does not exist, call systems.project_create first; never file an artifact under an unrelated project because it exists.`,
     "title is a short specific name, not a caption; description is one sentence saying what it is for.",
   ].join("\n");
@@ -44,8 +63,8 @@ function writeDescription(canCheck: boolean): string {
  */
 function patchDescription(canCheck: boolean): string {
   return [
-    "Change part of an artifact and leave the rest as it is: a title, a sentence, a row, a colour, one section. Prefer it to artifacts.write for any targeted change; write the whole document only for a redesign or a new structure.",
-    'Read it first with artifacts.get, then give edits against that stored HTML. Each { find, replace } needs a find copied exactly from the HTML (whitespace and entities included) that occurs exactly once: make it long enough to be unique, or set all: true to change every occurrence. { id, html } replaces the one element with that id, whole. Edits apply in order and all or none: if one fails, nothing changes, and the error says which and why. Example: { "id": "q4", "edits": [{ "find": "<h1>Q3 review</h1>", "replace": "<h1>Q4 review</h1>" }, { "find": "<td>Rent</td><td>1,800</td>", "replace": "<td>Rent</td><td>1,950</td>" }] }',
+    "Change part of one of an artifact's files and leave the rest as it is: a title, a sentence, a row, a colour, one slide. Prefer it to artifacts.write for any targeted change.",
+    'Read the file first with artifacts.files, then give path (the file; index.html, an artifact kept as one document, when omitted), base_version (the version you read) and edits against that file\'s text. Each { find, replace } needs a find copied exactly from the file (whitespace and entities included) that occurs exactly once: make it long enough to be unique, or set all: true to change every occurrence. { id, html } replaces the one element with that id, whole. Edits apply in order and all or none: if one fails, nothing changes, and the error says which and why. A stale base_version is refused with the version that is live: read the file again and redo the change. Example: { "id": "q4", "path": "slides/revenue.html", "base_version": 3, "edits": [{ "find": "<h2>Q3 revenue</h2>", "replace": "<h2>Q4 revenue</h2>" }] }',
     canCheck
       ? "The result is held to every check artifacts.write holds, kept as a version, and then checked as artifacts.check does; it returns the new version, what changed, and the check's findings. Fix what they report with one more patch, and finish."
       : "The result is held to every check artifacts.write holds and kept as a version; it returns the new version and what changed.",
@@ -74,6 +93,7 @@ function refuseOutsideReach(project: string, reach: Reach): void {
 export const ARTIFACT_TOOLS = [
   "artifacts.write",
   "artifacts.patch",
+  "artifacts.files",
   "artifacts.list",
   "artifacts.get",
   "artifacts.history",
@@ -364,11 +384,19 @@ function defineSystemsTools(ctx: ModuleContext): void {
         type: "object",
         properties: {
           project: { type: "string", description: `project slug whose data it shows; omit for a new workspace artifact, or to keep an existing one where it is; "${WORKSPACE_SCOPE}" moves one to the workspace` },
-          id: { type: "string", description: "letters, digits, _ or -; writing an existing id replaces it and keeps the old one as a version" },
-          kind: { type: "string", enum: [...ARTIFACT_KINDS], description: "page (default), doc, deck or sheet" },
-          title: { type: "string", description: "a short specific name" },
+          id: { type: "string", description: "letters, digits, _ or -; writing an existing id changes it and keeps the old one as a version" },
+          kind: { type: "string", enum: [...ARTIFACT_KINDS], description: "page (default), doc, deck or sheet; for a new artifact" },
+          title: { type: "string", description: "a short specific name; for a new artifact, or to rename it" },
           description: { type: "string", description: "one sentence: what it is for" },
-          html: { type: "string", description: "the whole document, in the kind's structure (artifacts.guide)" },
+          files: {
+            type: "object",
+            description: "files by path (artifacts.guide lists each kind's): a new artifact's whole set, or, for one that exists, only those that change (null deletes one)",
+            additionalProperties: { type: ["string", "null"] },
+          },
+          path: { type: "string", description: "one file to write in an artifact that exists, with content: slides/intro.html, deck.json, book.json, index.html" },
+          content: { type: "string", description: "that file's whole new text" },
+          base_version: { type: "number", description: "the version you read (artifacts.files or artifacts.get); needed to change an artifact that exists" },
+          html: { type: "string", description: "one whole document, in the kind's structure: a page, or a redesign written whole; prefer files" },
           fonts: { type: "array", items: { type: "string" }, description: "bundled font ids (artifacts.guide lists them); the kind's defaults when omitted" },
           capabilities: {
             type: "object",
@@ -386,9 +414,9 @@ function defineSystemsTools(ctx: ModuleContext): void {
           },
           libraries: { type: "array", items: { type: "string", enum: ["react", "charts"] } },
           headline: { type: "object", description: "the figure for the project's card on Home: { label, query } with a single read-only SELECT returning one value" },
-          spec: { type: "object", description: "the older JSON widget spec, kept for pages written that way; prefer html" },
+          spec: { type: "object", description: "the older JSON widget spec, kept for pages written that way; prefer files" },
         },
-        required: ["id", "title"],
+        required: ["id"],
       },
     },
     (input) => {
@@ -413,9 +441,30 @@ function defineSystemsTools(ctx: ModuleContext): void {
         if (typeof owner !== "string") throw new Error("a widget spec page needs a project; write html instead");
         return JSON.stringify(pages.write(owner, input.spec, from));
       }
-      const { project: _project, spec: _spec, ...page } = input;
-      const record = pages.writeHtml(owner, page, from);
-      return JSON.stringify({ ...record, next: checkArtifact ? `Check it once: artifacts.check({ id: "${record.id}" }).` : undefined });
+      const { project: _project, spec: _spec, base_version: base, path, content, files, html, ...declared } = input;
+      const changes = fileChanges(path, content, files);
+      if (changes && html !== undefined) throw new Error("give the files that change, or html for one whole document, not both");
+      const done = (record: ReturnType<PageStore["writeFiles"]>, more: Record<string, unknown> = {}): string =>
+        JSON.stringify({ ...record, version: pages.latestVersion(record.id), ...more, next: checkArtifact ? `Check it once: artifacts.check({ id: "${record.id}" }).` : undefined });
+      if (replaced && id) {
+        if (replaced.trashedAt !== undefined) throw new Error(`the artifact ${id} is ${IN_TRASH}`);
+        // KOS's change is made on the version it read; one made since (the owner's edit) is never written over.
+        if (changes) {
+          if (named !== undefined && ownerKey(owner) !== ownerKey(ownerOfRecord(replaced))) throw new Error("a write by path changes files where the artifact is; move it with artifacts.move");
+          if (declared.kind !== undefined && declared.kind !== replaced.artifactKind) throw new Error(`${id} is a ${replaced.artifactKind}; a kind changes only when it is written whole again with html`);
+          const { id: _id, kind: _kind, ...overrides } = declared;
+          const { record, changed } = pages.change(id, changes, { base, page: overrides });
+          return done(record, { changed });
+        }
+        pages.assertBase(id, base);
+      } else if (path !== undefined || content !== undefined) {
+        throw new Error(`there is no artifact ${String(id)} yet: make it with its kind, title and files ({ path: text }), or html`);
+      }
+      if (changes) {
+        if (Object.values(changes).some((text) => typeof text !== "string")) throw new Error("a new artifact's files are each text; null deletes a file only from one that exists");
+        return done(pages.writeFiles(owner, declared as Omit<HtmlPage, "html">, changes as Record<string, string>, from));
+      }
+      return done(pages.writeHtml(owner, { ...declared, html }, from));
     },
     { floor: "safe" },
     { tags: ["systems"] },
@@ -480,7 +529,48 @@ function defineSystemsTools(ctx: ModuleContext): void {
       const got = pages.get(str(input, "id"));
       if (!got) throw new Error(`artifact not found: ${input.id}`);
       refuseOtherOwnersPage(ownerOfRecord(got.record), reachOf(ctx), "read");
-      return JSON.stringify(got.kind === "html" ? { record: got.record, page: got.page } : { record: got.record, spec: got.spec });
+      return JSON.stringify(got.kind === "html" ? { record: got.record, version: pages.latestVersion(got.record.id) ?? 0, page: got.page } : { record: got.record, spec: got.spec });
+    },
+    { floor: "safe" },
+    { tags: ["systems"] },
+  );
+
+  ctx.registerTool(
+    {
+      name: "artifacts.files",
+      description:
+        "An artifact's files and the version they are at: each path with its size, and the text of those you name (paths), or of every one (all: true). Read the files you will change before artifacts.patch or artifacts.write, and pass that version as base_version. A deck, doc or sheet still kept as one document is listed as the files it becomes on its first change by path.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          paths: { type: "array", items: { type: "string" }, description: "files to read, as listed" },
+          all: { type: "boolean", description: "read every file" },
+        },
+        required: ["id"],
+      },
+    },
+    (input) => {
+      const id = str(input, "id");
+      const record = pages.record(id);
+      if (!record) throw new Error(`artifact not found: ${id}`);
+      refuseOtherOwnersPage(ownerOfRecord(record), reachOf(ctx), "read");
+      const view = pages.view(id);
+      if (!view) throw new Error(`${id} is an older widget page, which has no files; artifacts.get reads its spec`);
+      const listed = Object.keys(view.files).sort();
+      const wanted: unknown[] = input.all === true ? listed : Array.isArray(input.paths) ? input.paths : [];
+      for (const path of wanted) if (typeof path !== "string" || view.files[path] === undefined) throw new Error(`${id} has no ${String(path)}; its files are ${listed.join(", ")}`);
+      const split = view.stored === "document" && view.files[INDEX] === undefined;
+      return JSON.stringify({
+        id,
+        title: record.title,
+        kind: view.kind,
+        version: view.version,
+        stored: view.stored,
+        ...(split ? { note: "kept as one document until its first change by path, which keeps it as these files" } : {}),
+        files: listed.map((path) => ({ path, chars: view.files[path]!.length })),
+        ...(wanted.length ? { read: Object.fromEntries((wanted as string[]).map((path) => [path, view.files[path]])) } : {}),
+      });
     },
     { floor: "safe" },
     { tags: ["systems"] },
@@ -541,13 +631,15 @@ function defineSystemsTools(ctx: ModuleContext): void {
         type: "object",
         properties: {
           id: { type: "string" },
+          path: { type: "string", description: "the file to change, as artifacts.files lists it; index.html when omitted" },
+          base_version: { type: "number", description: "the version you read the file at" },
           edits: {
             type: "array",
             description: `applied in order, all or none, at most ${PATCH_EDITS_MAX}: { find, replace } (find occurs exactly once), { find, replace, all: true } (every occurrence), or { id, html } (the element with that id, replaced whole)`,
             items: {
               type: "object",
               properties: {
-                find: { type: "string", description: "an exact piece of the stored HTML, as artifacts.get returns it" },
+                find: { type: "string", description: "an exact piece of the file, as artifacts.files returns it" },
                 replace: { type: "string" },
                 all: { type: "boolean", description: "replace every occurrence of find, not just one" },
                 id: { type: "string", description: "the id of one element to replace whole" },
@@ -556,16 +648,18 @@ function defineSystemsTools(ctx: ModuleContext): void {
             },
           },
         },
-        required: ["id", "edits"],
+        required: ["id", "base_version", "edits"],
       },
     },
     async (input) => {
       const id = changeable(input, reachOf(ctx));
       const edits = patchEdits(input.edits);
-      const { record, before, after, replaced } = pages.patch(id, edits);
+      const asked = typeof input.path === "string" && input.path !== "" ? input.path : undefined;
+      // Required here, where KOS writes: a missing one is refused with the version to read.
+      const { record, path, before, after, replaced } = pages.patch(id, edits, { ...(asked ? { path: asked } : {}), base: input.base_version ?? null });
       // What the chat's card needs to show it (kind, owner, when), then what changed; never the document.
       const { id: kept, title, artifactKind, projectSlug, blob, updatedAt } = record;
-      const summary = JSON.stringify({ id: kept, title, artifactKind, projectSlug, ...(blob ? { blob } : {}), updatedAt, version: pages.latestVersion(id), edits: edits.length, replaced, ...patchSummary(before, after) });
+      const summary = JSON.stringify({ id: kept, title, artifactKind, projectSlug, ...(blob ? { blob } : {}), updatedAt, version: pages.latestVersion(id), path, edits: edits.length, replaced, ...patchSummary(before, after) });
       if (!checkArtifact) return summary;
       // The patch is kept whatever the check finds; a check that cannot run says so rather than failing what was saved.
       const n = tally.take(id);
