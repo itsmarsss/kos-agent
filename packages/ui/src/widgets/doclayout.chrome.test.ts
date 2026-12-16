@@ -13,9 +13,10 @@ import { FRAME_CSS } from "./framecss.js";
  * A doc's layout in a real Chrome, dark, as the dashboard's viewer draws it
  * (no gutter of the doc's own) at 1200, 1440 and 390 px: no list item's text,
  * in the doc or in the contents, is ever squeezed narrower than about eight
- * characters, whether the contents rail is at rest, hovered or holds the
- * focus (text that wraps does so at eight characters or more); the rail at rest is dashes with no words; opened it is one fixed
- * width; a sidebar the author wrote keeps the author's layout; and a wide
+ * characters (text that wraps does so at eight or more), whether the
+ * contents rail is at rest, hovered or holds the focus; the rail at rest is
+ * dashes with no words; opened it keeps clear of the text column, or with no
+ * room covers it as an opaque panel with a shadow; a sidebar the author wrote (its list even classed doc-toc) keeps the author's layout; and a wide
  * table or code block stops as far from the right edge as the rail sits from
  * the left. Set KOS_LOOK_SHOTS to a folder to keep the renders. Skipped
  * without Chrome.
@@ -46,17 +47,17 @@ const RUNTIME_TOC = `<article data-doc><header><h1>Final review</h1></header>${S
 
 /** A sidebar the author wrote: a two-column grid, an aside with its own contents list beside the main column. */
 const OWN_SIDEBAR = `<style>.layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px}.side{border:1px solid var(--line);border-radius:10px;padding:12px}.side ol{padding-left:18px}@media (max-width:700px){.layout{grid-template-columns:minmax(0,1fr)}}</style>
-<article data-doc><header><h1>Final review</h1></header><div class="layout"><aside class="side"><h3>Where the marks are</h3><p>Payout policy: about ten questions</p><nav class="toc"><ol><li>Topics in the payout chapter</li><li>The dividend irrelevance theorem</li><li>Repurchases against dividends</li></ol></nav></aside>
+<article data-doc><header><h1>Final review</h1></header><div class="layout"><aside class="side"><h3>Where the marks are</h3><p>Payout policy: about ten questions</p><nav class="toc doc-toc"><ol><li>Topics in the payout chapter</li><li>The dividend irrelevance theorem</li><li>Repurchases against dividends</li></ol></nav></aside>
 <main>${SECTION(1)}${TABLE}${SECTION(2)}${SECTION(3)}${SECTION(4)}</main></div></article>`;
 
 const SAMPLES = { toc: RUNTIME_TOC, sidebar: OWN_SIDEBAR } as const;
-const WIDTHS = [1200, 1440, 390] as const;
+const WIDTHS = [1100, 1200, 1440, 390] as const;
 const STATES = ["rest", "hover", "focus"] as const;
 
 interface Measure {
   /** List items whose text column is under eight characters wide. */
   squeezed: { text: string; width: number; ch: number }[];
-  rail?: { width: number; left: number; open: boolean; buttons: { height: number; size: number; width: number }[] };
+  rail?: { width: number; left: number; right: number; overlay: boolean; opaque: boolean; textLeft: number; open: boolean; buttons: { height: number; size: number; width: number }[] };
   /** Right edges of the doc's breakouts, and the width of the page. */
   breakouts: number[];
   page: number;
@@ -88,6 +89,10 @@ const MEASURE = `(() => {
   const rail = toc && matchMedia("(min-width: 1100px)").matches ? {
     width: Math.round(toc.getBoundingClientRect().width),
     left: Math.round(toc.getBoundingClientRect().left),
+    right: Math.round(toc.getBoundingClientRect().right),
+    overlay: toc.hasAttribute("data-overlay"),
+    opaque: getComputedStyle(toc).backgroundColor.startsWith("rgb(") && getComputedStyle(toc).boxShadow !== "none",
+    textLeft: Math.round(document.querySelector("[data-doc] > header").getBoundingClientRect().left),
     open: toc.matches(":hover, :focus-within"),
     buttons: [...toc.querySelectorAll("button")].map((b) => ({ height: Math.round(b.getBoundingClientRect().height), size: parseFloat(getComputedStyle(b).fontSize), width: Math.round(b.getBoundingClientRect().width) })),
   } : undefined;
@@ -133,6 +138,8 @@ describe.skipIf(!CHROME)("a doc's layout in a real Chrome", () => {
       const at = await value<{ x: number; y: number } | null>(`(() => { const b = document.querySelector(".doc-toc button"); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       if (at) await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
     }
+    // Past the rail's 140 ms fade, so its ground is measured as it settles.
+    await pause(250);
     await value("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
     if (shots) {
       mkdirSync(shots, { recursive: true });
@@ -151,8 +158,13 @@ describe.skipIf(!CHROME)("a doc's layout in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-doclayout-chrome-"));
-    const port = 9800 + Math.floor(Math.random() * 150);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    // Chrome picks a free port and writes it into the profile, so a test beside it never takes the same one.
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    let port = 0;
+    for (let i = 0; i < 300 && !port; i++) {
+      port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
+      if (!port) await pause(100);
+    }
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -192,8 +204,12 @@ describe.skipIf(!CHROME)("a doc's layout in a real Chrome", () => {
           expect(m.rail !== undefined).toBe(width >= 1100);
           if (m.rail) {
             if (m.rail.open) {
-              expect(m.rail.width).toBe(260);
-              for (const b of m.rail.buttons) expect(b.width).toBeGreaterThan(200);
+              // Opened, it keeps clear of the text, or covers it as an opaque panel with a shadow.
+              if (m.rail.overlay) expect(m.rail).toMatchObject({ width: 260, opaque: true });
+              else expect(m.rail.right).toBeLessThan(m.rail.textLeft);
+              expect(m.rail.width).toBeGreaterThanOrEqual(200);
+              expect(m.rail.width).toBeLessThanOrEqual(260);
+              for (const b of m.rail.buttons) expect(b.width).toBeGreaterThan(160);
             } else {
               // At rest the rail is dashes: no words take room in it.
               for (const b of m.rail.buttons) expect(b).toMatchObject({ height: 2, size: 0 });
