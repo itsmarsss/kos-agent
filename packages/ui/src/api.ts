@@ -928,14 +928,16 @@ export interface AnchorPlace {
   index?: number;
 }
 
-/** One reply in a note's thread: the owner's, or KOS's (marked when its turn had read text the owner did not write). */
+/** One reply in a note's thread: the owner's, KOS's (marked when its turn had read text the owner did not write: the artifact alone, or more), or a line saying it went to KOS. */
 export interface NoteReply {
   id: number;
-  by: "owner" | "kos";
+  by: "owner" | "kos" | "asked";
   text: string;
   at: number;
   chat?: string;
-  tainted?: true;
+  tainted?: "artifact" | "other";
+  /** KOS's: the artifact's version as it wrote this. */
+  version?: number;
 }
 
 /** A note on an artifact: pinned to a place (or the whole of it), with its thread. */
@@ -943,6 +945,8 @@ export interface ArtifactNote {
   id: number;
   artifact: string;
   anchor: PartAnchor | null;
+  /** The place's words when it was written. */
+  label?: string;
   version: number;
   at: number;
   resolvedAt?: number;

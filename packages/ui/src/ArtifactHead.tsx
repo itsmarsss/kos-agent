@@ -33,7 +33,7 @@ export interface ArtifactHeadProps {
   onOpenOwner?: () => void;
   onHistory: () => void;
   history: boolean;
-  /** Open or close the notes beside it; absent where there are none to keep (an older widget page, the trash). */
+  /** Open or close the comments beside it; absent where there are none to keep (an older widget page, the trash). */
   onNotes?: () => void;
   notes: boolean;
   /** How many notes are open. */
@@ -136,7 +136,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
     if (props.onPresent && canEdit) items.push({ label: "Present", act: props.onPresent, narrow: true });
     if (props.onPresentNotes && atDesk) items.push({ label: "Present with notes", act: props.onPresentNotes });
     if (!trashed) items.push({ label: "History", act: props.onHistory, narrow: true });
-    if (props.onNotes) items.push({ label: props.noteCount ? `Notes on it (${props.noteCount})` : "Notes on it", act: props.onNotes, narrow: true, checked: props.notes });
+    if (props.onNotes) items.push({ label: props.noteCount ? `Comments on it (${props.noteCount})` : "Comments on it", act: props.onNotes, narrow: true, checked: props.notes });
   }
   // The owner is the first crumb, a press away; the menu stays short enough for a phone.
   const confirms = editing ? [] : (props.manage ?? []).filter((item) => item.confirm);
@@ -233,7 +233,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
               )}
               {props.onNotes && (
                 // A bubble with the count, not the word: a deck's own Notes, its presenter notes, sit in the same row.
-                <button type="button" className="btn btn--ghost btn--sm page-bar-wide artifact-view-notes" aria-pressed={props.notes} aria-label={props.noteCount ? `Notes on it, ${props.noteCount} open` : "Notes on it"} title="Notes on it" onClick={props.onNotes}>
+                <button type="button" className="btn btn--ghost btn--sm page-bar-wide artifact-view-notes" aria-pressed={props.notes} aria-label={props.noteCount ? `Comments on it, ${props.noteCount} open` : "Comments on it"} title="Comments on it" onClick={props.onNotes}>
                   <ChatIcon size={15} />
                   {props.noteCount ? <span className="artifact-view-notes-count">{props.noteCount}</span> : null}
                 </button>

@@ -7392,18 +7392,21 @@ html.has-presenter { overflow: hidden; }
 /* The artifact and, while open, its notes beside it (ArtifactNotes.tsx); on a narrow view the notes come up from the foot instead. */
 .artifact-view-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
 .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr) 20rem; }
-.artifact-view-main { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+/* At least the view's height below the bar, so the Ask bar sits at the foot even under a short doc. */
+.artifact-view-main { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; min-height: calc(100dvh - 5.5rem); }
 .artifact-view-notes { gap: 0.3rem; }
 .artifact-view-notes-count, .artifact-notes-count { min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: var(--text-xs); line-height: 1.1rem; font-variant-numeric: tabular-nums; text-align: center; }
 /* The Ask KOS bar (ArtifactAsk.tsx): a composer held at the foot of the view, over the artifact as it scrolls. */
-.ask-bar { position: sticky; bottom: 0.75rem; z-index: 5; display: flex; flex-direction: column; gap: 0.4rem; width: min(100%, 44rem); margin: 0 auto; }
+.ask-bar { position: sticky; bottom: 0.75rem; z-index: 5; display: flex; flex-direction: column; gap: 0.4rem; width: min(100%, 44rem); margin: auto auto 0; padding-top: 0.5rem; }
 .ask-bar-box { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.4rem; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--float); transition: border-color var(--hover), box-shadow var(--hover); }
 .ask-bar-box:focus-within { border-color: var(--accent); box-shadow: var(--float), 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .ask-bar-row { display: flex; align-items: flex-end; gap: 0.35rem; --ask-row-h: 1.875rem; }
 .ask-bar-row > :is(.icon-btn, .send) { width: var(--ask-row-h); height: var(--ask-row-h); }
 .ask-bar-pick.is-on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
-.ask-bar-input { flex: 1; min-width: 0; min-height: var(--ask-row-h); box-sizing: border-box; padding: 0.3rem 0.2rem; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-base); line-height: 1.3rem; resize: none; outline: none; }
+.ask-bar-input { flex: 1; min-width: 0; text-overflow: ellipsis; min-height: var(--ask-row-h); box-sizing: border-box; padding: 0.3rem 0.2rem; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--text-base); line-height: 1.3rem; resize: none; outline: none; }
 .ask-bar-input::placeholder { color: var(--faint); }
+/* An empty box keeps one line on a phone: its placeholder is cut, never wrapped. */
+.ask-bar-input:placeholder-shown { white-space: nowrap; overflow: hidden; }
 .ask-bar-picked { display: flex; padding-left: 0.2rem; }
 .ask-bar-chip { display: inline-flex; align-items: center; gap: 0.25rem; max-width: 100%; height: 1.5rem; padding: 0 0.2rem 0 0.55rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: var(--text-sm); font-weight: 600; }
 .ask-bar-chip-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -7411,7 +7414,11 @@ html.has-presenter { overflow: hidden; }
 .ask-bar-chip-x:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .ask-bar-said { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; padding: 0.3rem 0.3rem 0.3rem 0.75rem; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--float); font-size: var(--text-sm); color: var(--text); }
 .ask-bar-said.is-failed { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
-.ask-bar-said-words { flex: 1; min-width: 0; }
+.ask-bar-said-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.ask-bar-echo { color: var(--muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-bar-chip.is-gone { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.ask-bar-picked { align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.ask-bar-gone { color: var(--muted); font-size: var(--text-xs); }
 .ask-bar-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-bar-said-acts { display: inline-flex; align-items: center; gap: 0.25rem; flex: none; }
 /* Notes beside the artifact: held in view as the artifact scrolls under it, its list scrolling inside. */
@@ -7436,13 +7443,22 @@ html.has-presenter { overflow: hidden; }
 .artifact-note-thread { display: flex; flex-direction: column; gap: 0.45rem; margin: 0; padding: 0; list-style: none; }
 .artifact-note-who { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.35rem; font-size: var(--text-xs); color: var(--muted); }
 .artifact-note-who b { color: var(--text); font-weight: 600; }
-.artifact-note-taint { color: var(--warn); }
+/* What KOS had read as it wrote: quiet when only the artifact itself (every ask starts so), amber when more. */
+.artifact-note-taint { color: var(--faint); border-bottom: 1px dotted currentColor; cursor: help; }
+.artifact-note-taint.is-other { color: var(--warn); }
+.artifact-note-version { color: var(--faint); }
+.artifact-note-reply.is-asked .artifact-note-who { font-style: italic; }
+.artifact-note-waiting { display: flex; align-items: center; gap: 0.4rem; margin: 0; color: var(--muted); font-size: var(--text-xs); }
 .artifact-note-text { margin: 0.1rem 0 0; font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .artifact-note-answer { display: flex; gap: 0.35rem; }
 .artifact-note-answer .kos-input { flex: 1; min-width: 0; }
 /* The reply's field on its small button's height. */
 .artifact-note-answer > .kos-input { height: var(--control-h-sm); box-sizing: border-box; padding-block: 0; }
 .artifact-note-acts { display: flex; gap: 0.25rem; margin-left: -0.4rem; }
+/* Lighter cards where a pointer can hover: the reply box and the actions come with the hand or the keys, always on touch. */
+@media (hover: hover) {
+  .artifact-note:not(:hover):not(:focus-within):not(.is-active) :is(.artifact-note-answer, .artifact-note-acts) { display: none; }
+}
 @container artifact-view (max-width: 56rem) {
   .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr); }
   .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: 70; max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }

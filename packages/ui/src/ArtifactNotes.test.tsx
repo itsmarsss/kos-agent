@@ -37,35 +37,37 @@ function open(notes: ArtifactNote[], props: Partial<Parameters<typeof ArtifactNo
 
 describe("the notes beside an artifact", () => {
   it("lists open notes by their place, as text, counts them, and shows a note's part on the page", async () => {
-    const { onShow, onCount } = open([note({ replies: [{ id: 1, by: "owner", text: "<b>not markup</b>", at: 1 }, { id: 2, by: "kos", text: "Done.", at: 2, tainted: true }] }), note({ id: 2, resolvedAt: 5 })]);
+    const { onShow, onCount } = open([note({ replies: [{ id: 1, by: "owner", text: "<b>not markup</b>", at: 1 }, { id: 2, by: "kos", text: "Done.", at: 2, tainted: "other" }] }), note({ id: 2, resolvedAt: 5 })]);
     const place = await screen.findByRole("button", { name: "Slide 2" });
     expect(screen.getByText("<b>not markup</b>")).toBeTruthy();
-    expect(screen.getByText("after reading outside text")).toBeTruthy();
+    expect(screen.getByText("read outside text")).toBeTruthy();
     await waitFor(() => expect(onCount).toHaveBeenLastCalledWith(1));
     expect(screen.getByRole("button", { name: "Show resolved (1)" })).toBeTruthy();
     fireEvent.click(place);
     expect(onShow).toHaveBeenCalledWith({ part: "growth" }, expect.objectContaining({ index: 1 }));
   });
 
-  it("says a note whose part is gone is on a removed part", async () => {
-    open([note({ place: { label: "A removed slide", present: false, path: "slides/growth.html" } })]);
-    expect(await screen.findByText("On a removed part")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "A removed slide" })).toBeNull();
+  it("says a comment whose part is gone keeps its name, marked removed", async () => {
+    open([note({ label: "Slide 2", place: { label: "Slide 2", present: false, path: "slides/growth.html" } })]);
+    // It keeps the part's name, marked removed, and has no place to show.
+    expect(await screen.findByText("Slide 2 (removed)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Slide 2/ })).toBeNull();
   });
 
   it("pins a new note to the part picked, and sends one naming @KOS", async () => {
     open([]);
     const add = vi.spyOn(api, "addNote").mockResolvedValue({ note: note({ id: 9 }), sent: "project:bakery" });
-    const box = await screen.findByRole("textbox", { name: "New note" });
+    const box = await screen.findByRole("textbox", { name: "New comment" });
     fireEvent.change(box, { target: { value: "@KOS shorten it" } });
     fireEvent.click(screen.getByRole("button", { name: "Add and send to KOS" }));
     expect(add).toHaveBeenCalledWith("q3", "@KOS shorten it", null);
-    expect(await screen.findByText("Sent to KOS. Its reply lands in the note.")).toBeTruthy();
+    // The comment waits on KOS's reply, on the comment itself.
+    expect(await screen.findByText("KOS is working on this.")).toBeTruthy();
     cleanup();
     open([], { picked: { anchor: { tab: "spend", range: "B2" }, place: { label: "Tab Spend B2", present: true, path: "book.json" } } });
     expect(await screen.findByText("On Tab Spend B2")).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox", { name: "New note" }), { target: { value: "check this" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "New comment" }), { target: { value: "check this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     expect(add).toHaveBeenLastCalledWith("q3", "check this", { tab: "spend", range: "B2" });
   });
 
