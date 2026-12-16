@@ -103,7 +103,7 @@ img, svg, canvas, video { max-width: 100%; }
 .grid > .stat { padding: var(--a-pad); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .stat-label { order: -1; color: var(--muted); font-size: var(--a-small); }
 .stat-value { font: 400 var(--a-figure) / 1.15 var(--font-serif); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; }
-.stat > :not(.stat-label, .stat-value) { color: var(--muted); font-size: var(--a-small); }
+:where(.stat > :not(.stat-label, .stat-value)) { color: var(--muted); font-size: var(--a-small); }
 
 /* Tables: a plain header in the text's ink, a hairline under each row and none between columns, figures right in tabular. A page's only: a doc, a deck and a sheet's grid draw their own. */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
