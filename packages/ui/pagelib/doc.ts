@@ -466,7 +466,7 @@ function followView(): void {
     const m = (e.data ?? {}) as { __kos?: string; top?: unknown; height?: unknown };
     if (e.source !== top || m.__kos !== "view" || typeof m.top !== "number" || typeof m.height !== "number") return;
     setView(m.top, m.height);
-    const toc = document.querySelector<HTMLElement>(".doc-toc");
+    const toc = document.querySelector<HTMLElement>(".doc-frame > .doc-toc");
     if (!toc) return;
     if (!matchMedia("(min-width: 1100px)").matches) {
       toc.style.transform = "";

@@ -24,6 +24,8 @@ export const DOC_CSS = String.raw`
   --doc-wide-measure: 61.25rem;
   --doc-size: 1rem;
   --doc-gutter: 0px;
+  /* How far from the frame's edges the rail and the breakouts keep: the gutter, and never flush. */
+  --doc-edge: max(var(--doc-gutter), 24px);
 }
 :where(html[data-present], html[data-ground="own"]) { --doc-gutter: clamp(16px, 4vw, 40px); }
 :where(html[data-kind="doc"]) body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 400 var(--doc-size) / 1.5 var(--font-body); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
@@ -49,8 +51,8 @@ export const DOC_CSS = String.raw`
 :where([data-doc], .doc-notes) > * { grid-column: text; min-width: 0; margin: 0; }
 :where([data-doc]) > :where(.doc-wide, figure.doc-wide, .doc-table-wide) { grid-column: wide; }
 :where([data-doc]) > :where(.doc-full) { grid-column: full; }
-/* A table, and a code block wider than the column, run on to the right: as wide as they need, up to a wide measure, never past the gutter. */
-:where([data-doc]) > :where(.doc-table, pre) { grid-column: text-start / full-end; justify-self: start; max-width: min(var(--doc-wide-measure), 100% - var(--doc-gutter)); }
+/* A table, and a code block wider than the column, run on to the right: as wide as they need, up to a wide measure, stopping as far from the right edge as the rail sits from the left; never narrower than the text. */
+:where([data-doc]) > :where(.doc-table, pre) { grid-column: text-start / full-end; justify-self: start; max-width: max(min(var(--doc-wide-measure), 100% - var(--doc-edge)), min(100%, var(--doc-measure))); }
 :where([data-doc]) > .doc-table { width: 100%; }
 :where([data-doc]) > pre { width: max-content; min-width: min(100%, var(--doc-measure)); }
 
@@ -110,7 +112,9 @@ export const DOC_CSS = String.raw`
 :where([data-doc]) figure.unnumbered figcaption::before { content: none; }
 
 /* Tables: a hairline round every cell, the head on a light fill in grey, figures line up; the wrapper scrolls, the page never does. */
-.doc-table { overflow-x: auto; max-width: 100%; }
+/* One in the article's grid takes the breakout's limit above; one anywhere else, its container's width. */
+.doc-table { overflow-x: auto; }
+:where(:not([data-doc]) > .doc-table) { max-width: 100%; }
 :where([data-doc]) table { width: 100%; font: 400 0.9375rem / 1.45 var(--font-ui); font-variant-numeric: tabular-nums lining-nums; }
 /* Separate borders, each cell drawing its right and bottom edge and the table its top and left, so no half border falls outside the scrolling wrapper. */
 :where([data-doc]) table { border-collapse: separate; border-spacing: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
@@ -144,15 +148,20 @@ export const DOC_CSS = String.raw`
 .doc-toc button[aria-current="true"] { color: var(--text); background: var(--panel-2); }
 @media (min-width: 1100px) {
   .doc-frame.has-toc { position: relative; }
-  .doc-toc { position: absolute; z-index: 4; left: max(8px, var(--doc-gutter)); top: clamp(120px, 30vh, 260px); padding: 8px; border: 1px solid transparent; border-radius: var(--r-md, 10px); overflow-y: auto; scrollbar-width: none; transition: background-color 140ms, border-color 140ms; }
+  .doc-toc { position: absolute; z-index: 4; left: var(--doc-edge); top: clamp(120px, 30vh, 260px); padding: 8px; border: 1px solid transparent; border-radius: var(--r-md, 10px); overflow-y: auto; scrollbar-width: none; transition: background-color 140ms, border-color 140ms; }
   .doc-toc > details { border: 0; padding: 0; margin: 0; max-width: none; }
   .doc-toc summary { display: none; }
   .doc-toc ol { margin: 0; gap: 7px; }
   .doc-toc li.sub { padding-left: 0; }
-  .doc-toc button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: var(--text); overflow: hidden; white-space: nowrap; }
-  .doc-toc li.sub button { width: 8px; }
-  /* The words take no room in the rail, but keep an ink that reads on the dash, for whatever reads them. */
-  .doc-toc button[aria-current="true"] { width: 18px; background: var(--text); color: var(--bg); }
+  /*
+   * At rest and open never share a rule, so no rest rule (a sub-head's
+   * shorter dash) can outrank the open one and hold a dash's width around the
+   * words. At rest the words take no room, but keep an ink that reads on the
+   * dash, for whatever reads them.
+   */
+  .doc-toc:not(:hover, :focus-within) button { width: 12px; height: 2px; padding: 0; border-radius: 1px; background: var(--line-strong, var(--line)); font-size: 0; color: var(--text); overflow: hidden; white-space: nowrap; }
+  .doc-toc:not(:hover, :focus-within) li.sub button { width: 8px; }
+  .doc-toc:not(:hover, :focus-within) button[aria-current="true"] { width: 18px; background: var(--text); color: var(--bg); }
   /* No shadow: the frame's edge would cut it off at the left. */
   .doc-toc:is(:hover, :focus-within) { width: 260px; background: var(--panel); border-color: var(--line-strong, var(--line)); }
   .doc-toc:is(:hover, :focus-within) ol { gap: 1px; }
