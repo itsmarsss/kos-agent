@@ -22,6 +22,7 @@ import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from
 import { ArtifactAsk, type AskHandle, type Picked } from "./ArtifactAsk.js";
 import { ArtifactNotes } from "./ArtifactNotes.js";
 import { Signed } from "./signed.js";
+import { socket } from "./socket.js";
 import { useDashboardTheme } from "./theme.js";
 
 /**
@@ -656,31 +657,56 @@ export function ArtifactViewer({
   };
 
   /** The part the owner picked, by id; its words read from the artifact's files, never the frame's. */
-  const pick = (anchor: PartAnchor | null): void => {
-    if (!anchor) {
-      setPicked(undefined);
-      return;
-    }
-    setPicked({ anchor });
+  /** The words for a place picked, read again from the artifact's files: marked removed when the artifact no longer holds it. */
+  const describe = (anchor: PartAnchor): void => {
     api.anchorPlace(id, anchor).then(
       (place) => setPicked((now) => (now && sameAnchor(now.anchor, anchor) ? { anchor, place } : now)),
-      () => undefined,
+      () => setPicked((now) => (now && sameAnchor(now.anchor, anchor) ? { anchor, place: { label: now.place?.label ?? "The part picked", path: now.place?.path ?? "", present: false } } : now)),
     );
+  };
+  // The owner picked a part: its words, and their words next, in the bar.
+  const pick = (anchor: PartAnchor | null): void => {
+    if (!anchor) return;
+    setPicked((now) => (now && sameAnchor(now.anchor, anchor) ? now : { anchor }));
+    describe(anchor);
+    asker.current?.focus();
   };
   const clearPick = (): void => {
     setPicked(undefined);
     frame.current?.mark(null);
   };
-  /** Show a place on the page: a deck goes to its slide, anything else is outlined and scrolled to. */
-  const showPlace = (anchor: PartAnchor | undefined, place: AnchorPlace | undefined, parts: string[] = []): void => {
+  /** Show a place on the page: a deck goes to its slide, anything else is outlined (dashed for a comment's, apart from the pick) and scrolled to. */
+  const showPlace = (anchor: PartAnchor | undefined, place: AnchorPlace | undefined, parts: string[] = [], shown = false): void => {
     const slide = place?.index ?? (record?.artifactKind === "deck" && !anchor ? Number(/^Slide (\d+)$/.exec(parts[0] ?? "")?.[1] ?? 0) - 1 : -1);
     if (record?.artifactKind === "deck" && slide >= 0) frame.current?.go(slide);
-    if (anchor) frame.current?.mark(anchor, record?.artifactKind !== "deck");
+    if (anchor) frame.current?.mark(anchor, { reveal: record?.artifactKind !== "deck", show: shown });
   };
   // Another artifact: nothing picked carries over.
   useEffect(() => {
     setPicking(false);
     setPicked(undefined);
+  }, [id]);
+  // Each new version: the part picked may be gone.
+  useEffect(() => {
+    if (picked) describe(picked.anchor);
+  }, [page]);
+  // Escape anywhere on the dashboard stops selecting, as in the frame.
+  useEffect(() => {
+    if (!picking) return;
+    const key = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") setPicking(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [picking]);
+  // How many comments are open, for the page bar before the panel opens; read again as they change.
+  useEffect(() => {
+    const count = (): void => void api.notes(id).then((all) => setNoteCount(all.filter((n) => n.resolvedAt === undefined).length), () => undefined);
+    count();
+    return socket.watch("artifacts", {}, (m) => {
+      const event = m as { type?: string; id?: string };
+      if (event.type === "notes" && event.id === id) count();
+    });
   }, [id]);
 
   if (missing && !record) {
@@ -808,7 +834,9 @@ export function ArtifactViewer({
               id={record.id}
               kind={record.artifactKind}
               {...(picked ? { picked } : {})}
-              onShow={(anchor, place) => showPlace(anchor, place)}
+              onShow={(anchor, place) => showPlace(anchor, place, [], true)}
+              onSent={(chat) => asker.current?.expect(chat)}
+              onOpenChat={() => onOpenChat(whose)}
               onCount={setNoteCount}
               onClose={() => setNotesOpen(false)}
             />
