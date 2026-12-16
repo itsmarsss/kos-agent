@@ -2,7 +2,7 @@ import { CloseIcon, IconButton, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
-import { api, type ArtifactNote } from "./api.js";
+import { api, type AnchorPlace, type ArtifactNote } from "./api.js";
 import { ConfirmButton } from "./kit.js";
 import { socket } from "./socket.js";
 import type { Picked } from "./ArtifactAsk.js";
@@ -25,7 +25,7 @@ export interface ArtifactNotesProps {
   /** The part picked for KOS, which a new note is pinned to. */
   picked?: Picked;
   /** Show a note's part on the page. */
-  onShow: (anchor: PartAnchor) => void;
+  onShow: (anchor: PartAnchor, place: AnchorPlace | undefined) => void;
   /** How many notes are open, as they change: the head's count. */
   onCount?: (open: number) => void;
   onClose: () => void;
@@ -160,7 +160,7 @@ function NoteCard({
   note: ArtifactNote;
   place: string;
   active: boolean;
-  onShow: (anchor: PartAnchor) => void;
+  onShow: (anchor: PartAnchor, place: AnchorPlace | undefined) => void;
   onWrote: (sent: { note: ArtifactNote; sent?: string; error?: string }) => void;
   onFailed: (err: unknown) => void;
   onDeleted: (id: number) => void;
@@ -180,7 +180,7 @@ function NoteCard({
     <li className={`artifact-note${done ? " is-resolved" : ""}${active ? " is-active" : ""}`}>
       <div className="artifact-note-head">
         {note.anchor && !gone ? (
-          <button type="button" className="artifact-note-place" title="Show it on the page" onClick={() => onShow(note.anchor!)}>
+          <button type="button" className="artifact-note-place" title="Show it on the page" onClick={() => onShow(note.anchor!, note.place)}>
             {place}
           </button>
         ) : (

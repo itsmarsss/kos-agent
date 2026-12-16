@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
+import { ChatIcon, ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
@@ -33,9 +33,11 @@ export interface ArtifactHeadProps {
   onOpenOwner?: () => void;
   onHistory: () => void;
   history: boolean;
-  /** Ask KOS for a change; absent where KOS no longer changes it (a removed blob's, an older widget page). */
-  onAsk?: () => void;
-  asking: boolean;
+  /** Open or close the notes beside it; absent where there are none to keep (an older widget page, the trash). */
+  onNotes?: () => void;
+  notes: boolean;
+  /** How many notes are open. */
+  noteCount?: number;
   /** The title, renamed in place. */
   onRename?: (title: string) => void;
   /** The owner's own handles on it (duplicate, move, export, the trash), last in the menu. */
@@ -134,7 +136,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
     if (props.onPresent && canEdit) items.push({ label: "Present", act: props.onPresent, narrow: true });
     if (props.onPresentNotes && atDesk) items.push({ label: "Present with notes", act: props.onPresentNotes });
     if (!trashed) items.push({ label: "History", act: props.onHistory, narrow: true });
-    if (props.onAsk) items.push({ label: "Ask KOS", act: props.onAsk, narrow: true });
+    if (props.onNotes) items.push({ label: props.noteCount ? `Notes on it (${props.noteCount})` : "Notes on it", act: props.onNotes, narrow: true, checked: props.notes });
   }
   // The owner is the first crumb, a press away; the menu stays short enough for a phone.
   const confirms = editing ? [] : (props.manage ?? []).filter((item) => item.confirm);
@@ -229,9 +231,11 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
                   <ClockIcon />
                 </IconButton>
               )}
-              {props.onAsk && (
-                <button type="button" className="btn btn--ghost btn--sm page-bar-wide" aria-expanded={props.asking} onClick={props.onAsk}>
-                  Ask KOS
+              {props.onNotes && (
+                // A bubble with the count, not the word: a deck's own Notes, its presenter notes, sit in the same row.
+                <button type="button" className="btn btn--ghost btn--sm page-bar-wide artifact-view-notes" aria-pressed={props.notes} aria-label={props.noteCount ? `Notes on it, ${props.noteCount} open` : "Notes on it"} title="Notes on it" onClick={props.onNotes}>
+                  <ChatIcon size={15} />
+                  {props.noteCount ? <span className="artifact-view-notes-count">{props.noteCount}</span> : null}
                 </button>
               )}
               {props.onPresent && canEdit && (

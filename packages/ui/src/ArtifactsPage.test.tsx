@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { api, type AgentInfo, type ArtifactSummary, type Project } from "./api.js";
-import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, editRequest, settleOpenViewers } from "./ArtifactsPage.js";
+import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, settleOpenViewers } from "./ArtifactsPage.js";
 import { HANDOFF_MS, newRequest } from "./NewArtifact.js";
 import { hrefFor, NAV, parseRoute } from "./routes.js";
 
@@ -312,19 +312,20 @@ describe("the Artifacts page", () => {
 describe("one artifact, full size", () => {
   const deck = { record: ART[2]!, kind: "html" as const, page: { id: "pitch", title: "Garden pitch", kind: "deck" as const, html: "<main data-deck><section><h1>Pitch</h1></section></main>" } };
 
-  it("offers presenting for a deck, and asks the owning chat for a change in the owner's words", async () => {
+  it("offers presenting for a deck, and asks KOS from the bar in the owner's words, staying on the artifact", async () => {
     vi.spyOn(api, "anyPage").mockResolvedValue(deck as never);
     vi.spyOn(api, "pageHistory").mockResolvedValue([]);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
-    const sent = vi.spyOn(api, "message").mockResolvedValue({ reply: "" } as never);
+    const sent = vi.spyOn(api, "askArtifact").mockResolvedValue({ chat: "primary:kenny", version: 1, reply: "Added it." });
     const opened = vi.fn();
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={opened} />);
     expect(await screen.findByRole("button", { name: "Present" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "Add a slide on cost" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Add a slide on cost" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent).toHaveBeenCalledWith(editRequest("Add a slide on cost", ART[2]!), undefined);
-    expect(sent.mock.calls[0]?.[0]).toMatch(/^Add a slide on cost\n\nThis is about @page:pitch, the deck "Garden pitch"/);
+    expect(sent).toHaveBeenCalledWith("pitch", "Add a slide on cost", null);
+    expect(await screen.findByText("Added it.")).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
     expect(opened).toHaveBeenCalledWith(null);
     // The request went to KOS at the root, so that is the chat opened, not the chat list: the owner's Main, by the owner id this KOS has.
     vi.spyOn(api, "settings").mockResolvedValue({ profile: { name: "K", timezone: "UTC", ownerId: "kenny" } } as never);
@@ -688,37 +689,36 @@ describe("one artifact, full size", () => {
     expect(screen.queryByRole("button", { name: "Present" })).toBeNull();
   });
 
-  it("sends a blob's artifact's request to the blob's thread, and opens the blob", async () => {
+  it("asks about a blob's artifact from the bar, saying it went to the blob's chat, and opens the blob", async () => {
     const record = { id: "notes", projectSlug: null, blob: "noter", title: "Notes", path: "", updatedAt: at(1), kind: "html" as const, artifactKind: "doc" as const };
     vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "notes", title: "Notes", kind: "doc", html: "<article data-doc></article>" } } as never);
     vi.spyOn(api, "pageHistory").mockResolvedValue([]);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
-    const sent = vi.spyOn(api, "message").mockResolvedValue({ reply: "" } as never);
+    const sent = vi.spyOn(api, "askArtifact").mockReturnValue(new Promise(() => undefined));
     const opened = vi.fn();
     const toOwner = vi.fn();
     render(<ArtifactViewer id="notes" projects={projects} onBack={() => undefined} onOpenChat={opened} onOpenOwner={toOwner} />);
     fireEvent.click(await screen.findByRole("button", { name: /noter/ }));
     await waitFor(() => expect(toOwner).toHaveBeenCalledWith({ blob: "noter" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "Shorter" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent.mock.calls[0]?.[1]).toBe("agent:noter");
-    expect(opened).toHaveBeenCalledWith({ blob: "noter" });
+    expect(sent).toHaveBeenCalledWith("notes", "Shorter", null);
+    expect(await screen.findByText("Sent to noter's chat. KOS is working on it.")).toBeTruthy();
   });
 
-  it("does not offer presenting for a doc, and sends a project's request to its own chat", async () => {
+  it("does not offer presenting for a doc, and says when a request was not sent", async () => {
     const doc = { record: { ...ART[0]!, artifactKind: "doc" as const }, kind: "html" as const, page: { id: "spend", title: "Spending board", kind: "doc" as const, html: "<article data-doc></article>" } };
     vi.spyOn(api, "anyPage").mockResolvedValue(doc as never);
     vi.spyOn(api, "pageHistory").mockResolvedValue([]);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
-    const sent = vi.spyOn(api, "message").mockResolvedValue({ reply: "" } as never);
+    const sent = vi.spyOn(api, "askArtifact").mockRejectedValue(new Error("KOS is halted"));
     render(<ArtifactViewer id="spend" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     await screen.findByText("Spending board");
     expect(screen.queryByRole("button", { name: "Present" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "Shorter" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent.mock.calls[0]?.[1]).toBe("project:budget");
+    expect(sent).toHaveBeenCalledWith("spend", "Shorter", null);
+    expect(await screen.findByText("Not sent: KOS is halted")).toBeTruthy();
   });
 
   it("says a widget page is an older one, and asks its project's chat to convert it", async () => {
