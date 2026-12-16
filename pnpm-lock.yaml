@@ -130,7 +130,7 @@ importers:
   packages/harness:
     dependencies:
       '@anthropic-ai/claude-agent-sdk':
-        specifier: ^0.3.348
+        specifier: 0.3.348
         version: 0.3.348(@anthropic-ai/sdk@0.106.0(zod@4.5.4))(@modelcontextprotocol/sdk@1.30.0(zod@4.5.4))(zod@4.5.4)
       '@anthropic-ai/sdk':
         specifier: ^0.106.0
