@@ -700,28 +700,26 @@ export function ArtifactViewer({
   }, [record?.updatedAt]);
   /*
    * The view exactly fills the window under a short artifact, so the Ask bar
-   * sits at its foot with nothing to scroll: what the page lacks of the
-   * window's height is given to the artifact's column, measured, never
-   * guessed, as the artifact and the window change.
+   * sits at its foot with nothing to scroll: the artifact's column is at
+   * least the window's height below where it starts, less what sits under
+   * it, measured, never guessed, as the window changes.
    */
   useLayoutEffect(() => {
     const el = main.current;
-    const page = document.scrollingElement;
-    if (!el || !page) return;
+    if (!el) return;
     const fit = (): void => {
-      el.style.minHeight = "";
-      const short = window.innerHeight - page.scrollHeight;
-      if (short > 0) el.style.minHeight = `${el.offsetHeight + short}px`;
+      // What sits under the column to the page's end: each holder's padding and margin below it.
+      let below = 0;
+      for (let at: HTMLElement | null = el; at && at !== document.documentElement; at = at.parentElement) {
+        const css = getComputedStyle(at);
+        below += (parseFloat(css.marginBottom) || 0) + (at === el ? 0 : (parseFloat(css.paddingBottom) || 0) + (parseFloat(css.borderBottomWidth) || 0));
+      }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.minHeight = `${Math.max(0, Math.floor(window.innerHeight - top - below))}px`;
     };
     fit();
-    const watch = new ResizeObserver(fit);
-    const art = el.querySelector(".artifact");
-    if (art) watch.observe(art);
     window.addEventListener("resize", fit);
-    return () => {
-      watch.disconnect();
-      window.removeEventListener("resize", fit);
-    };
+    return () => window.removeEventListener("resize", fit);
   }, [page, preview, notesOpen, edit?.editing, record?.id]);
   /*
    * With a part picked, what the owner types goes to the Ask bar, wherever
