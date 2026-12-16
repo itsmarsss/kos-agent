@@ -936,8 +936,10 @@ export interface NoteReply {
   at: number;
   chat?: string;
   tainted?: "artifact" | "other";
-  /** KOS's: the artifact's version as it wrote this. */
+  /** KOS's: the version its change in that turn made, if it made one. */
   version?: number;
+  /** That version was put back since (an Undo). */
+  undone?: true;
 }
 
 /** A note on an artifact: pinned to a place (or the whole of it), with its thread. */

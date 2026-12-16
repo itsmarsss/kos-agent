@@ -7392,8 +7392,8 @@ html.has-presenter { overflow: hidden; }
 /* The artifact and, while open, its notes beside it (ArtifactNotes.tsx); on a narrow view the notes come up from the foot instead. */
 .artifact-view-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
 .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr) 20rem; }
-/* At least the view's height below the bar, so the Ask bar sits at the foot even under a short doc. */
-.artifact-view-main { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; min-height: calc(100dvh - 5.5rem); }
+/* Given just what the page lacks of the window's height (ArtifactViewer measures it), so the Ask bar sits at the foot under a short doc with nothing to scroll. */
+.artifact-view-main { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .artifact-view-notes { gap: 0.3rem; }
 .artifact-view-notes-count, .artifact-notes-count { min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: var(--text-xs); line-height: 1.1rem; font-variant-numeric: tabular-nums; text-align: center; }
 /* The Ask KOS bar (ArtifactAsk.tsx): a composer held at the foot of the view, over the artifact as it scrolls. */

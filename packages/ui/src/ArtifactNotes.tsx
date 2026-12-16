@@ -266,11 +266,11 @@ function NoteCard({
             <li key={r.id} className={`artifact-note-reply is-${r.by}`}>
               <span className="artifact-note-who">
                 <b>{r.by === "kos" ? "KOS" : "You"}</b> <When at={r.at} />
-                {r.version !== undefined && <span className="artifact-note-version">version {r.version}</span>}
+                {r.version !== undefined && <span className="artifact-note-version">version {r.version}{r.undone ? " (undone)" : ""}</span>}
                 {r.tainted && (
                   <span
                     className={`artifact-note-taint${r.tainted === "other" ? " is-other" : ""}`}
-                    title={r.tainted === "other" ? "KOS had read text from outside (a page, mail or another file) while writing this" : "KOS had read text that may not be yours while writing this: the artifact itself"}
+                    title={r.tainted === "other" ? "KOS had read text from outside (a page, mail, an upload or another file) while writing this" : "KOS had read only artifacts while writing this; an artifact may hold outside text an earlier turn put there. A mark only: what KOS may do is held the same either way."}
                   >
                     read outside text
                   </span>

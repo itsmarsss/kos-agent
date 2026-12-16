@@ -1,6 +1,6 @@
 import { type ChipOption, Chips, Count, EmptyState, Face, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, When } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
 import { api, HttpError, type AnchorPlace, type AnyPagePayload, type ArtifactSummary, type PageSummary, type PageVersion, type Project } from "./api.js";
 import { chatIdOf, KIND_WORD, ownerOf, type ArtifactOwner } from "./artifactowner.js";
@@ -552,6 +552,7 @@ export function ArtifactViewer({
   const [notesOpen, setNotesOpen] = useState(false);
   const [noteCount, setNoteCount] = useState(0);
   const asker = useRef<AskHandle>(null);
+  const main = useRef<HTMLDivElement>(null);
   /** An older version shown in place of the current one, to look at before restoring it. */
   const [preview, setPreview] = useState<{ version: PageVersion; page: HtmlPage }>();
   /** The copy just made of it, to go to. */
@@ -697,6 +698,50 @@ export function ArtifactViewer({
   useEffect(() => {
     if (picked) describe(picked.anchor);
   }, [record?.updatedAt]);
+  /*
+   * The view exactly fills the window under a short artifact, so the Ask bar
+   * sits at its foot with nothing to scroll: what the page lacks of the
+   * window's height is given to the artifact's column, measured, never
+   * guessed, as the artifact and the window change.
+   */
+  useLayoutEffect(() => {
+    const el = main.current;
+    const page = document.scrollingElement;
+    if (!el || !page) return;
+    const fit = (): void => {
+      el.style.minHeight = "";
+      const short = window.innerHeight - page.scrollHeight;
+      if (short > 0) el.style.minHeight = `${el.offsetHeight + short}px`;
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    const art = el.querySelector(".artifact");
+    if (art) watch.observe(art);
+    window.addEventListener("resize", fit);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", fit);
+    };
+  });
+  /*
+   * With a part picked, what the owner types goes to the Ask bar, wherever
+   * the focus was left (a deck's arrows in the page bar): a printable key
+   * outside a field moves the focus to the bar, which takes the key; Enter
+   * on a button does the button's own job unless a request is being typed.
+   */
+  useEffect(() => {
+    if (!picked) return;
+    const key = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null;
+      if (!t || t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.length === 1 || (e.key === "Enter" && asker.current?.hasDraft())) {
+        if (e.key === "Enter") e.preventDefault();
+        asker.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [picked]);
   // Escape anywhere on the dashboard stops selecting, as in the frame.
   useEffect(() => {
     if (!picking) return;
@@ -806,7 +851,7 @@ export function ArtifactViewer({
       {record && page && !preview && trashed && <ArtifactPage key="trashed" ref={frame} record={record} page={page} locked onDeck={setDeck} cover={head} />}
       {record && page && !preview && !trashed && (
         <div className={`artifact-view-body${notesOpen ? " has-notes" : ""}`}>
-          <div className="artifact-view-main">
+          <div className="artifact-view-main" ref={main}>
             <ArtifactPage
               ref={frame}
               record={record}
