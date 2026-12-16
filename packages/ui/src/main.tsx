@@ -10,6 +10,7 @@ import { applyDensity, applyTheme, followOtherTabs, readDensity, readTheme } fro
 import { startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
 import { watchKeyboard } from "./touch.js";
+import { startServiceWorker, watchInstallPrompt } from "./pwa.js";
 // The kit's pieces first, so the dashboard's own sheet says where a piece differs in its place; KaTeX's for typeset maths.
 import "@kos/kit/kit.css";
 import "@kos/kit/scrollbars.css";
@@ -28,6 +29,9 @@ startHistory();
 watchStepKeys();
 // Back to a page lands where you were on it, though it reads its data again.
 keepScroll();
+// Installable on a phone: the service worker, and Chrome's install prompt held for Settings (docs/pwa.md).
+startServiceWorker();
+watchInstallPrompt();
 
 // A deck's audience window is the dashboard's own page, drawn alone: no shell, no nav, the slide.
 const audience = audienceRoute(window.location.hash);

@@ -440,3 +440,54 @@
     display: none;
   }
 }
+
+/*
+ * The notch, the status bar and the home indicator (docs/pwa.md). The page
+ * is drawn under them (viewport-fit=cover, the status bar translucent), so
+ * an app opened from the Home Screen runs edge to edge in KOS's own
+ * background; the shell keeps its controls clear of them. In a browser's
+ * tab, and on a computer, every inset is 0 and nothing here moves.
+ */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+.app {
+  box-sizing: border-box;
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+}
+/* The status bar's strip in the page's background, over what scrolls under it. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 31;
+  height: var(--safe-top);
+  background: var(--bg);
+  pointer-events: none;
+}
+.side {
+  top: var(--safe-top);
+  height: calc(100vh - var(--safe-top));
+}
+@media (max-width: 860px) {
+  .phonebar { top: var(--safe-top); }
+  .ops { min-height: calc(100dvh - var(--phonebar-h) - var(--safe-top)); }
+  .ops-page { padding-bottom: calc(2rem + var(--safe-bottom)); }
+  /* A chat's composer sits above the home indicator, the page no taller than what is left. */
+  .ops-page--full {
+    height: calc(100dvh - var(--phonebar-h) - var(--safe-top));
+    padding-bottom: var(--safe-bottom);
+  }
+  /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
+  .side {
+    top: 0;
+    height: auto;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+  }
+  .set-side { top: calc(var(--phonebar-h, 0px) + var(--safe-top)); }
+  .artifact-view-head { top: calc(var(--phonebar-h) + var(--safe-top)); }
+}

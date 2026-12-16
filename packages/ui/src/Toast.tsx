@@ -18,6 +18,8 @@ export interface ToastNote {
   kind: ToastTone;
   text: string;
   undo?: () => void;
+  /** The undo button's word when it does something else: "Reload". */
+  action?: string;
   /** Called when the owner puts the note away with its close (every note has one), not when it times out. */
   onDismiss?: () => void;
   /** Still under way (an export): the working dots after the words, in place of a mark. */
@@ -62,7 +64,7 @@ export function toast(note: ToastNote, ms: number | null = note.undo ? UNDO_MS :
     timers.set(id, setTimeout(() => dismissToast(id), ms));
   }
   // Heard as well as seen, through the one announcer: a node that speaks for itself as it is made is not heard by many readers.
-  announce(`${toastWords(note.text)}${note.undo ? ". Undo is in the note." : ""}`, note.kind === "err" ? "assertive" : "polite");
+  announce(`${toastWords(note.text)}${note.undo ? `. ${note.action ?? "Undo"} is in the note.` : ""}`, note.kind === "err" ? "assertive" : "polite");
   return id;
 }
 
@@ -216,7 +218,7 @@ export function ToastHost(): ReactElement {
                   className="btn btn--sm btn--ghost"
                   onClick={() => settle(note.id, note.undo)}
                 >
-                  Undo
+                  {note.action ?? "Undo"}
                 </button>
               )}
               {/* Every note can be put away now, not only one that waits to be read; focus goes back where it came from. */}

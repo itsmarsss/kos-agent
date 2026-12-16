@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { isThemeMode, resolveThemeMode, type DrawnTheme, type ThemeMode } from "@kos/shared";
+import { COLOURS, isThemeMode, LIGHT_COLOURS, resolveThemeMode, type DrawnTheme, type ThemeMode } from "@kos/shared";
 
 /**
  * Dark, light, or whatever the system says.
@@ -49,6 +49,8 @@ export function applyTheme(theme: Theme): void {
   const paint = (): void => {
     drawnNow = resolveTheme(theme, mq?.matches ?? false);
     document.documentElement.dataset["theme"] = drawnNow;
+    // The phone's bars and an installed app's title bar in the page's own background.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", drawnNow === "light" ? LIGHT_COLOURS.bg : COLOURS.bg);
     reportSoon();
   };
   paint();
