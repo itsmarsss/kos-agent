@@ -257,7 +257,7 @@ describe("a press from the surface's keys", () => {
     settle();
     act(() => pressRef.current!.press(true));
     unmount();
-    const code = askView({ tool: "secrets.fill", args: {}, secret: { handle: "otp", label: "Code", kind: "code", fields: [], frameOrigins: [], surface: "web", warnings: [], remember: [], code: true } as never });
+    const code = askView({ tool: "secrets.fill", args: {}, secret: { handle: "otp", label: "Code", kind: "code", fields: [], frameOrigins: [], surface: "kos-browser", warnings: [], remember: [], code: true } as never });
     render(<AskCard view={code} tool="secrets.fill" onDecide={onDecide} pressRef={pressRef} />);
     settle();
     act(() => pressRef.current!.press(true));
