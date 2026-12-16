@@ -198,6 +198,11 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
+    // A row with a state still says when, and its title keeps room to read.
+    const recap = await value<{ time: number; title: number; chip: string }>(`(() => { const r = document.querySelector('[data-row-id="recap"]'); return { time: r.querySelector(".row-time").getBoundingClientRect().width, title: r.querySelector(".row-title").getBoundingClientRect().width, chip: r.querySelector(".status-chip").textContent }; })()`);
+    expect(recap.chip).toBe("Working");
+    expect(recap.time).toBeGreaterThan(0);
+    expect(recap.title).toBeGreaterThan(90);
     await key("j");
     await key("Enter");
     await until(`!!document.querySelector(".detail-pane--page")`, "the page");
@@ -210,6 +215,13 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await pause(100);
     expect((await rect(".detail-danger"))!.bottom).toBeLessThanOrEqual(bottom!.top);
     expect(danger).not.toBeNull();
+    // The bar says the title and the state in a word; the head does not repeat the title.
+    expect(await value<string>(`document.querySelector(".detail-pane--page .page-bar .status-chip-word")?.textContent ?? ""`)).toBe("Working");
+    expect(await value<boolean>(`!document.querySelector(".detail-pane--page .pane-head h2")`)).toBe(true);
+    await key("Escape");
+    await until(`document.querySelectorAll(".row").length === 4`, "the list again, by Escape");
+    await key("Enter");
+    await until(`!!document.querySelector(".detail-pane--page")`, "the page again");
     await value(`document.querySelector('.detail-pane--page .page-bar button[aria-label="Back to Blobs"]').click()`);
     await until(`document.querySelectorAll(".row").length === 4`, "the list again");
   });
