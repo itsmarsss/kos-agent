@@ -1207,9 +1207,6 @@ describe("an artifact's kind", () => {
 
 describe("picking a part for KOS", () => {
   const page = { id: "budget", title: "Budget", kind: "deck" as const, html: "<main data-deck><section data-kos-part=\"plan\"><h2>Plan</h2></section></main>" };
-  const hand = (isActive: boolean): void => {
-    Object.defineProperty(navigator, "userActivation", { value: { isActive, hasBeenActive: isActive }, configurable: true });
-  };
 
   async function frame(props: { picking?: boolean; onPick?: (a: unknown) => void; onPickOff?: () => void } = {}) {
     const handle: { current: ArtifactHandle | null } = { current: null };
