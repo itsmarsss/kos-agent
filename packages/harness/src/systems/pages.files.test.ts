@@ -9,6 +9,7 @@ import { Workspace } from "../store/workspace.js";
 import { ArtifactExporter } from "./artifactexport.js";
 import { assemble, type ArtifactFiles } from "./artifactfiles.js";
 import { ProjectManifest } from "./manifest.js";
+import { caller } from "../kernel/caller.js";
 import { EDIT_GAP_MS, EditConflict, PageStore, VersionConflict } from "./pages.js";
 
 const DECK: ArtifactFiles = {
@@ -97,23 +98,59 @@ describe("artifacts kept as files", () => {
     expect(pages.history("q3").map((v) => v.changed)).toEqual([["deck.json", "slides/close.html", "slides/growth.html", "slides/intro.html"], ["slides/growth.html"], ["slides/close.html"]]);
   });
 
-  it("refuses a change made on an older version, naming the live one and the files changed since", () => {
+  it("takes a change on an older version where nothing it touches changed since, and refuses one that overlaps, naming the files", () => {
     pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, DECK);
-    pages.change("q3", { "deck.json": JSON.stringify({ slides: ["intro", "growth", "close"] }) }, { base: 1 });
+    pages.change("q3", { "slides/growth.html": "<section><h2>Growth</h2><p>14%</p></section>" }, { base: 1 });
+    // Made on version 1, touching another slide: goes ahead on the newest, keeping the other change.
+    pages.patch("q3", [{ find: "Thanks", replace: "Questions" }], { path: "slides/close.html", base: 1 });
+    expect(html("q3")).toContain("14%");
+    expect(html("q3")).toContain("Questions");
     const stale = (() => {
       try {
-        pages.change("q3", { "slides/intro.html": "<section><h1>Mine</h1></section>" }, { base: 1 });
+        pages.change("q3", { "slides/growth.html": "<section><h1>Mine</h1></section>" }, { base: 1 });
       } catch (err) {
         return err;
       }
       return undefined;
     })();
     expect(stale).toBeInstanceOf(VersionConflict);
-    expect((stale as VersionConflict).live).toBe(2);
-    expect((stale as Error).message).toMatch(/at version 2, not 1: deck.json changed since.*base_version 2; never send back what you read before/);
+    expect((stale as VersionConflict).live).toBe(3);
+    expect((stale as Error).message).toMatch(/at version 3, not 1, and slides\/growth.html changed since.*base_version 3; never send back what you read before/);
+    // A slide hangs on deck.json: a new order since refuses a change to a slide made before it.
+    pages.change("q3", { "deck.json": JSON.stringify({ slides: ["intro", "close", "growth"] }) }, { base: 3 });
+    expect(() => pages.change("q3", { "slides/intro.html": "<section><h1>Q3</h1></section>" }, { base: 3 })).toThrow(/deck.json changed since/);
     expect(() => pages.patch("q3", [{ find: "Q3", replace: "Q4" }], { path: "slides/intro.html", base: 7 })).toThrow(/has no version 7/);
     expect(() => pages.change("q3", { "slides/intro.html": "x" }, { base: undefined })).toThrow(/say which version/);
+    expect(() => pages.assertBase("q3", 1)).toThrow(VersionConflict);
     expect(html("q3")).toContain("<h1>Q3 review</h1>");
+  });
+
+  it("keeps a deck's notes for the slides still in it when deck.json is written without them", () => {
+    pages.writeFiles(null, { id: "q3", kind: "deck", title: "Q3 review" }, { ...DECK, "deck.json": JSON.stringify({ slides: ["intro", "growth", "close"], notes: { growth: "Up 12%.", close: "Ask." } }) });
+    const { notes } = pages.change("q3", { "deck.json": JSON.stringify({ slides: ["growth", "intro"] }), "slides/close.html": null }, { base: 1 });
+    expect(notes).toEqual({ kept: ["growth"], dropped: ["close"] });
+    expect(JSON.parse(pages.view("q3")!.files["deck.json"]!)).toEqual({ slides: ["growth", "intro"], notes: { growth: "Up 12%." } });
+    pages.change("q3", { "deck.json": JSON.stringify({ slides: ["growth", "intro"], notes: {} }) }, { base: 2 });
+    expect(JSON.parse(pages.view("q3")!.files["deck.json"]!)).toEqual({ slides: ["growth", "intro"], notes: {} });
+  });
+
+  it("says who made each version and which parts it changed, and tells whoever watches", () => {
+    const heard: unknown[] = [];
+    const stop = pages.watch((e) => heard.push(e));
+    caller.run("chat-1", () => pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC));
+    const inner = /<article data-doc>([\s\S]*)<\/article>/.exec(html("plan"))![1]!;
+    pages.applyEdit("plan", { doc: inner.replace("two in sun", "three in sun") }, pages.record("plan")!.updatedAt);
+    pages.rollback("plan", 1);
+    stop();
+    pages.rename("plan", { title: "Plan 2" });
+    expect(pages.history("plan").map((v) => [v.by, v.parts])).toEqual([
+      [{ kind: "kos", chat: "chat-1" }, ["Style", "Section order", "Beds", "Garden plan"]],
+      [{ kind: "owner" }, ["Beds"]],
+      [{ kind: "restore", from: 1 }, ["Beds"]],
+      [undefined, []],
+    ]);
+    expect(heard).toHaveLength(3);
+    expect(heard[1]).toMatchObject({ id: "plan", version: 2, changed: ["sections/beds.html"], parts: ["Beds"], by: { kind: "owner" }, at: pages.history("plan")[1]!.at });
   });
 
   it("deletes a slide with its place in the order, in one change, and refuses an orphan", () => {
@@ -140,6 +177,24 @@ describe("artifacts kept as files", () => {
     expect(() => pages.change("plan", { "sections/beds.html": "<h2>Beds</h2><p>Mine.</p>" }, { base: 1 })).toThrow(/sections\/beds.html changed since/);
   });
 
+  it("takes the owner's edit of one section while KOS changed another, and keeps their draft when they overlap", () => {
+    pages.writeFiles(null, { id: "plan", kind: "doc", title: "Plan" }, DOC);
+    const opened = pages.record("plan")!.updatedAt;
+    const inner = /<article data-doc>([\s\S]*)<\/article>/.exec(html("plan"))![1]!;
+    pages.change("plan", { "sections/intro.html": '<header><h1>Garden plan, 2027</h1><p class="lede">What to plant.</p></header>' }, { base: 1 });
+    const saved = pages.applyEdit("plan", { doc: inner.replace("two in sun", "three in sun") }, opened);
+    expect(saved.merged).toEqual(["Garden plan, 2027"]);
+    expect(html("plan")).toContain("Garden plan, 2027");
+    expect(html("plan")).toContain("three in sun");
+    expect(pages.history("plan").at(-1)!.changed).toEqual(["sections/beds.html"]);
+    // Their next edit, still on the version they opened, touches the header KOS changed: refused, saying where.
+    expect(() => pages.applyEdit("plan", { doc: inner.replace("Garden plan", "Our garden") }, opened)).toThrow(/KOS changed Garden plan, 2027 since you opened it, where you edited too\. Your draft is kept/);
+    // Keeping theirs writes their header, and the rest as it is now.
+    pages.applyEdit("plan", { doc: inner.replace("Garden plan", "Our garden") }, opened, { keep: "mine" });
+    expect(html("plan")).toContain("Our garden");
+    expect(html("plan")).toContain("three in sun");
+  });
+
   it("takes the owner's sheet edit into book.json, giving its tabs ids", () => {
     pages.writeFiles(null, { id: "spend", kind: "sheet", title: "Spend" }, { "book.json": JSON.stringify(BOOK) });
     const kept = JSON.parse(pages.view("spend")!.files["book.json"]!) as SheetBook;
@@ -154,19 +209,20 @@ describe("artifacts kept as files", () => {
   it("splits an older deck into files on its first change by path, and Undo puts the document back", () => {
     pages.writeHtml(null, { id: "old", kind: "deck", title: "Old", html: LEGACY_DECK });
     expect(existsSync(at("artifacts", "old.html"))).toBe(true);
-    // Read as the files it would become, still kept as one document.
+    // Read as the files it would become, still kept as one document: slides named by their titles, notes in deck.json.
     const view = pages.view("old")!;
     expect(view.stored).toBe("document");
-    expect(Object.keys(view.files).sort()).toEqual(["deck.json", "shell.html", "slides/plan.html", "slides/slide-1.html"]);
+    expect(Object.keys(view.files).sort()).toEqual(["deck.json", "shell.html", "slides/old-deck.html", "slides/plan.html"]);
+    expect(JSON.parse(view.files["deck.json"]!)).toEqual({ slides: ["old-deck", "plan"], notes: { plan: "Say it slowly." } });
     // A whole-document patch keeps it one document, as before.
     pages.patch("old", [{ find: "Old deck", replace: "Older deck" }], { base: 1 });
     expect(existsSync(at("artifacts", "old.html"))).toBe(true);
     const document = html("old");
-    pages.change("old", { "slides/plan.html": '<section id="plan"><h2>The plan</h2><aside class="notes">Say it slowly.</aside></section>' }, { base: 2 });
+    pages.change("old", { "slides/plan.html": '<section id="plan"><h2>The plan</h2></section>' }, { base: 2 });
     expect(existsSync(at("artifacts", "old.html"))).toBe(false);
     expect(existsSync(at("artifacts", "old", "manifest.json"))).toBe(true);
-    // Nothing but the slide changed: the document is the old one, the slide's words new, each slide anchored.
-    expect(html("old").replace(/ data-kos-part="[^"]*"/g, "")).toBe(document.replace("<h2>Plan</h2>", "<h2>The plan</h2>"));
+    // Nothing but the slide changed: the document is the old one, the slide's words new, its notes drawn back from deck.json.
+    expect(html("old").replace(/ data-kos-part="[^"]*"/g, "")).toBe(document.replace("<h2>Plan</h2>", "<h2>The plan</h2>").replace('<aside class="notes">Say it slowly.</aside>', '<aside class="notes"><p>Say it slowly.</p></aside>'));
     expect(pages.version("old", 2)!.html).toBe(document);
     pages.rollback("old", 2);
     expect(existsSync(at("artifacts", "old.html"))).toBe(true);

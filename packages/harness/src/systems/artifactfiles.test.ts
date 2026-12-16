@@ -12,6 +12,8 @@ import {
   fileHashes,
   filesErrors,
   normalised,
+  partWords,
+  bookText,
   pathRefusal,
   withDocSections,
   type ArtifactFiles,
@@ -129,16 +131,25 @@ describe("a deck as files", () => {
 });
 
 describe("one document as files and back", () => {
-  it("splits a deck into its slides and shell, byte for byte", () => {
+  it("splits a deck into its slides and shell, naming each by its title and moving its notes to deck.json", () => {
     const files = decompose("deck", DECK)!;
-    expect(Object.keys(files).sort()).toEqual(["deck.json", "shell.html", "slides/intro.html", "slides/slide-2.html", "slides/slide-3.html"]);
-    expect(JSON.parse(files["deck.json"]!)).toEqual({ slides: ["intro", "slide-2", "slide-3"] });
-    expect(files["slides/intro.html"]).toContain('<aside class="notes">Say hello.</aside>');
-    expect(assemble("deck", files, { anchors: false })).toBe(DECK);
-    // As drawn: the same document, each slide carrying its id.
+    expect(Object.keys(files).sort()).toEqual(["deck.json", "shell.html", "slides/intro.html", "slides/revenue.html", "slides/thanks.html"]);
+    expect(JSON.parse(files["deck.json"]!)).toEqual({ slides: ["intro", "revenue", "thanks"], notes: { intro: "Say hello." } });
+    expect(files["slides/intro.html"]).toBe('<section class="title" id="Intro"><h1>Q3 review</h1></section>\n  <!-- the numbers -->\n  ');
+    // Byte for byte but the notes, which are drawn back in their slide.
+    const withoutNotes = DECK.replace('<aside class="notes">Say hello.</aside>', "");
+    expect(assemble("deck", files, { anchors: false })).toBe(withoutNotes);
     const drawn = assemble("deck", files);
-    expect(drawn.replace(/ data-kos-part="[^"]*"/g, "")).toBe(DECK);
-    expect([...drawn.matchAll(/data-kos-part="([^"]*)"/g)].map((m) => m[1])).toEqual(["intro", "slide-2", "slide-3"]);
+    expect(drawn.replace(/ data-kos-part="[^"]*"/g, "")).toBe(DECK.replace('<aside class="notes">Say hello.</aside>', '<aside class="notes"><p>Say hello.</p></aside>'));
+    expect([...drawn.matchAll(/data-kos-part="([^"]*)"/g)].map((m) => m[1])).toEqual(["intro", "revenue", "thanks"]);
+  });
+
+  it("leaves notes that draw more than words in their slide, and numbers slides with no title", () => {
+    const deck = '<main data-deck><section><p>a</p><aside class="notes"><ul><li>one</li></ul></aside></section><section><h2>Plan</h2>\n<aside class="notes"><p>First.</p><p>Then.</p></aside>\n</section></main>';
+    const files = decompose("deck", deck)!;
+    expect(JSON.parse(files["deck.json"]!)).toEqual({ slides: ["slide-1", "plan"], notes: { plan: "First.\nThen." } });
+    expect(files["slides/slide-1.html"]).toContain("<ul><li>one</li></ul>");
+    expect(files["slides/plan.html"]).toBe("<section><h2>Plan</h2>\n</section>");
   });
 
   it("splits a doc into its sections at each h2, byte for byte", () => {
@@ -190,8 +201,29 @@ describe("the owner's doc edit", () => {
 describe("what KOS keeps", () => {
   it("gives a sheet's tabs ids, keeping those it has", () => {
     const book = { sheets: [{ name: "Spend", columns: [{ label: "x" }], rows: [] }, { id: "spend", name: "Spend 2", columns: [{ label: "x" }], rows: [] }] };
-    const out = JSON.parse(normalised("sheet", { "book.json": JSON.stringify(book) })["book.json"]!);
+    const out = JSON.parse(normalised("sheet", { "book.json": JSON.stringify(book) })["book.json"]!) as { sheets: { id: string }[] };
     expect(out.sheets.map((t: { id: string }) => t.id)).toEqual(["spend-2", "spend"]);
+  });
+
+  it("writes a workbook so that one cell's change is one line's", () => {
+    const book = { sheets: [{ id: "spend", name: "Spend", columns: [{ label: "Item" }, { label: "Cost", type: "currency" }], rows: [["Rent", 1800], ["Food", 400]] }] };
+    const before = bookText(book).split("\n");
+    book.sheets[0]!.rows[1]![1] = 450;
+    const after = bookText(book).split("\n");
+    expect(after.length).toBe(before.length);
+    expect(after.filter((line, i) => line !== before[i])).toEqual(['        ["Food",450]']);
+    expect(JSON.parse(bookText(book))).toEqual(book);
+    expect(normalised("sheet", { "book.json": JSON.stringify(book) })["book.json"]).toBe(bookText(book));
+  });
+
+  it("names what a version changed in words", () => {
+    const before = { "deck.json": '{"slides":["a","b"]}', "slides/a.html": "<section>a</section>", "slides/b.html": "<section>b</section>" };
+    const after = { ...before, "deck.json": '{"slides":["a","b"],"notes":{"b":"x"}}', "slides/b.html": "<section>B</section>" };
+    expect(partWords(["deck.json", "slides/b.html"], before, after)).toEqual(["Notes", "Slide 2"]);
+    const doc = { "sections/bg.html": "<h2>Background</h2><p>x</p>" };
+    expect(partWords(["sections/bg.html", "doc.css"], {}, doc)).toEqual(["Background", "Style"]);
+    const book = (food: number): string => JSON.stringify({ sheets: [{ id: "b", name: "Budget", columns: [{ label: "x" }], rows: [[food]] }] });
+    expect(partWords(["book.json"], { "book.json": book(1) }, { "book.json": book(2) })).toEqual(["Tab Budget"]);
   });
 
   it("refuses a workbook with a bad tab id", () => {

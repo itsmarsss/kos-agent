@@ -839,15 +839,20 @@ describe("systems.migrate risk", () => {
       const patched = await run("artifacts.patch", { id: "garden", path: "slides/intro.html", base_version: 2, edits: [{ find: "Garden", replace: "Our garden" }] });
       expect(JSON.parse(patched.content.split("\n\n")[0]!)).toMatchObject({ version: 3, path: "slides/intro.html", replaced: 1 });
 
-      const stale = await run("artifacts.patch", { id: "garden", path: "slides/plan.html", base_version: 2, edits: [{ find: "Five", replace: "Six" }] });
+      // Made on version 2, but only slides/intro.html changed since: a patch to another slide goes ahead.
+      const elsewhere = await run("artifacts.patch", { id: "garden", path: "slides/plan.html", base_version: 2, edits: [{ find: "Five", replace: "Six" }] });
+      expect(elsewhere.isError, elsewhere.content).toBe(false);
+      const stale = await run("artifacts.patch", { id: "garden", path: "slides/intro.html", base_version: 2, edits: [{ find: "Our garden", replace: "Garden" }] });
       expect(stale.isError).toBe(true);
-      expect(stale.content).toMatch(/at version 3, not 2: slides\/intro.html changed since/);
-      expect((await run("artifacts.patch", { id: "garden", path: "slides/plan.html", edits: [{ find: "Five", replace: "Six" }] })).content).toMatch(/say which version .*\(garden is at 3\)/);
+      expect(stale.content).toMatch(/at version 4, not 2, and slides\/intro.html changed since/);
+      expect((await run("artifacts.patch", { id: "garden", path: "slides/plan.html", edits: [{ find: "Five", replace: "Six" }] })).content).toMatch(/say which version .*\(garden is at 4\)/);
       expect((await run("artifacts.write", { id: "garden", title: "Garden", html: "<main data-deck><section>x</section></main>", kind: "deck" })).content).toMatch(/say which version/);
-      expect((await run("artifacts.write", { id: "garden", path: "slides/x.js", content: "x", base_version: 3 })).content).toMatch(/not a file a deck keeps/);
-      expect((await run("artifacts.write", { id: "garden", path: "slides/plan.html", content: "x", base_version: 3, kind: "doc" })).content).toMatch(/a kind changes only/);
+      expect((await run("artifacts.write", { id: "garden", path: "slides/x.js", content: "x", base_version: 4 })).content).toMatch(/not a file a deck keeps/);
+      expect((await run("artifacts.write", { id: "garden", path: "slides/plan.html", content: "x", base_version: 4, kind: "doc" })).content).toMatch(/a kind changes only/);
       expect((await run("artifacts.write", { id: "nothing", path: "slides/plan.html", content: "x" })).content).toMatch(/no artifact nothing yet/);
-      expect((await run("artifacts.write", { id: "garden", files: { "slides/plan.html": null, "deck.json": JSON.stringify({ slides: ["intro"] }) }, base_version: 3 })).isError).toBe(false);
+      expect((await run("artifacts.write", { id: "garden", path: "deck.json", content: JSON.stringify({ slides: ["intro", "plan"], notes: { plan: "Count the beds." } }), base_version: 4 })).isError).toBe(false);
+      const dropped = await run("artifacts.write", { id: "garden", files: { "slides/plan.html": null, "deck.json": JSON.stringify({ slides: ["intro"] }) }, base_version: 5 });
+      expect(JSON.parse(dropped.content)).toMatchObject({ version: 6, notes: 'deck.json named no notes, so KOS dropped the notes of plan, whose slides went; give "notes": {} to clear them' });
       expect(store.view("garden")!.files).not.toHaveProperty("slides/plan.html");
     });
 

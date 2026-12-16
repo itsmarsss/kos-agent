@@ -453,8 +453,10 @@ function defineSystemsTools(ctx: ModuleContext): void {
           if (named !== undefined && ownerKey(owner) !== ownerKey(ownerOfRecord(replaced))) throw new Error("a write by path changes files where the artifact is; move it with artifacts.move");
           if (declared.kind !== undefined && declared.kind !== replaced.artifactKind) throw new Error(`${id} is a ${replaced.artifactKind}; a kind changes only when it is written whole again with html`);
           const { id: _id, kind: _kind, ...overrides } = declared;
-          const { record, changed } = pages.change(id, changes, { base, page: overrides });
-          return done(record, { changed });
+          const { record, changed, notes } = pages.change(id, changes, { base, page: overrides });
+          // deck.json written without notes keeps them for the slides still there: said, so a drop is never silent.
+          const said = notes ? [notes.kept.length ? `kept the notes of ${notes.kept.join(", ")}` : "", notes.dropped.length ? `dropped the notes of ${notes.dropped.join(", ")}, whose slides went` : ""].filter(Boolean).join("; ") : "";
+          return done(record, { changed, ...(said ? { notes: `deck.json named no notes, so KOS ${said}; give "notes": {} to clear them` } : {}) });
         }
         pages.assertBase(id, base);
       } else if (path !== undefined || content !== undefined) {

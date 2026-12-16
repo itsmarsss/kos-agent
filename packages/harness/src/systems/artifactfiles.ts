@@ -436,28 +436,60 @@ export function docParts(inner: string): { lead: string; parts: Part[]; trail: s
   return { lead: inner.slice(0, starts[0]!.at), parts, trail: inner.slice(end) };
 }
 
-/** A deck's slides as written in its <main data-deck>, or undefined when it holds anything but slides between them. */
-function deckParts(inner: string): { lead: string; parts: Part[]; trail: string } | undefined {
+/** What a note may hold to be kept as text in deck.json: paragraphs and words, nothing that draws. */
+const NOTE_TAGS = new Set(["p", "br", "strong", "em", "b", "i", "span", "code"]);
+
+/**
+ * A slide's own notes as text, a paragraph a line, with where they were
+ * written: its one <aside class="notes">, a child of the slide, holding words
+ * and paragraphs only. Undefined for any other notes, which stay in the slide.
+ */
+function slideNotes(section: Element): { text: string; start: number; end: number } | undefined {
+  const asides = [...elements(section)].filter((el) => el.tagName === "aside" && /(^|\s)notes(\s|$)/.test(attrOf(el, "class") ?? ""));
+  const aside = asides[0];
+  const loc = aside?.sourceCodeLocation;
+  if (asides.length !== 1 || aside!.parentNode !== section || !loc?.endTag || [...elements(aside!)].some((el) => !NOTE_TAGS.has(el.tagName))) return undefined;
+  const paragraphs = aside!.childNodes.filter((n): n is Element => isElement(n) && n.tagName === "p");
+  const lines = (paragraphs.length ? paragraphs.map(textOf) : [textOf(aside!)]).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return lines.length ? { text: lines.join("\n"), start: loc.startOffset, end: loc.endOffset } : undefined;
+}
+
+/**
+ * A deck's slides as written in its <main data-deck>, or undefined when it
+ * holds anything but slides between them. A slide is named by its id, else
+ * by its title, else by its place; its notes move to deck.json when they are
+ * words alone, taken out of the slide with the space before them.
+ */
+function deckParts(inner: string): { lead: string; parts: (Part & { notes?: string })[]; trail: string } | undefined {
   const top = childrenOf(parseFragment(inner, { sourceCodeLocationInfo: true }));
   if (top.some((n) => (isElement(n) && n.tagName !== "section") || (isText(n) && n.value.trim() !== ""))) return undefined;
   const sections = top.filter(isElement);
   if (sections.length === 0 || sections.some((s) => !s.sourceCodeLocation?.endTag)) return undefined;
   const taken = new Set<string>();
-  const parts = sections.map((s, i): Part => ({
-    id: freeId([attrOf(s, "id")], taken, `slide-${i + 1}`),
-    html: inner.slice(s.sourceCodeLocation!.startOffset, sections[i + 1]?.sourceCodeLocation!.startOffset ?? s.sourceCodeLocation!.endOffset),
-  }));
+  const parts = sections.map((s, i): Part & { notes?: string } => {
+    const start = s.sourceCodeLocation!.startOffset;
+    let html = inner.slice(start, sections[i + 1]?.sourceCodeLocation!.startOffset ?? s.sourceCodeLocation!.endOffset);
+    const title = [...elements(s)].find((el) => /^h[1-3]$/.test(el.tagName));
+    const notes = slideNotes(s);
+    if (notes) {
+      const from = notes.start - start;
+      const lead = /\s*$/.exec(html.slice(0, from))![0].length;
+      html = html.slice(0, from - lead) + html.slice(notes.end - start);
+    }
+    return { id: freeId([attrOf(s, "id"), title ? textOf(title) : undefined], taken, `slide-${i + 1}`), html, ...(notes ? { notes: notes.text } : {}) };
+  });
   const end = sections.at(-1)!.sourceCodeLocation!.endOffset;
   return { lead: inner.slice(0, sections[0]!.sourceCodeLocation!.startOffset), parts, trail: inner.slice(end) };
 }
 
 /**
  * An artifact kept as one document, as files of its kind: its region split
- * into its parts, everything around them its shell, byte for byte. Undefined
- * when it cannot be so without changing it: a page (which stays index.html),
- * a document with no one region of its kind, anything between a deck's
- * slides, a sheet whose data holds a raw "<", or files that would not
- * assemble back to exactly the same document.
+ * into its parts, everything around them its shell, byte for byte but for a
+ * deck's notes, which move to deck.json and are drawn back in their slides.
+ * Undefined when it cannot be so without changing it: a page (which stays
+ * index.html), a document with no one region of its kind, anything between
+ * a deck's slides, a sheet whose data holds a raw "<", or files that would
+ * not assemble back to exactly the same document.
  */
 export function decompose(kind: ArtifactKind, html: string): ArtifactFiles | undefined {
   if (!isTyped(kind) || html.includes(MARKER)) return undefined;
@@ -466,16 +498,20 @@ export function decompose(kind: ArtifactKind, html: string): ArtifactFiles | und
   const inner = html.slice(region.start, region.end);
   const around = (lead: string, trail: string): string => html.slice(0, region.start) + lead + MARKER + trail + html.slice(region.end);
   let files: ArtifactFiles;
+  // What the files must draw again without their anchors: the document, less the notes that moved.
+  let expected = html;
   if (kind === "sheet") {
     files = { "book.json": inner, "shell.html": around("", "") };
   } else {
     const split = kind === "deck" ? deckParts(inner) : docParts(inner);
     if (!split) return undefined;
-    files = { [DATA_FILE[kind]]: JSON.stringify({ [PART_KEY[kind]]: split.parts.map((p) => p.id) }), "shell.html": around(split.lead, split.trail) };
+    const notes = Object.fromEntries(split.parts.flatMap((p) => ("notes" in p && p.notes !== undefined ? [[p.id, p.notes]] : [])));
+    files = { [DATA_FILE[kind]]: JSON.stringify({ [PART_KEY[kind]]: split.parts.map((p) => p.id), ...(Object.keys(notes).length ? { notes } : {}) }), "shell.html": around(split.lead, split.trail) };
     for (const p of split.parts) files[`${PART_DIR[kind]}/${p.id}.html`] = p.html;
+    expected = html.slice(0, region.start) + split.lead + split.parts.map((p) => p.html).join("") + split.trail + html.slice(region.end);
   }
   if (files["shell.html"] === REGION[kind].shell) delete files["shell.html"];
-  const sound = filesErrors(kind, files).length === 0 && assemblyRefusal(kind, files) === undefined && assemble(kind, files, { anchors: false }) === html;
+  const sound = filesErrors(kind, files).length === 0 && assemblyRefusal(kind, files) === undefined && assemble(kind, files, { anchors: false }) === expected;
   return sound ? files : undefined;
 }
 
@@ -505,14 +541,93 @@ export function withDocSections(files: ArtifactFiles, inner: string): ArtifactFi
   return out;
 }
 
-/** Files as KOS keeps them: a sheet's tabs each given an id when they have none, so a note or a range can name one. */
+/**
+ * A workbook as KOS keeps it: two spaces a level, and what holds only values
+ * (a row, a column's format, a range) on one line, so a cell's change is a
+ * line's change and nothing else moves.
+ */
+export function bookText(book: unknown): string {
+  const pad = (n: number): string => "  ".repeat(n);
+  const flat = (v: unknown): boolean => (Array.isArray(v) ? v : isObject(v) ? Object.values(v) : []).every((x) => x === null || typeof x !== "object");
+  const out = (v: unknown, n: number): string => {
+    if (v === null || typeof v !== "object" || flat(v)) return JSON.stringify(v);
+    const entries = Array.isArray(v) ? v.map((x) => out(x, n + 1)) : Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${JSON.stringify(k)}: ${out(x, n + 1)}`);
+    const [open, close] = Array.isArray(v) ? ["[", "]"] : ["{", "}"];
+    return `${open}\n${entries.map((e) => pad(n + 1) + e).join(",\n")}\n${pad(n)}${close}`;
+  };
+  return `${out(book, 0)}\n`;
+}
+
+/** Files as KOS keeps them: a sheet's workbook in its one form (bookText), each tab given an id when it has none, so a note or a range can name one. */
 export function normalised(kind: ArtifactKind, files: ArtifactFiles): ArtifactFiles {
   if (kind !== "sheet" || files["book.json"] === undefined) return files;
   const book = JSON.parse(files["book.json"]) as SheetBook;
-  if (book.sheets.every((t) => t.id !== undefined)) return files;
   const taken = new Set(book.sheets.flatMap((t) => (t.id ? [t.id] : [])));
   for (const tab of book.sheets) tab.id ??= freeId([tab.name], taken, "tab");
-  return { ...files, "book.json": JSON.stringify(book) };
+  const text = bookText(book);
+  return text === files["book.json"] ? files : { ...files, "book.json": text };
+}
+
+/** A part's heading as words: its first h1, h2 or h3, cut short. */
+const headingOf = (html: string | undefined): string | undefined => {
+  const h = html === undefined ? undefined : [...elements(parseFragment(html))].find((el) => /^h[1-3]$/.test(el.tagName));
+  const words = h ? textOf(h).replace(/\s+/g, " ").trim() : "";
+  return words ? (words.length > 60 ? `${words.slice(0, 59)}…` : words) : undefined;
+};
+
+/** A JSON file's value, or undefined when it is not JSON. */
+const parsed = (text: string | undefined): unknown => {
+  try {
+    return text === undefined ? undefined : (JSON.parse(text) as unknown);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The parts a version changed, in words a person reads ("Slide 3",
+ * "Background", "Tab Budget"), from the paths it changed and the files on
+ * either side of it.
+ */
+export function partWords(changed: string[], before: ArtifactFiles, after: ArtifactFiles): string[] {
+  const order = (files: ArtifactFiles, file: string, key: string): string[] => {
+    const v = parsed(files[file]) as Record<string, unknown> | undefined;
+    return Array.isArray(v?.[key]) ? (v[key] as string[]) : [];
+  };
+  const words = changed.flatMap((path): string[] => {
+    const slide = /^slides\/(.+)\.html$/.exec(path)?.[1];
+    if (slide !== undefined) {
+      const at = order(after, "deck.json", "slides").indexOf(slide);
+      return [at >= 0 ? `Slide ${at + 1}` : "A slide taken out"];
+    }
+    const section = /^sections\/(.+)\.html$/.exec(path)?.[1];
+    if (section !== undefined) return [headingOf(after[path]) ?? headingOf(before[path]) ?? (section === "intro" ? "The header" : section)];
+    const data = /^datasets\/(.+)\.(json|csv)$/.exec(path)?.[1];
+    if (data !== undefined) return [`Data ${data}`];
+    if (path === "deck.json") {
+      const was = parsed(before[path]) as { slides?: unknown; notes?: unknown } | undefined;
+      const is = parsed(after[path]) as { slides?: unknown; notes?: unknown } | undefined;
+      return [
+        ...(JSON.stringify(was?.slides) !== JSON.stringify(is?.slides) ? ["Slide order"] : []),
+        ...(JSON.stringify(was?.notes) !== JSON.stringify(is?.notes) ? ["Notes"] : []),
+      ];
+    }
+    if (path === "doc.json") return ["Section order"];
+    if (path === "book.json") {
+      const tabs = (files: ArtifactFiles): Map<string, string> => new Map(((parsed(files[path]) as SheetBook | undefined)?.sheets ?? []).map((t) => [t.id ?? t.name, JSON.stringify(t)]));
+      const was = tabs(before);
+      const is = tabs(after);
+      const names = new Map(((parsed(after[path]) ?? parsed(before[path])) as SheetBook | undefined)?.sheets?.map((t) => [t.id ?? t.name, t.name]) ?? []);
+      const tabsChanged = [...new Set([...was.keys(), ...is.keys()])].filter((k) => was.get(k) !== is.get(k));
+      const charts = (files: ArtifactFiles): string => JSON.stringify((parsed(files[path]) as SheetBook | undefined)?.charts);
+      return tabsChanged.length ? tabsChanged.map((k) => `Tab ${names.get(k) ?? k}`) : charts(before) !== charts(after) ? ["Charts"] : ["The workbook"];
+    }
+    if (path.endsWith(".css")) return ["Style"];
+    if (path === "shell.html") return ["The page around it"];
+    if (path === "sources.json") return ["Sources"];
+    return ["The whole document"];
+  });
+  return [...new Set(words)];
 }
 
 /** Each file's content as a short hash: the manifest's index, and what tells one version's files from another's. */
