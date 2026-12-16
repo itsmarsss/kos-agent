@@ -31,13 +31,15 @@ export function ColumnsView({ columns, preview, rootName, h, actions, paused = f
   const strip = useRef<HTMLDivElement>(null);
   const panes = useRef(new Map<number, HTMLDivElement>());
   const [widths, setWidths] = useState<number[]>(readStripWidths);
+  /** Set once the owner sized a pane: only then are the widths written back. */
+  const sized = useRef(false);
   const resize = useCallback((depth: number, width: number): void => {
-    setWidths((now) => {
-      const next = withStripWidth(now, depth, width);
-      saveStripWidths(next);
-      return next;
-    });
+    sized.current = true;
+    setWidths((now) => withStripWidth(now, depth, width));
   }, []);
+  useEffect(() => {
+    if (sized.current) saveStripWidths(widths);
+  }, [widths]);
   /** As wide as the longest name in the pane, with its icon, chevron and padding. */
   const fit = (depth: number, col: Column, spec: ColumnSpec): void => {
     const pane = panes.current.get(depth);

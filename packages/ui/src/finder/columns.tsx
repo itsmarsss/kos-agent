@@ -85,13 +85,15 @@ export const STRIP_WIDTHS_KEY = "kos.finder.stripColumns";
 export const STRIP_WIDTH = 232;
 export const STRIP_MIN = 160;
 export const STRIP_MAX = COLUMN_MAX;
+/** The most depths a width is kept for: past it a pane takes the default. */
+export const STRIP_DEPTHS = 32;
 
 /** The panes' widths this browser keeps, by depth, each held to the bounds; an empty list for none. */
 export function readStripWidths(): number[] {
   try {
     const kept = JSON.parse(localStorage.getItem(STRIP_WIDTHS_KEY) ?? "null") as unknown;
     if (!Array.isArray(kept)) return [];
-    return kept.map((w) => (typeof w === "number" && Number.isFinite(w) ? Math.round(Math.min(Math.max(w, STRIP_MIN), STRIP_MAX)) : STRIP_WIDTH));
+    return kept.slice(0, STRIP_DEPTHS).map((w) => (typeof w === "number" && Number.isFinite(w) ? Math.round(Math.min(Math.max(w, STRIP_MIN), STRIP_MAX)) : STRIP_WIDTH));
   } catch {
     return [];
   }
@@ -99,7 +101,7 @@ export function readStripWidths(): number[] {
 
 export function saveStripWidths(widths: readonly number[]): void {
   try {
-    localStorage.setItem(STRIP_WIDTHS_KEY, JSON.stringify(widths));
+    localStorage.setItem(STRIP_WIDTHS_KEY, JSON.stringify(widths.slice(0, STRIP_DEPTHS)));
   } catch {
     // Kept for this visit only.
   }
@@ -107,6 +109,7 @@ export function saveStripWidths(widths: readonly number[]): void {
 
 /** A pane's new width at its depth, the ones before it kept or given the default. */
 export function withStripWidth(widths: readonly number[], depth: number, width: number): number[] {
+  if (depth >= STRIP_DEPTHS) return [...widths];
   const next = Array.from({ length: Math.max(widths.length, depth + 1) }, (_, i) => widths[i] ?? STRIP_WIDTH);
   next[depth] = width;
   return next;

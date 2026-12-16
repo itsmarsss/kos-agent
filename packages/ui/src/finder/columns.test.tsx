@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DirEntry } from "../api.js";
-import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readStripWidths, readWidths, saveWidths, STRIP_MAX, STRIP_MIN, STRIP_WIDTH, STRIP_WIDTHS_KEY, TRASH_COLUMNS, TRASH_WIDTHS_KEY, widestOf, withStripWidth } from "./columns.js";
+import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readStripWidths, readWidths, saveWidths, STRIP_DEPTHS, STRIP_MAX, STRIP_MIN, STRIP_WIDTH, STRIP_WIDTHS_KEY, TRASH_COLUMNS, TRASH_WIDTHS_KEY, widestOf, withStripWidth } from "./columns.js";
 import { ColumnsView } from "./ColumnsView.js";
 import { ListView } from "./ListView.js";
 import type { RowHandlers } from "./rows.js";
@@ -231,6 +231,10 @@ describe("the columns view's panes", () => {
     localStorage.setItem(STRIP_WIDTHS_KEY, "{");
     expect(readStripWidths()).toEqual([]);
     expect(withStripWidth([], 2, 300)).toEqual([STRIP_WIDTH, STRIP_WIDTH, 300]);
+    // A depth past the most kept takes the default; what is read is held to that many.
+    expect(withStripWidth([], STRIP_DEPTHS, 300)).toEqual([]);
+    localStorage.setItem(STRIP_WIDTHS_KEY, JSON.stringify(Array(STRIP_DEPTHS + 50).fill(200)));
+    expect(readStripWidths()).toHaveLength(STRIP_DEPTHS);
   });
 
   it("gives each pane a divider on its right edge: a focusable separator saying its width", () => {
