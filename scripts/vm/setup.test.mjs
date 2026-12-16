@@ -67,7 +67,7 @@ esac`,
   blkid: `for a; do f="$a"; done; grep -q EXT4 "$f" 2>/dev/null && echo ext4 || exit 2`,
   // A -R chown makes the checkout root's whole: it is foreign while <state>/foreign-src exists.
   find: `[ -e "$state/foreign-src" ] && echo "$1/.git"; true`,
-  chown: `[ "$1" = -R ] && { rm -f "$state/foreign-src"; shift; }
+  chown: `{ [ "$1" = -R ] || [ "$1" = -hR ]; } && { rm -f "$state/foreign-src"; shift; }
 mkdir -p "$state/owner"; echo "$1" >"$state/owner/$(echo "$2" | tr / _)"`,
   stat: `for a; do p="$a"; done
 owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
@@ -550,7 +550,7 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     const run = setup(["--yes"]);
     expect(run.code, run.out).toBe(0);
     expect(run.out).toContain("[do] give /srv/kos/src to root");
-    expect(calls()).toMatch(/^chown -R root:root .*\/srv\/kos\/src$/m);
+    expect(calls()).toMatch(/^chown -hR root:root .*\/srv\/kos\/src$/m);
     expect(setup(["--yes"]).out).not.toContain("give /srv/kos/src to root");
   });
 

@@ -586,7 +586,7 @@ clone_src() {
 # The checkout is root's: one cloned as the admin user would let that user
 # change what the updater builds, and the updater refuses it.
 if [[ -d "$SRC" && -n "$(find "$SRC" -not -user 0 -print -quit 2>/dev/null)" ]]; then
-  act "give $KOS_DIR/src to root (some of it was not root's)" sh -c 'chown -R root:root "$1" && chmod 0700 "$1"' _ "$SRC"
+  act "give $KOS_DIR/src to root (some of it was not root's)" sh -c 'chown -hR root:root "$1" && chmod 0700 "$1"' _ "$SRC"
 fi
 
 if [[ ! -e "$SRC/.git" ]]; then
@@ -976,7 +976,7 @@ alias_files=()
 if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SUDO_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
   user_home="$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6 || true)"
   for rc in .bashrc .zshrc .profile .bash_aliases; do
-    [[ -z "$user_home" ]] || ! grep -Eqs '^[[:space:]]*alias[[:space:]]+kosc=' "$ROOT$user_home/$rc" || alias_files+=("$user_home/$rc")
+    [[ -z "$user_home" || -L "$ROOT$user_home/$rc" ]] || ! grep -Eqs '^[[:space:]]*alias[[:space:]]+kosc=' "$ROOT$user_home/$rc" || alias_files+=("$user_home/$rc")
   done
 fi
 if [[ ${#alias_files[@]} -gt 0 ]]; then

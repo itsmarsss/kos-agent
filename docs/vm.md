@@ -159,6 +159,8 @@ when it finds one. A checkout cloned as your own user is not root's and the
 updater refuses it; `setup.sh` gives `/srv/kos/src` to root again. `kosc`
 says so on stderr when it cannot read the checkout's commit.
 
+`setup.sh` also gives an existing checkout to root (`chown -hR root:root`, mode 0700) when any of it is another user's. That changes who owns the files, not what is in them: if you do not trust what was written there (its `.git/config`, its hooks), clone it again as root instead.
+
 What it does, each time it runs:
 
 - **When.** Every night in the hour Settings, System sets (04:00 at
