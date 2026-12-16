@@ -44,3 +44,6 @@ CLAUDE.md
 dev/
 bench-out/
 evals-out/
+
+# The cloud browser viewer password, when kept beside the checkout
+.browser-viewer.pass

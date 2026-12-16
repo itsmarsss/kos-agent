@@ -83,18 +83,23 @@ services:
     image: kos-browser:local
     container_name: kos-browser
     restart: unless-stopped
+    # Started again when KOS is, so its firewall follows KOS's address on the network.
     depends_on:
-      - kos
+      kos:
+        condition: service_started
+        restart: true
     # The viewer, loopback only, reached through `tailscale serve`.
     ports:
       - "127.0.0.1:6080:6080"
-    # Its own file, never KOS's: KOS_BROWSER_VIEWER_PASSWORD (and TZ,
-    # KOS_BROWSER_SIZE). KOS's programs can read KOS's environment.
+    # Its own settings, never KOS's env file (TZ, KOS_BROWSER_SIZE); no secret in it.
     env_file:
-      - ${KOS_BROWSER_ENV_FILE:-.env.browser}
+      - path: ${KOS_BROWSER_ENV_FILE:-.env.browser}
+        required: false
     volumes:
       # The Chromium profile, signed-in sessions included: a host folder owned by uid 10002, or a volume.
       - ${KOS_HOST_BROWSER:-kos-browser}:/home/browser
+      # The viewer's password: a root-owned 0400 file on the host, read once at start, in no environment.
+      - ${KOS_BROWSER_PASSWORD_FILE:-./.browser-viewer.pass}:/run/kos/viewer.pass:ro
     # Root at start only to set the firewall (docker/browser/init.sh), then uid 10002 with none of these.
     cap_drop:
       - ALL
@@ -107,8 +112,11 @@ services:
       - no-new-privileges:true
     sysctls:
       net.ipv6.conf.all.disable_ipv6: 1
+    # Nothing in the image changes: the profile is the volume, the rest is in memory.
+    read_only: true
     tmpfs:
       - /tmp:size=512m,mode=1777
+      - /run:size=1m,mode=0755
     shm_size: 1g
     cpus: 1.5
     mem_limit: 3g

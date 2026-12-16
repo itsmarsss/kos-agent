@@ -58,6 +58,7 @@ RUN groupadd --system --gid 10002 browser \
 # Root's, so a browser that is broken into cannot change the extension it runs.
 COPY --from=extension /src/packages/browser-extension/dist /opt/kos/extension
 COPY docker/browser/policies.json /etc/chromium/policies/managed/kos.json
+COPY docker/browser/viewerauth.py /opt/kos/viewerauth.py
 COPY docker/browser/init.sh /usr/local/bin/kos-browser-init
 COPY docker/browser/start.sh /usr/local/bin/kos-browser-start
 COPY docker/browser/health.sh /usr/local/bin/kos-browser-health
@@ -66,7 +67,10 @@ RUN chmod 0755 /usr/local/bin/kos-browser-init /usr/local/bin/kos-browser-start 
   # noVNC's page is vnc.html; the viewer's address alone opens it.
   && ln -sf vnc.html /usr/share/novnc/index.html
 
+
 ENV HOME=/home/browser
+# Where init.sh finds the viewer's password, a root-owned file the compose file mounts.
+RUN mkdir -p /run/kos
 VOLUME ["/home/browser"]
 EXPOSE 6080
 

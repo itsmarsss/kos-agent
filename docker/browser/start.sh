@@ -5,22 +5,24 @@
 # is opened again.
 set -euo pipefail
 
-password="${KOS_BROWSER_VIEWER_PASSWORD:-}"
-if [ "${#password}" -lt 16 ] || [[ "$password" == *:* ]]; then
-  echo "kos-browser: KOS_BROWSER_VIEWER_PASSWORD must be set in the browser's env file, 16 characters or more, no colon" >&2
-  exit 1
-fi
-unset KOS_BROWSER_VIEWER_PASSWORD
 size="${KOS_BROWSER_SIZE:-1440x900}"
 if ! [[ "$size" =~ ^[0-9]{3,4}x[0-9]{3,4}$ ]]; then
   echo "kos-browser: KOS_BROWSER_SIZE is WIDTHxHEIGHT, e.g. 1440x900" >&2
   exit 1
 fi
-kos="${KOS_BROWSER_KOS:-kos:4317}"
 
 run=/tmp/kos-browser
 mkdir -p -m 0700 "$run"
-rm -f "$run/vnc.sock" /tmp/.X1-lock /tmp/.X11-unix/X1
+rm -f "$run/vnc.sock" "$run/viewer.pass" /tmp/.X1-lock /tmp/.X11-unix/X1
+
+# The viewer's password, from the file init.sh opened as fd 3, into a file only this uid reads; never an argument or the environment.
+(umask 0377 && cat <&3 >"$run/viewer.pass")
+exec 3<&-
+chars="$(tr -d '\n' <"$run/viewer.pass" | wc -c)"
+if [ "$chars" -lt 16 ]; then
+  echo "kos-browser: the viewer password must be 16 characters or more" >&2
+  exit 1
+fi
 
 # The display, served over VNC on a socket only this uid can open: no VNC port at all.
 Xvnc :1 -geometry "$size" -depth 24 -rfbport -1 -rfbunixpath "$run/vnc.sock" -rfbunixmode 0600 \
@@ -28,14 +30,13 @@ Xvnc :1 -geometry "$size" -depth 24 -rfbport -1 -rfbunixpath "$run/vnc.sock" -rf
 display=$!
 
 # KOS on this container's loopback, where KOS for Chrome may reach it over plain http (packages/browser-extension/src/cloud.ts).
-socat TCP-LISTEN:4317,bind=127.0.0.1,fork,reuseaddr "TCP:$kos" &
+socat TCP-LISTEN:4317,bind=127.0.0.1,fork,reuseaddr TCP:kos:4317 &
 forward=$!
 
-# noVNC, behind the viewer's password for the page and the socket both.
-websockify --web /usr/share/novnc --web-auth --auth-plugin BasicHTTPAuth --auth-source "kos:$password" \
+# noVNC, behind the viewer's password for the page and the socket both (viewerauth.py reads the file).
+PYTHONPATH=/opt/kos websockify --web /usr/share/novnc --web-auth --auth-plugin viewerauth.ViewerAuth --auth-source "$run/viewer.pass" \
   --unix-target "$run/vnc.sock" 0.0.0.0:6080 >/dev/null 2>"$run/websockify.log" &
 viewer=$!
-unset password
 
 for _ in $(seq 1 50); do
   [ -S /tmp/.X11-unix/X1 ] && break
@@ -57,7 +58,6 @@ browse() {
       --no-first-run \
       --no-default-browser-check \
       --password-store=basic \
-      --disable-background-networking \
       --window-position=0,0 \
       --window-size="$width,$height" \
       --start-maximized \

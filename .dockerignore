@@ -21,3 +21,4 @@ workspace
 evals-out
 bench-out
 dev
+.browser-viewer.pass
