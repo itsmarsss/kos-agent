@@ -4,7 +4,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DetailPane, ListLayout, paneModeOf, PaneSection, type PaneMode } from "./DetailPane.js";
-import { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice } from "./List.js";
+import { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice } from "./List.js";
 import { useListKeys } from "./useListKeys.js";
 
 beforeAll(() => {
@@ -120,6 +120,37 @@ describe("RowGroup", () => {
   });
 });
 
+describe("RowFold", () => {
+  it("opens what a row holds from its chevron, which says whether it is open and what it shows", () => {
+    const onToggle = vi.fn();
+    const draw = (open: boolean): ReactElement => (
+      <RowGroup title="Today">
+        <Row id="r1" title="Weekend menu" onOpen={() => undefined} fold={{ open, controls: "r1-steps", label: "Show the 2 steps", onToggle }} />
+        {open && (
+          <RowFold id="r1-steps" label="Weekend menu's steps">
+            <Row id="s1" title="Read a file" size="compact" />
+            <Row id="s2" title="Wrote a file" size="compact" />
+          </RowFold>
+        )}
+        <Row id="r2" title="Invoice check" />
+      </RowGroup>
+    );
+    const { rerender } = render(draw(false));
+    const chevron = screen.getByRole("button", { name: "Show the 2 steps" });
+    expect(chevron.getAttribute("aria-expanded")).toBe("false");
+    expect(chevron.getAttribute("aria-controls")).toBe("r1-steps");
+    fireEvent.click(chevron);
+    expect(onToggle).toHaveBeenCalledWith("r1");
+    rerender(draw(true));
+    expect(screen.getByRole("button", { name: "Show the 2 steps" }).getAttribute("aria-expanded")).toBe("true");
+    const steps = screen.getByRole("list", { name: "Weekend menu's steps" });
+    expect(steps.closest("li")?.id).toBe("r1-steps");
+    expect(within(steps).getAllByRole("listitem")).toHaveLength(2);
+    // The runs stay the group's own rows; the steps are a list inside it.
+    expect(within(screen.getByRole("list", { name: "Today" })).getAllByRole("listitem").filter((li) => li.dataset.rowId?.startsWith("r"))).toHaveLength(2);
+  });
+});
+
 describe("RowsLoading", () => {
   it("is the group's frame with its rows' shapes, busy and hidden from a screen reader row by row", () => {
     const { container } = render(<RowsLoading rows={2} label="Blobs" />);
@@ -136,6 +167,26 @@ describe("FilterBar and BulkBar", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Working 1" }));
     expect(onChip).toHaveBeenCalledWith("working");
     expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
+  });
+
+  it("leads with the sub-pages as links, the one shown marked, a plain press going the app's way and a new tab the browser's", () => {
+    const onGo = vi.fn();
+    render(
+      <FilterBar
+        pages={{ label: "Runs", current: "history", onGo, pages: [{ id: "history", label: "History", href: "#/history" }, { id: "crons", label: "Schedules", href: "#/crons" }] }}
+        select={<button type="button">Any project</button>}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Runs" });
+    expect(within(nav).getByRole("link", { name: "History" }).getAttribute("aria-current")).toBe("page");
+    const other = within(nav).getByRole("link", { name: "Schedules" });
+    expect(other.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(other, { metaKey: true });
+    expect(onGo).not.toHaveBeenCalled();
+    fireEvent.click(other);
+    expect(onGo).toHaveBeenCalledWith("#/crons");
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("button", { name: "Any project" })).toBeTruthy();
   });
 
   it("says how many are chosen, holds the verbs and clears", () => {

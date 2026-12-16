@@ -1285,3 +1285,29 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 @media (max-width: 640px) {
   .list-filter-bar .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
 }
+
+/* Sub-pages first in the filter row: one segmented row of links, the page shown raised. */
+.list-pages { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel-2); }
+.list-page { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-sm); color: var(--muted); font-size: var(--text-sm); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.list-page:hover { color: var(--text); }
+.list-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.list-page[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+.list-filter-bar--pages .chips { flex: 0 1 auto; }
+@media (max-width: 640px) {
+  .list-filter-bar--pages { flex-wrap: wrap; row-gap: 8px; }
+  .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
+  .list-filter-bar--pages .list-page { flex: 1; justify-content: center; }
+}
+
+/* A row's fold: the chevron at its end, and what it holds set in under its title. */
+.list-row-fold-btn { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); color: var(--faint); cursor: pointer; pointer-events: auto; }
+.list-row-fold-btn:hover { color: var(--text); background: var(--panel-2); }
+.list-row-fold-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.list-row-fold-btn svg { transition: transform var(--hover); transform: rotate(-90deg); }
+.list-row-fold-btn.is-open svg { transform: none; }
+.list-row-fold { list-style: none; padding: 0 14px 6px 58px; }
+.list-row-fold + .list-row { border-top: 1px solid var(--line); }
+.list-rows--fold > .list-row { min-height: 30px; }
+.list-rows--fold > .list-row + .list-row { border-top: 0; }
+.list-rows--fold .list-row-title { color: var(--muted); }
+@media (max-width: 640px) { .list-row-fold { padding: 0 12px 6px 56px; } }
