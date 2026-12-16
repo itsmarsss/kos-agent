@@ -290,4 +290,11 @@ describe("asking KOS about an artifact, and notes on it", () => {
     expect(kernel.askTurns.busy(`note:q3#${id}`)).toBe(false);
     expect(seen).toEqual([]);
   }, 20_000);
+
+  it("marks KOS's reply quietly when it had read only artifacts, even another one", async () => {
+    await boot([call("f1", "artifacts.files", { id: "memo", all: true }), call("n1", "artifacts.note", { id: "q3", note: 1, text: "Done." }), said("ok")]);
+    kernel.pages.writeFiles("bakery", { id: "memo", kind: "deck", title: "Memo" }, DECK);
+    await post("/api/artifacts/q3/notes", { anchor: { part: "growth" }, text: "@KOS match the memo" });
+    await vi.waitFor(() => expect(kernel.notes.get("q3", 1)?.replies.find((r) => r.by === "kos")).toMatchObject({ tainted: "artifact" }), { timeout: 10_000 });
+  }, 20_000);
 });
