@@ -149,6 +149,16 @@ Compose file leaves relative land in `/srv/kos/deploy`, never the
 checkout. An install from before this: run `setup.sh --auto-update` once,
 which makes `/srv/kos/deploy`, rewrites `kosc` and seals both.
 
+**Moving from the old alias.** An older guide had you add
+`alias kosc='sudo docker compose --project-directory /srv/kos/src ...'` to
+`~/.bashrc`. An alias beats `/usr/local/bin/kosc`, so builds skipped the
+version and read Compose from the checkout. Remove it:
+`sed -i '/^[[:space:]]*alias[[:space:]]\+kosc=/d' ~/.bashrc` (also `~/.zshrc`,
+`~/.profile`, `~/.bash_aliases`), then open a new shell. `setup.sh` warns
+when it finds one. A checkout cloned as your own user is not root's and the
+updater refuses it; `setup.sh` gives `/srv/kos/src` to root again. `kosc`
+says so on stderr when it cannot read the checkout's commit.
+
 What it does, each time it runs:
 
 - **When.** Every night in the hour Settings, System sets (04:00 at
