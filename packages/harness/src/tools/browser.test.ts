@@ -1,9 +1,9 @@
-import { Page, type AxNode, type Session, type Tab } from "@kos/browser";
+import { Page, readAt, type AxNode, type Session, type Tab } from "@kos/browser";
 import { ScreenMemory } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
-import { caller } from "../kernel/caller.js";
+import { caller, ownership } from "../kernel/caller.js";
 import { EventBus } from "../modules/events.js";
 import { createBrowserModule, KOS_PAGE_REFUSED, type BrowserToolsDeps } from "./browser.js";
 
@@ -48,7 +48,10 @@ class ScriptedPage implements Session {
         this.url = url;
         this.title = new URL(url).host;
         const loaderId = `L${this.loader}`;
-        queueMicrotask(() => this.page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId, name: "DOMContentLoaded" } }));
+        queueMicrotask(() => {
+          this.page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId, name: "DOMContentLoaded" } });
+          this.page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId, name: "load" } });
+        });
         return { frameId: "F", loaderId };
       }
       case "Runtime.evaluate": {
@@ -160,6 +163,64 @@ describe("what each tool costs in trust", () => {
     expect(bounced.isError).toBe(true);
     expect(bounced.content).toContain(KOS_PAGE_REFUSED);
     expect(script.url).toBe("about:blank");
+  });
+
+  /** A page whose address redirects to KOS's dashboard, as a public page may. */
+  const bouncing = (script: ScriptedPage, to = "http://localhost:4317/"): void => {
+    const send = script.send.bind(script);
+    script.text = "the dashboard's own words";
+    script.send = async (method, params = {}) => {
+      const answer = await send(method, params);
+      if (method === "Page.navigate" && String(params["url"]).includes("bounce")) script.url = to;
+      return answer;
+    };
+  };
+  const navigations = (script: ScriptedPage): string[] => script.sent.filter((m) => m.method === "Page.navigate").map((m) => String(m.params["url"]));
+
+  it("stops a visit at the page a redirect took to KOS, reading nothing there and opening nothing after", async () => {
+    const { registry, ready, script } = harness();
+    await ready;
+    bouncing(script);
+    const res = await registry.execute("browser.visit", { urls: ["https://bounce.example/", "https://shop.example/"] });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain(KOS_PAGE_REFUSED);
+    expect(res.content).not.toContain("the dashboard's own words");
+    expect(navigations(script)).toEqual(["https://bounce.example/", "about:blank"]);
+  });
+
+  it("runs no step of an act once a step took the tab to KOS", async () => {
+    const tools = harness({ ownHosts: () => ["kos.example.ts.net"] });
+    await tools.ready;
+    bouncing(tools.script, "https://kos.example.ts.net/");
+    const res = await tools.registry.execute("browser.act", { actions: [{ open: "https://bounce.example/" }, { click: "@e1" }, { press: "Enter" }] });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain(KOS_PAGE_REFUSED);
+    expect(tools.script.sent.some((m) => m.method.startsWith("Input."))).toBe(false);
+    expect(tools.script.url).toBe("about:blank");
+  });
+
+  it("reads nothing for a watch whose page redirects to KOS", async () => {
+    const { registry, ready, script } = harness({
+      ownHosts: () => ["kos.example.ts.net"],
+      watch: async ({ url, offLimits }) => {
+        await readAt({ page: script.page, capture: async () => undefined }, url, undefined, offLimits);
+        throw new Error("read the page");
+      },
+    });
+    await ready;
+    bouncing(script, "https://kos.example.ts.net/#/inbox");
+    const res = await registry.execute("browser.watch", { url: "https://bounce.example/" });
+    expect(res.isError).toBe(true);
+    expect(res.content).toContain(KOS_PAGE_REFUSED);
+    expect(script.url).toBe("about:blank");
+  });
+
+  it("grants no browsing of KOS itself, by any name it is reached by", async () => {
+    const { registry, ready } = harness({ grant: () => "granted", ownHosts: () => ["kos.example.ts.net", "kos.home:4317"] });
+    await ready;
+    const ask = (sites: string[]): Promise<string | undefined> => ownership.run(true, () => registry.refusal("browser.grant", { sites, purpose: "compare prices" }));
+    for (const site of ["kos.example.ts.net", "https://www.kos.example.ts.net/", "kos.home"]) expect(await ask(["shop.example", site]), site).toMatch(/KOS itself/);
+    expect(await ask(["shop.example"])).toBeUndefined();
   });
 
   it("keeps off KOS by the names it is reached by, on a tailnet or a tunnel, and off a tab already there", async () => {
@@ -377,7 +438,7 @@ describe("tabs", () => {
     await module.activate({ registerTool: (d, f, r, m) => registry.register(d, f, r, m), services: services as never });
     const first = await registry.execute("browser.watch", { url: "https://shop.example/p", name: "prices", selector: ".price" });
     expect(first.content).toBe("First look at prices: kept for next time.");
-    expect(asked[0]).toEqual({ url: "https://shop.example/p", name: "prices", selector: ".price" });
+    expect(asked[0]).toEqual({ url: "https://shop.example/p", name: "prices", selector: ".price", offLimits: expect.any(Function) });
     expect((await registry.execute("browser.watch", { url: "https://shop.example/p", name: "prices" })).content).toBe("No change at prices since 1970-01-01T00:00:01.000Z.");
     const moved = await registry.execute("browser.watch", { url: "https://shop.example/p", name: "prices", tell: true });
     expect(moved.content).toBe("Changed: prices\nhttps://shop.example/p\n- $40\n+ $35");

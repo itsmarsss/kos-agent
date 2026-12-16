@@ -55,6 +55,7 @@ import {
   type BrowserStatus,
   type ChromeOptions,
   type FieldSpot,
+  type OffLimits,
   type Page,
   type SecretFill,
   type Seen,
@@ -5745,8 +5746,9 @@ export class Kernel {
    * reading is the page's text, or one part's when a selector narrows it;
    * the comparison is the watch store's.
    */
-  async watchPage(input: { url: string; name?: string; selector?: string }): Promise<WatchLook> {
-    const text = await readAt(await this.browserTab(), input.url, input.selector);
+  async watchPage(input: { url: string; name?: string; selector?: string; offLimits?: OffLimits }): Promise<WatchLook> {
+    // A page the caller keeps off (KOS's own) is refused before it is read, so no reading of it is kept.
+    const text = await readAt(await this.browserTab(), input.url, input.selector, input.offLimits);
     return this.watches.look(input.name ?? input.url, input.url, text);
   }
 
