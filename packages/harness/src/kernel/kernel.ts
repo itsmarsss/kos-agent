@@ -1449,7 +1449,7 @@ export class Kernel {
       this.turnMarks.set(runId, this.audit.lastId());
       const turnId = String(runId);
       // A comment's turn may reply in that comment, and no other turn may: bound to this turn, through any wait for the owner.
-      if (opts.replyNote) this.askTurns.bindTurn(turnId, opts.replyNote.artifact, opts.replyNote.note);
+      if (opts.replyNote) this.askTurns.bindTurn(turnId, opts.replyNote.artifact, opts.replyNote.note, this.pages.latestVersion(opts.replyNote.artifact) ?? 0);
       // Who this turn is to the fences: attended unless the harness started it
       // or the sender was not, the owner's only when the door that took the
       // owner's own message said so.
@@ -2854,8 +2854,23 @@ export class Kernel {
         const quoted = notRun.map((t) => `> ${t.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
         this.noteIn(conversationId, `${notRun.length} queued message${notRun.length === 1 ? " was" : "s were"} not run after a restart; resend?\n${quoted}`);
       }
-      // One after another, in the order they were sent.
-      void runs.reduce<Promise<unknown>>((prev, r) => prev.then(() => this.handleMessage(r.text, r.opts).catch(() => undefined)), Promise.resolve());
+      // One after another, in the order they were sent. A comment's turn takes its one-at-a-time place again, and lets it and its leave to reply go when it has really ended.
+      void runs.reduce<Promise<unknown>>(
+        (prev, r) =>
+          prev.then(async () => {
+            const note = r.opts?.replyNote;
+            const key = note ? `note:${note.artifact}#${note.note}` : undefined;
+            const took = key !== undefined && this.askTurns.begin(key);
+            const over = (): void => {
+              if (note) this.askTurns.forgetNote(note.artifact, note.note);
+              if (took) this.askTurns.end(key!);
+            };
+            const res = await this.handleMessage(r.text, r.opts).catch(() => undefined);
+            if (res?.ended) void res.ended.then(over, over);
+            else over();
+          }),
+        Promise.resolve(),
+      );
     }
   }
 
@@ -6746,6 +6761,8 @@ export class Kernel {
     // A snapshot of the history as it is now. The turn still running in the
     // original will write its own result there and not here.
     this.sessions.set(fork.id, this.sessions.get(waiting.conversationId));
+    // A copy of the history holds what it held: what it read that the owner did not write goes with it.
+    this.chatTaints.copy(waiting.conversationId, fork.id);
     this.conversations.touch(fork.id);
 
     // Claimed before it is asked, so it cannot also run in the original.
@@ -6760,6 +6777,10 @@ export class Kernel {
       // Asked on the dashboard; the words are the owner's unless a guest or a chat sent them.
       ...(guest ? { guest } : guested ? { guested } : { owner: !from || from.owner === true }),
       ...(waiting.attachments.length ? { attachments: waiting.attachments } : {}),
+      // What the words came with that the owner did not write runs with them in the copy; a comment's leave to reply stays with the comment's own turn, never a copy.
+      ...(waiting.flags?.tainted?.length ? { tainted: waiting.flags.tainted } : {}),
+      ...(waiting.flags?.contextTaint ? { contextTaint: waiting.flags.contextTaint } : {}),
+      ...(waiting.flags?.quote ? { quote: waiting.flags.quote } : {}),
     });
     return fork.id;
   }
