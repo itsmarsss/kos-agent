@@ -101,8 +101,11 @@ export function ContextMeter({
       <span className="ctx-track" aria-hidden="true">
         <span className="ctx-fill" style={{ width: `${(fraction * 100).toFixed(1)}%` }} />
       </span>
+      {/* Compact in a narrow composer (styles.css): the bar and the figure stay, the words and the count go to the hover card. */}
       <span className="ctx-text">
-        {over ? "Chat memory full" : `Chat memory ${Math.round(fraction * 100)}% used`}
+        <span className="ctx-words">Chat memory </span>
+        <span className="ctx-figure">{over ? "full" : `${Math.round(fraction * 100)}%`}</span>
+        {over ? null : <span className="ctx-words"> used</span>}
         <span className="ctx-detail">
           {" · "}
           {Math.min(exchanges, maxExchanges)} of {maxExchanges} messages

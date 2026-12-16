@@ -148,6 +148,8 @@ export interface SourceStatus {
   /** An account: when what is shown was fetched, RFC 3339. */
   fetchedAt?: string | null;
   error?: string;
+  /** An account: its server answered that its sign-in lapsed; the owner signs in again under Settings > Connections. */
+  signIn?: boolean;
   /** Left out on purpose here (connected accounts outside the owner's own chats): no error, nothing shown. */
   withheld?: boolean;
   /** Cron: jobs whose upcoming runs were counted only to the per-job cap (10,000); the last day counted says `more`. */

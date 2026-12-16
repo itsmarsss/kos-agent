@@ -1,4 +1,4 @@
-import { askRisk, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
+import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
 import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
@@ -1163,12 +1163,27 @@ function mentionOption(mn: Mention): Option {
   return { insert, label: mn.label, hint: mn.hint ?? mn.kind };
 }
 
+/** A side panel this narrow names a model short ("Opus 5", not "Opus 5 with 1M context"), as the dashboard's composer does. */
+const NARROW_PANEL = "(max-width: 360px)";
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_PANEL).matches);
+  useEffect(() => {
+    const query = window.matchMedia(NARROW_PANEL);
+    const change = (): void => setNarrow(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+  return narrow;
+}
+
 /**
  * The model KOS answers with, as the dashboard's picker sets it: for all of
  * KOS, not this chat alone. On an engine that chooses its own, it says which;
  * with nothing to choose between, it is not there.
  */
 function ModelChoice({ models, choose }: { models: Models | undefined; choose: (model: string) => void }): ReactElement | null {
+  const narrow = useNarrow();
   if (!models?.choices.length || (!models.labels && !models.current)) return null;
   const { labels } = models;
   return (
@@ -1176,7 +1191,7 @@ function ModelChoice({ models, choose }: { models: Models | undefined; choose: (
       <select value={models.current} aria-label="Model" onChange={(e) => choose(e.target.value)}>
         {models.choices.map((c) => (
           <option key={c} value={c}>
-            {labels?.[c] ?? c}
+            {narrow ? briefModel(labels?.[c] ?? c) : (labels?.[c] ?? c)}
           </option>
         ))}
       </select>

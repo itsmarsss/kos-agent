@@ -333,9 +333,11 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .ac-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
 
 /* What the owner selected on the page, going with their words. */
-.composer-foot .send { margin-left: auto; }
+.composer-foot .send { flex: none; margin-left: auto; }
+/* In a narrow panel the model's name is cut, never its caret or the chips after it. */
+.model svg, .composer-foot .mode-chip { flex: none; }
 /* The model, as a quiet chip that opens Chrome's own list. */
-.model select { appearance: none; max-width: 180px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; outline: none; text-overflow: ellipsis; }
+.model select { appearance: none; min-width: 0; max-width: 180px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; outline: none; text-overflow: ellipsis; }
 .model select option { background: var(--panel); color: var(--text); }
 /* The kit's mode chip, on the model chip's height. */
 .composer-foot .mode-chip button { padding-top: 3px; padding-bottom: 3px; }

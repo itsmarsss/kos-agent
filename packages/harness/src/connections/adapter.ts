@@ -111,5 +111,7 @@ export interface ProviderAdapter {
   adminConsentUrl?(account: AccountRecord): string | undefined;
   /** A result as the model reads it: a sign-in prompt of the server's own becomes KOS's words. */
   present(text: string): string;
+  /** Whether a result or a tool error of the server is its prompt to sign in again (the sign-in lapsed or was revoked). */
+  signedOut(text: string): boolean;
   readonly reads: ProviderReads;
 }

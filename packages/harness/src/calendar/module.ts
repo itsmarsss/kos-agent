@@ -152,6 +152,7 @@ export function renderFeed(feed: Feed): string {
   if (errors.length) lines.push(fenced("run errors", errors.join("\n")));
   for (const [id, status] of Object.entries(feed.accounts)) {
     if (!status.ok) lines.push(`${status.provider} "${status.label}" (${id}): ${status.error ?? "unavailable"}`);
+    else if (status.signIn) lines.push(`${status.provider} "${status.label}" (${id}): its sign-in lapsed; the owner signs in again under Settings > Connections. Shown from the cache${status.fetchedAt ? ` fetched ${status.fetchedAt}` : ""}.`);
     else if (status.stale) lines.push(`${status.provider} "${status.label}" (${id}): shown from the cache${status.fetchedAt ? ` fetched ${status.fetchedAt}` : ""}, which may be out of date${status.error ? ` (${status.error})` : ""}.`);
   }
   if (outside.length) {

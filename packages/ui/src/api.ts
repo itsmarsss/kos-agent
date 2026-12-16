@@ -389,6 +389,8 @@ export interface CalendarSourceStatus {
   stale?: boolean;
   fetchedAt?: string | null;
   error?: string;
+  /** An account: its server answered that its sign-in lapsed. */
+  signIn?: boolean;
   withheld?: boolean;
   truncated?: number[];
   /** Cron: more past runs than a read lists one by one; every run is still counted. */

@@ -4,6 +4,7 @@ import { fenced } from "../context/shelf.js";
 import { guestOrigin } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { senderIn } from "../risk/untrusted.js";
+import { withoutQueries } from "../secrets/scrub.js";
 import type { ToolRisk } from "../risk/tiers.js";
 import type { McpStatus } from "../tools/mcp.js";
 import type { Call } from "./adapter.js";
@@ -81,7 +82,25 @@ export function createConnectionsModule(deps: ConnectionsModuleDeps): KosModule 
     const view = connections.list(deps.status()).find((a) => a.id === account.id)!;
     if (view.status !== "connected") throw new Error(`${accountName(account)} is ${view.status.replace(/_/g, " ")}${view.error ? ` (${view.error})` : ""}; the owner sees to it under Settings > Connections`);
     if (!view.server?.connected) throw new Error(`${accountName(account)}'s server is ${view.server?.error || view.jailProblem ? "not running; the owner can see why under Settings > Connections" : "starting; try again in a moment"}`);
-    return { account, call: (tool, args) => deps.call(serverName(account.id), tool, args) };
+    return { account, call: (tool, args) => callAs(account, tool, args) };
+  }
+
+  /**
+   * A call to the account's server. Its error is the server's words: a
+   * sign-in prompt (its address carrying the app's client id and the
+   * owner's address) becomes KOS's own and marks the account as needing a
+   * sign-in; any other loses its addresses' queries.
+   */
+  async function callAs(account: AccountRecord, tool: string, args: Record<string, unknown>): Promise<string> {
+    try {
+      return await deps.call(serverName(account.id), tool, args);
+    } catch (err) {
+      const said = err instanceof Error ? err.message : String(err);
+      const provider = connections.providerOf(account);
+      if (!provider.signedOut(said)) throw new Error(withoutQueries(said));
+      connections.lapse(account.id, true);
+      throw new Error(provider.present(said));
+    }
   }
 
   /** A provider's answer as the model reads it: who it is from in KOS's words, then the provider's text fenced. */

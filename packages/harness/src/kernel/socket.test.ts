@@ -130,6 +130,23 @@ describe("the dashboard's socket", () => {
     expect(heard).toHaveLength(3);
   });
 
+  it("says when how an account stands changed, so the page reads the accounts again", async () => {
+    await start();
+    const { ws, heard } = await connect();
+    ws.send(JSON.stringify({ op: "watch", channel: "connections" }));
+    await new Promise((r) => setTimeout(r, 30));
+    kernel.connections.lapse("acc_00000000aa", true);
+    await until(() => heard.length > 0);
+    expect(heard).toEqual([{ channel: "connections", type: "changed" }]);
+    // Told once per change, not per repeat.
+    kernel.connections.lapse("acc_00000000aa", true);
+    ws.send(JSON.stringify({ op: "unwatch", channel: "connections" }));
+    await new Promise((r) => setTimeout(r, 30));
+    kernel.connections.lapse("acc_00000000aa", false);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(heard).toHaveLength(1);
+  });
+
   it("tells the browser's status, and says why a hand on a tab that is not there went nowhere", async () => {
     await start();
     const { ws, heard } = await connect();

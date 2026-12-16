@@ -25,6 +25,9 @@ export interface ParsedEvent {
 /** A failure KOS words itself, safe to show the owner and the model; any other is the server's and is only logged. */
 export class CalendarFetchError extends Error {}
 
+/** The account's server answered that its sign-in lapsed: the owner signs in again, nothing else helps. */
+export class CalendarSignInError extends CalendarFetchError {}
+
 export interface FetchInput {
   address: string;
   calendarId: string;

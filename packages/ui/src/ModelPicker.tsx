@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
+import { briefModel, effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
 
 import { api, type Conversation } from "./api.js";
 import { hrefFor } from "./routes.js";
@@ -24,6 +24,7 @@ export const MORE_MODELS = "__settings";
 export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
 const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
+
 
 function openModels(): void {
   window.location.hash = MODELS_HREF;
@@ -146,6 +147,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
         label={`This chat's model on ${choice.name}`}
         value={pick.model ?? ""}
         shown={pickLabel(choice, runs.model)}
+        brief={briefModel(pickLabel(choice, runs.model))}
         disabled={!chat}
         options={[
           { value: "", label: `Default: ${fallbackLabel}`, hint: standardHint },
@@ -167,6 +169,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
           label="How hard it thinks"
           value={pick.effort && efforts.includes(pick.effort) ? pick.effort : ""}
           shown={runs.effort ? `${runs.effort} thinking` : "Usual thinking"}
+          brief={runs.effort ?? "Usual"}
           disabled={!chat}
           options={[
             { value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", hint: fallbackEffort ? "as Settings, Models sets it" : "the model's own" },

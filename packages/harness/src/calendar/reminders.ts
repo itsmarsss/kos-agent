@@ -1,4 +1,5 @@
 import { escapeValue, type PostDialect } from "../cron/posttemplate.js";
+import { withoutQueries } from "../secrets/scrub.js";
 import type { Db } from "../store/db.js";
 import type { Calendar } from "./feed.js";
 import { REMINDER_LEAD_MAX } from "./local.js";
@@ -185,7 +186,7 @@ export class Reminders {
       }
       return due.map((d) => d.key);
     } catch (err) {
-      this.deps.report?.(`calendar reminders: ${err instanceof Error ? err.message : String(err)}`);
+      this.deps.report?.(`calendar reminders: ${withoutQueries(err instanceof Error ? err.message : String(err))}`);
       return [];
     } finally {
       this.running = false;

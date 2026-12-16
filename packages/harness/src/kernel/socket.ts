@@ -34,7 +34,7 @@ const PING_MS = 25_000;
 /** Bytes waiting to go out past which a frame is dropped. */
 const FRAME_BACKLOG = 1_000_000;
 
-export type Channel = "events" | "browser" | "builds";
+export type Channel = "events" | "browser" | "builds" | "connections";
 
 export interface DashboardSocketOptions {
   /** The dashboard's token, when it has one: the socket asks for it as the API does. */
@@ -144,6 +144,12 @@ export function createDashboardSocket(kernel: Kernel, options: DashboardSocketOp
   };
 }
 
+const CHANNELS: readonly Channel[] = ["events", "browser", "builds", "connections"];
+
+function isChannel(value: unknown): value is Channel {
+  return CHANNELS.includes(value as Channel);
+}
+
 /** A browser frame as one binary message: its header's length, the header, the JPEG. */
 export function frameMessage(tab: string, frame: BrowserFrame): Buffer {
   const header = Buffer.from(JSON.stringify({ channel: "browser", type: "frame", tab, seq: frame.seq, width: frame.width, height: frame.height, at: frame.at }));
@@ -179,6 +185,9 @@ function serve(kernel: Kernel, ws: WebSocket, holder: string, hands: boolean): v
           if (build) send({ channel, build });
         }),
       );
+    } else if (channel === "connections") {
+      // Only that something changed: the page reads the accounts again through the API, as it always does.
+      watching.set(channel, kernel.connections.watch(() => send({ channel, type: "changed" })));
     } else {
       watching.set(
         channel,
@@ -204,10 +213,10 @@ function serve(kernel: Kernel, ws: WebSocket, holder: string, hands: boolean): v
     if ((op === "input" || op === "take" || op === "release") && !hands) return say("browser", "reload the dashboard: this window has no key to work the browser with");
     switch (op) {
       case "watch":
-        if (channel === "events" || channel === "browser" || channel === "builds") watch(channel, tab);
+        if (isChannel(channel)) watch(channel, tab);
         return;
       case "unwatch":
-        if (channel === "events" || channel === "browser" || channel === "builds") unwatch(channel);
+        if (isChannel(channel)) unwatch(channel);
         return;
       case "input": {
         if (!tab) return say("browser", "tab required");

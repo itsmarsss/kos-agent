@@ -87,3 +87,8 @@ export function pickLabel(choice: Pick<EngineChoice, "models" | "standard">, mod
   if (model) return engineModel(choice, model)?.label ?? model;
   return choice.standard?.description?.split(" · ")[0]?.trim() || "Engine default";
 }
+
+/** A model's name without what it adds after: "Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)" is "Sonnet 5". Where a chip has little room. */
+export function briefModel(label: string): string {
+  return label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
+}

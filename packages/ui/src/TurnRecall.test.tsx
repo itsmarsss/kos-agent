@@ -57,7 +57,9 @@ describe("what the last turn was given from memory", () => {
   it("counts in the chip and opens on a press", () => {
     render(<TurnRecall recalled={school} />);
     const chip = screen.getByRole("button", { name: /^Memory:/ });
-    expect(chip.textContent).toBe("4 things it knows · 1 past note");
+    expect(chip.querySelector(".recall-words")?.textContent).toBe("4 things it knows · 1 past note");
+    // What a narrow composer shows instead: the glyph and the total.
+    expect(chip.querySelector(".recall-count")?.textContent).toBe("5");
     expect(chip.getAttribute("aria-label")).toBe("Memory: 4 things it knows · 1 past note");
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(chip);

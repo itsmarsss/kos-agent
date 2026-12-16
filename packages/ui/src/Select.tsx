@@ -45,6 +45,7 @@ export function Select({
   disabled,
   className = "",
   shown,
+  brief,
 }: {
   value: string;
   options: SelectOption[];
@@ -54,6 +55,8 @@ export function Select({
   className?: string;
   /** What the button says, where that is shorter or truer than the chosen option's label. */
   shown?: string;
+  /** A shorter word still, for a row with no room for `shown` (the composer's, styles.css); the full one stays its description. */
+  brief?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const valueId = useId();
@@ -125,7 +128,16 @@ export function Select({
       >
         <span className="sel-value" id={valueId}>
           {current?.icon && <span className="sel-icon" aria-hidden="true">{current.icon}</span>}
-          {shown ?? current?.label ?? value}
+          {brief ? (
+            <>
+              <span className="sel-full">{shown ?? current?.label ?? value}</span>
+              <span className="sel-brief" aria-hidden="true">
+                {brief}
+              </span>
+            </>
+          ) : (
+            (shown ?? current?.label ?? value)
+          )}
         </span>
         <span className="sel-caret"><ChevronDown size={10} title="" /></span>
       </button>

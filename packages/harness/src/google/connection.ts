@@ -79,9 +79,14 @@ const SIGN_IN_PROMPT = /^\s*(?:Error calling tool '[a-z_]+': )?\*\*(?:ACTION REQ
  * prompt's wording change), becomes words sending the owner to Settings.
  */
 export function presentResult(text: string, clientId?: string): string {
-  if (SIGN_IN_PROMPT.test(text)) return SIGN_IN_AGAIN;
-  if (clientId && /https:\/\/accounts\.google\.com\/o\/oauth2\//.test(text) && (text.includes(`client_id=${clientId}`) || text.includes(`client_id=${encodeURIComponent(clientId)}`))) return SIGN_IN_AGAIN;
-  return text;
+  return asksSignIn(text, clientId) ? SIGN_IN_AGAIN : text;
+}
+
+/** Whether a result or tool error is the server's sign-in prompt, or carries a sign-in address for the owner's own client. */
+export function asksSignIn(text: string, clientId?: string): boolean {
+  // Its own prompt, or KOS's words for it once the server's results were rewritten.
+  if (SIGN_IN_PROMPT.test(text) || text === SIGN_IN_AGAIN) return true;
+  return !!clientId && /https:\/\/accounts\.google\.com\/o\/oauth2\//.test(text) && (text.includes(`client_id=${clientId}`) || text.includes(`client_id=${encodeURIComponent(clientId)}`));
 }
 
 /** The pinned server, as uvx is asked for it. */
@@ -313,6 +318,7 @@ export function createGoogleProvider(options: GoogleProviderOptions): ProviderAd
       return { accounts: done.accounts, revoked: revoke ? done.revoked : null };
     },
     present: (text) => presentResult(text, readClient(secrets)?.id),
+    signedOut: (text) => asksSignIn(text, readClient(secrets)?.id),
     reads: {
       mailSearch: (c, { address, query, max }) => call(c, "search_gmail_messages", address, { query: query || "in:inbox", page_size: max }),
       mailRead: (c, { address, id }) => call(c, "get_gmail_message_content", address, { message_id: googleId(id, "message") }),

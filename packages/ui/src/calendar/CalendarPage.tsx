@@ -576,9 +576,28 @@ export function AccountsLine({ feed, refreshing, onRefresh }: { feed: CalendarFe
   );
 }
 
-/** One account that may be out of date, or could not be read, with why and when it was last read. */
+/** One account that may be out of date, could not be read, or needs signing in again, with why and when it was last read. */
 function AccountTrouble({ account: a }: { account: CalendarAccountStatus }): ReactElement {
   const read = a.fetchedAt ? Date.parse(a.fetchedAt) : null;
+  if (a.signIn) {
+    return (
+      <span className="cal-account cal-account--off">
+        <SourceDot source={a.provider} color={a.color} />
+        <span className="cal-account-words">
+          {accountWords(a)} needs you to sign in again.
+          {read ? (
+            <>
+              {" "}
+              Last read <When at={read} />.
+            </>
+          ) : null}{" "}
+          <a className="link" href="#/settings/connections">
+            Sign in again
+          </a>
+        </span>
+      </span>
+    );
+  }
   return (
     <span className={`cal-account cal-account--${a.ok ? "stale" : "off"}`} title={a.error}>
       <SourceDot source={a.provider} color={a.color} />
@@ -593,6 +612,15 @@ function AccountTrouble({ account: a }: { account: CalendarAccountStatus }): Rea
       </span>
     </span>
   );
+}
+
+const PROVIDER_NAMES: Record<CalendarAccountStatus["provider"], string> = { google: "Google", microsoft: "Microsoft" };
+
+/** "Google (School)", or just "Google" for an account labelled with its provider's name. */
+export function accountWords(a: Pick<CalendarAccountStatus, "provider" | "label">): string {
+  const provider = PROVIDER_NAMES[a.provider];
+  const label = a.label.trim();
+  return !label || label.toLowerCase() === provider.toLowerCase() ? provider : `${provider} (${label})`;
 }
 
 /** Names in a list: "Personal", "Personal and School", "Personal, Work and School". */

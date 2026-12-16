@@ -79,6 +79,8 @@ export function calendarFixture(now = Date.parse("2026-12-03T15:00:00Z")): Calen
           if (!account.up) throw new Error("not connected");
           return account.answer(tool, args);
         },
+        signedOut: () => false,
+        lapsed: () => undefined,
       },
       timing: () => calendar.settings().google,
       calendars: (account, legacyId) => calendar.calendarsOf(account, legacyId),
