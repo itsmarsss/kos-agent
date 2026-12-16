@@ -31,15 +31,20 @@ export interface AskHandle {
   /** A comment was sent to KOS in this chat: its change is said here as an ask's is. */
   expect(chat: string): void;
   focus(): void;
+  /** Whether the owner has words typed in the box. */
+  hasDraft(): boolean;
 }
 
 /** What the bar is saying about the last ask. */
 type Said =
   | { state: "working"; chat: string; request?: string; nudged?: boolean }
-  | { state: "changed"; parts: string[]; askedOn: number; at: number; request?: string }
+  | { state: "changed"; parts: string[]; askedOn: number; at: number; request?: string; ask: number; changes: number }
   | { state: "replied"; text: string; request?: string }
   | { state: "undone" }
   | { state: "failed"; text: string };
+
+/** Words typed in each artifact's box, kept while the bar is put away (editing in place). */
+const drafts = new Map<string, string>();
 
 /** How long after KOS's answer a version from its chat is still the ask's: a check's fix kept just after the reply. */
 export const ASK_GRACE_MS = 3000;
@@ -86,7 +91,15 @@ export interface ArtifactAskProps {
 }
 
 export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, picked, onClear, onOpenChat, onView, onReload, ref }: ArtifactAskProps): ReactElement {
-  const [words, setWords] = useState("");
+  // The draft outlives the bar while the owner edits the text in place, per artifact.
+  const [words, setWordsNow] = useState(() => drafts.get(record.id) ?? "");
+  const setWords = (next: string | ((was: string) => string)): void =>
+    setWordsNow((was) => {
+      const now = typeof next === "function" ? next(was) : next;
+      if (now) drafts.set(record.id, now);
+      else drafts.delete(record.id);
+      return now;
+    });
   const [said, setSaid] = useState<Said>();
   const box = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(box, words, 6);
@@ -96,7 +109,9 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
    * chat's or schedule's. Then the restore an Undo is waiting for, by the
    * version it puts back. And the part it named, for View and its words.
    */
-  const asked = useRef<{ chat: string; until?: number; request?: string } | undefined>(undefined);
+  const asked = useRef<{ chat: string; until?: number; request?: string; ask: number } | undefined>(undefined);
+  /** Each ask or comment sent, numbered: its changes are one notice, apart from any other's. */
+  const asks = useRef(0);
   const undoing = useRef<number | undefined>(undefined);
   const sentFrom = useRef<Picked | undefined>(undefined);
 
@@ -117,17 +132,22 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
         // The part picked is named as its chip named it when picked, not by a heading KOS may just have rewritten.
         const chip = sentFrom.current?.place;
         const parts = chip && event.changed.includes(chip.path) ? [chip.label, ...event.parts.filter((_, i) => i > 0 || event.changed.length > 1)] : event.parts;
-        // Each change its own notice, its Undo one version back: never folded into an earlier change, nor undoing one before it.
-        setSaid({ state: "changed", parts, askedOn: event.version - 1, at: event.at, ...(now.request ? { request: now.request } : {}) });
+        // One ask's changes are one notice (a check's fix after its patch), its Undo back to before the ask; another ask's or comment's is a notice of its own.
+        setSaid((was) =>
+          was?.state === "changed" && was.ask === now.ask
+            ? { ...was, parts: [...new Set([...was.parts, ...parts])], at: event.at, changes: was.changes + 1 }
+            : { state: "changed", parts, askedOn: event.version - 1, at: event.at, ask: now.ask, changes: 1, ...(now.request ? { request: now.request } : {}) },
+        );
         return true;
       },
       expect: (chat) => {
         sentFrom.current = undefined;
-        asked.current = { chat, until: Date.now() + COMMENT_WAIT_MS };
+        asked.current = { chat, until: Date.now() + COMMENT_WAIT_MS, ask: ++asks.current };
         // An earlier ask's notice is not this comment's.
         setSaid((was) => (was?.state === "working" ? was : undefined));
       },
       focus: () => box.current?.focus(),
+      hasDraft: () => !!box.current?.value.trim(),
     }),
     [],
   );
@@ -146,11 +166,12 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
     onPicking(false);
     const request = echo(text);
     setSaid({ state: "working", chat: chatName, request });
-    asked.current = { chat: chatId, request };
+    const ask = ++asks.current;
+    asked.current = { chat: chatId, request, ask };
     api.askArtifact(record.id, text, picked?.anchor ?? null).then(
       (res) => {
         // Heard a moment longer, then no more: a later change by the same chat is another turn's.
-        if (asked.current?.request === request) asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS, request };
+        if (asked.current?.ask === ask) asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS, request, ask };
         // Said only while the bar still waits on it: a change stands; after the owner's Undo, the reply is said as undone.
         const reply = res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat.";
         setSaid((was) => (was?.state === "working" ? { state: "replied", text: reply, request } : was?.state === "undone" ? { state: "replied", text: `${reply} (undone)`, request } : was));
@@ -193,7 +214,12 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
           <span className="ask-bar-said-words">
             {request && <span className="ask-bar-echo">“{request}”</span>}
             {said.state === "working" && <span>{said.nudged ? "Waiting for KOS…" : `Sent to ${said.chat}. KOS is working on it.`}</span>}
-            {said.state === "changed" && <span>KOS changed {said.parts.length ? said.parts.map(inSentence).join(", ") : "it"}</span>}
+            {said.state === "changed" && (
+              <span>
+                KOS changed {said.parts.length ? said.parts.map(inSentence).join(", ") : "it"}
+                {said.changes > 1 ? ` (${said.changes} changes)` : ""}
+              </span>
+            )}
             {said.state === "replied" && <span className="ask-bar-reply">{said.text}</span>}
             {said.state === "undone" && <span>Put back.</span>}
             {said.state === "failed" && <span>{said.text}</span>}
