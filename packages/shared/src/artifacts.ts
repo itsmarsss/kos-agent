@@ -44,12 +44,13 @@ export const KIND_RUNTIME: Record<ArtifactKind, string | undefined> = {
 
 /**
  * The fonts a kind starts from when the artifact names none (artifactfonts.ts).
- * Every kind is set in KOS's own face, the system's, so an artifact reads as
- * part of the dashboard; a doc adds a reading serif for its running text only.
+ * Every kind is set in KOS's own face, the system's, its titles in the
+ * system's serif, so an artifact reads as part of the dashboard and fetches
+ * nothing.
  */
 export const KIND_FONTS: Record<ArtifactKind, readonly string[]> = {
   page: [],
-  doc: ["newsreader"],
+  doc: [],
   deck: [],
   sheet: [],
 };
