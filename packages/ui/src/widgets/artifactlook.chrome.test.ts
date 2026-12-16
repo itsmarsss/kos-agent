@@ -48,8 +48,8 @@ async function script(entry: string): Promise<string> {
 
 const DASHBOARD = `<h1>Garden club</h1><p><strong>41</strong> members have not renewed.</p>
 <div class="grid"><div class="stat"><span class="stat-label">Members</span><span class="stat-value">412</span><span>From the roster</span></div><div class="stat"><span class="stat-label">Renewed</span><span class="stat-value">338</span><span>82%</span></div><div class="stat"><span class="stat-label">Lapsed</span><span class="stat-value">74</span><span>18%</span></div></div>
-<section class="card"><h2>Dues by month</h2><div id="line"></div></section>
-<section class="card"><h2>Plots by size</h2><div id="bar"></div></section>
+<section class="card"><h2>Dues by month</h2><p>Paid in each month this year.</p><div id="line"></div></section>
+<section class="card"><h2>Plots by size</h2><div class="hint">Plots let this season.</div><div id="bar"></div></section>
 <section class="card"><h2>How they joined</h2><div id="stack"></div></section>
 <section class="card"><h2>By plot</h2><div id="pie"></div></section>
 <div class="table-wrap"><table><thead><tr><th>Member</th><th>Plot</th><th>Status</th><th class="num">Years</th></tr></thead><tbody><tr><td>Ada Fenwick</td><td><span class="tag">Allotment</span></td><td><span class="pill pill--ok">Renewed</span></td><td class="num">6</td></tr><tr><td>Clem Ostrova</td><td><span class="tag">Orchard</span></td><td><span class="pill pill--danger">Lapsed</span></td><td class="num">1</td></tr></tbody></table></div>
@@ -64,7 +64,8 @@ const FORM = `<h1>Reading list</h1><p class="hint">Books to finish before March.
 <div class="grid form"><label>Title<input placeholder="A title"></label><label>Shelf<select><option>Fiction</option></select></label><label>Due<input type="date" value="2026-12-31"></label></div>
 <div class="row" data-row><button class="btn btn--primary">Add book</button><button class="btn">Import</button><button class="btn btn--ghost">Clear</button><button class="btn btn--danger">Delete</button></div>
 <div class="row" data-row><input type="search" placeholder="Search" style="flex:1 1 200px;width:auto"><div class="chips"><button aria-pressed="true">All <span class="count">6</span></button><button aria-pressed="false">Reading <span class="count">2</span></button></div></div>
-<p><span class="tag">Essays</span> <span class="pill pill--accent">Reading</span></p>`;
+<p><span class="tag">Essays</span> <span class="pill pill--accent">Reading</span></p>
+<style>h3 { margin-top: 3px; }</style><section class="card"><h3>On the shelf</h3><p class="hint">Six books, two started.</p></section>`;
 
 const DOC = `<article data-doc><header><h1>Setting up the recipe server</h1><p class="byline"><time datetime="2026-12-15">Dec 15, 2026</time><span>Dana Whitfield</span></p></header>
 <h2>Overview</h2><p>A small server on a spare machine gives the household one shared cookbook.</p>
@@ -90,6 +91,9 @@ interface Measure {
   kicker?: { kicker: number; statement: number };
   /** A doc's code block too long for any width: how wide it is drawn, where its right edge falls, and whether it scrolls itself. */
   longCode?: { width: number; right: number; scrolls: boolean; overflowX: string; text: number };
+  /** Each card's title and the note under it, against the body's text. */
+  cards: { title: { size: number; top: number }; note?: { size: number; top: number; muted: boolean } }[];
+  body: { size: number; small: number };
 }
 
 /** What the page is measured for, run in it once it has drawn. */
@@ -109,7 +113,16 @@ const MEASURE = `(() => {
   const kicker = st && { kicker: parseFloat(getComputedStyle(st.querySelector(".kicker")).fontSize), statement: parseFloat(getComputedStyle(st.querySelector("p:last-child")).fontSize) };
   const pre = document.querySelector("pre.long");
   const longCode = pre && { width: pre.getBoundingClientRect().width, right: pre.getBoundingClientRect().right, scrolls: pre.scrollWidth > pre.clientWidth, overflowX: getComputedStyle(pre).overflowX, text: document.querySelector("[data-doc] p").getBoundingClientRect().width };
-  return { overflow: document.documentElement.scrollWidth - innerWidth, rows, chartText, ...(kicker ? { kicker } : {}), ...(longCode ? { longCode } : {}) };
+  const px = (e, prop) => parseFloat(getComputedStyle(e)[prop]);
+  const muted = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim();
+  const ink = (e) => { const probe = document.createElement("i"); probe.style.color = muted; e.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(e).color === c; };
+  const cards = [...document.querySelectorAll(".card > :is(h2, h3):first-child")].map((t) => {
+    const n = t.nextElementSibling; const note = n && n.matches("p, .hint") ? n : null;
+    return { title: { size: px(t, "fontSize"), top: px(t, "marginTop") }, ...(note ? { note: { size: px(note, "fontSize"), top: px(note, "marginTop"), muted: ink(note) } } : {}) };
+  });
+  const small = document.createElement("span"); small.className = "hint"; document.body.append(small);
+  const body = { size: px(document.body, "fontSize"), small: px(small, "fontSize") }; small.remove();
+  return { overflow: document.documentElement.scrollWidth - innerWidth, rows, chartText, cards, body, ...(kicker ? { kicker } : {}), ...(longCode ? { longCode } : {}) };
 })()`;
 
 describe.skipIf(!CHROME)("the artifact look in a real Chrome", () => {
@@ -204,6 +217,14 @@ describe.skipIf(!CHROME)("the artifact look in a real Chrome", () => {
           const small = m.chartText.filter((t) => t.size < 11);
           expect(small.map((t) => `${t.text} at ${t.size.toFixed(1)} px`)).toEqual([]);
           if (sample.name === "dashboard") expect(m.chartText.length).toBeGreaterThan(20);
+          // A card's title is a body-sized line with no section gap, its note a small grey line tucked under it; an artifact's own later h3 rule still wins.
+          for (const card of m.cards) {
+            expect(card.title.size).toBe(m.body.size);
+            expect(card.title.top).toBe(sample.name === "form" ? 3 : 0);
+            if (card.note) expect(card.note).toEqual({ size: m.body.small, top: -4, muted: true });
+          }
+          if (sample.name === "dashboard") expect(m.cards.filter((c) => c.note)).toHaveLength(2);
+          if (sample.name === "form") expect(m.cards).toHaveLength(1);
           if (m.kicker) expect(m.kicker.kicker).toBeLessThan(m.kicker.statement / 2);
           // A long line runs the block out past the text to the wide measure (980 px) or the page's edge, and scrolls inside it.
           if (m.longCode) {
