@@ -19,11 +19,12 @@ hand:
 - **Android (Chrome):** Settings offers **Install** where Chrome does;
   otherwise the menu (⋮), Add to Home screen, Install.
 
-Sign in once in the installed app. A Home Screen app keeps its own storage,
-apart from Safari's, and iOS may drop a tab's session storage when it
-closes the app, so signing in lasts only with a remembered browser (the
-session cookie of "Remember this browser", setup.md, 5d); without it the
-app asks for the dashboard token each time it is opened afresh.
+Sign in once in the installed app, with **Remember this browser** ticked.
+A Home Screen app keeps its own storage, apart from Safari's, and iOS may
+drop a tab's session storage when it closes the app: the remembered
+browser's cookie is what keeps it signed in (security.md, Remembered
+browsers). Without it the app asks for the dashboard token each time it is
+opened afresh.
 
 ## What the app is made of
 
@@ -61,8 +62,8 @@ secure origin, and never inside a frame.
 Settings, Devices, **Notifications on this phone** turns them on for the
 browser in hand: a press asks the phone's leave (iOS asks only from a
 press), subscribes with KOS's key, and gives KOS the subscription. Under
-it, each browser that has them, by name ("KOS on iPhone", "Chrome on
-Android") and since when, with **Revoke**; **Send a test** sends one. A
+it, each browser that has them, by the name it is remembered by ("Safari
+18 on iOS, Home Screen app") and since when, with **Revoke**; **Send a test** sends one. A
 browser revoked here, or one whose push service says it is gone, is off on
 its next look at Settings.
 
@@ -98,8 +99,10 @@ kept as the device keys are (secrets.md): `~/.kos/webpush-vapid.key`, 0600,
 or `KOS_WEBPUSH_KEY_FILE`; or the PKCS#8 key itself, base64, in
 `KOS_WEBPUSH_KEY`. Not in the vault, so an ask still reaches the phone
 while the vault is locked. Subscriptions are in `~/.kos/webpush.json`
-(`webpush-<port>.json` on another port), 0600. A new key means each browser
-turns its notifications on again.
+(`webpush-<port>.json` on another port), 0600. A browser turned on from a
+remembered session is tied to it: revoking the session (Settings, or `kos
+sessions revoke`) stops its notifications too. A new key means each
+browser turns its notifications on again.
 
 **Routes.** `GET /api/push` (KOS's public key, the browsers without their
 endpoints), `POST /api/push/subscribe`, `/lookup`, `/unsubscribe`, `/test`:

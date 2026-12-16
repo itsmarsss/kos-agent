@@ -33,6 +33,7 @@ import {
   parseModelSettings,
   createDashboardServer,
   BrowserSessions,
+  browserSessionOf,
   browserSessionsPath,
   createDashboardSocket,
   handleApiRequest,
@@ -813,7 +814,17 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
 
 
   // The dashboard's own notifications, to each browser that turned them on (docs/pwa.md).
-  const webPush = createHostWebPush({ port: options.port, scrub: (text) => secrets.scrub(text), timezone: () => boot.current?.profile.timezone });
+  // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
+  const sessions = options.token ? new BrowserSessions(options.token, browserSessionsPath(options.port)) : undefined;
+  const owner = options.token && sessions ? { token: options.token, sessions } : {};
+  const webPush = createHostWebPush({
+    port: options.port,
+    scrub: (text) => secrets.scrub(text),
+    timezone: () => boot.current?.profile.timezone,
+    // A browser subscribed from a remembered session is that session's, and goes when it is revoked.
+    sessionOf: (req) => browserSessionOf(req, sessions),
+  });
+  sessions?.onRevoked((ids) => webPush.revoked(ids));
 
   const kernel = await Kernel.boot({
     rootDir: options.rootDir,
@@ -1006,8 +1017,6 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   dashboardBox.set(dashboard);
   // The names KOS answers to; an address is always taken (a rebinding needs a name).
   const hostNames = hostNamesOf(options.host);
-  // Browsers the owner asked KOS to remember, bound to this token: a new one opens none of them.
-  const owner = options.token ? { token: options.token, sessions: new BrowserSessions(options.token, browserSessionsPath(options.port)) } : {};
   const server = createDashboardServer(kernel, { ...dashboard, ...owner, ...(writeKey ? { writeKey } : { tokenForWrites: true }), hostNames });
 
   // A chat that borrowed the owner's Chrome browses there.

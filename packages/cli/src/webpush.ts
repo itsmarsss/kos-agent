@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { askPush } from "@kos/computer";
-import { loadVapidKey, PushStore, pushStorePath, WebPush, webPushRoutes, type ApiExtension, type ApprovalRequest, type OwnerNotice, type PushNote } from "@kos/harness";
+import { loadVapidKey, PushStore, pushStorePath, WebPush, webPushRoutes, type ApiExtension, type ApiRequest, type ApprovalRequest, type BrowserSession, type OwnerNotice, type PushNote } from "@kos/harness";
 
 /**
  * The dashboard's own notifications (docs/pwa.md): KOS's asks and what it
@@ -17,9 +17,18 @@ export interface HostWebPush {
   asked(req: ApprovalRequest): void;
   /** Something the owner is told: its words, opening the chat it is about. */
   told(notice: OwnerNotice): void;
+  /** Remembered browsers revoked: their notifications stop. */
+  revoked(sessions: readonly string[]): void;
 }
 
-export function createHostWebPush(options: { port: number; scrub: (text: string) => string; timezone: () => string | undefined; log?: (line: string) => void }): HostWebPush {
+export function createHostWebPush(options: {
+  port: number;
+  scrub: (text: string) => string;
+  timezone: () => string | undefined;
+  /** The remembered browser a request comes from, once the server has them. */
+  sessionOf: (req: ApiRequest) => BrowserSession | undefined;
+  log?: (line: string) => void;
+}): HostWebPush {
   const store = new PushStore(pushStorePath(options.port));
   const push = new WebPush({
     store,
@@ -36,7 +45,10 @@ export function createHostWebPush(options: { port: number; scrub: (text: string)
     if (push.reaches) void push.send(note).catch(() => undefined);
   };
   return {
-    routes: webPushRoutes(push, store),
+    routes: webPushRoutes(push, store, options.sessionOf),
+    revoked(sessions) {
+      store.removeSessions(sessions);
+    },
     asked(req) {
       const alert = askPush(req, options.scrub).payload.aps as { alert: { title: string; body: string } };
       const ttl = req.expiresAt !== undefined ? Math.max(60, Math.ceil((req.expiresAt - Date.now()) / 1000)) : undefined;

@@ -28,6 +28,8 @@ export interface PushBrowser {
   label: string;
   /** The push service that carries its messages (Apple's, Google's, Mozilla's, Microsoft's), by host. */
   service: string;
+  /** The remembered browser it was turned on in, by its session id; it goes when that is revoked. */
+  session?: string;
   createdAt: number;
   lastSentAt?: number;
 }
@@ -37,6 +39,7 @@ export interface KeptSubscription extends PushSubscriptionKeys {
   label: string;
   /** The dashboard's origin as this browser reached it: its push's contact, and where a notification opens. */
   origin: string;
+  session?: string;
   createdAt: number;
   lastSentAt?: number;
 }
@@ -84,7 +87,7 @@ export function pushStorePath(port: number): string {
   return join(homedir(), ".kos", port === 4317 ? "webpush.json" : `webpush-${port}.json`);
 }
 
-const shown = (s: KeptSubscription): PushBrowser => ({ id: s.id, label: s.label, service: new URL(s.endpoint).hostname, createdAt: s.createdAt, ...(s.lastSentAt ? { lastSentAt: s.lastSentAt } : {}) });
+const shown = (s: KeptSubscription): PushBrowser => ({ id: s.id, label: s.label, service: new URL(s.endpoint).hostname, ...(s.session ? { session: s.session } : {}), createdAt: s.createdAt, ...(s.lastSentAt ? { lastSentAt: s.lastSentAt } : {}) });
 
 export class PushStore {
   private subs: KeptSubscription[];
@@ -111,15 +114,19 @@ export class PushStore {
   }
 
   /** Keep a browser's subscription; the same endpoint again is the same browser, its keys and name renewed. */
-  add(sub: PushSubscriptionKeys, label: string, origin: string): PushBrowser {
+  add(sub: PushSubscriptionKeys, label: string, origin: string, session?: string): PushBrowser {
     const problem = subscriptionProblem(sub);
     if (problem) throw new Error(problem);
     const fields = { endpoint: sub.endpoint, p256dh: sub.p256dh, auth: sub.auth, label: label.slice(0, 80), origin };
     const same = this.subs.find((s) => s.endpoint === sub.endpoint);
-    if (same) Object.assign(same, fields);
+    if (same) {
+      Object.assign(same, fields);
+      if (session) same.session = session;
+      else delete same.session;
+    }
     else {
       if (this.subs.length >= SUBSCRIPTIONS_MAX) throw new Error(`KOS keeps at most ${SUBSCRIPTIONS_MAX} browsers' notifications; revoke one in Settings, Devices first`);
-      this.subs.push({ id: randomBytes(6).toString("hex"), ...fields, createdAt: this.now() });
+      this.subs.push({ id: randomBytes(6).toString("hex"), ...fields, ...(session ? { session } : {}), createdAt: this.now() });
     }
     this.write();
     return shown(same ?? this.subs[this.subs.length - 1]!);
@@ -132,6 +139,14 @@ export class PushStore {
     if (this.subs.length === before) return false;
     this.write();
     return true;
+  }
+
+  /** Remembered browsers revoked: what was turned on in them goes too. How many went. */
+  removeSessions(ids: readonly string[]): number {
+    const before = this.subs.length;
+    this.subs = this.subs.filter((s) => !s.session || !ids.includes(s.session));
+    if (this.subs.length !== before) this.write();
+    return before - this.subs.length;
   }
 
   /** A push reached it. Written at most once a minute per browser. */

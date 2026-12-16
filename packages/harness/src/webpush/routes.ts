@@ -1,3 +1,4 @@
+import { browserLabel, type BrowserSession } from "../kernel/browsersessions.js";
 import type { ApiExtension, ApiRequest, ApiResponse } from "../kernel/server.js";
 import type { WebPush } from "./push.js";
 import type { PushStore } from "./store.js";
@@ -24,15 +25,6 @@ const header = (req: ApiRequest, name: string): string | undefined => {
   return Array.isArray(v) ? v[0] : v;
 };
 
-/** A browser in a few words, from its user agent: "Safari on iPhone", "Chrome on Android". */
-export function browserLabel(userAgent: string | undefined, standalone: boolean): string {
-  const ua = userAgent ?? "";
-  const device = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux|CrOS/.test(ua) ? "Linux" : "a browser";
-  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\/|FxiOS/.test(ua) ? "Firefox" : /Chrome\/|CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : undefined;
-  if (standalone) return `KOS on ${device === "a browser" ? "this device" : device}`;
-  return browser ? `${browser} on ${device}` : device === "a browser" ? "A browser" : `A browser on ${device}`;
-}
-
 /** The dashboard's origin as the browser named it, for the push's contact; empty when it named none. */
 function originOf(req: ApiRequest): string {
   const origin = header(req, "origin");
@@ -47,7 +39,21 @@ function originOf(req: ApiRequest): string {
 
 const text = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-export function webPushRoutes(push: WebPush, store: PushStore): ApiExtension {
+/**
+ * A browser by the name it is remembered by when it is one (setup.md,
+ * remembered browsers), else by its user agent; an app on the Home Screen
+ * says so.
+ */
+export function pushLabel(userAgent: string | undefined, standalone: boolean, session?: BrowserSession): string {
+  const name = session?.label ?? browserLabel(userAgent);
+  return standalone ? `${name}, Home Screen app` : name;
+}
+
+/**
+ * `sessionOf` names the remembered browser a request comes from: a browser
+ * subscribed from one is tied to it, and goes when it is revoked.
+ */
+export function webPushRoutes(push: WebPush, store: PushStore, sessionOf: (req: ApiRequest) => BrowserSession | undefined = () => undefined): ApiExtension {
   return {
     prefix: PUSH_PREFIX,
     handle(req: ApiRequest): ApiResponse | Promise<ApiResponse> | undefined {
@@ -59,10 +65,12 @@ export function webPushRoutes(push: WebPush, store: PushStore): ApiExtension {
         case `POST ${PUSH_PREFIX}/subscribe`: {
           const sub = (body.subscription ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
           try {
+            const session = sessionOf(req);
             const browser = store.add(
               { endpoint: String(sub.endpoint ?? ""), p256dh: String(sub.keys?.p256dh ?? ""), auth: String(sub.keys?.auth ?? "") },
-              browserLabel(header(req, "user-agent"), body.standalone === true),
+              pushLabel(header(req, "user-agent"), body.standalone === true, session),
               originOf(req),
+              session?.id,
             );
             return ok({ browser });
           } catch (err) {

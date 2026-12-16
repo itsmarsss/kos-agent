@@ -665,7 +665,7 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | Where KOS posts | Only Apple's, Google's, Mozilla's and Microsoft's push services, over https on 443, no redirects: an endpoint is a URL KOS posts to, so it can never name this machine or the owner's network. |
 | What a push carries | A title (60), one line (180) and a dashboard hash route: scrubbed of every secret value, chat markup and bidi controls taken out, encrypted end to end (RFC 8291); never an ask's arguments, steps or page content. Outside text (an invite's title in a reminder, a blob's report) can be in that line, as plain text the OS draws as text: no markup, no link, nothing fetched. A route that is not a dashboard hash route opens the dashboard. |
 | The service worker's scope and cache | Scope `/`, registered only from the built dashboard over a secure origin, never in a frame. It caches the build's fingerprinted files, icons and offline page, one version at a time; never `/api`, the live socket, files, artifacts, another origin, or the page itself, which carries the write key and is `no-store`. Held to it by a unit test of its routing and handlers and by a Chrome test reading every cache. |
-| Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. |
+| Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. A subscription made from a remembered session goes when the session is revoked. |
 
 ## Prompt injection
 

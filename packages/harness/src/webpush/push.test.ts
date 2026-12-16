@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Kernel } from "../kernel/kernel.js";
 import { handleApiRequest } from "../kernel/server.js";
 import { payloadOf, plainLine, safeRoute, WebPush } from "./push.js";
-import { browserLabel, webPushRoutes } from "./routes.js";
+import { pushLabel, webPushRoutes } from "./routes.js";
 import { isPushService, PushStore } from "./store.js";
 import { loadVapidKey, vapidAuthorization } from "./vapid.js";
 
@@ -164,7 +164,7 @@ describe("the routes", () => {
     expect(store.list()).toEqual([]);
     const ok = await post({ "x-kos-token": "owner-token", host: "kos.example.ts.net", origin: "https://kos.example.ts.net", "sec-fetch-site": "same-origin", "user-agent": iphone });
     expect(ok.status).toBe(200);
-    expect(store.list()).toMatchObject([{ label: "KOS on iPhone", service: "web.push.apple.com" }]);
+    expect(store.list()).toMatchObject([{ label: "Safari 18 on iOS, Home Screen app", service: "web.push.apple.com" }]);
     expect(store.all()[0]!.origin).toBe("https://kos.example.ts.net");
   });
 
@@ -187,10 +187,18 @@ describe("the routes", () => {
     expect(readFileSync(join(dir, "push.json"), "utf8")).not.toContain(sub.endpoint);
   });
 
-  it("name a browser by its user agent", () => {
-    expect(browserLabel(iphone, false)).toBe("Safari on iPhone");
-    expect(browserLabel(iphone, true)).toBe("KOS on iPhone");
-    expect(browserLabel("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", false)).toBe("Chrome on Android");
-    expect(browserLabel(undefined, false)).toBe("A browser");
+  it("name a browser as it is remembered, and drop it with its session", async () => {
+    const store = new PushStore(join(dir, "push.json"));
+    const push = new WebPush({ store, key: () => loadVapidKey({ path: join(dir, "vapid.key") }), fetch: service().fetch });
+    const session = { id: "s1", label: "My phone", createdAt: 1, lastUsedAt: 1, expiresAt: 2 };
+    const options = { token: "owner-token", extensions: [webPushRoutes(push, store, () => session)] };
+    await handleApiRequest(kernel, { method: "POST", path: "/api/push/subscribe", body: subscribe, headers: { "x-kos-token": "owner-token" } }, options);
+    expect(store.list()).toMatchObject([{ label: "My phone, Home Screen app", session: "s1" }]);
+    const other = browser();
+    store.add(other, "Chrome", "");
+    expect(store.removeSessions(["s2"])).toBe(0);
+    expect(store.removeSessions(["s1"])).toBe(1);
+    expect(store.list()).toMatchObject([{ label: "Chrome" }]);
+    expect(pushLabel(iphone, false)).toBe("Safari 18 on iOS");
   });
 });
