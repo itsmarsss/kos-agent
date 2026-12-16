@@ -19,7 +19,7 @@ does the hard parts.
 | Kind | What it is | The agent writes | The runtime (`packages/ui/pagelib`) does |
 | --- | --- | --- | --- |
 | `page` | an app, dashboard or tool | any HTML, with `window.kos` for data, `react` and `charts` if named | nothing: the kit's look, as pages always had |
-| `doc` | a report, plan, memo, brief or guide | one `<article data-doc>`: a header (`.kicker`, h1, `.lede`, `.byline`), h2 sections, `<span class="fn">` footnotes, figures, `blockquote.pull`, `aside.callout` | `kos-doc`: the reading column and type, numbered notes collected after the text, numbered figures, a table of contents at four or more sections (beside the text when wide, folded above it when narrow), and editing in place |
+| `doc` | a report, plan, memo, brief or guide | one `<article data-doc>`: a header (`.kicker`, h1, `.lede`, `.byline`), h2 sections, `<span class="fn">` footnotes, figures, `blockquote.pull`, `aside.callout` | `kos-doc`: the reading column (41.5rem, centred) and type (serif heads at a regular weight, the sans at 16 px), tables and long code running out of the column to the right, the byline as grey chips, numbered notes collected after the text, numbered figures, a table of contents at four or more sections (a rail of dashes at the left when wide, folded above the text when narrow), and editing in place |
 | `deck` | slides | one `<main data-deck>`, a `<section>` per slide, `<aside class="notes">` for presenter notes; slide classes `.title`, `.statement`, `.split`, `.closing`, `.bleed` | `kos-deck`: 16:9 slides fitted to the frame and sized in container units, keys, clicks and swipes, a counter, a grid of slides, a notes panel, presenting, and a reading layout on a phone in portrait |
 | `sheet` | a spreadsheet | one `<script type="application/json" data-sheet>` holding a workbook: tabs with typed columns and rows, a live `source` table, or a `pivot`; `totals`, `freeze`, `charts` | `kos-sheet`: the grid with frozen header and columns, formulas (references, ranges, other tabs, and 37 functions: figures, lookups, dates, text), sorting, filtering, number formats in tabular figures, totals, pivots, charts from ranges, and editing: cells, pastes, CSV imports, columns and rows, with undo |
 
@@ -625,6 +625,44 @@ before (`artifacts.write` writes the calling project's, or the workspace's);
 there is no new path for one project to write another's artifact.
 
 
+## The look
+
+What an artifact is given by default, so plain markup and the kit's classes
+read well with no styling of their own (`@kos/kit/page.css`, the kinds'
+runtimes in `ui/pagelib`):
+
+- A reading scale (`--a-body` 15 px up to `--a-h1` 26 px and `--a-figure`),
+  apart from the dashboard's dense `--text-*` steps; the title and a key
+  figure in the system serif at a regular weight, the rest in the sans.
+- A row of `.stat` in a `.grid` is a row of quiet boxes (panel, hairline,
+  a small corner): a grey label, the figure, a grey caption. A `.card` has
+  a sans title and a grey note under it.
+- Controls at one height (36 px): white fields with a visible edge, a drawn
+  chevron, the accent on checks; a search is a grey well; filters (`.chips`)
+  are capsules, the chosen one solid in the text's ink; a pill (a state: a
+  dot on its tint) and a tag (a category: a hairline capsule) at one height.
+- A page's table: a plain head in the text's ink, a hairline under each row,
+  figures right (`.num`). A doc's table: a hairline round every cell, the
+  head on `--panel-2` in grey, running out of the column to the right.
+- Charts (`KosCharts`): the eight `--chart-*` slots in order, gridlines at
+  round ticks from zero, figures on the bars, the last point of a line
+  said, a ring with gaps and a legend of shares, several series stacked or
+  a line each with a legend of squares, bars across with round ends, every
+  value on hover; drawn again when the box changes width, so text stays
+  12 px on a phone.
+- A doc: a centred 41.5rem column, serif heads, the sans at 16 px on 24,
+  the byline as grey chips, code on a soft well with its language over it,
+  callouts on their state's tint with an edge in its fill, the contents a
+  rail of dashes at the left.
+- A deck: plain slides, the titles a bold grotesque set left, quiet
+  bullets, a statement slide's kicker kept a kicker.
+
+Everything is runtime: tokens injected per theme, the sheets and runtimes
+inlined at render. An artifact stores only its HTML, so every one built on
+the tokens, the kit's classes or `KosCharts` takes the look on its next
+open, with no rewrite. The runtimes' rules sit in `:where()` before the
+artifact's own style, so one with its own look keeps it.
+
 ## Fonts
 
 The frame has no network, so KOS bundles a small set of open-licensed (SIL
@@ -640,9 +678,9 @@ OFL) families, latin only, variable where the family is, in
 An artifact names the ones it uses in `fonts`; the frame inlines only those,
 as `data:` URLs (which its policy allows), and sets `--font-<id>` to each
 family's stack with real fallbacks. Every kind starts from the system face
-KOS itself is set in; a doc adds Newsreader for its running text only, which
-reads well on KOS's ground in both themes. The other families are for a
-piece that names them.
+KOS itself is set in, its titles and figures in the system's serif
+(`--font-serif`: New York on Apple devices), so nothing is inlined by
+default. The bundled families are for a piece that names them.
 `artifactfonts.ts` in `@kos/shared` is the list.
 
 ## Checking before the owner sees it
@@ -691,7 +729,7 @@ primary action. Under it, one bar of filters: the kinds as chips with how
 many each holds (one row that scrolls sideways on a phone), then the owner
 (All owners, the workspace, each project, each blob), the grouping (Recent,
 or By owner: a section per owner with the workspace's own last) and Trash
-with its count. A kind with nothing to show is left out unless chosen. A card is a 16:10 capture cropped from the top, the title, one
+with its count. A kind with nothing to show is left out unless chosen. A card is a 16:10 capture cropped from the top left, on a matte with a hairline round it so a white page reads as a page (the check renders it again at 900 px for this, `thumb-<theme>.jpg`, so its words still read; an older capture without one shows its half-size desktop render until it is checked again), the title, one
 line of description when it has one, then one quiet line of its kind, the
 owner's mark and name (a project's mark, or a blob's face) and when it
 changed. On a phone the cards are rows, the capture small at the start.
