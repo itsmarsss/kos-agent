@@ -15,7 +15,7 @@ import { cronSessionId } from "./session.js";
 import { caller } from "./caller.js";
 
 import { readZip } from "../files/zip.js";
-import { crossSiteWrite, handleApiRequest, mentionsOf, withFrames } from "./server.js";
+import { crossSiteWrite, handleApiRequest, MEMORY_LIST_MAX, mentionsOf, withFrames } from "./server.js";
 
 const stub: Inference = {
   async generate() {
@@ -2344,6 +2344,29 @@ describe("handleApiRequest", () => {
       expect.objectContaining({ action: "archive", key: "trip", value: "maybe Porto", reason: "a plan, not a fact", by: "owner" }),
       expect.objectContaining({ action: "supersede", key: "city", value: "Lisbon", was: "Montreal", by: "kos.dream" }),
     ]);
+  });
+
+  it("pins, traces and forgets the claim in the scope named, and the rest by key as before", async () => {
+    kernel.facts.upsert("owner", { key: "hours", value: "8 to 2", kind: "fact" });
+    kernel.facts.upsert("owner", { key: "hours", value: "8 to 3", kind: "fact", scope: "project:bakery" });
+    const pinned = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/pin", body: { key: "hours", pinned: true, scope: "project:bakery" } });
+    expect(pinned.body).toMatchObject({ scope: "project:bakery", pinned: true });
+    expect(kernel.facts.get("owner", "hours", "global")!.pinned).toBe(false);
+    const trace = await handleApiRequest(kernel, { method: "GET", path: "/api/memory/trace", url: "/api/memory/trace?key=hours&scope=project%3Abakery" });
+    expect((trace.body as { claim: { value: string } }).claim.value).toBe("8 to 3");
+    await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "hours", scope: "project:bakery" } });
+    expect(kernel.facts.get("owner", "hours", "project:bakery")).toBeUndefined();
+    expect(kernel.facts.get("owner", "hours", "global")!.value).toBe("8 to 2");
+    await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "hours" } });
+    expect(kernel.facts.get("owner", "hours")).toBeUndefined();
+  });
+
+  it("reads past the usual 500 claims for the Memory page, to its own ceiling", async () => {
+    for (let i = 0; i < 520; i++) kernel.facts.upsert("owner", { key: `k${i}`, value: `v${i}`, kind: "fact" });
+    const all = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: `/api/memory?limit=${MEMORY_LIST_MAX * 2}` });
+    expect((all.body as { facts: unknown[] }).facts).toHaveLength(520);
+    const few = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=10" });
+    expect((few.body as { facts: unknown[] }).facts).toHaveLength(10);
   });
 
   it("carries out a review decision and reads page edits back", async () => {

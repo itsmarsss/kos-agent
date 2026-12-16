@@ -3417,7 +3417,9 @@ export async function handleApiRequest(
   }
 
   if (method === "GET" && path === "/api/memory") {
-    const limit = clampLimit(queryParams(req.url).get("limit"), 200);
+    // The Memory page reads every claim at once, to group and count them; the rest ask for a few.
+    const raw = Number(queryParams(req.url).get("limit"));
+    const limit = Number.isFinite(raw) && raw >= 1 ? Math.min(MEMORY_LIST_MAX, Math.floor(raw)) : 200;
     return ok({
       facts: kernel.facts.all(kernel.profile.ownerId).slice(0, limit),
       tags: kernel.facts.tags(kernel.profile.ownerId),
@@ -3431,6 +3433,7 @@ export async function handleApiRequest(
       kernel.profile.ownerId,
       key,
       body.pinned !== false,
+      scopeOf(body),
     );
     if (!updated) return { status: 404, body: { error: "not found" } };
     return ok(updated);
@@ -3446,7 +3449,7 @@ export async function handleApiRequest(
     const tags = Array.isArray(body.tags)
       ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string")
       : undefined;
-    const scope = typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : "global";
+    const scope = scopeOf(body) ?? "global";
     return ok(
       kernel.facts.upsert(
         kernel.profile.ownerId,
@@ -3466,7 +3469,8 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/memory/delete") {
     const key = typeof body.key === "string" ? body.key : "";
     if (!key) return { status: 400, body: { error: "key required" } };
-    const gone = kernel.facts.delete(kernel.profile.ownerId, key);
+    // A scope forgets the claim there; none forgets the key everywhere, as it always has.
+    const gone = kernel.facts.delete(kernel.profile.ownerId, key, scopeOf(body));
     if (gone.evidence.length) kernel.events.redact(gone.evidence);
     return ok({ key, removed: gone.removed, redactedEvents: gone.evidence.length });
   }
@@ -3622,9 +3626,10 @@ export async function handleApiRequest(
 
   /** Where a belief came from, and what it replaced. */
   if (method === "GET" && path === "/api/memory/trace") {
-    const key = queryParams(req.url).get("key") ?? "";
+    const params = queryParams(req.url);
+    const key = params.get("key") ?? "";
     if (!key) return { status: 400, body: { error: "key required" } };
-    const claim = kernel.facts.get(kernel.profile.ownerId, key);
+    const claim = kernel.facts.get(kernel.profile.ownerId, key, params.get("scope")?.trim() || undefined);
     const history = kernel.facts.history(kernel.profile.ownerId, key);
     if (!claim) return ok({ key, claim: null, history });
     const trace = kernel.facts.trace(claim.id)!;
@@ -4003,6 +4008,14 @@ function queryParams(url?: string): URLSearchParams {
 
 function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
+}
+
+/** The most claims the Memory page reads in one go. */
+export const MEMORY_LIST_MAX = 5000;
+
+/** The claim's scope a memory change names, when it names one. */
+function scopeOf(body: Record<string, unknown>): string | undefined {
+  return typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : undefined;
 }
 
 function clampLimit(raw: string | null, fallback: number): number {
