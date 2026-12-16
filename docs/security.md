@@ -333,6 +333,7 @@ could have triggered.
 | Dec 15 | #660 audit | L | `.dockerignore` let a nested `.env`, a `.kos` folder, key and certificate files and the Mac app's build into the build context, where a build stage could copy them into the image. | Ignored: `**/.env`, `**/.env.*`, `.kos`, `**/*.key`, `**/*.pem`, `packages/device-macos/build`. |
 | Dec 15 | #659 | L | A pasted return address on a first Google sign-in could pin another Google account, if the owner pasted someone else's (it needs this sign-in's live consent page, shown only to the owner; read-only reach). | The card names the address a sign-in landed as, and a toast says it the moment it lands, so the owner removes it at once. |
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
+| Dec 15 | #662 audit | L, injection | The names of files a backup could not read went unfenced into the upkeep notice, the Discord upkeep thread and the CLI, so a file named `<@id>` would ping and markdown in a name would format. | `unreadableNote`: each name inline code, stripped of control characters, backticks and `<`, `>`, `@`, cut to 200 characters, at most 20 named. |
 
 ## Connected accounts
 

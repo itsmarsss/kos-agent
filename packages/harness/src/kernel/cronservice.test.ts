@@ -159,8 +159,8 @@ describe("CronService", () => {
     skipped = ["locked.md"];
     const s = service();
     await s.fire(j.id);
-    expect(log).toContain("finish:7:partial:backed up all but 1 unreadable: locked.md");
-    expect(log).toContain("report:cron:1:kos.backup:fail:backed up all but 1 unreadable: locked.md");
+    expect(log).toContain("finish:7:partial:backed up all but 1 unreadable: `locked.md`");
+    expect(log).toContain("report:cron:1:kos.backup:fail:backed up all but 1 unreadable: `locked.md`");
     s.stop();
   });
 

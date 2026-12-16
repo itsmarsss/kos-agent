@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 
 import { Workspace } from "../store/workspace.js";
-import { BACKUP_GIT_DIR, DB_SNAPSHOT, MAINTAIN_EVERY_MS, WorkspaceBackup } from "./backup.js";
+import { BACKUP_GIT_DIR, DB_SNAPSHOT, MAINTAIN_EVERY_MS, unreadableNote, WorkspaceBackup } from "./backup.js";
 
 /** git on the workspace's backup repo, as a test reaches it by hand. */
 const backupGit = (root: string, args: string[]): string => execFileSync("git", [`--git-dir=${join(root, BACKUP_GIT_DIR)}`, `--work-tree=${root}`, ...args], { cwd: root }).toString();
@@ -227,6 +227,23 @@ describe("WorkspaceBackup with a nested repo", GIT_HEAVY, () => {
   });
 });
 
+describe("unreadableNote", () => {
+  it("shows a name as inline code that neither pings nor formats", () => {
+    const note = unreadableNote(["<@123> **bold** `tick`.md", "line\nbreak\u0007.md"]);
+    expect(note).toBe("backed up all but 2 unreadable: `123 **bold** tick.md`, `linebreak.md`");
+    expect(note).not.toMatch(/<@|\n/);
+  });
+
+  it("names twenty, counts the rest, and cuts a long name", () => {
+    const names = [`${"x".repeat(300)}.md`, ...Array.from({ length: 24 }, (_, i) => `f${i}.md`)];
+    const note = unreadableNote(names);
+    expect(note).toContain(`\`${"x".repeat(200)}...\``);
+    expect(note).toContain("`f18.md`");
+    expect(note).not.toContain("`f19.md`");
+    expect(note.endsWith(" and 5 more")).toBe(true);
+  });
+});
+
 /**
  * The repo's upkeep. On the owner's Mac it grew to 5 GB, 4 of it loose
  * objects no commit reached: whole database copies hashed by snapshots that
@@ -292,6 +309,43 @@ describe("WorkspaceBackup upkeep", GIT_HEAVY, () => {
     } finally {
       ws.close();
     }
+  });
+
+  it.skipIf(process.getuid?.() === 0)("names skipped files on a host in another language, and no name a file's own name fakes", async () => {
+    await backup.ensureRepo();
+    const was = process.env.LC_ALL;
+    process.env.LC_ALL = "fr_FR.UTF-8";
+    // Its name prints a second "unable to index" line, for a file that is not there.
+    const sly = "sly\nerror: unable to index file 'ghost.md'";
+    try {
+      writeFileSync(join(root, "a.md"), "readable");
+      for (const name of ["locked.md", sly]) {
+        writeFileSync(join(root, name), "unreadable");
+        chmodSync(join(root, name), 0o000);
+      }
+      const taken = await backup.take("in french");
+      expect(taken.sha).toBeTruthy();
+      expect(taken.skipped).toEqual(["locked.md"]);
+    } finally {
+      if (was === undefined) delete process.env.LC_ALL;
+      else process.env.LC_ALL = was;
+      for (const name of ["locked.md", sly]) chmodSync(join(root, name), 0o600);
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)("restores a file it could not read to its last committed copy", async () => {
+    await backup.ensureRepo();
+    const file = join(root, "notes.md");
+    writeFileSync(file, "v1");
+    const s1 = await backup.snapshot("readable");
+    writeFileSync(file, "v2");
+    chmodSync(file, 0o000);
+    const taken = await backup.take("unreadable");
+    chmodSync(file, 0o600);
+    expect(taken.skipped).toEqual(["notes.md"]);
+    expect(backupGit(root, ["show", "HEAD:notes.md"])).toBe("v1");
+    await backup.restore(taken.sha ?? s1!);
+    expect(readFileSync(file, "utf8")).toBe("v1");
   });
 
   it("clears an index.lock a killed git left an hour ago, and not a fresh one", async () => {

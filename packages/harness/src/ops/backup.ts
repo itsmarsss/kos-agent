@@ -82,6 +82,26 @@ const STALE_LOCK_MS = 60 * 60 * 1000;
 /** Room for git's output: a large workspace's ls-files or status runs to megabytes. */
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
+/** Of a snapshot's skipped files, how many a note names, and how much of each name. */
+const NOTE_NAMES = 20;
+const NOTE_NAME_MAX = 200;
+
+/**
+ * A snapshot's skipped files, said in a line bound for the owner's notice,
+ * Discord's upkeep thread and a terminal. The names are anyone's to write:
+ * each is inline code, stripped of control characters, backticks and the
+ * <, > and @ that make a mention, and cut short, so a file called <@id>
+ * neither pings nor formats.
+ */
+export function unreadableNote(skipped: readonly string[]): string {
+  const shown = skipped.slice(0, NOTE_NAMES).map((name) => {
+    const plain = name.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, "").replace(/[`<>@]/g, "");
+    return `\`${plain.length > NOTE_NAME_MAX ? `${plain.slice(0, NOTE_NAME_MAX)}...` : plain}\``;
+  });
+  const more = skipped.length > NOTE_NAMES ? ` and ${skipped.length - NOTE_NAMES} more` : "";
+  return `backed up all but ${skipped.length} unreadable: ${shown.join(", ")}${more}`;
+}
+
 /** What one snapshot did. */
 export interface SnapshotTaken {
   /** The commit, or null when nothing changed. */
@@ -127,7 +147,8 @@ export class WorkspaceBackup {
   private async git(args: string[], timeout = 0): Promise<{ stdout: string; stderr: string }> {
     this.running++;
     try {
-      return await exec("git", [`--git-dir=${this.gitDir}`, `--work-tree=${this.root}`, ...args], { cwd: this.root, timeout, maxBuffer: GIT_MAX_BUFFER });
+      // LC_ALL=C: git's messages in English whatever the host's language, so the ones read here parse.
+      return await exec("git", [`--git-dir=${this.gitDir}`, `--work-tree=${this.root}`, ...args], { cwd: this.root, timeout, maxBuffer: GIT_MAX_BUFFER, env: { ...process.env, LC_ALL: "C" } });
     } finally {
       this.running--;
     }
@@ -276,8 +297,9 @@ export class WorkspaceBackup {
     // rest of the workspace went in (addWorkspace says why).
     if (existsSync(join(this.root, DB_SNAPSHOT))) await this.git(["add", "--", DB_SNAPSHOT]);
     else await this.git(["rm", "-q", "--cached", "--ignore-unmatch", "--", DB_SNAPSHOT]);
-    const { stdout: status } = await this.git(["status", "--porcelain"]);
-    if (status.trim() === "") return { sha: null, skipped };
+    // What is staged, not the work tree: a skipped file still differs there.
+    const { stdout: staged } = await this.git(["diff", "--cached", "--name-only"]);
+    if (staged.trim() === "") return { sha: null, skipped };
     await this.git([
       "-c",
       `user.name=${this.author.name}`,
@@ -311,9 +333,18 @@ export class WorkspaceBackup {
         await this.git([...add.slice(0, 2), "--ignore-errors", ...add.slice(2)]);
         return [];
       } catch (err) {
-        // With --ignore-errors, git indexes what it can and exits 1 naming the rest.
+        // With --ignore-errors, git indexes what it can and exits 1 naming the
+        // rest. A file's name can hold a newline and so a line of its own: only
+        // a name git also still lists as not staged counts.
         const stderr = (err as { stderr?: string }).stderr ?? "";
-        const skipped = [...stderr.matchAll(/unable to index file '(.+)'/g)].map((m) => m[1] ?? "");
+        const named = [...stderr.matchAll(/^error: unable to index file '(.+)'$/gm)].map((m) => m[1] ?? "");
+        const unstaged = new Set(
+          [
+            (await this.git(["ls-files", "-z", "-m", "--", ".", `:(exclude)${DB_SNAPSHOT}`])).stdout,
+            (await this.git(["ls-files", "-z", "--others", "--exclude-standard", "--", ".", `:(exclude)${DB_SNAPSHOT}`])).stdout,
+          ].flatMap((out) => out.split("\0")),
+        );
+        const skipped = named.filter((name) => unstaged.has(name));
         if (skipped.length === 0) throw err;
         return skipped;
       }

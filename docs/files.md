@@ -30,7 +30,11 @@ are the database, and may be torn.
 A file git cannot read does not stop a snapshot: the rest is committed,
 its last committed copy stays as it was, and the snapshot names it (the
 `skipped` list of `POST /api/snapshot`, the `snapshot` command's reply, and
-a scheduled backup's run, marked partial and told as a failure is). An
+a scheduled backup's run, marked partial and told as a failure is). In
+those notes each name is inline code, without control characters,
+backticks, `<`, `>` or `@`, so a file's name can neither ping nor format;
+twenty are named, the rest counted. Git runs with `LC_ALL=C`, so its
+messages parse on a host in any language. An
 `index.lock` over an hour old, left by a git that was killed, is removed
 before the next snapshot.
 

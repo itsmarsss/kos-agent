@@ -2,6 +2,7 @@ import { cronDeferred, cronFailure, cronOutcome, type CronExecResult } from "../
 import { CronScheduler, type FireOutcome, type KillSwitch } from "../cron/scheduler.js";
 import type { CronStore } from "../cron/store.js";
 import type { CronJob } from "../cron/types.js";
+import { unreadableNote } from "../ops/backup.js";
 import type { RunRecord, RunStatus } from "../ops/runs.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
 import { cronSessionId } from "./session.js";
@@ -162,7 +163,7 @@ export class CronService {
         await this.deps.backup.ensureRepo();
         const { skipped } = await this.deps.backup.take("scheduled backup");
         // Taken, but short of files git could not read: told as a failure is, so it is fixed rather than lost.
-        const short = skipped.length > 0 ? `backed up all but ${skipped.length} unreadable: ${skipped.join(", ")}` : null;
+        const short = skipped.length > 0 ? unreadableNote(skipped) : null;
         this.deps.runs.finish(runId, short ? "partial" : "ok", short);
         this.deps.report(key, job.name, short === null, short);
         return { ran: true, type: "actions", results: [] };

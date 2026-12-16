@@ -21,9 +21,11 @@ export {
 export { PersistentKillSwitch } from "./killswitch.js";
 export { WorkQueue } from "./queue.js";
 export {
+  unreadableNote,
   WorkspaceBackup,
   type BackupAuthor,
   type Snapshot,
+  type SnapshotTaken,
 } from "./backup.js";
 export { withRetry, type RetryPolicy } from "./policy.js";
 export { applyTidy, describeTidy, planTidy, type TidyMove, type TidyPlan, type TidyResult } from "./tidy.js";
