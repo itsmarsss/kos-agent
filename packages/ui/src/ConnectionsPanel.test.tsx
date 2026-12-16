@@ -6,6 +6,17 @@ import { api, type AccountView, type ConnectionsView } from "./api.js";
 import { ConnectionsPanel, removeWords, servedLocally, standing } from "./ConnectionsPanel.js";
 import { ToastHost } from "./Toast.js";
 
+/** The dashboard's socket, as the host's "connections changed" reaches the page. */
+const heard = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+vi.mock("./socket.js", () => ({
+  socket: {
+    watch: (_channel: string, _params: unknown, listener: () => void) => {
+      heard.listeners.add(listener);
+      return () => heard.listeners.delete(listener);
+    },
+  },
+}));
+
 const GOOGLE_URL = "https://accounts.google.com/o/oauth2/auth?client_id=1&state=s";
 const MS_CLIENT = "00000000-0000-0000-0000-000000000001";
 const READ_SCOPES = ["User.Read", "Mail.Read", "Calendars.Read", "Files.Read"].map((x) => `https://graph.microsoft.com/${x}`).join(" ");
@@ -118,6 +129,45 @@ describe("an account's state", () => {
       expect(document.querySelector(".conn-address")).toBeNull();
       expect([...document.querySelectorAll("a")].some((a) => a.href.includes("adminconsent"))).toBe(false);
     }
+  });
+});
+
+describe("a sign-in landing", () => {
+  it("flips the card without a reload when the host says the accounts changed, and says the address once", async () => {
+    const waiting = account({ status: "signing_in", server: null, signInUrl: GOOGLE_URL });
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([waiting]));
+    render(
+      <>
+        <ConnectionsPanel />
+        <ToastHost />
+      </>,
+    );
+    expect(await within(await screen.findByRole("article", { name: /Personal/ })).findByText("Signing in")).toBeTruthy();
+    connections.mockResolvedValue(view([PERSONAL]));
+    await act(async () => {
+      for (const listener of heard.listeners) listener();
+    });
+    expect(await within(card(/Personal/)).findByText("Connected")).toBeTruthy();
+    await act(async () => {
+      for (const listener of heard.listeners) listener();
+    });
+    expect(screen.getAllByText("Personal is signed in as me@gmail.com")).toHaveLength(1);
+  });
+
+  it("keeps reading while the server comes up after a sign-in, then stops", async () => {
+    const connections = vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, server: { connected: false } }]));
+    render(<ConnectionsPanel />);
+    expect(await within(await screen.findByRole("article", { name: /Personal/ })).findByText("Starting")).toBeTruthy();
+    connections.mockResolvedValue(view([PERSONAL]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(await within(card(/Personal/)).findByText("Connected")).toBeTruthy();
+    const reads = connections.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(connections.mock.calls.length).toBe(reads);
   });
 });
 

@@ -104,6 +104,7 @@ export class Connections {
   private readonly installRetry = new Map<string, { at: number; wait: number; timer: ReturnType<typeof setTimeout> }>();
   private readonly stopping = new AbortController();
   private readonly listeners = new Set<() => unknown>();
+  private readonly watchers = new Set<() => void>();
   private attempts = 0;
   private readonly now: () => number;
 
@@ -133,7 +134,27 @@ export class Connections {
   }
 
   private async changed(): Promise<void> {
-    for (const listener of this.listeners) await listener();
+    try {
+      for (const listener of this.listeners) await listener();
+    } finally {
+      this.told();
+    }
+  }
+
+  /** Told, without waiting, whenever how an account stands may have changed: the dashboard reads the accounts again. */
+  watch(watcher: () => void): () => void {
+    this.watchers.add(watcher);
+    return () => this.watchers.delete(watcher);
+  }
+
+  private told(): void {
+    for (const watcher of this.watchers) {
+      try {
+        watcher();
+      } catch {
+        // A watcher's own trouble is its own.
+      }
+    }
   }
 
   registry(): Registry {
@@ -207,8 +228,10 @@ export class Connections {
    * calendar still shows its cache and notices when it reads again.
    */
   lapse(id: string, lapsed: boolean): void {
+    if (this.lapsed.has(id) === lapsed) return;
     if (lapsed) this.lapsed.add(id);
     else this.lapsed.delete(id);
+    this.told();
   }
 
   /** How an account stands as the owner is shown it: a lapse its server reported needs a sign-in too. */

@@ -5,6 +5,7 @@ import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
 import { FitName } from "./finder/names.js";
 import { CommandLine, ConfirmButton } from "./kit.js";
+import { socket } from "./socket.js";
 import { toast } from "./Toast.js";
 
 /**
@@ -19,6 +20,13 @@ import { toast } from "./Toast.js";
  */
 
 const POLL_MS = 2000;
+/** How long after a sign-in lands the poll waits for its server to come up. */
+const START_WAIT_MS = 60_000;
+
+/** Signed in, its server still coming up: "Starting" until it is. */
+function starting(a: AccountView): boolean {
+  return a.status === "connected" && a.jail !== "none" && !a.server?.connected && !a.server?.error;
+}
 
 const CAPABILITY_WORDS: Record<AccountCapability, string> = { mail: "Mail", calendar: "Calendar", files: "Files" };
 const COLOR_WORDS: Record<AccountColor, string> = { blue: "Blue", green: "Green", orange: "Orange", purple: "Purple", red: "Red", teal: "Teal", yellow: "Yellow", gray: "Grey" };
@@ -89,13 +97,31 @@ export function ConnectionsPanel(): ReactElement {
     );
   }, []);
   useEffect(load, [load]);
-  const waiting = view?.accounts.some((a) => a.status === "signing_in") ?? false;
+  // The host says when an account's standing changed (a sign-in landed or failed, a lapse, a server up): read again.
+  useEffect(() => socket.watch("connections", {}, () => load()), [load]);
+  /**
+   * The poll is the fallback for a socket that is down: while a sign-in
+   * waits, and for a while after one lands, until its server is up.
+   */
+  const waiting = view?.accounts.some((a) => a.status === "signing_in" || starting(a)) ?? false;
+  const latest = useRef(view);
+  latest.current = view;
   useEffect(() => {
     if (!waiting) return undefined;
+    const since = Date.now();
     const timer = setInterval(() => {
+      if (latest.current?.accounts.every((a) => a.status !== "signing_in") && Date.now() - since > START_WAIT_MS) return clearInterval(timer);
       if (document.visibilityState !== "hidden") load();
     }, POLL_MS);
-    return () => clearInterval(timer);
+    // Back on the page (from Google's tab): read now, not at the next tick.
+    const back = (): void => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [waiting, load]);
   useEffect(() => {
     for (const [id, { tab, sent }] of tabs.current) {
