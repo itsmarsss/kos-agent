@@ -57,7 +57,7 @@ describe("an account's state", () => {
     expect(standing({ ...PERSONAL, server: null })).toEqual({ tone: "muted", word: "Starting" });
     expect(standing({ ...PERSONAL, server: { connected: false, error: "it exited" } })).toEqual({ tone: "warn", word: "Not running" });
     expect(standing({ ...PERSONAL, status: "signing_in" })).toEqual({ tone: "accent", word: "Signing in" });
-    expect(standing({ ...PERSONAL, status: "needs_reconnect" })).toEqual({ tone: "danger", word: "Needs reconnect" });
+    expect(standing({ ...PERSONAL, status: "needs_reconnect" })).toEqual({ tone: "danger", word: "Needs sign-in" });
     expect(standing({ ...SCHOOL, status: "needs_admin" })).toEqual({ tone: "warn", word: "Needs admin approval" });
     expect(standing({ ...PERSONAL, status: "off" })).toEqual({ tone: "muted", word: "Off" });
     expect(standing({ ...PERSONAL, server: null, jail: "none", jailProblem: "the Google server cannot run here" })).toEqual({ tone: "danger", word: "Not started" });
@@ -84,7 +84,7 @@ describe("an account's state", () => {
     const signIn = vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in" }]));
     render(<ConnectionsPanel />);
     const personal = await waitFor(() => card(/^Personal/));
-    expect(within(personal).getByText("Needs reconnect")).toBeTruthy();
+    expect(within(personal).getByText("Needs sign-in")).toBeTruthy();
     expect(within(personal).getByRole("alert").textContent).toBe("Google signed it out after 7 days in Testing");
     const reconnect = within(personal).getByRole("button", { name: "Reconnect" });
     expect(reconnect.className).toContain("btn--primary");

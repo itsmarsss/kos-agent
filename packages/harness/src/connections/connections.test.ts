@@ -155,6 +155,21 @@ describe("the older single Google sign-in", () => {
     expect(readRegistry(dir).accounts).toHaveLength(1);
   });
 
+  it("shows an account whose server says its sign-in lapsed as needing one, still read so it can notice it works again", async () => {
+    googleToken(legacy, "me@gmail.com");
+    legacySettings({ email: "me@gmail.com", on: true });
+    const c = connections();
+    await c.importClient("google", GOOGLE_CLIENT);
+    const { account } = c.migrate()!;
+    c.lapse(account.id, true);
+    expect(c.list()[0]).toMatchObject({ status: "needs_reconnect", error: "Google asks you to sign in again" });
+    expect(c.live("calendar").map((a) => a.id)).toEqual([account.id]);
+    expect(c.providerOf(account).signedOut("**ACTION REQUIRED: Google Authentication Needed for Google Calendar**")).toBe(true);
+    expect(c.providerOf(account).signedOut("Successfully retrieved 0 events")).toBe(false);
+    c.lapse(account.id, false);
+    expect(c.list()[0]).toMatchObject({ status: "connected" });
+  });
+
   it("keeps a sign-in that held write scopes, but never runs it until it is reconnected read-only", async () => {
     googleToken(legacy, "me@work.example", [...GOOGLE_READ_SCOPES, "https://www.googleapis.com/auth/gmail.send"]);
     legacySettings({ email: "me@work.example", changes: true, send: true });

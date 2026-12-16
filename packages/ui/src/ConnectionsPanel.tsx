@@ -42,7 +42,7 @@ export function standing(a: AccountView): { tone: Tone; word: string } {
     case "signing_in":
       return { tone: "accent", word: "Signing in" };
     case "needs_reconnect":
-      return { tone: "danger", word: "Needs reconnect" };
+      return { tone: "danger", word: "Needs sign-in" };
     case "needs_admin":
       return { tone: "warn", word: "Needs admin approval" };
     case "off":

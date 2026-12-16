@@ -1,5 +1,5 @@
 import type { Db } from "../store/db.js";
-import { CalendarFetchError, type EventsFetch, type ParsedEvent } from "./fetch.js";
+import { CalendarFetchError, CalendarSignInError, type EventsFetch, type ParsedEvent, withoutQueries } from "./fetch.js";
 import { fetchGoogleEvents } from "./google.js";
 import { DEFAULT_CALENDAR, fetchMicrosoftEvents } from "./microsoft.js";
 import type { CalendarItem, Range, ReadOptions, SourceResult, SourceStatus } from "./types.js";
@@ -54,6 +54,10 @@ export interface AccountsHost {
   connected: (id: string) => boolean;
   /** Call a tool of an account's server, outside any turn. */
   call: (id: string, tool: string, args: Record<string, unknown>) => Promise<string>;
+  /** Whether an answer of an account's server, or its error, asks the owner to sign in again. */
+  signedOut: (id: string, text: string) => boolean;
+  /** An account's server answered that its sign-in lapsed (true), or read fine after it had (false). */
+  lapsed: (id: string, lapsed: boolean) => void;
 }
 
 /** How the window around today is kept, every account alike (the settings' `google` block, named before there were others). */
@@ -104,12 +108,22 @@ function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> 
 
 const PROVIDER_NAMES: Record<CalendarAccount["provider"], string> = { google: "Google", microsoft: "Microsoft" };
 
+/** "Google (School)", or just "Google" for an account labelled with its provider's name. */
+export function accountName(account: Pick<CalendarAccount, "provider" | "label">): string {
+  const provider = PROVIDER_NAMES[account.provider];
+  const label = account.label.trim();
+  return !label || label.toLowerCase() === provider.toLowerCase() ? provider : `${provider} (${label})`;
+}
+
 export interface AccountCalendarDeps {
   db: Db;
   /** The account as it is now; undefined once it is no longer read. */
   account: () => CalendarAccount | undefined;
   connected: () => boolean;
   call: (tool: string, args: Record<string, unknown>) => Promise<string>;
+  /** Whether an answer of the server, or its error, asks the owner to sign in again. */
+  signedOut: (text: string) => boolean;
+  lapsed?: (lapsed: boolean) => void;
   fetch: EventsFetch;
   calendars: () => string[];
   timing: () => Timing;
@@ -122,7 +136,7 @@ export interface AccountCalendarDeps {
 export class AccountCalendar {
   readonly id: string;
   private readonly now: () => number;
-  private lastError: { at: number; message: string } | undefined;
+  private lastError: { at: number; message: string; signIn: boolean } | undefined;
   private readonly inFlight = new Map<string, { work: Promise<void>; started: number }>();
   private failures = 0;
   private retryAt = 0;
@@ -139,7 +153,24 @@ export class AccountCalendar {
 
   private name(): string {
     const account = this.deps.account();
-    return account ? `${PROVIDER_NAMES[account.provider]} "${account.label}"` : "this account";
+    return account ? accountName(account) : "this account";
+  }
+
+  /** The server's call, its sign-in prompt (an answer or an error) raised as the lapse it is. */
+  private async call(tool: string, args: Record<string, unknown>): Promise<string> {
+    let text: string;
+    try {
+      text = await this.deps.call(tool, args);
+    } catch (err) {
+      if (this.deps.signedOut(err instanceof Error ? err.message : String(err))) throw this.signInError();
+      throw err;
+    }
+    if (this.deps.signedOut(text)) throw this.signInError();
+    return text;
+  }
+
+  private signInError(): CalendarSignInError {
+    return new CalendarSignInError(`${this.name()} needs you to sign in again`);
   }
 
   /** The window the timer keeps fresh: from `pastDays` before today to `futureDays` after. */
@@ -177,6 +208,7 @@ export class AccountCalendar {
       // A server down backs off as any failure does: a minute, doubling.
       if (!this.deps.connected()) throw new CalendarFetchError(`${this.name()}'s server is not running`);
       await Promise.all(this.deps.calendars().map((id) => this.refreshOne(account.address, id, clipped)));
+      if (this.lastError?.signIn) this.deps.lapsed?.(false);
       this.lastError = undefined;
       this.failures = 0;
       this.retryAt = 0;
@@ -184,10 +216,13 @@ export class AccountCalendar {
       // The server's own words go to the log; what the owner and the model are told is KOS's.
       const raw = err instanceof Error ? err.message : String(err);
       const message = err instanceof CalendarFetchError ? raw : `${this.name()}'s calendar answered with an error`;
+      const signIn = err instanceof CalendarSignInError;
       this.failures += 1;
       this.retryAt = this.now() + Math.min(BACKOFF_MAX_MS, RETRY_MS * 2 ** (this.failures - 1));
-      this.lastError = { at: this.now(), message };
-      this.deps.report?.(`calendar ${this.id}: ${raw}`);
+      this.lastError = { at: this.now(), message, signIn };
+      if (signIn) this.deps.lapsed?.(true);
+      // Never the prompt's sign-in address: it names the app's client id and the owner's address.
+      this.deps.report?.(`calendar ${this.id}: ${signIn ? "the server asks to sign in again" : withoutQueries(raw)}`);
       throw new Error(message);
     }
   }
@@ -202,7 +237,7 @@ export class AccountCalendar {
     const running = this.inFlight.get(key);
     if (running) return withTimeout(running.work, FETCH_TIMEOUT_MS, what);
     const work = this.deps
-      .fetch(this.deps.call, { address, calendarId, range, timeZone: this.deps.timezone(), ...(this.deps.report ? { report: this.deps.report } : {}) })
+      .fetch((tool, args) => this.call(tool, args), { address, calendarId, range, timeZone: this.deps.timezone(), ...(this.deps.report ? { report: this.deps.report } : {}) })
       .then(({ events, to }) => this.store(calendarId, { from: range.from, to }, events));
     // Held until the server answers, not until the wait gives up: a hung server gets no second call stacked on it.
     this.inFlight.set(key, { work, started: now });
@@ -265,6 +300,7 @@ export class AccountCalendar {
       stale,
       fetchedAt: fetched === undefined ? null : isoInstant(fetched),
       ...(error ? { error } : this.lastError && stale ? { error: this.lastError.message } : {}),
+      ...(stale && this.lastError?.signIn ? { signIn: true } : {}),
     };
     return { items: this.cached(range), status };
   }
@@ -352,6 +388,8 @@ export class AccountCalendars {
           account: () => host.live().find((a) => a.id === account.id),
           connected: () => host.connected(account.id),
           call: (tool, args) => host.call(account.id, tool, args),
+          signedOut: (text) => host.signedOut(account.id, text),
+          lapsed: (lapsed) => host.lapsed(account.id, lapsed),
           fetch: FETCHERS[account.provider],
           calendars: () => {
             const now = host.live().find((a) => a.id === account.id);
