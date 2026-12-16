@@ -2385,7 +2385,7 @@ export function ChatsPage({
                     }}
                     {...(kosOwn ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
                     {...(agent && blobBar
-                      ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} onConfirm={blobBar.remove} /> }
+                      ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} disabled={blobBar.running} onConfirm={blobBar.remove} /> }
                       : {})}
                     menu={[
                       ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),

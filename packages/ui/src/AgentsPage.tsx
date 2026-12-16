@@ -137,6 +137,18 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [busy, setBusy] = useState(false);
   const busyNow = useRef(false);
   busyNow.current = busy;
+  /** An Undo pressed while something else is going: it runs as soon as that is done, not never. */
+  const queued = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (busy || !queued.current) return;
+    const next = queued.current;
+    queued.current = null;
+    next();
+  }, [busy]);
+  const whenFree = (work: () => void): void => {
+    if (busyNow.current) queued.current = work;
+    else work();
+  };
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
 
@@ -183,8 +195,11 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     if (shown !== null && agents !== null && !shownView) setShown(null);
   }, [shown, agents, shownView]);
   /** The focus onto a row, once the list is drawn again (after the pane or the search shut, which redraw it). */
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
   const focusRow = useCallback((id: string | null): void => {
-    requestAnimationFrame(() => {
+    cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
       const box = list.current;
       const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
       (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
@@ -192,14 +207,12 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   }, []);
   // Shut, the pane gives the focus back to the row it showed, as a sheet gives it back to what opened it.
   const close = useCallback(() => {
-    setShown((was) => {
-      if (was !== null) {
-        setCurrent(was);
-        focusRow(was);
-      }
-      return null;
-    });
-  }, [focusRow]);
+    if (shown !== null) {
+      setCurrent(shown);
+      focusRow(shown);
+    }
+    setShown(null);
+  }, [shown, focusRow]);
   // Over the list or in its place, the pane is somewhere Back returns from.
   useBackCloses(shownView !== undefined && mode !== "beside", close);
 
@@ -245,10 +258,10 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
     const verb = on ? "Resumed" : "Paused";
     if (flipped.length === 0) {
-      toast.error(failed[0]!.reason);
+      toast.error(capWords(reasonOf(failed[0]!)));
       return;
     }
-    const undo = undoable ? { action: { label: "Undo", run: () => void (busyNow.current ? undefined : setOn(flipped, !on, false)) } } : {};
+    const undo = undoable ? { action: { label: "Undo", run: () => whenFree(() => void setOn(flipped, !on, false)) } } : {};
     if (failed.length === 0) {
       toast.success(`${verb} ${flipped.length === 1 ? titleOf(flipped[0]!.name) : `${flipped.length} blobs`}`, undo);
       return;
@@ -267,7 +280,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
       if (shown !== null && gone.some((a) => a.name === shown)) setShown(null);
       if (gone.length === 0) {
-        toast.error(failed[0]!.reason);
+        toast.error(capWords(reasonOf(failed[0]!)));
         return;
       }
       const stays = gone.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats.";

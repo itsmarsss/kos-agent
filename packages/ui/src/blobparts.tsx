@@ -51,10 +51,15 @@ export function useRunNow(reload: () => void): { running: ReadonlySet<string>; r
   const run = useCallback((name: string): void => {
     const title = titleOf(name);
     setRunning((was) => new Set([...was, name]));
-    const work = api.runAgent(name).then((r) => {
-      if (!r.ok) throw new Error(capWords(r.error ?? "the run did not finish"));
-      return r;
-    });
+    const work = api.runAgent(name).then(
+      (r) => {
+        if (!r.ok) throw new Error(capWords(r.error ?? "the run did not finish"));
+        return r;
+      },
+      (err: unknown) => {
+        throw new Error(capWords(err instanceof Error ? err.message : String(err)));
+      },
+    );
     const soon = window.setTimeout(() => {
       timers.current.delete(soon);
       latest.current();

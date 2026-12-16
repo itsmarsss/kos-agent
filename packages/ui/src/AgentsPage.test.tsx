@@ -275,12 +275,15 @@ describe("the Blobs page", () => {
     await waitFor(() => expect(enable.mock.calls.filter((c) => c[1] === true).map((c) => c[0])).toEqual([7]));
   });
 
-  it("says how many it deleted when some fail, and keeps the rest chosen", async () => {
+  it("says how many it deleted when some fail, drops the deleted from the choice and keeps the failed chosen", async () => {
+    const deleted = new Set<string>();
     vi.spyOn(api, "deleteAgent").mockImplementation(async (name: string) => {
       if (name === "price-watch") throw new Error("the file is locked");
+      deleted.add(name);
       return { removed: name };
     });
     await page();
+    vi.spyOn(api, "agents").mockImplementation(async () => ({ agents: BLOBS.filter((a) => !deleted.has(a.name)), invalid: [] }));
     press("j");
     press("x");
     press("J", { shiftKey: true });
@@ -290,6 +293,40 @@ describe("the Blobs page", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Delete all 2" }));
     });
     expect(await screen.findByText("Deleted 1 of 2; 1 failed")).toBeTruthy();
+    expect(deleted).toEqual(new Set(["recap"]));
+    const left = await screen.findByRole("toolbar", { name: "1 blob chosen" });
+    expect(left).toBeTruthy();
+    expect(names()).toEqual(["price-watch", "inbox-sorter"]);
+    expect(screen.getByRole("list", { name: "Yours" }).querySelector('[data-row-id="price-watch"]')?.classList.contains("is-chosen")).toBe(true);
+  });
+
+  it("runs an Undo pressed while another change is going once that change is done", async () => {
+    let release: () => void = () => undefined;
+    const enable = vi.spyOn(api, "setCronEnabled").mockImplementation(async (id: number, on: boolean) => ({ id, enabled: on }));
+    await page();
+    fireEvent.click(screen.getByRole("button", { name: "Recap" }));
+    const pane = screen.getByRole("complementary", { name: "Recap" });
+    await act(async () => {
+      fireEvent.click(within(pane).getByRole("button", { name: "Pause" }));
+    });
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    // Something else is in flight when Undo is pressed.
+    enable.mockImplementationOnce(() => new Promise((r) => (release = () => r({ id: 8, enabled: false }))));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("list", { name: "Yours" }).querySelector('[data-row-id="price-watch"] [data-row-main]')!);
+    });
+    const other = screen.getByRole("complementary", { name: "Price watch" });
+    await act(async () => {
+      fireEvent.click(within(other).getByRole("button", { name: "Pause" }));
+    });
+    await act(async () => {
+      fireEvent.click(undo);
+    });
+    expect(enable.mock.calls.filter((c) => c[1] === true)).toHaveLength(0);
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(enable.mock.calls.filter((c) => c[1] === true).map((c) => c[0])).toEqual([7]));
   });
 
   it("gives the focus to the list after Escape clears a search that matched nothing", async () => {
