@@ -335,7 +335,7 @@ export function ArtifactsPage({
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />
-      {inTrash && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
+      {inTrash && trash && trash.length > 0 && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
