@@ -83,7 +83,7 @@ export const DECK_CSS = String.raw`
 
 /* The slide shapes. */
 :where(.deck-slide) > section.title { justify-content: center; gap: calc(var(--deck-gap) * 0.8); }
-:where(.deck-slide) > section.title h1 { max-width: 18ch; }
+:where(.deck-slide) > section.title h1 { max-width: 24ch; }
 :where(.deck-slide) > section.title :where(p:not(.kicker)) { font-size: calc(var(--deck-body) * 1.15); color: var(--muted); max-width: 46ch; }
 :where(.deck-slide) > section.statement { justify-content: center; }
 :where(.deck-slide) > section.statement :where(p:not(.kicker), h2, blockquote) { font: 600 calc(var(--deck-heading) * 1.18) / 1.15 var(--font-display); letter-spacing: -0.015em; max-width: 24ch; text-wrap: balance; margin: 0; }
