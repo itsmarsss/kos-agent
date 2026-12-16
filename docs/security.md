@@ -864,6 +864,44 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | The service worker's scope and cache | Scope `/`, registered only from the built dashboard over a secure origin, never in a frame. It caches the build's fingerprinted files, icons and offline page, one version at a time; never `/api`, the live socket, files, artifacts, another origin, or the page itself, which carries the write key and is `no-store`; a missing built file is a 404, and nothing served as HTML or `no-store` is kept. Held to it by a unit test of its routing and handlers and by a Chrome test reading every cache. |
 | Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. A subscription made from a remembered session goes when the session is revoked. |
 
+## The Inbox's keys
+
+The Inbox decides asks from the keyboard (`InboxPage.tsx`, the rule in
+`inboxstate.ts`, `askKeyVerdict`). An approval is load-bearing, so the keys
+are held to what a click on the card is held to, and less:
+
+- **Only the ask the pane shows.** a and d act on the ask open in the pane,
+  and only while the keys are on that same row. On any other row they open
+  it and decide nothing, so a row moved to with j is never decided unseen.
+  With no ask open they do nothing.
+- **Only once it has been read.** A key counts once the pane has shown that
+  ask, saying the same thing, for `ASK_SETTLE_MS`; the press then goes
+  through the card's own guard (`AskCard`'s `pressRef`: one decision per
+  card, `useSteadyPress`, no yes where none is drawn or a code is not
+  typed). A key held down acts once (`useListKeys` drops repeats for a
+  page's verbs), so it cannot run on into the next ask.
+- **Never a secret or money.** An ask that places a secret or shows private
+  data (`usesSecret`, the host's `secret` and `asksAlways`), one that may
+  spend money, one beyond Auto, and a handoff are decided only by their
+  buttons; the pane says so. Money is read on the dashboard, failing closed:
+  a paying tool name (the host's Auto words), checkout or payment words, or
+  an amount anywhere in the arguments, the title, the summary or the reason.
+- **Not while typing.** No key in a field, an editable element, during IME
+  composition, with a modifier, or while a sheet or dialog is open.
+- **A pressed Deny on a row** is steady-guarded like a card's buttons. Bulk
+  is Deny only, behind a confirm, each ask on its own, with how many failed
+  said and those left chosen; nothing is approved in bulk.
+- **What a page wrote is text.** Titles, summaries, reasons, errors and
+  suggestions are drawn as text and cut to a line's worth in rows (200
+  characters) and a few hundred in the pane.
+
+Gap, ranked defenses: the host flags money only for a chat in Auto
+(`beyondAuto`), so outside Auto the dashboard's words-and-amounts check is
+what holds a spend back from a key. (1) The host sends a structured
+`spends` from `beyondAutoByName`, `looksLikeCheckout` and the tool's own
+risk on every ask, and the keys read it first; (2) keep the words check as
+a second, failing-closed net.
+
 ## Prompt injection
 
 Prompt injection is text KOS reads that tries to make it act. KOS cannot
