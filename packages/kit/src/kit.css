@@ -1222,8 +1222,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows-section > .group-head .group-title { font-size: var(--text-base); }
 .list-rows { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); overflow: hidden; }
 .list-rows--bare { border: 0; border-radius: 0; background: none; }
-/* Rows in a pane or a card: their text on the panel's text, their highlight 8 px out from it and rounded, the time 8 px in from its end. */
-.list-rows--bare > .list-row { padding-inline: 8px; margin-inline: -8px; }
+/* Rows in a pane or a card: inside its content box, their highlight that box and rounded, their text and time 8 px in from both sides. */
+.list-rows--bare > .list-row { padding-inline: 8px; margin-inline: 0; }
 .list-rows--bare > .list-row:has(> button.list-row-main) { border-radius: var(--r-sm); }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }

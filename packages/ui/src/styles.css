@@ -6833,8 +6833,6 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .agent-foot .hint { margin: 0; }
 /* A blob's folder is a few files: its box as tall as they are, not a project's 13rem. */
 .agent-panel .project-files .finder { min-height: 0; }
-/* The panel has no room past its right edge: a row's highlight stops at it, its time 8 px in. */
-.agent-panel .list-rows--bare > .list-row { margin-right: 0; }
 .unread-dot { display: inline-block; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 /* A face beside the three things that may be set about it. */
 .brand .blob { margin-right: 0.4rem; vertical-align: -0.2em; }
