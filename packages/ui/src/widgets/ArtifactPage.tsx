@@ -9,6 +9,7 @@ import { hrefFor } from "../routes.js";
 import { mentionRefusal, openRefusal, pickerPlace } from "./docbridge.js";
 import { FRAME_CSS } from "./framecss.js";
 import { MentionPicker } from "./MentionPicker.js";
+import { inSentence } from "../ArtifactAsk.js";
 import { Modal } from "../Modal.js";
 import { heightBucket, heightGate, ownerIn, rememberHeight, rememberedHeight, revealAllowed, revealInDashboard, saveAllowed, type EditTold, type HeightGate, type Reveal } from "./frameheight.js";
 
@@ -191,7 +192,7 @@ export interface ArtifactHandle {
    * `reveal` scrolls the dashboard to it, a page or a doc being as tall as
    * its content, at the owner's press in the dashboard that asked.
    */
-  mark(anchor: PartAnchor | null, reveal?: boolean): void;
+  mark(anchor: PartAnchor | null, how?: { reveal?: boolean; show?: boolean }): void;
 }
 
 /** How a doc's editing stands, as the doc says (pagelib/doc.ts EditState). */
@@ -425,6 +426,15 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   const pickingRef = useRef(picking);
   pickingRef.current = picking;
   const markedRef = useRef<PartAnchor | null>(null);
+  /** A place shown (a comment's), dashed and untagged, apart from the pick. */
+  const placeShown = useRef<PartAnchor | null>(null);
+  /** Each document of the frame gets its own element, so its channel is always the new one's, never taken for the old. */
+  const [docKey, setDocKey] = useState(0);
+  /** The artifact the marks and the slide are kept for: another one starts with neither. */
+  const keptFor = useRef(record.id);
+  /** The slide a deck was on, taken again by its next document (a new version drawn): the owner stays where they were. */
+  const slideAt = useRef<number | undefined>(undefined);
+  const slideBack = useRef<number | undefined>(undefined);
   /** When the dashboard last asked to be shown where a mark is: the bridge's answer scrolls only just after. */
   const markAsked = useRef(Number.NEGATIVE_INFINITY);
   /**
@@ -463,6 +473,14 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     setError(undefined);
     setConflict(undefined);
     setDoc(undefined);
+    // Another artifact: nothing picked, shown or a slide to go back to carries over.
+    if (keptFor.current !== record.id) {
+      keptFor.current = record.id;
+      markedRef.current = placeShown.current = null;
+      slideAt.current = undefined;
+    }
+    slideBack.current = slideAt.current;
+    setDocKey((k) => k + 1);
     // A new document hands over a new channel: the old one is closed, and the first the new one sends is taken.
     gestures.current.port?.close();
     gestures.current = { at: Number.NEGATIVE_INFINITY, since: performance.now(), stale: frame.current };
@@ -576,7 +594,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     (event: ArtifactVersionEvent): void => {
       if (event.at <= base.current) return;
       const who = event.by?.kind === "owner" ? "Changed in another window:" : event.by?.kind === "restore" ? `Version ${event.by.from} was restored:` : "KOS changed";
-      const words = `${who} ${event.parts.length ? event.parts.join(", ") : "it"}`;
+      const words = `${who} ${event.parts.length ? event.parts.map(inSentence).join(", ") : "it"}`;
       const now = editRef.current;
       if (now?.editing || now?.pending || conflictRef.current) return noteMeanwhile(`${words} while you were editing. Saving keeps both where you did not edit the same part.`);
       // Said by the viewer itself, where the owner asked for it.
@@ -696,6 +714,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
         // A new document of the frame: picking and the place outlined carry over to it.
         if (pickingRef.current) pageWindow()?.postMessage({ __kos: "pick", on: true }, "*");
         if (markedRef.current) pageWindow()?.postMessage({ __kos: "mark", anchor: markedRef.current }, "*");
+        if (placeShown.current) pageWindow()?.postMessage({ __kos: "mark", anchor: placeShown.current, show: true }, "*");
         return;
       }
       if (m.__kos === "pick-off") {
@@ -717,6 +736,11 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
         // Shown once its own bar has gone, so it does not jump as it fades in.
         if (flag(d.hosted)) show();
         else spoke.current = true;
+        // A new version drawn: back to the slide the owner was on.
+        const back = slideBack.current;
+        slideBack.current = undefined;
+        if (back !== undefined && back !== count(d.index) && back < count(d.count)) pageWindow()?.postMessage({ __kos: "deck-do", action: "go", index: back }, "*");
+        else slideAt.current = count(d.index);
         setDeck({ index: count(d.index), count: count(d.count), grid: flag(d.grid), notes: flag(d.notes), reading: flag(d.reading), said: lines(d.said), went: typeof d.went === "number" && Number.isInteger(d.went) && d.went >= 0 ? d.went : null });
         if (!flag(d.hosted)) pageWindow()?.postMessage({ __kos: "deck-do", action: "host" }, "*");
         if (presenting && !inPlace.current) presentInPlace(true);
@@ -933,10 +957,11 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   // The channel goes with the frame.
   useEffect(() => () => gestures.current.port?.close(), []);
   const mark = useCallback(
-    (anchor: PartAnchor | null, reveal = false): void => {
-      markedRef.current = anchor;
+    (anchor: PartAnchor | null, { reveal = false, show = false }: { reveal?: boolean; show?: boolean } = {}): void => {
+      if (show) placeShown.current = anchor;
+      else markedRef.current = anchor;
       if (reveal) markAsked.current = performance.now();
-      pageWindow()?.postMessage({ __kos: "mark", anchor, ...(reveal ? { reveal: true } : {}) }, "*");
+      pageWindow()?.postMessage({ __kos: "mark", anchor, ...(reveal ? { reveal: true } : {}), ...(show ? { show: true } : {}) }, "*");
     },
     [pageWindow],
   );
@@ -1048,6 +1073,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
           {covered && !error && <Skeleton className={`artifact-skeleton artifact-skeleton--${layout}`} {...(layout === "fit" && height !== undefined ? { height } : {})} radius="var(--r-md)" />}
           {doc !== undefined && (
             <iframe
+              key={docKey}
               ref={frame}
               className="artifact-frame"
               data-layout={layout}
