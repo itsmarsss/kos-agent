@@ -196,7 +196,7 @@ export class DeviceHub {
    * to pin. `source` is where the request came from (an address, or a page's
    * origin), against which wrong codes are counted.
    */
-  pair(input: { code: unknown; name: unknown; platform: unknown; publicKey: unknown }, source?: string): { device: string; hostKey: string; protocol: number } {
+  pair(input: { code: unknown; name: unknown; platform: unknown; publicKey: unknown; cloud?: unknown }, source?: string): { device: string; hostKey: string; protocol: number } {
     const { code, name, platform, publicKey } = input;
     if (typeof code !== "string" || typeof name !== "string" || typeof platform !== "string" || typeof publicKey !== "string") {
       throw new PairError(400, "code, name, platform and publicKey are required");
@@ -212,6 +212,8 @@ export class DeviceHub {
     // A cloud browser's code pairs a Chrome alone, refused before it is spent.
     const cloud = this.codes.kindOf(code) === "cloud";
     if (cloud && platform !== BROWSER_PLATFORM) throw new PairError(400, "that code pairs KOS's cloud browser, a Chrome; make a device code in KOS");
+    // A cloud browser says so, and a device's code, which would make it the owner's voice, is refused it: a claim that only ever narrows.
+    if (input.cloud === true && !cloud && this.codes.has(code)) throw new PairError(400, "this is KOS's cloud browser: pair it with Settings, Devices, Add the cloud browser");
     if (!this.codes.redeem(code, source)) throw new PairError(403, "that code is wrong or has expired; make a new one in KOS");
     if (this.deps.store.byKey(publicKey)) throw new PairError(409, "this device is already paired");
     const device = this.deps.store.add({ name, platform, publicKey, ...(cloud ? { role: "cloud" as const } : {}) });
@@ -389,8 +391,8 @@ export class DeviceHub {
     if (event.name === "session.paused") session.paused = true;
     else if (event.name === "session.resumed") session.paused = false;
     else if (event.name === "session.scrolled") session.scrolled = true;
-    // The owner gave it more time on the device.
-    else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until) session.until = event.data.until;
+    // The owner gave it more time on the device; never on the cloud browser, where nobody is to give it.
+    else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until && !this.isCloud(link.device!)) session.until = event.data.until;
     else if (event.name === "session.ended") {
       const why = readEndReason(event.data.reason);
       this.drop(session, why, why === "owner" ? "the owner, on the device" : "the device");
@@ -480,8 +482,14 @@ export class DeviceHub {
     return only(first) ?? only(second);
   }
 
-  /** How a device's sessions are allowed: on the device itself, or through KOS's approvals. */
+  /**
+   * How a device's sessions are allowed: on the device itself, or through
+   * KOS's approvals. KOS's cloud browser always through KOS's approvals,
+   * whatever it reports: nobody is at its screen, so its own yes is no one's.
+   */
   consentOf(deviceId: string): Consent | undefined {
+    const device = this.deps.store.get(deviceId);
+    if (device && this.isCloud(device)) return "kos";
     return this.links.get(deviceId)?.state?.consent;
   }
 
@@ -590,20 +598,22 @@ export class DeviceHub {
       if (result.reason === "withdrawn") throw new DeviceError("stopped", "the ask was taken down on the device before the owner answered");
       throw new DeviceError("denied", "the owner did not allow it on the device");
     }
+    // A cloud browser's grant sets neither its length nor a site's steps unasked: KOS's own ask decided the session, for the minutes KOS asked.
+    const cloud = this.isCloud(input.device);
     const session: Session = {
       id,
       device: input.device.id,
       conversation: input.conversation,
       task: input.task,
-      until: grant.until,
+      until: cloud ? this.now() + minutes * 60_000 : grant.until,
       space: grant.space,
       target: grant.target,
       paused: false,
       startedAt: this.now(),
-      ...(grant.site ? { site: grant.site } : {}),
+      ...(grant.site && !cloud ? { site: grant.site } : {}),
     };
     this.sessions.set(id, session);
-    this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((grant.until - this.now()) / 60_000)} min${grant.site ? ", its site's steps unasked" : ""}`);
+    this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((session.until - this.now()) / 60_000)} min${session.site ? ", its site's steps unasked" : ""}`);
     this.endings.delete(input.conversation);
     this.changed();
     return session;

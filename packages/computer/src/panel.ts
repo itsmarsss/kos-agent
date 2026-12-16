@@ -802,12 +802,12 @@ export class DevicePanel implements ChannelAdapter {
     (this.deps.log ?? ((line: string) => console.error(line)))(`${this.name}: ${what}, from ${loggable(name)} (${device})`);
   }
 
-  /** A device of the kind this panel is drawn on: a Chrome's words are never the Mac window's, nor the other way round. */
   /** The devices this panel is drawn on: of its kind, never KOS's cloud browser, which speaks for nobody. */
   private devices(): ReturnType<DeviceHub["list"]> {
     return this.hub?.list().filter((d) => d.kind === this.place.kind && !d.cloud) ?? [];
   }
 
+  /** A device of the kind this panel is drawn on: a Chrome's words are never the Mac window's, nor the other way round. */
   private isMine(id: string): boolean {
     return this.devices().some((d) => d.id === id);
   }

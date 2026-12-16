@@ -1671,7 +1671,8 @@ async function pair(given: Pairing, name: string): Promise<void> {
   const res = await fetch(`${url}/api/devices/pair`, {
     method: "POST",
     headers: { "content-type": "text/plain" },
-    body: JSON.stringify({ code, name, platform: "chrome", publicKey: await publicKey(keys) }),
+    // The cloud browser says so: KOS then pairs it only with a cloud browser's code, never as one of the owner's devices.
+    body: JSON.stringify({ code, name, platform: "chrome", publicKey: await publicKey(keys), ...(cloud ? { cloud: true } : {}) }),
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok) throw new Error(typeof body["error"] === "string" ? body["error"] : `KOS answered ${res.status}`);

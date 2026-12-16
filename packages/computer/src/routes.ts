@@ -66,7 +66,7 @@ export function deviceRoutes(
           // is a device id and KOS's public key.
           const anywhere = { "access-control-allow-origin": "*" };
           try {
-            return { ...ok(hub.pair({ code: body.code, name: body.name, platform: body.platform, publicKey: body.publicKey }, sourceOf(req))), headers: anywhere };
+            return { ...ok(hub.pair({ code: body.code, name: body.name, platform: body.platform, publicKey: body.publicKey, cloud: body.cloud }, sourceOf(req))), headers: anywhere };
           } catch (err) {
             if (err instanceof PairError) return { ...bad(err.status, err.message), headers: anywhere };
             throw err;
