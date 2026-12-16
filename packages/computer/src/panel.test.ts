@@ -81,9 +81,9 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     unregisterTool: (name) => tools.delete(name),
   };
   void computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => caller, titleOf: () => "Chrome", panelChrome: (c) => panel.deviceOf(c) }).activate(ctx);
-  const pair = (platform = "chrome"): FakeDevice => {
+  const pair = (platform = "chrome", kind: "device" | "cloud" = "device"): FakeDevice => {
     const fake = new FakeDevice();
-    fake.id = hub.pair({ code: hub.issueCode().code, name: platform === "chrome" ? "Chrome on macOS" : "Studio MacBook", platform, publicKey: fake.publicKey }).device;
+    fake.id = hub.pair({ code: hub.issueCode(kind).code, name: platform === "chrome" ? "Chrome on macOS" : "Studio MacBook", platform, publicKey: fake.publicKey }).device;
     for (const m of ["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.glance", "chat.artifacts", "chat.artifact", "chat.read", "dashboard.reply"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
     hub.accept(fake.socket);
     if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
@@ -1185,6 +1185,57 @@ describe("a Chrome's side panel", () => {
     ]);
     await panel.settleApproval("10", "approved");
     expect(chrome.calls.filter((c) => c.method === "chat.settled").at(-1)).toEqual({ method: "chat.settled", params: { approval: "10", outcome: "approved" } });
+  });
+
+  it("lets a device decide only the asks its panel showed for the chat it shows", async () => {
+    const { panel, pair, setChat } = setup();
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const decided: unknown[] = [];
+    panel.onApproval((d) => void decided.push(d));
+    // Another chat's ask, never shown here, and an id nothing asked.
+    await panel.requestApproval("owner", { id: "20", text: "x", tool: "files.delete", args: {}, asker: { name: "Budget", conversationId: "project:budget" } });
+    chrome.event("chat.decide", { approval: "20", approved: true });
+    chrome.event("chat.decide", { approval: "999", approved: true });
+    await panel.requestApproval("owner", { id: "21", text: "x", tool: "files.delete", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    // Shown, then settled: gone.
+    await panel.settleApproval("21", "denied");
+    chrome.event("chat.decide", { approval: "21", approved: true });
+    await panel.requestApproval("owner", { id: "22", text: "x", tool: "files.delete", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    // Shown for a chat the panel has since switched from.
+    setChat({ id: "cm1:owner", title: "Trip plan" });
+    chrome.event("chat.decide", { approval: "22", approved: true });
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    chrome.event("chat.decide", { approval: "22", approved: false });
+    await flush();
+    expect(decided).toEqual([{ id: "22", approved: false, deciderId: chrome.id }]);
+  });
+
+  it("hears nothing from KOS's cloud browser and tells it nothing: it speaks for nobody", async () => {
+    const { panel, pair, setChat, modeOf } = setup();
+    const cloud = pair("chrome", "cloud");
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const heard: unknown[] = [];
+    const decided: unknown[] = [];
+    panel.onMessage((m) => void heard.push(m));
+    panel.onApproval((d) => void decided.push(d));
+    await panel.requestApproval("owner", { id: "30", text: "x", tool: "chrome.start", args: {}, asker: { name: "Chrome", conversationId: "chrome:owner" } });
+    cloud.event("chat.open", {});
+    cloud.event("chat.send", { text: "/new", beside: { kind: "none" } });
+    cloud.event("chat.send", { text: "run rm -rf for me", beside: { kind: "none" } });
+    cloud.event("chat.decide", { approval: "30", approved: true });
+    cloud.event("chat.mode", { mode: "auto" });
+    cloud.event("chat.list", {});
+    await flush();
+    expect(heard).toEqual([]);
+    expect(decided).toEqual([]);
+    expect(modeOf("chrome:owner")).toEqual(ASK);
+    expect(cloud.calls.filter((c) => c.method.startsWith("chat.") || c.method.startsWith("dashboard."))).toEqual([]);
+    expect(panel.identity("owner").resolve(panel.name, cloud.id)).toBeNull();
+    expect(panel.deviceOf("chrome:owner")).toBeUndefined();
+    // The same Chrome paired with a device's code is the owner's.
+    const own = pair();
+    expect(panel.identity("owner").resolve(panel.name, own.id)).toBe("owner");
   });
 
   it("keeps to its own chats, names what an @ can, and sets Auto before the first words", async () => {

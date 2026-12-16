@@ -64,6 +64,92 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** A KOS for Chrome paired and connected, with a cloud browser's code or a device's. */
+async function chromeAs(hub: DeviceHub, name: string, cloud: boolean): Promise<FakeDevice> {
+  const fake = new FakeDevice();
+  fake.id = hub.pair({ code: hub.issueCode(cloud ? "cloud" : "device").code, name, platform: "chrome", publicKey: fake.publicKey }).device;
+  hub.accept(fake.socket);
+  fake.hello(CHROME_APP);
+  await Promise.resolve();
+  return fake;
+}
+
+describe("the Chrome KOS works in when none is named", () => {
+  it("is the cloud browser while it is online, else the owner's Chrome, by default", async () => {
+    const { hub } = setup();
+    const own = await chromeAs(hub, "Chrome on macOS", false);
+    const cloud = await chromeAs(hub, "Cloud browser", true);
+    expect(hub.list().map((d) => [d.name, d.cloud === true])).toEqual([["Chrome on macOS", false], ["Cloud browser", true]]);
+    expect(hub.defaultChrome()?.id).toBe(cloud.id);
+    cloud.drop();
+    await settle();
+    expect(hub.defaultChrome()?.id).toBe(own.id);
+  });
+
+  it("is the owner's Chrome while it is online, else the cloud browser, when they prefer it", async () => {
+    const { hub } = setup();
+    hub.updateSettings({ browser: "owner" });
+    const own = await chromeAs(hub, "Chrome on macOS", false);
+    const cloud = await chromeAs(hub, "Cloud browser", true);
+    expect(hub.defaultChrome()?.id).toBe(own.id);
+    own.drop();
+    await settle();
+    expect(hub.defaultChrome()?.id).toBe(cloud.id);
+  });
+
+  it("is none to choose from when the owner asks to be asked, unless only one Chrome is meant", async () => {
+    const { hub } = setup();
+    hub.updateSettings({ browser: "ask" });
+    const own = await chromeAs(hub, "Chrome on macOS", false);
+    expect(hub.defaultChrome()?.id).toBe(own.id);
+    await chromeAs(hub, "Cloud browser", true);
+    expect(hub.defaultChrome()).toBeUndefined();
+  });
+
+  it("is none when two of the preferred kind are online, and the offline one that fits, so the refusal says offline", async () => {
+    const { hub } = setup();
+    const one = await chromeAs(hub, "Cloud one", true);
+    const two = await chromeAs(hub, "Cloud two", true);
+    await chromeAs(hub, "Chrome on macOS", false);
+    expect(hub.defaultChrome()).toBeUndefined();
+    two.drop();
+    await settle();
+    expect(hub.defaultChrome()?.id).toBe(one.id);
+    const { hub: alone } = setup();
+    const gone = await chromeAs(alone, "Cloud browser", true);
+    gone.drop();
+    await settle();
+    expect(alone.defaultChrome()?.id).toBe(gone.id);
+  });
+
+  it("is a cloud browser by the code it paired with, offline too, and never by its own word", async () => {
+    const { hub, store } = setup();
+    const cloud = await chromeAs(hub, "Cloud browser", true);
+    cloud.drop();
+    await settle();
+    expect(store.get(cloud.id)?.role).toBe("cloud");
+    expect(hub.list()[0]?.cloud).toBe(true);
+    // A Chrome paired with a device's code that says in its hello it is one is still the owner's own.
+    const fake = new FakeDevice();
+    fake.id = hub.pair({ code: hub.issueCode().code, name: "Chrome", platform: "chrome", publicKey: fake.publicKey }).device;
+    hub.accept(fake.socket);
+    fake.hello({ ...CHROME_APP, role: "cloud" });
+    await Promise.resolve();
+    expect(store.get(fake.id)?.role).toBeUndefined();
+    expect(hub.list().find((d) => d.id === fake.id)?.cloud).toBeUndefined();
+  });
+
+  it("refuses a cloud browser's code to anything but a Chrome, without spending it", () => {
+    const { hub } = setup();
+    const { code } = hub.issueCode("cloud");
+    const mac = new FakeDevice();
+    expect(() => hub.pair({ code, name: "Studio MacBook", platform: "macos", publicKey: mac.publicKey })).toThrow(/pairs KOS's cloud browser/);
+    const chrome = new FakeDevice();
+    const paired = hub.pair({ code, name: "Cloud browser", platform: "chrome", publicKey: chrome.publicKey });
+    expect(hub.list().find((d) => d.id === paired.device)?.cloud).toBe(true);
+  });
+});
+
 describe("KOS's face on a device", () => {
   it("is sent once the device is in, and again to every device online when the owner changes it", async () => {
     let face = drawingOf(lookOf("kos"));
@@ -474,15 +560,52 @@ describe("a session", () => {
     expect(hub.sessionOf("c1")?.until).toBe(later);
   });
 
+  it("starts the cloud browser's sessions through KOS's approvals, for KOS's minutes, whatever it reports", async () => {
+    const { hub } = setup();
+    const cloud = await chromeAs(hub, "Cloud browser", true);
+    // It says the owner allows sessions on it, for hours, a site's steps unasked, and more time later.
+    cloud.send({ t: "state", consent: "device" });
+    cloud.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 8 * 3_600_000, site: "shop.example" } }));
+    await settle();
+    expect(hub.consentOf(cloud.id)).toBe("kos");
+    const before = Date.now();
+    const session = await hub.begin({ conversation: "c1", device: hub.find(cloud.id)!, task: "t", requester: "r", minutes: 15 });
+    expect(session.until).toBeGreaterThanOrEqual(before + 15 * 60_000);
+    expect(session.until).toBeLessThan(before + 16 * 60_000);
+    expect(session.site).toBeUndefined();
+    cloud.event("session.extended", { session: session.id, until: session.until + 3_600_000 });
+    expect(hub.sessionOf("c1")?.until).toBe(session.until);
+    // The owner's own Chrome is believed as before.
+    const own = await chromeAs(hub, "Chrome", false);
+    own.send({ t: "state", consent: "device" });
+    await settle();
+    expect(hub.consentOf(own.id)).toBe("device");
+  });
+
+  it("refuses a device's code to a Chrome that says it is the cloud browser, without spending it", () => {
+    const { hub } = setup();
+    const { code } = hub.issueCode();
+    const fake = new FakeDevice();
+    expect(() => hub.pair({ code, name: "Cloud browser", platform: "chrome", publicKey: fake.publicKey, cloud: true })).toThrow(/Add the cloud browser/);
+    // The code is still good for the device it was made for.
+    const own = new FakeDevice();
+    expect(hub.pair({ code, name: "Chrome", platform: "chrome", publicKey: own.publicKey }).device).toMatch(/^dev_/);
+    // With the cloud browser's code, its claim pairs it as one.
+    const paired = hub.pair({ code: hub.issueCode("cloud").code, name: "Cloud browser", platform: "chrome", publicKey: fake.publicKey, cloud: true });
+    expect(hub.list().find((d) => d.id === paired.device)?.cloud).toBe(true);
+  });
+
   it("keeps the owner's settings, and refuses ones out of range", () => {
     const { hub } = setup();
     // Phones on the Wi-Fi are off until the owner turns them on; devices update on their own until the owner turns that off.
-    expect(hub.settings()).toEqual({ askMinutes: 15, unattended: false, lan: false, autoUpdate: true });
-    expect(hub.updateSettings({ askMinutes: 30, unattended: true })).toEqual({ askMinutes: 30, unattended: true, lan: false, autoUpdate: true });
+    expect(hub.settings()).toEqual({ askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" });
+    expect(hub.updateSettings({ askMinutes: 30, unattended: true })).toEqual({ askMinutes: 30, unattended: true, lan: false, autoUpdate: true, browser: "cloud" });
     expect(hub.updateSettings({ lan: true }).lan).toBe(true);
     expect(hub.updateSettings({ autoUpdate: false }).autoUpdate).toBe(false);
     expect(() => hub.updateSettings({ askMinutes: 0 })).toThrow(/1 to 480/);
     expect(() => hub.updateSettings({ askMinutes: 2.5 })).toThrow(/whole number/);
+    expect(hub.updateSettings({ browser: "ask" }).browser).toBe("ask");
+    expect(() => hub.updateSettings({ browser: "kos" as never })).toThrow(/cloud, owner, ask/);
     expect(hub.settings().askMinutes).toBe(30);
   });
 

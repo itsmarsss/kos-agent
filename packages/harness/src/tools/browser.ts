@@ -225,21 +225,23 @@ const WHERE =
   "These tools work in KOS's own browser: a Chrome KOS runs on its own host, which the owner only watches in the dashboard's " +
   "Browser window. It is not the owner's Chrome and not their computer. In the chat of KOS for Chrome's side panel they work in the owner's Chrome, " +
   "in the tab beside the panel, from the first call of a turn the owner said there (they allow it there; any other turn calls chrome.start), and never in KOS's own; elsewhere, while " +
-  "this chat holds the owner's Chrome (chrome.start), they work there instead. Each result says which browser it ran in. When " +
-  "the owner names their Chrome (my Chrome, my browser, KOS in Chrome), call chrome.start first; when they name their computer " +
+  "this chat holds a paired Chrome (chrome.start: the owner's, or KOS's cloud browser), they work there instead. Each result says which browser it ran in. When " +
+  "the owner names their Chrome (my Chrome, my browser, KOS in Chrome) or the cloud browser, call chrome.start first, naming it; when they name their computer " +
   "(my Mac, my screen, KOS in Mac), the work is computer.start's, even for a web page.";
-const WHERE_SHORT = "In KOS's own browser, or in the owner's Chrome from its side panel or while chrome.start holds it; the result says which.";
+const WHERE_SHORT = "In KOS's own browser, or in a paired Chrome (the owner's from its side panel, or the one chrome.start holds); the result says which.";
 /**
  * The same, on a host where KOS's own browser cannot run (no Chrome where KOS
- * runs, as in the container on a VM): the owner's Chrome is the only browser
- * these tools have, so "no place named" is not KOS's own.
+ * runs, as in the container on a VM): a paired Chrome is the only browser
+ * these tools have, the owner's or KOS's cloud browser, so "no place named"
+ * is not KOS's own.
  */
 const WHERE_NO_OWN =
-  "KOS's own browser is not available on this host: no Chrome is installed where KOS runs. These tools work only in the owner's Chrome, " +
-  "through KOS for Chrome: in the chat of its side panel, in the tab beside the panel, or in any other chat once chrome.start holds it. " +
-  "For web work with no place named, call chrome.start first; if their Chrome is not paired or is offline, say so in a line and stop. " +
+  "KOS's own browser is not available on this host: no Chrome is installed where KOS runs. These tools work only in a paired Chrome, " +
+  "through KOS for Chrome: the owner's, in the chat of its side panel, in the tab beside the panel; or, in any other chat, the one chrome.start holds " +
+  "(KOS's cloud browser or the owner's Chrome; with none named, the one the owner chose in Settings, Devices). " +
+  "For web work with no place named, call chrome.start first; if no Chrome is paired or it is offline, say so in a line and stop. " +
   "When they name their computer (my Mac, my screen, KOS in Mac), the work is computer.start's, even for a web page.";
-const WHERE_SHORT_NO_OWN = "Only in the owner's Chrome, from its side panel or while chrome.start holds it: KOS's own browser is not available on this host.";
+const WHERE_SHORT_NO_OWN = "Only in a paired Chrome, the owner's from its side panel or the one chrome.start holds: KOS's own browser is not available on this host.";
 
 const THEN = { type: "string", enum: ["look", "snapshot", "read", "none"] };
 

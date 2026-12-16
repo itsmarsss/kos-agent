@@ -344,6 +344,24 @@ could have triggered.
 | Dec 15 | #659 | L | A delivery the server refused ended the sign-in even when its token had already landed. | One look for the landed sign-in first; settled if there. |
 | Dec 15 | #667 | M | Google's sign-in prompt, with the app's client id and the owner's address (`login_hint`) in its address, was logged whole and reached the model, the audit log, run events and Discord inside tool errors, because KOS's own MCP call threw the server's raw error text without rewriting it. | `mcp.call` rewrites error text as it does results. The connections tools map a sign-in error to KOS's own words and mark the account Needs sign-in. The calendar says "needs you to sign in again". Every MCP, calendar and connections log line has its addresses' queries cut. |
 | Dec 15 | #662 audit | L, injection | The names of files a backup could not read went unfenced into the upkeep notice, the Discord upkeep thread and the CLI, so a file named `<@id>` would ping and markdown in a name would format. | `unreadableNote`: each name inline code, stripped of control characters, backticks and `<`, `>`, `@`, cut to 200 characters, at most 20 named. |
+| Dec 16 | #666 audit | H | Every paired device speaks as the owner: panel events run as owner turns and commands, set Auto and decide any approval id; the unsandboxed, unwatched cloud browser could be driven to type and approve as the owner, ending in unjailed commands in KOS's container. | Cloud capability bound at pairing by its own code kind on the device row, never the hello; from a cloud device every panel event is refused and it is never a decider; every device decides only asks its panel showed for its chat (a phone any open one). Tested. |
+| Dec 16 | #666 re-audit | L | A cloud browser's own reported consent ("asks on the device") skipped KOS's approval on its session starts, and its grant set their length, a site's steps unasked and extensions. | A cloud device's consent is always KOS's approvals; its sessions run for KOS's minutes, with no site grant and no extension from it. Tested. |
+| Dec 16 | #666 re-audit | L | A cloud browser could still be paired with an ordinary device code, becoming the owner's voice. | The cloud build sends `cloud: true` at pairing and KOS refuses it a device's code, unspent (a claim that only narrows). Tested. Re-pair one ever paired with a device code. |
+| Dec 16 | #666 re-audit | L | The viewer password's copy in the container is readable by uid 10002, which a renderer exploit runs as. | Accepted: websockify runs as that uid; the password guards the viewer, not the container, and the tailnet bounds who can try it. |
+| Dec 16 | #666 audit | M | `--disable-background-networking` turned off Safe Browsing, CRLSet and component updates. | Dropped; telemetry stays off by policy. |
+| Dec 16 | #666 audit | L | The viewer password was in websockify's argv and PID 1's environment. | A root-owned 0400 file read at start, handed on as an open file; a websockify plugin reads its 0400 copy and compares in constant time. |
+| Dec 16 | #666 audit | L | 4317 was allowed to the whole compose subnet. | KOS's own address, resolved at every start; the browser restarts with KOS. |
+| Dec 16 | #666 audit | L | The host's own addresses were not refused. | Private ranges rejected; the public-address assumption written down. |
+| Dec 16 | #666 audit | L | The viewer answered other containers on the kos network. | INPUT takes 6080 only from Docker's gateway. |
+| Dec 16 | #666 audit, L5 | L | A web page can void open pairing codes with wrong tries (a nuisance, no pairing). | Accepted: the owner makes another code. |
+| Dec 16 | #666 audit | L | Policy let any extension, `chrome://extensions`, `chrome://flags` and downloads in. | Every install route shut (`chrome://extensions`, the Web Store, install sources, external extensions, extension types), `chrome://flags` and `chrome://policy` blocked, downloads off. Deviation: `ExtensionInstallBlocklist ["*"]` with KOS's id allowed (or ExtensionSettings) stops Chromium 156 loading `--load-extension` at all, tested; not used. |
+| Dec 16 | #666 audit | L | chrome.start judged one Chrome and could run in another if the choice or a line changed between yes and run. | The Chrome is resolved once and pinned by id in the call before it is judged. |
+| Dec 16 | #666 audit | L | The image's filesystem was writable. | `read_only: true`, tmpfs for /tmp and /run, the profile volume. |
+| Dec 16 | cloud browser | M | The cloud browser's profile on the VM holds the owner's signed-in sessions, readable by root, the docker group and backups. | Its own uid and 0700 folder; password manager and browser sign-in off by policy; account hosts refused under grants; sign in only where needed. Accepted. |
+| Dec 16 | cloud browser | M | Chromium's sandbox cannot run in the container without opening user namespaces in seccomp and AppArmor. | `--no-sandbox`, the container as the boundary: uid 10002, no capabilities, no-new-privileges, default seccomp and AppArmor, limits, root-owned extension. Accepted. |
+| Dec 16 | cloud browser | M | A viewer on the VM could hand the browser, and the sessions in it, to anyone who reaches it. | websockify basic auth on page and socket, password from a root-owned file, published on 127.0.0.1, `tailscale serve` HTTPS, owner-only policy; VNC on a 0600 socket, no port. |
+| Dec 16 | cloud browser | M, injection | A page KOS opens in the cloud browser could reach the cloud metadata service, the Docker host, other containers, KOS's sites or the tailnet. | Firewall before the capabilities drop: KOS's 4317 alone among private addresses, IPv6 off, `file://` blocked; `tag:kos` given no grant as a source. |
+| Dec 16 | cloud browser | L | A Chrome could claim to be the cloud browser. | Superseded by #666 audit H: the role is the pairing code's, never the device's word. |
 
 ## Connected accounts
 
@@ -555,6 +573,107 @@ in the review before the move:
   token; devices are told apart by their pairing keys, never by address;
   ports bound to 127.0.0.1 only and Tailscale's access policy limited to
   the owner's devices.
+
+## The cloud browser
+
+An always-on Chromium beside KOS on the VM (docs/setup.md 5d, Cloud
+browser): KOS for Chrome in a container of its own, paired with a code of
+its own, with a noVNC viewer the owner watches and takes over in. What it
+holds and what holds it, from the review that came with it and the audit
+of #666:
+
+- **It speaks for nobody (H, fixed).** Every device paired with KOS is
+  the owner's voice: its side panel's words run as the owner's turns,
+  commands included, and it sets a chat's mode and decides approvals. The
+  cloud browser runs without a sandbox and with nobody watching, so a
+  renderer exploit as its uid could drive its panel (over the display, the
+  VNC socket, or the pairing key in its profile) and type and approve as
+  the owner. So it is paired with the cloud browser's own code (Settings,
+  Devices, Add the cloud browser), set on the device's row by KOS at
+  pairing, never by anything the device says; from such a device KOS takes
+  no panel event at all (chat, decisions, mode, dashboard routes), tells
+  its panel nothing, and never counts it as a decider: it is only where
+  sessions run. For every device, a decision is taken only for an approval
+  its panel showed for the chat it shows now (a phone, the owner's decider
+  for every ask, may decide any open one). Its session starts are always
+  KOS's approvals, whatever consent it reports, and run for the minutes KOS
+  asked, with no site's steps unasked and no extension from its side. The
+  cloud build says it is one when it pairs, so a device's code is refused
+  it. A row the branch's first build marked cloud from the device's own
+  word stays cloud; a cloud browser ever paired with a device's code is
+  one of the owner's devices until it is removed and paired again with
+  the cloud browser's code.
+- **Signed-in sessions live on the VM (M).** Whatever the owner signs in
+  to in the viewer stays in the Chromium profile (`/srv/kos/browser`),
+  cookies under Chromium's `basic` store, which is not encryption in any
+  real sense: root on the VM, the docker group, a backup of the folder and
+  anything that breaks into the container read them all. Mitigations: the
+  folder is uid 10002's, mode 0700, apart from KOS's; Chromium's password
+  manager and browser sign-in are off by policy, so no saved password or
+  Google account sits there; sign in only where KOS's work needs it; the
+  browsing grant still refuses banks, mail, admin, learning and account
+  hosts, and every rule (taint, grants, approvals, hidden sites, password
+  fields) is the same as for the owner's own Chrome. Removing the device
+  and the folder forgets them.
+- **No Chromium sandbox (M).** Chromium's sandbox needs unprivileged user
+  namespaces. Docker's default seccomp profile refuses them, and Ubuntu
+  24.04's AppArmor (`apparmor_restrict_unprivileged_userns`) refuses them
+  to an unconfined profile, so the choice was a custom seccomp profile and
+  an AppArmor profile allowing `userns`, or `--no-sandbox` with the
+  container as the boundary. Opening user namespaces to a container that
+  loads hostile pages widens the host kernel's attack surface for every
+  page it loads, to protect the one container's own data; the container
+  is chosen: a renderer that is broken into runs as uid 10002 with no
+  capabilities (dropped with the bounding set, `no-new-privileges`), in a
+  read-only image, under Docker's default seccomp and AppArmor, 3 GB, 1.5
+  CPUs and 512 processes. It reaches what uid 10002 can: the profile, the
+  display and VNC socket, the pairing key, the viewer's password copy, and
+  over the network KOS's 4317 as a paired device; nothing of KOS's own
+  files. The extension's code is root's in the image. Policy shuts every
+  way in for another extension (`chrome://extensions`, the Web Store,
+  install sources, external extensions, themes and apps) and blocks
+  `chrome://flags` and downloads; a blocklist of every extension id with
+  KOS's allowed was tried and refused, since Chromium then drops the
+  command line's `--load-extension` too. A renderer exploit still reads
+  the sessions above; that is the cost.
+- **The viewer's password (M).** noVNC is served by websockify with HTTP
+  basic auth over both the page and its socket (user `kos`), checked in
+  constant time by a small plugin (`docker/browser/viewerauth.py`). The
+  password is a root-owned 0400 file on the host, read once by the
+  container's root at start and handed on as an open file to a 0400 copy
+  in the container's memory: never in an argument, KOS's env file or any
+  process's environment. Published on the VM's 127.0.0.1 only, reached
+  through `tailscale serve` over HTTPS and a policy that admits the
+  owner's devices alone; inside the compose network the container takes
+  6080 only from Docker's gateway (the port publish), so another container
+  there, KOS included, gets no answer. The VNC server listens on no port:
+  a unix socket mode 0600 of the same uid. Residual: no count of failed
+  tries; the tailnet is the bound on who may try. Use Chrome for the
+  viewer: Safari may not send basic auth on the viewer's WebSocket.
+- **What it reaches on the network (L).** A firewall set as root before
+  the capabilities go (`docker/browser/init.sh`) lets it out to KOS's own
+  address on the compose network, looked up at every start (the container
+  starts again whenever KOS does), on 4317 alone, and to the public
+  internet; it rejects every private, shared, link-local, tailnet and
+  multicast range, so not KOS's sites (4318), the Docker host's bridge
+  address, other containers, the cloud metadata service at 169.254.169.254
+  or the tailnet. IPv6 is off. `file://` is blocked by policy, so no page
+  or step reads its own disk. Assumed: the VM has no public address on an
+  interface of its own (Oracle maps it in the VCN), so traffic to it goes
+  out and back through the VCN's security list like anyone's; on a host
+  with a public address of its own, services bound to `0.0.0.0` there are
+  reachable from the browser, so bind them to 127.0.0.1 or the tailnet.
+  On 4317 it holds what any paired device holds less the panel: pairing by
+  code, the signed device socket for sessions; every other route needs the
+  dashboard token, which it does not have.
+- **Plain http to KOS (L).** The extension refuses plain http to anything
+  but loopback and the tailnet; the cloud browser reaches KOS at
+  `http://127.0.0.1:4317` in its own container, forwarded by socat to
+  `kos:4317` over the compose network's bridge, which never leaves the VM.
+  `cloud.json`, written by the image, sets that address, and only a
+  loopback one is read; a pairing link's address is replaced by it, the
+  code still the proof. Its sessions start through KOS's approvals by
+  default, since no one is at its screen to answer an ask there.
 
 ## Remembered browsers
 

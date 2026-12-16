@@ -46,6 +46,13 @@ describe("a paired computer, in words", () => {
     expect(describeDevice({ ...chrome, online: false, lastSeen: null })).toMatch(/Pair it from KOS for Chrome/);
   });
 
+  it("says the cloud browser is KOS's, watched in its viewer, and starts through the owner's approvals", () => {
+    const cloud: PairedDevice = { ...laptop, name: "Cloud browser", platform: "chrome", kind: "browser", os: "Linux", consent: "kos", cloud: true, permissions: { screen: false, input: false, tabs: true } };
+    expect(describeDevice(cloud)).toBe(
+      "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer · starts through your approvals",
+    );
+  });
+
   it("says a phone is a phone that only chats, and asks for no grants", () => {
     const phone: PairedDevice = { ...laptop, name: "Pocket", platform: "ios", kind: "phone", os: "18.1", permissions: { screen: false, input: false } };
     expect(describeDevice(phone)).toBe("Your phone, iOS 18.1, through KOS for iPhone · chat only, no computer use · online");
@@ -102,8 +109,8 @@ describe("a device's build, in words", () => {
 
 describe("the Devices panel", () => {
   it("lets the owner keep work they did not start off their computers", async () => {
-    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true } });
-    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: true, lan: false, autoUpdate: true });
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
+    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: true, lan: false, autoUpdate: true, browser: "cloud" });
     render(<DevicesPanel />);
     const toggle = await screen.findByRole("switch", { name: "Work you did not start may use a computer" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -114,7 +121,7 @@ describe("the Devices panel", () => {
   it("lists the computers and stops a session from here", async () => {
     vi.spyOn(api, "devices").mockResolvedValue({
       devices: [{ ...laptop, session: { conversation: "c", title: "Design", task: "t", until: Date.now() + 60_000, paused: false } }],
-      settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true },
+      settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" },
     });
     const stop = vi.spyOn(api, "stopDevice").mockResolvedValue({ stopped: true });
     render(<DevicesPanel />);
@@ -125,7 +132,7 @@ describe("the Devices panel", () => {
   });
 
   it("makes a code to pair with, and puts it away once a computer used it", async () => {
-    const devices = vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true } });
+    const devices = vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
     vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 10 * 60_000 });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<DevicesPanel />);
@@ -139,7 +146,7 @@ describe("the Devices panel", () => {
     expect(screen.getByText(/works once, for 10 more minutes/)).toBeTruthy();
     expect(screen.getByText(/In Chrome: open KOS for Chrome/)).toBeTruthy();
 
-    devices.mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true } });
+    devices.mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
     await vi.advanceTimersByTimeAsync(3_100);
     await waitFor(() => expect(screen.getByText("Paired Studio MacBook.")).toBeTruthy());
     expect(screen.queryByLabelText("Pairing code")).toBeNull();
@@ -148,15 +155,15 @@ describe("the Devices panel", () => {
 
   it("keeps phones on the Wi-Fi off until the owner turns them on, then says where and what to check", async () => {
     const lan = { on: true, forced: false, port: 4319, urls: ["https://192.168.1.20:4319"], pin: "PIN", words: "4F2A 91C3 77D0 1B5E" };
-    const devices = vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true }, lan: { ...lan, on: false, urls: [] } });
-    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: false, lan: true, autoUpdate: true });
+    const devices = vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" }, lan: { ...lan, on: false, urls: [] } });
+    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: false, lan: true, autoUpdate: true, browser: "cloud" });
     render(<DevicesPanel />);
     const toggle = await screen.findByRole("switch", { name: "Phones on this Wi-Fi" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText(/Off by default. On, KOS for iPhone/)).toBeTruthy();
     // Said before it is on, and while it is: the pairing page is the whole network's.
     expect(screen.getByText(/leave it off on a shared network/)).toBeTruthy();
-    devices.mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: true, autoUpdate: true }, lan });
+    devices.mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: true, autoUpdate: true, browser: "cloud" }, lan });
     fireEvent.click(toggle);
     expect(set).toHaveBeenCalledWith({ lan: true });
     expect(await screen.findByText(/https:\/\/192\.168\.1\.20:4319\. Your iPhone checks KOS shows 4F2A 91C3 77D0 1B5E/)).toBeTruthy();
@@ -172,9 +179,9 @@ describe("the Devices panel", () => {
       update: { state: "behind", build, reason: "signing", command: "cd app && scripts/signing.sh setup" },
     };
     const phone: PairedDevice = { ...laptop, id: "dev_2", name: "Pocket", kind: "phone", platform: "ios", update: { state: "behind", build, reason: "xcode" } };
-    vi.spyOn(api, "devices").mockResolvedValue({ devices: [mac, phone], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true } });
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [mac, phone], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
     const update = vi.spyOn(api, "updateDevice").mockResolvedValue({ update: { state: "updating", build } });
-    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: false, lan: false, autoUpdate: false });
+    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ askMinutes: 15, unattended: false, lan: false, autoUpdate: false, browser: "cloud" });
     render(<DevicesPanel />);
     expect(await screen.findByText(/Build aaaaaaa, built 3h ago · Signing is not set up/)).toBeTruthy();
     // The command is outside the row's press: selecting it, or Copy, does not open or close the row.
@@ -197,8 +204,35 @@ describe("the Devices panel", () => {
     expect(set).toHaveBeenCalledWith({ autoUpdate: false });
   });
 
+  it("makes a cloud browser's code apart from a device's, with its own steps", async () => {
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
+    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000 });
+    render(<DevicesPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add the cloud browser" }));
+    expect(made).toHaveBeenCalledWith(true);
+    expect(await screen.findByText(/It pairs as KOS's cloud browser/)).toBeTruthy();
+    expect(screen.queryByText("Open KOS for Mac")).toBeNull();
+  });
+
+  it("offers the browser KOS works in only once a Chrome is paired, and keeps the choice", async () => {
+    const settings = { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" as const };
+    const chrome: PairedDevice = { ...laptop, id: "dev_3", name: "Cloud browser", platform: "chrome", kind: "browser", cloud: true };
+    const devices = vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings });
+    const set = vi.spyOn(api, "setComputerSettings").mockResolvedValue({ ...settings, browser: "ask" });
+    const { unmount } = render(<DevicesPanel />);
+    expect(await screen.findByText("Sessions")).toBeTruthy();
+    expect(screen.queryByText("KOS works in")).toBeNull();
+    unmount();
+    devices.mockResolvedValue({ devices: [laptop, chrome], settings });
+    render(<DevicesPanel />);
+    expect(await screen.findByText("KOS works in")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "KOS works in" }));
+    fireEvent.click(screen.getByRole("option", { name: "Ask each time" }));
+    expect(set).toHaveBeenCalledWith({ browser: "ask" });
+  });
+
   it("offers a phone link with the code while phones may pair over Wi-Fi", async () => {
-    vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: true, autoUpdate: true } });
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: true, autoUpdate: true, browser: "cloud" } });
     vi.spyOn(api, "deviceCode").mockResolvedValue({
       code: "K7QX-M2PA",
       expiresAt: Date.now() + 10 * 60_000,
@@ -234,7 +268,7 @@ describe("a phone's notifications", () => {
   });
 
   it("keep the key's names on the Devices page, and pick the .p8 from the vault's secrets", async () => {
-    vi.spyOn(api, "devices").mockResolvedValue({ devices: [{ ...phone, push: { on: true, env: "sandbox" } }], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true }, push: off });
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [{ ...phone, push: { on: true, env: "sandbox" } }], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" }, push: off });
     vi.spyOn(secretsApi, "list").mockResolvedValue([]);
     // Every clock read is 20 ms on, so React yields between a commit and its
     // effects, as it does on a loaded machine: typing lands before they run.
@@ -251,7 +285,7 @@ describe("a phone's notifications", () => {
   });
 
   it("keep what the owner is typing when a saved value comes back for that field", async () => {
-    vi.spyOn(api, "devices").mockResolvedValue({ devices: [phone], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true }, push: off });
+    vi.spyOn(api, "devices").mockResolvedValue({ devices: [phone], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" }, push: off });
     vi.spyOn(secretsApi, "list").mockResolvedValue([]);
     vi.spyOn(api, "setPush").mockResolvedValue({ ...off, problem: "Push needs the bundle ID.", settings: { ...settings, keyId: "ABC123DEFG", teamId: "SAVEDELSEW" } });
     render(<DevicesPanel />);

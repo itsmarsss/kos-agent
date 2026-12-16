@@ -28,21 +28,24 @@ export interface PairingCode {
   expiresAt: number;
 }
 
+/** What a code pairs: any device, or KOS's cloud browser, a Chrome that is only ever a session target (docs/security.md, The cloud browser). */
+export type CodeKind = "device" | "cloud";
+
 export class PairingCodes {
   /** Open codes, normalized, to when each expires; oldest first. */
-  private readonly open = new Map<string, number>();
+  private readonly open = new Map<string, { expiresAt: number; kind: CodeKind }>();
   /** Wrong tries in the window: when, and from where. */
   private failures: { at: number; source: string }[] = [];
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  issue(): PairingCode {
+  issue(kind: CodeKind = "device"): PairingCode {
     this.sweep();
     while (this.open.size >= MAX_OPEN) this.open.delete(this.open.keys().next().value!);
     let raw = "";
     for (let i = 0; i < LENGTH; i++) raw += ALPHABET[randomInt(ALPHABET.length)];
     const expiresAt = this.now() + CODE_TTL_MS;
-    this.open.set(raw, expiresAt);
+    this.open.set(raw, { expiresAt, kind });
     return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt };
   }
 
@@ -57,6 +60,12 @@ export class PairingCodes {
   has(code: string): boolean {
     this.sweep();
     return this.open.has(normalize(code));
+  }
+
+  /** What an open code pairs, without spending it; undefined for a code that is not open. */
+  kindOf(code: string): CodeKind | undefined {
+    this.sweep();
+    return this.open.get(normalize(code))?.kind;
   }
 
   /**
@@ -82,6 +91,6 @@ export class PairingCodes {
 
   private sweep(): void {
     const now = this.now();
-    for (const [code, expiresAt] of this.open) if (expiresAt <= now) this.open.delete(code);
+    for (const [code, { expiresAt }] of this.open) if (expiresAt <= now) this.open.delete(code);
   }
 }

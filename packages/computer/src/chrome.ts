@@ -287,6 +287,7 @@ export class OwnerChrome implements BrowserElsewhere {
 
   describe(conversation: string): string {
     const device = this.deviceOf(conversation);
+    if (device && this.hub.isCloud(device)) return `KOS's cloud browser (${device.name})`;
     return `the owner's Chrome${device ? ` (${device.name})` : ""}`;
   }
 

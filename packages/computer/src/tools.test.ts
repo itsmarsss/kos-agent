@@ -173,6 +173,40 @@ describe("the computer tools", () => {
     expect(escalate({ task: "t" })).toBe(false);
   });
 
+  it("start a session with no Chrome named in the one the owner chose, and say which it is", async () => {
+    const { call, hub, module, tools } = setup();
+    const chromes = [
+      { name: "Chrome on macOS", cloud: false },
+      { name: "Cloud browser", cloud: true },
+    ].map(({ name, cloud }) => {
+      const fake = new FakeDevice();
+      fake.id = hub.pair({ code: hub.issueCode(cloud ? "cloud" : "device").code, name, platform: "chrome", publicKey: fake.publicKey }).device;
+      fake.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000 } }));
+      hub.accept(fake.socket);
+      fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "Linux" }, permissions: { tabs: true }, displays: [] });
+      return fake;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const devices = module.paired();
+    expect(devices).toMatch(/Chrome on macOS \(dev_[^)]+\): the owner's own Chrome/);
+    expect(devices).toMatch(/Cloud browser \(dev_[^)]+\): KOS's cloud browser, a Chromium beside KOS on its server/);
+    expect(devices).toContain("chrome.start with no `chrome` uses Cloud browser, KOS's cloud browser (the owner's choice in Settings, Devices)");
+    const started = textOf(await attendance.run(true, () => call("chrome.start", { task: "find a flight" })));
+    expect(chromes[1]!.calls[0]).toMatchObject({ method: "session.begin", params: { task: "find a flight" } });
+    expect(chromes[0]!.calls).toEqual([]);
+    expect(started).toMatch(/^Working in KOS's cloud browser \(Cloud browser\).*watch, take over or stop it in the cloud browser's viewer/s);
+    await call("chrome.end");
+    // The Chrome is pinned by id before the call is judged, so the yes and the run mean one device.
+    const stamp = tools.get("chrome.start")!.risk!.stamp!;
+    expect(await stamp({ task: "t" })).toEqual({ task: "t", chrome: chromes[1]!.id });
+    hub.updateSettings({ browser: "owner" });
+    expect(await stamp({ task: "t", chrome: chromes[1]!.id })).toEqual({ task: "t", chrome: chromes[1]!.id });
+    expect(await stamp({ task: "t" })).toEqual({ task: "t", chrome: chromes[0]!.id });
+    hub.updateSettings({ browser: "ask" });
+    expect(module.paired()).toContain("The owner chose to be asked which browser to use");
+    await expect(attendance.run(true, () => call("chrome.start", { task: "find a flight" }))).rejects.toThrow(/chose to be asked which browser.*Paired:/s);
+  });
+
   it("start a session the owner reads by the chat's title, and hand back the screen", async () => {
     const { call, pair } = setup();
     const fake = pair();

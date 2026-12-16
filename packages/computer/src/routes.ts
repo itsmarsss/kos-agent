@@ -66,7 +66,7 @@ export function deviceRoutes(
           // is a device id and KOS's public key.
           const anywhere = { "access-control-allow-origin": "*" };
           try {
-            return { ...ok(hub.pair({ code: body.code, name: body.name, platform: body.platform, publicKey: body.publicKey }, sourceOf(req))), headers: anywhere };
+            return { ...ok(hub.pair({ code: body.code, name: body.name, platform: body.platform, publicKey: body.publicKey, cloud: body.cloud }, sourceOf(req))), headers: anywhere };
           } catch (err) {
             if (err instanceof PairError) return { ...bad(err.status, err.message), headers: anywhere };
             throw err;
@@ -118,6 +118,7 @@ export function deviceRoutes(
           if (body.unattended !== undefined) patch.unattended = body.unattended === true;
           if (body.lan !== undefined) patch.lan = body.lan === true;
           if (body.autoUpdate !== undefined) patch.autoUpdate = body.autoUpdate === true;
+          if (body.browser !== undefined) patch.browser = body.browser as ComputerSettings["browser"];
           let next: ComputerSettings;
           try {
             next = hub.updateSettings(patch);
@@ -130,6 +131,8 @@ export function deviceRoutes(
         }
         case `POST ${PREFIX}/pairings`: {
           // While phones may pair over Wi-Fi, the code carries where and how a phone reaches KOS.
+          // KOS's cloud browser has a code of its own, so its pairing, not its word, makes it a session target only.
+          if (body.cloud === true) return ok(hub.issueCode("cloud"));
           const forPhone = lan?.pairing();
           return ok({ ...hub.issueCode(), ...(forPhone ? { lan: forPhone } : {}) });
         }

@@ -82,6 +82,18 @@ describe("the device routes", () => {
     expect(await routes.handle({ method: "GET", path: `${PREFIX}/nope` })).toBeUndefined();
   });
 
+  it("make a cloud browser's code, which pairs a Chrome as the cloud browser", async () => {
+    const hub = newHub();
+    const routes = deviceRoutes(() => hub, (id) => `chat ${id}`);
+    const { code } = (await routes.handle({ method: "POST", path: `${PREFIX}/pairings`, body: { cloud: true } }))!.body as { code: string };
+    const publicKey = rawPublicKey(generateKeyPairSync("ed25519").privateKey);
+    const mac = await routes.handle({ method: "POST", path: `${PREFIX}/pair`, body: { code, name: "Laptop", platform: "macos", publicKey } });
+    expect(mac?.status).toBe(400);
+    const paired = await routes.handle({ method: "POST", path: `${PREFIX}/pair`, body: { code, name: "Cloud browser", platform: "chrome", publicKey } });
+    expect(paired?.status).toBe(200);
+    expect(await routes.handle({ method: "GET", path: PREFIX })).toMatchObject({ body: { devices: [{ name: "Cloud browser", kind: "browser", cloud: true }] } });
+  });
+
   it("read and change the owner's settings", async () => {
     const hub = newHub();
     const routes = deviceRoutes(() => hub, (id) => id);
