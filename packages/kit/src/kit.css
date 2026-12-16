@@ -1053,3 +1053,86 @@ p.list-loading { padding: 4px 0; }
   .status-tile-label { grid-column: 1; grid-row: 1 / span 2; }
   .status-tile-detail { grid-column: 2; }
 }
+
+/* —— the page bar (PageBar.tsx): one 48 px row on every page, 52 on a phone, sticky, frosted —— */
+.page-bar {
+  --bar-h: 48px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--bar-h);
+  flex: none;
+  box-sizing: border-box;
+  border-bottom: 1px solid transparent;
+}
+/* The frosted ground on a layer of its own: a backdrop filter on the bar itself would make it the box its fixed menus are placed in. */
+.page-bar::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--bar-bleed, 0px)); z-index: -1; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid transparent; }
+/* No line at rest; a hairline once the page runs under it. */
+.page-bar.is-stuck::before { border-bottom-color: var(--line); }
+.page-bar-lead { display: contents; }
+.page-bar-lead:empty { display: none; }
+.page-bar .icon-btn, .page-bar-more { width: var(--control-h-sm, 30px); height: var(--control-h-sm, 30px); }
+.page-bar-back { margin-left: -4px; }
+/* The shell's menu button is the phone's; at a desk the sidebar is there. */
+.page-bar-menu { display: none; }
+.crumbs { flex: 1 1 auto; width: 0; min-width: 0; }
+.crumbs ol { display: flex; align-items: center; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.crumb { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; }
+.crumb:not(.crumb--here) { flex-shrink: 3; }
+.crumb-link { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 5px; margin-inline: -5px 0; border-radius: var(--r-sm); color: var(--muted); font-size: var(--text-md); font-weight: 500; white-space: nowrap; }
+.crumb-link > span { overflow: hidden; text-overflow: ellipsis; }
+:is(a, button).crumb-link { cursor: pointer; transition: background var(--hover), color var(--hover); }
+:is(a, button).crumb-link:hover { color: var(--text); background: var(--panel-2); }
+:is(a, button).crumb-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.crumb-sep { flex: none; padding-inline: 6px 7px; color: var(--faint); font-size: var(--text-md); }
+.crumb--here { flex: 0 1 auto; }
+.page-bar-title { display: flex; align-items: center; min-width: 0; margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.3; letter-spacing: 0; }
+.page-bar-title-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 5px; margin-left: -5px; border-radius: var(--r-sm); color: var(--text); cursor: pointer; transition: background var(--hover); }
+.page-bar-title-btn:hover { background: var(--panel-2); }
+.page-bar-title-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.page-bar-title-btn--still { cursor: default; }
+.page-bar-title-btn--still:hover { background: none; }
+.page-bar-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-bar-title .count { margin-left: 2px; font-size: var(--text-sm); }
+.page-bar-mark { display: inline-flex; flex: none; color: var(--muted); }
+.page-bar-caret { display: inline-flex; flex: none; color: var(--faint); transition: transform var(--hover); }
+.page-bar-title-btn[aria-expanded="true"] .page-bar-caret { transform: rotate(180deg); }
+.page-bar-rename { box-sizing: border-box; width: min(28rem, 100%); height: var(--control-h-sm, 30px); margin-left: -6px; padding: 0 6px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--panel); color: var(--text); font: inherit; font-size: var(--text-lg); font-weight: 600; outline: none; box-shadow: 0 0 0 3px var(--accent-dim); }
+.page-bar-acts { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
+.page-bar-acts > :is(.btn, .sel, .confirm-wrap > .btn, .chips button) { height: var(--control-h-sm, 30px); box-sizing: border-box; }
+.page-bar-acts > .btn { padding: 0 0.65rem; font-size: var(--text-base); }
+.page-bar-acts .btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-dim); }
+.page-bar-search { width: 14rem; }
+.page-bar-search .search-field-input { height: var(--control-h-sm, 30px); }
+.page-bar[data-narrow] .page-bar-wide { display: none; }
+.page-bar[data-narrow] .page-bar-search { width: 9rem; }
+
+/* One state that asks for attention (StatusChip): line on panel-2 with a state dot. */
+.status-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; }
+.status-chip .status-dot { width: 6px; height: 6px; }
+.status-chip--editing, .status-chip--saving { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: var(--accent-dim); }
+.status-chip--live { color: var(--ok); }
+.status-chip--needs { color: var(--warn); }
+.status-chip--failed { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.page-bar[data-narrow] .status-chip-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.page-bar[data-narrow] .status-chip { padding: 0; width: 22px; justify-content: center; }
+
+/* What a page is (DetailsCard), opened from its title. */
+.details-card { position: fixed; z-index: 130; width: min(22rem, calc(100vw - 16px)); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); outline: none; }
+.details-card-title { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.details-card-about { margin: 4px 0 0; color: var(--muted); line-height: 1.45; }
+.details-card-facts { display: grid; gap: 6px; margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.details-card-facts > div { display: grid; grid-template-columns: 6.5rem 1fr; gap: 8px; }
+.details-card-facts dt { color: var(--muted); }
+.details-card-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 860px) {
+  .page-bar { --bar-h: 52px; }
+  .page-bar-menu { display: inline-flex; }
+  /* A phone: the back or the menu, then the title alone; the parents are a long press on back. */
+  .page-bar .crumb:not(.crumb--here) { display: none; }
+}

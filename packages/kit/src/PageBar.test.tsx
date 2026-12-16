@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PageBar, PageBarShell, StatusChip } from "./PageBar.js";
+
+afterEach(cleanup);
+
+describe("the page bar's crumbs", () => {
+  it("links each parent and ends in the page's title, marked as the page", () => {
+    const toBakery = vi.fn();
+    render(<PageBar title="Ingredient costs" crumbs={[{ label: "Bakery", onClick: toBakery }, { label: "Artifacts", href: "#/artifacts" }]} />);
+    const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const items = nav.querySelectorAll("li");
+    expect([...items].map((li) => li.textContent?.replace("/", "").trim())).toEqual(["Bakery", "Artifacts", "Ingredient costs"]);
+    expect(items[2]!.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ingredient costs");
+    expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("href")).toBe("#/artifacts");
+    fireEvent.click(screen.getByRole("button", { name: "Bakery" }));
+    expect(toBakery).toHaveBeenCalledOnce();
+  });
+
+  it("draws back only when given one, and the shell's menu in its place otherwise", () => {
+    const shell = { menu: <button type="button" className="page-bar-menu">Menu</button> };
+    const { rerender } = render(
+      <PageBarShell.Provider value={shell}>
+        <PageBar title="Inbox" />
+      </PageBarShell.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: /^Back/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Menu" })).toBeTruthy();
+    const onBack = vi.fn();
+    rerender(
+      <PageBarShell.Provider value={shell}>
+        <PageBar title="Ingredient costs" back={{ label: "Back to Artifacts", onBack }} />
+      </PageBarShell.Provider>,
+    );
+    expect(screen.queryByRole("button", { name: "Menu" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Artifacts" }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it("lists the parents on a right click of back, without going back", () => {
+    const onBack = vi.fn();
+    render(<PageBar title="Models" back={{ label: "Back to Settings", onBack }} crumbs={[{ label: "Settings", href: "#/settings" }]} />);
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Back to Settings" }));
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toBeTruthy();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+});
+
+describe("the details card", () => {
+  const details = { about: "What each ingredient costs per loaf.", facts: [{ label: "Kind", value: "Sheet" }, { label: "Version", value: "8" }] };
+
+  it("opens from the title, takes the focus, and gives it back on Escape", () => {
+    render(<PageBar title="Ingredient costs" details={details} />);
+    const title = screen.getByRole("button", { name: /Ingredient costs/ });
+    expect(title.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(title, { detail: 1 });
+    const card = screen.getByRole("dialog", { name: "About Ingredient costs" });
+    expect(title.getAttribute("aria-expanded")).toBe("true");
+    expect(title.getAttribute("aria-controls")).toBe(card.id);
+    expect(document.activeElement).toBe(card);
+    expect(card.textContent).toContain("What each ingredient costs per loaf.");
+    expect(card.textContent).toContain("Sheet");
+    fireEvent.keyDown(card, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("shuts on a press away", () => {
+    render(<PageBar title="Ingredient costs" details={details} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ingredient costs/ }), { detail: 1 });
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is a plain title with no card to open when the page says nothing more", () => {
+    render(<PageBar title="Inbox" />);
+    expect(screen.queryByRole("button", { name: /Inbox/ })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Inbox");
+  });
+});
+
+describe("the overflow menu", () => {
+  it("holds the page's other verbs, Rename before the danger group", () => {
+    render(
+      <PageBar
+        title="Weekend menu"
+        onRename={vi.fn()}
+        menu={[
+          { label: "Duplicate", act: vi.fn() },
+          { label: "Move to trash", act: vi.fn(), danger: true, divided: true },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Duplicate", "Rename", "Move to trash"]);
+  });
+
+  it("keeps the narrow items out while the bar has room for them on its row", () => {
+    render(<PageBar title="Deck" menu={[{ label: "Notes", act: vi.fn(), narrow: true }, { label: "Export", act: vi.fn() }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(["Export"]);
+  });
+
+  it("is not drawn when there is nothing in it", () => {
+    render(<PageBar title="Usage" />);
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
+});
+
+describe("renaming in place", () => {
+  it("turns the title into a field on a double click: Enter saves, Escape puts it back", () => {
+    const onRename = vi.fn();
+    render(<PageBar title="Weekend menu" onRename={onRename} />);
+    fireEvent.doubleClick(screen.getByRole("heading", { level: 1 }));
+    const field = screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: "Holiday menu" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(onRename).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Weekend menu");
+    fireEvent.doubleClick(screen.getByRole("heading", { level: 1 }));
+    const again = screen.getByRole("textbox", { name: "Title" });
+    fireEvent.change(again, { target: { value: "  Holiday menu " } });
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(onRename).toHaveBeenCalledWith("Holiday menu");
+  });
+
+  it("starts from Rename in the menu too, and saves nothing unchanged", () => {
+    const onRename = vi.fn();
+    render(<PageBar title="Weekend menu" onRename={onRename} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Title" }), { key: "Enter" });
+    expect(onRename).not.toHaveBeenCalled();
+  });
+});
+
+describe("the status chip", () => {
+  it("says its state in words, as a status", () => {
+    render(<StatusChip tone="needs" />);
+    expect(screen.getByRole("status").textContent).toBe("Needs you");
+  });
+
+  it("is in the bar only when given one, and takes a word of the page's own", () => {
+    const { rerender } = render(<PageBar title="Weekend menu" />);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<PageBar title="Weekend menu" status={{ tone: "editing", word: "Editing, unsaved" }} />);
+    expect(screen.getByRole("status").textContent).toBe("Editing, unsaved");
+    expect(screen.getByRole("status").className).toContain("status-chip--editing");
+  });
+});
