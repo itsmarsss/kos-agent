@@ -153,11 +153,11 @@ export interface EditTold {
   /** The owner pressed or typed in the document since it loaded or last saved: a Done finishes only that. */
   touched?: boolean;
   /**
-   * A one-time mark minted by the dashboard for the owner's own trusted press
-   * of the bar's Undo or Redo: the frame hands it back with the save that
-   * follows, and that one save, within DONE_MS, is the owner's.
+   * The owner's own press of the bar's Undo or Redo (the click's isTrusted),
+   * for this artifact: kept in the dashboard, never sent into the frame, and
+   * spent on the one save that follows within DONE_MS.
    */
-  owner?: string;
+  owner?: { artifact: string };
 }
 
 /**
@@ -171,17 +171,17 @@ export const revealAllowed = (frame: Element, gestureAt: number, now: number = p
  * Whether a page's kos.save is the owner's: their hand is in the frame, or
  * the dashboard's own Done (pressed, or sent to finish before the frame goes)
  * asked for it a moment ago, after the owner's own presses or keys in the
- * document; or the owner pressed the bar's Undo or Redo a moment ago and
- * the save carries back the one-time mark the dashboard minted for that
- * press (`owner`). A page only looked at saves nothing as it goes. After
- * Discard or Edit from the dashboard, nothing but the owner's hand in the
- * frame saves. The caller spends what it lets through: one save each.
+ * document; or the owner's own trusted press of the bar's Undo or Redo on
+ * this artifact a moment ago (`owner`, held here and never in the frame). A
+ * page only looked at saves nothing as it goes. After Discard or Edit from
+ * the dashboard, nothing but the owner's hand in the frame saves. The caller
+ * spends what it lets through: one save each.
  */
-export const saveAllowed = (frame: Element, told: EditTold | undefined, now: number = performance.now(), owner?: unknown): boolean => {
+export const saveAllowed = (frame: Element, told: EditTold | undefined, now: number = performance.now(), artifact?: string): boolean => {
   if (ownerIn(frame)) return true;
   if (!told || now - told.at < 0 || now - told.at > DONE_MS) return false;
   if (told.action === "done") return told.touched === true;
-  return (told.action === "undo" || told.action === "redo") && typeof told.owner === "string" && owner === told.owner;
+  return (told.action === "undo" || told.action === "redo") && told.owner !== undefined && told.owner.artifact === artifact;
 };
 
 /**

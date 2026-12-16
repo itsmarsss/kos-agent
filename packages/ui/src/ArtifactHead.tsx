@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
 import type { PageSummary } from "./api.js";
 import { ConfirmButton } from "./kit.js";
@@ -52,23 +52,32 @@ export interface ArtifactHeadProps {
   ref?: Ref<HTMLElement>;
 }
 
-/** A row of an artifact's menu; `narrow` ones are on the viewer's row itself when there is room. */
+/** A row of an artifact's menu: the viewer's ⋯ or a gallery card's. */
 export interface MenuItem {
   label: string;
   act: () => void;
-  narrow?: boolean;
-  pressed?: boolean;
   /** A line above it: the start of another group. */
   divided?: boolean;
   danger?: boolean;
   /** What cannot be undone asks once, beside the item (ConfirmButton), with these words. */
   confirm?: string;
-  /** Only where a presenter sits at a screen and keyboard: away in a narrow window and on a touch screen. */
-  desk?: boolean;
 }
 
-/** Presenting with notes wants a screen and keys. */
-const atDesk = (): boolean => typeof window.matchMedia !== "function" || !window.matchMedia("(hover: none) and (pointer: coarse), (max-width: 900px)").matches;
+/** Presenting with notes wants a screen and keys: not on a touch screen with no pointer, nor in a window narrower than the presenter's two columns. */
+const DESK = "(hover: none) and (pointer: coarse), (max-width: 900px)";
+
+/** Whether the window is a desk's now, as it is resized or turned. */
+function useAtDesk(): boolean {
+  const query = typeof window.matchMedia === "function" ? window.matchMedia(DESK) : null;
+  const [desk, setDesk] = useState(() => !query?.matches);
+  useEffect(() => {
+    if (!query) return;
+    const read = (): void => setDesk(!query.matches);
+    query.addEventListener("change", read);
+    return () => query.removeEventListener("change", read);
+  }, [query?.media]);
+  return desk;
+}
 
 /** How long "Saved" stays after a save, before the chip goes. */
 export const SAVED_MS = 2000;
@@ -109,6 +118,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
   const editing = edit?.editing === true;
   const canEdit = edit !== undefined;
   const steering = deck !== undefined && !deck.reading;
+  const atDesk = useAtDesk();
   // In the trash it is only looked at: no versions to restore, nothing to ask.
   const trashed = record.trashedAt !== undefined;
 
@@ -121,7 +131,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
   } else {
     if (steering) items.push({ label: "Notes", act: () => props.onDeck("notes"), narrow: true, checked: deck.notes }, { label: "All slides", act: () => props.onDeck("grid"), narrow: true, checked: deck.grid });
     if (props.onPresent && canEdit) items.push({ label: "Present", act: props.onPresent, narrow: true });
-    if (props.onPresentNotes && atDesk()) items.push({ label: "Present with notes", act: props.onPresentNotes });
+    if (props.onPresentNotes && atDesk) items.push({ label: "Present with notes", act: props.onPresentNotes });
     if (!trashed) items.push({ label: "History", act: props.onHistory, narrow: true });
     if (props.onAsk) items.push({ label: "Ask KOS", act: props.onAsk, narrow: true });
   }
@@ -254,31 +264,29 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
 }
 
 /**
- * An artifact's menu: what it is about, then what can be done with it. The
- * viewer's row puts there what it has no room for; a gallery card, its
- * management. Fixed to the window, so no card or list clips it.
+ * A gallery card's menu: what can be done with the artifact. Fixed to the
+ * window, so no card or list clips it.
  */
-export function ArtifactMenu({ about, items, label = "More", className }: { about?: string; items: MenuItem[]; label?: string; className?: string }): ReactElement | null {
+export function ArtifactMenu({ items, label = "More", className }: { items: MenuItem[]; label?: string; className?: string }): ReactElement | null {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<CSSProperties>({});
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const aboutId = useId();
   // Escape closes it here and gives the focus back to its button.
   const close = (refocus: boolean): void => {
     setOpen(false);
     if (refocus) button.current?.focus();
   };
   useDismiss(open, () => close(false), { inside: [wrap], escape: false });
-  // The focus moves into it as it opens, onto the first item the row has no room for.
+  // The focus moves into it as it opens, onto its first item.
   useEffect(() => {
-    if (open) visible()[0]?.focus();
+    if (open) rows()[0]?.focus();
   }, [open]);
-  if (!about && !items.length) return null;
-  const visible = (): HTMLElement[] => [...(list.current?.querySelectorAll<HTMLElement>("[role^='menuitem']") ?? [])].filter((el) => getComputedStyle(el).display !== "none");
+  if (!items.length) return null;
+  const rows = (): HTMLElement[] => [...(list.current?.querySelectorAll<HTMLElement>("[role^='menuitem']") ?? [])];
   const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
-    const all = visible();
+    const all = rows();
     const at = all.indexOf(document.activeElement as HTMLElement);
     const go = (i: number): void => {
       e.preventDefault();
@@ -299,24 +307,17 @@ export function ArtifactMenu({ about, items, label = "More", className }: { abou
     if (r) setPlace({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
     setOpen((v) => !v);
   };
-  // Only the narrow ones: the menu has nothing more to say wider when it holds no description and nothing else.
-  const wideEmpty = !about && items.every((i) => i.narrow);
   return (
-    <div className={`artifact-view-menu-wrap${wideEmpty ? " artifact-view-narrow" : ""}${className ? ` ${className}` : ""}`} ref={wrap}>
+    <div className={`artifact-view-menu-wrap${className ? ` ${className}` : ""}`} ref={wrap}>
       <IconButton ref={button} className="artifact-view-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
         <MoreIcon title="" />
       </IconButton>
       <AnimatePresence>
         {open && (
           <m.div className="kos-menu artifact-view-menu" style={place} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={keys}>
-            {about && (
-              <p className="artifact-view-about" id={aboutId}>
-                {about}
-              </p>
-            )}
-            <div role="menu" aria-label={label} ref={list} {...(about ? { "aria-describedby": aboutId } : {})}>
+            <div role="menu" aria-label={label} ref={list}>
               {items.map((item) => {
-                const cls = ["kos-menu-row", item.narrow && "artifact-view-narrow", item.desk && "artifact-view-desk", item.divided && "is-divided", item.danger && "is-danger"].filter(Boolean).join(" ");
+                const cls = ["kos-menu-row", item.divided && "is-divided", item.danger && "is-danger"].filter(Boolean).join(" ");
                 const act = (): void => {
                   close(false);
                   item.act();
@@ -324,15 +325,7 @@ export function ArtifactMenu({ about, items, label = "More", className }: { abou
                 return item.confirm ? (
                   <ConfirmButton key={item.label} role="menuitem" className={cls} label={item.label} text={item.confirm} onConfirm={act} />
                 ) : (
-                  <button
-                    key={item.label}
-                    type="button"
-                    tabIndex={-1}
-                    role={item.pressed === undefined ? "menuitem" : "menuitemcheckbox"}
-                    {...(item.pressed === undefined ? {} : { "aria-checked": item.pressed })}
-                    className={cls}
-                    onClick={act}
-                  >
+                  <button key={item.label} type="button" tabIndex={-1} role="menuitem" className={cls} onClick={act}>
                     {item.label}
                   </button>
                 );

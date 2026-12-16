@@ -338,7 +338,8 @@ export function BuildsPage({
       {builds && builds.length === 0 && (
         <EmptyState title="Nothing running">
           KOS starts one when a piece of work is bigger than editing a file, and it
-          appears here while it works.
+          appears here while it works. A build works in a folder of its own; any
+          command outside that folder asks you first.
         </EmptyState>
       )}
 

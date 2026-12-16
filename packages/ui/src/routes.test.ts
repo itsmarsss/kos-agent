@@ -171,3 +171,12 @@ describe("a page as a place to go back to", () => {
     expect(placeWords(parseRoute("#/home"))).toBe("Overview");
   });
 });
+
+describe("the artifacts' trash", () => {
+  it("is a view of the gallery by its own address, and an artifact called trash is still that artifact", () => {
+    expect(parseRoute("#/artifacts?view=trash")).toEqual({ name: "artifacts", trash: true });
+    expect(hrefFor({ name: "artifacts", trash: true })).toBe("#/artifacts?view=trash");
+    expect(parseRoute("#/artifacts/trash")).toEqual({ name: "artifacts", id: "trash" });
+    expect(parseRoute(hrefFor({ name: "artifacts", id: "trash" }))).toEqual({ name: "artifacts", id: "trash" });
+  });
+});

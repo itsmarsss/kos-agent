@@ -7353,13 +7353,7 @@ html.has-presenter { overflow: hidden; }
 .artifact-view-count { min-width: 5.5ch; text-align: center; color: var(--text); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; }
 .artifact-view-menu-wrap { flex: none; }
 .artifact-view-menu { z-index: 60; transform-origin: top right; }
-.artifact-view-menu button[aria-checked="true"] { color: var(--accent); }
 .artifact-view-menu [role="menu"] { display: flex; flex-direction: column; }
-.artifact-view-about { margin: 0 0 3px; padding: 6px 8px 9px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; border-bottom: 1px solid var(--line); }
-/* Wider, the row holds these itself. */
-.artifact-view-menu button.artifact-view-narrow, .artifact-view-menu-wrap.artifact-view-narrow { display: none; }
-/* Presenting with notes wants a screen and keys: away on a touch screen with no pointer, and in a window narrower than the presenter's two columns. */
-@media (hover: none) and (pointer: coarse), (max-width: 900px) { .artifact-view-menu button.artifact-view-desk { display: none; } }
 .artifact-view-loading { display: flex; flex-direction: column; gap: 10px; }
 .artifact-ask-edit { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 .artifact-ask-edit label { color: var(--muted); font-size: var(--text-base); }
@@ -7534,7 +7528,7 @@ html.has-presenter { overflow: hidden; }
 .finder-toolbar.page-bar { flex-wrap: nowrap; gap: 0.4rem; min-height: 0; padding: 0 0.6rem; border-bottom: 0; }
 .finder-bar .finder-nav { flex: none; gap: 0.1rem; }
 .finder-bar .finder-tools { flex: 0 1 auto; }
-.finder-bar.has-places .crumbs { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.finder-bar.has-places .page-bar-where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .finder-bar.has-places .finder-places { flex: 1 1 auto; min-width: 0; }
 .finder-search-in { flex: none; padding: 0 0.6rem 0.45rem; }
 
@@ -7943,7 +7937,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   .finder-tools-narrow { display: contents; }
   .finder-search { display: none; }
   .finder-toolbar.is-searching .finder-title { display: none; }
-  .finder-bar.is-searching :is(.crumbs, .finder-places) { display: none; }
+  .finder-bar.is-searching :is(.page-bar-where, .finder-places) { display: none; }
   .finder-toolbar.is-searching .finder-tools { flex: 1 1 auto; }
   .finder-toolbar.is-searching .finder-search { display: flex; flex: 1 1 auto; min-width: 0; }
   .finder-gallery { grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr)); gap: 0.1rem; padding: 0.35rem; }
@@ -8597,3 +8591,6 @@ img.ov-shape { object-fit: fill; }
 .project-panel .pane-head-top { min-height: 48px; align-items: center; }
 /* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
 .chats-rail-bar { margin-left: -8px; }
+
+/* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
+.page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }

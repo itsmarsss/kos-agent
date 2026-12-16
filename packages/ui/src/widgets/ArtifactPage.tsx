@@ -624,7 +624,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
       }
       if (m.method === "save") {
         // A save is the owner's edit, so it comes with the owner's hand in this frame, or just after the dashboard's own Done: once.
-        if (!saveAllowed(frame.current, sent.current, performance.now(), (args as { owner?: unknown }).owner)) return reply(m.id, { error: page.kind === "doc" ? "a save comes from the owner: type in the doc, or press Done" : "a save comes from the owner: press Save, or edit a cell" });
+        if (!saveAllowed(frame.current, sent.current, performance.now(), record.id)) return reply(m.id, { error: page.kind === "doc" ? "a save comes from the owner: type in the doc, or press Done" : "a save comes from the owner: press Save, or edit a cell" });
         sent.current = undefined;
         gestures.current.since = performance.now();
         api.savePage(record.id, args.edit, base.current).then(
@@ -720,15 +720,15 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     (action: EditTold["action"], trusted = false) => {
       // A Done opens a save only for what the owner's hand did in this document since it loaded or last saved.
       const touched = gestures.current.at > gestures.current.since;
-      // The owner's own Undo or Redo: one save after it is theirs, by a mark only this dashboard mints and spends once.
-      const owner = trusted && (action === "undo" || action === "redo") ? crypto.randomUUID() : undefined;
+      // The owner's own Undo or Redo, on this artifact: the one save after it is theirs. Kept here, never told to the frame.
+      const owner = trusted && (action === "undo" || action === "redo") ? { artifact: record.id } : undefined;
       sent.current = { action, at: performance.now(), ...(action === "done" && touched ? { touched } : {}), ...(owner ? { owner } : {}) };
       if (action === "edit") editing.current = true;
       // Discard always ends it, as Done does before the doc began; a Done after, whose save may be refused, waits on the doc's word.
       else if (action === "discard" || (action === "done" && !framed.current)) editing.current = false;
-      pageWindow()?.postMessage({ __kos: "edit-do", action, ...(owner ? { owner } : {}) }, "*");
+      pageWindow()?.postMessage({ __kos: "edit-do", action }, "*");
     },
-    [pageWindow],
+    [pageWindow, record.id],
   );
   const settle = useCallback((): Promise<void> => {
     const now = editRef.current;

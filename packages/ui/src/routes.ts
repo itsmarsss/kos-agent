@@ -132,9 +132,8 @@ export function parseRoute(hash: string): Route {
   ) {
     return { name: "history" };
   }
-  if (path === "/artifacts") return { name: "artifacts" };
-  // The trash, an address of its own so Back leaves it; an artifact is never named "trash" in the address.
-  if (path === "/artifacts/trash") return { name: "artifacts", trash: true };
+  // The trash, an address of its own so Back leaves it, as a view of the gallery: no artifact's id can take it.
+  if (path === "/artifacts") return new URLSearchParams(hash.split("?")[1] ?? "").get("view") === "trash" ? { name: "artifacts", trash: true } : { name: "artifacts" };
   const artifact = path.match(/^\/artifacts\/([^/]+)$/);
   if (artifact?.[1]) return { name: "artifacts", id: decodeURIComponent(artifact[1]) };
   const page = path.match(/^\/page\/([^/]+)$/);
@@ -149,7 +148,7 @@ export function hrefFor(route: Route): string {
     case "page":
       return `#/page/${encodeURIComponent(route.id)}`;
     case "artifacts":
-      return route.id ? `#/artifacts/${encodeURIComponent(route.id)}` : route.trash ? "#/artifacts/trash" : "#/artifacts";
+      return route.id ? `#/artifacts/${encodeURIComponent(route.id)}` : route.trash ? "#/artifacts?view=trash" : "#/artifacts";
     case "project":
       return route.id
         ? `#/project/${encodeURIComponent(route.slug)}/${encodeURIComponent(route.id)}`

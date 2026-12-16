@@ -1100,7 +1100,7 @@ export function App(): React.ReactElement {
     return shell(
       <>
         <PageBar
-          title={activePage?.record.title ?? ""}
+          title={activePage?.record.title ?? "Page"}
           crumbs={pageCrumbs}
           {...(pageBack(hrefFor(back)) ? { back: pageBack(hrefFor(back))! } : {})}
           {...(activePage

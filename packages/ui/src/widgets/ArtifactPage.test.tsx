@@ -178,7 +178,7 @@ describe("the page's frame", () => {
     expect(save).toHaveBeenLastCalledWith("budget", edit, 2);
   });
 
-  it("lets the owner's bar Undo save once, by the mark it minted, and refuses a forged or replayed one", async () => {
+  it("lets the owner's own bar Undo save once, never telling the frame, and refuses a replay, a forged mark or a late save", async () => {
     const save = vi.spyOn(api, "savePage").mockResolvedValue({ ...record, updatedAt: 2 });
     const handle = { current: null as ArtifactHandle | null };
     render(<ArtifactPage ref={handle} record={record} page={page} />);
@@ -188,31 +188,32 @@ describe("the page's frame", () => {
     const told = vi.spyOn(pageWin, "postMessage");
     hand(false);
     const edit = { doc: "<p>undone</p>" };
-    const saveWith = async (id: number, owner?: string): Promise<void> =>
+    const saveFromFrame = async (id: number, extra: Record<string, unknown> = {}): Promise<void> =>
       act(async () => {
-        window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "call", id, method: "save", args: { edit, ...(owner ? { owner } : {}) } } }));
+        window.dispatchEvent(new MessageEvent("message", { source: pageWin, data: { __kos: "call", id, method: "save", args: { edit, ...extra } } }));
         await Promise.resolve();
       });
-    // A press the browser did not mark as the owner's mints nothing.
+    // A press the browser did not mark as the owner's lets nothing through, whatever the frame sends with its save.
     act(() => handle.current!.edit("undo", false));
-    expect(told).toHaveBeenLastCalledWith({ __kos: "edit-do", action: "undo" }, "*");
-    await saveWith(30);
+    await saveFromFrame(30, { owner: { artifact: record.id } });
     expect(save).not.toHaveBeenCalled();
+    // The owner's own press: the frame is told only to undo; no mark goes into it.
     act(() => handle.current!.edit("undo", true));
-    const mark = (told.mock.lastCall![0] as { owner?: string }).owner;
-    expect(mark).toMatch(/^[0-9a-f-]{36}$/);
-    // A mark the page made up is refused.
-    await saveWith(31, "00000000-0000-4000-8000-000000000000");
-    expect(save).not.toHaveBeenCalled();
-    // The one the dashboard minted is the owner's: one save.
-    await saveWith(32, mark);
+    expect(told).toHaveBeenLastCalledWith({ __kos: "edit-do", action: "undo" }, "*");
+    await saveFromFrame(31);
     expect(save).toHaveBeenCalledTimes(1);
-    // Spent: the same mark again is refused.
-    await saveWith(33, mark);
+    // Spent: a second save in the same moment is refused.
+    await saveFromFrame(32);
+    expect(save).toHaveBeenCalledTimes(1);
+    // Late: past DONE_MS the press is no longer the owner's word for a save.
+    const now = performance.now();
+    act(() => handle.current!.edit("redo", true));
+    vi.spyOn(performance, "now").mockReturnValue(now + DONE_MS + 50);
+    await saveFromFrame(33);
     expect(save).toHaveBeenCalledTimes(1);
   });
 
-    it("says when a save lost to a newer version, and offers to reload", async () => {
+  it("says when a save lost to a newer version, and offers to reload", async () => {
     vi.spyOn(api, "savePage").mockRejectedValue(new SaveConflict("This artifact changed after it was opened."));
     const reload = vi.fn();
     const { el, pageWin } = await frame(reload);

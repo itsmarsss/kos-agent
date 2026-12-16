@@ -269,6 +269,7 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
         {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
         <m.div className="set-pane" key={active} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
           <View sub={inner} />
+          {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
         </m.div>
       </div>
     </div>

@@ -7,17 +7,22 @@ import { PageBar, PageBarShell, StatusChip } from "./PageBar.js";
 afterEach(cleanup);
 
 describe("the page bar's crumbs", () => {
-  it("links each parent and ends in the page's title, marked as the page", () => {
+  it("links each parent, then the page's title as its heading, outside the breadcrumb landmark", () => {
     const toBakery = vi.fn();
     render(<PageBar title="Ingredient costs" crumbs={[{ label: "Bakery", onClick: toBakery }, { label: "Artifacts", href: "#/artifacts" }]} />);
     const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
-    const items = nav.querySelectorAll("li");
-    expect([...items].map((li) => li.textContent?.replace("/", "").trim())).toEqual(["Bakery", "Artifacts", "Ingredient costs"]);
-    expect(items[2]!.getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ingredient costs");
+    expect([...nav.querySelectorAll("li")].map((li) => li.textContent?.replace("/", "").trim())).toEqual(["Bakery", "Artifacts"]);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe("Ingredient costs");
+    expect(nav.contains(heading)).toBe(false);
     expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("href")).toBe("#/artifacts");
     fireEvent.click(screen.getByRole("button", { name: "Bakery" }));
     expect(toBakery).toHaveBeenCalledOnce();
+  });
+
+  it("draws no breadcrumb landmark for a page with no parents", () => {
+    render(<PageBar title="Inbox" />);
+    expect(screen.queryByRole("navigation")).toBeNull();
   });
 
   it("draws back only when given one, and the shell's menu in its place otherwise", () => {
@@ -172,6 +177,12 @@ describe("a narrow bar", () => {
 });
 
 describe("the status chip", () => {
+  it("opens the details card when its state says more there", () => {
+    render(<PageBar title="Weekend menu" status={{ tone: "warn", word: "Read outside text", opensDetails: true }} details={{ about: "It read a web page.", children: <button type="button">Trust this chat again</button> }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Read outside text" }));
+    expect(screen.getByRole("dialog", { name: "About Weekend menu" }).textContent).toContain("Trust this chat again");
+  });
+
   it("says its state in words, as a status", () => {
     render(<StatusChip tone="needs" />);
     expect(screen.getByRole("status").textContent).toBe("Needs you");

@@ -293,6 +293,33 @@ describe("a blob's work for a project", () => {
     }
   });
 
+  it("says on its bar that it read outside text, and opens its trust from there", async () => {
+    serve(() => ({ events: [] }));
+    const tainted: Conversation = { ...asked, id: "c-read", title: "Read the web", blob: undefined, tainted: "a web page" };
+    render(
+      <ChatsPage
+        conversations={[tainted]}
+        projects={[career]}
+        activeId={tainted.id}
+        pendingApprovals={new Set()}
+        approvals={[]}
+        deciding={new Set()}
+        agents={[]}
+        onOpenAgent={() => undefined}
+        crons={[]}
+        onEditCron={() => undefined}
+        onOpen={() => undefined}
+        onOpenProject={() => undefined}
+        onAside={() => undefined}
+        onNotice={() => undefined}
+        onChanged={() => undefined}
+        onDecide={() => undefined}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Read outside text" }));
+    expect(screen.getByRole("dialog", { name: "About Read the web" }).querySelector(".kos-chat-flags")).toBeTruthy();
+  });
+
   it("is not among the chats of the project that asked", async () => {
     scoped({ project: "interview_prep" });
     const rail = await screen.findByRole("complementary", { name: "Chats in this project" });

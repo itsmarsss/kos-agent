@@ -335,6 +335,7 @@ export function ArtifactsPage({
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />
+      {inTrash && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
@@ -680,7 +681,7 @@ export function ArtifactViewer({
           onDeck={(action) => frame.current?.deck(action)}
         />
       ) : (
-        <PageBar title="" crumbs={[{ label: "Artifacts", href: "#/artifacts" }]} className="artifact-view-head is-loading" />
+        <PageBar title="Artifact" crumbs={[{ label: "Artifacts", href: "#/artifacts" }]} className="artifact-view-head is-loading" />
       )}
       {asking && record && (
         <form

@@ -13,8 +13,8 @@ import { useDismiss } from "./useDismiss.js";
  * The one head every page has: a 48 px bar (52 on a phone) that says where
  * the page sits and what can be done on it, and sticks as the page scrolls.
  *
- * Back, only when the page was opened from another; a breadcrumb that ends
- * in the page's own title; one status chip, only while something asks for
+ * Back, only when the page was opened from another; the page's parents as a
+ * breadcrumb, then its own title; one status chip, only while something asks for
  * attention; then the actions, the primary last, and a ⋯ for the rest. What
  * a page used to say under its title (a sentence, a kind, a version, a time)
  * is in a details card the title opens. Nine heads had grown, at four title
@@ -35,10 +35,10 @@ export interface Crumb {
 }
 
 /** What asks for attention now; nothing else earns a chip. */
-export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "failed";
+export type StatusTone = "saving" | "saved" | "editing" | "working" | "live" | "needs" | "warn" | "failed";
 
-const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", failed: "Failed" };
-const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", failed: "error" };
+const TONE_WORDS: Record<StatusTone, string> = { saving: "Saving", saved: "Saved", editing: "Editing", working: "Working", live: "Live", needs: "Needs you", warn: "Check", failed: "Failed" };
+const TONE_DOTS: Record<StatusTone, DotState> = { saving: "working", saved: "on", editing: "unread", working: "working", live: "on", needs: "needs-you", warn: "needs-you", failed: "error" };
 
 /** A row of the ⋯ menu. `narrow` ones are on the bar's row itself while it has the room, and in the menu only when it does not. */
 export interface OverflowItem extends MenuItem {
@@ -83,7 +83,8 @@ export interface PageBarProps {
   back?: { label: string; onBack: () => void };
   /** The page's own control before the crumbs (the chats' list toggle). */
   lead?: ReactNode;
-  status?: { tone: StatusTone; word?: string };
+  /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
+  status?: { tone: StatusTone; word?: string; opensDetails?: boolean };
   details?: PageDetails;
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
@@ -106,6 +107,7 @@ export function PageBar(props: PageBarProps): ReactElement {
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   /** Narrow, the search is a button until pressed, then the field in the title's place. */
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
@@ -133,15 +135,16 @@ export function PageBar(props: PageBarProps): ReactElement {
         {back ? <BackButton back={back} crumbs={crumbs} /> : shell.menu}
         {props.lead}
       </div>
-      <Crumbs crumbs={crumbs}>
+      <div className="page-bar-where">
+        {crumbs.length > 0 && <Crumbs crumbs={crumbs} />}
         {renaming && onRename ? (
           <RenameField title={title} onRename={onRename} onDone={endRename} />
         ) : (
-          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} onRename={onRename ? () => setRenaming(true) : undefined} />
+          <Title title={title} mark={props.mark} count={props.count} hint={props.hint} details={details} open={cardOpen} setOpen={setCardOpen} onRename={onRename ? () => setRenaming(true) : undefined} />
         )}
-        {/* The one state that asks for attention, right after what it is about. */}
-        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} />}
-      </Crumbs>
+        {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
+        {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+      </div>
       <div className="page-bar-acts">
         {props.search &&
           (narrow && !searching ? (
@@ -159,48 +162,59 @@ export function PageBar(props: PageBarProps): ReactElement {
   );
 }
 
-/** The breadcrumb: each parent a link, "/" between, and the page itself last. */
-export function Crumbs({ crumbs, label = "Breadcrumb", children }: { crumbs: Crumb[]; label?: string; children: ReactNode }): ReactElement {
+/** The page's parents, the root first, each a link (or a press), "/" after each: the title follows it, outside the landmark. */
+export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; label?: string }): ReactElement {
   return (
     <nav className="crumbs" aria-label={label}>
       <ol>
-        {crumbs.map((c, i) => (
-          <li key={`${i}:${c.label}`} className="crumb">
-            {c.href ? (
-              <a className="crumb-link" href={c.href} onClick={c.onClick ? (e) => (e.preventDefault(), c.onClick!()) : undefined}>
-                {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
-                <span>{c.label}</span>
-              </a>
-            ) : c.onClick ? (
-              <button type="button" className="crumb-link" onClick={c.onClick}>
-                {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
-                <span>{c.label}</span>
-              </button>
-            ) : (
-              <span className="crumb-link">
-                {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
-                <span>{c.label}</span>
+        {crumbs.map((c, i) => {
+          const words = (
+            <>
+              {c.mark && <span className="crumb-mark" aria-hidden="true">{c.mark}</span>}
+              <span>{c.label}</span>
+            </>
+          );
+          return (
+            <li key={`${i}:${c.label}`} className="crumb">
+              {c.href ? (
+                <a className="crumb-link" href={c.href} onClick={c.onClick ? (e) => (e.preventDefault(), c.onClick!()) : undefined}>
+                  {words}
+                </a>
+              ) : c.onClick ? (
+                <button type="button" className="crumb-link" onClick={c.onClick}>
+                  {words}
+                </button>
+              ) : (
+                <span className="crumb-link crumb-link--still">{words}</span>
+              )}
+              <span className="crumb-sep" aria-hidden="true">
+                /
               </span>
-            )}
-            <span className="crumb-sep" aria-hidden="true">
-              /
-            </span>
-          </li>
-        ))}
-        <li className="crumb crumb--here" aria-current="page">
-          {children}
-        </li>
+            </li>
+          );
+        })}
       </ol>
     </nav>
   );
 }
 
 /** One state that asks for attention, as a chip: a dot and its word, said to a screen reader as it changes. */
-export function StatusChip({ tone, word }: { tone: StatusTone; word?: string | undefined }): ReactElement {
-  return (
-    <span className={`status-chip status-chip--${tone}`} role="status">
+export function StatusChip({ tone, word, onOpen }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void }): ReactElement {
+  const inner = (
+    <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
       <span className="status-chip-word">{word ?? TONE_WORDS[tone]}</span>
+    </>
+  );
+  return onOpen ? (
+    <span role="status" className="status-chip-wrap">
+      <button type="button" className={`status-chip status-chip--${tone} status-chip--opens`} aria-haspopup="dialog" onClick={onOpen}>
+        {inner}
+      </button>
+    </span>
+  ) : (
+    <span className={`status-chip status-chip--${tone}`} role="status">
+      {inner}
     </span>
   );
 }
@@ -221,8 +235,7 @@ export function OverflowMenu({ items, label = "More", children }: { items: MenuI
   );
 }
 
-function Title({ title, mark, count, hint, details, onRename }: { title: string; mark: ReactNode; count: number | undefined; hint: string | undefined; details: PageDetails | undefined; onRename: (() => void) | undefined }): ReactElement {
-  const [open, setOpen] = useState(false);
+function Title({ title, mark, count, hint, details, open, setOpen, onRename }: { title: string; mark: ReactNode; count: number | undefined; hint: string | undefined; details: PageDetails | undefined; open: boolean; setOpen: (open: boolean | ((was: boolean) => boolean)) => void; onRename: (() => void) | undefined }): ReactElement {
   const button = useRef<HTMLButtonElement>(null);
   const cardId = useId();
   const words = (
@@ -230,7 +243,12 @@ function Title({ title, mark, count, hint, details, onRename }: { title: string;
       {mark && <span className="page-bar-mark">{mark}</span>}
       <span className="page-bar-title-text">{title}</span>
       {count !== undefined && <Count n={count} />}
-      {hint && details && <span className="page-bar-hint">{hint}</span>}
+      {/* Seen, not read: the card it opens says the whole of it. */}
+      {hint && details && (
+        <span className="page-bar-hint" aria-hidden="true">
+          {hint}
+        </span>
+      )}
     </>
   );
   const rename = onRename
