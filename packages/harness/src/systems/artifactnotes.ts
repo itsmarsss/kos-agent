@@ -188,6 +188,12 @@ export class ArtifactNotes {
     return gone;
   }
 
+  /** The notes of every artifact that is gone (deleted while KOS was not running to hear it): none may reattach to a later artifact of the same id. */
+  sweep(exists: (artifact: string) => boolean): void {
+    const artifacts = (this.db.prepare(`SELECT DISTINCT artifact FROM artifact_notes`).all() as { artifact: string }[]).map((r) => r.artifact);
+    for (const artifact of artifacts) if (!exists(artifact)) this.forget(artifact);
+  }
+
   /** Every note on an artifact deleted for good. */
   forget(artifact: string): void {
     this.db.transaction(() => {

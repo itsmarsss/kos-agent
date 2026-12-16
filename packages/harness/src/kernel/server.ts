@@ -1922,8 +1922,6 @@ export async function handleApiRequest(
     const audit = (result: string, isError: boolean): void => void kernel.audit.record({ tool: `artifact.${verb}`, args, result, isError, userId: kernel.profile.ownerId });
     try {
       const done = authoring.run({ kind: "owner" }, () => manageArtifact(kernel.pages, id, verb, body));
-      // Deleted for good: its notes go with it.
-      if (verb === "delete") kernel.notes.forget(id);
       audit(JSON.stringify(done), false);
       return ok(done);
     } catch (err) {

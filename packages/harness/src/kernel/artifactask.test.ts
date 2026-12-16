@@ -159,4 +159,22 @@ describe("asking KOS about an artifact, and notes on it", () => {
     expect(res.status).toBe(200);
     expect(kernel.notes.list("q3")).toEqual([]);
   });
+
+  it("lets notes go with an artifact deleted for good, so a new one of the same id starts with none", async () => {
+    await boot([]);
+    await post("/api/artifacts/q3/notes", { anchor: { part: "growth" }, text: "keep this" });
+    kernel.pages.writeFiles(null, { id: "memo", kind: "deck", title: "Memo" }, DECK);
+    await post("/api/artifacts/memo/notes", { anchor: null, text: "a workspace note" });
+    // Trashed, it keeps its notes.
+    kernel.pages.trash("memo");
+    expect(kernel.notes.list("memo")).toHaveLength(1);
+    kernel.deleteProject("bakery");
+    expect(kernel.notes.list("q3")).toEqual([]);
+    kernel.manifest.createProject({ name: "Bakery", type: "tracker" });
+    kernel.pages.writeFiles("bakery", { id: "q3", kind: "deck", title: "Another" }, DECK);
+    expect(((await handleApiRequest(kernel, { method: "GET", path: "/api/artifacts/q3/notes" })).body as unknown[])).toEqual([]);
+    // Deleted from the trash for good: its notes go too.
+    expect((await post("/api/artifacts/memo/delete")).status).toBe(200);
+    expect(kernel.notes.list("memo")).toEqual([]);
+  }, 20_000);
 });

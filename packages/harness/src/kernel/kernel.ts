@@ -926,6 +926,9 @@ export class Kernel {
     this.config = args.config;
     this.pages = args.pages;
     this.notes = args.notes ?? new ArtifactNotes(this.workspace.db);
+    // An artifact deleted for good takes its notes with it, by any road (the owner's delete, a project deleted); any left from before go now.
+    this.pages.onRemoved((id) => this.notes.forget(id));
+    this.notes.sweep((id) => this.pages.record(id) !== undefined);
     this.crons = args.crons;
     this.undoStore = openUndoStore(args.workspace, undefined, args.undoFree ? { free: args.undoFree } : {});
     this.undoRecorder = new UndoRecorder({

@@ -82,6 +82,14 @@ describe("notes on an artifact", () => {
     expect(ws.db.prepare("SELECT COUNT(*) AS n FROM artifact_note_replies").get()).toEqual({ n: 0 });
   });
 
+  it("sweeps the notes of artifacts that are gone", () => {
+    notes.create("kept", { anchor: null, text: "a", version: 1 });
+    notes.create("gone", { anchor: null, text: "b", version: 1 });
+    notes.sweep((id) => id === "kept");
+    expect(notes.list("kept")).toHaveLength(1);
+    expect(notes.list("gone")).toEqual([]);
+  });
+
   it("tells its watchers which artifact's notes changed", () => {
     const heard: string[] = [];
     const stop = notes.watch((id) => heard.push(id));
