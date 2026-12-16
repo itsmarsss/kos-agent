@@ -67,12 +67,12 @@ esac`,
   tailscale: `[ -e "$state/pkg/tailscale" ] || { echo "tailscale: not found" >&2; exit 127; }
 case "$1 $2" in
   "version "*) echo 1.99.0 ;;
-  "status --json")
+  "status --json") [ -n "\${FAKE_TS_SILENT:-}" ] && exit 1
     if [ -e "$state/ts-up" ]; then
       certs='["vm.example.ts.net"]'; [ -n "\${FAKE_TS_NOCERTS:-}" ] && certs='[]'
       echo "{\\"BackendState\\":\\"Running\\",\\"Self\\":{\\"DNSName\\":\\"vm.example.ts.net.\\"},\\"CertDomains\\":$certs}"
     else echo '{"BackendState":"NeedsLogin"}'; fi ;;
-  "up "*) for a; do case "$a" in --auth-key=file:*) cp "\${a#--auth-key=file:}" "$state/authkey-seen" ;; esac; done; touch "$state/ts-up" ;;
+  "up "*) echo "$*" >"$state/ts-up-args"; for a; do case "$a" in --auth-key=file:*) cp "\${a#--auth-key=file:}" "$state/authkey-seen" ;; esac; done; touch "$state/ts-up" ;;
   "serve status")
     printf '{"TCP":{'; sep=""; for f in "$state"/serve-*; do [ -e "$f" ] || continue; printf '%s"%s":{"HTTPS":true}' "$sep" "\${f##*-}"; sep=,; done
     printf '},"Web":{'; sep=""; for f in "$state"/serve-*; do [ -e "$f" ] || continue; printf '%s"vm.example.ts.net:%s":{"Handlers":{"/":{"Proxy":"%s"}}}' "$sep" "\${f##*-}" "$(cat "$f")"; sep=,; done
@@ -415,6 +415,15 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(code, out).toBe(0);
     expect(out).toContain("HTTPS certificates are off");
     expect(existsSync(join(root, ".stub/serve-443"))).toBe(false);
+  });
+
+  it("logs in without Tailscale SSH on --no-ts-ssh, and copes with a silent tailscale", () => {
+    const { code, out } = setup(["--yes", "--no-ts-ssh"], { TS_AUTHKEY: AUTHKEY });
+    expect(code, out).toBe(0);
+    expect(readFileSync(join(root, ".stub/ts-up-args"), "utf8")).not.toContain("--ssh");
+    const silent = setup(["--dry-run", "--serve"], { FAKE_TS_SILENT: "1" });
+    expect(silent.code, silent.out).toBe(0);
+    expect(silent.out).toContain("not served: Tailscale is not logged in");
   });
 
   it("refuses to run unattended without --yes", () => {

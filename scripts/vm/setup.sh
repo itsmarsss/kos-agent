@@ -270,7 +270,8 @@ apt_update() {
 ts_status() {
   local out
   out="$(tailscale status --json 2>/dev/null || true)"
-  printf '%s\n' "${out:-\{\}}"
+  [[ -n "$out" ]] || out='{}'
+  printf '%s\n' "$out"
 }
 
 ts_logged_in() {
@@ -388,13 +389,14 @@ ts_up_with_key() {
 
 TS_UP_FLAGS=()
 [[ "$TS_SSH" -eq 0 ]] || TS_UP_FLAGS=(--ssh)
+ts_up="tailscale up${TS_UP_FLAGS[*]:+ ${TS_UP_FLAGS[*]}}"
 if ts_logged_in; then
   ok "Tailscale is logged in"
 elif [[ -n "${TS_AUTHKEY:-}" ]]; then
-  act "tailscale up ${TS_UP_FLAGS[*]} with the auth key from TS_AUTHKEY" ts_up_with_key
+  act "$ts_up with the auth key from TS_AUTHKEY" ts_up_with_key
 else
   note "Tailscale is not logged in"
-  todo "Log this machine in to your tailnet: sudo tailscale up ${TS_UP_FLAGS[*]} (then run this script again)"
+  todo "Log this machine in to your tailnet: sudo $ts_up (then run this script again)"
 fi
 # Nothing after this needs the key; no later command inherits it.
 unset TS_AUTHKEY
