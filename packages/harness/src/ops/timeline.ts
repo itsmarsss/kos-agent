@@ -1,7 +1,7 @@
 import { stepLine } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
-import { FAILED_RUNS, type RunRecord, type RunStatus } from "./runs.js";
+import type { RunRecord, RunStatus } from "./runs.js";
 
 /**
  * Runs as the owner reads them: one row each, the runs it held and its
@@ -37,7 +37,7 @@ export interface TimelineStep {
   createdAt: number;
 }
 
-export const TIMELINE_PAGE = 50;
+export const TIMELINE_PAGE = 100;
 export const STEPS_MAX = 200;
 /** How much of a failed step's text a list carries. */
 export const STEP_ERROR_MAX = 300;
@@ -127,17 +127,14 @@ function tallies(db: Db, runs: readonly RunRecord[], now: number): Map<number, {
 
 /**
  * Runs that ran on their own, newest first, a page at a time, each with
- * the runs it held and its steps counted. `failed` keeps those that did
- * not do what they were for.
+ * the runs it held and its steps counted.
  */
-export function timeline(db: Db, opts: { before?: number; limit?: number; failed?: boolean; now?: number } = {}): TimelinePage {
+export function timeline(db: Db, opts: { before?: number; limit?: number; now?: number } = {}): TimelinePage {
   const limit = Math.max(1, Math.min(opts.limit ?? TIMELINE_PAGE, 200));
   const now = opts.now ?? Date.now();
   const rows = db
-    .prepare(
-      `SELECT * FROM runs_log WHERE parent_id IS NULL AND id < ?${opts.failed ? ` AND status IN (SELECT value FROM json_each(?))` : ""} ORDER BY id DESC LIMIT ?`,
-    )
-    .all(...[opts.before ?? Number.MAX_SAFE_INTEGER, ...(opts.failed ? [JSON.stringify(FAILED_RUNS)] : []), limit + 1]) as RunRow[];
+    .prepare(`SELECT * FROM runs_log WHERE parent_id IS NULL AND id < ? ORDER BY id DESC LIMIT ?`)
+    .all(opts.before ?? Number.MAX_SAFE_INTEGER, limit + 1) as RunRow[];
   const top = rows.slice(0, limit).map(toRun);
   const inner = innerOf(db, top.map((r) => r.id));
   const counts = tallies(db, [...top, ...[...inner.values()].flat()], now);

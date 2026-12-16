@@ -170,7 +170,7 @@ describe("timeline", () => {
     expect(runSteps(ws.db, named)!.total).toBe(1);
   });
 
-  it("pages by id, and keeps only the failed when asked", () => {
+  it("pages by id, newest first", () => {
     const ids = Array.from({ length: 5 }, (_, i) => {
       const id = runs.start("chat", `c${i}`);
       runs.finish(id, i % 2 === 0 ? "error" : "ok", i % 2 === 0 ? "boom" : null);
@@ -181,6 +181,5 @@ describe("timeline", () => {
     const second = timeline(ws.db, { limit: 2, before: first.before! });
     expect(second.runs.map((r) => r.id)).toEqual([ids[2], ids[1]]);
     expect(timeline(ws.db, { limit: 2, before: second.before! })).toEqual({ runs: [expect.objectContaining({ id: ids[0] })], before: null });
-    expect(timeline(ws.db, { failed: true }).runs.map((r) => r.id)).toEqual([ids[4], ids[2], ids[0]]);
   });
 });

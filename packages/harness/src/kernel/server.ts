@@ -1717,7 +1717,6 @@ export async function handleApiRequest(
       timeline(kernel.workspace.db, {
         ...(Number.isInteger(before) && before > 0 ? { before } : {}),
         limit: clampLimit(q.get("limit"), TIMELINE_PAGE),
-        failed: q.get("failed") === "1",
       }),
     );
   }
