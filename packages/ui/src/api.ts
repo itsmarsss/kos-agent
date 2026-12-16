@@ -37,8 +37,9 @@ export interface UpdateStatus {
   detail: string | null;
   checkedAt: number | null;
   requested: number | null;
-  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "none" | "unreachable" } | null;
-  last: { result: "updated" | "built" | "refused" | "failed" | "skipped"; from: string | null; to: string | null; started: number | null; finished: number | null; error: string | null } | null;
+  /** `held`: files in it the updater never takes unattended. */
+  available: { sha: string; count: number | null; ci: "success" | "pending" | "failure" | "none" | "unreachable"; held: string[] } | null;
+  last: { result: "updated" | "built" | "refused" | "failed" | "skipped" | "held"; from: string | null; to: string | null; started: number | null; finished: number | null; error: string | null } | null;
 }
 
 /** Settings, System's updates: the version, the host's updater and the nightly setting. */
@@ -52,7 +53,7 @@ export interface UpdateView {
   config: { enabled: boolean; hour: number };
   /** An Update now the host has not taken yet. */
   requested: number | null;
-  available: { sha: string; count: number | null } | null;
+  available: { sha: string; count: number | null; held: string[] } | null;
 }
 
 /** Where KOS runs, so a setting can say it means nothing here (a Mac-host row on a VM) or that the VM sets it. */
@@ -98,7 +99,7 @@ export interface Status {
   /** The chat engine answering chats instead of the routes (Claude Code), by name; absent on the API loop. */
   engine?: string;
   /** The commit KOS runs, and a newer one whose checks passed when the VM's updater saw one; absent when unknown. */
-  version?: KosVersion & { available?: { sha: string; count: number | null } };
+  version?: KosVersion & { available?: { sha: string; count: number | null; held: string[] } };
   /** Which model answers each task class, when the router can say. */
   routes?: Record<
     string,

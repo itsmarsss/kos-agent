@@ -5832,6 +5832,22 @@ a.health {
 a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .side-version-sha { font-family: var(--mono); }
 
+/* Settings, System: an update the VM's updater leaves to the owner, and the commands for it. */
+.update-hand p { margin: 0 0 0.4rem; color: var(--muted); font-size: var(--text-sm); }
+.update-hand-steps {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: pre;
+  overflow-x: auto;
+  user-select: all;
+}
+
 /* The phone bar shows only below the width where the sidebar fits. */
 .phonebar { display: none; }
 .side-backdrop { display: none; }

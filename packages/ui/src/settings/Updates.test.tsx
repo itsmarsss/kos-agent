@@ -56,7 +56,7 @@ describe("Settings, System's version and updates", () => {
   });
 
   it("offers a passed update, what changed, and asks the VM for it", async () => {
-    const available = view({ installed: true, running: true, status: status({ available: { sha: NEW, count: 3, ci: "success" } }), available: { sha: NEW, count: 3 } });
+    const available = view({ installed: true, running: true, status: status({ available: { sha: NEW, count: 3, ci: "success", held: [] } }), available: { sha: NEW, count: 3, held: [] } });
     await show(available);
     expect(screen.getByText("Update available: 3 commits")).toBeTruthy();
     expect(screen.getByText("What changed").getAttribute("href")).toBe(`${REPO}/compare/${OLD}...${NEW}`);
@@ -85,6 +85,18 @@ describe("Settings, System's version and updates", () => {
     expect(screen.getByText(/Updating: building 2222222/)).toBeTruthy();
     expect(screen.getByText(/Failed, .*the build of 2222222 failed; KOS runs as it was/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("holds an update that changes what runs as root, and gives the commands", async () => {
+    const held = ["docker-compose.yml", "scripts/vm/update.sh"];
+    await show(view({ installed: true, running: true, status: status({ available: { sha: NEW, count: 2, ci: "success", held } }), available: { sha: NEW, count: 2, held } }));
+    expect(screen.getByText("Needs a hand update")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(true);
+    const steps = document.querySelector(".update-hand-steps")?.textContent ?? "";
+    expect(steps).toContain(`sudo git -C /srv/kos/src diff HEAD ${NEW} -- docker-compose.yml scripts/vm/update.sh`);
+    expect(steps).toContain(`sudo git -C /srv/kos/src merge --ff-only ${NEW}`);
+    expect(steps).toContain("setup.sh --auto-update --yes");
+    expect(steps).toContain("kosc build && kosc up -d");
   });
 
   it("says when the updater has gone quiet", async () => {

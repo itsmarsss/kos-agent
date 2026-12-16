@@ -7,7 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import { Kernel } from "../kernel/kernel.js";
 import { handleApiRequest } from "../kernel/server.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { availableUpdate, readUpdateConfig, readUpdateStatus, requestUpdate, saveUpdateConfig, updateNotice, updateView, UPDATER_STALE_MS } from "./files.js";
+import { availableUpdate, heldNotice, readUpdateConfig, readUpdateStatus, requestUpdate, saveUpdateConfig, updateNotice, updateView, UPDATER_STALE_MS } from "./files.js";
 import { updateRoutes } from "./routes.js";
 import { githubRepo, readVersion, versionFromCheckout, versionFromEnv, type KosVersion } from "./version.js";
 
@@ -79,7 +79,7 @@ describe("the updater's files, on KOS's side", () => {
   it("reads the host's status, its times in ms, and drops what is not its shape", () => {
     hostStatus({ available: { sha: NEW, count: 3, ci: "success" }, last: { result: "updated", from: "x", to: NEW, started: 100, finished: 160, error: "line‮one\nline two" } });
     const s = readUpdateStatus(dir);
-    expect(s).toMatchObject({ tick: NOW - 60_000, enabled: true, hour: 4, tz: "Europe/Berlin", state: "idle", available: { sha: NEW, count: 3, ci: "success" } });
+    expect(s).toMatchObject({ tick: NOW - 60_000, enabled: true, hour: 4, tz: "Europe/Berlin", state: "idle", available: { sha: NEW, count: 3, ci: "success", held: [] } });
     expect(s?.last).toEqual({ result: "updated", from: null, to: NEW, started: 100_000, finished: 160_000, error: "line one line two" });
 
     hostStatus({ state: "rm -rf" });
@@ -94,7 +94,8 @@ describe("the updater's files, on KOS's side", () => {
 
   it("writes a request of one shape, whole, owner-only", () => {
     requestUpdate(dir, NOW);
-    const file = join(dir, "request.json");
+    // In a folder of its own, the one the host's path unit watches.
+    const file = join(dir, "requests", "request.json");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 1, action: "update", at: NOW, by: "dashboard" });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
@@ -116,7 +117,7 @@ describe("the updater's files, on KOS's side", () => {
     hostStatus({ available: { sha: NEW, count: 2, ci: "pending" } });
     expect(availableUpdate(version, readUpdateStatus(dir))).toBeNull();
     hostStatus({ available: { sha: NEW, count: 2, ci: "success" } });
-    expect(availableUpdate(version, readUpdateStatus(dir))).toEqual({ sha: NEW, count: 2 });
+    expect(availableUpdate(version, readUpdateStatus(dir))).toEqual({ sha: NEW, count: 2, held: [] });
     expect(availableUpdate({ ...version, sha: NEW }, readUpdateStatus(dir))).toBeNull();
   });
 
@@ -144,13 +145,29 @@ describe("the updater's files, on KOS's side", () => {
   });
 });
 
+describe("an update that waits for the owner's hand", () => {
+  it("is told once a commit, with the files it changes", () => {
+    hostStatus({ available: { sha: NEW, count: 2, ci: "success", held: ["docker-compose.yml", "bad name;rm", "scripts/vm/update.sh"] } });
+    expect(readUpdateStatus(dir)?.available?.held).toEqual(["docker-compose.yml", "scripts/vm/update.sh"]);
+    expect(heldNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 waits for you: it changes docker-compose.yml, scripts/vm/update.sh. Settings, System has the steps.");
+    expect(heldNotice(readUpdateStatus(dir), dir)).toBeNull();
+  });
+
+  it("is told when the host refused the Compose project, and not for a commit whose checks did not pass", () => {
+    hostStatus({ available: { sha: NEW, count: 2, ci: "pending", held: ["Dockerfile"] } });
+    expect(heldNotice(readUpdateStatus(dir), dir)).toBeNull();
+    hostStatus({ last: { result: "held", from: OLD, to: NEW, started: 1, finished: 2, error: "needs a hand update: its Compose project asks for more than KOS's (kos: privileged)" } });
+    expect(heldNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 waits for you: its Compose project asks for more than KOS's (kos: privileged). Settings, System has the steps.");
+  });
+});
+
 describe("/api/update", () => {
   const call = (method: string, path: string, body?: unknown) => updateRoutes(version, dir, () => NOW).handle({ method, path, ...(body ? { body } : {}) });
 
   it("answers the version, and refuses Update now where no updater is", () => {
     expect(call("GET", "/api/update")).toMatchObject({ status: 200, body: { version, installed: false } });
     expect(call("POST", "/api/update/now")).toMatchObject({ status: 409 });
-    expect(existsSync(join(dir, "request.json"))).toBe(false);
+    expect(existsSync(join(dir, "requests", "request.json"))).toBe(false);
   });
 
   it("asks the host to update, and keeps the nightly setting", () => {
@@ -182,7 +199,7 @@ describe("/api/status's version", () => {
   });
 
   it("carries the commit and a newer one waiting, and nothing when none is known", async () => {
-    const withUpdate = { ...version, available: { sha: NEW, count: 2 } };
+    const withUpdate = { ...version, available: { sha: NEW, count: 2, held: [] } };
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { version: () => withUpdate })).body).toMatchObject({ version: withUpdate });
     expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { version: () => null })).body).not.toHaveProperty("version");
   });

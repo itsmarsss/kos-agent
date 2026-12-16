@@ -11,14 +11,16 @@ import type { KosVersion } from "./version.js";
  * it has no Docker socket. They meet in a folder of KOS's home, which the
  * host reads and writes as KOS's own uid:
  *
- * - `request.json`, written here: "update now". One fixed shape, no field
- *   that names a repository, branch, commit or command; the host checks it,
- *   removes it, and does what its nightly update would do, sooner.
+ * - `requests/request.json`, written here: "update now". One fixed shape,
+ *   no field that names a repository, branch, commit or command; the host
+ *   checks it, removes it, and does what its nightly update would do,
+ *   sooner. A folder of its own, which the host's path unit watches.
  * - `config.json`, written here: the nightly update on or off, and its hour.
  * - `status.json`, written by the host: what it is doing and did last, and
  *   whether a newer commit whose checks passed waits. Shown, never obeyed.
- * - `announced`, written here: the commit KOS last told the owner it was
- *   updated to, so a restart says it once.
+ * - `announced` and `held-announced`, written here: the commits KOS last
+ *   told the owner it was updated to, and needed a hand update for, so each
+ *   is said once.
  *
  * On a Mac there is no updater, and none of these files is there.
  */
@@ -37,7 +39,7 @@ const ANNOUNCE_WITHIN_MS = 6 * 3_600_000;
 export const DEFAULT_UPDATE_HOUR = 4;
 
 export type UpdaterState = "idle" | "waiting" | "building" | "starting";
-export type UpdateResult = "updated" | "built" | "refused" | "failed" | "skipped";
+export type UpdateResult = "updated" | "built" | "refused" | "failed" | "skipped" | "held";
 export type ChecksState = "success" | "pending" | "failure" | "none" | "unreachable";
 
 export interface UpdateStatus {
@@ -55,7 +57,8 @@ export interface UpdateStatus {
   /** An Update now the host took and is still working on, since when, ms. */
   requested: number | null;
   /** The head of the branch on origin, when it is not what KOS runs. */
-  available: { sha: string; count: number | null; ci: ChecksState } | null;
+  /** `held`: the files in it that the host never takes unattended (Compose, images, the updater, workflows). */
+  available: { sha: string; count: number | null; ci: ChecksState; held: string[] } | null;
   last: { result: UpdateResult; from: string | null; to: string | null; started: number | null; finished: number | null; error: string | null } | null;
 }
 
@@ -66,7 +69,9 @@ export interface UpdateConfig {
 
 const SHA = /^[0-9a-f]{40}$/;
 const STATES: readonly UpdaterState[] = ["idle", "waiting", "building", "starting"];
-const RESULTS: readonly UpdateResult[] = ["updated", "built", "refused", "failed", "skipped"];
+const RESULTS: readonly UpdateResult[] = ["updated", "built", "refused", "failed", "skipped", "held"];
+/** A file of the repository, as the host names one an update would change. */
+const REPO_FILE = /^[A-Za-z0-9._/-]{1,200}$/;
 const CHECKS: readonly ChecksState[] = ["success", "pending", "failure", "none", "unreachable"];
 
 const oneOf = <T extends string>(list: readonly T[], v: unknown): T | undefined => (list.includes(v as T) ? (v as T) : undefined);
@@ -115,7 +120,12 @@ export function readUpdateStatus(dir: string): UpdateStatus | null {
     checkedAt: when(raw.checkedAt),
     requested: when(raw.requested),
     available: availSha
-      ? { sha: availSha, count: typeof avail?.count === "number" && Number.isInteger(avail.count) && avail.count >= 0 ? avail.count : null, ci: oneOf(CHECKS, avail?.ci) ?? "unreachable" }
+      ? {
+          sha: availSha,
+          count: typeof avail?.count === "number" && Number.isInteger(avail.count) && avail.count >= 0 ? avail.count : null,
+          ci: oneOf(CHECKS, avail?.ci) ?? "unreachable",
+          held: Array.isArray(avail?.held) ? avail.held.filter((f): f is string => typeof f === "string" && REPO_FILE.test(f)).slice(0, 20) : [],
+        }
       : null,
     last: result
       ? { result, from: sha(last?.from), to: sha(last?.to), started: when(last?.started), finished: when(last?.finished), error: line(last?.error) }
@@ -138,12 +148,12 @@ function writeWhole(dir: string, name: string, body: string): void {
  * whose checks passed, once no chat is mid-turn, as at night.
  */
 export function requestUpdate(dir: string, now: number = Date.now()): void {
-  writeWhole(dir, "request.json", `${JSON.stringify({ v: 1, action: "update", at: now, by: "dashboard" })}\n`);
+  writeWhole(join(dir, "requests"), "request.json", `${JSON.stringify({ v: 1, action: "update", at: now, by: "dashboard" })}\n`);
 }
 
 /** When an Update now was asked for that the host has not yet taken, ms; null when none waits. */
 export function pendingRequest(dir: string): number | null {
-  const text = readSmall(join(dir, "request.json"), 1024);
+  const text = readSmall(join(dir, "requests", "request.json"), 1024);
   if (text === null) return null;
   try {
     const at = (JSON.parse(text) as { at?: unknown }).at;
@@ -177,10 +187,31 @@ export function saveUpdateConfig(dir: string, patch: { enabled?: unknown; hour?:
 }
 
 /** A newer commit to update to: the host's, once its checks passed, when it is not the one KOS runs. */
-export function availableUpdate(version: KosVersion | null, status: UpdateStatus | null): { sha: string; count: number | null } | null {
+export function availableUpdate(version: KosVersion | null, status: UpdateStatus | null): { sha: string; count: number | null; held: string[] } | null {
   const avail = status?.available;
   if (!avail || avail.ci !== "success" || avail.sha === version?.sha) return null;
-  return { sha: avail.sha, count: avail.count };
+  return { sha: avail.sha, count: avail.count, held: avail.held };
+}
+
+/**
+ * What the owner is told when an update waits for their hand: a newer
+ * commit whose checks passed changes what the host runs as root, or the
+ * host refused its Compose project. Once a commit; Settings, System has
+ * the steps.
+ */
+export function heldNotice(status: UpdateStatus | null, dir: string): string | null {
+  const last = status?.last;
+  const avail = status?.available;
+  const sha = last?.result === "held" && last.to ? last.to : avail && avail.ci === "success" && avail.held.length > 0 ? avail.sha : null;
+  if (!sha) return null;
+  if (readSmall(join(dir, "held-announced"), 100)?.trim() === sha) return null;
+  try {
+    writeWhole(dir, "held-announced", `${sha}\n`);
+  } catch {
+    return null;
+  }
+  const what = avail?.sha === sha && avail.held.length > 0 ? `it changes ${avail.held.slice(0, 5).join(", ")}${avail.held.length > 5 ? ", and more" : ""}` : (last?.error ?? "it needs a hand update");
+  return `KOS's update to ${sha.slice(0, 7)} waits for you: ${what.replace(/^needs a hand update: /, "")}. Settings, System has the steps.`;
 }
 
 /**

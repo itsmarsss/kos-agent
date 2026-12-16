@@ -42,7 +42,27 @@ function lastWords(status: UpdateStatus): string | null {
       return `Not updated, ${at}: ${last.error ?? "refused"}.`;
     case "skipped":
       return `Skipped, ${at}: ${last.error ?? "it waited too long"}.`;
+    case "held":
+      return `Waiting for you, ${at}: ${to} ${last.error ?? "needs a hand update"}.`;
   }
+}
+
+/**
+ * The commands for an update the updater will not take by itself: it
+ * changes what runs as root on the VM, so the owner reads it first. `host`
+ * is the name this dashboard is reached by, the VM's.
+ */
+export function handSteps(sha: string, files: string[], host: string): string {
+  const src = "sudo git -C /srv/kos/src";
+  return [
+    `ssh <you>@${host}`,
+    `${src} fetch -q origin`,
+    files.length ? `${src} diff HEAD ${sha} -- ${files.join(" ")}` : `${src} log --stat HEAD..${sha}`,
+    `${src} merge --ff-only ${sha}`,
+    "kosc config | less",
+    ...(files.some((f) => f.startsWith("scripts/vm/")) ? ["sudo bash /srv/kos/src/scripts/vm/setup.sh --auto-update --yes"] : []),
+    "kosc build && kosc up -d",
+  ].join("\n");
 }
 
 /**
@@ -80,6 +100,9 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   if (!view) return null;
   const { version, status, available } = view;
   const busy = progress(status, view.requested);
+  // An update the updater holds for the owner: one that changes Compose, an image, the updater or CI, or a Compose project it refused.
+  const heldSha = available && available.held.length > 0 ? available.sha : status?.last?.result === "held" && status.last.to && status.last.to !== version?.sha ? status.last.to : null;
+  const heldFiles = heldSha && available?.sha === heldSha ? available.held : [];
   const updateNow = (): void => {
     void api.updateNow().then(
       (v) => {
@@ -118,7 +141,31 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
         <>
           <Row
             label="Updates"
-            pills={busy ? <Pill tone={busy.tone}>{busy.words}</Pill> : available ? <Pill tone="accent">{`Update available: ${commitCount(available.count)}`}</Pill> : <Pill tone="ok">Up to date</Pill>}
+            pills={
+              busy ? (
+                <Pill tone={busy.tone}>{busy.words}</Pill>
+              ) : heldSha ? (
+                <Pill tone="warn">Needs a hand update</Pill>
+              ) : available ? (
+                <Pill tone="accent">{`Update available: ${commitCount(available.count)}`}</Pill>
+              ) : (
+                <Pill tone="ok">Up to date</Pill>
+              )
+            }
+            {...(heldSha
+              ? {
+                  below: (
+                    <div className="update-hand">
+                      <p>
+                        {heldFiles.length
+                          ? `It changes ${heldFiles.join(", ")}: what runs as root on the VM, or the checks that let an update through. KOS does not take that by itself. Read it, then on the VM:`
+                          : "The VM's updater refused its Compose project. Read it, then on the VM:"}
+                      </p>
+                      <pre className="update-hand-steps">{handSteps(heldSha, heldFiles, window.location.hostname)}</pre>
+                    </div>
+                  ),
+                }
+              : {})}
             description={
               <>
                 {status?.checkedAt ? `Checked ${when(status.checkedAt)}.` : "Not checked yet."}{" "}
@@ -130,7 +177,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
               </>
             }
           >
-            <button type="button" className={`btn btn--sm${available ? " btn--primary" : ""}`} disabled={busy !== null} onClick={updateNow}>
+            <button type="button" className={`btn btn--sm${available && !heldSha ? " btn--primary" : ""}`} disabled={busy !== null || heldSha !== null} onClick={updateNow}>
               {available ? "Update now" : "Check now"}
             </button>
           </Row>

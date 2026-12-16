@@ -209,7 +209,7 @@ export interface DashboardServerOptions {
    * sidebar and Settings, System show it. Read on each status, since the
    * updater's file changes while KOS runs. Absent when nothing says.
    */
-  version?: () => (KosVersion & { available?: { sha: string; count: number | null } }) | null;
+  version?: () => (KosVersion & { available?: { sha: string; count: number | null; held: string[] } }) | null;
   /**
    * The dotenv file this host reads, so the settings page can write it. Must
    * be outside the workspace; writing is refused otherwise.
