@@ -119,8 +119,8 @@ export function placeRun<J extends JobLike, C extends ChatLike>(run: RunLike, fi
 
 export type RunFilter = "all" | "chats" | "schedules" | "blobs" | "failed";
 
-/** "none" in place of a project's slug: runs in no project. */
-export const NO_PROJECT = "none";
+/** In place of a project's slug, runs in no project: "~" is never in a slug (slugify keeps letters, digits and underscores). */
+export const NO_PROJECT = "~none";
 
 /** Whether a run passes a filter and a project ("" for any, NO_PROJECT for none). */
 export function runPasses(place: Pick<RunPlace<unknown, unknown>, "kind" | "projectSlug">, status: string, filter: RunFilter, project: string): boolean {
