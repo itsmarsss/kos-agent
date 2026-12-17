@@ -214,6 +214,18 @@ describe("handleApiRequest", () => {
     expect(kernel.approvals.get(tainted.id)?.status).toBe("pending");
   });
 
+  it("hands a key's yes to the turn waiting on it as create-only, and the mark is spent by that turn", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Sketches", type: "tracker" }).slug);
+    const asked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "ideas/new.md", content: "x" }, riskTier: "risky", conversationId: garden.id, waits: true, assessed: { beyond: null, reached: false, checkout: null } });
+    const waiting = kernel.approvals.waitFor(asked.id, 60_000);
+    const res = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: asked.id, keyed: true } });
+    expect(res.body).toMatchObject({ ok: true });
+    expect(await waiting).toBe("approved");
+    // The waiting turn reads the mark once, and runs the write create-only (GuardedTools).
+    expect(kernel.approvals.takeCreateOnly(asked.id)).toBe(true);
+    expect(kernel.approvals.takeCreateOnly(asked.id)).toBe(false);
+  });
+
   it("refuses a decision on an ask past its time, lapsing it then, as the card's countdown said", async () => {
     const asked = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
     const later = Date.now() + (kernel.behaviour().approvalExpiryHours * 3_600_000) + 1000;

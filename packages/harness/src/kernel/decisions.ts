@@ -330,8 +330,9 @@ export class Decisions {
     }
     const how = decidedHow(options);
     // A key's yes creates only: whoever runs the write (the waiting turn, or this decision) opens the file to create it.
+    // Marked for a waiting turn alone, which reads the mark at once; this decision passes it to its own run.
     const createOnly = options.keyed === true && action.tool === "files.write";
-    if (createOnly) d.approvals.markCreateOnly?.(id);
+    if (createOnly && d.approvals.isAwaited(id)) d.approvals.markCreateOnly?.(id);
     d.approvals.approve(id, decidedBy ?? d.ownerId, how);
 
     // Kept, when the owner said so: the rule the ask named when it was

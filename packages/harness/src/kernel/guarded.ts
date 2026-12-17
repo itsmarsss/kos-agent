@@ -992,17 +992,19 @@ export class GuardedTools implements ToolBox {
         return { content: undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input)), isError: false };
       }
 
+      // A key's yes creates only: the write refuses a file that has appeared since, and it holds no burst.
+      const createOnly = approvals.takeCreateOnly(action.id);
       // The owner's yes holds for the same step in this chat a short while: a burst of one kind of work asks once.
       // Not in a run nobody started (a schedule's): there Approve is for this run alone, and Always is the job's.
-      if (attended && conversationId && mayLearn && !assessment.reached && !bar) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
+      // Nor for a key's yes: it was given for one new file, never for writes over the folder's others.
+      if (attended && conversationId && mayLearn && !assessment.reached && !bar && !createOnly) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
       // The owner's yes to a step off the grant's sites adds them to it.
       if (adds) (this.deps.grantAdded ?? ((id, hosts) => this.deps.browseGrants?.addSites(id, hosts)))(adds.id, adds.sites);
       const unready = await readyNow();
       if (unready) return unready;
       const decided = approvals.get(action.id);
       this.spendGrant(name, input);
-      // A key's yes creates only: the write refuses a file that has appeared since.
-      const approvedInput = approvals.takeCreateOnly(action.id) ? { ...input, createOnly: true } : input;
+      const approvedInput = createOnly ? { ...input, createOnly: true } : input;
       const approvedRun = await run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
       audit.record({
         tool: name,

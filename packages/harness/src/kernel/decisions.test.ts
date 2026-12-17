@@ -406,7 +406,16 @@ describe("a yes from a key", () => {
     });
     d.approvals.markCreateOnly = (id) => marked.push(id);
     await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
-    expect(marked).toEqual([5]);
+    // No turn waits: this decision runs it create-only itself, and leaves no mark behind.
+    expect(marked).toEqual([]);
     expect(ran[0]).toMatchObject({ path: "notes/new.md", createOnly: true });
+  });
+
+  it("marks the ask for a turn waiting on it, which runs the write itself", async () => {
+    const marked: number[] = [];
+    const { d } = deps(pending({ tool: "files.write", args: JSON.stringify({ path: "notes/new.md", content: "x" }) }), true);
+    d.approvals.markCreateOnly = (id) => marked.push(id);
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
+    expect(marked).toEqual([5]);
   });
 });

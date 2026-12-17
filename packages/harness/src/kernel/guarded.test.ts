@@ -605,6 +605,28 @@ describe("GuardedTools", () => {
     expect(res.isError).toBeFalsy();
   });
 
+  it("holds no burst from a key's yes: the next write in that folder asks again, where a plain yes would let it through", async () => {
+    registry.register({ name: "files.write", description: "w", inputSchema: { type: "object" } }, () => "wrote", RISKY);
+    const permissions = new PermissionStore(ws.db);
+    const tools = (): GuardedTools => guarded({ conversationId: "c1", permissions });
+    const decide = async (path: string, keyed: boolean): Promise<void> => {
+      const call = tools().execute("files.write", { path, content: "x" });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      const id = approvals.pending()[0]!.id;
+      if (keyed) approvals.markCreateOnly(id);
+      approvals.approve(id, "owner", { via: "dashboard" });
+      await call;
+    };
+    await decide("notes/new.md", true);
+    const next = tools().execute("files.write", { path: "notes/plan.md", content: "over" });
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    approvals.deny(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+    await next;
+    // A plain yes holds its burst, so the difference is the key's.
+    await decide("notes/other.md", false);
+    expect((await guarded({ conversationId: "c1", permissions, waitForApproval: false }).execute("files.write", { path: "notes/plan.md", content: "over" })).content).not.toMatch(/Queued for approval/);
+  });
+
   it("runs a key's yes to a new file as create-only, for the turn that held for it", async () => {
     let given: Record<string, unknown> | undefined;
     registry.register({ name: "files.write", description: "w", inputSchema: { type: "object" } }, (input) => {
