@@ -90,10 +90,11 @@ function toRecord(row: Row): RunRecord {
  */
 export function ensureRunsSchema(db: Db): void {
   db.exec(SCHEMA);
-  // The check and the change in one IMMEDIATE transaction: two processes opening one workspace cannot both add the column.
-  db.transaction(() => {
-    const columns = db.prepare(`PRAGMA table_info(runs_log)`).all() as { name: string }[];
-    if (!columns.some((c) => c.name === "parent_id")) {
+  // Read first, so an open that needs nothing takes no write lock; when the column is missing, the check again and the change
+  // in one IMMEDIATE transaction, so two processes opening one workspace cannot both add it.
+  const hasParent = (): boolean => (db.prepare(`PRAGMA table_info(runs_log)`).all() as { name: string }[]).some((c) => c.name === "parent_id");
+  if (!hasParent()) db.transaction(() => {
+    if (!hasParent()) {
       db.exec(`ALTER TABLE runs_log ADD COLUMN parent_id INTEGER`);
       // Before parents were kept, a schedule's or a heartbeat's turn ran in its own thread inside its run: nested once, under the
       // nearest run of its job (or beat) before it, when that run was still going as the turn started. Only the first turn in the

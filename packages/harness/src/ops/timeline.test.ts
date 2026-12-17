@@ -78,6 +78,24 @@ describe("run ids on the audit and parents on runs", () => {
     }
   });
 
+  it("opens a workspace that needs nothing without waiting on another process's write", () => {
+    new AuditLog(ws.db);
+    new RunsLog(ws.db);
+    const other = new Database(join(root, DB_FILENAME));
+    try {
+      other.exec("BEGIN IMMEDIATE");
+      ws.db.pragma("busy_timeout = 0");
+      // Taking the write lock here would fail at once, with another process holding it.
+      expect(() => {
+        ensureAuditSchema(ws.db);
+        ensureRunsSchema(ws.db);
+      }).not.toThrow();
+    } finally {
+      other.exec("ROLLBACK");
+      other.close();
+    }
+  });
+
   it("runs again without change, and an older build's rows go in and read back with no run", () => {
     new AuditLog(ws.db);
     const runs = new RunsLog(ws.db);

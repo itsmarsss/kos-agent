@@ -173,6 +173,9 @@ interface Row {
 }
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
+/** The columns added since the table was first made, in the order they came. */
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id"] as const;
+
 const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id`;
 
 /** The most decided asks one page may hold. */
@@ -287,71 +290,72 @@ export class ApprovalQueue {
     this.db.exec(SCHEMA);
     // Added in place so a workspace with queued actions keeps them; the check and the change in one IMMEDIATE transaction,
     // so two processes opening one workspace cannot both add a column.
-    this.db.transaction(() => {
-      const columns = this.db
-        .prepare(`PRAGMA table_info(pending_actions)`)
-        .all() as { name: string }[];
-      if (!columns.some((c) => c.name === "conversation_id")) {
+    const have = (): Set<string> => new Set((this.db.prepare(`PRAGMA table_info(pending_actions)`).all() as { name: string }[]).map((c) => c.name));
+    const present = have();
+    // Read first, so an open that needs nothing takes no write lock.
+    if (!APPROVAL_COLUMNS.every((c) => present.has(c))) this.db.transaction(() => {
+      const columns = have();
+      if (!columns.has("conversation_id")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN conversation_id TEXT`);
       }
-      if (!columns.some((c) => c.name === "rule")) {
+      if (!columns.has("rule")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN rule TEXT`);
       }
-      if (!columns.some((c) => c.name === "picture")) {
+      if (!columns.has("picture")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN picture TEXT`);
       }
-      if (!columns.some((c) => c.name === "why")) {
+      if (!columns.has("why")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN why TEXT`);
       }
       // A row from before is nobody's turn in particular: neither the owner's nor attended.
-      if (!columns.some((c) => c.name === "owner")) {
+      if (!columns.has("owner")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN owner INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "attended")) {
+      if (!columns.has("attended")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN attended INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "guest")) {
+      if (!columns.has("guest")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN guest TEXT`);
       }
-      if (!columns.some((c) => c.name === "waits")) {
+      if (!columns.has("waits")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN waits INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "yours")) {
+      if (!columns.has("yours")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN yours INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "reached")) {
+      if (!columns.has("reached")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN reached INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "beyond_auto")) {
+      if (!columns.has("beyond_auto")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN beyond_auto INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "secret")) {
+      if (!columns.has("secret")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN secret TEXT`);
       }
       // Where each decision came from; a row from before reads as unknown.
-      if (!columns.some((c) => c.name === "decided_via")) {
+      if (!columns.has("decided_via")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN decided_via TEXT`);
       }
-      if (!columns.some((c) => c.name === "decided_device")) {
+      if (!columns.has("decided_device")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN decided_device TEXT`);
       }
-      if (!columns.some((c) => c.name === "detached_at")) {
+      if (!columns.has("detached_at")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN detached_at INTEGER`);
       }
-      if (!columns.some((c) => c.name === "job")) {
+      if (!columns.has("job")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN job INTEGER`);
       }
-      if (!columns.some((c) => c.name === "taint")) {
+      if (!columns.has("taint")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN taint TEXT`);
       }
-      if (!columns.some((c) => c.name === "held_by_taint")) {
+      if (!columns.has("held_by_taint")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN held_by_taint INTEGER NOT NULL DEFAULT 0`);
       }
-      if (!columns.some((c) => c.name === "targets")) {
+      if (!columns.has("targets")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN targets TEXT`);
       }
       // The run whose call asked, so the approved execution is a step of that run.
-      if (!columns.some((c) => c.name === "run_id")) {
+      if (!columns.has("run_id")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN run_id INTEGER`);
       }
     }).immediate();
