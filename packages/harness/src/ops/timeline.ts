@@ -248,7 +248,7 @@ function stepWordsOf(db: Db, runs: readonly RunRecord[], inner: ReadonlyMap<numb
     for (const i of inner.get(r.id) ?? []) root.set(i.id, r.id);
   }
   const rows = db
-    .prepare(`SELECT run_id, tool, substr(args, 1, ${STEP_ARGS_SEARCHED}) AS args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?)) ORDER BY run_id DESC, id LIMIT ${STEP_ROWS_SEARCHED + 1}`)
+    .prepare(`SELECT run_id, tool, substr(args, 1, ${STEP_ARGS_SEARCHED}) AS args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?)) ORDER BY run_id DESC, id DESC LIMIT ${STEP_ROWS_SEARCHED + 1}`)
     .all(JSON.stringify([...root.keys()])) as { run_id: number; tool: string; args: string }[];
   // The newest runs' steps first: past the cap it is the oldest of the chunk whose steps go unread, and the page says so.
   const out = new Map<number, string[]>();
