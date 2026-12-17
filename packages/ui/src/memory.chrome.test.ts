@@ -99,6 +99,10 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     value(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; })()`);
   const open = async (width: number, height: number): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    // No touch emulation: the mouse stays a mouse. Chrome takes hover and pointer from the machine's own input
+    // (setEmulatedMedia ignores them), so a machine with no mouse still matches (hover: none).
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await raw("Emulation.setEmitTouchEventsForMouse", { enabled: false });
     await raw("Page.navigate", { url: `${base}/?w=${width}` });
     await until(`document.querySelectorAll(".list-row").length === 5`, "the rows");
     await pause(200);
@@ -154,6 +158,8 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
 
   it("at a desk, draws every claim at one height, edits one in its row with the keys left out of the field, and forgets one held for Undo", async () => {
     await open(1280, 800);
+    // Row verbs show on hover only where the pointer hovers (kit.css); CI's headless Chrome has no mouse.
+    const hovers = await value<boolean>(`matchMedia("(hover: hover)").matches`);
     const heights = await value<number[]>(`[...document.querySelectorAll(".list-row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
     expect(new Set(heights)).toEqual(new Set([56]));
     await key("j");
@@ -199,6 +205,13 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     // Toasts from the steps above put away, and the row in the middle of the window, so nothing covers it.
     await value(`[...document.querySelectorAll(".kos-toast-close")].forEach((b) => b.click()), ${rowOf("Butter and milk")}.scrollIntoView({ block: "center" }), true`);
     await until(`!document.querySelector(".kos-toast")`, "the toasts put away");
+    if (!hovers) {
+      // No hover, so no row verbs: the forget goes by the keys, and the pointer's part is MemoryPage.test.tsx's alone.
+      expect(await value<string>(`getComputedStyle(${rowOf("Butter and milk")}.querySelector(".list-row-acts")).display`)).toBe("none");
+      await key("Delete");
+      await until(`!${rowOf("Butter and milk")}`, "the forget");
+      return;
+    }
     const centre = (sel: string): string => `(() => { const r = ${rowOf("Butter and milk")}${sel}.getBoundingClientRect(); return { x: Math.round(r.left + Math.min(40, r.width / 2)), y: Math.round(r.top + r.height / 2) }; })()`;
     const row = await value<{ x: number; y: number }>(centre(""));
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y, button: "none", buttons: 0 });
