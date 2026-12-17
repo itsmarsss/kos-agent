@@ -52,6 +52,8 @@ export interface RowProps {
   onOpen?: (id: string) => void;
   /** A press on the lead chooses; `extend` with Shift held. */
   onChoose?: (id: string, extend: boolean) => void;
+  /** Edited in place: this form takes the words' and the trail's place, the lead kept. */
+  edit?: ReactNode;
   /** Rows it holds (a run's steps), folded under it: the chevron at its end opens them in the RowFold `controls` names. */
   fold?: RowFoldControl;
   className?: string;
@@ -73,7 +75,7 @@ export function Row(props: RowProps): ReactElement {
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
@@ -110,7 +112,9 @@ export function Row(props: RowProps): ReactElement {
       ) : (
         leadTile !== false && <span className="list-row-lead">{leadTile}</span>
       )}
-      {props.onOpen ? (
+      {props.edit !== undefined ? (
+        <div className="list-row-edit">{props.edit}</div>
+      ) : props.onOpen ? (
         <button
           type="button"
           className="list-row-main"
@@ -134,28 +138,30 @@ export function Row(props: RowProps): ReactElement {
       ) : (
         <span className="list-row-main list-row-main--still">{words}</span>
       )}
-      <span className="list-row-trail">
-        {props.status}
-        {(props.time !== undefined || props.actions !== undefined) && (
-          <span className="list-row-end">
-            {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
-            {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
-          </span>
-        )}
-        {props.fold && (
-          <button
-            type="button"
-            className={`list-row-fold-btn${props.fold.open ? " is-open" : ""}`}
-            aria-expanded={props.fold.open}
-            aria-controls={props.fold.controls}
-            aria-label={props.fold.label}
-            tabIndex={props.current === false ? -1 : 0}
-            onClick={() => props.fold?.onToggle(id)}
-          >
-            <ChevronDown size={14} title="" />
-          </button>
-        )}
-      </span>
+      {props.edit === undefined && (
+        <span className="list-row-trail">
+          {props.status}
+          {(props.time !== undefined || props.actions !== undefined) && (
+            <span className="list-row-end">
+              {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
+              {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
+            </span>
+          )}
+          {props.fold && (
+            <button
+              type="button"
+              className={`list-row-fold-btn${props.fold.open ? " is-open" : ""}`}
+              aria-expanded={props.fold.open}
+              aria-controls={props.fold.controls}
+              aria-label={props.fold.label}
+              tabIndex={props.current === false ? -1 : 0}
+              onClick={() => props.fold?.onToggle(id)}
+            >
+              <ChevronDown size={14} title="" />
+            </button>
+          )}
+        </span>
+      )}
     </li>
   );
 }

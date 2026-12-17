@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { join } from "node:path";
 
 import type { Db } from "../store/db.js";
-import { GLOBAL_SCOPE, projectScope, type FactsStore } from "./facts.js";
+import { GLOBAL_SCOPE, normalizeKey, projectScope, type FactsStore } from "./facts.js";
 
 import type { Workspace } from "../store/workspace.js";
 
@@ -99,7 +99,18 @@ function hashOf(markdown: string): string {
   return createHash("sha256").update(markdown.endsWith("\n") ? markdown : `${markdown}\n`).digest("hex");
 }
 
-export const CLAIM_LINE = /^\s*[-*]\s+([a-z0-9][a-z0-9_]{0,59})\s*:\s+(.+?)\s*$/;
+/** A bullet, a name, a colon and a value: what may be a claim line, before its name is checked. */
+const BULLET = /^\s*[-*]\s+(\S[^:]*?)\s*:\s+(.+?)\s*$/u;
+
+/** The names a page's line was always taken by: a-z and 0-9 first, then those and underscores, up to 60. */
+const OLD_NAME = /^[a-z0-9][a-z0-9_]{0,59}$/;
+
+/** A page's line as a claim: "- name: value", the name in the shape lines always had, or exactly as KOS keeps keys (normalizeKey); else none. */
+export function claimLine(line: string): { key: string; value: string } | undefined {
+  const m = BULLET.exec(line);
+  if (!m || (!OLD_NAME.test(m[1]!) && normalizeKey(m[1]!) !== m[1])) return undefined;
+  return { key: m[1]!, value: m[2]! };
+}
 
 /** The scope a page's lines belong to: profile is the owner everywhere, any other name is a project. */
 export function pageScope(name: string): string {
@@ -119,8 +130,8 @@ export interface PageImport {
 function claimLines(text: string): Set<string> {
   const out = new Set<string>();
   for (const line of text.split("\n")) {
-    const m = CLAIM_LINE.exec(line);
-    if (m) out.add(`${m[1]}\0${m[2]}`);
+    const c = claimLine(line);
+    if (c) out.add(`${c.key}\0${c.value}`);
   }
   return out;
 }
@@ -140,17 +151,17 @@ export function importPage(ws: Workspace, facts: FactsStore, log: PageLog, owner
   const imported: string[] = [];
   let unchanged = 0;
   for (const line of text.split("\n")) {
-    const m = CLAIM_LINE.exec(line);
-    if (!m) continue;
-    const [, key, value] = m;
-    const current = facts.get(ownerId, key!, scope);
+    const c = claimLine(line);
+    if (!c) continue;
+    const { key, value } = c;
+    const current = facts.get(ownerId, key, scope);
     if (current && current.value === value) {
       unchanged++;
       continue;
     }
     const trust = by === "owner" && !before.has(`${key}\0${value}`) ? "owner" : "agent";
-    facts.upsert(ownerId, { key: key!, value: value!, kind: current?.kind ?? "fact", scope, trust }, `page:${name}`);
-    imported.push(key!);
+    facts.upsert(ownerId, { key: key, value: value, kind: current?.kind ?? "fact", scope, trust }, `page:${name}`);
+    imported.push(key);
   }
   log.record(name, text);
   return { name, scope, imported, unchanged };

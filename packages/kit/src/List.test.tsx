@@ -48,6 +48,19 @@ describe("Row", () => {
     expect(onOpen).toHaveBeenCalledWith("recap");
   });
 
+  it("gives its words and trail to a form while edited in place, keeping its lead", () => {
+    const { container } = render(
+      <ul>
+        <Row id="c" title="Open 8 to 2" lead={<i className="lead-mark" />} time="Dec 2" onOpen={() => undefined} edit={<input aria-label="The claim" defaultValue="Open 8 to 2" />} />
+      </ul>,
+    );
+    const row = container.querySelector(".list-row")!;
+    expect(row.classList.contains("is-editing")).toBe(true);
+    expect(row.querySelector(".lead-mark")).not.toBeNull();
+    expect(screen.getByRole("textbox", { name: "The claim" })).toBeTruthy();
+    expect(row.querySelector("[data-row-main], .list-row-trail")).toBeNull();
+  });
+
   it("is no button when nothing opens it", () => {
     render(<ul><Row id="r" title="Done" /></ul>);
     expect(screen.queryByRole("button")).toBeNull();
@@ -275,7 +288,7 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
       }
       return false;
     },
-    ...(verb ? { verbs: { o: verb } } : {}),
+    ...(verb ? { verbs: { o: verb, Delete: verb } } : {}),
   });
   return (
     <>
@@ -361,7 +374,7 @@ describe("useListKeys", () => {
     expect(state()).toBe("c|-|a,b,c");
   });
 
-  it("edits with e and runs a page's own verb by its letter", () => {
+  it("edits with e and runs a page's own verb by its letter, or by a named key", () => {
     const onEdit = vi.fn();
     const verb = vi.fn();
     render(<Keyed onEdit={onEdit} verb={verb} />);
@@ -370,6 +383,8 @@ describe("useListKeys", () => {
     press("o");
     expect(onEdit).toHaveBeenCalledWith("a");
     expect(verb).toHaveBeenCalledWith("a");
+    press("Delete");
+    expect(verb).toHaveBeenCalledTimes(2);
   });
 
   it("runs a page's verb once per press, never again for a key held down", () => {

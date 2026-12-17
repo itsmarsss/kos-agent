@@ -39,6 +39,7 @@ const ROUTES: Array<[string, string, string?]> = [
   ["a run's steps", "/runs", `document.querySelector('[data-row-id="14"] .list-row-fold-btn')?.click()`],
   ["a failed run's pane", "/runs", `document.querySelector('[data-row-id="13"] [data-row-main]')?.click()`],
   ["what was decided", "/inbox/decided"],
+  ["a claim's page", "/memory", `document.querySelector(".mem-rows .list-row [data-row-main]")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
 ];

@@ -662,6 +662,8 @@ export interface CallerInfo {
   writeGlobal: boolean;
   createdAt: number;
   lastSeenAt: number | null;
+  /** Tags its grant names that no claim can carry now (a grant made before the tag rules): it still reads by them. */
+  oddTags?: string[];
 }
 
 /** A decision the owner made and kept. */
@@ -1591,6 +1593,47 @@ export interface FactRow {
   pinned?: boolean;
   updatedAt?: number;
   createdAt?: number;
+  /** How many turns it was put in front of the model, and when last. */
+  useCount?: number;
+  lastUsedAt?: number | null;
+}
+
+/** A forget still in its hold: what it held, and when it is for good. */
+export interface HeldForget {
+  hold: number;
+  key: string;
+  scope: string;
+  value: string;
+  until: number;
+}
+
+/** One line of the log a claim was drawn from: who said it, where, and whether it came from outside. */
+export interface MemoryEvidence {
+  id: number;
+  ts: number;
+  role: string;
+  text: string;
+  conversationId: string | null;
+  projectSlug: string | null;
+  caller: string;
+  trust: string;
+}
+
+/** What was done to a claim: added, superseded, pinned, merged, archived; by whom and when. */
+export interface MemoryRevision {
+  action: string;
+  actor: string | null;
+  at: number;
+  detail: string | null;
+}
+
+/** Where a claim came from and what came before it; `claim` is null once it is gone. */
+export interface MemoryTrace {
+  key: string;
+  claim: FactRow | null;
+  before?: FactRow[];
+  revisions?: MemoryRevision[];
+  evidence?: MemoryEvidence[];
 }
 
 /** The server's own sentence when it sent one, else something serviceable. */
@@ -2486,9 +2529,16 @@ export const api = {
   deleteConversation: (id: string) =>
     post<{ id: string; removed: boolean }>("/api/conversations/delete", { id }),
   memory: (limit = 200) =>
-    get<{ facts: FactRow[]; tags: string[] }>(`/api/memory?limit=${limit}`),
-  pinMemory: (key: string, pinned: boolean) =>
-    post<FactRow>("/api/memory/pin", { key, pinned }),
+    get<{ facts: FactRow[]; tags: string[]; total?: number }>(`/api/memory?limit=${limit}`),
+  /** A mark that moves whenever memory changes: read often, the claims read again only when it moved. */
+  memoryStamp: () => get<{ stamp: string }>("/api/memory/stamp"),
+  /** The forgets still in their hold, with when each is over, for their Undo. */
+  memoryHeld: () => get<{ held: HeldForget[] }>("/api/memory/held"),
+  /** Where a claim came from, what it replaced, and what was done to it. */
+  memoryTrace: (key: string, scope?: string) =>
+    get<MemoryTrace>(`/api/memory/trace?key=${encodeURIComponent(key)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}`),
+  pinMemory: (key: string, pinned: boolean, scope?: string) =>
+    post<FactRow>("/api/memory/pin", { key, pinned, ...(scope ? { scope } : {}) }),
   memoryReview: () =>
     get<{ pending: ReviewItem[]; recent: ReviewItem[]; pages: { name: string; path: string; updatedAt: number }[]; edited: string[] }>("/api/memory/review"),
   memoryChanges: (limit = 50) => get<{ changes: MemoryChange[] }>(`/api/memory/changes?limit=${limit}`),
@@ -2507,15 +2557,31 @@ export const api = {
     value: string,
     kind: "fact" | "preference" = "fact",
     tags?: string[],
+    scope?: string,
+    /** The claim an edit began from: KOS refuses the write when it was forgotten or changed since. */
+    was?: number,
   ) =>
     post<FactRow>("/api/memory", {
       key,
       value,
       kind,
-      ...(tags?.length ? { tags } : {}),
+      ...(was !== undefined ? { was } : {}),
+      // Given, even empty: an edit that clears the tags clears them; left out, they are kept.
+      ...(tags ? { tags } : {}),
+      ...(scope ? { scope } : {}),
     }),
-  deleteMemory: (key: string) =>
-    post<{ key: string; removed: boolean }>("/api/memory/delete", { key }),
+  /** Forget a claim for good at once: in its scope when given, else every claim under the key. */
+  deleteMemory: (key: string, scope?: string) =>
+    post<{ key: string; removed: boolean }>("/api/memory/delete", { key, ...(scope ? { scope } : {}) }),
+  /** Forget a claim, held by KOS for its Undo: out of every read at once, for good once the hold is over. */
+  holdForget: (key: string, scope?: string) =>
+    post<{ key: string; removed: boolean; hold: number; until: number }>("/api/memory/delete", { key, hold: true, ...(scope ? { scope } : {}) }),
+  /** A claim under a new name, everything else kept; refused when the new name already holds one there. */
+  renameMemory: (from: string, to: string, scope?: string) => post<FactRow>("/api/memory/rename", { from, to, ...(scope ? { scope } : {}) }),
+  /** A claim's tags or kind, or both in one write: its words, source and trust stay as they are. */
+  metaMemory: (key: string, change: { tags?: string[]; kind?: "fact" | "preference" }, scope?: string) => post<FactRow>("/api/memory/meta", { key, ...change, ...(scope ? { scope } : {}) }),
+  /** A held forget taken back, by the hold its forget answered; a scope where the key was said again since keeps the new claim (`kept`). */
+  restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[]; newerHeld?: string[] }>("/api/memory/restore", { hold }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` when a key gave the yes, which the host judges again. */
   approve: (id: number, remember = false, code?: string, keyed = false) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {

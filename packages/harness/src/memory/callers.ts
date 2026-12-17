@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import type { Db } from "../store/db.js";
+import { TAG_LONGEST, tagOk } from "./facts.js";
 
 /**
  * Callers: other programs that share KOS's memory, within a grant.
@@ -60,12 +61,12 @@ export class CallerStore {
     this.db.exec(SCHEMA);
   }
 
-  /** Make a caller. The token comes back once; only its hash is kept. */
+  /** Make a caller. The token comes back once; only its hash is kept. A grant names tags a claim can carry, or "*". */
   create(name: string, grant: { readTags?: string[]; writeGlobal?: boolean } = {}): { caller: Caller; token: string } {
     if (!CALLER_NAME.test(name)) throw new Error(`not a caller name: ${name}`);
     if (this.byName(name)) throw new Error(`a caller named ${name} already exists`);
     const token = `kosc_${randomBytes(24).toString("base64url")}`;
-    const tags = [...new Set((grant.readTags ?? []).map((t) => t.trim()).filter(Boolean))];
+    const tags = grantTags(grant.readTags ?? []);
     const info = this.db
       .prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, write_global, created_at) VALUES (?, ?, ?, ?, ?)`)
       .run(name, hash(token), JSON.stringify(tags), grant.writeGlobal ? 1 : 0, this.now());
@@ -98,7 +99,7 @@ export class CallerStore {
   update(id: number, grant: { readTags?: string[]; writeGlobal?: boolean }): Caller | undefined {
     const current = this.get(id);
     if (!current) return undefined;
-    const tags = grant.readTags ? [...new Set(grant.readTags.map((t) => t.trim()).filter(Boolean))] : current.readTags;
+    const tags = grant.readTags ? grantTags(grant.readTags) : current.readTags;
     this.db.prepare(`UPDATE memory_callers SET read_tags = ?, write_global = ? WHERE id = ?`)
       .run(JSON.stringify(tags), (grant.writeGlobal ?? current.writeGlobal) ? 1 : 0, id);
     return this.get(id);
@@ -114,4 +115,21 @@ export class CallerStore {
 export function mayRead(caller: Caller, tags: string[]): boolean {
   if (caller.readTags.includes("*")) return true;
   return tags.some((t) => caller.readTags.includes(t));
+}
+
+/**
+ * The tags a grant names, each once: "*" for every tag, else tags a claim
+ * can carry (tagOk), so a grant never names a tag no writer can give a
+ * claim. One that cannot is refused, with the reason.
+ */
+export function grantTags(raw: readonly string[]): string[] {
+  const tags = [...new Set(raw.map((t) => t.trim()).filter(Boolean))];
+  const bad = tags.find((t) => t !== "*" && !tagOk(t));
+  if (bad !== undefined) throw new Error(`"${bad}" is not a tag a claim can carry: letters, numbers, spaces, dots, dashes and underscores, at most ${TAG_LONGEST} long`);
+  return tags;
+}
+
+/** The tags of a grant made before the rule that no claim can carry now: the grant still reads by them, and Settings says so. */
+export function oddGrantTags(caller: Pick<Caller, "readTags">): string[] {
+  return caller.readTags.filter((t) => t !== "*" && !tagOk(t));
 }

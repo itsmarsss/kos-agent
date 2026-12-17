@@ -473,12 +473,22 @@ and drawn here; see [files.md](files.md).
 
 ## Memory
 
-Six tabs under one head. See [memory.md](memory.md) for what each holds.
-Claims are listed by where they apply (everywhere, then each project and
-blob), a row each: the claim's words on one line, its key, tags and age
-under them, pinned ones marked and first. Search, a kind or Pinned, and a
-tag narrow the list; a scope shows eight, the rest a press away. Pin, Edit
-and Forget sit on a row under the pointer; a row opens the whole claim.
+Three sub-pages under one head: Claims, Notes and Conversations (the log).
+See [memory.md](memory.md) for what each holds. Memory's upkeep schedules
+and the apps that share it are cards in Settings, Memory.
+Claims are grouped by subject (their first tag), the questions memory could
+not settle first, a row each: the claim's words, who said it, Inferred or
+From outside when it is not the owner's word, how often it is used, its key.
+Search, Pinned, Preferences, To decide and a subject narrow the list; a
+subject shows eight, the rest a press away. Pin, Edit and Forget sit on a
+row under the pointer (e edits in place, p pins, Delete forgets); a row
+opens its pane: where it applies, its trust, where it came from, what it
+said before. Forget is held by KOS for two minutes for the toast's Undo,
+out of every read at once, then swept for good; a forget still in its hold
+is listed at the head (Recently forgotten) with its Undo, after a reload too.
+The page follows changes made elsewhere (memory's mark, checked every ten
+seconds while in view), and an edit begun from a claim changed or forgotten
+since is refused rather than written back over it.
 
 ## Runs
 

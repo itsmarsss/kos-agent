@@ -5,7 +5,7 @@ import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, Se
 
 import type { TurnRecall as Recall } from "./api.js";
 import { useEdgeFade } from "./edgefade.js";
-import { canonicalScope, describeScope } from "./KnowledgePage.js";
+import { canonicalScope, describeScope } from "./claims.js";
 import { hrefFor } from "./routes.js";
 
 /**

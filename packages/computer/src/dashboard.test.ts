@@ -94,6 +94,8 @@ describe("what a phone may ask the dashboard", () => {
     }
     expect(get("/api/files")).toMatchObject({ request: { url: "/api/files" } });
     expect(get("/api/memory", { limit: "50" })).toMatchObject({ request: { url: "/api/memory?limit=50" } });
+    // A phone reads a page's worth of claims, never the dashboard's thousands.
+    expect(get("/api/memory", { limit: "5000" })).toMatchObject({ request: { url: "/api/memory?limit=1000" } });
     expect(get("/api/memory/trace", { key: "home city" })).toMatchObject({ request: { url: "/api/memory/trace?key=home+city" } });
     expect(get("/api/runs", { limit: "20", failed: "1" })).toMatchObject({ request: { url: "/api/runs?limit=20&failed=1" } });
   });

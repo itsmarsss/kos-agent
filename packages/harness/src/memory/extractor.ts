@@ -1,7 +1,7 @@
 import type { Inference } from "../agent/loop.js";
 import { textOf } from "../models/types.js";
 import type { EventLog, HeldEvent, MemoryEvent } from "./events.js";
-import { GLOBAL_SCOPE, projectScope, type Fact, type FactsStore } from "./facts.js";
+import { GLOBAL_SCOPE, normalizeKey, projectScope, type Fact, type FactsStore } from "./facts.js";
 import type { FactKind } from "./salience.js";
 
 /**
@@ -96,10 +96,9 @@ const SYSTEM = [
   "secrets, passwords, card numbers or API keys, and never restate a claim already shown unchanged.",
 ].join("\n");
 
-function normalizeKey(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const key = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
-  return key || undefined;
+/** A proposed key, as every writer keeps keys; nothing when it is not a name. */
+function keyOf(raw: unknown): string | undefined {
+  return typeof raw === "string" ? normalizeKey(raw) : undefined;
 }
 
 /** A reply in prose that there is nothing to keep: "No new facts.", "Nothing worth remembering." */
@@ -133,7 +132,7 @@ function readProposals(text: string): Proposal[] | undefined {
     if (!entry || typeof entry !== "object") continue;
     const e = entry as Record<string, unknown>;
     const op = e["op"] === "supersede" ? "supersede" : e["op"] === "noop" ? "noop" : e["op"] === "add" ? "add" : undefined;
-    const key = normalizeKey(e["key"]);
+    const key = keyOf(e["key"]);
     if (!op || !key) continue;
     const value = typeof e["value"] === "string" ? e["value"].trim().slice(0, MAX_VALUE) : "";
     const evidence = Array.isArray(e["evidence"]) ? e["evidence"].filter((x): x is number => typeof x === "number" && Number.isInteger(x)) : [];

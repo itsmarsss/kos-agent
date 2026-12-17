@@ -35,7 +35,7 @@ export interface ListKeys {
   /** Escape: says whether it shut or cleared something, so an unused Escape goes on to what is under it. */
   onEscape?: () => boolean;
   onEdit?: (id: string) => void;
-  /** A page's own keys, by the lowercase letter: "o" opens the chat behind a row. Once per press: a key held down acts once, never again on what the list shows next. */
+  /** A page's own keys, by the lowercase letter ("o" opens the chat behind a row) or a named key ("Delete" forgets a claim). Once per press: a key held down acts once, never again on what the list shows next. */
   verbs?: Readonly<Record<string, (id: string) => void>>;
   /** Off while the list is not the page's (a phone showing the pane as the page). */
   enabled?: boolean;

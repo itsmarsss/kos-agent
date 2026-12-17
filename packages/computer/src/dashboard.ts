@@ -32,12 +32,14 @@ interface Route {
   path: string;
   kind: RouteKind;
   query?: readonly string[];
+  /** The most a number in the query may ask for: a phone reads a page's worth, never the dashboard's thousands. */
+  caps?: Readonly<Record<string, number>>;
   body?: Readonly<Record<string, BodyKey>>;
   /** What the handler is also told, never what the phone said: Run now's answer once it fires, not once it ends. */
   adds?: Readonly<Record<string, unknown>>;
 }
 
-const read = (path: string, query: readonly string[] = []): Route => ({ method: "GET", path, kind: "read", query });
+const read = (path: string, query: readonly string[] = [], caps?: Record<string, number>): Route => ({ method: "GET", path, kind: "read", query, ...(caps ? { caps } : {}) });
 const action = (path: string, body: Record<string, BodyKey>, kind: RouteKind = "action"): Route => ({ method: "POST", path, kind, body });
 
 /** A KOS-calendar item's fields, as docs/calendar.md gives them; the calendar checks each again. */
@@ -55,6 +57,9 @@ const CALENDAR_EVENT: Record<string, BodyKey> = {
   location: "text?",
 };
 const CALENDAR_TARGET: Record<string, BodyKey> = { scope: "string?", occurrence: "string?" };
+
+/** The most claims a phone reads at once. */
+const DEVICE_MEMORY_MOST = 1000;
 
 /** Every route a phone may ask, and nothing else: reads, and the actions a phone's pages offer. */
 const ROUTES: readonly Route[] = [
@@ -78,7 +83,7 @@ const ROUTES: readonly Route[] = [
   read("/api/file/view", ["path"]),
   // An Office file as the viewers draw it (docs/files.md): JSON, its path through the jail.
   read("/api/file/office", ["path"]),
-  read("/api/memory", ["limit"]),
+  read("/api/memory", ["limit"], { limit: DEVICE_MEMORY_MOST }),
   read("/api/memory/trace", ["key"]),
   read("/api/runs", ["limit", "failed"]),
   read("/api/crons"),
@@ -180,6 +185,10 @@ export function admit(data: Record<string, unknown>, scope: RelayScope = "phone"
   const params = queryOf(query, route.query ?? []);
   if (!params) return { refused: REFUSED.query };
   if (params.has("path") && !inWorkspace(params.get("path")!)) return { refused: REFUSED.outside };
+  for (const [key, most] of Object.entries(route.caps ?? {})) {
+    const n = Number(params.get(key));
+    if (params.has(key) && Number.isFinite(n) && n > most) params.set(key, String(most));
+  }
   const search = params.toString();
   const request = { method: route.method, path, url: search ? `${path}?${search}` : path };
   if (!route.body) return body === undefined ? { kind: route.kind, request } : { refused: REFUSED.body };

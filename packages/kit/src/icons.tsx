@@ -294,6 +294,20 @@ export const HandIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** A bin: forget, trash. */
+export const TrashIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M4 7h16M9.5 7V4.5h5V7M6 7l.9 12.1c.1.8.7 1.4 1.5 1.4h7.2c.8 0 1.4-.6 1.5-1.4L18 7" />
+  </Glyph>
+);
+
+/** A heart: how the owner likes things done, a preference beside a fact. */
+export const HeartIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />
+  </Glyph>
+);
+
 /** A bolt: acts without asking each step. */
 export const BoltIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>

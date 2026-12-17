@@ -15,7 +15,8 @@ import { cronSessionId } from "./session.js";
 import { caller } from "./caller.js";
 
 import { readZip } from "../files/zip.js";
-import { crossSiteWrite, handleApiRequest, mentionsOf, withFrames } from "./server.js";
+import { crossSiteWrite, handleApiRequest, MEMORY_LIST_MAX, mentionsOf, withFrames } from "./server.js";
+import { FORGET_HOLD_MS } from "../memory/facts.js";
 
 const stub: Inference = {
   async generate() {
@@ -2444,6 +2445,173 @@ describe("handleApiRequest", () => {
       expect.objectContaining({ action: "archive", key: "trip", value: "maybe Porto", reason: "a plan, not a fact", by: "owner" }),
       expect.objectContaining({ action: "supersede", key: "city", value: "Lisbon", was: "Montreal", by: "kos.dream" }),
     ]);
+  });
+
+  it("pins, traces and forgets the claim in the scope named, and the rest by key as before", async () => {
+    kernel.facts.upsert("owner", { key: "hours", value: "8 to 2", kind: "fact" });
+    kernel.facts.upsert("owner", { key: "hours", value: "8 to 3", kind: "fact", scope: "project:bakery" });
+    const pinned = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/pin", body: { key: "hours", pinned: true, scope: "project:bakery" } });
+    expect(pinned.body).toMatchObject({ scope: "project:bakery", pinned: true });
+    expect(kernel.facts.get("owner", "hours", "global")!.pinned).toBe(false);
+    const trace = await handleApiRequest(kernel, { method: "GET", path: "/api/memory/trace", url: "/api/memory/trace?key=hours&scope=project%3Abakery" });
+    expect((trace.body as { claim: { value: string } }).claim.value).toBe("8 to 3");
+    await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "hours", scope: "project:bakery" } });
+    expect(kernel.facts.get("owner", "hours", "project:bakery")).toBeUndefined();
+    expect(kernel.facts.get("owner", "hours", "global")!.value).toBe("8 to 2");
+    await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "hours" } });
+    expect(kernel.facts.get("owner", "hours")).toBeUndefined();
+  });
+
+  it("holds a forget for its Undo: out of the owner's list, a caller's reads, recall and the extractor at once, back on restore", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "I am aiming at staff roles now.", caller: "kos" });
+    kernel.facts.upsert("owner", { key: "resume_target", value: "staff roles", kind: "fact", tags: ["career"], evidence: [said] });
+    const { token } = kernel.callers.create("resume-ops", { readTags: ["career"] });
+    const asCaller = (sub: string) => handleApiRequest(kernel, { method: "GET", path: `/api/caller/${sub.split("?")[0]}`, url: `/api/caller/${sub}`, headers: { authorization: `Bearer ${token}` } }, { token: "dash" });
+    const held = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "resume_target", hold: true } });
+    expect(held.body).toMatchObject({ key: "resume_target", removed: true, hold: expect.any(Number) });
+    const { hold } = held.body as { hold: number };
+    // Its log line is out of recall and the extractor's feed while it is held.
+    expect(kernel.events.search({ userId: "owner", query: "aiming staff roles" })).toEqual([]);
+    expect(kernel.events.since("owner", 0).map((e) => e.id)).not.toContain(said);
+    const list = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=50" });
+    expect(list.body).toMatchObject({ facts: [], total: 0 });
+    expect((await asCaller("memory/trace?key=resume_target")).status).toBe(404);
+    expect(((await asCaller("memory")).body as { claims: unknown[] }).claims).toEqual([]);
+    expect(kernel.facts.search("owner", "resume target staff roles")).toEqual([]);
+    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
+    expect(back.body).toMatchObject({ restored: 1, kept: [], moved: [], newerHeld: [] });
+    expect((await asCaller("memory/trace?key=resume_target")).status).toBe(200);
+    expect(kernel.events.search({ userId: "owner", query: "aiming staff roles" }).map((e) => e.id)).toEqual([said]);
+    const again = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
+    expect(again).toMatchObject({ status: 404, body: { error: "It was already forgotten for good" } });
+  });
+
+  it("sweeps a forget whose hold ran out while KOS was down as it boots, and redacts what it cited", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "My dentist is Dr Lee.", caller: "kos" });
+    kernel.facts.upsert("owner", { key: "dentist", value: "Dr Lee", kind: "fact", evidence: [said] });
+    kernel.facts.hold("owner", "dentist", undefined, (events, id) => kernel.events.withhold(events, id));
+    kernel.workspace.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE key = 'dentist'`).run(Date.now() - FORGET_HOLD_MS - 1);
+    kernel.close();
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    expect(kernel.workspace.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'dentist'`).get()).toEqual({ n: 0 });
+    expect(kernel.events.get(said)!.text).toBe("[forgotten]");
+  });
+
+  it("renames a claim in one move, refusing a name already held, and keeps a claim from outside from outside", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "Target ops roles.", caller: "resume-ops", trust: "external" });
+    kernel.facts.upsert("owner", { key: "resume", value: "Ops roles", kind: "fact", trust: "external", evidence: [said] }, "caller:resume-ops");
+    kernel.facts.upsert("owner", { key: "taken", value: "Something else", kind: "fact" });
+    const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^The name “Taken” already holds a claim there/) } });
+    kernel.facts.archive("owner", "taken", "global", "test");
+    const history = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
+    expect(history).toMatchObject({ status: 409, body: { error: "The name “Taken” has earlier versions; forget them first or pick another name" } });
+    const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "career.target", scope: "global" } });
+    expect(moved.body).toMatchObject({ key: "career_target", source: "caller:resume-ops", trust: "external" });
+    // Nothing forgotten, nothing redacted: the owner's log keeps its words.
+    expect(kernel.events.get(said)!.text).toBe("Target ops roles.");
+    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "career_target", to: "resume" } });
+    expect(back.body).toMatchObject({ key: "resume", trust: "external" });
+    expect(kernel.facts.get("owner", "career_target")).toBeUndefined();
+  });
+
+  it("lists the forgets still in their hold, moves its stamp on any change, and refuses an edit begun from a claim changed since", async () => {
+    const get = async (path: string) => (await handleApiRequest(kernel, { method: "GET", path })).body as Record<string, unknown>;
+    const made = kernel.facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact" });
+    const before = (await get("/api/memory/stamp")).stamp;
+    const held = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "city", hold: true } });
+    expect((await get("/api/memory/stamp")).stamp).not.toBe(before);
+    expect((await get("/api/memory/held")).held).toEqual([{ hold: (held.body as { hold: number }).hold, key: "city", scope: "global", value: "Toronto", until: expect.any(Number) }]);
+    kernel.facts.upsert("owner", { key: "city", value: "Montreal", kind: "fact" });
+    const stale = await handleApiRequest(kernel, { method: "POST", path: "/api/memory", body: { key: "city", value: "Ottawa", was: made.id } });
+    expect(stale).toMatchObject({ status: 409, body: { error: "This was forgotten or changed elsewhere; reload" } });
+    expect(kernel.facts.get("owner", "city")!.value).toBe("Montreal");
+  });
+
+  it("keeps a line withheld by one claim's forget out of another claim's trace that cites it too", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "The dog sees Dr Lee, my dentist too.", caller: "kos" });
+    kernel.facts.upsert("owner", { key: "dog", value: "The vet is Dr Lee", kind: "fact", evidence: [said] });
+    kernel.facts.upsert("owner", { key: "dentist", value: "Dr Lee", kind: "fact", evidence: [said] });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "dentist", hold: true } });
+    const trace = await handleApiRequest(kernel, { method: "GET", path: "/api/memory/trace", url: "/api/memory/trace?key=dog" });
+    expect((trace.body as { evidence: unknown[] }).evidence).toEqual([]);
+    // The model's own trace tool reads the same evidence the same way.
+    const tool = await kernel.registry.execute("memory.trace", { key: "dog" });
+    expect(tool.isError).toBe(false);
+    expect(tool.content).toContain("The vet is Dr Lee");
+    expect(tool.content).not.toContain("my dentist too");
+  });
+
+  it("holds every writer to the tag rules, names a new claim as every writer names keys, and changes tags and kind in one write", async () => {
+    const write = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/memory", body });
+    expect((await write({ key: "k", value: "v", tags: ["<b>"] })).status).toBe(400);
+    expect((await write({ key: "k", value: "v", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) })).status).toBe(400);
+    expect((await write({ key: "  Home City ", value: "Toronto" })).body).toMatchObject({ key: "home_city" });
+    expect((await write({ key: "Bakery.Hours", value: "8 to 2" })).body).toMatchObject({ key: "bakery_hours" });
+    expect((await write({ key: "住所", value: "Toronto" })).body).toMatchObject({ key: "住所" });
+    expect((await write({ key: "!!!", value: "v" })).status).toBe(400);
+    kernel.facts.upsert("owner", { key: "tone", value: "Short.", kind: "fact", trust: "external" }, "caller:x");
+    const meta = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "tone", kind: "preference", tags: ["voice"] } });
+    expect(meta.body).toMatchObject({ kind: "preference", tags: ["voice"], trust: "external", source: "caller:x" });
+    // A tag written before the rules stays editable: saved back as it is, never refused.
+    kernel.workspace.db.prepare(`UPDATE memory_claims SET tags = ? WHERE key = 'tone'`).run(JSON.stringify(["voice", "<legacy>"]));
+    const again = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "tone", tags: ["voice", "<legacy>", "calm"] } });
+    expect(again.body).toMatchObject({ tags: ["voice", "<legacy>", "calm"] });
+    // The model and outside apps write through the same rules: an ill-formed tag is left out.
+    kernel.facts.upsert("owner", { key: "m", value: "v", kind: "fact", tags: ["ok", "<b>", "y".repeat(70)] });
+    expect(kernel.facts.get("owner", "m")!.tags).toEqual(["ok"]);
+    const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "tone", to: " Reply Tone " } });
+    expect(moved.body).toMatchObject({ key: "reply_tone" });
+  });
+
+  it("names an outside app's keys as every writer does, finds its old spellings, refuses its bad tags and bad grants", async () => {
+    const { caller: app, token } = kernel.callers.create("notes-app", { readTags: ["career"] });
+    const asCaller = (method: string, sub: string, body?: unknown) => handleApiRequest(kernel, { method, path: `/api/caller/${sub.split("?")[0]}`, url: `/api/caller/${sub}`, headers: { authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) }, { token: "dash" });
+    const wrote = await asCaller("POST", "memory", { key: "Reading List", value: "Dune" });
+    expect(wrote.body).toMatchObject({ key: "reading_list", scope: "caller:notes-app" });
+    // The model, by its own normaliser, finds what the app wrote.
+    expect(kernel.facts.get("owner", "reading_list", "caller:notes-app")!.value).toBe("Dune");
+    expect((await asCaller("GET", "memory/trace?key=Reading%20List")).status).toBe(200);
+    // A claim it kept under its own spelling before is still its own.
+    kernel.facts.upsert("owner", { key: "Old Name", value: "kept", kind: "fact", scope: "caller:notes-app", trust: "external" }, "caller:notes-app");
+    // A global claim under the normalised name it may not read does not hide its own.
+    kernel.facts.upsert("owner", { key: "old_name", value: "owner's own", kind: "fact", tags: ["health"] });
+    expect((await asCaller("GET", "memory/trace?key=Old%20Name")).body).toMatchObject({ claim: { value: "kept" } });
+    expect((await asCaller("POST", "memory/delete", { key: "Old Name" })).body).toMatchObject({ key: "Old Name", removed: true });
+    // A bad tag is refused, as on the owner's own route.
+    expect((await asCaller("POST", "memory", { key: "x", value: "y", tags: ["<b>"] })).status).toBe(400);
+    // A grant names tags a claim can carry, or *.
+    expect(() => kernel.callers.create("bad-app", { readTags: ["<b>"] })).toThrow(/not a tag a claim can carry/);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers/update", body: { id: app.id, readTags: ["ok", "<b>"] } })).status).toBe(400);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers/update", body: { id: app.id, readTags: ["*"] } })).status).toBe(200);
+    // One made before the rule still reads by its tags, and Settings is told which no claim can carry.
+    kernel.workspace.db.prepare(`UPDATE memory_callers SET read_tags = ? WHERE id = ?`).run(JSON.stringify(["career", "<old>"]), app.id);
+    const list = await handleApiRequest(kernel, { method: "GET", path: "/api/callers" });
+    expect((list.body as { callers: { name: string; oddTags: string[] }[] }).callers.find((c) => c.name === "notes-app")!.oddTags).toEqual(["<old>"]);
+  });
+
+  it("takes tags of a sane length and count", async () => {
+    kernel.facts.upsert("owner", { key: "k", value: "v", kind: "fact" });
+    const tag = (tags: unknown[]) => handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "k", tags } });
+    expect((await tag(["x".repeat(65)])).status).toBe(400);
+    expect((await tag(Array.from({ length: 21 }, (_, i) => `t${i}`))).status).toBe(400);
+    expect((await tag(["<b>"])).status).toBe(400);
+    expect((await tag(["home reno", "café"])).body).toMatchObject({ tags: ["home reno", "café"] });
+  });
+
+  it("tags a claim from outside without taking it for the owner's", async () => {
+    kernel.facts.upsert("owner", { key: "posting", value: "Acme ops lead", kind: "fact", trust: "external", scope: "caller:resume-ops" }, "caller:resume-ops");
+    const tagged = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "posting", scope: "caller:resume-ops", tags: ["career"] } });
+    expect(tagged.body).toMatchObject({ tags: ["career"], source: "caller:resume-ops", trust: "external" });
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "nope", tags: [] } })).status).toBe(404);
+  });
+
+  it("reads past the usual 500 claims for the Memory page, to its own ceiling", async () => {
+    for (let i = 0; i < 520; i++) kernel.facts.upsert("owner", { key: `k${i}`, value: `v${i}`, kind: "fact" });
+    const all = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: `/api/memory?limit=${MEMORY_LIST_MAX * 2}` });
+    expect((all.body as { facts: unknown[] }).facts).toHaveLength(520);
+    const few = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=10" });
+    expect((few.body as { facts: unknown[] }).facts).toHaveLength(10);
   });
 
   it("carries out a review decision and reads page edits back", async () => {

@@ -1,7 +1,7 @@
 import type { EmbeddingProvider } from "../memory/embeddings.js";
 import type { EventLog } from "../memory/events.js";
 import { BATCH_CHARS, relatedClaims, takeBatch, trustOf } from "../memory/extractor.js";
-import { GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE, tokenize, type FactsStore } from "../memory/facts.js";
+import { GLOBAL_SCOPE, normalizeKey, projectScope, RECALL_MIN_SCORE, tokenize, type FactsStore } from "../memory/facts.js";
 import { groundedIn } from "../memory/grounded.js";
 import { importPage, listPages, pageScope, readPage, writePage, type PageLog } from "../memory/pages.js";
 import { applyResolution, parseLean } from "../memory/resolve.js";
@@ -113,14 +113,9 @@ function stringList(input: Record<string, unknown>, key: string): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
-/** Keys are identifiers so a restatement updates instead of accumulating. */
-function normalizeKey(raw: string): string {
-  const key = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 60);
+/** Keys are identifiers so a restatement updates instead of accumulating: the one normaliser every writer uses. */
+function keyOf(raw: string): string {
+  const key = normalizeKey(raw);
   if (!key) throw new Error("key must contain letters or numbers");
   return key;
 }
@@ -231,7 +226,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       },
     },
     async (input) => {
-      const key = normalizeKey(str(input, "key"));
+      const key = keyOf(str(input, "key"));
       const value = str(input, "value").trim();
       // A claim read as a report filled the owner's Inbox with walls of
       // text when two of them disagreed; the conclusion is the claim, the
@@ -413,7 +408,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       },
     },
     async (input) => {
-      const key = normalizeKey(str(input, "key"));
+      const key = keyOf(str(input, "key"));
       const who = caller();
       // The root and Maintenance forget a key in every scope at once; anyone else, in a scope it may change.
       const scope = input.scope !== undefined ? fenced(scopeOf(input.scope)) : who.everywhere ? undefined : who.here;
@@ -543,8 +538,8 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       },
     },
     (input) => {
-      const keep = { key: normalizeKey(str(input, "keep")), scope: fenced(scopeArg(input.keepScope)) };
-      const drop = { key: normalizeKey(str(input, "drop")), scope: fenced(scopeArg(input.dropScope)) };
+      const keep = { key: keyOf(str(input, "keep")), scope: fenced(scopeArg(input.keepScope)) };
+      const drop = { key: keyOf(str(input, "drop")), scope: fenced(scopeArg(input.dropScope)) };
       const held = heldUpkeep();
       if (held) onlyOutsideClaims([facts.get(ownerId, keep.key, keep.scope), facts.get(ownerId, drop.key, drop.scope)], "merge");
       const kept = facts.merge(ownerId, keep, drop, source());
@@ -565,7 +560,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       inputSchema: { type: "object", properties: { key: { type: "string" }, scope: { type: "string" }, reason: { type: "string" } }, required: ["key", "reason"] },
     },
     async (input) => {
-      const key = normalizeKey(str(input, "key"));
+      const key = keyOf(str(input, "key"));
       const scope = fenced(scopeArg(input.scope));
       if (heldUpkeep()) onlyOutsideClaims([facts.get(ownerId, key, scope)], "archive");
       const archived = facts.archive(ownerId, key, scope, source(), str(input, "reason"));
@@ -809,7 +804,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
       inputSchema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
     },
     async (input) => {
-      const key = normalizeKey(str(input, "key"));
+      const key = keyOf(str(input, "key"));
       const claim = facts.get(ownerId, key);
       if (!claim) return JSON.stringify({ key, known: false, history: facts.history(ownerId, key).length });
       const trace = facts.trace(claim.id)!;

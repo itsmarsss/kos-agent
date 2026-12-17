@@ -22,6 +22,7 @@ const FILES: Record<string, string> = {
   "settings/Devices.tsx": "devices",
   "settings/Behaviour.tsx": "behaviour",
   "settings/Memory.tsx": "memory",
+  "settings/upkeep.tsx": "memory",
   "settings/Security.tsx": "security",
   "settings/Extensions.tsx": "extensions",
   "settings/System.tsx": "system",
@@ -34,7 +35,7 @@ const FILES: Record<string, string> = {
 };
 
 /** Rows that say a list is empty: nothing to find, so not in the index. */
-const EMPTY = new Set(["Nothing installed yet", "Nothing connected yet", "None of your own yet", "No accounts yet", "No account connected", "Nothing kept yet", "The calendar is switched off", "Nothing paired yet"]);
+const EMPTY = new Set(["Not set up", "Nothing installed yet", "Nothing connected yet", "None of your own yet", "No accounts yet", "No account connected", "Nothing kept yet", "The calendar is switched off", "Nothing paired yet"]);
 
 /** Every literal row label the files write, of any kind of row. */
 function labelsInTabs(): { tab: string; label: string }[] {

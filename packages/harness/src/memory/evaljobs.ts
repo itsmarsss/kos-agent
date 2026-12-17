@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Inference } from "../agent/loop.js";
 import { Kernel } from "../kernel/kernel.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { CLAIM_LINE, readPage } from "./pages.js";
+import { claimLine, readPage } from "./pages.js";
 import { splitQualified } from "./resolve.js";
 
 /**
@@ -117,7 +117,7 @@ export async function runDreamEval(inference: Inference, cases: DreamCase[] = lo
       for (const q of c.expect.kept ?? []) if (!current(q)) harm.push(`lost ${q}`);
       for (const name of c.expect.pages ?? []) {
         const text = readPage(kernel.workspace, name) ?? "";
-        check(`page ${name} with claim lines`, text.split("\n").some((l) => CLAIM_LINE.test(l)));
+        check(`page ${name} with claim lines`, text.split("\n").some((l) => claimLine(l) !== undefined));
       }
       results.push({ name: c.name, met, missed, harm, said });
     } finally {

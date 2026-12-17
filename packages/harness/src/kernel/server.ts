@@ -76,8 +76,8 @@ import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
-import { mayRead } from "../memory/callers.js";
-import { GLOBAL_SCOPE, callerScope, type Fact } from "../memory/facts.js";
+import { mayRead, oddGrantTags } from "../memory/callers.js";
+import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
 import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
@@ -844,6 +844,12 @@ export async function handleApiRequest(
     const mine = callerScope(caller.name);
     const visible = (f: Fact): boolean => f.scope === mine || (f.scope === GLOBAL_SCOPE && mayRead(caller, f.tags));
     const sub = path.slice(CALLER_PREFIX.length);
+    /**
+     * A name as the app gave it, as KOS keeps keys, so the model finds what
+     * an app wrote; the name as given too, for a claim kept before keys were
+     * normalised here, so the app still finds its own.
+     */
+    const namesOf = (raw: string): string[] => [...new Set([normalizeKey(raw), raw.trim()].filter((k): k is string => Boolean(k)))];
 
     if (method === "GET" && sub === "memory") {
       const query = queryParams(req.url).get("query") ?? "";
@@ -854,30 +860,37 @@ export async function handleApiRequest(
       return ok({ caller: caller.name, scope: mine, claims });
     }
     if (method === "POST" && sub === "memory") {
-      const key = typeof body.key === "string" ? body.key.trim() : "";
+      const raw = typeof body.key === "string" ? body.key : "";
       const value = typeof body.value === "string" ? body.value : "";
-      if (!key || value === "") return { status: 400, body: { error: "key and value required" } };
       const wantsGlobal = body.scope === "global";
+      const scope = wantsGlobal ? GLOBAL_SCOPE : mine;
+      // A claim it kept under its own spelling stays there; a new one is named as every writer names keys.
+      const key = namesOf(raw).reverse().find((k) => kernel.facts.get(owner, k, scope)) ?? normalizeKey(raw);
+      if (!key || value === "") return { status: 400, body: { error: "a key with letters or numbers, and a value, required" } };
       if (wantsGlobal && !caller.writeGlobal) return { status: 403, body: { error: "this caller may not write global memory" } };
-      const tags = Array.isArray(body.tags) ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string") : undefined;
+      const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], kernel.facts.get(owner, key, scope)?.tags ?? []) : undefined;
+      if (typeof tags === "string") return { status: 400, body: { error: tags } };
       const written = kernel.facts.upsert(
         owner,
-        { key, value, kind: body.kind === "preference" ? "preference" : "fact", scope: wantsGlobal ? GLOBAL_SCOPE : mine, trust: "external", ...(tags ? { tags } : {}) },
+        { key, value, kind: body.kind === "preference" ? "preference" : "fact", scope, trust: "external", ...(tags ? { tags } : {}) },
         `caller:${caller.name}`,
       );
       return ok(written);
     }
     if (method === "POST" && sub === "memory/delete") {
-      const key = typeof body.key === "string" ? body.key.trim() : "";
-      if (!key) return { status: 400, body: { error: "key required" } };
+      const names = typeof body.key === "string" ? namesOf(body.key) : [];
+      if (names.length === 0) return { status: 400, body: { error: "key required" } };
       // Only its own scope: a caller cannot forget what the owner knows.
+      const key = names.find((k) => kernel.facts.get(owner, k, mine)) ?? names[0]!;
       const gone = kernel.facts.delete(owner, key, mine);
       return ok({ key, removed: gone.removed });
     }
     if (method === "GET" && sub === "memory/trace") {
-      const key = queryParams(req.url).get("key") ?? "";
-      const claim = kernel.facts.get(owner, key, mine) ?? kernel.facts.get(owner, key, GLOBAL_SCOPE);
-      if (!claim || !visible(claim)) return { status: 404, body: { error: "not known to you" } };
+      const names = namesOf(queryParams(req.url).get("key") ?? "");
+      // Its own scope under either spelling first, then global as far as the grant reads: one it may not read never hides one of its own.
+      const claim = [...names.map((k) => kernel.facts.get(owner, k, mine)), ...names.map((k) => kernel.facts.get(owner, k, GLOBAL_SCOPE))].find((c): c is Fact => c !== undefined && visible(c));
+      if (!claim) return { status: 404, body: { error: "not known to you" } };
+      const key = claim.key;
       const trace = kernel.facts.trace(claim.id)!;
       return ok({ key, claim, before: trace.before.filter(visible), revisions: trace.revisions });
     }
@@ -3687,10 +3700,14 @@ export async function handleApiRequest(
   }
 
   if (method === "GET" && path === "/api/memory") {
-    const limit = clampLimit(queryParams(req.url).get("limit"), 200);
+    // The Memory page reads every claim at once, to group and count them; the rest ask for a few.
+    const raw = Number(queryParams(req.url).get("limit"));
+    const limit = Number.isFinite(raw) && raw >= 1 ? Math.min(MEMORY_LIST_MAX, Math.floor(raw)) : 200;
     return ok({
-      facts: kernel.facts.all(kernel.profile.ownerId).slice(0, limit),
+      facts: kernel.facts.all(kernel.profile.ownerId, undefined, limit),
       tags: kernel.facts.tags(kernel.profile.ownerId),
+      // How many there are in all, so a page that reads fewer says so.
+      total: kernel.facts.count(kernel.profile.ownerId),
     });
   }
 
@@ -3701,22 +3718,40 @@ export async function handleApiRequest(
       kernel.profile.ownerId,
       key,
       body.pinned !== false,
+      scopeOf(body),
     );
     if (!updated) return { status: 404, body: { error: "not found" } };
     return ok(updated);
   }
 
+  /** Whether memory changed since a page last read it: a mark it compares, read often and cheaply. */
+  if (method === "GET" && path === "/api/memory/stamp") {
+    return ok({ stamp: kernel.facts.stamp(kernel.profile.ownerId) });
+  }
+
+  /** The forgets still in their hold, so a page opened again can offer their Undo. */
+  if (method === "GET" && path === "/api/memory/held") {
+    return ok({ held: kernel.facts.holds(kernel.profile.ownerId, Date.now() - FORGET_HOLD_MS, FORGET_HOLD_MS) });
+  }
+
   if (method === "POST" && path === "/api/memory") {
-    const key = typeof body.key === "string" ? body.key.trim() : "";
+    const named = typeof body.key === "string" ? body.key.trim() : "";
     const value = typeof body.value === "string" ? body.value : "";
     const kind = body.kind === "preference" ? "preference" : "fact";
-    if (!key || value === "") {
+    if (!named || value === "") {
       return { status: 400, body: { error: "key and value required" } };
     }
-    const tags = Array.isArray(body.tags)
-      ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string")
-      : undefined;
-    const scope = typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : "global";
+    const scope = scopeOf(body) ?? "global";
+    // A claim kept already keeps its name as stored; a new one is named as every writer names keys.
+    const was = kernel.facts.get(kernel.profile.ownerId, named, scope);
+    const key = was ? named : normalizeKey(named);
+    if (!key) return { status: 400, body: { error: "a name needs letters or numbers" } };
+    const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], was?.tags ?? []) : undefined;
+    if (typeof tags === "string") return { status: 400, body: { error: tags } };
+    // An edit says which claim it began from: one forgotten or changed elsewhere since is not written back over.
+    if (typeof body.was === "number" && kernel.facts.get(kernel.profile.ownerId, key, scope)?.id !== body.was) {
+      return { status: 409, body: { error: "This was forgotten or changed elsewhere; reload" } };
+    }
     return ok(
       kernel.facts.upsert(
         kernel.profile.ownerId,
@@ -3736,9 +3771,58 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/memory/delete") {
     const key = typeof body.key === "string" ? body.key : "";
     if (!key) return { status: 400, body: { error: "key required" } };
-    const gone = kernel.facts.delete(kernel.profile.ownerId, key);
+    // Held for its Undo: out of every read at once, forgotten for good by the sweep once the hold is over.
+    // Its log lines are set aside with it, so the words reach neither recall nor the extractor meanwhile.
+    if (body.hold === true) {
+      const { held, hold } = kernel.facts.hold(kernel.profile.ownerId, key, scopeOf(body), (events, id) => kernel.events.withhold(events, id));
+      return ok({ key, removed: held > 0, hold, until: Date.now() + FORGET_HOLD_MS });
+    }
+    // A scope forgets the claim there; none forgets the key everywhere, as it always has.
+    const gone = kernel.facts.delete(kernel.profile.ownerId, key, scopeOf(body));
     if (gone.evidence.length) kernel.events.redact(gone.evidence);
     return ok({ key, removed: gone.removed, redactedEvents: gone.evidence.length });
+  }
+
+  /** One held forget taken back within its hold, by the hold its forget answered; a scope where the key was said again since keeps the new claim. */
+  if (method === "POST" && path === "/api/memory/restore") {
+    const hold = typeof body.hold === "number" && Number.isSafeInteger(body.hold) ? body.hold : 0;
+    if (hold <= 0) return { status: 400, body: { error: "hold required" } };
+    const back = kernel.facts.restore(kernel.profile.ownerId, hold, (events, id) => kernel.events.release(events, id));
+    if (back.restored === 0 && back.kept.length === 0) return { status: 404, body: { error: "It was already forgotten for good" } };
+    return ok({ hold, ...back });
+  }
+
+  /** A claim under a new name, everything else kept; refused onto a name that already holds one there. Undo is the rename back. */
+  if (method === "POST" && path === "/api/memory/rename") {
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const to = typeof body.to === "string" ? normalizeKey(body.to) : undefined;
+    if (!from || !to) return { status: 400, body: { error: "a name to move from, and a new one with letters or numbers" } };
+    try {
+      return ok(kernel.facts.rename(kernel.profile.ownerId, from, to, scopeOf(body)));
+    } catch (err) {
+      // Said with the name as the owner typed it, not as KOS keeps it.
+      if (err instanceof RenameError) {
+        const typed = String(body.to).trim();
+        // The name is never the sentence's first word, so it keeps its case when the message is said.
+        const error = err.reason === "taken" ? `The name “${typed}” already holds a claim there; forget or rename that one first` : err.reason === "history" ? `The name “${typed}” has earlier versions; forget them first or pick another name` : err.message;
+        return { status: err.reason === "missing" ? 404 : 409, body: { error } };
+      }
+      throw err;
+    }
+  }
+
+  /** A claim's tags or kind, or both in one write: its words, source and trust stay as they are. */
+  if (method === "POST" && path === "/api/memory/meta") {
+    const key = typeof body.key === "string" ? body.key : "";
+    const kind = body.kind === "fact" || body.kind === "preference" ? body.kind : undefined;
+    if (!key || (body.kind !== undefined && !kind) || (body.tags !== undefined && !Array.isArray(body.tags)) || (!kind && body.tags === undefined)) {
+      return { status: 400, body: { error: "key, and tags or a kind (fact or preference), required" } };
+    }
+    const current = kernel.facts.get(kernel.profile.ownerId, key, scopeOf(body));
+    if (!current) return { status: 404, body: { error: "It was already forgotten, or renamed elsewhere" } };
+    const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], current.tags) : undefined;
+    if (typeof tags === "string") return { status: 400, body: { error: tags } };
+    return ok(kernel.facts.setMeta(kernel.profile.ownerId, key, { ...(tags ? { tags } : {}), ...(kind ? { kind } : {}) }, current.scope));
   }
 
   /** What the extractor has not read yet, and whether it is on. */
@@ -3802,7 +3886,8 @@ export async function handleApiRequest(
 
   /** Callers: the owner's grants to other programs. The token is in the create reply and nowhere else. */
   if (method === "GET" && path === "/api/callers") {
-    return ok({ callers: kernel.callers.list() });
+    // A grant made before the tag rules still reads by its tags; the ones no claim can carry now are named, for Settings to say so.
+    return ok({ callers: kernel.callers.list().map((c) => ({ ...c, oddTags: oddGrantTags(c) })) });
   }
   if (method === "POST" && path === "/api/callers") {
     const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -3817,9 +3902,13 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/callers/update") {
     const id = Number(body.id);
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : undefined;
-    const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}) });
-    if (!updated) return { status: 404, body: { error: "no such caller" } };
-    return ok(updated);
+    try {
+      const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}) });
+      if (!updated) return { status: 404, body: { error: "no such caller" } };
+      return ok(updated);
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
   }
   if (method === "POST" && path === "/api/callers/revoke") {
     const id = Number(body.id);
@@ -3892,9 +3981,10 @@ export async function handleApiRequest(
 
   /** Where a belief came from, and what it replaced. */
   if (method === "GET" && path === "/api/memory/trace") {
-    const key = queryParams(req.url).get("key") ?? "";
+    const params = queryParams(req.url);
+    const key = params.get("key") ?? "";
     if (!key) return { status: 400, body: { error: "key required" } };
-    const claim = kernel.facts.get(kernel.profile.ownerId, key);
+    const claim = kernel.facts.get(kernel.profile.ownerId, key, params.get("scope")?.trim() || undefined);
     const history = kernel.facts.history(kernel.profile.ownerId, key);
     if (!claim) return ok({ key, claim: null, history });
     const trace = kernel.facts.trace(claim.id)!;
@@ -4273,6 +4363,26 @@ function queryParams(url?: string): URLSearchParams {
 
 function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
+}
+
+/**
+ * Tags as the owner gives them, each a short word or phrase; why not, when
+ * they are not. A tag the claim carries already (written before these rules)
+ * passes as it is, so a claim stays editable.
+ */
+function tagsOf(raw: unknown[], had: readonly string[]): string[] | string {
+  const tags = [...new Set(raw.filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter(Boolean))];
+  if (tags.length > Math.max(TAGS_MOST, had.length)) return `at most ${TAGS_MOST} tags`;
+  const bad = tags.find((t) => !had.includes(t) && !tagOk(t));
+  return bad === undefined ? tags : `a tag is letters, numbers, spaces, dots, dashes and underscores, at most ${TAG_LONGEST} long`;
+}
+
+/** The most claims the Memory page reads in one go. */
+export const MEMORY_LIST_MAX = 5000;
+
+/** The claim's scope a memory change names, when it names one. */
+function scopeOf(body: Record<string, unknown>): string | undefined {
+  return typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : undefined;
 }
 
 /**

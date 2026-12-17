@@ -8,7 +8,9 @@ to read and edit from the Memory page.
 **Log.** Every message in and out, kept forever, with who said it, in which
 chat, under which project. Searched by words and by meaning at once (full
 text plus vectors). A caller's words are kept at external trust: searchable,
-never read as yours. Explicit forgetting hard-deletes, vectors included.
+never read as yours. Explicit forgetting hard-deletes, vectors included;
+from the Memory page it is held two minutes for Undo first (out of every
+read at once, `forgotten_at` on the claims), then swept for good.
 
 **Claims.** What KOS believes: a key, a value, a kind (fact, preference,
 decision), tags, and where it applies: everywhere (global), one project, or

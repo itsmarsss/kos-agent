@@ -6,6 +6,7 @@ import { api, type Retention } from "../api.js";
 import { numberWords, switchWords, useSettings } from "./data.js";
 import { BehaviourNumber, BehaviourSwitch } from "./behaviourrows.js";
 import { NumberRow, SwitchRow } from "./rows.js";
+import { OtherAppsCard, UpkeepCard } from "./upkeep.js";
 
 type Limit = "maxChars" | "maxExchanges" | "maxToolResultChars";
 
@@ -21,7 +22,7 @@ function useRetention<K extends keyof Retention>(key: K, words: (kept: Retention
   });
 }
 
-/** What a chat rereads, what KOS remembers on its own, and how long a turn can be undone. */
+/** What a chat rereads, what KOS remembers on its own and how it keeps it, the apps that share it, and how long a turn can be undone. */
 export function MemoryTab(): ReactElement {
   const s = useSettings();
   const usual = s.payload.retentionDefaults;
@@ -59,6 +60,8 @@ export function MemoryTab(): ReactElement {
         <BehaviourNumber k="extractEveryChars" label="Read new chat after" unit="chars" description="With background memory on, it reads once this much new chat has piled up." words="Background memory reads after" />
         <BehaviourNumber k="memoryDecideAbove" label="Settle a question alone when" unit="% sure" description="When two memories disagree: at least this sure, KOS settles it; less, it asks you in the Inbox." more="100 means only when certain." words="Memory settles alone at" />
       </SettingsCard>
+      <UpkeepCard />
+      <OtherAppsCard />
       <SettingsCard title="Undo">
         <BehaviourNumber
           k="undoDays"

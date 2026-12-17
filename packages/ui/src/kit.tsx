@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
@@ -106,6 +106,14 @@ export function useAnchoredPop(
       left: Math.min(box.left, Math.max(8, window.innerWidth - size.width - 8)),
     });
   };
+  // Placed by the size it was guessed at; drawn, by the size it is: never past the window's edges.
+  useLayoutEffect(() => {
+    const box = at && pop.current?.getBoundingClientRect();
+    if (!at || !box) return;
+    const left = Math.max(8, Math.min(at.left, window.innerWidth - box.width - 8));
+    const top = Math.max(8, Math.min(at.top, window.innerHeight - box.height - 8));
+    if (left !== at.left || top !== at.top) setAt({ top, left });
+  }, [at]);
   // It closes on a press outside it, on Escape, or when the page moves under it.
   useDismiss(open, close, { inside: [pop, wrap] });
   return { at, open, toggle, close, wrap, pop };

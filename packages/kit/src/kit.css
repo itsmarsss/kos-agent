@@ -1226,6 +1226,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* A row with a state still says when: the time takes only its own width. */
   .list-row-trail { gap: 8px; }
   .list-row-end { min-width: 0; }
+  /* No column of icons at a phone's width, touch or not: the row opens its pane, where its verbs are. */
+  .list-row-acts { display: none; }
+  .list-row:is(:hover, :focus-within) .list-row-end .list-row-time { visibility: visible; }
 }
 
 /* A group of rows in the settings card's frame: one border, hairlines between. */
@@ -1247,7 +1250,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-filter-bar .chips { flex: 1 1 auto; }
 .list-filter-bar .chips button { height: var(--control-h-sm, 30px); box-sizing: border-box; padding: 0 0.6rem; }
 .list-filter-tail { margin-left: auto; flex: none; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
-.list-bulk { height: 40px; padding: 0 4px 0 12px; border-radius: var(--r-md); background: var(--accent-dim); color: var(--text); }
+/* The accent's tint over the panel's solid surface, with a hairline: it reads as a bar when it sticks over rows that scroll under it. */
+.list-bulk { height: 40px; padding: 0 4px 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: var(--r-md); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel); color: var(--text); }
 .list-bulk-count { flex: none; font-size: var(--text-base); font-weight: 600; }
 .list-bulk-verbs { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .list-bulk-verbs .btn { height: 28px; box-sizing: border-box; padding-block: 0; }
@@ -1291,6 +1295,10 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 .list-pane-bottom > * { flex: 1; }
 .list-pane-bottom .btn { width: 100%; height: 44px; }
 
+/* Edited in place: the form takes the words' and the trail's place, on the row's own tint. */
+.list-row-edit { grid-column: span 2; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 0; }
+.list-row.is-editing { background: var(--accent-dim); }
+.list-row.is-editing:hover { background: var(--accent-dim); }
 .list-row-main--still { cursor: default; }
 .list-row-main--still::after { content: none; }
 .list-row:has(> .list-row-main--still):hover { background: none; }

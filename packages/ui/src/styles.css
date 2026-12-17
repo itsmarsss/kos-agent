@@ -172,7 +172,7 @@ select {
   min-height: 100vh;
 }
 /* A row that spans its list answers the pointer with its fill, not by shrinking (kit.css's press is for controls). */
-:where(.secret-row, .know-open, .finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
+:where(.secret-row, .finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
 /* The page's region takes the focus a sheet or a page move hands back; it is not a control, so no ring. */
 .ops:focus { outline: none; }
 
@@ -582,6 +582,13 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
   flex-direction: column-reverse;
 }
 /* A drawer is filled from its head: the toasts go to the bottom right, above its foot (a control's height and 0.75rem each way) and the keyboard. */
+/* A list's pane beside the list: toasts in the corner left of it, never over its verbs; with a sheet, at the top left, over the dimmed list. */
+@media (min-width: 1100px) {
+  body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
+}
+@media (max-width: 1099px) and (min-width: 641px) {
+  body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
+}
 body:has(:where(.drawer)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + var(--control-h) + 2rem);
@@ -1464,7 +1471,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 /* The bar under a head (a list's filters, Artifacts' kinds and menus,
    Memory's search and tags): every control in it one small height, where
    chips, menus and buttons had sat at 26, 30 and 32px in one row. */
-:is(.artifacts-bar, .know-bar) :is(.chips button, .sel-button, .btn, .know-search) { height: var(--control-h-sm); box-sizing: border-box; }
+.artifacts-bar :is(.chips button, .sel-button, .btn, .know-search) { height: var(--control-h-sm); box-sizing: border-box; }
 
 /* A page's tabs (PageTabs): a line under the head, the open one underlined
    in the accent. Chips are for filtering a list; these change the page.
@@ -3486,12 +3493,7 @@ li:hover .chats-more,
 .project-card-time { flex: none; white-space: nowrap; }
 .project-card-details { flex: none; margin-right: -6px; }
 
-/* —— knowledge: the Memory page's claims —— */
-/* A filter row on one line, then a label and one box of rows per scope.
-   A row is the claim's words on one line and a quiet line under them; its
-   actions show under the pointer or the focus, and always on a touch screen. */
-.know { --stack: var(--stack-gap, 1.25rem); gap: var(--stack); }
-.know-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; min-width: 0; }
+/* The search box TurnRecall draws over a turn's claims. */
 .know-search {
   display: flex;
   align-items: center;
@@ -3508,117 +3510,8 @@ li:hover .chats-more,
 }
 .know-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .know-search input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: var(--text-base); }
-.know-kinds { display: flex; flex: 0 1 auto; min-width: 0; }
-.know-bar .chips--scroll { flex: 0 1 auto; contain: none; }
-.know-tag .sel-button { box-sizing: border-box; height: 2rem; max-width: 12rem; padding: 0 0.6rem; border-color: var(--line); background: var(--bg); font-size: var(--text-base); }
-.know-add {
-  display: grid;
-  grid-template-columns: 1fr 2fr 1fr auto;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-}
-
-.know-add-acts { display: flex; gap: 0.4rem; }
-.know-group { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.know-group-title { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: var(--text-lg); font-weight: 600; }
-.know-group-kind { color: var(--faint); font-size: var(--text-sm); font-weight: 500; }
-.know-group-kind.is-unknown { font-style: italic; }
-.know-group-slug { font-family: var(--mono); font-size: var(--text-md); color: var(--muted); }
-.know-group-link { color: inherit; text-decoration: none; }
-.know-group-link:hover { color: var(--accent); text-decoration: underline; }
-.know-list { list-style: none; margin: 0; padding: 0 0.4rem; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); }
-.know-row { position: relative; display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
-.know-row + .know-row { border-top: 1px solid var(--line); }
-/* A pinned claim is in every conversation: a rule in the accent at the box's inner edge says so at a glance. */
-.know-row.is-pinned::before { content: ""; position: absolute; left: -0.4rem; top: 0.5rem; bottom: 0.5rem; width: 2px; border-radius: 0 var(--r-xs) var(--r-xs) 0; background: var(--accent); }
-.know-open {
-  appearance: none;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.55rem 0.5rem;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--hover);
-}
-.know-row:hover .know-open { background: var(--panel-2); }
-.know-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.know-text { display: flex; align-items: baseline; gap: 0.4rem; min-width: 0; }
-.know-pin { flex: none; display: inline-flex; color: var(--accent); transform: translateY(1px); }
-.know-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-md); line-height: 1.45; }
-.know-meta { display: flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--faint); font-size: var(--text-sm); }
-.know-meta .tag { padding: 0 0.45rem; font-size: var(--text-xs); color: var(--muted); }
-.know-key { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); color: var(--muted); }
-.know-from { flex: none; white-space: nowrap; }
-.know-tags { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.know-when { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
-/* Over the row's right edge, on the row's own hover fill. */
-.know-acts {
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  right: 0.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.15rem;
-  padding-left: 1.5rem;
-  background: linear-gradient(to right, transparent, var(--panel-2) 1.25rem);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--hover);
-}
-.know-row:hover .know-acts,
-.know-row:focus-within .know-acts,
-.know-acts:has([aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
-.know-row:focus-within:not(:hover) .know-acts { background: linear-gradient(to right, transparent, var(--panel) 1.25rem); }
-/* The ghost button's words line up with the box's edge above, not its own padding. */
-.know-more, .mem-settled-more { align-self: flex-start; margin-left: -0.5rem; }
-@media (hover: none) {
-  .know-acts { position: static; padding: 0 0.25rem 0 0; background: none; opacity: 1; pointer-events: auto; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .know-open, .know-acts { transition: none; }
-}
-
-.know-detail { display: flex; flex-direction: column; gap: 1.1rem; }
-.know-detail-value {
-  margin: 0;
-  font-size: var(--text-lg);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.know-detail-rows {
-  display: grid;
-  grid-template-columns: minmax(7rem, auto) 1fr;
-  gap: 0.45rem 1rem;
-  margin: 0;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-base);
-}
-.know-detail-rows dt { color: var(--faint); }
-.know-detail-rows dd { margin: 0; min-width: 0; }
-
 @media (max-width: 720px) {
-  .know-add { grid-template-columns: 1fr; }
   .know-search { flex-basis: 100%; max-width: none; }
-  /* The kinds wrap onto lines of their own, the tag menu after them: scrolled
-     in one row beside it, Pinned sat past the row's end under the menu. */
-  .know-kinds { flex: 1 1 100%; }
-  .know-bar .chips--scroll { flex: 1 1 100%; flex-wrap: wrap; overflow: visible; contain: none; }
-  .know-tags { display: none; }
-  .know-value { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
 }
 
 /* Sites: what the agent built, linked out to rather than embedded. */
@@ -5290,14 +5183,92 @@ a.health {
 .tok--type { color: #c678dd; }
 .tok--punctuation { color: var(--muted); }
 
-/* What the dream job left for the owner, and the pages it wrote. */
-.know-review { display: flex; flex-direction: column; gap: 1rem; margin: 0 0 1rem; }
-.know-review-item { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
-.know-review-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.know-pages { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
-.know-page { white-space: pre-wrap; font-size: var(--text-base); max-height: 24rem; overflow: auto; }
-
-/* Memory: one page, six tabs. */
+/* Settings, Memory: what a run of memory's upkeep said, a key shown once, a new app's fields. */
+.setting-said { margin: 0; padding-left: 0.6rem; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: var(--text-base); white-space: pre-wrap; overflow-wrap: anywhere; }
+.setting-warn { margin: 0; color: var(--warn); font-size: var(--text-sm); }
+.setting-key { display: block; padding: 0.5rem 0.65rem; border: 1px solid var(--warn); border-radius: var(--r-sm); background: var(--warn-dim); font-family: var(--mono); font-size: var(--text-sm); word-break: break-all; }
+.setting-new-app { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 0.5rem; align-items: center; }
+@media (max-width: 720px) { .setting-new-app { grid-template-columns: 1fr; } }
+/* Memory: a list page; its decision cards are the Inbox's too. */
+.mem-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; outline: none; }
+.mem-more-row { list-style: none; padding: 6px 8px; border-top: 1px solid var(--line); }
+.mem-more-subjects { align-self: flex-start; }
+.mem-row-key { font-family: var(--mono); font-size: var(--text-xs); }
+/* Forgets still in their hold, at the head of the claims, each with its Undo until it is for good. */
+.mem-held { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: var(--text-sm); }
+.mem-held-head { color: var(--faint); font-weight: 600; }
+.mem-held-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.mem-held-list > li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mem-held-words { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.mem-held-left { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* After a forget by the pointer, the row sliding under it keeps its verbs back until the pointer moves. */
+.mem-rows.is-settling .list-row-acts { visibility: hidden !important; }
+.mem-rows.is-settling .list-row-end .list-row-time { visibility: visible !important; }
+/* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
+.mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
+/* While rows are chosen, their verbs stay in reach under the bar as the list scrolls. */
+/* Its top tucked a pixel under the bar's, so no sliver of the list shows between them. */
+.mem .list-bulk { position: sticky; top: 47px; z-index: 5; }
+@media (max-width: 860px) { .mem .list-bulk { top: 51px; } }
+/* The row under the bar starts clear of it, the switch and the chips whole on a fresh load. */
+.mem .list-filter-bar { margin-top: 0; padding-top: 4px; }
+/* A claim's tags in its pane, compact on a phone as the chips over the list are. */
+.list-facts .chips button { min-height: 0; height: 26px; padding-block: 0; }
+/* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
+.mem .list-filter-bar { flex-wrap: wrap; row-gap: 8px; }
+.mem .list-filter-bar > .chips--scroll { flex: 0 0 auto; max-width: 100%; contain: none; }
+.mem .list-filter-bar > .mem-subject { flex: none; }
+@media (max-width: 640px) {
+  /* The chips in one line that scrolls sideways, the subject under them. */
+  .mem .list-filter-bar .chips--scroll { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .mem .list-filter-bar > .mem-subject { flex: 1 1 100%; }
+  /* Groups as far apart as every phone list's. */
+  .mem-rows { gap: var(--stack-gap, 14px); }
+  /* The kind as a small mark, not a tile: the claim keeps the row. */
+  .mem-rows .list-row-tile { width: 20px; height: 20px; background: none; }
+  .mem-rows .list-row { column-gap: 8px; }
+}
+.mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
+.mem-rows .list-row.is-shadowed .list-row-main { opacity: 0.6; }
+/* A claim edited in its row: the words wrap as typed, the hint under them, Save at the right. */
+.mem-inline { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 5px 8px; resize: none; field-sizing: content; max-height: 10rem; font-size: var(--text-md); line-height: 1.4; }
+.mem-inline-hint { color: var(--faint); font-size: var(--text-sm); }
+.mem-inline-stale { color: var(--warn); }
+.mem-tag-verb { display: inline-flex; align-items: center; gap: 6px; }
+.mem-tag-verb .kos-input { width: 9rem; height: 28px; box-sizing: border-box; padding: 0 8px; }
+/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. */
+.mem-decide { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r-lg); background: var(--panel); }
+.mem-decide-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-md); }
+.mem-decide-head > svg { flex: none; color: var(--warn); }
+.mem-decide-head > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mem-decide-lean { margin-left: auto; flex: none; color: var(--faint); font-size: var(--text-sm); }
+.mem-decide-note { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
+.mem-decide-claims { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px; }
+.mem-decide-claim { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
+.mem-decide-claim.is-gone { opacity: 0.65; }
+.mem-decide-value { margin: 0; font-size: var(--text-base); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-decide-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--faint); font-size: var(--text-sm); }
+.mem-decide-meta > span + span::before { content: "·"; margin-right: 8px; opacity: 0.6; }
+.mem-decide-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 640px) {
+  .mem-decide-head { flex-wrap: wrap; }
+  .mem-decide-lean { margin-left: 23px; flex: 1 1 100%; }
+  .mem-decide-acts { justify-content: stretch; }
+  .mem-decide-acts > .btn { flex: 1 1 auto; }
+}
+/* The pane: the key in mono, the claim whole, where it came from and what it said before. */
+.mem-key { font-family: var(--mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.mem-whole { margin: 0; font-size: var(--text-md); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-note { margin: 0; font-family: var(--mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-trail { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--text-base); }
+.mem-trail > li { position: relative; display: flex; flex-direction: column; gap: 2px; padding-left: 16px; min-width: 0; overflow-wrap: anywhere; }
+.mem-trail > li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.mem-trail > li.is-outside::before { background: var(--warn); }
+.mem-trail-when, .mem-trail-quote { color: var(--faint); font-size: var(--text-sm); }
+.mem-trail-quote { quotes: "“" "”"; }
+.mem-diff del { color: var(--faint); }
+.mem-pane-form { display: flex; flex-direction: column; gap: 12px; }
 .mem { --stack: var(--stack-gap, 1rem); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 /* A row that scrolls sideways fades at the edge with more past it (useEdgeFade sets data-more),
    so the tabs or chips off screen say they are there. */
@@ -5308,12 +5279,7 @@ a.health {
 [data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent); }
 [data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - 1.5rem), transparent); }
 [data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
-.mem-panel { display: flex; flex-direction: column; gap: var(--stack-gap, 1rem); min-width: 0; }
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
-.mem-group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--card-pad-y, 1rem) var(--card-pad-x, 1.1rem); display: flex; flex-direction: column; gap: 0.75rem; }
-.mem-group-head h2 { margin: 0; font-size: var(--text-lg); }
-.mem-group-head .hint { margin: 0.25rem 0 0; }
-.mem-row--split, .mem-job { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; padding: 0.6rem 0; border-top: 1px solid var(--line); }
 /* A decision: the question, memory's reasoning, then each claim as a row
    with what it says, and the keep button on the row it keeps. */
 .mem-decision { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem 0; border-top: 1px solid var(--line); }
@@ -5339,42 +5305,12 @@ a.health {
 .mem-claim-value em { color: var(--faint); }
 .mem-more { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .mem-more:hover { text-decoration: underline; }
-.mem-claim-meta { color: var(--faint); font-size: var(--text-sm); }
 .mem-claim > .btn { flex: none; }
 .mem-lean { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; max-width: 72ch; font-size: var(--text-md); line-height: 1.45; }
 .mem-lean > .btn { flex: none; }
-.mem-row { padding: 0.35rem 0; border-top: 1px solid var(--line); font-size: var(--text-base); }
-.mem-settled { list-style: none; margin: 0; padding: 0; }
-.mem-settled-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; padding: 0.45rem 0; border-top: 1px solid var(--line); font-size: var(--text-base); }
-.mem-settled-keys { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-sm); color: var(--muted); }
-.mem-settled-key { display: inline-flex; align-items: center; gap: 0.35rem; }
-.mem-settled-key + .mem-settled-key { margin-left: 0.35rem; }
-.mem-settled-key .mem-scope { font-family: var(--font); }
-.mem-settled-vs { color: var(--faint); font-family: var(--font); }
-.mem-settled-how { flex: none; color: var(--muted); font-size: var(--text-sm); }
-.mem-settled-when { flex: none; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.mem-change { border-top: 1px solid var(--line); padding-bottom: 0.45rem; }
-.mem-change > .mem-settled-row { border-top: 0; }
-.mem-change-diff { display: flex; flex-direction: column; gap: 0.2rem; font-size: var(--text-sm); overflow-wrap: anywhere; }
-.mem-change-diff del { color: var(--faint); }
-.mem-change-diff ins { text-decoration: none; color: var(--text); }
-.mem-change-why { color: var(--muted); font-style: italic; }
-@media (max-width: 640px) { .mem-settled-how { display: none; } }
 .mem-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .mem-decision-acts { justify-content: flex-start; }
-.mem-page { display: flex; flex-direction: column; gap: 0.4rem; }
-.mem-search { width: 100%; max-width: 32rem; }
-.mem-event { padding: 0.5rem 0; border-top: 1px solid var(--line); }
-.mem-event.is-shadowed { opacity: 0.6; }
-.mem-event-meta { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; font-size: var(--text-sm); margin-bottom: 0.2rem; }
-.mem-event-text { white-space: pre-wrap; font-size: var(--text-base); }
-.mem-job-main { display: flex; flex-direction: column; gap: 0.3rem; }
-.mem-job-title { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-.mem-job-said { font-size: var(--text-base); color: var(--muted); border-left: 2px solid var(--line-strong); padding-left: 0.6rem; }
-.mem-issued { background: var(--warn-dim); border: 1px solid var(--warn); border-radius: var(--r-sm); padding: 0.75rem 1rem; }
-.mem-issued code { display: block; margin-top: 0.4rem; word-break: break-all; }
-.mem-new { display: grid; gap: 0.5rem; grid-template-columns: 1fr 1fr auto auto; align-items: center; padding-top: 0.6rem; border-top: 1px solid var(--line); }
-@media (max-width: 720px) { .mem-new { grid-template-columns: 1fr; } .mem-decision, .mem-job, .mem-row--split { flex-direction: column; } }
+@media (max-width: 720px) { .mem-decision { flex-direction: column; } }
 
 /* Home: the memory and modules panels. */
 .panel-approval-memory { width: 100%; text-align: left; margin-bottom: 0.4rem; }

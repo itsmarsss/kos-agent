@@ -129,7 +129,8 @@ export function applyResolution(
       // What a caller said about a project is not the owner's word about themselves.
       if (claim.trust === "external") continue;
       const evidence = facts.trace(claim.id)?.evidence ?? [];
-      facts.upsert(ownerId, { key: claim.key, value: claim.value, kind: claim.kind, scope: GLOBAL_SCOPE, trust: claim.trust, tags: claim.tags, evidence }, decider.source);
+      // Its tags go with it, those from before the tag rules too: a grant may read it by one of them.
+      facts.upsert(ownerId, { key: claim.key, value: claim.value, kind: claim.kind, scope: GLOBAL_SCOPE, trust: claim.trust, tags: claim.tags, vouched: claim.tags, evidence }, decider.source);
       facts.archive(ownerId, p.key, p.scope, decider.source, `promoted to global by ${decider.by}`);
       promoted.push(p.qualified);
     }
