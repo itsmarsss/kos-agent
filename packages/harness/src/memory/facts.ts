@@ -154,15 +154,18 @@ export function tagOk(tag: string): boolean {
  * carries already (`had`, written before these rules) stays.
  */
 export function cleanTags(raw: readonly string[], had: readonly string[] = []): string[] {
-  const kept = [...new Set(raw.map((t) => t.trim()).filter((t) => tagOk(t) || had.includes(t)))];
-  return kept.slice(0, Math.max(TAGS_MOST, kept.filter((t) => had.includes(t)).length));
+  const given = [...new Set(raw.map((t) => t.trim()))];
+  // Those it carries already first, so a cap never drops one of them for a new one.
+  const old = given.filter((t) => had.includes(t));
+  const fresh = given.filter((t) => !had.includes(t) && tagOk(t));
+  return [...old, ...fresh.slice(0, Math.max(0, TAGS_MOST - old.length))];
 }
 
 /** A rename refused: no claim under the old name, or one under the new name already. */
 export class RenameError extends Error {
   constructor(
     message: string,
-    readonly reason: "missing" | "taken",
+    readonly reason: "missing" | "taken" | "history",
   ) {
     super(message);
     this.name = "RenameError";
@@ -280,6 +283,8 @@ function toFact(row: Row): Fact {
 
 export interface ClaimInput extends CandidateFact {
   tags?: string[];
+  /** Tags given that passed when they were first written (a claim moved, as a promote moves one): kept, though the rules now refuse them. */
+  vouched?: readonly string[];
   pinned?: boolean;
   scope?: ClaimScope;
   trust?: Fact["trust"];
@@ -380,6 +385,14 @@ export class FactsStore {
       if (!columns.has("forgotten_hold")) this.db.exec(`ALTER TABLE memory_claims ADD COLUMN forgotten_hold INTEGER`);
       this.db.exec(`CREATE INDEX IF NOT EXISTS memory_claims_held ON memory_claims (forgotten_at) WHERE forgotten_at IS NOT NULL`);
       // One row per hold ever made, so an id is never given twice, after a restore or a sweep alike.
+      // An earlier shape of it (an owner and a time on each hold) is rebuilt to the counter alone, its ids carried on.
+      const holdCols = (this.db.prepare(`PRAGMA table_info(memory_holds)`).all() as { name: string }[]).map((c) => c.name);
+      if (holdCols.length > 1) {
+        this.db.exec(`ALTER TABLE memory_holds RENAME TO memory_holds_old`);
+        this.db.exec(`CREATE TABLE memory_holds (id INTEGER PRIMARY KEY AUTOINCREMENT)`);
+        this.db.exec(`INSERT INTO memory_holds (id) SELECT max(id) FROM memory_holds_old WHERE id IS NOT NULL`);
+        this.db.exec(`DROP TABLE memory_holds_old`);
+      }
       this.db.exec(`CREATE TABLE IF NOT EXISTS memory_holds (id INTEGER PRIMARY KEY AUTOINCREMENT)`);
       const index = this.db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'memory_claims_current'`).get() as { sql: string } | undefined;
       if (index?.sql.includes("forgotten_at")) return;
@@ -427,7 +440,7 @@ export class FactsStore {
     const ts = fact.at ?? this.now();
     const scope = fact.scope ?? GLOBAL_SCOPE;
     const current = this.current(userId, fact.key, scope);
-    const given = fact.tags ? cleanTags(fact.tags, current?.tags ?? []) : undefined;
+    const given = fact.tags ? cleanTags(fact.tags, [...(current?.tags ?? []), ...(fact.vouched ?? [])]) : undefined;
     const tags = given ? (given.length ? JSON.stringify(given) : null) : current?.tags.length ? JSON.stringify(current.tags) : null;
     const pinned = fact.pinned ?? current?.pinned ?? false;
     return this.db.transaction((): Fact => {
@@ -562,7 +575,7 @@ export class FactsStore {
         this.revise(claim.id, "kind", null, change.kind, at);
       }
       return this.byId(claim.id);
-    })();
+    }).immediate();
   }
 
   /** Every distinct tag in use, for filters and for telling an agent what exists. */
@@ -854,18 +867,23 @@ export class FactsStore {
       // Renamed since: the key's claim lives on under another name, and the Undo says where rather than make a second one.
       const renamed = this.db.prepare(
         `SELECT r.detail FROM memory_revisions r JOIN memory_claims c ON c.id = r.claim_id
-         WHERE c.user_id = ? AND c.scope = ? AND r.action = 'rename' AND r.at >= ? AND substr(r.detail, 1, ?) = ? ORDER BY r.id DESC LIMIT 1`,
+         WHERE c.user_id = ? AND c.scope = ? AND r.action = 'rename' AND r.at >= ? AND substr(r.detail, 1, length(?)) = ? ORDER BY r.id DESC LIMIT 1`,
       );
       const moved: { scope: ClaimScope; to: string }[] = [];
       const keep = new Set<ClaimScope>();
       for (const r of held) {
         if (r.superseded_at !== null || keep.has(r.scope)) continue;
+        // A claim under the key now comes first: said again since, wherever an older one went.
+        if (newer.get(userId, r.key, r.scope, hold, r.id)) {
+          keep.add(r.scope);
+          continue;
+        }
         const head = `${r.key} → `;
-        const away = renamed.get(userId, r.scope, r.forgotten_at, head.length, head) as { detail: string } | undefined;
+        const away = renamed.get(userId, r.scope, r.forgotten_at, head, head) as { detail: string } | undefined;
         if (away) {
           keep.add(r.scope);
           moved.push({ scope: r.scope, to: away.detail.slice(head.length) });
-        } else if (newer.get(userId, r.key, r.scope, hold, r.id)) keep.add(r.scope);
+        }
       }
       const kept = [...keep];
       const back = held.filter((r) => !keep.has(r.scope));
@@ -907,7 +925,7 @@ export class FactsStore {
    * name that is the old one is no rename. Its words, kind,
    * source, trust, tags, pin, use and evidence are untouched, so a claim from
    * outside stays from outside. Refused when the new name already holds a
-   * claim in that scope. Undo is the rename back.
+   * claim in that scope, or earlier versions of one. Undo is the rename back.
    */
   rename(userId: string, from: string, to: string, scope?: ClaimScope): Fact {
     return this.db.transaction((): Fact => {
@@ -915,6 +933,10 @@ export class FactsStore {
       if (!was) throw new RenameError(`nothing is remembered as ${from}`, "missing");
       if (to === from) return was;
       if (this.current(userId, to, was.scope)) throw new RenameError(`${to} already holds a claim there; forget or rename that one first`, "taken");
+      // Earlier versions there (archived, replaced) would be mixed into this claim's history, and go with a forget of it: refused too.
+      if (this.db.prepare(`SELECT 1 FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NULL LIMIT 1`).get(userId, to, was.scope)) {
+        throw new RenameError(`${to} has earlier versions; forget them first or pick another name`, "history");
+      }
       const at = this.now();
       // Every claim ever made under the name there, archived ones too, moves with it: one row each, one history. One held for a forget stays.
       this.db.prepare(`UPDATE memory_claims SET key = ? WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NULL`).run(to, userId, from, was.scope);

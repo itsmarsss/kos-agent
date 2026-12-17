@@ -217,6 +217,16 @@ describe("FactsStore", () => {
       expect(again.get("u1", "city")!.value).toBe("Montreal.");
     });
 
+    it("keeps the tags a claim carried before the rules first, and a promote keeps them", () => {
+      facts.upsert("u1", { key: "t", value: "v", kind: "fact", scope: "project:p" });
+      ws.db.prepare(`UPDATE memory_claims SET tags = ? WHERE key = 't'`).run(JSON.stringify(["<legacy>"]));
+      const many = Array.from({ length: 25 }, (_, i) => `t${i}`);
+      expect(facts.setMeta("u1", "t", { tags: [...many, "<legacy>"] }, "project:p")!.tags).toEqual(["<legacy>", ...many.slice(0, 19)]);
+      const claim = facts.get("u1", "t", "project:p")!;
+      facts.upsert("u1", { key: "t", value: "v", kind: "fact", tags: claim.tags, vouched: claim.tags });
+      expect(facts.get("u1", "t", "global")!.tags[0]).toBe("<legacy>");
+    });
+
     it("tags a claim without making it the owner's", () => {
       facts.upsert("u1", { key: "resume", value: "Ops roles.", kind: "fact", trust: "external" }, "caller:resume-ops");
       const tagged = facts.setMeta("u1", "resume", { tags: ["career", " ", "career", "<b>"] })!;
@@ -267,6 +277,41 @@ describe("FactsStore", () => {
       // A name that is the old one is no rename.
       facts.upsert("u1", { key: "k", value: "v", kind: "fact" });
       expect(facts.rename("u1", "k", "k").key).toBe("k");
+    });
+
+    it("refuses a name with earlier versions there, archived ones too, saying why", () => {
+      facts.upsert("u1", { key: "addr", value: "Archived addr", kind: "fact" });
+      facts.archive("u1", "addr", "global", "x");
+      facts.upsert("u1", { key: "home", value: "Home", kind: "fact" });
+      expect(() => facts.rename("u1", "home", "addr")).toThrow(/addr has earlier versions/);
+      expect(facts.history("u1", "addr").map((f) => f.value)).toEqual(["Archived addr"]);
+      expect(facts.get("u1", "home")!.value).toBe("Home");
+    });
+
+    it("finds a rename of a name outside the basic plane exactly", () => {
+      facts.upsert("u1", { key: "𠀀", value: "old", kind: "fact" });
+      const held = facts.hold("u1", "𠀀", "global").hold;
+      clock += 10;
+      facts.upsert("u1", { key: "𠀀", value: "new", kind: "fact" });
+      facts.rename("u1", "𠀀", "y");
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }] });
+    });
+
+    it("says a claim under the key now, before where an older one went", () => {
+      facts.upsert("u1", { key: "x", value: "old", kind: "fact" });
+      const held = facts.hold("u1", "x", "global").hold;
+      clock += 10;
+      facts.upsert("u1", { key: "x", value: "mid", kind: "fact" });
+      facts.rename("u1", "x", "y");
+      facts.upsert("u1", { key: "x", value: "newest", kind: "fact" });
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [] });
+    });
+
+    it("rebuilds the holds' counter an earlier build made, its ids carried on", () => {
+      ws.db.exec(`DROP TABLE memory_holds; CREATE TABLE memory_holds (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, at INTEGER NOT NULL); INSERT INTO memory_holds (id, user_id, at) VALUES (41, 'u1', 1)`);
+      const again = new FactsStore(ws.db, () => clock);
+      again.upsert("u1", { key: "k", value: "v", kind: "fact" });
+      expect(again.hold("u1", "k", undefined).hold).toBe(42);
     });
 
     it("refuses a name that already holds a claim in that scope, and a name with none", () => {

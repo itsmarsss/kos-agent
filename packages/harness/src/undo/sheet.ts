@@ -68,7 +68,7 @@ const OWN: Record<string, { kind: Shown["kind"]; name: (r: Row) => string; named
   },
   memory_claims: { kind: "memory", name: (r) => `Remembered “${text(r["key"])}”`, named: "key", columns: ["key", "value", "kind", "scope", "pinned"] },
   memory_evidence: { kind: "memory", name: () => "Where a memory came from" },
-  memory_forgotten: { kind: "memory", name: () => "A forgotten memory's marker" },
+  memory_forgotten: { kind: "memory", name: () => "A memory's old name, forgotten or renamed" },
   manifest: { kind: "project", name: (r) => `Project “${text(r["name"])}”`, named: "name" },
   calendar_events: { kind: "row", name: (r) => `Calendar “${text(r["title"])}”`, named: "title", columns: ["title", "kind", "start_local", "end_local", "rrule", "exdates", "reminders"] },
 };
