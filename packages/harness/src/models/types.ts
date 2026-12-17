@@ -30,6 +30,8 @@ export interface TextBlock {
 export interface Quote {
   text: string;
   from: string;
+  /** A recorded error from KOS's own log (a fix chat's): set only by KOS, never carried in from a surface. */
+  log?: true;
 }
 
 export interface ToolUseBlock {

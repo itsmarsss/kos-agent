@@ -293,7 +293,7 @@ export class Caretaker {
     ].join("\n");
     // The error is what a tool or a page answered, so it is never put in KOS's words or the owner's: it rides as a quote from
     // the log, kept in the chat where the owner reads it, and the chat is tainted by it, whether or not the turn ever starts.
-    const quote: Quote = { text: input.error.slice(0, 2000), from: LOG_QUOTE_FROM };
+    const quote: Quote = { text: input.error.slice(0, 2000), from: LOG_QUOTE_FROM, log: true };
     this.deps.taintChat(conversation.id, FIX_TAINT);
     void this.deps
       // Via "fix" and from KOS: its own prompt about a failure, never the

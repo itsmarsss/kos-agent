@@ -197,7 +197,7 @@ import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop } from "./guarded.js"
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
-import { GO_AHEAD, LOG_QUOTE_FROM, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
+import { GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
 import type { HeardWords, OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
@@ -4716,7 +4716,7 @@ export class Kernel {
     else if (opts.guested) taint.mark({ kind: "guest" });
     if (opts.roomTalk?.trim()) taint.mark({ kind: "guest", where: "people in the room" });
     // A recorded error is marked by what read it (contextTaint: the log), never taken for a page.
-    if (opts.quote && opts.quote.from !== LOG_QUOTE_FROM) {
+    if (opts.quote && !opts.quote.log) {
       const host = hostOf(opts.quote.from) ?? opts.quote.from;
       taint.mark({ kind: "page", ...(host ? { where: host } : {}) });
     }
