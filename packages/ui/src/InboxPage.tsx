@@ -155,6 +155,13 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
   const settle = useCallback((key: string): void => {
     settledHere.current.add(key);
   }, []);
+  // A decision that did not hold (the ask still there once nothing is on its way) is no longer one made here.
+  useEffect(() => {
+    for (const key of settledHere.current) {
+      const id = askIdOf(key);
+      if (id !== null && !busy.has(id) && items.some((w) => w.key === key)) settledHere.current.delete(key);
+    }
+  }, [busy, items]);
   const lastOrder = useRef<string[]>([]);
   useEffect(() => {
     const before = lastOrder.current;

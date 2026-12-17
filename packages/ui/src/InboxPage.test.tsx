@@ -232,6 +232,19 @@ describe("an ask, open", () => {
     expect(pane()).toBeNull();
   });
 
+  it("after a decision that did not hold, shuts when the ask later lapses rather than open the next", () => {
+    const p = props();
+    const { rerender } = render(page(p));
+    openRow("ask:31");
+    settle();
+    press("a");
+    // On its way, then refused: the ask is still there and nothing is on its way.
+    rerender(page({ ...p, deciding: new Set([31]) }));
+    rerender(page({ ...p, deciding: new Set() }));
+    rerender(page({ ...p, data: inbox({ approvals: [FILE, SECRET, SPEND] }) }));
+    expect(pane()).toBeNull();
+  });
+
   it("shuts on Escape, the focus back on its row; o opens its chat", async () => {
     const onOpenChat = vi.fn();
     render(page(props({ onOpenChat })));
