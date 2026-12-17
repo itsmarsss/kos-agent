@@ -6,7 +6,7 @@ import type { Conversation, CronJob, FaceLook, Project } from "./api.js";
 import type { FixDetail } from "./HistoryPage.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { runsPages } from "./RunsTabs.js";
-import { errorLine, failingRuns, momentInLine } from "./runview.js";
+import { errorLine, failingRuns, momentInLine, streakWords } from "./runview.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
 import { Select } from "./Select.js";
@@ -41,10 +41,9 @@ type Filter = "all" | "on" | "failing";
 const isUpkeep = (c: CronJob): boolean => c.name.startsWith("kos.");
 const blobOf = (c: CronJob): string | undefined => (c.name.startsWith("blob.") ? c.name.slice(5) : undefined);
 
-/** How its last run went, in a few words: "last ran 2d ago, done", "failed twice", "Never run". */
+/** How its last run went, in a few words: "last ran yesterday 6:00 PM", "2nd failure in a row", "Never run". */
 export function outcomeWords(c: CronJob, now: number = Date.now()): string {
-  const failed = failingRuns(c);
-  if (failed > 0) return failed === 1 ? "its last run failed" : failed === 2 ? "failed twice" : `failed ${failed} times in a row`;
+  if (failingRuns(c) > 0) return streakWords(c) ?? "its last run failed";
   const last = c.lastRuns?.[0];
   if (last) return `last ran ${momentInLine(last.startedAt, now)}${stateOfRun(last.status) === "partial" ? ", with errors" : ""}`;
   return c.lastRunAt ? `last ran ${momentInLine(c.lastRunAt, now)}` : "Never run";

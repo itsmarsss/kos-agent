@@ -43,7 +43,7 @@ describe("Schedules", () => {
   it("says why a failing one fails and offers Fix in a chat in its state's place", () => {
     const props = setup();
     const row = screen.getByRole("button", { name: "Invoice check, Failing" }).closest("li")!;
-    expect(row.textContent).toContain("failed twice");
+    expect(row.textContent).toContain("2nd failure in a row");
     expect(row.textContent).toContain("The portal asked for a sign-in.");
     expect(within(row).queryByText("On")).toBeNull();
     const fix = within(row).getByRole("button", { name: "Fix in a chat" });
@@ -74,7 +74,7 @@ describe("Schedules", () => {
   it("says how the last run went in a few words, its time as History says one", () => {
     expect(outcomeWords(crons[0]!, now)).toBe(`last ran ${momentInLine(now - 5 * DAY, now)}`);
     expect(outcomeWords({ ...crons[0]!, lastRuns: [run("partial", 1)] } as CronJob, now)).toMatch(/^last ran yesterday .*, with errors$/);
-    expect(outcomeWords(crons[1]!, now)).toBe("failed twice");
+    expect(outcomeWords(crons[1]!, now)).toBe("2nd failure in a row (different errors)");
     expect(outcomeWords(crons[2]!, now)).toBe("Never run");
   });
 });

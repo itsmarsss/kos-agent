@@ -183,21 +183,22 @@ export function failingRuns(job: CronJob | undefined): number {
 
 const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 
+/** The words for a schedule's failures in a row, the one count History and Schedules both say: "3rd failure in a row (different errors)". */
+export function streakWords(job: CronJob | undefined): string | null {
+  const n = failingRuns(job);
+  if (n < 2) return null;
+  const errors = new Set(job!.lastRuns!.slice(0, n).map((r) => errorWords(r.error ?? "")));
+  return `${ordinal(n)} failure in a row${errors.size > 1 ? " (different errors)" : ""}`;
+}
+
 /**
- * A failed run's place among its schedule's failures: "3rd failure in a row"
- * on the latest of a run of failures with the same error (a Run now counts),
- * nothing on the ones before it, and none once the error changed.
+ * A failed run's place among its schedule's failures: the count of its
+ * failed runs in a row (a Run now counts), said on the latest of them only,
+ * as the schedule's row says it.
  */
-export function failStreak(run: Pick<RunRecord, "id" | "status" | "error">, job: CronJob | undefined): string | null {
-  const runs = job?.lastRuns ?? [];
-  const at = runs.findIndex((r) => r.id === run.id);
-  if (at < 0 || stateOfRun(run.status) !== "failed") return null;
-  const why = errorWords(run.error ?? "");
-  const same = (r: RunRecord | undefined): boolean => r !== undefined && stateOfRun(r.status) === "failed" && errorWords(r.error ?? "") === why;
-  if (same(runs[at - 1])) return null;
-  let n = 1;
-  while (same(runs[at + n])) n += 1;
-  return n < 2 ? null : `${ordinal(n)} failure in a row`;
+export function failStreak(run: Pick<RunRecord, "id" | "status">, job: CronJob | undefined): string | null {
+  if (stateOfRun(run.status) !== "failed" || job?.lastRuns?.[0]?.id !== run.id) return null;
+  return streakWords(job);
 }
 
 /** A moment inside a line of words, as every Runs list says one: "yesterday 6:00 PM", "Tue 8:00 AM", "8:00 AM". */

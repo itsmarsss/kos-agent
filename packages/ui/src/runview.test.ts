@@ -2,7 +2,7 @@ import { NO_PROJECT } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import type { Conversation, CronJob, Project, RunRecord, TimelineRun } from "./api.js";
-import { byDay, dayLabel, errorLine, failStreak, momentInLine, runContext, runKind, runShown, stepsWords, viewOfRun } from "./runview.js";
+import { byDay, dayLabel, errorLine, failStreak, momentInLine, runContext, runKind, runShown, stepsWords, streakWords, viewOfRun } from "./runview.js";
 
 const DAY = 86_400_000;
 const at = Date.now();
@@ -104,16 +104,17 @@ describe("words", () => {
     expect(stepsWords(6, 1)).toBe("6 steps, 1 failed");
   });
 
-  it("says a failure's place in a run of failures of the same error, on the latest alone, a different error breaking it", () => {
+  it("says a schedule's failures in a row on its latest failed run alone, the same count as its row, and when the errors differ", () => {
     const r = (id: number, status: string, error: string | null) => ({ id, kind: "cron", status, error, startedAt: at - id * DAY });
-    const job = { lastRuns: [r(1, "error", "sign-in"), r(2, "error", "sign-in"), r(3, "error", "sign-in"), r(4, "error", "disk full"), r(5, "ok", null)] } as unknown as CronJob;
-    expect(failStreak(r(1, "error", "sign-in"), job)).toBe("3rd failure in a row");
-    // An earlier one of the same run of failures says nothing: the latest carries it.
+    const job = { lastRuns: [r(1, "error", "sign-in"), r(2, "error", "sign-in"), r(3, "error", "disk full"), r(4, "error", "sign-in"), r(5, "ok", null)] } as unknown as CronJob;
+    expect(failStreak(r(1, "error", "sign-in"), job)).toBe("4th failure in a row (different errors)");
+    expect(streakWords(job)).toBe("4th failure in a row (different errors)");
+    // An earlier one says nothing: the latest carries it.
     expect(failStreak(r(2, "error", "sign-in"), job)).toBeNull();
-    // A different error before them starts its own.
-    expect(failStreak(r(4, "error", "disk full"), job)).toBeNull();
-    expect(failStreak(r(9, "error", "x"), job)).toBeNull();
-    expect(failStreak(r(1, "error", "sign-in"), undefined)).toBeNull();
+    const same = { lastRuns: [r(1, "error", "x"), r(2, "error", "x"), r(3, "ok", null)] } as unknown as CronJob;
+    expect(failStreak(r(1, "error", "x"), same)).toBe("2nd failure in a row");
+    expect(failStreak(r(1, "error", "x"), { lastRuns: [r(1, "error", "x")] } as unknown as CronJob)).toBeNull();
+    expect(failStreak(r(1, "error", "x"), undefined)).toBeNull();
   });
 
   it("says a moment inside a line as every Runs list does", () => {
