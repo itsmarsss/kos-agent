@@ -3852,7 +3852,7 @@ export async function handleApiRequest(
  * first.
  */
 export function mentionsOf(kernel: Kernel, q: string, limit: number, kind?: string, project?: string): ReturnType<typeof findMentions> {
-  const kinds = ["project", "page", "file", "schedule", "chat", "site", "blob", "agent", "build", "tab", "channel", "approval", "run"];
+  const kinds = ["project", "page", "file", "schedule", "chat", "site", "blob", "agent", "build", "tab", "channel", "approval"];
   return findMentions(
     {
       projects: kernel.manifest.list(),

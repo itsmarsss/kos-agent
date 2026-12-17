@@ -1,4 +1,4 @@
-import { isTransient, type TaintSource } from "@kos/shared";
+import { isTransient, writeRef, type TaintSource } from "@kos/shared";
 
 import type { Sender } from "../channels/types.js";
 import type { MessageFrom, MessageOrigin, ModelMessage, Quote } from "../models/types.js";
@@ -273,7 +273,7 @@ export class Caretaker {
     const prompt = [
       again ? `KOS maintenance: the same ${what} failed again. Look at it again.` : `KOS maintenance: a ${what} failed. Fix it.`,
       "",
-      `What: ${subject ?? `“${plainLine(input.label)}”`}${run ? `, ${writeMention("run", run)}` : ""}`,
+      `What: ${subject ?? `“${plainLine(input.label)}”`}${run ? `, ${writeRef("run", run)}` : ""}`,
       "",
       ...(again
         ? [
