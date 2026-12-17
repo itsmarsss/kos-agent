@@ -414,6 +414,31 @@ describe("the Memory page", () => {
     expect((screen.getByRole("textbox", { name: "Tag" }) as HTMLInputElement).value).toBe("seasonal");
   });
 
+  it("holds a row's verbs back after a forget by the pointer until it moves more than a few pixels or leaves, whatever moves the browser makes under a still pointer", async () => {
+    // jsdom has no PointerEvent: a MouseEvent by that name carries the coordinates.
+    vi.stubGlobal("PointerEvent", class extends MouseEvent {});
+    vi.spyOn(api, "holdForget").mockImplementation(async (k) => ({ key: k, removed: true, hold: 1, until: now }));
+    await page();
+    const list = document.querySelector(".mem-rows")!;
+    const bin = within(rowOf("Butter and milk")!).getByRole("button", { name: /^Forget/ });
+    fireEvent.pointerDown(bin, { clientX: 100, clientY: 100 });
+    fireEvent.click(bin);
+    expect(list.classList.contains("is-settling")).toBe(true);
+    // The browser's own moves as rows slide under a still pointer, and a tremor, do not count.
+    fireEvent.pointerMove(list, { clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(list, { clientX: 102, clientY: 101 });
+    expect(list.classList.contains("is-settling")).toBe(true);
+    fireEvent.pointerMove(list, { clientX: 120, clientY: 100 });
+    expect(list.classList.contains("is-settling")).toBe(false);
+    // Leaving the list lets go too.
+    const next = within(rowOf("Open 8 to 3")!).getByRole("button", { name: /^Forget/ });
+    fireEvent.pointerDown(next, { clientX: 100, clientY: 160 });
+    fireEvent.click(next);
+    expect(list.classList.contains("is-settling")).toBe(true);
+    fireEvent.pointerLeave(list);
+    expect(list.classList.contains("is-settling")).toBe(false);
+  });
+
   it("puts its failures away when the page is left", async () => {
     vi.spyOn(api, "holdForget").mockRejectedValue(new Error("the store is busy"));
     const { unmount } = render(<MemoryPage onChanged={() => undefined} />);
