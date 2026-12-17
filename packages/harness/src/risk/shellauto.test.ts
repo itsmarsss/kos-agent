@@ -263,20 +263,24 @@ describe("which shell lines a chat's Auto runs", () => {
       "rg -zA2 foo",
       "git diff --ext",
       "git log --textc",
-      "git --git-d=/x status",
     ]) {
       expect(beyond(line), line).not.toBe(false);
     }
   });
 
   it("bars a line that writes into git's own folder, where config and hooks run next", () => {
-    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit", "echo x > .GIT/config", "cp -t .Git/hooks scratch/h", "mv --target-directory=.git/hooks scratch/h", "cp -vt .git/hooks scratch/h", "cp --target=.git/hooks scratch/h", "mv --targ .git/hooks scratch/h"]) {
+    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit", "echo x > .GIT/config", "cp -t .Git/hooks scratch/h", "mv --target-directory=.git/hooks scratch/h", "cp -vt .git/hooks scratch/h", "cp --target=.git/hooks scratch/h", "mv --targ .git/hooks scratch/h", "cp -Sxt scratch/h .git/hooks/pre-commit", "mv -Sxt scratch/h .git/hooks/pre-commit"]) {
       expect(beyond(line), line).toMatch(/git's own folder/);
     }
     expect(beyond("find . -newer x -print")).toBe(false);
     expect(beyond("rg -n foo src")).toBe(false);
     expect(beyond("tail -n 20 log.txt")).toBe(false);
     expect(beyond("git add -u")).toBe(false);
+    // git and cargo read long options whole: --text is not --textconv, and --target is cargo's own.
+    expect(beyond("git diff --text")).toBe(false);
+    expect(beyond("git log --text -3")).toBe(false);
+    expect(beyond("cargo build --target x86_64-unknown-linux-gnu")).toBe(false);
+    expect(beyond("git --git-dir=/x status")).not.toBe(false);
     expect(beyond("sort -o out.txt in.txt")).toBe(false);
   });
 });
