@@ -1,13 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { AUTO_DECIDER, dayWords, decidedWords, momentWords, toolWords } from "@kos/shared";
-import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, usePaneMode, When, type ChipOption, type ListChoice } from "@kos/kit";
+import { Count, DetailPane, EmptyState, Facts, FilterBar, ListLayout, PaneSection, Row, RowGroup, RowsLoading, StatusPill, Tag, useListKeys, usePaneMode, When, type ChipOption, type SubPages } from "@kos/kit";
 
 import { api, type DecidedAction, type DecidedStatus, type InboxData } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
 import { capWords } from "./blobstate.js";
 import { askMark } from "./InboxPanes.js";
-import type { InboxSub } from "./inboxstate.js";
 
 /**
  * What the Inbox has already settled, on the same rows as what waits, so a
@@ -68,7 +67,7 @@ export interface InboxDecidedProps {
   /** The Inbox's bar, whose search this list is searched by. */
   bar: ReactNode;
   /** Waiting and Decided, first in the filter row. */
-  pages: ListChoice<InboxSub>;
+  pages: SubPages;
   query: string;
   /** How many were decided and the latest: the list is read again only when this changes. */
   mark?: InboxData["decided"];

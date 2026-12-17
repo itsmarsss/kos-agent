@@ -1284,17 +1284,19 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-skel-line--meta { width: 65%; height: 10px; }
 /* A filter with nothing under it, quieter than the rest until chosen. */
 .list-filter-bar .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"]) { color: var(--faint); opacity: 0.6; }
-/* A page's sub-pages, first in the filter row: one segmented choice, the chosen one raised. */
-.list-seg { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel-2); }
-.list-seg > button { height: calc(var(--control-h-sm, 30px) - 4px); padding: 0 0.7rem; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer; }
-.list-seg > button:hover { color: var(--text); }
-.list-seg > button[aria-pressed="true"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
-.list-seg > button .count { margin-left: 0.15rem; }
-.list-seg + .chips { padding-left: 8px; border-left: 1px solid var(--line); }
 /* A phone wraps the chips rather than cutting the last one at the window's edge. */
 @media (max-width: 640px) {
   .list-filter-bar .chips--scroll { flex-wrap: wrap; overflow: visible; contain: none; }
-  /* Under the sub-pages, the chips take a row of their own. */
-  .list-filter-bar:has(> .list-seg + .chips) { flex-wrap: wrap; row-gap: 8px; }
-  .list-seg + .chips { flex: 1 1 100%; padding-left: 0; border-left: 0; }
+}
+
+/* Sub-pages first in the filter row: one segmented row of links, the page shown raised. */
+.list-pages { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel-2); }
+.list-page { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-sm); color: var(--muted); font-size: var(--text-sm); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.list-page:hover { color: var(--text); }
+.list-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.list-page[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+@media (max-width: 640px) {
+  .list-filter-bar--pages { flex-wrap: wrap; row-gap: 8px; }
+  .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
+  .list-filter-bar--pages .list-page { flex: 1; justify-content: center; }
 }

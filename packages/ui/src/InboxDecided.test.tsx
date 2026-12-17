@@ -71,7 +71,7 @@ function decided(over: Partial<InboxDecidedProps> = {}): ReactElement {
   return (
     <InboxDecided
       bar={<div />}
-      pages={{ options: [["waiting", "Waiting"], ["decided", "Decided"]], value: "decided", onChange: () => undefined, label: "Show" }}
+      pages={{ label: "Inbox", current: "decided", pages: [{ id: "waiting", label: "Waiting", href: "#/inbox" }, { id: "decided", label: "Decided", href: "#/inbox/decided" }] }}
       query=""
       onOpenChat={() => {}}
       {...over}

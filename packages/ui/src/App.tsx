@@ -1568,6 +1568,7 @@ export function App(): React.ReactElement {
       <InboxPage
         data={inbox}
         {...(route.id !== undefined ? { highlight: route.id } : {})}
+        {...(route.view ? { view: route.view } : {})}
         deciding={deciding}
         onDecide={(id, approved, remember, code) => void decide(id, approved, remember, code)}
         onOpenChat={(id) => go({ name: "chats", id })}
