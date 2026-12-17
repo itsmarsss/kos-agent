@@ -269,10 +269,20 @@ describe("History", () => {
   it("offers no second Try again once an ask was asked again: it points to the copy", async () => {
     const dayStart = new Date(now).setHours(0, 0, 0, 0);
     setup({}, async () => ({ ...page, loose: [{ at: dayStart, origin: "approval", n: 1, failed: 1, last: now - 1000 }] }));
-    vi.spyOn(api, "looseSteps").mockResolvedValue({ steps: [step(92, { title: "Run a command", isError: true, error: "No such file", approvalId: 31, askedAgain: true })], total: 1 });
+    vi.spyOn(api, "looseSteps").mockResolvedValue({ steps: [step(92, { title: "Run a command", isError: true, error: "No such file", approvalId: 31, askedAgain: 77 })], total: 1 });
     await screen.findByRole("list", { name: "Today" });
     fireEvent.click(screen.getByRole("button", { name: /^An approval, carried out, outside a run/ }));
-    expect((await screen.findByRole("link", { name: "Asked again; see the copy" })).getAttribute("href")).toBe("#/inbox");
+    expect((await screen.findByRole("link", { name: "Asked again; see the copy" })).getAttribute("href")).toBe("#/inbox/77");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says an ask no longer on record is gone, with no Try again", async () => {
+    const dayStart = new Date(now).setHours(0, 0, 0, 0);
+    setup({}, async () => ({ ...page, loose: [{ at: dayStart, origin: "approval", n: 1, failed: 1, last: now - 1000 }] }));
+    vi.spyOn(api, "looseSteps").mockResolvedValue({ steps: [step(93, { title: "Run a command", isError: true, error: "No such file", approvalId: 32, askGone: true })], total: 1 });
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: /^An approval, carried out, outside a run/ }));
+    expect(await screen.findByText("That ask is gone; nothing to ask again.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 

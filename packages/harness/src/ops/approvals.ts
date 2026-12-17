@@ -456,6 +456,17 @@ export class ApprovalQueue {
     return row ? toAction(row) : undefined;
   }
 
+  /**
+   * For these asks, in one read: which are still on record, and the copy
+   * each was asked again as (waiting or said yes to), by the ask's id.
+   */
+  copiesAndKept(ids: readonly number[]): { kept: Set<number>; copies: Map<number, number> } {
+    const list = JSON.stringify([...new Set(ids)]);
+    const kept = new Set(this.db.prepare(`SELECT id FROM pending_actions WHERE id IN (SELECT value FROM json_each(?))`).pluck().all(list) as number[]);
+    const rows = this.db.prepare(`SELECT again_of AS of, MAX(id) AS copy FROM pending_actions WHERE again_of IN (SELECT value FROM json_each(?)) AND status IN ('pending', 'approved') GROUP BY again_of`).all(list) as { of: number; copy: number }[];
+    return { kept, copies: new Map(rows.map((r) => [r.of, r.copy])) };
+  }
+
   /** When an ask was first asked: its own time, or for a copy asked again, the time of the ask it copies, however many back. */
   firstAskedAt(id: number): number | undefined {
     let at: PendingAction | undefined = this.get(id);

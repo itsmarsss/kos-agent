@@ -591,8 +591,11 @@ function LoosePane({
                 </p>
                 {s.error && <blockquote className="runs-error is-failed">{s.error}</blockquote>}
                 <div className="runs-ask-again-acts">
-                  {s.askedAgain ? (
-                    <a className="btn btn--sm" href={hrefFor({ name: "inbox" })}>
+                  {s.askGone ? (
+                    <p className="runs-loose-why">That ask is gone; nothing to ask again.</p>
+                  ) : s.askedAgain !== undefined ? (
+                    // The copy where it is: waiting in the Inbox, or among what was decided there.
+                    <a className="btn btn--sm" href={hrefFor({ name: "inbox", id: s.askedAgain })}>
                       Asked again; see the copy
                     </a>
                   ) : (

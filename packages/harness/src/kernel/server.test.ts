@@ -969,7 +969,12 @@ describe("handleApiRequest", () => {
     expect([afterCopy.status, (afterCopy.body as { error: string }).error]).toEqual([409, "It was asked again and you said yes to the copy; try again from that copy."]);
     // Its step says so, so Runs offers no second Try again.
     const steps = (await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=approval`)).body as { steps: { approvalId?: number; askedAgain?: boolean }[] };
-    expect(steps.steps.find((s) => s.approvalId === failedAsk.id)?.askedAgain).toBe(true);
+    expect(steps.steps.find((s) => s.approvalId === failedAsk.id)?.askedAgain).toBe(copy.id);
+    // An ask no longer on record: its step says so, and Try again on it says why in words.
+    kernel.audit.record({ tool: "files.write", args: {}, result: "disk full", isError: true, approvalId: 888_888 });
+    const after = (await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=approval`)).body as { steps: { approvalId?: number; askGone?: boolean }[] };
+    expect(after.steps.find((s) => s.approvalId === 888_888)?.askGone).toBe(true);
+    expect(((await again(888_888)).body as { error: string }).error).toBe("That ask is gone; nothing to ask again.");
     const worked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "y.md" }, riskTier: "risky" });
     kernel.approvals.approve(worked.id, "owner", { via: "dashboard" });
     kernel.audit.record({ tool: "files.write", args: {}, result: "ok", isError: false, approvalId: worked.id });

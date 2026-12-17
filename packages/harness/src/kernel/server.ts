@@ -1180,7 +1180,7 @@ export async function handleApiRequest(
     const id = typeof body.id === "number" ? body.id : NaN;
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
     const asked = kernel.askAgain(id);
-    if (!asked) return { status: 404, body: { error: "no such ask" } };
+    if (!asked) return { status: 404, body: { error: "That ask is gone; nothing to ask again." } };
     return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action));
   }
 
@@ -4209,9 +4209,20 @@ function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
 }
 
-/** A step an approved ask ran, marked when that ask was asked again (a copy waiting or said yes to), so Runs offers no second Try again. */
+/**
+ * A step an approved ask ran, marked with the copy it was asked again as (waiting or said yes to), so Runs offers no second
+ * Try again and links the copy; or as gone, its ask no longer on record, so there is nothing to ask again. One read for all.
+ */
 function withAskedAgain(kernel: Kernel, steps: readonly TimelineStep[]): TimelineStep[] {
-  return steps.map((s) => (s.approvalId !== undefined && kernel.approvals.copyOf(s.approvalId) ? { ...s, askedAgain: true as const } : s));
+  const asks = steps.flatMap((s) => (s.approvalId !== undefined ? [s.approvalId] : []));
+  if (asks.length === 0) return [...steps];
+  const { kept, copies } = kernel.approvals.copiesAndKept(asks);
+  return steps.map((s) => {
+    if (s.approvalId === undefined) return s;
+    if (!kept.has(s.approvalId)) return { ...s, askGone: true as const };
+    const copy = copies.get(s.approvalId);
+    return copy !== undefined ? { ...s, askedAgain: copy } : s;
+  });
 }
 
 const RUN_FILTERS: readonly RunFilter[] = ["all", "chats", "schedules", "blobs", "failed"];
