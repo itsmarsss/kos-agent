@@ -81,9 +81,10 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
 /**
  * Written by nobody but the owner, through the dashboard. `devices` is the
  * computers KOS may drive; `settings` holds each chat's mode, `crons` what
- * runs unattended, and `audit_log` the record of what ran, so no statement
- * widens its own reach or rewrites its own history; `secret_uses` is the
- * record of every secret used; `browse_grants` what a chat may browse unasked.
+ * runs unattended, `audit_log` the record of what ran and `runs_log` which
+ * run each step belongs to, so no statement widens its own reach or rewrites
+ * its own history; `secret_uses` is the record of every secret used;
+ * `browse_grants` what a chat may browse unasked.
  */
 export const TRUST_TABLES = new Set(["pending_actions", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
 

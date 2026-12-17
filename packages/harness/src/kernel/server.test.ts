@@ -850,10 +850,10 @@ describe("handleApiRequest", () => {
     expect(kernel.sessions.get("primary:owner")).toEqual([]);
   });
 
-  it("exposes projects, crons, activity, failed", async () => {
+  it("exposes projects, crons, runs", async () => {
     kernel.manifest.createProject({ name: "Budget", type: "budget" });
     kernel.crons.create({ name: "j", schedule: "0 0 1 1 *", type: "actions" });
-    for (const p of ["/api/projects", "/api/crons", "/api/activity", "/api/failed"]) {
+    for (const p of ["/api/projects", "/api/crons", "/api/runs/timeline"]) {
       const res = await handleApiRequest(kernel, { method: "GET", path: p });
       expect(res.status).toBe(200);
     }
@@ -894,58 +894,6 @@ describe("handleApiRequest", () => {
     expect(other).toBe(404);
   });
 
-  it("does not send run rows nobody asked for with the activity log", async () => {
-    /*
-     * /api/activity answered with both tool calls and runs, and the dashboard
-     * -- its only caller -- read the tools and dropped the runs, having
-     * already fetched them from /api/runs. Every poll therefore ran the runs
-     * query twice and serialized one copy for nothing.
-     */
-    const res = await handleApiRequest(kernel, {
-      method: "GET",
-      path: "/api/activity",
-    });
-    expect(res.status).toBe(200);
-    expect(res.body).toHaveProperty("tools");
-    expect(res.body).not.toHaveProperty("runs");
-  });
-
-  it("leaves out results the activity list never shows", async () => {
-    /*
-     * A tool result is most of this response -- 183KB of 324KB on a real
-     * workspace -- and the list renders a summary from args, never the
-     * result. A failure keeps its text, because the fix flow reads it
-     * straight off the row.
-     */
-    kernel.audit.record({
-      tool: "sql",
-      args: { query: "SELECT 1" },
-      result: "x".repeat(5000),
-      isError: false,
-      riskTier: "safe",
-      userId: "owner",
-    });
-    kernel.audit.record({
-      tool: "notify",
-      args: {},
-      result: "the surface refused it",
-      isError: true,
-      riskTier: "safe",
-      userId: "owner",
-    });
-
-    const res = await handleApiRequest(kernel, {
-      method: "GET",
-      path: "/api/activity",
-    });
-    const tools = (res.body as { tools: { tool: string; result: string }[] })
-      .tools;
-    expect(tools.find((t) => t.tool === "sql")?.result).toBe("");
-    expect(tools.find((t) => t.tool === "notify")?.result).toBe(
-      "the surface refused it",
-    );
-  });
-
   it("serves one call in full for a reader who opened it", async () => {
     kernel.audit.record({
       tool: "sql",
@@ -955,11 +903,7 @@ describe("handleApiRequest", () => {
       riskTier: "safe",
       userId: "owner",
     });
-    const listed = await handleApiRequest(kernel, {
-      method: "GET",
-      path: "/api/activity",
-    });
-    const id = (listed.body as { tools: { id: number }[] }).tools[0]!.id;
+    const id = kernel.audit.recent(1)[0]!.id;
 
     const one = await handleApiRequest(kernel, {
       method: "GET",
@@ -1467,7 +1411,7 @@ describe("handleApiRequest", () => {
 
   describe("token auth", () => {
     it("applies a configured token to reads as well as writes", async () => {
-      for (const path of ["/api/memory", "/api/projects", "/api/activity"]) {
+      for (const path of ["/api/memory", "/api/projects", "/api/runs/timeline"]) {
         const denied = await handleApiRequest(
           kernel,
           { method: "GET", path },

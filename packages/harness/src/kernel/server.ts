@@ -1132,27 +1132,6 @@ export async function handleApiRequest(
     return ok(kernel.manifest.list().map((p) => ({ ...p, tableCount: registeredTables(kernel.workspace.db, p.slug).size })));
   }
 
-  if (method === "GET" && path === "/api/activity") {
-    /*
-     * Tool calls only. This also returned the same run rows as /api/runs,
-     * which the dashboard fetches separately -- so every poll ran the runs
-     * query twice and serialized a copy the only caller dropped on arrival.
-     */
-    const limit = clampLimit(queryParams(req.url).get("limit"), 100);
-    /*
-     * Without the output of calls that worked.
-     *
-     * A tool result is the bulk of this list -- 183KB of a 324KB response on
-     * a real workspace -- and the list never shows one. Only a failure needs
-     * its text here, to seed the fix without a second request; the rest is
-     * fetched when a reader actually opens a call.
-     */
-    const tools = kernel.audit.recent(limit).map((t) =>
-      t.isError ? t : { ...t, result: "" },
-    );
-    return ok({ tools });
-  }
-
   if (method === "GET" && path === "/api/activity/call") {
     const id = Number(queryParams(req.url).get("id"));
     if (!Number.isInteger(id)) {
@@ -1748,10 +1727,6 @@ export async function handleApiRequest(
     return ok(looseSteps(kernel.workspace.db, { from, to, origin }));
   }
 
-  if (method === "GET" && path === "/api/failed") {
-    const limit = clampLimit(queryParams(req.url).get("limit"), 100);
-    return ok(kernel.runs.failures(limit));
-  }
 
   if (method === "POST" && path === "/api/projects/status") {
     const slug = typeof body.slug === "string" ? body.slug : "";

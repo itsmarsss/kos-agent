@@ -482,10 +482,15 @@ and Forget sit on a row under the pointer; a row opens the whole claim.
 
 ## Runs
 
-- **History**: everything KOS has done, newest first. Filter to tools, runs
-  or failures. A row opens its full record; a failure has Fix, which opens a
-  chat with KOS on it.
-- **Schedule**: the jobs. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
+- **History**: what KOS has done, a run to a row, newest first, by day: a
+  chat's reply, a schedule's run, a blob's, KOS's own upkeep, each with its
+  project, kind, steps and time taken. A run's steps fold under it; a row
+  opens its pane, a failure quoted with Fix in a chat. Calls no run holds
+  (what you did on the dashboard, an approval carried out after its run had
+  gone, KOS on its own) are a row a day under Outside a run. Filter by kind,
+  Failed and project; runs come a page at a time.
+- **Schedules**: the jobs, grouped by project, each with its last outcome,
+  what it has cost and when it runs next. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
   what it does (Ask KOS with a prompt and a model class, or fixed tool
   calls), Run now, Pause, Delete, and what its runs have cost: tokens over
   its life and per run, money where the model is priced under Settings,
