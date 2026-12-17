@@ -180,7 +180,8 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--beside .runs-error")`, "the pane");
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
-    expect(Math.round(pane!.bottom)).toBe(800);
+    // A card, as the Blobs pane is, ending above the window's foot.
+    expect(Math.round(pane!.bottom)).toBe(788);
     expect(await value<string>(`document.querySelector(".runs-error").textContent`)).toBe("The supplier portal asked for a sign-in at portal.example.com.");
     await until(`document.querySelectorAll(".runs-steps .list-row").length === 3`, "the pane's steps");
     expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-acts button")].map((b) => b.textContent)`)).toEqual(["Fix in a chat", "Run again", "Open its chat", "Open the schedule"]);
