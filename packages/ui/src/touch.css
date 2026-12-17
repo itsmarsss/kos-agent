@@ -260,6 +260,10 @@
   .mode-menu-fold-head {
     min-height: var(--tap);
   }
+  /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */
+  .map .map-node {
+    pointer-events: none;
+  }
   /* A pane's own tools sit on its right edge: their boxes reach in from it, not out past the window. */
   :is(.pane-head-tools, .pane-head-close) .icon-btn--bare::after,
   .pane-head-close.icon-btn--bare::after {
