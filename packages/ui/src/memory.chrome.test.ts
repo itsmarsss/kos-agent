@@ -196,19 +196,28 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(await value<string>(`document.activeElement.closest(".list-row")?.textContent ?? ""`)).toContain("Butter and milk");
     // Forgotten by the pointer: whatever slides under the still pointer keeps its verbs back (the rule itself is
     // MemoryPage.test.tsx's, with synthetic pointer events); here, in a real browser, what is under the pointer now.
-    const row = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Butter and milk")}.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+    // Toasts from the steps above put away, and the row in the middle of the window, so nothing covers it.
+    await value(`[...document.querySelectorAll(".kos-toast-close")].forEach((b) => b.click()), ${rowOf("Butter and milk")}.scrollIntoView({ block: "center" }), true`);
+    await until(`!document.querySelector(".kos-toast")`, "the toasts put away");
+    const centre = (sel: string): string => `(() => { const r = ${rowOf("Butter and milk")}${sel}.getBoundingClientRect(); return { x: Math.round(r.left + Math.min(40, r.width / 2)), y: Math.round(r.top + r.height / 2) }; })()`;
+    const row = await value<{ x: number; y: number }>(centre(""));
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y, button: "none", buttons: 0 });
     await until(`getComputedStyle(${rowOf("Butter and milk")}.querySelector(".list-row-acts")).visibility === "visible"`, "the row's verbs under the pointer");
-    const bin = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Butter and milk")}.querySelector('button[aria-label^="Forget"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const bin = await value<{ x: number; y: number }>(centre(`.querySelector('button[aria-label^="Forget"]')`));
+    // The press lands on the button, or the test says what is there instead.
+    const there = await value<string>(`(() => { const el = document.elementFromPoint(${bin.x}, ${bin.y}); const b = ${rowOf("Butter and milk")}.querySelector('button[aria-label^="Forget"]'); return el && b.contains(el) ? "the button" : (el ? el.outerHTML.slice(0, 160) : "nothing"); })()`);
+    expect(there, `the press at ${bin.x},${bin.y} would land on ${there}`).toBe("the button");
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: bin.x, y: bin.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     await until(`!${rowOf("Butter and milk")}`, "the forget");
     const under = await value<string | null>(`(() => { const r = document.elementFromPoint(${bin.x}, ${bin.y})?.closest(".list-row"); return r ? getComputedStyle(r.querySelector(".list-row-acts")).visibility : null; })()`);
     // A heading or a gap may be there instead, by the fonts the rows were laid out in: then there is nothing to hold back.
     if (under !== null) expect(under).toBe("hidden");
     // Moved onto a row, its verbs show.
-    const next = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".mem-rows .list-row").getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+    // A row in full view, away from the bar at the top.
+    const seen = `[...document.querySelectorAll(".mem-rows .list-row")].find((r) => { const b = r.getBoundingClientRect(); return b.top > 120 && b.bottom < innerHeight - 20; })`;
+    const next = await value<{ x: number; y: number }>(`(() => { const r = ${seen}.getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + r.height / 2) }; })()`);
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: next.x, y: next.y, button: "none", buttons: 0 });
-    await until(`getComputedStyle(document.querySelector(".mem-rows .list-row .list-row-acts")).visibility === "visible"`, "a row's verbs once the pointer moved");
+    await until(`getComputedStyle(document.elementFromPoint(${next.x}, ${next.y}).closest(".list-row").querySelector(".list-row-acts")).visibility === "visible"`, "a row's verbs once the pointer moved");
   }, 60_000);
 
   it("between widths, never lays the subject over a chip, and draws the bulk bar on a solid surface", async () => {
