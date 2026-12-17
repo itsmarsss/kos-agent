@@ -120,6 +120,21 @@ describe("bar", () => {
     expect(Number(marks(s)[2]!.getAttribute("rx"))).toBe(9);
   });
 
+  it("writes its figures as told, on the axis, over a bar and on hover", () => {
+    const money = (n: number): string => `$${n.toFixed(2)}`;
+    const s = drawWith(bar, 1100, { labels: ["Mon", "Tue"], values: [0.25, 0.5], format: money });
+    expect(texts(s, "text.tick")).toEqual(["$0.00", "$0.10", "$0.20", "$0.30", "$0.40", "$0.50"]);
+    expect(texts(s, "text.value")).toEqual(["$0.25", "$0.50"]);
+    expect(marks(s)[1]!.querySelector("title")?.textContent).toBe("Tue: $0.50");
+  });
+
+  it("names each mark's and swatch's slot as --slot, for a sheet that edges it in its own hue", () => {
+    const s = drawWith(bar, 1100, { labels: ["Mon"], series: [{ name: "a", values: [1] }, { name: "b", values: [2] }] });
+    const slotOf = (e: Element): string => /--slot:([^;]+)/.exec(e.getAttribute("style") ?? "")?.[1] ?? "";
+    expect(marks(s).map(slotOf)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
+    expect([...s.querySelectorAll("rect.swatch")].map(slotOf)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
+  });
+
   it("keeps a lone series free of a legend", () => {
     expect(draw(600, CATEGORIES, values).querySelectorAll("text.legend")).toHaveLength(0);
   });
