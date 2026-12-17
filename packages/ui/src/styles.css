@@ -3206,9 +3206,11 @@ li:hover .chats-more,
   .sheet-composer-bar > .composer-effort { display: none; }
 }
 @media (max-width: 640px) and (hover: none) {
-  .turn > .acts { visibility: hidden; margin-block: -0.25rem; }
+  /* Unseen, not gone: still in the tab order and read out, shown the moment the focus is in it. */
+  .turn > .acts { opacity: 0; pointer-events: none; margin-block: -0.25rem; }
   .turn:not(:has(~ .turn)) > .acts,
-  .turn.is-timed > .acts { visibility: visible; }
+  .turn.is-timed > .acts,
+  .turn > .acts:focus-within { opacity: 1; pointer-events: auto; }
 }
 /* The head is not centred with the thread: its toggle has to stay at the
    list's edge however wide the window, so it takes a small, even inset on
