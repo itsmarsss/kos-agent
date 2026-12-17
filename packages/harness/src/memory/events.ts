@@ -88,7 +88,10 @@ interface Row {
 const RRF_K = 60;
 
 /** What a reader of the log reads: what people said, not tool output, and not what was forgotten. */
-const readable = (t = ""): string => `${t}role IN ('owner', 'agent') AND ${t}trust IN ('owner', 'agent', 'external') AND ${t}text <> '[forgotten]'`;
+const readable = (t = ""): string => `${t}role IN ('owner', 'agent') AND ${t}trust IN ('owner', 'agent', 'external') AND ${t}text <> '[forgotten]' AND ${kept(t)}`;
+
+/** Not withheld for a forget that is waiting on its Undo: out of recall, search and extraction until it is taken back. */
+const kept = (t = ""): string => `${t}id NOT IN (SELECT event_id FROM memory_log_withheld)`;
 
 function toBlob(vec: number[]): Buffer {
   return Buffer.from(new Float32Array(vec).buffer);
@@ -141,6 +144,11 @@ export class EventLog {
         INSERT INTO memory_log_fts (memory_log_fts, rowid, text) VALUES ('delete', old.id, old.text);
         INSERT INTO memory_log_fts (rowid, text) VALUES (new.id, new.text);
       END;
+      CREATE TABLE IF NOT EXISTS memory_log_withheld (
+        event_id INTEGER NOT NULL,
+        hold INTEGER NOT NULL,
+        PRIMARY KEY (event_id, hold)
+      );
       CREATE TABLE IF NOT EXISTS memory_log_held (
         event_id INTEGER PRIMARY KEY,
         reader TEXT NOT NULL,
@@ -236,6 +244,7 @@ export class EventLog {
     const marks = ids.map(() => "?").join(",");
     this.db.transaction(() => {
       this.db.prepare(`UPDATE memory_log SET text = '[forgotten]', provider = NULL WHERE id IN (${marks})`).run(...ids);
+      this.db.prepare(`DELETE FROM memory_log_withheld WHERE event_id IN (${marks})`).run(...ids);
       this.db.prepare(`DELETE FROM ${this.vecTable} WHERE rowid IN (${marks})`).run(...ids.map((i) => BigInt(i)));
     })();
   }
@@ -305,15 +314,31 @@ export class EventLog {
     this.db.transaction(() => { for (const id of ids) stmt.run(at, id); })();
   }
 
+  /**
+   * Events a held forget's claims were drawn from, set aside under that hold:
+   * no search, recall, log read or extraction sees them until `release` (the
+   * forget taken back) or `redact` (it went through).
+   */
+  withhold(ids: number[], hold: number): void {
+    const stmt = this.db.prepare(`INSERT OR IGNORE INTO memory_log_withheld (event_id, hold) VALUES (?, ?)`);
+    this.db.transaction(() => { for (const id of ids) stmt.run(id, hold); })();
+  }
+
+  /** A hold's events back, those it set aside; one another hold also set aside stays out. */
+  release(ids: number[], hold: number): void {
+    const stmt = this.db.prepare(`DELETE FROM memory_log_withheld WHERE event_id = ? AND hold = ?`);
+    this.db.transaction(() => { for (const id of ids) stmt.run(id, hold); })();
+  }
+
   /** The newest events anywhere, newest first. */
   latest(userId: string, limit = 50): MemoryEvent[] {
-    return (this.db.prepare(`SELECT * FROM memory_log WHERE user_id = ? ORDER BY ts DESC, id DESC LIMIT ?`).all(userId, limit) as Row[]).map(toEvent);
+    return (this.db.prepare(`SELECT * FROM memory_log WHERE user_id = ? AND ${kept()} ORDER BY ts DESC, id DESC LIMIT ?`).all(userId, limit) as Row[]).map(toEvent);
   }
 
   /** The newest events in a conversation, oldest first. */
   recent(conversationId: string, limit = 50): MemoryEvent[] {
     const rows = this.db
-      .prepare(`SELECT * FROM memory_log WHERE conversation_id = ? ORDER BY ts DESC, id DESC LIMIT ?`)
+      .prepare(`SELECT * FROM memory_log WHERE conversation_id = ? AND ${kept()} ORDER BY ts DESC, id DESC LIMIT ?`)
       .all(conversationId, limit) as Row[];
     return rows.reverse().map(toEvent);
   }
@@ -360,7 +385,7 @@ export class EventLog {
       add(ids);
     }
     if (scores.size === 0) return [];
-    const get = this.db.prepare(`SELECT * FROM memory_log WHERE id = ?`);
+    const get = this.db.prepare(`SELECT * FROM memory_log WHERE id = ? AND ${kept()}`);
     const hits: EventHit[] = [];
     for (const [id, base] of scores) {
       const row = get.get(id) as Row | undefined;

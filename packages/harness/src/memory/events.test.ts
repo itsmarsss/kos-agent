@@ -43,6 +43,26 @@ describe("the events log", () => {
     expect(hits[0]).toMatchObject({ conversationId: "c1", projectSlug: "house", role: "owner", trust: "owner", caller: "kos", shadowed: false });
   });
 
+  it("keeps a held forget's lines out of search by words and by meaning, the extractor and the log until released, one hold at a time", async () => {
+    const id = await say("my dentist is Dr Lee on Queen St", { conversationId: "c1" });
+    const q = "dentist Queen St";
+    log.withhold([id], 1);
+    log.withhold([id], 2);
+    expect(log.search({ userId: "owner", query: q, embedding: await embed(q) })).toEqual([]);
+    expect(log.since("owner", 0)).toEqual([]);
+    expect(log.latest("owner")).toEqual([]);
+    expect(log.recent("c1")).toEqual([]);
+    log.release([id], 1);
+    // Another hold still sets it aside.
+    expect(log.since("owner", 0)).toEqual([]);
+    log.release([id], 2);
+    expect(log.search({ userId: "owner", query: q }).map((h) => h.id)).toEqual([id]);
+    expect(log.since("owner", 0).map((e) => e.id)).toEqual([id]);
+    log.withhold([id], 3);
+    log.redact([id]);
+    expect(ws.db.prepare(`SELECT count(*) AS n FROM memory_log_withheld`).get()).toEqual({ n: 0 });
+  });
+
   it("finds by meaning when the words differ, and ranks a hit on both higher", async () => {
     await say("I bike to work most days");
     await say("quarterly tax accounting is due");
