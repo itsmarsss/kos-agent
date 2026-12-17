@@ -207,6 +207,7 @@ describe("timeline", () => {
     clock += 1;
     // A page's own call in the chat while the turn ran: the turn's too.
     step(undefined, "route.call");
+    clock += 1;
     runs.finish(named, "ok");
     clock += 10;
     audit.record({ tool: "files.reveal", args: {}, result: "", isError: false, userId: "owner" });
@@ -230,12 +231,66 @@ describe("timeline", () => {
     step(undefined, "files.read", false, "cron:7");
     const turn = runs.start("chat", "cron:7", job);
     step(undefined, "notify", false, "cron:7");
+    clock += 1;
     runs.finish(turn, "ok");
     runs.finish(job, "ok");
     const [top] = timeline(ws.db, { now: clock }).runs;
     expect(top).toMatchObject({ id: job, steps: 2 });
     expect(runSteps(ws.db, job)!.total).toBe(2);
     expect(timeline(ws.db, { now: clock }).loose).toEqual([]);
+  });
+
+  it("gives each call kept with no run id one owner, the newest run in its thread holding it, and loses none", () => {
+    // A schedule's run, waiting: the owner answers in its thread, and a call lands in both windows.
+    const job = runs.start("cron", "7");
+    clock += 10;
+    const reply = runs.start("chat", "cron:7");
+    step(undefined, "files.read", false, "cron:7");
+    clock += 10;
+    runs.finish(reply, "ok");
+    step(undefined, "notify", false, "cron:7");
+    // A missed run noted while the job's run still goes: an empty window holds nothing.
+    runs.finish(runs.start("cron", "7"), "skipped", "missed");
+    step(undefined, "files.write", false, "cron:7");
+    clock += 10;
+    runs.finish(job, "ok");
+    // Two runs of one chat meeting at one millisecond: the call at it is the later run's.
+    const first = runs.start("chat", "c1");
+    clock += 10;
+    runs.finish(first, "ok");
+    const second = runs.start("chat", "c1");
+    audit.record({ tool: "edge", args: {}, result: "", isError: false, conversationId: "c1" });
+    clock += 10;
+    runs.finish(second, "ok");
+    step(undefined, "later", false, "c9");
+
+    const page = timeline(ws.db, { now: clock });
+    const steps = new Map(page.runs.map((r) => [r.id, r.steps]));
+    expect(steps.get(reply)).toBe(1);
+    expect(steps.get(job)).toBe(2);
+    expect(steps.get(first)).toBe(0);
+    expect(steps.get(second)).toBe(1);
+    // Every call kept with no run id is a run's or outside a run, once.
+    const untagged = ws.db.prepare(`SELECT COUNT(*) FROM audit_log WHERE run_id IS NULL`).pluck().get() as number;
+    const outside = page.loose.reduce((n, b) => n + b.n, 0);
+    expect([...steps.values()].reduce((n, x) => n + x, 0) + outside).toBe(untagged);
+    expect(outside).toBe(1);
+  });
+
+  it("puts a quarter hour's calls outside a run on one page, so a row's count and its list agree", () => {
+    clock = 15 * 60_000 * 4 + 60_000;
+    const old = runs.start("chat", "c1");
+    runs.finish(old, "ok");
+    audit.record({ tool: "outside", args: {}, result: "", isError: false, userId: "owner" });
+    clock += 60_000;
+    runs.finish(runs.start("chat", "c2"), "ok");
+    const first = timeline(ws.db, { limit: 1, now: clock });
+    const second = timeline(ws.db, { before: first.before!, now: clock });
+    expect(first.looseFrom % (15 * 60_000)).toBe(0);
+    const counted = [...first.loose, ...second.loose].reduce((n, b) => n + b.n, 0);
+    const [bucket] = [...first.loose, ...second.loose];
+    expect(counted).toBe(1);
+    expect(looseSteps(ws.db, { from: bucket!.at, to: bucket!.at + 15 * 60_000, origin: "you", now: clock }).total).toBe(1);
   });
 
   it("reads runs again by id, as the timeline has them", () => {

@@ -62,7 +62,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
-import { isLooseOrigin, looseSteps, runSteps, timeline, TIMELINE_PAGE, timelineRuns } from "../ops/timeline.js";
+import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, timeline, TIMELINE_PAGE, timelineRuns } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -1744,6 +1744,7 @@ export async function handleApiRequest(
     const to = Number(q.get("to"));
     const origin = q.get("origin");
     if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || !isLooseOrigin(origin)) return { status: 400, body: { error: "from, to and origin (you, approval, kos) required" } };
+    if (to - from > LOOSE_SPAN_MS) return { status: 400, body: { error: "at most 31 days at once" } };
     return ok(looseSteps(kernel.workspace.db, { from, to, origin }));
   }
 
