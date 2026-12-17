@@ -68,6 +68,10 @@ describe("tool words", () => {
 
   it("fall back to the family, a server's tool by its server, then plain words", () => {
     expect(toolWords("files.chmod")).toBe("Work with files");
+    // What runs outside any turn reads as words too, never "Kos pin".
+    expect(toolWords("kos.pin")).toBe("Pin a skill as it was");
+    expect(toolWords("calendar.update")).toBe("Change an event");
+    expect(toolWords("connections.signin")).toBe("Change a connected account");
     expect(toolWords("mcp.gmail.send_email")).toBe("Send email on gmail");
     expect(toolWords("weird_tool")).toBe("Weird tool");
   });
