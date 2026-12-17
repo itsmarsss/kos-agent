@@ -1303,8 +1303,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */
   .list-filter-bar--pages .chips--scroll { flex-wrap: nowrap; overflow-x: auto; }
 }
-/* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left. */
-body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
+/* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left. At the lowest weight, so
+   a drawer's or a dialog's own place for toasts (the app's sheet) wins whenever one is open over the page. */
+:where(body:has(.list-pane--beside)) .kos-toasts { right: calc(380px + 2rem); }
 
 /* A row's fold: the chevron at its end, and what it holds set in under its title. */
 .list-row-fold-btn { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); color: var(--faint); cursor: pointer; pointer-events: auto; }
