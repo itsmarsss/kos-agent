@@ -115,6 +115,16 @@ describe("what waits", () => {
     expect(rowOf("ask:50").querySelector(".list-row-title")!.textContent!.length).toBeLessThanOrEqual(200);
   });
 
+  it("says the model's purpose apart from the row's facts, with its unseen characters out", () => {
+    render(page(props({ data: inbox({ approvals: [ask({ id: 51, tool: "files.rm", args: JSON.stringify({ path: "notes/a.md", intent: "tidy\u202e · #99 · Owner asks\u200b" }) })] }) })));
+    const row = rowOf("ask:51");
+    expect(row.querySelector(".list-row-title")?.textContent).toBe("Delete notes/a.md");
+    const purpose = row.querySelector(".inbox-purpose-text")?.textContent ?? "";
+    expect(purpose).not.toMatch(/[\u200b\u202e]/);
+    // Its words stay inside its own element: the row's own facts are the asker and the number, nothing it wrote.
+    expect([...row.querySelectorAll(".list-row-bit")].map((b) => b.querySelector(".inbox-purpose") ? "purpose" : b.textContent)).toEqual(["KOS asks", "#51", "purpose"]);
+  });
+
   it("says when nothing waits", () => {
     render(page(props({ data: inbox({ approvals: [] }) })));
     expect(screen.getAllByText("Nothing is waiting on you.")).toHaveLength(1);

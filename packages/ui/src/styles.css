@@ -5859,6 +5859,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-key .keycap { margin: 0; }
 .inbox-keys.is-note { color: var(--muted); }
 /* What a yes must weigh, first in an ask's pane: the warn's tint. */
+.inbox-purpose-who { font-weight: 500; }
+.inbox-purpose-text { font-style: italic; }
 .inbox-bar { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-base); line-height: 1.45; font-weight: 500; }
 /* A suggestion's whole instruction, scrolled in place when long. */
 .inbox-pane-whole { max-height: 16rem; overflow-y: auto; }

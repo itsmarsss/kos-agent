@@ -28,7 +28,7 @@ import { useBackCloses } from "./backcloses.js";
 import { capWords } from "./blobstate.js";
 import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, type AskKeyPress, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
-import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitShown, waitTitle, type InboxSub, useShownSince, type WaitFilter, type Waiting } from "./inboxstate.js";
+import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitSaid, waitShown, waitTitle, type InboxSub, useShownSince, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
 import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
@@ -468,6 +468,7 @@ interface WaitRowProps {
 /** One thing waiting: what it touches, what it is, who asks, its one state and when; its chat and Deny under the pointer. */
 const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, current, acts, onChoose }: WaitRowProps): ReactElement {
   const title = waitTitle(w);
+  const said = waitSaid(w);
   const { lead, tone } = leadOf(w);
   const chat = chatOf(w);
   return (
@@ -476,7 +477,7 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, current, ac
       title={title}
       lead={lead}
       tone={tone}
-      meta={waitMeta(w)}
+      meta={[...waitMeta(w), said && <Purpose said={said} />]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={<When at={w.at} />}
       // A row with nothing to do under the pointer keeps its time there.
@@ -499,3 +500,12 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, current, ac
     />
   );
 });
+
+/** What the model said an ask is for, as KOS's words: an element apart from the row's own facts. */
+function Purpose({ said }: { said: string }): ReactElement {
+  return (
+    <span className="inbox-purpose">
+      <span className="inbox-purpose-who">KOS says</span> <span className="inbox-purpose-text">{said}</span>
+    </span>
+  );
+}

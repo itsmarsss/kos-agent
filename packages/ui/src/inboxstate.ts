@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
-import { askLabel, errorWords, kindWord, usesSecret, type AskBarCategory } from "@kos/shared";
+import { askLabel, errorWords, unseenOut, kindWord, usesSecret, type AskBarCategory } from "@kos/shared";
 
 import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
@@ -85,12 +85,20 @@ export function waitTitle(w: Waiting): string {
   return capWords(w.suggestion.title);
 }
 
-/** The faint line under a row's title. A model's purpose is said as KOS's, apart from the name. */
+/**
+ * What the model said an ask is for, as KOS's words beside its name: its
+ * unseen characters out and cut to a line. A row draws it as an element of
+ * its own, so it cannot pass for another of the row's facts.
+ */
+export function waitSaid(w: Waiting): string | undefined {
+  if (w.kind !== "ask") return undefined;
+  const said = unseenOut(pendingView(w.ask).said);
+  return said ? capWords(said, 80) : undefined;
+}
+
+/** The faint line under a row's title. */
 export function waitMeta(w: Waiting): string[] {
-  if (w.kind === "ask") {
-    const said = pendingView(w.ask).said;
-    return [`${capWords(w.ask.asker ?? "KOS", 60)} asks`, ...(said ? [`KOS says “${capWords(said, 60)}”`] : []), `#${w.ask.id}`];
-  }
+  if (w.kind === "ask") return [`${capWords(unseenOut(w.ask.asker) || "KOS", 60)} asks`, `#${w.ask.id}`];
   if (w.kind === "memory") return ["Memory", ...[leanWords(w.item)].filter((x): x is string => Boolean(x))];
   if (w.kind === "failure") return [w.failure.key.startsWith("cron:") ? "Schedule" : "Job", capWords(w.failure.error ? errorWords(w.failure.error) : "Failed", 120)];
   return ["Suggestion", kindWord(w.suggestion.kind)];
