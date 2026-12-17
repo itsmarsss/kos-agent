@@ -63,7 +63,7 @@ const MEMORY_ASKS: Record<ReviewItem["kind"], string> = { contradiction: "two an
 function leanWords(item: ReviewItem): string | undefined {
   const lean = item.lean?.trim().toLowerCase();
   if (!lean) return undefined;
-  if (lean === "both") return "KOS leans to keeping both";
+  if (lean === "both") return "KOS leans to leaving them both";
   if (lean.startsWith("keep ")) return "KOS leans to keeping one";
   if (lean === "promote") return "KOS leans to making it true everywhere";
   if (lean === "dismiss") return "KOS leans to keeping it to the project";
@@ -138,6 +138,8 @@ export function waitChip(w: Waiting, busy: ReadonlySet<number>, now: number): { 
   if (w.kind === "ask") {
     if (busy.has(w.ask.id)) return { tone: "working", word: "Deciding" };
     const left = w.ask.expiresAt !== undefined ? w.ask.expiresAt - now : Number.POSITIVE_INFINITY;
+    // Past its time it has lapsed, before the sweep says so.
+    if (left <= 0) return { tone: "off", word: "Lapsed" };
     return left < LAPSE_SOON_MS ? { tone: "needs", word: leftWords(Math.max(0, left)) } : null;
   }
   if (w.kind === "failure") return w.failure.fixing ? { tone: "working", word: "KOS is on it" } : { tone: "failed", word: "Failed" };

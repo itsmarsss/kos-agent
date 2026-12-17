@@ -304,6 +304,23 @@ describe("a card past its time", () => {
   });
 });
 
+describe("a card that lapses while it is shown", () => {
+  it("says Lapsed where its yes was and takes no press, nothing moving", () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const onDecide = vi.fn();
+    render(<AskCard view={view} tool="browser.act" onDecide={onDecide} expiresAt={Date.now() + 1000} />);
+    const yes = screen.getByRole("button", { name: "Approve" });
+    act(() => {
+      vi.advanceTimersByTime(1001);
+    });
+    expect(yes.textContent).toBe("Lapsed");
+    expect((yes as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Deny" }) as HTMLButtonElement).disabled).toBe(true);
+    vi.useRealTimers();
+  });
+});
+
 describe("a press on a card that has not sat still", () => {
   it("is not a decision until the card has been on screen a moment", () => {
     const { onDecide } = card();

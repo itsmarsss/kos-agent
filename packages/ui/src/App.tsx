@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentFaces, Announcer, PageBar, PageBarShell, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
-import { fileRef, slugWords } from "@kos/shared";
+import { askLabel, fileRef, slugWords } from "@kos/shared";
 
 import {
   type FailingJob,
@@ -487,7 +487,8 @@ export function App(): React.ReactElement {
     setBusy(approved ? `approving #${id}` : `denying #${id}`);
     // Named by what it asked, never its number: "Declined #9." named an ask by an id the owner never saw.
     const ask = approvals.find((a) => a.id === id);
-    const what = ask?.title ?? ask?.summary ?? "the ask";
+    // By its name in KOS's words, as its row says it; the raw line is for its Details.
+    const what = ask ? (ask.label ?? askLabel({ tool: ask.tool, args: ask.args, rule: ask.rule ?? null, secret: ask.secret ?? null, barred: ask.barred ?? null })) : "the ask";
     try {
       const res = await (approved ? api.approve(id, remember, code, keyed) : api.deny(id));
       // Refused (decided elsewhere first, lapsed, held by the kill switch): said as it stands now, never as done.

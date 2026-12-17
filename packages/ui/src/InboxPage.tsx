@@ -32,7 +32,6 @@ import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitSaid
 import { ConfirmButton } from "./kit.js";
 import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
-import { pendingView } from "./PendingAsk.js";
 
 /**
  * Everything waiting on you, one row each, the soonest to lapse first.
@@ -256,7 +255,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
       }
       // A no is said in the quiet tone, and never offers Undo: an ask once decided stays decided.
       if (failed.length === 0) {
-        toast.info(denied.length === 1 ? `Denied: ${capWords(pendingView(denied[0]!).title, 80)}` : `Denied ${denied.length} asks`);
+        toast.info(denied.length === 1 ? `Denied: ${waitTitle({ kind: "ask", key: askKey(denied[0]!.id), at: 0, ask: denied[0]! })}` : `Denied ${denied.length} asks`);
         return;
       }
       toast.warning(`Denied ${denied.length} of ${asks.length}; ${failed.length} failed`, { description: capWords(errorWords(reasonOf(failed[0]!))) });

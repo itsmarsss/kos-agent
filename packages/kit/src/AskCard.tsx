@@ -101,6 +101,19 @@ function handFocusOn(next: HTMLElement | null): void {
 
 export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, untitled = false, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
+  // Past its time the card says so where its yes was, its buttons still: nothing moves under a pointer resting there.
+  const [lapsed, setLapsed] = useState(() => expiresAt !== undefined && Date.now() >= expiresAt);
+  useEffect(() => {
+    if (expiresAt === undefined) return;
+    const left = expiresAt - Date.now();
+    if (left <= 0) {
+      setLapsed(true);
+      return;
+    }
+    setLapsed(false);
+    const t = setTimeout(() => setLapsed(true), Math.min(left, 2_147_000_000));
+    return () => clearTimeout(t);
+  }, [expiresAt]);
   useEffect(() => {
     if (!busy) setPressed(null);
   }, [busy]);
@@ -318,12 +331,12 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           </button>
         )}
         {extra}
-        <button type="button" className="btn kos-ask-no" disabled={busy} title="Deny (⌘⌫)" onClick={() => decide("no")}>
+        <button type="button" className="btn kos-ask-no" disabled={busy || lapsed} title="Deny (⌘⌫)" onClick={() => decide("no")}>
           {working("no", labels?.no ?? "Deny")}
         </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || (asksCode && !codeReady)} title="Approve (Enter)" onClick={() => decide("yes")}>
-            {working("yes", labels?.yes ?? "Approve")}
+          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || (asksCode && !codeReady)} title={lapsed ? "This ask has lapsed. Nothing will run." : "Approve (Enter)"} onClick={() => decide("yes")}>
+            {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
       </div>

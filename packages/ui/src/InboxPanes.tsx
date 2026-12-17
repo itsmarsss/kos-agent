@@ -38,7 +38,7 @@ import { capWords } from "./blobstate.js";
 import { barLine, buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
 import { PictureGallery } from "./Lightbox.js";
 import { MemoryDecision } from "./MemoryPage.js";
-import { PendingAsk, pendingView } from "./PendingAsk.js";
+import { PendingAsk } from "./PendingAsk.js";
 import { Signed } from "./signed.js";
 
 /**
@@ -69,12 +69,6 @@ export function leadOf(w: Waiting): { lead: ReactElement; tone: RowTone } {
   if (w.kind === "memory") return { lead: <NavIcon name="memory" />, tone: "violet" };
   if (w.kind === "failure") return { lead: <AlertIcon size={16} title="" />, tone: "danger" };
   return { lead: <WrenchIcon size={16} title="" />, tone: "muted" };
-}
-
-/** Two titles that say the same, punctuation and case aside. */
-function sameWords(a: string, b: string): boolean {
-  const plain = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  return plain(a) === plain(b);
 }
 
 function Mark({ w }: { w: Waiting }): ReactElement {
@@ -117,8 +111,9 @@ interface PaneBase {
   onOpenChat: (id: string) => void;
 }
 
-function chipProps(chip: PaneBase["chip"]): { pill?: ReactNode; status?: { tone: StatusTone; word: string } } {
-  return chip ? { pill: <StatusChip tone={chip.tone} word={chip.word} quiet />, status: chip } : {};
+/** A pane's state: under its title, where a long title keeps its line, and in a phone's bar. */
+function chipProps(chip: PaneBase["chip"]): { desc?: ReactNode; status?: { tone: StatusTone; word: string } } {
+  return chip ? { desc: <StatusChip tone={chip.tone} word={chip.word} quiet />, status: chip } : {};
 }
 
 /** A key and what it does, kept on one line. */
@@ -162,8 +157,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
   const title = waitTitle(w);
   const onlyButton = buttonOnly(a);
   const lead = barLine(a);
-  // The card's title only where it says more than the pane's head does.
-  const untitled = sameWords(pendingView(a).title, title);
+
   // A key decides this ask only when it names this ask: never one that has since taken its place.
   const card = useRef<AskPress | null>(null);
   useImperativeHandle(pressRef, () => ({
@@ -208,7 +202,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
             onDecide={onDecide}
             bare
             headless
-            untitled={untitled}
+            untitled
             pressRef={card}
             extra={
               /* A handoff in the owner's Chrome is theirs already: KOS's window has nothing of it to show. */
@@ -223,13 +217,13 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
           </PendingAsk>
         </PictureGallery>
       </PaneSection>
-      {/* Keys are a desk's: said beside the list they work in, never on a phone. */}
-      {mode === "beside" && (
+      {/* Keys are a desk's: said beside the list they work in. Over the list (a sheet) only what its button must do. */}
+      {(mode === "beside" || (mode === "sheet" && onlyButton)) && (
         <PaneSection>
           <p className={`inbox-keys${onlyButton || keyNote ? " is-note" : ""}`} role="status">
             {keyNote ?? (onlyButton ? (
               <>
-                {lead ? "Only its button approves it." : onlyButton} <KeyHint keys={["d"]}>deny</KeyHint>
+                {lead ? "Only its button approves it." : onlyButton} {mode === "beside" && <KeyHint keys={["d"]}>deny</KeyHint>}
               </>
             ) : null) ?? (
               <>

@@ -210,8 +210,8 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--page .kos-ask")`, "the ask as the page");
     // The name once, in the bar.
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
-    // The card says only what the bar does not: the whole path.
-    expect(await value<string>(`document.querySelector(".list-pane--page .kos-ask-title")?.textContent ?? ""`)).toMatch(/projects\/bakery\/menus\/weekend\.md/);
+    // The name once, in the bar: the card's raw line is left to its Details.
+    expect(await value<boolean>(`!document.querySelector(".list-pane--page .kos-ask-title")`)).toBe(true);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`window.scrollTo(0, document.documentElement.scrollHeight)`);
     await pause(100);

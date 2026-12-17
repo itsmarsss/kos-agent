@@ -84,7 +84,7 @@ describe("reachWords", () => {
     expect(reachWords(school, placePath(school, "projects/resume/cv.md"), "change")).toBe("outside this project, in the resume project");
     expect(reachWords(school, placePath(school, "workspace:notes.md"), "change")).toBe("outside this project, in the workspace root");
     expect(reachWords(school, placePath(school, "workspace:drafts/a.md"), "change")).toBe("outside this project, in drafts/");
-    expect(reachWords({ folder: "blobs/noter" }, placePath({ folder: "blobs/noter" }, "workspace:a.md"), "change")).toBe("outside this blob's folder, in the workspace root");
+    expect(reachWords({ folder: "blobs/noter" }, placePath({ folder: "blobs/noter" }, "workspace:a.md"), "change")).toBe("outside this helper's folder, in the workspace root");
   });
 });
 
