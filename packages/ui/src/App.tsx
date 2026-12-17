@@ -777,7 +777,7 @@ export function App(): React.ReactElement {
   useEffect(() => {
     let tries = 0;
     let frame = 0;
-    const touch = typeof matchMedia === "function" && matchMedia("(max-width: 860px), (pointer: coarse)").matches;
+    const touch = typeof matchMedia === "function" && matchMedia("(max-width: 640px), (pointer: coarse)").matches;
     const land = (): void => {
       const at = document.activeElement;
       if (at && at !== document.body && at.isConnected && !at.matches("[data-focus-home]")) return;
