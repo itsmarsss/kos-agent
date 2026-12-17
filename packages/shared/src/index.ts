@@ -131,6 +131,7 @@ export {
   type AskRule,
   type AskView,
 } from "./ask.js";
+export { askLabel, type AskLabelInput } from "./asklabel.js";
 
 export {
   CHAT_COMMANDS,
