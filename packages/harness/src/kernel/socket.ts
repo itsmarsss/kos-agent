@@ -187,7 +187,13 @@ function serve(kernel: Kernel, ws: WebSocket, holder: string, hands: boolean): v
       );
     } else if (channel === "artifacts") {
       // Each version as it is kept, by anyone: an open viewer draws it again, or says so to the owner editing it.
-      watching.set(channel, kernel.pages.watch((event) => send({ channel, type: "version", ...event })));
+      const versions = kernel.pages.watch((event) => send({ channel, type: "version", ...event }));
+      // A note written, answered, resolved or deleted: only which artifact, and the page reads its notes again through the API.
+      const notes = kernel.notes.watch((id) => send({ channel, type: "notes", id }));
+      watching.set(channel, () => {
+        versions();
+        notes();
+      });
     } else if (channel === "connections") {
       // Only that something changed: the page reads the accounts again through the API, as it always does.
       watching.set(channel, kernel.connections.watch(() => send({ channel, type: "changed" })));

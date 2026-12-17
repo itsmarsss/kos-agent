@@ -39,6 +39,8 @@ beforeAll(() => {
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const path = new URL(String(input instanceof Request ? input.url : input), "http://kos.test").pathname;
     if (/\/api\/(pages|artifacts|conversations)\/[^/]+$/.test(path)) return new Response("{}", { status: 404, headers: { "content-type": "application/json" } });
+    // An artifact's comments: none.
+    if (/\/api\/artifacts\/[^/]+\/notes$/.test(path)) return new Response("[]", { headers: { "content-type": "application/json" } });
     return new Response(JSON.stringify(ANSWERS[path] ?? {}), { headers: { "content-type": "application/json" } });
   }));
   window.HTMLElement.prototype.scrollIntoView = () => undefined;

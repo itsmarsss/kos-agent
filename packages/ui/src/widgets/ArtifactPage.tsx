@@ -1,5 +1,5 @@
 import { Skeleton, toast } from "@kos/kit";
-import { COLOURS, RADII, TYPE, artifactAssets, fontById, fontFaceCss, fontStackVars, type HtmlPage } from "@kos/shared";
+import { COLOURS, RADII, TYPE, anchorOf, artifactAssets, fontById, fontFaceCss, fontStackVars, type HtmlPage, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref, type RefObject } from "react";
 
 import { SaveConflict, api, type ArtifactVersionEvent, type PageSummary } from "../api.js";
@@ -9,6 +9,7 @@ import { hrefFor } from "../routes.js";
 import { mentionRefusal, openRefusal, pickerPlace } from "./docbridge.js";
 import { FRAME_CSS } from "./framecss.js";
 import { MentionPicker } from "./MentionPicker.js";
+import { inSentence } from "../ArtifactAsk.js";
 import { Modal } from "../Modal.js";
 import { heightBucket, heightGate, ownerIn, rememberHeight, rememberedHeight, revealAllowed, revealInDashboard, saveAllowed, type EditTold, type HeightGate, type Reveal } from "./frameheight.js";
 
@@ -186,6 +187,12 @@ export interface ArtifactHandle {
   deck(action: DeckPress): void;
   /** Take a deck to a slide, numbered for its report to echo (`went`): the presenter view keeps its slides and the audience's on one place. */
   go(index: number, seq?: number): void;
+  /**
+   * Outline a place on the page (a note's, the one KOS changed), or none;
+   * `reveal` scrolls the dashboard to it, a page or a doc being as tall as
+   * its content, at the owner's press in the dashboard that asked.
+   */
+  mark(anchor: PartAnchor | null, how?: { reveal?: boolean; show?: boolean }): void;
 }
 
 /** How a doc's editing stands, as the doc says (pagelib/doc.ts EditState). */
@@ -232,6 +239,12 @@ const FIRST_QUIET_MS = 160;
 /** The frame's fade in (styles.css): the skeleton stays under it until it is done, so nothing blank shows between. */
 const FADE_MS = 200;
 
+/** Whether a place is of a kind's own way of pointing: a deck's or a doc's parts, a sheet's tabs, a page's elements. */
+const pointsIn = (kind: string, anchor: PartAnchor): boolean => ("part" in anchor ? kind === "deck" || kind === "doc" : "tab" in anchor ? kind === "sheet" : kind === "page");
+
+/** How soon after the dashboard asks to see a place the bridge's answer may scroll to it. */
+const MARK_REVEAL_MS = 1000;
+
 /** How long settle waits on a doc to save before letting the frame go anyway: a page saying it is editing cannot hold the dashboard. */
 export const SETTLE_MS = 2500;
 
@@ -258,6 +271,17 @@ export interface ArtifactPageProps {
    */
   presenting?: boolean;
   /**
+   * Picking a part for KOS: the owner's next press on the page picks the
+   * part under it, reported by id only (`onPick`, null for no part there),
+   * and nothing of the page's own runs for it. Escape in the frame asks to
+   * stop (`onPickOff`).
+   */
+  picking?: boolean;
+  onPick?: (anchor: PartAnchor | null) => void;
+  onPickOff?: () => void;
+  /** A version kept by someone else, heard: true when the viewer says it itself (the Ask bar's own result), so no toast says it again. */
+  onHeard?: (event: ArtifactVersionEvent) => boolean;
+  /**
    * What went wrong in a presenting frame (an error, an attempt to leave),
    * said here rather than drawn over the slide the room sees: the presenter
    * view raises it in its own head.
@@ -266,7 +290,7 @@ export interface ArtifactPageProps {
   ref?: Ref<ArtifactHandle>;
 }
 
-export function ArtifactPage({ record, page, onSaved, onReload, locked = false, onEdit, onDeck, cover, presenting = false, onTrouble, ref }: ArtifactPageProps): ReactElement {
+export function ArtifactPage({ record, page, onSaved, onReload, locked = false, onEdit, onDeck, cover, presenting = false, onTrouble, picking = false, onPick, onPickOff, onHeard, ref }: ArtifactPageProps): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const loads = useRef(0);
@@ -398,6 +422,34 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   useEffect(() => {
     base.current = record.updatedAt;
   }, [record.updatedAt]);
+  // Picking, and the place outlined, kept for each new document of the frame, which starts with neither.
+  const pickingRef = useRef(picking);
+  pickingRef.current = picking;
+  const markedRef = useRef<PartAnchor | null>(null);
+  /** A place shown (a comment's), dashed and untagged, apart from the pick. */
+  const placeShown = useRef<PartAnchor | null>(null);
+  /** Each document of the frame gets its own element, so its channel is always the new one's, never taken for the old. */
+  const [docKey, setDocKey] = useState(0);
+  /** The artifact the marks and the slide are kept for: another one starts with neither. */
+  const keptFor = useRef(record.id);
+  /** The slide a deck was on, taken again by its next document (a new version drawn): the owner stays where they were. */
+  const slideAt = useRef<number | undefined>(undefined);
+  const slideBack = useRef<number | undefined>(undefined);
+  /** When the dashboard last asked to be shown where a mark is: the bridge's answer scrolls only just after. */
+  const markAsked = useRef(Number.NEGATIVE_INFINITY);
+  /**
+   * The part the owner picked, as the bridge sends it over its own channel:
+   * an id of this kind's way of pointing (a slide or a section by part, a
+   * sheet's tab, a page's element), or none; taken only while picking.
+   */
+  const pickedRef = useRef<(raw: unknown) => void>(() => undefined);
+  pickedRef.current = (raw: unknown): void => {
+    if (!pickingRef.current || locked) return;
+    const anchor = raw === null ? null : anchorOf(raw);
+    if (anchor === undefined || (anchor && !pointsIn(page.kind ?? "page", anchor))) return;
+    markedRef.current = anchor;
+    onPick?.(anchor);
+  };
   // A workspace artifact has no project, so its words go to KOS at the root.
   const chat = record.projectSlug ? `project:${record.projectSlug}` : undefined;
 
@@ -421,6 +473,14 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     setError(undefined);
     setConflict(undefined);
     setDoc(undefined);
+    // Another artifact: nothing picked, shown or a slide to go back to carries over.
+    if (keptFor.current !== record.id) {
+      keptFor.current = record.id;
+      markedRef.current = placeShown.current = null;
+      slideAt.current = undefined;
+    }
+    slideBack.current = slideAt.current;
+    setDocKey((k) => k + 1);
     // A new document hands over a new channel: the old one is closed, and the first the new one sends is taken.
     gestures.current.port?.close();
     gestures.current = { at: Number.NEGATIVE_INFINITY, since: performance.now(), stale: frame.current };
@@ -534,15 +594,17 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     (event: ArtifactVersionEvent): void => {
       if (event.at <= base.current) return;
       const who = event.by?.kind === "owner" ? "Changed in another window:" : event.by?.kind === "restore" ? `Version ${event.by.from} was restored:` : "KOS changed";
-      const words = `${who} ${event.parts.length ? event.parts.join(", ") : "it"}`;
+      const words = `${who} ${event.parts.length ? event.parts.map(inSentence).join(", ") : "it"}`;
       const now = editRef.current;
       if (now?.editing || now?.pending || conflictRef.current) return noteMeanwhile(`${words} while you were editing. Saving keeps both where you did not edit the same part.`);
+      // Said by the viewer itself, where the owner asked for it.
+      if (onHeard?.(event)) return onReload?.();
       const slide = /^Slide (\d+)$/.exec(event.parts[0] ?? "")?.[1];
       const view = slide && page.kind === "deck" ? { action: { label: "View", run: () => pageWindow()?.postMessage({ __kos: "deck-do", action: "go", index: Number(slide) - 1 }, "*") } } : {};
       toast(words, view);
       onReload?.();
     },
-    [noteMeanwhile, onReload, page.kind, pageWindow],
+    [noteMeanwhile, onHeard, onReload, page.kind, pageWindow],
   );
   /** A save of this frame's came back: what was heard while it was on its way is heard now, less the save itself. */
   const heardSaved = useCallback(
@@ -643,9 +705,28 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
         const port = e.ports[0];
         if (gestures.current.port || !port || frame.current === gestures.current.stale) return;
         gestures.current.port = port;
-        port.onmessage = () => {
+        port.onmessage = (ev: MessageEvent) => {
           gestures.current.at = performance.now();
+          // A pick rides the same channel, sent by the bridge once per trusted release: the page holds no way onto it.
+          const d = ev.data as { picked?: unknown } | null;
+          if (d && typeof d === "object" && "picked" in d) pickedRef.current(d.picked);
         };
+        // A new document of the frame: picking and the place outlined carry over to it.
+        if (pickingRef.current) pageWindow()?.postMessage({ __kos: "pick", on: true }, "*");
+        if (markedRef.current) pageWindow()?.postMessage({ __kos: "mark", anchor: markedRef.current }, "*");
+        if (placeShown.current) pageWindow()?.postMessage({ __kos: "mark", anchor: placeShown.current, show: true }, "*");
+        return;
+      }
+      if (m.__kos === "pick-off") {
+        if (pickingRef.current) onPickOff?.();
+        return;
+      }
+      // Where a place the dashboard just asked to see is on the page: scrolled to, held within the frame.
+      if (m.__kos === "marked") {
+        if (layout !== "fit" || performance.now() - markAsked.current > MARK_REVEAL_MS) return;
+        markAsked.current = Number.NEGATIVE_INFINITY;
+        const at = m as { top?: unknown; bottom?: unknown };
+        revealInDashboard(frame.current, { top: at.top, bottom: at.bottom, block: "start" }, 16 + coverHeight());
         return;
       }
       // A deck's place, for the viewer's head: the first report hands the deck's bar to the head.
@@ -655,6 +736,11 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
         // Shown once its own bar has gone, so it does not jump as it fades in.
         if (flag(d.hosted)) show();
         else spoke.current = true;
+        // A new version drawn: back to the slide the owner was on.
+        const back = slideBack.current;
+        slideBack.current = undefined;
+        if (back !== undefined && back !== count(d.index) && back < count(d.count)) pageWindow()?.postMessage({ __kos: "deck-do", action: "go", index: back }, "*");
+        else slideAt.current = count(d.index);
         setDeck({ index: count(d.index), count: count(d.count), grid: flag(d.grid), notes: flag(d.notes), reading: flag(d.reading), said: lines(d.said), went: typeof d.went === "number" && Number.isInteger(d.went) && d.went >= 0 ? d.went : null });
         if (!flag(d.hosted)) pageWindow()?.postMessage({ __kos: "deck-do", action: "host" }, "*");
         if (presenting && !inPlace.current) presentInPlace(true);
@@ -762,7 +848,17 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
     };
     window.addEventListener("message", heard);
     return () => window.removeEventListener("message", heard);
-  }, [coverHeight, heardSaved, knownIds, layout, left, locked, noteMeanwhile, onSaved, page.capabilities?.ask, page.kind, pageWindow, presentInPlace, presenting, record.id, refetchIds, reply, setPresenting, show, widthKey]);
+  }, [coverHeight, heardSaved, knownIds, layout, left, locked, noteMeanwhile, onPickOff, onSaved, page.capabilities?.ask, page.kind, pageWindow, presentInPlace, presenting, record.id, refetchIds, reply, setPresenting, show, widthKey]);
+
+  // The boxes put away while the owner edits the text in place, and back after.
+  const editingNow = edit?.editing === true;
+  useEffect(() => {
+    pageWindow()?.postMessage({ __kos: "marks", on: !editingNow }, "*");
+  }, [editingNow, pageWindow]);
+  // Picking on and off, told to the page's bridge; an older version shown to look at picks nothing.
+  useEffect(() => {
+    pageWindow()?.postMessage({ __kos: "pick", on: picking && !locked }, "*");
+  }, [locked, pageWindow, picking]);
 
   // A deck or a sheet fills the view below where it starts on the page, so that is measured, not guessed.
   useLayoutEffect(() => {
@@ -865,7 +961,16 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
   const go = useCallback((index: number, seq?: number) => pageWindow()?.postMessage({ __kos: "deck-do", action: "go", index, ...(seq === undefined ? {} : { seq }) }, "*"), [pageWindow]);
   // The channel goes with the frame.
   useEffect(() => () => gestures.current.port?.close(), []);
-  useImperativeHandle(ref, () => ({ present, settle, edit: editDo, deck: deckDo, go }), [present, settle, editDo, deckDo, go]);
+  const mark = useCallback(
+    (anchor: PartAnchor | null, { reveal = false, show = false }: { reveal?: boolean; show?: boolean } = {}): void => {
+      if (show) placeShown.current = anchor;
+      else markedRef.current = anchor;
+      if (reveal) markAsked.current = performance.now();
+      pageWindow()?.postMessage({ __kos: "mark", anchor, ...(reveal ? { reveal: true } : {}), ...(show ? { show: true } : {}) }, "*");
+    },
+    [pageWindow],
+  );
+  useImperativeHandle(ref, () => ({ present, settle, edit: editDo, deck: deckDo, go, mark }), [present, settle, editDo, deckDo, go, mark]);
 
   // Where the dashboard's view is over a page as tall as its content, for a doc's contents to follow: numbers only, once a frame.
   useEffect(() => {
@@ -973,6 +1078,7 @@ export function ArtifactPage({ record, page, onSaved, onReload, locked = false, 
           {covered && !error && <Skeleton className={`artifact-skeleton artifact-skeleton--${layout}`} {...(layout === "fit" && height !== undefined ? { height } : {})} radius="var(--r-md)" />}
           {doc !== undefined && (
             <iframe
+              key={docKey}
               ref={frame}
               className="artifact-frame"
               data-layout={layout}

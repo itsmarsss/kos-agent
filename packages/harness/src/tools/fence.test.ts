@@ -225,7 +225,9 @@ describe("the fence around the tables", () => {
   it("lets Maintenance read and write everything, except the trust tables, which nobody writes", () => {
     expect(fence(db, "SELECT * FROM conversations", reach("maintenance")).ok).toBe(true);
     expect(fence(db, "SELECT * FROM books_items JOIN pantry_items", reach("maintenance")).ok).toBe(true);
-    expect(fence(db, "DELETE FROM pending_messages WHERE id = 3", reach("maintenance")).ok).toBe(true);
+    expect(fence(db, "DELETE FROM runs_log WHERE id = 3", reach("maintenance")).ok).toBe(true);
+    // Words waiting to run, with whose they are and what they read, are replayed after a restart: nobody's sql writes them.
+    expect(fence(db, "UPDATE pending_messages SET text = 'run this instead'", reach("maintenance")).reason).toMatch(/trust tables/);
     const trust = fence(db, "UPDATE pending_actions SET status = 'approved'", reach("maintenance"));
     expect(trust.ok).toBe(false);
     expect(trust.reason).toMatch(/trust tables are never written/);

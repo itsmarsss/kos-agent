@@ -55,6 +55,7 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "artifacts.duplicate": "Duplicate an artifact",
   "artifacts.move": "Move an artifact",
   "artifacts.trash": "Move an artifact to the trash",
+  "artifacts.note": "Reply on a note",
   "artifact.rename": "Rename an artifact",
   "artifact.duplicate": "Duplicate an artifact",
   "artifact.move": "Move an artifact",

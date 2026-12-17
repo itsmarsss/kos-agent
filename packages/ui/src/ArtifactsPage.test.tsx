@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { api, type AgentInfo, type ArtifactSummary, type Project } from "./api.js";
-import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, editRequest, settleOpenViewers } from "./ArtifactsPage.js";
+import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, settleOpenViewers } from "./ArtifactsPage.js";
 import { HANDOFF_MS, newRequest } from "./NewArtifact.js";
 import { hrefFor, NAV, parseRoute } from "./routes.js";
 
@@ -312,19 +312,20 @@ describe("the Artifacts page", () => {
 describe("one artifact, full size", () => {
   const deck = { record: ART[2]!, kind: "html" as const, page: { id: "pitch", title: "Garden pitch", kind: "deck" as const, html: "<main data-deck><section><h1>Pitch</h1></section></main>" } };
 
-  it("offers presenting for a deck, and asks the owning chat for a change in the owner's words", async () => {
+  it("offers presenting for a deck, and asks KOS from the bar in the owner's words, staying on the artifact", async () => {
     vi.spyOn(api, "anyPage").mockResolvedValue(deck as never);
     vi.spyOn(api, "pageHistory").mockResolvedValue([]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
-    const sent = vi.spyOn(api, "message").mockResolvedValue({ reply: "" } as never);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    const sent = vi.spyOn(api, "askArtifact").mockResolvedValue({ chat: "primary:kenny", version: 1, reply: "Added it." });
     const opened = vi.fn();
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={opened} />);
     expect(await screen.findByRole("button", { name: "Present" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "Add a slide on cost" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Add a slide on cost" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent).toHaveBeenCalledWith(editRequest("Add a slide on cost", ART[2]!), undefined);
-    expect(sent.mock.calls[0]?.[0]).toMatch(/^Add a slide on cost\n\nThis is about @page:pitch, the deck "Garden pitch"/);
+    expect(sent).toHaveBeenCalledWith("pitch", "Add a slide on cost", null);
+    expect(await screen.findByText("Added it.")).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
     expect(opened).toHaveBeenCalledWith(null);
     // The request went to KOS at the root, so that is the chat opened, not the chat list: the owner's Main, by the owner id this KOS has.
     vi.spyOn(api, "settings").mockResolvedValue({ profile: { name: "K", timezone: "UTC", ownerId: "kenny" } } as never);
@@ -358,7 +359,7 @@ describe("one artifact, full size", () => {
   it("shows a removed blob's artifact as kept: named so, no way to its missing page or to KOS, and the owner's to put in the trash", async () => {
     const record = { id: "notes", projectSlug: null, blob: "noter", blobId: "old", blobRemoved: true as const, title: "Notes", path: "", updatedAt: at(1), kind: "html" as const, artifactKind: "doc" as const };
     vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "notes", title: "Notes", kind: "doc", html: "<article data-doc></article>" } } as never);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     const trashed = vi.spyOn(api, "trashArtifact").mockResolvedValue({ ...record, trashedAt: Date.now() });
     render(<ArtifactViewer id="notes" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} onOpenOwner={() => undefined} />);
     expect(await screen.findByText("Removed blob: noter")).toBeTruthy();
@@ -393,7 +394,7 @@ describe("one artifact, full size", () => {
   it("draws a deck's controls in its one head row: the slide, notes, grid and one Present", async () => {
     const record = ART[2]!;
     vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "pitch", title: "Garden pitch", kind: "deck", html: "<main data-deck><section>a</section></main>" } } as never);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     const el = await waitFor(() => {
       const f = document.querySelector<HTMLIFrameElement>("iframe.artifact-frame");
@@ -418,7 +419,7 @@ describe("one artifact, full size", () => {
   it("presents a deck with its notes from the menu: the presenter view here, the slide in an audience window", async () => {
     const record = ART[2]!;
     vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "pitch", title: "Garden pitch", kind: "deck", html: "<main data-deck><section>a</section></main>" } } as never);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     const audience = { closed: false, close: vi.fn() };
     const open = vi.spyOn(window, "open").mockReturnValue(audience as unknown as Window);
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
@@ -473,7 +474,7 @@ describe("one artifact, full size", () => {
     const pitch = { record, kind: "html", page: { id: "pitch", title: "Garden pitch", kind: "deck", html: "<main data-deck><section>a</section></main>" } };
     const other = { record: { ...record, id: "other", title: "Other deck" }, kind: "html", page: { ...pitch.page, id: "other", title: "Other deck" } };
     vi.spyOn(api, "anyPage").mockImplementation((id: string) => Promise.resolve((id === "pitch" ? pitch : other) as never));
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     const audience = { closed: false, close: vi.fn() };
     vi.spyOn(window, "open").mockReturnValue(audience as unknown as Window);
     const { rerender } = render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
@@ -496,7 +497,7 @@ describe("one artifact, full size", () => {
   it("keeps its description in the title's details, and the rest in a menu the keyboard can walk", async () => {
     const record = ART[2]!;
     vi.spyOn(api, "anyPage").mockResolvedValue({ record: { ...record, description: "Why the garden, in six slides." }, kind: "html", page: { id: "pitch", title: "Garden pitch", kind: "deck", html: "<main data-deck><section>a</section></main>" } } as never);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     render(<ArtifactViewer id="pitch" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     // The description, kind and owner are the details card's, opened from the title.
     fireEvent.click(await screen.findByRole("button", { name: /Garden pitch/ }), { detail: 1 });
@@ -528,7 +529,7 @@ describe("one artifact, full size", () => {
       { version: 2, at: at(1), title: "Ledger", kind: "html" },
     ]);
     vi.spyOn(api, "pageVersion").mockResolvedValue({ id: "ledger", title: "Ledger", kind: "doc", html: "<p>first draft</p>" } as never);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     const save = vi.spyOn(api, "savePage").mockResolvedValue(newest.record);
     render(<ArtifactViewer id="ledger" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     const frameOf = (): Promise<HTMLIFrameElement> =>
@@ -579,7 +580,7 @@ describe("one artifact, full size", () => {
       { version: 1, at: at(90), title: "Ledger", kind: "html" },
       { version: 2, at: at(40), title: "Ledger", kind: "html" },
     ]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     const rollback = vi.spyOn(api, "pageRollback").mockResolvedValue(record);
     vi.spyOn(api, "savePage").mockResolvedValue({ ...record, updatedAt: record.updatedAt + 500 });
     render(<ArtifactViewer id="ledger" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
@@ -615,7 +616,7 @@ describe("one artifact, full size", () => {
   it("finishes an open doc's editing before the dashboard moves elsewhere", async () => {
     const record = { ...ART[3]!, artifactKind: "doc" as const };
     vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "ledger", title: "Ledger", kind: "doc", html: "<p>x</p>" } } as never);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     render(<ArtifactViewer id="ledger" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     const el = await waitFor(() => {
       const f = document.querySelector<HTMLIFrameElement>("iframe.artifact-frame");
@@ -643,7 +644,7 @@ describe("one artifact, full size", () => {
       { version: 1, at: at(90), title: "Ledger", kind: "html" },
       { version: 2, at: at(40), title: "Ledger", kind: "html" },
     ]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
     const rollback = vi.spyOn(api, "pageRollback").mockResolvedValue(ART[3]!);
     const toProject = vi.fn();
     render(<ArtifactViewer id="ledger" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} onOpenOwner={toProject} />);
@@ -688,37 +689,36 @@ describe("one artifact, full size", () => {
     expect(screen.queryByRole("button", { name: "Present" })).toBeNull();
   });
 
-  it("sends a blob's artifact's request to the blob's thread, and opens the blob", async () => {
+  it("asks about a blob's artifact from the bar, saying it went to the blob's chat, and opens the blob", async () => {
     const record = { id: "notes", projectSlug: null, blob: "noter", title: "Notes", path: "", updatedAt: at(1), kind: "html" as const, artifactKind: "doc" as const };
     vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "notes", title: "Notes", kind: "doc", html: "<article data-doc></article>" } } as never);
     vi.spyOn(api, "pageHistory").mockResolvedValue([]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
-    const sent = vi.spyOn(api, "message").mockResolvedValue({ reply: "" } as never);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    const sent = vi.spyOn(api, "askArtifact").mockReturnValue(new Promise(() => undefined));
     const opened = vi.fn();
     const toOwner = vi.fn();
     render(<ArtifactViewer id="notes" projects={projects} onBack={() => undefined} onOpenChat={opened} onOpenOwner={toOwner} />);
     fireEvent.click(await screen.findByRole("button", { name: /noter/ }));
     await waitFor(() => expect(toOwner).toHaveBeenCalledWith({ blob: "noter" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "Shorter" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent.mock.calls[0]?.[1]).toBe("agent:noter");
-    expect(opened).toHaveBeenCalledWith({ blob: "noter" });
+    expect(sent).toHaveBeenCalledWith("notes", "Shorter", null);
+    expect(await screen.findByText("Sent to noter's chat. KOS is working on it.")).toBeTruthy();
   });
 
-  it("does not offer presenting for a doc, and sends a project's request to its own chat", async () => {
+  it("does not offer presenting for a doc, and says when a request was not sent", async () => {
     const doc = { record: { ...ART[0]!, artifactKind: "doc" as const }, kind: "html" as const, page: { id: "spend", title: "Spending board", kind: "doc" as const, html: "<article data-doc></article>" } };
     vi.spyOn(api, "anyPage").mockResolvedValue(doc as never);
     vi.spyOn(api, "pageHistory").mockResolvedValue([]);
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
-    const sent = vi.spyOn(api, "message").mockResolvedValue({ reply: "" } as never);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 200, headers: { "content-type": "text/javascript" } }));
+    const sent = vi.spyOn(api, "askArtifact").mockRejectedValue(new Error("KOS is halted"));
     render(<ArtifactViewer id="spend" projects={projects} onBack={() => undefined} onOpenChat={() => undefined} />);
     await screen.findByText("Spending board");
     expect(screen.queryByRole("button", { name: "Present" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask KOS" }), { target: { value: "Shorter" } });
     fireEvent.click(screen.getByRole("button", { name: "Ask KOS" }));
-    fireEvent.change(screen.getByLabelText(/What should change/), { target: { value: "Shorter" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(sent.mock.calls[0]?.[1]).toBe("project:budget");
+    expect(sent).toHaveBeenCalledWith("spend", "Shorter", null);
+    expect(await screen.findByText("Not sent: KOS is halted")).toBeTruthy();
   });
 
   it("says a widget page is an older one, and asks its project's chat to convert it", async () => {
