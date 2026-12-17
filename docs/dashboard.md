@@ -487,8 +487,14 @@ and Forget sit on a row under the pointer; a row opens the whole claim.
   project, kind, steps and time taken. A run's steps fold under it; a row
   opens its pane, a failure quoted with Fix in a chat. Calls no run holds
   (what you did on the dashboard, an approval carried out after its run had
-  gone, KOS on its own) are a row a day under Outside a run. Filter by kind,
-  Failed and project; runs come a page at a time.
+  gone, KOS on its own) are a row a day under Outside a run; an approval
+  carried out that failed offers Try again, which asks it again in the Inbox
+  (never runs it without a yes), and its chat. A failure the model's route
+  caused offers Try again in place of Fix in a chat. Filter by kind, Failed
+  and project (or No project), and search the runs' names, errors and steps:
+  the host keeps the matching runs, a page at a time, a search reading the
+  newest 2,000 runs a press and saying so ("Search older"). `#/history?run=<id>`
+  opens one run, as a fix chat's link to its run does.
 - **Schedules**: the jobs, grouped by project, each with its last outcome,
   what it has cost and when it runs next. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
   what it does (Ask KOS with a prompt and a model class, or fixed tool
