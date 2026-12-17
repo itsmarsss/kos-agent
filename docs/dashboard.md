@@ -484,7 +484,11 @@ subject shows eight, the rest a press away. Pin, Edit and Forget sit on a
 row under the pointer (e edits in place, p pins, Delete forgets); a row
 opens its pane: where it applies, its trust, where it came from, what it
 said before. Forget is held by KOS for two minutes for the toast's Undo,
-out of every read at once, then swept for good.
+out of every read at once, then swept for good; a forget still in its hold
+is listed at the head (Recently forgotten) with its Undo, after a reload too.
+The page follows changes made elsewhere (memory's mark, checked every ten
+seconds while in view), and an edit begun from a claim changed or forgotten
+since is refused rather than written back over it.
 
 ## Runs
 
