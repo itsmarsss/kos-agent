@@ -288,10 +288,10 @@
     height: var(--control-h-sm);
   }
   /* In :where(), so a control placed absolutely keeps its place: it is the box for its ::after either way. */
-  :where(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .list-row-lead, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
+  :where(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
     position: relative;
   }
-  :is(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .list-row-lead, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
+  :is(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
     position: absolute;
     top: 50%;
     left: 50%;

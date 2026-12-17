@@ -30,6 +30,7 @@ const ENTRY = `
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
+import { Row } from "@kos/kit";
 import { App } from "./App.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
@@ -51,6 +52,14 @@ window.fetch = async (input) => {
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
+// A row that opens and does not choose, as a blob's own chats are: its lead is words, not a control.
+window.mountRow = () => {
+  window.rowOpened = 0;
+  const box = document.createElement("div");
+  box.style.cssText = "position: fixed; inset: 200px 10px auto; z-index: 999; background: var(--bg)";
+  document.body.append(box);
+  createRoot(box).render(h("ul", { className: "list-rows" }, h(Row, { id: "own", title: "Its own chat", lead: h("span", null, "C"), onOpen: () => window.rowOpened++ })));
+};
 `;
 
 /** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
@@ -199,6 +208,18 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         // The OS clears tmp.
       }
     }
+  });
+
+  it("opens a row that only opens from its lead's middle and edge: the lead takes no finger's box of its own", async () => {
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/inbox` });
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>("typeof window.mountRow === 'function'")) && Date.now() < end; await pause(100));
+    await value("(window.mountRow(), true)");
+    await pause(300);
+    const lead = await value<{ x: number; y: number; right: number }>(`(() => { const r = document.querySelector("span.list-row-lead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; })()`);
+    for (const x of [lead.x, lead.right - 1, lead.right + 3]) {
+      for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x, y: lead.y, button: "left", clickCount: 1 });
+    }
+    expect(await value<number>("window.rowOpened")).toBe(3);
   });
 
   for (const [what, route, press] of ROUTES) {

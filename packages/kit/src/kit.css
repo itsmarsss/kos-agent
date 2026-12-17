@@ -1184,6 +1184,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .list-row.is-open::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
 .list-row.is-chosen { background: color-mix(in srgb, var(--accent-dim) 60%, transparent); }
 .list-row-lead { all: unset; position: relative; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); }
+/* A lead that chooses nothing is a picture: a press on it is a press on the row, which opens. */
+span.list-row-lead { pointer-events: none; }
 .list-row--compact .list-row-lead { width: 18px; height: 18px; }
 button.list-row-lead { cursor: pointer; }
 button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
