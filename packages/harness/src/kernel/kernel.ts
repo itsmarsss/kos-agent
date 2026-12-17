@@ -1031,7 +1031,7 @@ export class Kernel {
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
       lapsesAt: (action) => approvalExpiry(action, this.behaviour(), args.approvals.isAwaited(action.id)),
-      onLapsed: (action) => this.noteLapsed(action),
+      onLapsed: (action, awaited) => this.noteLapsed(action, awaited),
       codes: args.secrets.codes,
     });
     this.caretaker = new Caretaker({
@@ -5649,12 +5649,13 @@ export class Kernel {
     return lapsed;
   }
 
-  /** Tell the chat that asked that its ask lapsed, as the sweep or a late decision lapsed it: nothing was done. */
-  private noteLapsed(action: PendingAction): void {
+  /** Tell the chat that asked that its ask lapsed, as the sweep or a late decision lapsed it, in the window it had: nothing was done. */
+  private noteLapsed(action: PendingAction, awaited = false): void {
     const id = action.conversationId;
     if (!id) return;
-    const hours = this.behaviour().approvalExpiryHours;
-    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${hours} hour${hours === 1 ? "" : "s"}, so nothing was done. Ask again if it is still wanted.`);
+    const minutes = Math.round((approvalExpiry(action, this.behaviour(), awaited) - action.requestedAt) / 60_000);
+    const window = minutes < 120 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : `${Math.round(minutes / 60)} hours`;
+    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${window}, so nothing was done. Ask again if it is still wanted.`);
   }
 
   /** How KOS runs its Chrome, as Settings > Browser has it. */

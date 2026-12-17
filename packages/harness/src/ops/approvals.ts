@@ -246,7 +246,10 @@ function assessedOf(stored: string | null): AskAssessed | null {
   try {
     const v = JSON.parse(stored) as Partial<AskAssessed>;
     if (!v || typeof v !== "object" || typeof v.reached !== "boolean") return null;
-    return { beyond: typeof v.beyond === "string" ? v.beyond : null, reached: v.reached, checkout: typeof v.checkout === "string" ? v.checkout : null };
+    // Anything but a reason or a plain null is not a judgment that found nothing: read as one that could not be read.
+    const beyond = v.beyond === null ? null : typeof v.beyond === "string" ? v.beyond : "its judgment could not be read";
+    const checkout = v.checkout === null || v.checkout === undefined ? null : typeof v.checkout === "string" ? v.checkout : "its page could not be read";
+    return { beyond, reached: v.reached, checkout };
   } catch {
     return null;
   }

@@ -64,6 +64,9 @@ describe("ApprovalQueue", () => {
     ws.db.exec(`CREATE TABLE pending_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, risk_tier TEXT NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', user_id TEXT, conversation_id TEXT, requested_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT)`);
     ws.db.exec(`INSERT INTO pending_actions (tool, args, risk_tier, requested_at) VALUES ('shell.run', '{}', 'risky', 1)`);
     expect(new ApprovalQueue(ws.db).pending()[0]?.assessed).toBeNull();
+    // A judgment stored in a shape it never has is read as one that could not be read, never as one that found nothing.
+    ws.db.exec(`UPDATE pending_actions SET assessed = '{"beyond":7,"reached":false,"checkout":null}'`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.assessed).toEqual({ beyond: "its judgment could not be read", reached: false, checkout: null });
   });
 
   it("keeps who the asking turn was, and reads a row from before as nobody's", () => {
