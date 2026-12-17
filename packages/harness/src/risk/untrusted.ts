@@ -139,7 +139,7 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
   // An artifact's text, whole or as its files, may carry outside text it was written from.
   if (tool === "artifacts.get" || tool === "artifacts.files") {
     const id = str(input, "id");
-    return { kind: "file", where: id ? `artifact ${id}` : "an artifact" };
+    return { kind: "artifact", ...(id ? { where: id } : {}) };
   }
   // A program that reads what came from outside brings its text in with its output.
   // A program run where outside files are can read them however it names them (find . | xargs cat).

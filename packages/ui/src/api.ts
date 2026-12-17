@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -920,6 +920,52 @@ export interface ArtifactVersionEvent {
   changed: string[];
   parts: string[];
   by?: VersionAuthor;
+}
+
+/** A place in an artifact in KOS's words, read from its files on the server: "Slide 3", a section's heading, "Tab Spend B2:B9". */
+export interface AnchorPlace {
+  label: string;
+  /** False once the place is gone from the artifact: a note on it is on a removed part. */
+  present: boolean;
+  path: string;
+  /** A slide's place in the deck, from 0. */
+  index?: number;
+}
+
+/** One reply in a note's thread: the owner's, KOS's (marked when its turn had read text the owner did not write: the artifact alone, or more), or a line saying it went to KOS. */
+export interface NoteReply {
+  id: number;
+  by: "owner" | "kos" | "asked";
+  text: string;
+  at: number;
+  chat?: string;
+  tainted?: "artifact" | "other";
+  /** KOS's: the version its change in that turn made, if it made one. */
+  version?: number;
+  /** That version was put back since (an Undo). */
+  undone?: true;
+}
+
+/** A note on an artifact: pinned to a place (or the whole of it), with its thread. */
+export interface ArtifactNote {
+  id: number;
+  artifact: string;
+  anchor: PartAnchor | null;
+  /** The place's words when it was written. */
+  label?: string;
+  version: number;
+  at: number;
+  resolvedAt?: number;
+  replies: NoteReply[];
+  /** Where it is pinned, in KOS's words; absent for the whole artifact. */
+  place?: AnchorPlace;
+}
+
+/** What a note written or answered comes back with: the note, and the chat it went to when it named @KOS. */
+export interface NoteWritten {
+  note: ArtifactNote;
+  sent?: string;
+  error?: string;
 }
 
 /** Who made a version, and what, in a line: "KOS in Garden plan: Slide 3, Background". */
@@ -2063,6 +2109,24 @@ export const api = {
   pageVersion: (id: string, version: number) => get<HtmlPage>(`/api/pages/${encodeURIComponent(id)}/versions/${version}`),
   /** Put a page back as it was at a version; `base`, the version it was opened at, refuses one made on a page changed since (409). */
   pageRollback: (id: string, version: number, base?: number) => post<PageSummary>(`/api/pages/${encodeURIComponent(id)}/rollback`, { version, ...(base !== undefined ? { base } : {}) }),
+  /** Ask KOS about an artifact from its viewer: the owner's words and the place they picked, to the chat that owns it. Resolves when the turn ends. */
+  askArtifact: (id: string, text: string, anchor: PartAnchor | null) =>
+    post<{ chat: string; version: number; reply: string }>(`/api/artifacts/${encodeURIComponent(id)}/ask`, { text, ...(anchor ? { anchor } : {}) }),
+  /** A place the owner picked, in KOS's words. */
+  anchorPlace: async (id: string, anchor: PartAnchor): Promise<AnchorPlace> => {
+    const path = `/api/artifacts/${encodeURIComponent(id)}/anchor`;
+    const res = await kosFetch(path, { method: "POST", headers: changeHeaders(), body: JSON.stringify({ anchor }) });
+    // Its status kept: a 404 is the artifact no longer holding the place, which the chip says; anything else keeps it as it was.
+    if (!res.ok) throw new HttpError(res.status, (await readRefusal(res, path)).message);
+    return (await res.json()) as AnchorPlace;
+  },
+  notes: (id: string) => get<ArtifactNote[]>(`/api/artifacts/${encodeURIComponent(id)}/notes`),
+  addNote: (id: string, text: string, anchor: PartAnchor | null) => post<NoteWritten>(`/api/artifacts/${encodeURIComponent(id)}/notes`, { text, anchor }),
+  replyNote: (id: string, note: number, text: string) => post<NoteWritten>(`/api/artifacts/${encodeURIComponent(id)}/notes/${note}/reply`, { text }),
+  resolveNote: (id: string, note: number, resolved: boolean) => post<NoteWritten>(`/api/artifacts/${encodeURIComponent(id)}/notes/${note}/resolve`, { resolved }),
+  deleteNote: (id: string, note: number) => post<{ deleted: true }>(`/api/artifacts/${encodeURIComponent(id)}/notes/${note}/delete`),
+  /** Do it: the note's own words to KOS, anchored where it is. */
+  askNote: (id: string, note: number) => post<NoteWritten>(`/api/artifacts/${encodeURIComponent(id)}/notes/${note}/ask`),
   mutate: (req: MutateRequest) => post<MutateResult>("/api/mutate", req),
   conversations: (includeArchived = false) =>
     get<Conversation[]>(

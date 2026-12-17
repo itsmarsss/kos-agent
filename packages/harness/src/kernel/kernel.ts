@@ -167,6 +167,8 @@ import { ArtifactExporter } from "../systems/artifactexport.js";
 import { BridgeRefusal, pageFile, pageQuery, pageWrite, pageWrites, type BridgePage } from "../systems/pagebridge.js";
 import { PageQueries } from "../systems/pagequeries.js";
 import { ownerOfRecord, PageStore, type PageRecord } from "../systems/pages.js";
+import { ArtifactNotes } from "../systems/artifactnotes.js";
+import { AskTurns } from "../systems/artifactask.js";
 import { registeredTables } from "../systems/registered.js";
 import { PermissionStore, actsInYourChrome } from "../ops/permissions.js";
 import { offeredSkills, readSkills, skillHashNow } from "../skills/manifest.js";
@@ -496,7 +498,7 @@ export function notRunNote(said: string[]): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -789,6 +791,10 @@ export class Kernel {
   private readonly shownFrames = new Map<string, number>();
   /** Pages watched for change, and what each said last time. */
   readonly watches: PageWatchStore;
+  /** The owner's notes on artifacts, and KOS's replies (systems/artifactnotes.ts). */
+  readonly notes: ArtifactNotes;
+  /** The asks about artifacts running now, and which note each note's turn may answer. */
+  readonly askTurns: AskTurns;
   private idleSweep: ReturnType<typeof setInterval> | null = null;
   /** How the host comes back after a restart; nothing when nothing would start it. */
   private readonly restartHost: (() => Promise<void>) | undefined;
@@ -806,6 +812,9 @@ export class Kernel {
     migrator: Migrator;
     config: InstanceConfig;
     pages: PageStore;
+    /** The notes on artifacts; one of its own on the workspace's database when not given. */
+    notes?: ArtifactNotes;
+    askTurns?: AskTurns;
     crons: CronStore;
     spend: SpendStore;
     pending: PendingMessages;
@@ -920,6 +929,11 @@ export class Kernel {
     });
     this.config = args.config;
     this.pages = args.pages;
+    this.notes = args.notes ?? new ArtifactNotes(this.workspace.db);
+    this.askTurns = args.askTurns ?? new AskTurns();
+    // An artifact deleted for good takes its notes with it, by any road (the owner's delete, a project deleted); any left from before go now.
+    this.pages.onRemoved((id) => this.notes.forget(id));
+    this.notes.sweep((id) => this.pages.record(id) !== undefined);
     this.crons = args.crons;
     this.undoStore = openUndoStore(args.workspace, undefined, args.undoFree ? { free: args.undoFree } : {});
     this.undoRecorder = new UndoRecorder({
@@ -1256,6 +1270,8 @@ export class Kernel {
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write: a decision's resume starts tainted with it. */
       tainted?: readonly TaintSource[];
+      /** The comment on an artifact this turn was sent from: the one thread it may reply in (artifacts.note). */
+      replyNote?: { artifact: string; note: number };
     } = {},
   ): Promise<HandleResult> {
     if (this.killSwitch.halted) {
@@ -1339,7 +1355,7 @@ export class Kernel {
     /** The waiting row this turn runs, so a page showing it waiting knows which went. */
     let ran: number | undefined;
     // Heard mid-turn only when they are the owner's own words: another chat's or a door's passed on run as a turn of their own, judged as theirs.
-    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.contextTaint && !opts.roomTalk && !opts.quote) {
+    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.contextTaint && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
       const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
@@ -1417,6 +1433,8 @@ export class Kernel {
       taint?: Taint;
       /** What the turn this carries on had read that the owner did not write. */
       tainted?: readonly TaintSource[];
+      /** The comment on an artifact this turn was sent from: the one thread it may reply in. */
+      replyNote?: { artifact: string; note: number };
       /** What the words' context quoted that the owner did not write. */
       contextTaint?: TaintSource;
       /** The secrets whose values were masked out of these words on the way in. */
@@ -1432,6 +1450,8 @@ export class Kernel {
       const runId = this.runs.start("chat", sessionId);
       this.turnMarks.set(runId, this.audit.lastId());
       const turnId = String(runId);
+      // A comment's turn may reply in that comment, and no other turn may: bound to this turn, through any wait for the owner.
+      if (opts.replyNote) this.askTurns.bindTurn(turnId, opts.replyNote.artifact, opts.replyNote.note, this.pages.latestVersion(opts.replyNote.artifact) ?? 0);
       // Who this turn is to the fences: attended unless the harness started it
       // or the sender was not, the owner's only when the door that took the
       // owner's own message said so.
@@ -2836,8 +2856,26 @@ export class Kernel {
         const quoted = notRun.map((t) => `> ${t.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
         this.noteIn(conversationId, `${notRun.length} queued message${notRun.length === 1 ? " was" : "s were"} not run after a restart; resend?\n${quoted}`);
       }
-      // One after another, in the order they were sent.
-      void runs.reduce<Promise<unknown>>((prev, r) => prev.then(() => this.handleMessage(r.text, r.opts).catch(() => undefined)), Promise.resolve());
+      // One after another, in the order they were sent. A comment's turn takes its one-at-a-time place again, and lets it and its leave to reply go when it has really ended.
+      void runs.reduce<Promise<unknown>>(
+        (prev, r) =>
+          prev.then(async () => {
+            const asked = r.opts?.replyNote;
+            const key = asked ? `note:${asked.artifact}#${asked.note}` : undefined;
+            const took = key !== undefined && this.askTurns.begin(key);
+            // Another turn holds that comment now: this one runs without the leave to reply in it, and lets go of nothing of that turn's.
+            const note = took ? asked : undefined;
+            const opts = asked && !took ? (({ replyNote: _dropped, ...rest }) => rest)(r.opts!) : r.opts;
+            const over = (): void => {
+              if (note) this.askTurns.forgetNote(note.artifact, note.note);
+              if (took) this.askTurns.end(key!);
+            };
+            const res = await this.handleMessage(r.text, opts).catch(() => undefined);
+            if (res?.ended) void res.ended.then(over, over);
+            else over();
+          }),
+        Promise.resolve(),
+      );
     }
   }
 
@@ -2977,7 +3015,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -2996,6 +3034,8 @@ export class Kernel {
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+      ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
+      ...(opts.replyNote ? { replyNote: opts.replyNote } : {}),
     });
     return { ...res, conversationId: id };
   }
@@ -3737,7 +3777,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3756,6 +3796,8 @@ export class Kernel {
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
+      ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
+      ...(opts.replyNote ? { replyNote: opts.replyNote } : {}),
     });
     return { ...res, conversationId: id };
   }
@@ -6728,6 +6770,8 @@ export class Kernel {
     // A snapshot of the history as it is now. The turn still running in the
     // original will write its own result there and not here.
     this.sessions.set(fork.id, this.sessions.get(waiting.conversationId));
+    // A copy of the history holds what it held: what it read that the owner did not write goes with it.
+    this.chatTaints.copy(waiting.conversationId, fork.id);
     this.conversations.touch(fork.id);
 
     // Claimed before it is asked, so it cannot also run in the original.
@@ -6742,6 +6786,10 @@ export class Kernel {
       // Asked on the dashboard; the words are the owner's unless a guest or a chat sent them.
       ...(guest ? { guest } : guested ? { guested } : { owner: !from || from.owner === true }),
       ...(waiting.attachments.length ? { attachments: waiting.attachments } : {}),
+      // What the words came with that the owner did not write runs with them in the copy; a comment's leave to reply stays with the comment's own turn, never a copy.
+      ...(waiting.flags?.tainted?.length ? { tainted: waiting.flags.tainted } : {}),
+      ...(waiting.flags?.contextTaint ? { contextTaint: waiting.flags.contextTaint } : {}),
+      ...(waiting.flags?.quote ? { quote: waiting.flags.quote } : {}),
     });
     return fork.id;
   }

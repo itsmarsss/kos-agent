@@ -176,8 +176,8 @@ describe("what a call read that the owner did not write", () => {
     expect(readFrom("shell.run", { command: "cat uploads/bill.txt" }, "")).toEqual({ kind: "file", where: "a file in uploads or downloads" });
     expect(readFrom("shell.run", { command: "ls" }, "")).toBeUndefined();
     expect(readFrom("sql", { sql: "SELECT * FROM jobs_leads" }, "", { taintedTables: ["jobs_leads"] })).toEqual({ kind: "stored", where: "jobs_leads" });
-    expect(readFrom("artifacts.get", { id: "a1" }, "")).toEqual({ kind: "file", where: "artifact a1" });
-    expect(readFrom("artifacts.files", { id: "a1", all: true }, "")).toEqual({ kind: "file", where: "artifact a1" });
+    expect(readFrom("artifacts.get", { id: "a1" }, "")).toEqual({ kind: "artifact", where: "a1" });
+    expect(readFrom("artifacts.files", { id: "a1", all: true }, "")).toEqual({ kind: "artifact", where: "a1" });
     // A search from a project names hits from its own folder.
     expect(readFrom("search.grep", {}, "notes/bill.txt:3: pay now", { taintedFiles: ["projects/a/notes/bill.txt"], folder: "projects/a" })).toEqual({ kind: "file", where: "bill.txt" });
     expect(readFrom("memory.recall", {}, '{"found":[{"key":"k","trust":"external"}]}')).toEqual({ kind: "stored", where: "memory" });
