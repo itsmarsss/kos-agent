@@ -5894,6 +5894,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
     --sheet-x: 0.625rem;
     /* A finger's target and 2 px over and under it. */
     --page-bar-h: 48px;
+    --group-head-gap: 4px;
   }
 }
 

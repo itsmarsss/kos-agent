@@ -360,7 +360,9 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
    and --card-pad-x inside a card, a settings card, a panel or a tile;
    --empty-pad round an empty list's words; --sheet-x a sheet's inset at
    its sides, its head's, body's and foot's alike; --page-bar-h the page
-   bar's height. */
+   bar's height; --group-head-gap between a group's head and its rows. The
+   list pieces read the card insets in a pane, and --stack-gap between
+   groups and under the filter and bulk bars. */
 
 /* —— a boxed section: a small uppercase head, then its body —— */
 .card { flex: none; display: flex; flex-direction: column; gap: 0.5rem; padding: var(--card-pad-y, 0.75rem) var(--card-pad-x, 0.85rem); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
@@ -1226,7 +1228,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 }
 
 /* A group of rows in the settings card's frame: one border, hairlines between. */
-.list-rows-section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.list-rows-section { display: flex; flex-direction: column; gap: var(--group-head-gap, 6px); min-width: 0; }
 .list-rows-section > .group-head { padding: 0 2px; }
 .list-rows-section > .group-head .group-title { font-size: var(--text-base); }
 .list-rows { margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); overflow: hidden; }
@@ -1237,10 +1239,10 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
 .list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; max-width: 1000px; }
-@media (max-width: 640px) { .list-col { gap: 14px; } }
+@media (max-width: 640px) { .list-col { gap: var(--stack-gap, 14px); } }
 
 /* The one row under the page bar: filters with counts and a quiet tail; the BulkBar in its place at its height. */
-.list-filter-bar, .list-bulk { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: -4px 0 12px; min-width: 0; box-sizing: border-box; }
+.list-filter-bar, .list-bulk { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: -4px 0 var(--stack-gap, 12px); min-width: 0; box-sizing: border-box; }
 .list-filter-bar .chips { flex: 1 1 auto; }
 .list-filter-bar .chips button { height: var(--control-h-sm, 30px); box-sizing: border-box; padding: 0 0.6rem; }
 .list-filter-tail { margin-left: auto; flex: none; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
@@ -1256,14 +1258,14 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 /* Beside the list, a card of its own: its whole border and radius, 8 px under the bar, 12 px over the window's foot. */
 .list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(100dvh - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) auto; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .list-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
-.list-pane-body > .pane-head { padding: 16px; border-bottom: 1px solid var(--line); }
+.list-pane-body > .pane-head { padding: var(--card-pad-y, 16px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); }
 /* Its line wraps rather than ending in an ellipsis beside the state and the verbs. */
 .list-pane-body > .pane-head .pane-head-sub { white-space: normal; overflow: visible; }
 /* The verbs stay in reach at the body's foot while what is above them scrolls. */
-.list-pane-acts { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--panel); }
+.list-pane-acts { position: sticky; bottom: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-top: 1px solid var(--line); background: var(--panel); }
 .list-pane-acts .btn { height: var(--control-h-sm, 30px); box-sizing: border-box; padding-block: 0; }
-.list-pane-danger { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid color-mix(in srgb, var(--danger) 25%, var(--line)); color: var(--muted); font-size: var(--text-sm); }
-.list-pane-section { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); min-width: 0; }
+.list-pane-danger { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: var(--card-pad-y, 10px) var(--card-pad-x, 16px); border-top: 1px solid color-mix(in srgb, var(--danger) 25%, var(--line)); color: var(--muted); font-size: var(--text-sm); }
+.list-pane-section { display: flex; flex-direction: column; gap: 8px; padding: var(--card-pad-y, 12px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); min-width: 0; }
 .list-pane-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .list-facts { display: grid; gap: 6px; margin: 0; font-size: var(--text-base); }
 .list-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }

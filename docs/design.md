@@ -170,7 +170,10 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   over the page, a card's, a settings card's and a panel's insets 8 by 10
   (`--card-pad-y`, `--card-pad-x`), sections 8 apart (`--stack-gap`), an
   empty list's box 12 by 10 (`--empty-pad`), a sheet's sides 10
-  (`--sheet-x`), the page bar 48 (`--page-bar-h`). A desk declares none of
+  (`--sheet-x`), the page bar 48 (`--page-bar-h`), a group's head 4 over
+  its rows (`--group-head-gap`); a list keeps its rows 60 and takes the
+  same insets in its pane and the same gaps between its groups and under
+  its filter and bulk bars. A desk declares none of
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
