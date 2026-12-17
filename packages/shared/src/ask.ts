@@ -29,13 +29,14 @@ export interface AskPlace {
 }
 
 /** What kind of thing puts an ask beyond what a chat's Auto, a saved yes or a key may decide. */
-export type AskBarCategory = "money" | "deletes" | "sends" | "permanent" | "access" | "other" | "unknown";
+export type AskBarCategory = "secret" | "money" | "deletes" | "sends" | "permanent" | "access" | "other" | "unknown";
 
 /**
  * Why an ask is decided only by a press of its button, whatever the chat's
- * mode: the host's own rules, judged when the ask is listed. Null when the
- * host judged it and found nothing; absent from an older host, which a
- * surface reads as barred.
+ * mode: the host's own rules, an allow-list judged when the ask is listed
+ * from what the asking turn judged. Null only for a call the host knows to
+ * be reversible and private; absent from an older host, which a surface
+ * reads as barred. Secrets are barred too (`secret`).
  */
 export interface AskBar {
   reason: string;

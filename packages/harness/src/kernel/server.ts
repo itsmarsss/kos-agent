@@ -388,23 +388,24 @@ function apiSurface(body: Record<string, unknown>): "cli" | "dashboard" {
 }
 
 /**
- * Why an ask is decided only by its button, judged as it is listed by the
- * same rules that hold it beyond Auto, whatever mode its chat is in: so a
- * surface's keys never decide one that spends, deletes, sends or changes
- * something for good. A tool KOS does not know, or one whose rules cannot
- * be read here, is barred.
+ * Why an ask is decided only by its button, or null for one a key may
+ * decide (risk/beyondauto.ts, `barOf`, an allow-list): the asking turn's
+ * own judgment kept on the ask, joined with the tool's rules read again now
+ * (outside the turn, so a second look and never the only one). A tool KOS
+ * does not know, or one whose rules cannot be read here, is barred.
  */
 function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
   const parsed = parsedArgs(a.args);
   const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, undefined, a.beyondAuto ? (a.reason ?? "") : undefined) ?? { reason: "a tool KOS does not know now", category: "unknown" };
+  const facts = { judged: a.assessed, ...(a.beyondAuto ? { asked: a.reason ?? "" } : {}), secret: a.secret !== null };
+  if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
   let beyond: string | undefined;
   try {
     beyond = kernel.registry.classify(a.tool, input).beyondAuto;
   } catch {
     return { reason: "its rules could not be read for this ask", category: "unknown" };
   }
-  return barOf(a.tool, input, beyond, a.beyondAuto ? (a.reason ?? "") : undefined);
+  return barOf(a.tool, input, { ...facts, beyond });
 }
 
 function pendingView(kernel: Kernel, a: PendingAction): PendingCard {

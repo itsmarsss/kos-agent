@@ -1,4 +1,4 @@
-import type { AskBar, AskBarCategory } from "@kos/shared";
+import { usesSecret, type AskBar, type AskBarCategory } from "@kos/shared";
 
 import type { RiskAssessment } from "./tiers.js";
 
@@ -202,17 +202,70 @@ export function barCategoryOf(reason: string): AskBarCategory {
   return "other";
 }
 
+/** What the asking turn judged of a call, kept on its ask (ApprovalQueue's `assessed`). */
+export interface BarJudged {
+  beyond: string | null;
+  reached: boolean;
+  checkout: string | null;
+}
+
+/** What a list knows of an ask beside its tool and arguments. */
+export interface BarFacts {
+  /** The asking turn's judgment, as raised; null or absent for an ask raised before it was kept, or outside a turn. */
+  judged?: BarJudged | null;
+  /** The tool's own word now (its ToolRisk, read outside the turn): a second look, never the only one. */
+  beyond?: string | false | undefined;
+  /** The stored reason of an ask held beyond Auto. */
+  asked?: string | undefined;
+  /** It places a secret or shows private data (the host's `secret`, `asksAlways`). */
+  secret?: boolean;
+}
+
+/** Bars named for tools whose risk the rules above do not word, so the pane can say what kind of thing it is. */
+const NAMED_BARS: Readonly<Record<string, AskBar>> = {
+  "systems.migrate": { reason: "changes a table's shape, which may drop what it held", category: "deletes" },
+  "discord.make": { reason: "makes a place on the server others may be let into", category: "access" },
+  "discord.bind": { reason: "binds a channel others may read", category: "access" },
+  "skills.run": { reason: "runs a skill's own code", category: "permanent" },
+  "browser.eval": { reason: "runs code on a page", category: "other" },
+};
+
+/** An http request's method, as the tool reads it: GET unless it says. */
+function methodOf(input: Record<string, unknown>): string {
+  return String(input["method"] ?? "GET").toUpperCase();
+}
+
 /**
- * Why an ask is decided only by its button, whatever the chat's mode: a
- * checkout among the addresses it opens, a tool whose name pays, deletes or
- * sends, KOS's own rules for what never runs on its own, the tool's own
- * word (`beyond`, from its ToolRisk), and what was said when it was asked
- * (`asked`, the stored reason of an ask held beyond Auto). Null when none
- * holds. The page a browser step acts on (card fields, a payment frame) is
- * not read here: it is read live when the call runs, not when it is listed.
+ * The calls a key may decide: each one reversible and private, and known to
+ * be so by the asking turn's own judgment where its rule reads a path. A
+ * file written, edited or made, or read, inside the turn's own folder with
+ * nothing replaced; a shell line every program of which reads or builds,
+ * judged in the turn's home (risk/shellauto.ts, the tool's beyondAuto); an
+ * http GET or HEAD with no body. Nothing else, and nothing raised before the
+ * turn's judgment was kept.
  */
-export function barOf(tool: string, input: Record<string, unknown>, beyond?: string | false, asked?: string): AskBar | null {
-  const checkout = looksLikeCheckout(addressesIn(input), undefined);
+export const KEYABLE: Readonly<Record<string, (input: Record<string, unknown>, judged: BarJudged | null | undefined) => boolean>> = {
+  "files.write": (_, j) => j != null && j.beyond === null && !j.reached,
+  "files.edit": (_, j) => j != null && j.beyond === null && !j.reached,
+  "files.mkdir": (_, j) => j != null && j.beyond === null && !j.reached,
+  "files.read": (_, j) => j != null && j.beyond === null && !j.reached,
+  "files.ls": (_, j) => j != null && j.beyond === null && !j.reached,
+  "shell.run": (_, j) => j != null && j.beyond === null && !j.reached,
+  "http.fetch": (input) => ["GET", "HEAD"].includes(methodOf(input)) && (input["body"] === undefined || input["body"] === null || input["body"] === ""),
+};
+
+/**
+ * Why an ask is decided only by its button, whatever the chat's mode, or
+ * null for one a key may decide. An allow-list: a key decides only a call
+ * KEYABLE names and the turn judged so; everything else is barred, with
+ * the most specific reason that can be told (a secret, money, a delete, a
+ * send, something for good, access), else "unknown". The page a browser
+ * step acts on is what the turn read when it asked (`judged.checkout`).
+ */
+export function barOf(tool: string, input: Record<string, unknown>, facts: BarFacts = {}): AskBar | null {
+  const { judged, beyond, asked } = facts;
+  if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
+  const checkout = looksLikeCheckout(addressesIn(input), undefined) || judged?.checkout;
   if (checkout) return { reason: checkout, category: "money" };
   const named = barByName(tool);
   if (named) return named;
@@ -220,7 +273,16 @@ export function barOf(tool: string, input: Record<string, unknown>, beyond?: str
   if (permanent) return { reason: permanent, category: "permanent" };
   const rule = beyondAutoRule(tool, input);
   if (rule) return { reason: rule, category: barCategoryOf(rule) };
-  if (beyond) return { reason: beyond, category: barCategoryOf(beyond) };
-  if (asked !== undefined) return { reason: asked || "beyond what Auto covers", category: barCategoryOf(asked) };
-  return null;
+  const listed = NAMED_BARS[tool];
+  if (listed) return listed;
+  if (tool === "http.fetch" && methodOf(input) === "DELETE") return { reason: "deletes something outside the workspace", category: "deletes" };
+  if (tool === "http.fetch" && !KEYABLE["http.fetch"]!(input, judged)) return { reason: "sends to an outside site", category: "sends" };
+  if (tool.startsWith("browser.") || mcpBrowserStep(tool)) return { reason: "acts on a page", category: "other" };
+  if (tool.startsWith("mcp.")) return { reason: "a tool KOS did not write", category: "unknown" };
+  for (const said of [judged?.beyond, beyond || undefined, asked]) {
+    if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said) };
+  }
+  if (judged?.reached) return { reason: "reaches past the asking chat's own folder", category: "other" };
+  if (KEYABLE[tool]?.(input, judged)) return null;
+  return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }

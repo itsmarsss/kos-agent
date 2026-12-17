@@ -160,8 +160,11 @@ describe("handleApiRequest", () => {
   });
 
   it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {
-    const plain = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
-    // Asked in a chat in Ask mode: no beyondAuto flag was stored, and still the host bars it.
+    const plain = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky", assessed: { beyond: null, reached: false, checkout: null } });
+    // Raised before the turn's judgment was kept: nothing says it is safe, so only its button decides it.
+    const older = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
+    // Asked in a chat in Ask mode: no beyondAuto flag stored, but the turn judged it beyond Auto, and the host bars it.
+    const replaces = kernel.approvals.enqueue({ tool: "files.write", args: { path: "menus/weekend.md" }, riskTier: "risky", assessed: { beyond: "replaces a file that is there", reached: false, checkout: null } });
     const pays = kernel.approvals.enqueue({ tool: "browser.act", args: { open: "https://portal.example.com/checkout" }, riskTier: "risky" });
     const held = kernel.approvals.enqueue({ tool: "files.read", args: { path: "y" }, riskTier: "risky", reason: "asked though the chat is in Auto: deletes a whole folder", beyondAuto: true });
     const unknown = kernel.approvals.enqueue({ tool: "mcp.gone.thing", args: {}, riskTier: "risky" });
@@ -169,6 +172,8 @@ describe("handleApiRequest", () => {
     const res = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
     const barred = new Map((res.body as { approvals: { id: number; barred: unknown }[] }).approvals.map((a) => [a.id, a.barred]));
     expect(barred.get(plain.id)).toBeNull();
+    expect(barred.get(older.id)).toMatchObject({ category: "unknown" });
+    expect(barred.get(replaces.id)).toMatchObject({ category: "deletes" });
     expect(barred.get(pays.id)).toMatchObject({ category: "money" });
     expect(barred.get(held.id)).toMatchObject({ category: "deletes" });
     expect(barred.get(unknown.id)).toMatchObject({ category: "unknown" });

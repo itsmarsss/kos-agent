@@ -143,6 +143,7 @@ const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|pur
 
 /** What the pane says of an ask the host bars, by its kind. */
 const BAR_WORDS: Record<AskBarCategory, string> = {
+  secret: "It places a secret or shows your private data",
   money: "It may spend money",
   deletes: "It deletes or cancels something",
   sends: "It sends or publishes something others see",

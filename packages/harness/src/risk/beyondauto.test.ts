@@ -126,38 +126,56 @@ describe("checkoutVerdict", () => {
 });
 
 const CONTAINED_BEYOND = "nothing narrower than the container holds the network";
+/** The turn judged a call and found nothing beyond its rules, inside its own folder. */
+const clean = { judged: { beyond: null, reached: false, checkout: null } };
 
-describe("barOf", () => {
-  it("bars money: a tool whose name pays, and a step on a checkout address", () => {
-    expect(barOf("mcp.shop.buy_now", {})).toEqual({ reason: "may spend money", category: "money" });
+describe("barOf, an allow-list", () => {
+  it("lets a key decide only a call it names, the turn having judged it so", () => {
+    expect(barOf("files.write", { path: "menus/weekend.md" }, clean)).toBeNull();
+    expect(barOf("files.edit", { path: "menus/weekend.md" }, clean)).toBeNull();
+    expect(barOf("files.mkdir", { path: "menus/old" }, clean)).toBeNull();
+    expect(barOf("files.read", { path: "menus/weekend.md" }, clean)).toBeNull();
+    expect(barOf("shell.run", { command: "ls" }, clean)).toBeNull();
+    expect(barOf("http.fetch", { url: "https://example.com/prices.csv" })).toBeNull();
+    expect(barOf("http.fetch", { url: "https://example.com/", method: "HEAD" })).toBeNull();
+  });
+
+  it("bars a named call the turn did not judge, or judged beyond, or that reached past its folder", () => {
+    expect(barOf("files.write", { path: "x" })?.category).toBe("unknown");
+    expect(barOf("files.write", { path: "x" }, { judged: { beyond: "replaces a file that is there", reached: false, checkout: null } })).toEqual({ reason: "replaces a file that is there", category: "deletes" });
+    expect(barOf("shell.run", { command: "python x.py" }, { judged: { beyond: "runs code", reached: false, checkout: null } })?.category).toBe("other");
+    expect(barOf("files.write", { path: "../other/x" }, { judged: { beyond: null, reached: true, checkout: null } })?.category).toBe("other");
+    // Read again outside the turn, the tool's rule still counts as a second look.
+    expect(barOf("files.write", { path: "x" }, { ...clean, beyond: "deletes a whole folder" })?.category).toBe("deletes");
+  });
+
+  it("bars every step on a page, every server's tool, and what it does not name", () => {
+    expect(barOf("browser.act", { actions: [{ click: "e12" }] }, clean)?.category).toBe("other");
+    expect(barOf("browser.eval", { code: "x" }, clean)?.category).toBe("other");
+    expect(barOf("mcp.agent-browser.agent_browser_click", { ref: "e3" }, clean)?.category).toBe("other");
+    expect(barOf("mcp.github.create_issue", {}, clean)).toEqual({ reason: "a tool KOS did not write", category: "unknown" });
+    expect(barOf("memory.forget", { id: 1 }, clean)?.category).toBe("unknown");
+    expect(barOf("skills.run", { name: "x" }, clean)?.category).toBe("permanent");
+  });
+
+  it("says what kind of thing it bars where it can tell", () => {
+    expect(barOf("secrets.fill", {}, clean)?.category).toBe("secret");
+    expect(barOf("browser.act", { actions: [{ click: "e4" }] }, { judged: { beyond: null, reached: false, checkout: "acts on a page with a card field" } })).toEqual({ reason: "acts on a page with a card field", category: "money" });
     expect(barOf("browser.act", { open: "https://portal.example.com/checkout" })?.category).toBe("money");
-  });
-
-  it("bars every delete, a folder's and a file's alike", () => {
-    expect(barOf("files.delete", { path: "projects/bakery/invoices/2026-11" })?.category).toBe("deletes");
-    expect(barOf("files.rm", { path: "x.md" })?.category).toBe("deletes");
-    expect(barOf("files.write", {}, "deletes a whole folder")?.category).toBe("deletes");
-  });
-
-  it("bars deletes and sends by the tool's name", () => {
-    expect(barOf("mcp.drive.delete_file", {})?.category).toBe("deletes");
+    expect(barOf("mcp.stripe.create_invoice", {})?.category).toBe("unknown");
+    expect(barOf("mcp.shop.buy_now", {})?.category).toBe("money");
+    expect(barOf("mcp.github.merge_pull_request", {})?.category).toBe("unknown");
+    expect(barOf("files.rm", { path: "a.txt" }, clean)?.category).toBe("deletes");
     expect(barOf("mcp.mail.send_email", {})?.category).toBe("sends");
-  });
-
-  it("bars what KOS's own rules say never runs on its own", () => {
+    expect(barOf("http.fetch", { url: "https://api.stripe.com/v1/charges", method: "POST", body: "{}" })?.category).toBe("sends");
+    expect(barOf("http.fetch", { url: "https://api.x.com/items/1", method: "DELETE" })?.category).toBe("deletes");
+    expect(barOf("http.fetch", { url: "https://x.com/", body: "data" })?.category).toBe("sends");
+    expect(barOf("systems.migrate", { sql: "DROP TABLE x" }, clean)?.category).toBe("deletes");
+    expect(barOf("discord.make", { name: "x" }, clean)?.category).toBe("access");
+    expect(barOf("discord.bind", { channel: "general" }, clean)?.category).toBe("access");
     expect(barOf("cron.schedule", {})).toEqual({ reason: "schedules work that runs later without you", category: "permanent" });
-    expect(barOf("discord.access", {})?.category).toBe("access");
-  });
-
-  it("bars on the tool's own word, and on the reason an ask was held beyond Auto, by what they say", () => {
-    expect(barOf("files.write", {}, "replaces a file that is there")).toEqual({ reason: "replaces a file that is there", category: "deletes" });
-    expect(barOf("python.run", {}, CONTAINED_BEYOND)?.category).toBe("other");
-    expect(barOf("browser.act", {}, undefined, "asked though the chat is in Auto: acts on a page with a card field")?.category).toBe("money");
-  });
-
-  it("bars nothing a plain read or write says nothing about", () => {
-    expect(barOf("files.read", { path: "menus/weekend.md" })).toBeNull();
-    expect(barOf("shell.run", { command: "ls" })).toBeNull();
+    expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("other");
+    expect(barOf("files.read", {}, { ...clean, asked: "asked though the chat is in Auto: acts on a page with a card field" })?.category).toBe("money");
   });
 
   it("names a reason's kind by its words", () => {
