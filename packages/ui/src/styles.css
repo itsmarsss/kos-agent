@@ -5322,6 +5322,7 @@ a.health {
 
 /* Settings, Memory: what a run of memory's upkeep said, a key shown once, a new app's fields. */
 .setting-said { margin: 0; padding-left: 0.6rem; border-left: 2px solid var(--line-strong); color: var(--muted); font-size: var(--text-base); white-space: pre-wrap; overflow-wrap: anywhere; }
+.setting-warn { margin: 0; color: var(--warn); font-size: var(--text-sm); }
 .setting-key { display: block; padding: 0.5rem 0.65rem; border: 1px solid var(--warn); border-radius: var(--r-sm); background: var(--warn-dim); font-family: var(--mono); font-size: var(--text-sm); word-break: break-all; }
 .setting-new-app { display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 0.5rem; align-items: center; }
 @media (max-width: 720px) { .setting-new-app { grid-template-columns: 1fr; } }

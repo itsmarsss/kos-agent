@@ -2403,6 +2403,9 @@ describe("handleApiRequest", () => {
     kernel.facts.upsert("owner", { key: "taken", value: "Something else", kind: "fact" });
     const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
     expect(refused).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^Taken already holds a claim there/) } });
+    kernel.facts.archive("owner", "taken", "global", "test");
+    const history = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
+    expect(history).toMatchObject({ status: 409, body: { error: "Taken has earlier versions; forget them first or pick another name" } });
     const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "career.target", scope: "global" } });
     expect(moved.body).toMatchObject({ key: "career_target", source: "caller:resume-ops", trust: "external" });
     // Nothing forgotten, nothing redacted: the owner's log keeps its words.
@@ -2459,6 +2462,30 @@ describe("handleApiRequest", () => {
     expect(kernel.facts.get("owner", "m")!.tags).toEqual(["ok"]);
     const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "tone", to: " Reply Tone " } });
     expect(moved.body).toMatchObject({ key: "reply_tone" });
+  });
+
+  it("names an outside app's keys as every writer does, finds its old spellings, refuses its bad tags and bad grants", async () => {
+    const { caller: app, token } = kernel.callers.create("notes-app", { readTags: ["career"] });
+    const asCaller = (method: string, sub: string, body?: unknown) => handleApiRequest(kernel, { method, path: `/api/caller/${sub.split("?")[0]}`, url: `/api/caller/${sub}`, headers: { authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) }, { token: "dash" });
+    const wrote = await asCaller("POST", "memory", { key: "Reading List", value: "Dune" });
+    expect(wrote.body).toMatchObject({ key: "reading_list", scope: "caller:notes-app" });
+    // The model, by its own normaliser, finds what the app wrote.
+    expect(kernel.facts.get("owner", "reading_list", "caller:notes-app")!.value).toBe("Dune");
+    expect((await asCaller("GET", "memory/trace?key=Reading%20List")).status).toBe(200);
+    // A claim it kept under its own spelling before is still its own.
+    kernel.facts.upsert("owner", { key: "Old Name", value: "kept", kind: "fact", scope: "caller:notes-app", trust: "external" }, "caller:notes-app");
+    expect((await asCaller("GET", "memory/trace?key=Old%20Name")).status).toBe(200);
+    expect((await asCaller("POST", "memory/delete", { key: "Old Name" })).body).toMatchObject({ key: "Old Name", removed: true });
+    // A bad tag is refused, as on the owner's own route.
+    expect((await asCaller("POST", "memory", { key: "x", value: "y", tags: ["<b>"] })).status).toBe(400);
+    // A grant names tags a claim can carry, or *.
+    expect(() => kernel.callers.create("bad-app", { readTags: ["<b>"] })).toThrow(/not a tag a claim can carry/);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers/update", body: { id: app.id, readTags: ["ok", "<b>"] } })).status).toBe(400);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers/update", body: { id: app.id, readTags: ["*"] } })).status).toBe(200);
+    // One made before the rule still reads by its tags, and Settings is told which no claim can carry.
+    kernel.workspace.db.prepare(`UPDATE memory_callers SET read_tags = ? WHERE id = ?`).run(JSON.stringify(["career", "<old>"]), app.id);
+    const list = await handleApiRequest(kernel, { method: "GET", path: "/api/callers" });
+    expect((list.body as { callers: { name: string; oddTags: string[] }[] }).callers.find((c) => c.name === "notes-app")!.oddTags).toEqual(["<old>"]);
   });
 
   it("takes tags of a sane length and count", async () => {

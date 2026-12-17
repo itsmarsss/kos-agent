@@ -71,7 +71,7 @@ import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
-import { mayRead } from "../memory/callers.js";
+import { mayRead, oddGrantTags } from "../memory/callers.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
@@ -715,6 +715,12 @@ export async function handleApiRequest(
     const mine = callerScope(caller.name);
     const visible = (f: Fact): boolean => f.scope === mine || (f.scope === GLOBAL_SCOPE && mayRead(caller, f.tags));
     const sub = path.slice(CALLER_PREFIX.length);
+    /**
+     * A name as the app gave it, as KOS keeps keys, so the model finds what
+     * an app wrote; the name as given too, for a claim kept before keys were
+     * normalised here, so the app still finds its own.
+     */
+    const namesOf = (raw: string): string[] => [...new Set([normalizeKey(raw), raw.trim()].filter((k): k is string => Boolean(k)))];
 
     if (method === "GET" && sub === "memory") {
       const query = queryParams(req.url).get("query") ?? "";
@@ -725,29 +731,36 @@ export async function handleApiRequest(
       return ok({ caller: caller.name, scope: mine, claims });
     }
     if (method === "POST" && sub === "memory") {
-      const key = typeof body.key === "string" ? body.key.trim() : "";
+      const raw = typeof body.key === "string" ? body.key : "";
       const value = typeof body.value === "string" ? body.value : "";
-      if (!key || value === "") return { status: 400, body: { error: "key and value required" } };
       const wantsGlobal = body.scope === "global";
+      const scope = wantsGlobal ? GLOBAL_SCOPE : mine;
+      // A claim it kept under its own spelling stays there; a new one is named as every writer names keys.
+      const key = namesOf(raw).reverse().find((k) => kernel.facts.get(owner, k, scope)) ?? normalizeKey(raw);
+      if (!key || value === "") return { status: 400, body: { error: "a key with letters or numbers, and a value, required" } };
       if (wantsGlobal && !caller.writeGlobal) return { status: 403, body: { error: "this caller may not write global memory" } };
-      const tags = Array.isArray(body.tags) ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string") : undefined;
+      const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], kernel.facts.get(owner, key, scope)?.tags ?? []) : undefined;
+      if (typeof tags === "string") return { status: 400, body: { error: tags } };
       const written = kernel.facts.upsert(
         owner,
-        { key, value, kind: body.kind === "preference" ? "preference" : "fact", scope: wantsGlobal ? GLOBAL_SCOPE : mine, trust: "external", ...(tags ? { tags } : {}) },
+        { key, value, kind: body.kind === "preference" ? "preference" : "fact", scope, trust: "external", ...(tags ? { tags } : {}) },
         `caller:${caller.name}`,
       );
       return ok(written);
     }
     if (method === "POST" && sub === "memory/delete") {
-      const key = typeof body.key === "string" ? body.key.trim() : "";
-      if (!key) return { status: 400, body: { error: "key required" } };
+      const names = typeof body.key === "string" ? namesOf(body.key) : [];
+      if (names.length === 0) return { status: 400, body: { error: "key required" } };
       // Only its own scope: a caller cannot forget what the owner knows.
+      const key = names.find((k) => kernel.facts.get(owner, k, mine)) ?? names[0]!;
       const gone = kernel.facts.delete(owner, key, mine);
       return ok({ key, removed: gone.removed });
     }
     if (method === "GET" && sub === "memory/trace") {
-      const key = queryParams(req.url).get("key") ?? "";
-      const claim = kernel.facts.get(owner, key, mine) ?? kernel.facts.get(owner, key, GLOBAL_SCOPE);
+      const names = namesOf(queryParams(req.url).get("key") ?? "");
+      const found = names.map((k) => kernel.facts.get(owner, k, mine) ?? kernel.facts.get(owner, k, GLOBAL_SCOPE)).find((c) => c !== undefined);
+      const key = found?.key ?? names[0] ?? "";
+      const claim = found;
       if (!claim || !visible(claim)) return { status: 404, body: { error: "not known to you" } };
       const trace = kernel.facts.trace(claim.id)!;
       return ok({ key, claim, before: trace.before.filter(visible), revisions: trace.revisions });
@@ -3518,7 +3531,11 @@ export async function handleApiRequest(
       return ok(kernel.facts.rename(kernel.profile.ownerId, from, to, scopeOf(body)));
     } catch (err) {
       // Said with the name as the owner typed it, not as KOS keeps it.
-      if (err instanceof RenameError) return { status: err.reason === "taken" ? 409 : 404, body: { error: err.reason === "taken" ? `${String(body.to).trim()} already holds a claim there; forget or rename that one first` : err.message } };
+      if (err instanceof RenameError) {
+        const typed = String(body.to).trim();
+        const error = err.reason === "taken" ? `${typed} already holds a claim there; forget or rename that one first` : err.reason === "history" ? `${typed} has earlier versions; forget them first or pick another name` : err.message;
+        return { status: err.reason === "missing" ? 404 : 409, body: { error } };
+      }
       throw err;
     }
   }
@@ -3598,7 +3615,8 @@ export async function handleApiRequest(
 
   /** Callers: the owner's grants to other programs. The token is in the create reply and nowhere else. */
   if (method === "GET" && path === "/api/callers") {
-    return ok({ callers: kernel.callers.list() });
+    // A grant made before the tag rules still reads by its tags; the ones no claim can carry now are named, for Settings to say so.
+    return ok({ callers: kernel.callers.list().map((c) => ({ ...c, oddTags: oddGrantTags(c) })) });
   }
   if (method === "POST" && path === "/api/callers") {
     const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -3613,9 +3631,13 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/callers/update") {
     const id = Number(body.id);
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : undefined;
-    const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}) });
-    if (!updated) return { status: 404, body: { error: "no such caller" } };
-    return ok(updated);
+    try {
+      const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}) });
+      if (!updated) return { status: 404, body: { error: "no such caller" } };
+      return ok(updated);
+    } catch (err) {
+      return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
+    }
   }
   if (method === "POST" && path === "/api/callers/revoke") {
     const id = Number(body.id);

@@ -38,11 +38,12 @@ describe("Upkeep", () => {
 
 describe("Other apps", () => {
   it("shows a new app's key once, and revokes one only once asked", async () => {
-    vi.spyOn(api, "callers").mockResolvedValue({ callers: [{ id: 4, name: "resume-ops", readTags: ["career"], writeGlobal: false, lastSeenAt: null } as never] });
+    vi.spyOn(api, "callers").mockResolvedValue({ callers: [{ id: 4, name: "resume-ops", readTags: ["career", "<old>"], oddTags: ["<old>"], writeGlobal: false, lastSeenAt: null } as never] });
     vi.spyOn(api, "createCaller").mockResolvedValue({ caller: { id: 5, name: "notes-app" } as never, token: "kos_made_up_token" });
     const revoke = vi.spyOn(api, "revokeCaller").mockResolvedValue({ id: 4, revoked: true });
     render(<OtherAppsCard />);
     await screen.findByText("resume-ops");
+    expect(screen.getByText(/Its grant names <old>, which no claim can carry now/)).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "notes-app" } });
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     expect(await screen.findByText("kos_made_up_token")).toBeTruthy();

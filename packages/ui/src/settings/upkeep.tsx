@@ -131,7 +131,12 @@ export function OtherAppsCard(): ReactElement {
         <SettingRow label={`Key for ${issued.name}`} description="Copy it now; it is not stored and cannot be shown again." below={<code className="setting-key">{issued.token}</code>} />
       )}
       {callers.map((c) => (
-        <SettingRow key={c.id} label={c.name} description={`Sees ${c.readTags.length ? c.readTags.join(", ") : "nothing of yours"}${c.writeGlobal ? " · may add to what KOS knows" : ""}${c.lastSeenAt ? ` · last seen ${momentWords(c.lastSeenAt)}` : " · never used"}`}>
+        <SettingRow
+          key={c.id}
+          label={c.name}
+          description={`Sees ${c.readTags.length ? c.readTags.join(", ") : "nothing of yours"}${c.writeGlobal ? " · may add to what KOS knows" : ""}${c.lastSeenAt ? ` · last seen ${momentWords(c.lastSeenAt)}` : " · never used"}`}
+          {...(c.oddTags?.length ? { below: <p className="setting-warn">Its grant names {c.oddTags.join(", ")}, which no claim can carry now. It still reads by {c.oddTags.length === 1 ? "it" : "them"}; make it again to grant tags a claim can carry.</p> } : {})}
+        >
           <ConfirmButton label="Revoke" confirmLabel="Revoke its key" text={`Revoke ${c.name}'s key? It can no longer read or add to memory; a new key means making it again.`} onConfirm={() => revoke(c)} />
         </SettingRow>
       ))}

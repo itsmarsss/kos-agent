@@ -658,6 +658,8 @@ export interface CallerInfo {
   writeGlobal: boolean;
   createdAt: number;
   lastSeenAt: number | null;
+  /** Tags its grant names that no claim can carry now (a grant made before the tag rules): it still reads by them. */
+  oddTags?: string[];
 }
 
 /** A decision the owner made and kept. */
