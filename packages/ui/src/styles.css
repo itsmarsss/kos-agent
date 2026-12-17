@@ -3184,9 +3184,10 @@ li:hover .chats-more,
    only room for a focus ring more, so the words start where a card's edge
    does rather than a second gutter in. The thread's scroller runs out over
    the gutter, so its bar is at the window's edge and not on the bubbles.
-   Messages are half as far apart, and a message's actions are not a row
-   under every one: the last message has them, and a tap on any other shows
-   its own (Timed's `.is-timed`), close under its words. The composer's
+   Messages are half as far apart, and a message's actions show under the
+   last message only, and under another while it is tapped (Timed's
+   `.is-timed`): a low row close under its words, its room kept while
+   hidden so a tap moves nothing. The composer's
    field sits close over its row, the thinking chip's choices in the model's
    menu (ModelPicker). */
 @media (max-width: 640px) {
@@ -3198,10 +3199,9 @@ li:hover .chats-more,
   .sheet-composer-bar > .composer-effort { display: none; }
 }
 @media (max-width: 640px) and (hover: none) {
-  .turn > .acts { display: none; margin-block: -0.5rem -0.375rem; }
+  .turn > .acts { visibility: hidden; margin-block: -0.25rem; }
   .turn:not(:has(~ .turn)) > .acts,
-  .turn.is-timed > .acts,
-  .turn > .acts:focus-within { display: flex; }
+  .turn.is-timed > .acts { visibility: visible; }
 }
 /* The head is not centred with the thread: its toggle has to stay at the
    list's edge however wide the window, so it takes a small, even inset on
