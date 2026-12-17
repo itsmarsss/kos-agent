@@ -344,6 +344,34 @@ describe("the Memory page", () => {
     expect(rowOf("Toronto")!.classList.contains("is-chosen")).toBe(true);
   });
 
+  it("changes only the tags or the kind from the pane without restating the claim, so one from outside stays from outside", async () => {
+    const tag = vi.spyOn(api, "tagMemory").mockImplementation(async (k, tags) => fact({ id: 4, key: k, tags, trust: "external", value: "<b>Aim</b> at operations roles" }));
+    const kind = vi.spyOn(api, "kindMemory").mockImplementation(async (k, kd) => fact({ id: 4, key: k, kind: kd, trust: "external", value: "<b>Aim</b> at operations roles" }));
+    const save = vi.spyOn(api, "saveMemory");
+    await page();
+    act(() => mainOf("operations roles").focus());
+    await act(async () => key("Enter"));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit the claim, its name, kind and tags" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /^Tags/ }), { target: { value: "career, jobs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(tag).toHaveBeenCalledWith("career.target", ["career", "jobs"], "global"));
+    expect(kind).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("offers to undo a rename when the rest of the pane's save is refused", async () => {
+    vi.spyOn(api, "renameMemory").mockImplementation(async (from, to, scope) => fact({ id: 2, key: to, scope: scope ?? "global", value: "Open 8 to 3 on weekends in December.", tags: ["bakery"], trust: "agent" }));
+    vi.spyOn(api, "saveMemory").mockRejectedValue(new Error("This was forgotten or changed elsewhere; reload"));
+    await page();
+    act(() => mainOf("Open 8 to 3").focus());
+    await act(async () => key("Enter"));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit the claim, its name, kind and tags" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /^Name/ }), { target: { value: "bakery.hours.december" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /^What it says/ }), { target: { value: "Open 8 to 4 in December." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("button", { name: "Undo the rename" })).toBeTruthy();
+  });
+
   it("makes a claim from the bar's New claim", async () => {
     await page();
     fireEvent.click(within(document.querySelector(".page-bar") as HTMLElement).getByRole("button", { name: "New claim" }));

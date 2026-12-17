@@ -364,21 +364,35 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     const value = draft.value.trim();
     if (!key || !value) return;
     setBusy(true);
+    let moved: FactRow | null = null;
     try {
-      const renamed = key !== f.key;
-      // A new name is the claim moved whole (its source, trust and evidence kept), then the rest saved under it.
-      const moved = renamed ? await api.renameMemory(f.key, key, f.scope) : f;
+      // A new name is the claim moved whole (its source, trust and evidence kept), under the name KOS gives it.
+      if (key !== f.key) moved = await api.renameMemory(f.key, key, f.scope);
+      const now = moved ?? f;
       const tags = splitTags(draft.tags);
-      const same = value === moved.value && draft.kind === (moved.kind === "preference" ? "preference" : "fact") && tags.join("\u0000") === (moved.tags ?? []).join("\u0000");
-      const saved = same ? moved : await api.saveMemory(key, value, draft.kind, tags, f.scope, moved.id);
+      const kind = now.kind === "preference" ? "preference" : "fact";
+      let saved = now;
+      if (value !== now.value) {
+        // New words are the owner's own: written as theirs, with the kind and tags as the form has them.
+        saved = await api.saveMemory(now.key, value, draft.kind, tags, f.scope, now.id);
+      } else {
+        // The same words: a kind or tags changed alone, the claim's source and trust kept.
+        if (draft.kind !== kind) saved = await api.kindMemory(now.key, draft.kind, f.scope);
+        if (tags.join("\u0000") !== (now.tags ?? []).join("\u0000")) saved = await api.tagMemory(now.key, tags, f.scope);
+      }
       setPaneEdit(null);
       await reload();
       setShown(claimId(saved));
       setCurrent(claimId(saved));
-      if (renamed) toast.success(`Renamed ${capWords(f.key, 40)} to ${capWords(key, 40)}`, { action: { label: "Undo", run: () => void renameBack(key, f.key, f.scope) } });
+      if (moved) toast.success(`Renamed ${capWords(f.key, 40)} to ${capWords(moved.key, 40)}`, { action: { label: "Undo", run: () => void renameBack(moved!.key, f.key, f.scope) } });
       else toast.success(`Saved “${lineOf(value, 60)}”`);
     } catch (err) {
-      toast.error(err);
+      // Renamed and then refused the rest: the rename stands, and is one press from undone.
+      if (moved) {
+        const back = moved;
+        toast.error(err, { action: { label: "Undo the rename", run: () => void renameBack(back.key, f.key, f.scope) } });
+        await reload();
+      } else toast.error(err);
     } finally {
       setBusy(false);
     }

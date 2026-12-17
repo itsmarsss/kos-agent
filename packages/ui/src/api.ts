@@ -2433,6 +2433,8 @@ export const api = {
     post<{ key: string; removed: boolean; hold: number; until: number }>("/api/memory/delete", { key, hold: true, ...(scope ? { scope } : {}) }),
   /** A claim under a new name, everything else kept; refused when the new name already holds one there. */
   renameMemory: (from: string, to: string, scope?: string) => post<FactRow>("/api/memory/rename", { from, to, ...(scope ? { scope } : {}) }),
+  /** A claim's kind alone, fact or preference: its words, source and trust stay as they are. */
+  kindMemory: (key: string, kind: "fact" | "preference", scope?: string) => post<FactRow>("/api/memory/kind", { key, kind, ...(scope ? { scope } : {}) }),
   /** A claim's tags alone: its words, source and trust stay as they are. */
   tagMemory: (key: string, tags: string[], scope?: string) => post<FactRow>("/api/memory/tags", { key, tags, ...(scope ? { scope } : {}) }),
   /** A held forget taken back, by the hold its forget answered; a scope where the key was said again since keeps the new claim (`kept`). */
