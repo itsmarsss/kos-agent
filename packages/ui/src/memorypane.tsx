@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Chips, DetailPane, EditIcon, Facts, Field, HeartIcon, PaneSection, Pill, PinIcon, QuoteIcon, Skeleton, TrashIcon, UnpinIcon, When, type RowTone } from "@kos/kit";
+import { Chips, DetailPane, EditIcon, Facts, Field, HeartIcon, IconButton, PaneSection, Pill, PinIcon, QuoteIcon, Skeleton, TrashIcon, UnpinIcon, When, type RowTone } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
 import { api, type FactRow, type MemoryTrace } from "./api.js";
@@ -140,30 +140,31 @@ export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft,
   }
   return (
     <DetailPane
-      title={lineOf(f.value, TITLE_MOST)}
+      // As the page, the bar says what it is and the claim is said whole under the head.
+      title={whole ? "Claim" : lineOf(f.value, TITLE_MOST)}
       mark={<span className="list-row-tile" data-tone={lead.tone}>{lead.icon}</span>}
       sub={sub}
       backLabel="Memory"
       onClose={onClose}
+      // Edit in the head, as every pane has it; the claim's own verbs at the foot, at the thumb on a phone.
+      headActs={
+        <IconButton tone="bare" label="Edit the claim, its name, kind and tags" disabled={busy} onClick={edit}>
+          <EditIcon size={14} title="" />
+        </IconButton>
+      }
       primary={
         <>
-          <button type="button" className="btn" disabled={busy} onClick={edit}>
-            <EditIcon size={13} title="" /> Edit
-          </button>
           <button type="button" className="btn" disabled={busy} onClick={onPin}>
             {f.pinned ? <UnpinIcon size={13} title="" /> : <PinIcon size={13} title="" />} {f.pinned ? "Unpin" : "Pin"}
           </button>
+          <button type="button" className="btn" disabled={busy} onClick={onForget}>
+            <TrashIcon size={13} /> Forget
+          </button>
         </>
       }
-      actions={
-        <button type="button" className="btn btn--ghost" disabled={busy} onClick={onForget}>
-          <TrashIcon size={13} /> Forget
-        </button>
-      }
-      menu={[{ label: "Forget", act: onForget }]}
     >
       {(whole || f.value.replace(/\s+/g, " ").trim().length > TITLE_MOST) && (
-        <PaneSection label="The claim">
+        <PaneSection {...(whole ? {} : { label: "The claim" })}>
           <p className="mem-whole">{f.value}</p>
         </PaneSection>
       )}

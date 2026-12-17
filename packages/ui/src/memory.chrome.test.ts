@@ -11,8 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * are one height whatever their meta holds, j walks them, e edits one in
  * its row with the list's keys left out of the field and Escape giving the
  * focus back to the row, Delete forgets one held for the toast's Undo, and
- * Enter opens the 380 px pane; at 390 the rows are 60 px inside the window
- * and a claim's pane is the page, the claim whole, Edit and Pin at the
+ * Enter opens the 380 px pane; at 390 the rows are 60 px inside the window,
+ * no column of icons, the claim across the row and one meta line ending in
+ * its key, and a claim's pane is the page, the claim whole, Pin and Forget at the
  * thumb. Skipped without Chrome.
  */
 
@@ -165,13 +166,14 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
-    expect(Math.round(pane!.bottom)).toBe(800);
+    // A card of its own, 12 px over the window's foot.
+    expect(Math.round(pane!.bottom)).toBe(788);
     await key("Escape");
     await until(`!document.querySelector(".list-pane")`, "the pane shut");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.textContent ?? ""`)).toContain("Butter and milk");
   });
 
-  it("on a phone, keeps 60 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Edit and Pin at the thumb", async () => {
+  it("on a phone, keeps 60 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Pin and Forget at the thumb", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
     for (const r of rows) {
@@ -179,6 +181,13 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
+    // No column of icons: the claim has the row but its time, the meta is one line ending in the key, the time inline.
+    const butter = await value<{ title: number; metaH: number; meta: string; acts: string; time: number }>(`(() => { const r = ${rowOf("Butter and milk")}; const m = r.querySelector(".list-row-meta"); return { title: r.querySelector(".list-row-title").getBoundingClientRect().width, metaH: m.getBoundingClientRect().height, meta: m.textContent, acts: getComputedStyle(r.querySelector(".list-row-acts")).display, time: r.querySelector(".list-row-time").getBoundingClientRect().width }; })()`);
+    expect(butter.title).toBeGreaterThan(220);
+    expect(butter.metaH).toBeLessThan(20);
+    expect(butter.meta.endsWith("bakery.suppliers.dairy")).toBe(true);
+    expect(butter.acts).toBe("none");
+    expect(butter.time).toBeGreaterThan(0);
     const bar = await rect(".list-filter-bar");
     expect(Math.round(bar!.height)).toBeLessThanOrEqual(44);
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").click()`);
@@ -186,7 +195,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(await value<string>(`document.querySelector(".list-pane--page .mem-whole")?.textContent ?? ""`)).toBe("Butter and milk come from Valley Dairy; order by Thursday noon.");
     const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(844);
-    expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent.trim())`)).toEqual(["Edit", "Pin"]);
+    expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent.trim())`)).toEqual(["Pin", "Forget"]);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Memory"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
   });

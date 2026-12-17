@@ -103,7 +103,7 @@ describe("the Memory page", () => {
   it("says on a row whose word a claim is when it is not yours, and how often it is used", async () => {
     await page();
     expect(rowOf("Open 8 to 3")!.querySelector(".list-row-meta")!.textContent).toContain("Inferred");
-    expect(rowOf("Butter and milk")!.querySelector(".list-row-meta")!.textContent).toBe("from youused 7 times");
+    expect(rowOf("Butter and milk")!.querySelector(".list-row-meta")!.textContent).toBe("from youused 7 timesbakery.suppliers.dairy");
     expect(rowOf("operations roles")!.querySelector(".list-row-meta")!.textContent).toContain("From outside");
   });
 

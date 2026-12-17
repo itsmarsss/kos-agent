@@ -5322,11 +5322,12 @@ a.health {
 .mem-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; outline: none; }
 .mem-more-row { list-style: none; padding: 6px 8px; border-top: 1px solid var(--line); }
 .mem-more-subjects { align-self: flex-start; }
+.mem-row-key { font-family: var(--mono); font-size: var(--text-xs); }
 .mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
 .mem-rows .list-row.is-shadowed .list-row-main { opacity: 0.6; }
 /* A claim edited in its row: the words wrap as typed, the hint under them, Save at the right. */
 .mem-inline { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
-.mem-inline-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 5px 8px; resize: none; field-sizing: content; max-height: 10rem; font-size: var(--text-md); line-height: 1.4; }
+textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 5px 8px; resize: none; field-sizing: content; max-height: 10rem; font-size: var(--text-md); line-height: 1.4; }
 .mem-inline-hint { color: var(--faint); font-size: var(--text-sm); }
 .mem-tag-verb { display: inline-flex; align-items: center; gap: 6px; }
 .mem-tag-verb .kos-input { width: 9rem; height: 28px; box-sizing: border-box; padding: 0 8px; }

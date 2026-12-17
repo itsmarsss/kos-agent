@@ -583,7 +583,7 @@ interface ClaimRowProps {
   onChoose: (id: string, extend?: boolean) => void;
 }
 
-/** What a row's meta says: who, where it applies when that is not its subject's, trust when not yours, use. */
+/** What a row's meta says: who, where it applies when that is not its subject's, trust when not yours, use, then its key. */
 function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string> | undefined, titles: ReadonlyMap<string, string>): ReactElement[] {
   const trust = trustOf(f.trust);
   const scope = f.scope && f.scope !== "global" && subject.id !== subjectOf({ key: f.key, scope: f.scope }, names).id ? placeWords(f.scope, names) : null;
@@ -599,6 +599,10 @@ function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string>
         ]
       : []),
     ...(used ? [<span key="used">{used}</span>] : []),
+    // The key as it is stored, last, so a narrow row cuts it rather than who said it.
+    <span key="key" className="mem-row-key">
+      {f.key}
+    </span>,
   ];
 }
 
