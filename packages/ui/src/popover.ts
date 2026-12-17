@@ -1,3 +1,5 @@
+import { PHONE_DENSITY } from "./touch.js";
+
 /**
  * Where a floating panel goes.
  *
@@ -56,8 +58,14 @@ export function fitInside(el: HTMLElement): void {
   if (overLeft > 0) el.style.left = `${MARGIN}px`;
 }
 
-/** A phone's margin for a panel: the page's gutter, not the desk's 8. */
-export const PHONE_MARGIN = 10;
+/** A panel's margin from the window's edge: on a phone, the page's gutter (--page-gutter, set by the same 640px block); else the desk's 8. */
+export function panelMargin(win: Window = window): number {
+  if (typeof win.matchMedia !== "function" || !win.matchMedia(PHONE_DENSITY).matches) return MARGIN;
+  const root = win.getComputedStyle(win.document.documentElement);
+  const gutter = root.getPropertyValue("--page-gutter").trim();
+  const px = gutter.endsWith("rem") ? parseFloat(gutter) * parseFloat(root.fontSize) : parseFloat(gutter);
+  return Number.isFinite(px) && px > 0 ? px : MARGIN;
+}
 
 /**
  * fitInside for a panel that animates in: shifted by `translate`, which the

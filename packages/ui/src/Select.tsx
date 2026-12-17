@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ease, float, useDismiss } from "@kos/kit";
-import { nudgeInside, PHONE_MARGIN, place, type Placement } from "./popover.js";
+import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
  * A dropdown that belongs to this surface.
@@ -77,6 +77,16 @@ export function Select({
   useLayoutEffect(() => {
     if (open) measure();
   }, [open, measure]);
+  // A menu wider than its button can still overrun the edge: kept inside once it is drawn, and again when the window changes.
+  const placed = open && at !== null;
+  useLayoutEffect(() => {
+    const el = menu.current;
+    if (!placed || !el) return undefined;
+    const fit = (): void => nudgeInside(el, panelMargin());
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [placed]);
 
   // A press away or a scroll closes it; it handles its own keys, and a resize places it again.
   useDismiss(open, () => setOpen(false), { inside: [root, menu], resize: false, escape: false });
@@ -166,8 +176,6 @@ export function Select({
               ref={(el) => {
                 menu.current = el;
                 if (el) {
-                  // A menu wider than its button can still overrun the edge; on a phone it keeps the page's gutter.
-                  nudgeInside(el, window.innerWidth <= 640 ? PHONE_MARGIN : undefined);
                   el.focus();
                 }
               }}

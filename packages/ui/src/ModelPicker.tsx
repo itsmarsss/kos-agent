@@ -4,6 +4,7 @@ import { briefModel, effectivePick, engineModel, pickLabel, type EngineChoice, t
 import { api, type Conversation } from "./api.js";
 import { hrefFor } from "./routes.js";
 import { Select, type SelectOption } from "./Select.js";
+import { PHONE_DENSITY } from "./touch.js";
 
 /**
  * The model beside the send button, and the way into Settings, Models for
@@ -30,7 +31,7 @@ const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…",
 const EFFORT = "effort:";
 
 /** A phone, where the composer's row has no room for the thinking chip (styles.css): its choices join the model's menu. */
-const PHONE = "(max-width: 640px)";
+const PHONE = PHONE_DENSITY;
 const phoneNow = (): boolean => typeof window.matchMedia === "function" && window.matchMedia(PHONE).matches;
 function usePhone(): boolean {
   return useSyncExternalStore(
