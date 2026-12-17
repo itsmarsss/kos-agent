@@ -1280,7 +1280,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-pane-sheet { display: flex; width: min(420px, 100vw); height: 100%; }
 .list-pane--sheet { flex: 1; border-left: 1px solid var(--line-strong); box-shadow: var(--float); }
 /* Below 640 the pane is the page: its own bar, its body, the primary pair at the thumb. */
-.list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(100dvh - var(--page-top, 0px)); }
+/* As tall as what is left under the page bar and the status bar, so its danger row sits at the window's foot over the bar and not past it. */
+.list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(100dvh - var(--page-bar-h, 48px) - 0.75rem - env(safe-area-inset-top, 0px)); }
 .list-pane--page { flex: 1; background: none; }
 .list-pane--page:has(> .list-pane-bottom) { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
 .list-pane--page .list-pane-body { overflow: visible; }
