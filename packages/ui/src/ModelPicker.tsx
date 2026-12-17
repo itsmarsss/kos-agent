@@ -108,6 +108,8 @@ function RouteModelPicker(): ReactElement | null {
       value={current}
       shown={names[current] ?? current}
       brief={briefModel(names[current] ?? current)}
+      // The id under the provider's name: the name is the provider's words, the id what runs.
+      tip={current}
       disabled={busy}
       options={[...choices.map((m) => (names[m] ? { value: m, label: names[m], hint: m } : { value: m, label: m })), MORE]}
       onChange={(model) => {
@@ -184,6 +186,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
         label={`This chat's model on ${choice.name}`}
         value={pick.model ?? ""}
         shown={pickLabel(choice, runs.model)}
+        {...(runs.model ? { tip: runs.model } : {})}
         // On a phone the thinking chip is gone: its level rides on the model's.
         brief={phone && efforts.length > 0 && runs.effort ? `${briefModel(pickLabel(choice, runs.model))} · ${runs.effort}` : briefModel(pickLabel(choice, runs.model))}
         disabled={!chat}

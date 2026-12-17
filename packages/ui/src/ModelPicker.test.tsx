@@ -74,6 +74,7 @@ describe("the API loop's chip by the provider's names", () => {
     render(<ModelPicker chat={chat()} />);
     const chip = await screen.findByRole("button", { name: "The model for thinking" });
     await waitFor(() => expect(chip.textContent).toContain("Claude Opus 4.8"));
+    expect(chip.getAttribute("title")).toBe("anthropic/claude-opus-4.8");
     fireEvent.click(chip);
     expect(options().slice(0, 3)).toEqual(["Claude Opus 4.8anthropic/claude-opus-4.8", "Llama 3.3 70Bmeta-llama/llama-3.3-70b", "mistral-large-2411"]);
   });
