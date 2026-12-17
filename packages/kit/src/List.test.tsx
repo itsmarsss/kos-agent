@@ -356,6 +356,16 @@ describe("useListKeys", () => {
     expect(verb).toHaveBeenCalledTimes(2);
   });
 
+  it("runs a page's verb once per press, never again for a key held down", () => {
+    const verb = vi.fn();
+    render(<Keyed verb={verb} />);
+    press("j");
+    press("o");
+    press("o", { repeat: true });
+    press("o", { repeat: true });
+    expect(verb).toHaveBeenCalledOnce();
+  });
+
   it("never fires while typing, with a modifier held, or for a focused button's own Enter", () => {
     const onOpen = vi.fn();
     render(<Keyed onOpen={onOpen} extra={<><input aria-label="Search" /><button type="button">Run now</button></>} />);

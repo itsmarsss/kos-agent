@@ -35,7 +35,7 @@ export interface ListKeys {
   /** Escape: says whether it shut or cleared something, so an unused Escape goes on to what is under it. */
   onEscape?: () => boolean;
   onEdit?: (id: string) => void;
-  /** A page's own keys, by the lowercase letter ("o" opens the chat behind a row) or a named key ("Delete" forgets a claim). */
+  /** A page's own keys, by the lowercase letter ("o" opens the chat behind a row) or a named key ("Delete" forgets a claim). Once per press: a key held down acts once, never again on what the list shows next. */
   verbs?: Readonly<Record<string, (id: string) => void>>;
   /** Off while the list is not the page's (a phone showing the pane as the page). */
   enabled?: boolean;
@@ -123,7 +123,8 @@ export function useListKeys(keys: ListKeys): void {
       } else if (key === "e" && !e.shiftKey) {
         handled = act(k.onEdit);
       } else if (!e.shiftKey && k.verbs && Object.hasOwn(k.verbs, key)) {
-        handled = act(k.verbs[key]);
+        // Held down, a verb is not pressed again: the row it acted on may be gone, and the next not read.
+        handled = e.repeat || act(k.verbs[key]);
       }
       if (handled) e.preventDefault();
     };

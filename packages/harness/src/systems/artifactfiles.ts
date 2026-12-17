@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { parse, parseFragment, serialize, type DefaultTreeAdapterMap } from "parse5";
 
-import { HTML_PAGE_MAX, PART_ID_RE, sheetErrors, type ArtifactKind, type SheetBook } from "@kos/shared";
+import { HTML_PAGE_MAX, PART_ID_RE, sheetErrors, type ArtifactKind, type PartAnchor, type SheetBook } from "@kos/shared";
 
 /**
  * An artifact's content as files, kept by path in its own folder, and the
@@ -638,6 +638,67 @@ export function partWords(changed: string[], before: ArtifactFiles, after: Artif
     return ["The whole document"];
   });
   return [...new Set(words)];
+}
+
+/**
+ * A place the owner points at, as KOS's own words read from the artifact's
+ * files, never the frame's: a slide by its place in the deck ("Slide 3"), a
+ * doc's section by its heading, a sheet's tab by its name with the range, a
+ * page's element as its id in words, "orders card (page part)". The heading and the names are the
+ * artifact's own words, shown to the owner as text. `present` is false once the place is gone (the
+ * slide taken out, the tab deleted, the id no longer on the page): a note on
+ * it is on a removed part. `path` is the file it lives in, for KOS to read
+ * and patch; `index` a slide's place, for the viewer to go to.
+ */
+export interface AnchorView {
+  label: string;
+  present: boolean;
+  path: string;
+  index?: number;
+}
+
+/** Which way of pointing each kind has: a deck's slides and a doc's sections by part, a sheet's tabs, a page's elements. */
+const ANCHOR_FOR: Record<ArtifactKind, "part" | "tab" | "el"> = { deck: "part", doc: "part", sheet: "tab", page: "el" };
+export const pointsBy = (kind: ArtifactKind): "part" | "tab" | "el" => ANCHOR_FOR[kind];
+/** The way a place points: by part, tab or element. */
+export const wayOf = (anchor: PartAnchor): "part" | "tab" | "el" => ("part" in anchor ? "part" : "tab" in anchor ? "tab" : "el");
+
+/**
+ * Why a place cannot be pointed at in this artifact, or undefined when it
+ * can: the way of pointing is the kind's own, and the place is there now.
+ * The words an id carries are the artifact's own text, so a place the
+ * artifact does not hold is never passed on.
+ */
+export function anchorRefusal(kind: ArtifactKind, files: ArtifactFiles, anchor: PartAnchor): string | undefined {
+  const way = wayOf(anchor);
+  if (ANCHOR_FOR[kind] !== way) return `a ${kind} is pointed at by ${ANCHOR_FOR[kind] === "part" ? (kind === "deck" ? "slide" : "section") : ANCHOR_FOR[kind] === "tab" ? "tab" : "element id"}`;
+  return describeAnchor(kind, files, anchor).present ? undefined : "that part is not in this artifact";
+}
+
+export function describeAnchor(kind: ArtifactKind, files: ArtifactFiles, anchor: PartAnchor): AnchorView {
+  if ("part" in anchor) {
+    const deck = kind === "deck";
+    const order = parsed(files[deck ? "deck.json" : "doc.json"]) as { slides?: unknown; sections?: unknown } | undefined;
+    const ids = deck ? order?.slides : order?.sections;
+    const at = Array.isArray(ids) ? ids.indexOf(anchor.part) : -1;
+    const path = `${deck ? "slides" : "sections"}/${anchor.part}.html`;
+    if (deck) return { label: at >= 0 ? `Slide ${at + 1}` : "A slide", present: at >= 0, path, ...(at >= 0 ? { index: at } : {}) };
+    const label = headingOf(files[path]) ?? (at === 0 ? "The header" : `Section ${anchor.part}`);
+    return { label: at >= 0 ? label : "A section", present: kind === "doc" && at >= 0, path };
+  }
+  if ("tab" in anchor) {
+    const book = parsed(files["book.json"]) as SheetBook | undefined;
+    const tab = kind === "sheet" ? book?.sheets?.find((t) => t.id === anchor.tab) : undefined;
+    // A range as a sheet writes one: "Costs!B4", or "B4" on a sheet of one tab.
+    const one = (book?.sheets?.length ?? 0) <= 1;
+    const name = tab?.name ?? anchor.tab;
+    const label = anchor.range ? (one ? anchor.range : `${name}!${anchor.range}`) : `Tab ${name}`;
+    return { label, present: tab !== undefined, path: "book.json" };
+  }
+  const present = Object.entries(files).some(([path, text]) => path.endsWith(".html") && [...elements(parse(text))].some((el) => el.attrs.some((a) => a.name === "id" && a.value === anchor.el)));
+  // An element's own id in words, with what it is: never bare, never in the shape of KOS's own "Slide 3".
+  const words = anchor.el.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim().toLowerCase();
+  return { label: `${words} (page part)`, present: kind === "page" && present, path: INDEX };
 }
 
 /** Each file's content as a short hash: the manifest's index, and what tells one version's files from another's. */

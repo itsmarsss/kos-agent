@@ -160,6 +160,86 @@ describe("handleApiRequest", () => {
     expect(body.suggestions).toEqual([]);
   });
 
+  it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {
+    // A new note in a project chat's own folder, judged so by its turn: the one kind a key may approve.
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Notes", type: "tracker" }).slug);
+    const plain = kernel.approvals.enqueue({ tool: "files.write", args: { path: "notes/new-plan.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: { beyond: null, reached: false, checkout: null } });
+    const elsewhere = kernel.approvals.enqueue({ tool: "files.write", args: { path: "notes/new-plan.md", content: "x" }, riskTier: "risky", assessed: { beyond: null, reached: false, checkout: null } });
+    // Raised before the turn's judgment was kept: nothing says it is safe, so only its button decides it.
+    const older = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
+    // Asked in a chat in Ask mode: no beyondAuto flag stored, but the turn judged it beyond Auto, and the host bars it.
+    const replaces = kernel.approvals.enqueue({ tool: "files.mv", args: { from: "a.md", to: "b.md" }, riskTier: "risky", assessed: { beyond: "replaces a file that is there", reached: false, checkout: null } });
+    const pays = kernel.approvals.enqueue({ tool: "browser.act", args: { open: "https://portal.example.com/checkout" }, riskTier: "risky" });
+    const held = kernel.approvals.enqueue({ tool: "files.read", args: { path: "y" }, riskTier: "risky", reason: "asked though the chat is in Auto: deletes a whole folder", beyondAuto: true });
+    const unknown = kernel.approvals.enqueue({ tool: "mcp.gone.thing", args: {}, riskTier: "risky" });
+    const scheduled = kernel.approvals.enqueue({ tool: "cron.schedule", args: { name: "x" }, riskTier: "risky" });
+    const res = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
+    const barred = new Map((res.body as { approvals: { id: number; barred: unknown }[] }).approvals.map((a) => [a.id, a.barred]));
+    expect(barred.get(plain.id)).toBeNull();
+    // The root chat has no folder of its own: nothing it writes is a key's.
+    expect(barred.get(elsewhere.id)).toMatchObject({ category: "other" });
+    expect(barred.get(older.id)).toMatchObject({ category: "unknown" });
+    expect(barred.get(replaces.id)).toMatchObject({ category: "deletes" });
+    expect(barred.get(pays.id)).toMatchObject({ category: "money" });
+    expect(barred.get(held.id)).toMatchObject({ category: "deletes" });
+    expect(barred.get(unknown.id)).toMatchObject({ category: "unknown" });
+    expect(barred.get(scheduled.id)).toMatchObject({ category: "permanent" });
+    // Its name in a list is KOS's, from the tool and its arguments.
+    const labels = new Map((res.body as { approvals: { id: number; label: string }[] }).approvals.map((a) => [a.id, a.label]));
+    expect(labels.get(pays.id)).toBe("Pay on portal.example.com");
+    expect(labels.get(plain.id)).toBe("Write notes/new-plan.md");
+  });
+
+  it("judges a yes from a key again as it is given, refusing one the host no longer finds safe, and leaves it asked", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Notes", type: "tracker" }).slug);
+    const asked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "drafts/keyed.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: { beyond: null, reached: false, checkout: null } });
+    const home = kernel.fileHome(garden.id).folder;
+    // The file appears between the list and the press.
+    mkdirSync(join(kernel.workspace.root, home, "drafts"), { recursive: true });
+    writeFileSync(join(kernel.workspace.root, home, "drafts", "keyed.md"), "already");
+    const res = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: asked.id, keyed: true } });
+    expect(res.body).toMatchObject({ ok: false });
+    expect((res.body as { message: string }).message).toMatch(/replaces a file that is there/);
+    expect(kernel.approvals.get(asked.id)?.status).toBe("pending");
+  });
+
+  it("approves a key's yes to a new file in the chat's own folder, and refuses one the turn raised after reading outside text", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Drafts", type: "tracker" }).slug);
+    const judged = { beyond: null, reached: false, checkout: null };
+    const fresh = kernel.approvals.enqueue({ tool: "files.write", args: { path: "plans/fresh.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: judged });
+    const ok1 = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: fresh.id, keyed: true } });
+    expect(ok1.body).toMatchObject({ ok: true });
+    const tainted = kernel.approvals.enqueue({ tool: "files.write", args: { path: "plans/other.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: judged, taint: [{ kind: "page", where: "example.com" }] });
+    const no = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: tainted.id, keyed: true } });
+    expect(no.body).toMatchObject({ ok: false });
+    expect(kernel.approvals.get(tainted.id)?.status).toBe("pending");
+  });
+
+  it("hands a key's yes to the turn waiting on it as create-only, and the mark is spent by that turn", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Sketches", type: "tracker" }).slug);
+    const asked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "ideas/new.md", content: "x" }, riskTier: "risky", conversationId: garden.id, waits: true, assessed: { beyond: null, reached: false, checkout: null } });
+    const waiting = kernel.approvals.waitFor(asked.id, 60_000);
+    const res = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: asked.id, keyed: true } });
+    expect(res.body).toMatchObject({ ok: true });
+    expect(await waiting).toBe("approved");
+    // The waiting turn reads the mark once, and runs the write create-only (GuardedTools).
+    expect(kernel.approvals.takeCreateOnly(asked.id)).toBe(true);
+    expect(kernel.approvals.takeCreateOnly(asked.id)).toBe(false);
+  });
+
+  it("refuses a decision on an ask past its time, lapsing it then, as the card's countdown said", async () => {
+    const asked = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
+    const later = Date.now() + (kernel.behaviour().approvalExpiryHours * 3_600_000) + 1000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      const res = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: asked.id } });
+      expect(res.body).toMatchObject({ ok: false, lapsed: true });
+      expect(kernel.approvals.get(asked.id)?.status).toBe("expired");
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("carries a suggestion in the inbox, and accepting it opens a chat while dismissing closes it", async () => {
     const a = kernel.suggestions.add("blueprint", "Make the pantry a module", "three pantry-shaped projects", "Promote pantry.");
     const b = kernel.suggestions.add("skill", "A digest skill", "done by hand four times");

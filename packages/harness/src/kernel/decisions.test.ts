@@ -6,7 +6,7 @@ import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
 import { Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
-  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, ...over };
+  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, assessed: null, ...over };
 }
 
 function deps(action: PendingAction | undefined, awaited: boolean, over: Partial<DecisionsDeps> = {}) {
@@ -360,5 +360,62 @@ describe("the consent a yes gives a job", () => {
     const always = deps(asked, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
     await new Decisions(always.d).approve(5, "owner", { remember: true, surface: "dashboard" });
     expect(kept).toEqual([rule]);
+  });
+});
+
+describe("an ask past its time", () => {
+  const late = { lapsesAt: (a: PendingAction) => a.requestedAt + 1000, now: () => pending().requestedAt + 1000 };
+
+  it("is refused a yes and lapses on the spot, nothing run", async () => {
+    const { d, log } = deps(pending(), false, late);
+    const r = await new Decisions(d).approve(5, undefined, { surface: "dashboard" });
+    expect(r).toMatchObject({ ok: false, lapsed: true });
+    expect(r.message).toMatch(/^#5 lapsed/);
+    expect(log).toContain("lapse:5:timeout");
+    expect(log.some((l) => l.startsWith("approve:") || l.startsWith("run:"))).toBe(false);
+  });
+
+  it("tells the chat it lapsed, as the sweep would", async () => {
+    const told: number[] = [];
+    const { d } = deps(pending(), false, { ...late, onLapsed: (a) => told.push(a.id) });
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard" });
+    expect(told).toEqual([5]);
+  });
+
+  it("is refused a no as well, and lapses rather than read as denied", async () => {
+    const { d, log } = deps(pending(), false, late);
+    const r = await new Decisions(d).deny(5, undefined, { surface: "dashboard" });
+    expect(r).toMatchObject({ ok: false, lapsed: true });
+    expect(log).toContain("lapse:5:timeout");
+    expect(log.some((l) => l.startsWith("deny:"))).toBe(false);
+  });
+
+  it("is decided as ever a moment before", async () => {
+    const { d, log } = deps(pending(), false, { ...late, now: () => pending().requestedAt + 999 });
+    expect((await new Decisions(d).approve(5, undefined, { surface: "dashboard" })).ok).toBe(true);
+    expect(log.some((l) => l.startsWith("lapse:"))).toBe(false);
+  });
+});
+
+describe("a yes from a key", () => {
+  it("runs a new file's write create-only, and marks the ask so a waiting turn does too", async () => {
+    const marked: number[] = [];
+    const ran: Record<string, unknown>[] = [];
+    const { d } = deps(pending({ tool: "files.write", args: JSON.stringify({ path: "notes/new.md", content: "x" }) }), false, {
+      registry: { execute: async (_tool, input) => (ran.push(input), { content: "wrote", isError: false }), secretSlots: () => undefined },
+    });
+    d.approvals.markCreateOnly = (id) => marked.push(id);
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
+    // No turn waits: this decision runs it create-only itself, and leaves no mark behind.
+    expect(marked).toEqual([]);
+    expect(ran[0]).toMatchObject({ path: "notes/new.md", createOnly: true });
+  });
+
+  it("marks the ask for a turn waiting on it, which runs the write itself", async () => {
+    const marked: number[] = [];
+    const { d } = deps(pending({ tool: "files.write", args: JSON.stringify({ path: "notes/new.md", content: "x" }) }), true);
+    d.approvals.markCreateOnly = (id) => marked.push(id);
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
+    expect(marked).toEqual([5]);
   });
 });

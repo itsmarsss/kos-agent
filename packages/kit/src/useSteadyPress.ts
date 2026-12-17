@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /** Where an element sits in the page's layout: its offsets up the chain, which neither a scroll nor a transform changes. */
 function layoutPlace(el: HTMLElement): string {
@@ -53,11 +53,12 @@ const RESTING_MS = 50;
  * like any other.
  */
 export function useSteadyPress(ref: RefObject<HTMLElement | null>, ms: number, key: unknown): () => boolean {
-  /** When it last arrived, changed or moved. */
-  const since = useRef(0);
+  /** When it last arrived, changed or moved: from its first render, so no press counts before its effects have run. */
+  const [born] = useState(() => Date.now());
+  const since = useRef(born);
   const place = useRef<string | undefined>(undefined);
-  // Arrived, or saying something else.
-  useEffect(() => {
+  // Arrived, or saying something else: stamped as it is committed, before any key or click can reach it.
+  useLayoutEffect(() => {
     since.current = Date.now();
   }, [key]);
   // Moved in the layout since the last render.

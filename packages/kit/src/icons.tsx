@@ -338,6 +338,14 @@ export const ChatIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** An arrow pointing into a dashed box: point at a part of an artifact for KOS. */
+export const PickIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M9 3H5a2 2 0 0 0-2 2v4M3 13v2M13 3h2M21 9V5a2 2 0 0 0-2-2" />
+    <path d="M11 11l10 3.5-4.3 1.7L15 21z" />
+  </Glyph>
+);
+
 /** Quoted words: lines of text with a rule at their side, as a quote is set. */
 export const QuoteIcon = ({ size = 12 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>

@@ -43,6 +43,8 @@ import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { Migrator } from "../systems/migrate.js";
 import { PageStore } from "../systems/pages.js";
+import { ArtifactNotes } from "../systems/artifactnotes.js";
+import { AskTurns } from "../systems/artifactask.js";
 import { createHttpModule } from "../tools/http.js";
 import { createMcpModule, readMcpConfig } from "../tools/mcp.js";
 import { createGoogleProvider } from "../google/connection.js";
@@ -231,6 +233,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const migrator = new Migrator(workspace.db, manifest);
   const config = new InstanceConfig(workspace.db);
   const pages = new PageStore(workspace.db, workspace, manifest);
+  const notes = new ArtifactNotes(workspace.db);
+  const askTurns = new AskTurns();
   const crons = new CronStore(workspace.db);
   const audit = new AuditLog(workspace.db, secrets);
   const runs = new RunsLog(workspace.db);
@@ -339,6 +343,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     manifest,
     migrator,
     pages,
+    notes,
+    askTurns,
     // Only where there is a Chrome to render in; without one the tool says so.
     ...(findChrome(undefined) ? { checkArtifact: (id: string, ask?: CheckAsk) => (kernelRef ? kernelRef.checker.tool(id, ask) : Promise.reject(new Error("KOS is still starting"))) } : {}),
     crons,
@@ -965,6 +971,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     migrator,
     config,
     pages,
+    notes,
+    askTurns,
     crons,
     spend,
     pending,

@@ -123,12 +123,15 @@ export {
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
   DETACHED_WORDS,
+  type AskBar,
+  type AskBarCategory,
   type AskDetached,
   type AskInput,
   type AskPlace,
   type AskRule,
   type AskView,
 } from "./ask.js";
+export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
 export {
   CHAT_COMMANDS,
@@ -280,6 +283,7 @@ export {
   type SheetColumnType,
   type SheetTab,
 } from "./artifacts.js";
+export { CELL_RANGE_RE, ELEMENT_ID_RE, anchorOf, namesKos, sameAnchor, type PartAnchor } from "./artifactanchor.js";
 export { EXPORT_FORMATS, EXPORT_WORDS, KIND_EXPORTS, exportName, isExportFormat, type ExportFormat } from "./artifactexport.js";
 export { ARTIFACT_FONTS, fontById, fontFaceCss, fontStackVars, type ArtifactFont, type FontFile, type FontRole } from "./artifactfonts.js";
 export { runningTail, type TurnEvent } from "./runningturn.js";
