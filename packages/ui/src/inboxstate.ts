@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, type RefObject } from "react";
+
 import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
 import { errorWords, kindWord, toolWords, usesSecret } from "@kos/shared";
 
@@ -172,4 +174,17 @@ export function askKeyVerdict(approved: boolean, s: AskKeyState): AskKeyVerdict 
   if (why) return { act: "button", why };
   if (s.busy || s.now - s.shownAt < ASK_SETTLE_MS) return { act: "wait" };
   return { act: "decide", id: s.openAsk.id, approved };
+}
+
+/**
+ * When the pane came to show what `says` names, stamped as it commits: a key
+ * that lands before the page's passive effects have run still finds the new
+ * ask just shown, never the time the one before it was.
+ */
+export function useShownSince(says: string): RefObject<number> {
+  const since = useRef(Date.now());
+  useLayoutEffect(() => {
+    since.current = Date.now();
+  }, [says]);
+  return since;
 }

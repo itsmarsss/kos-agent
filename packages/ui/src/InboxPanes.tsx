@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, type ReactElement, type ReactNode, type Ref } from "react";
 
 import {
   AlertIcon,
@@ -122,12 +122,18 @@ function KeyHint({ keys, children }: { keys: readonly string[]; children: ReactN
   );
 }
 
+/** The pane's press for a key: it decides only the ask it names. */
+export interface AskKeyPress {
+  press: (id: number, approved: boolean) => void;
+}
+
 export interface AskPaneProps extends PaneBase {
   w: Extract<Waiting, { kind: "ask" }>;
   deciding: ReadonlySet<number>;
   onDecide: (id: number, approved: boolean, remember?: boolean, code?: string) => void;
   onOpenBrowser?: (() => void) | undefined;
-  pressRef: Ref<AskPress | null>;
+  /** The open ask's press, named by the ask it decides, for the page's keys. */
+  pressRef: Ref<AskKeyPress | null>;
   /** What the last key pressed here came to, when it did not decide. */
   keyNote: string | null;
 }
@@ -143,6 +149,13 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
   const title = waitTitle(w);
   const onlyButton = buttonOnly(a);
   const headless = mode !== "page";
+  // A key decides this ask only when it names this ask: never one that has since taken its place.
+  const card = useRef<AskPress | null>(null);
+  useImperativeHandle(pressRef, () => ({
+    press: (id, approved) => {
+      if (id === a.id) card.current?.press(approved);
+    },
+  }));
   return (
     <DetailPane
       title={title}
@@ -175,7 +188,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
             onDecide={onDecide}
             bare
             headless={headless}
-            pressRef={pressRef}
+            pressRef={card}
             extra={
               /* A handoff in the owner's Chrome is theirs already: KOS's window has nothing of it to show. */
               a.tool === "browser.handoff" && !a.yours && onOpenBrowser ? (

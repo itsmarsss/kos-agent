@@ -265,6 +265,30 @@ describe("a press from the surface's keys", () => {
   });
 });
 
+describe("a press as the card commits", () => {
+  it("is not a decision before the card's effects have run, on arriving or on saying something else", async () => {
+    const { useLayoutEffect, useRef } = await import("react");
+    const { useSteadyPress } = await import("./useSteadyPress.js");
+    const seen: boolean[] = [];
+    function Probe({ say }: { say: string }) {
+      const box = useRef<HTMLDivElement>(null);
+      const steady = useSteadyPress(box, ASK_SETTLE_MS, say);
+      seen.push(steady());
+      useLayoutEffect(() => {
+        seen.push(steady());
+      });
+      return <div ref={box}>{say}</div>;
+    }
+    const { rerender } = render(<Probe say="one" />);
+    expect(seen).toEqual([false, false]);
+    settle();
+    seen.length = 0;
+    rerender(<Probe say="two" />);
+    // During the render it still says the old thing, which had sat still; by the layout phase the new words count from now.
+    expect(seen).toEqual([true, false]);
+  });
+});
+
 describe("a press on a card that has not sat still", () => {
   it("is not a decision until the card has been on screen a moment", () => {
     const { onDecide } = card();

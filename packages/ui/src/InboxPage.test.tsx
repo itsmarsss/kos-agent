@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useLayoutEffect, type ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASK_SETTLE_MS, clearToasts, ToastHost } from "@kos/kit";
 
 import { api, type InboxData, type PendingAction } from "./api.js";
 import { InboxPage, type InboxPageProps } from "./InboxPage.js";
+import { useShownSince } from "./inboxstate.js";
 
 /**
  * The Inbox as the owner uses it: one list of what waits, a row's pane with
@@ -230,6 +231,35 @@ describe("an ask, open", () => {
     // Decided on the phone, not here: the pane shuts rather than put another ask under the keys.
     rerender(page({ ...p, data: inbox({ approvals: [FILE, SECRET, SPEND].filter((a) => `ask:${a.id}` !== next) }) }));
     expect(pane()).toBeNull();
+  });
+
+  it("a pressed right after the next ask opens decides nothing", () => {
+    const onDecide = vi.fn();
+    const p = props({ onDecide, data: inbox({ approvals: [PLAIN, FILE] }) });
+    const { rerender } = render(page(p));
+    openRow("ask:31");
+    settle();
+    press("a");
+    rerender(page({ ...p, data: inbox({ approvals: [FILE] }) }));
+    expect(rowOf("ask:32").classList.contains("is-open")).toBe(true);
+    press("a");
+    expect(sent(onDecide)).toEqual([[31, true]]);
+  });
+
+  it("stamps when an ask was shown as it commits, before the page's passive effects run", () => {
+    const seen: number[] = [];
+    function Probe({ says }: { says: string }): ReactElement {
+      const since = useShownSince(says);
+      useLayoutEffect(() => {
+        seen.push(since.current);
+      });
+      return <span />;
+    }
+    const { rerender } = render(<Probe says="ask:31" />);
+    settle();
+    rerender(<Probe says="ask:32" />);
+    // Read in the same layout phase: the new ask's time, not the old one's.
+    expect(seen[1]! - seen[0]!).toBeGreaterThanOrEqual(ASK_SETTLE_MS);
   });
 
   it("after a decision that did not hold, shuts when the ask later lapses rather than open the next", () => {

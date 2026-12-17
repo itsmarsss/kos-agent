@@ -17,7 +17,6 @@ import {
   useListKeys,
   usePaneMode,
   When,
-  type AskPress,
   type ChipOption,
   type ListChoice,
   type StatusTone,
@@ -28,8 +27,8 @@ import { api, type FailingJob, type InboxData, type PendingAction } from "./api.
 import { useBackCloses } from "./backcloses.js";
 import { capWords } from "./blobstate.js";
 import { InboxDecided } from "./InboxDecided.js";
-import { AskPane, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
-import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitShown, waitTitle, type InboxSub, type WaitFilter, type Waiting } from "./inboxstate.js";
+import { AskPane, type AskKeyPress, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
+import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitShown, waitTitle, type InboxSub, useShownSince, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
 import { pendingView } from "./PendingAsk.js";
 
@@ -98,7 +97,7 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
   /** What the last a or d came to on the open ask, when it decided nothing. */
   const [keyNote, setKeyNote] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const press = useRef<AskPress | null>(null);
+  const press = useRef<AskKeyPress | null>(null);
   const mode = usePaneMode();
   const now = useNow(TICK_MS);
 
@@ -112,12 +111,9 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
   const busy = useMemo(() => new Set([...deciding, ...denying]), [deciding, denying]);
 
   /** When the pane came to show what it shows: a new row, or the same ask saying something else. */
-  const shownAt = useRef(0);
   const openSays = open?.kind === "ask" ? `${open.key}\n${open.ask.tool}\n${open.ask.args}\n${open.ask.title ?? ""}\n${open.ask.summary ?? ""}` : (shown ?? "");
-  useEffect(() => {
-    shownAt.current = Date.now();
-    setKeyNote(null);
-  }, [openSays]);
+  const shownAt = useShownSince(openSays);
+  useEffect(() => setKeyNote(null), [openSays]);
 
   /** The focus onto a row, once the list is drawn again. */
   const focusFrame = useRef(0);
@@ -242,7 +238,7 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
     if (verdict.act === "open") openRow(verdict.key);
     else if (verdict.act === "button") setKeyNote(verdict.why);
     else if (verdict.act === "wait") setKeyNote("Just shown. Read it, then press again.");
-    else if (verdict.act === "decide") press.current?.press(verdict.approved);
+    else if (verdict.act === "decide") press.current?.press(verdict.id, verdict.approved);
   };
   useListKeys({
     ids,
