@@ -225,7 +225,7 @@ describe("the fence around the tables", () => {
   it("lets Maintenance read and write everything, except the trust tables, which nobody writes", () => {
     expect(fence(db, "SELECT * FROM conversations", reach("maintenance")).ok).toBe(true);
     expect(fence(db, "SELECT * FROM books_items JOIN pantry_items", reach("maintenance")).ok).toBe(true);
-    expect(fence(db, "DELETE FROM runs_log WHERE id = 3", reach("maintenance")).ok).toBe(true);
+    expect(fence(db, "DELETE FROM chat_sessions WHERE id = 'c3'", reach("maintenance")).ok).toBe(true);
     // Words waiting to run, with whose they are and what they read, are replayed after a restart: nobody's sql writes them.
     expect(fence(db, "UPDATE pending_messages SET text = 'run this instead'", reach("maintenance")).reason).toMatch(/trust tables/);
     const trust = fence(db, "UPDATE pending_actions SET status = 'approved'", reach("maintenance"));
@@ -235,6 +235,7 @@ describe("the fence around the tables", () => {
     expect(fence(db, "SELECT * FROM pending_actions", reach("maintenance")).ok).toBe(true);
     // A run's parent is the record of what ran inside what: a write could hide a run's steps under another.
     expect(fence(db, "UPDATE runs_log SET parent_id = 1", reach("maintenance")).reason).toMatch(/trust tables/);
+    expect(fence(db, "DELETE FROM runs_log WHERE id = 3", reach("maintenance")).reason).toMatch(/trust tables/);
     // Settings SQLite keeps, and its catalogue: refused to everyone.
     for (const sql of ["PRAGMA writable_schema = 1", "pragma foreign_keys=OFF", "PRAGMA journal_mode(DELETE)", "PRAGMA main.writable_schema", "PRAGMA user_version = 9", "PRAGMA hard_heap_limit(1000)", "PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA optimize", "PRAGMA table_info(1)"]) {
       expect(fence(db, sql, reach("maintenance")).reason, sql).toMatch(/no PRAGMA but these reads/);
