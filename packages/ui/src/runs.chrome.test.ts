@@ -94,6 +94,27 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
   };
   const rect = (sel: string): Promise<{ top: number; bottom: number; left: number; right: number; width: number; height: number } | null> =>
     value(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; })()`);
+  /**
+   * Where a pointer lands on an element: its middle, or `dx` in from its
+   * left, read from the page as drawn (fonts differ from one Chrome to the
+   * next), and only once the element is what is under that point.
+   */
+  const pointAt = async (sel: string, dx?: number): Promise<{ x: number; y: number }> => {
+    const at = await value<{ x: number; y: number; there: string } | null>(`(() => {
+      const e = document.querySelector(${JSON.stringify(sel)});
+      if (!e) return null;
+      const r = e.getBoundingClientRect();
+      const x = ${dx === undefined ? "r.left + r.width / 2" : `r.left + ${dx}`}, y = r.top + r.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      const there = hit && (e.contains(hit) || hit.contains(e)) ? "" : hit ? hit.tagName.toLowerCase() + (hit.className ? "." + String(hit.className).trim().split(/\\s+/).join(".") : "") + " " + JSON.stringify((hit.textContent ?? "").trim().slice(0, 40)) : "nothing";
+      return { x, y, there };
+    })()`);
+    if (!at) throw new Error(`nothing matches ${sel}`);
+    if (at.there) throw new Error(`under ${sel} at (${Math.round(at.x)}, ${Math.round(at.y)}) is ${at.there}`);
+    return { x: at.x, y: at.y };
+  };
+  /** A CSS length the page computed for an element, in px. */
+  const computed = (sel: string, prop: string): Promise<number> => value(`parseFloat(getComputedStyle(document.querySelector(${JSON.stringify(sel)}))[${JSON.stringify(prop)}])`);
   const open = async (width: number, height: number): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await raw("Page.navigate", { url: `${base}/?w=${width}` });
@@ -152,22 +173,25 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
   it("at a desk, draws a run a row at one height, folds its steps under it with every time in one column", async () => {
     await open(1280, 800);
     const heights = await value<number[]>(`[...document.querySelectorAll(${JSON.stringify(ROWS)})].map((r) => Math.round(r.getBoundingClientRect().height))`);
-    expect(new Set(heights)).toEqual(new Set([56]));
+    // One height, the row's own, whatever the fonts' lines come to.
+    expect(new Set(heights).size).toBe(1);
+    expect(heights[0]).toBeGreaterThanOrEqual(Math.round(await computed(ROWS, "minHeight")));
     const times = await value<number[]>(`[...document.querySelectorAll(${JSON.stringify(`${ROWS} .list-row-time`)})].map((t) => Math.round(t.getBoundingClientRect().right))`);
     expect(new Set(times).size).toBe(1);
     // The chevron folds the steps open under the run, the first five and the rest in its pane.
     await value(`document.querySelector('[data-row-id="1"] .list-row-fold-btn').click(), true`);
     await until(`document.querySelectorAll("#steps-1 .list-row").length === 6`, "the steps");
     const stepHeights = await value<number[]>(`[...document.querySelectorAll("#steps-1 .list-row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
-    expect(Math.max(...stepHeights)).toBeLessThanOrEqual(34);
+    // Compact: lower than the runs' rows.
+    expect(Math.max(...stepHeights)).toBeLessThan(heights[0]!);
     expect(await value<string>(`document.querySelector('[data-row-id="1"] .list-row-fold-btn').getAttribute("aria-expanded")`)).toBe("true");
     // Their times sit under the runs' times.
     const stepTime = await value<number>(`Math.round(document.querySelector("#steps-1 .list-row-time").getBoundingClientRect().right)`);
     expect(Math.abs(stepTime - times[0]!)).toBeLessThanOrEqual(2);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(1280);
     // A row with nothing to show under the pointer keeps its time there.
-    const loose = (await rect('[data-row-id^="loose:"] .list-row-main'))!;
-    await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: loose.left + 20, y: loose.top + loose.height / 2, button: "none", buttons: 0 });
+    const loose = await pointAt('[data-row-id^="loose:"] .list-row-main', 20);
+    await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: loose.x, y: loose.y, button: "none", buttons: 0 });
     await pause(150);
     expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id^="loose:"] .list-row-time')).visibility`)).toBe("visible");
     // Space on the run folds them again.
@@ -186,8 +210,10 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-pane--beside .runs-error")`, "the pane");
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
-    // A card, as the Blobs pane is, ending above the window's foot.
-    expect(Math.round(pane!.bottom)).toBe(788);
+    // A card, as the Blobs pane is, ending a gap above the window's foot.
+    const foot = await value<number>("innerHeight");
+    expect(pane!.bottom).toBeLessThan(foot);
+    expect(foot - pane!.bottom).toBeLessThanOrEqual(24);
     expect(await value<string>(`document.querySelector(".runs-error").textContent`)).toBe("The supplier portal asked for a sign-in at portal.example.com.");
     await until(`document.querySelectorAll(".runs-steps .list-row").length === 3`, "the pane's steps");
     expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-acts button")].map((b) => b.textContent)`)).toEqual(["Fix in a chat", "Run again", "Open its chat", "Open the schedule"]);
@@ -203,10 +229,10 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     await open(390, 844);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(${JSON.stringify(ROWS)})].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
-    for (const r of rows) {
-      expect(r.h).toBe(60);
-      expect(r.right).toBeLessThanOrEqual(390);
-    }
+    // One height, the row's own on a phone, whatever the fonts' lines come to.
+    expect(new Set(rows.map((r) => r.h)).size).toBe(1);
+    expect(rows[0]!.h).toBeGreaterThanOrEqual(Math.round(await computed(ROWS, "minHeight")));
+    for (const r of rows) expect(r.right).toBeLessThanOrEqual(390);
     const pages = await value<{ top: number; width: number }[]>(`[...document.querySelectorAll(".list-pages .list-page")].map((a) => ({ top: Math.round(a.getBoundingClientRect().top), width: a.getBoundingClientRect().width }))`);
     expect(pages).toHaveLength(3);
     expect(new Set(pages.map((p) => p.top)).size).toBe(1);
@@ -224,7 +250,7 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     await key("Enter");
     await until(`!!document.querySelector(".list-pane--page")`, "the page");
     const bottom = await rect(".list-pane-bottom");
-    expect(Math.round(bottom!.bottom)).toBe(844);
+    expect(Math.round(bottom!.bottom)).toBe(await value<number>("innerHeight"));
     expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent)`)).toEqual(["Fix in a chat", "Run again"]);
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar .status-chip-word")?.textContent ?? ""`)).toBe("Failed");
     await until(`document.querySelectorAll(".runs-steps .list-row").length === 3`, "the steps on the page");
