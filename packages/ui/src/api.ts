@@ -2028,13 +2028,6 @@ export const api = {
     post<{ text: string; to: string }>("/api/crons/template/preview", { id, ...(template ? { template } : {}) }),
   forgetCronPermissions: (id: number) =>
     post<{ id: number; cleared: number }>("/api/crons/forget-permissions", { id }),
-  failed: (limit = 100) => get<RunRecord[]>(`/api/failed?limit=${limit}`),
-  runs: (limit = 100, failedOnly = false) =>
-    get<RunRecord[]>(
-      `/api/runs?limit=${limit}${failedOnly ? "&failed=1" : ""}`,
-    ),
-  activity: (limit = 100) =>
-    get<{ tools: AuditRecord[] }>(`/api/activity?limit=${limit}`),
   /** One call with its result, which the list leaves out. */
   call: (id: number) => get<AuditRecord>(`/api/activity/call?id=${id}`),
   /** One run, by its id. */

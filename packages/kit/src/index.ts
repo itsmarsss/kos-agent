@@ -42,7 +42,7 @@ export { Countdown, QuoteLine, quoteSource, Card, Chips, Collapse, Count, type C
 export { EmptyState, listState, noMatchWords, type EmptyStateProps, type ListState } from "./EmptyState.js";
 export { When } from "./When.js";
 export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
-export { GroupHead, ListHead, NotFound, PaneHead, SearchField, TableGroup, TableHead, type Column } from "./PageParts.js";
+export { GroupHead, ListHead, NotFound, PaneHead, SearchField, type Column } from "./PageParts.js";
 export { Crumbs, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps } from "./AskCard.js";
