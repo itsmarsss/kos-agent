@@ -22,7 +22,7 @@ import { VoiceInput } from "./VoiceInput.js";
 
 import { ContextMeter } from "./ContextMeter.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
-import { AgentPanel } from "./AgentPanel.js";
+import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
 import { Gutter } from "./Gutter.js";
 import { NewProjectDialog } from "./NewProjectDialog.js";
@@ -859,6 +859,8 @@ export function ChatsPage({
    * schedule are the panel's business.
    */
   const agentThread = agent ? conversations.find((c) => c.id === `agent:${agent.name}`) : undefined;
+  /** The blob's state and verbs, from its panel, for the bar over its chats. */
+  const [blobBar, setBlobBar] = useState<BlobControls | null>(null);
   const agentInstances = useMemo(
     () => (agent ? conversations.filter((c) => c.blob === agent.name && !c.archived).sort(byAttention) : []),
     [agent, conversations],
@@ -1043,8 +1045,10 @@ export function ChatsPage({
   const pageW = useWidthOf(root);
   const panelFits = pageW === 0 || pageW > PANEL_ROOM;
   /** The panel as drawn, and as wide as a drag may take it: the chat keeps its room beside it. */
-  const panelShownW = panelWidthFor(panelW, pageW, collapsed ? 0 : railW, PANEL_W.min);
-  const panelMaxW = panelWidthFor(PANEL_W.max, pageW, collapsed ? 0 : railW, PANEL_W.min);
+  /** No rail: shut by the owner, or a blob's page, whose chats are in its panel. */
+  const shut = (collapsed || agent !== undefined) && !narrow;
+  const panelShownW = panelWidthFor(panelW, pageW, shut ? 0 : railW, PANEL_W.min);
+  const panelMaxW = panelWidthFor(PANEL_W.max, pageW, shut ? 0 : railW, PANEL_W.min);
   const drawer = usePanelDrawer(root, panelFits);
   const panelShown = panelFits ? panelOpen : drawer.open;
   const togglePanel = (): void => (panelFits ? rememberPanel() : drawer.toggle());
@@ -1648,8 +1652,8 @@ export function ChatsPage({
       </li>
   );
 
-  /** The list's show/hide, wherever the view is: a thread's head, or the landing. */
-  const listToggle = (
+  /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
+  const listToggle = agent ? undefined : (
     <IconButton
       className={`chats-toggle ${collapsed && !narrow ? "" : "is-on"}`}
       label={narrow ? "Show chats" : collapsed ? "Show the chat list" : "Hide the chat list"}
@@ -1664,7 +1668,7 @@ export function ChatsPage({
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
       <div
-        className={`chats ${collapsed && !narrow ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${active || composing ? "has-view" : ""} ${listOpen ? "is-list-open" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
+        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${active || composing ? "has-view" : ""} ${listOpen ? "is-list-open" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
         ref={root}
         style={{ "--rail-w": `${railW}px`, "--panel-w": `${panelShownW}px` } as CSSProperties}
       >
@@ -1813,55 +1817,8 @@ export function ChatsPage({
             </div>
           </aside>
         ) : agent ? (
-          /* The agent's own rail: its thread above, the chats it runs inside
-             projects below. Back is the way out. */
-          <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
-            <div className="chats-list-head">
-              <button type="button" className="chats-back" onClick={agent.onBack}>
-                <ChevronLeft size={14} />
-                All blobs
-              </button>
-              <div className="chats-project-head">
-                <span className="chats-project-name">{agentThread?.title ?? agent.name}</span>
-                <span className="chats-project-sub">A blob</span>
-              </div>
-            </div>
-            <div className="chats-pinned">
-              {agentThread && (
-                <a
-                  className={`chats-root ${agentThread.id === activeId ? "is-active" : ""}`}
-                  href={hrefOf(agentThread)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpen(agentThread.id);
-                  }}
-                >
-                  <Face seed={agent.name} size={26} mood={moodOf(agentThread.activity)} />
-                  <span className="chats-root-text">
-                    <span className="chats-root-title">
-                      {agentThread.title}
-                      <ThreadDot live={progress[agentThread.id]} chat={agentThread} waiting={waitingOn.has(agentThread.id)} />
-                      <QueuedMark n={agentThread.queued} />
-                    </span>
-                    <span className="chats-root-sub">Its own chat: talk to it here, and its schedule runs here</span>
-                  </span>
-                </a>
-              )}
-              <div className="label chats-group-head">
-                <span>Asked by projects</span>
-              </div>
-              <ul className="chats-flat">
-                {/* Its work for each project that asked: the blob's threads,
-                    listed here and not among the project's chats. Each carries
-                    the blob's own name, so the row is named for the project
-                    that asked: that is what tells them apart. */}
-                {agentInstances.map((c) => renderChat(c, c.projectSlug ? projectName(c.projectSlug) : c.title))}
-                {agentInstances.length === 0 && (
-                  <li><EmptyState variant="inline" loading={loading} className="chats-empty">No project has asked it for help yet. A project's orchestrator can ask it, and its work shows here.</EmptyState></li>
-                )}
-              </ul>
-            </div>
-          </aside>
+          /* No rail, but its place in the grid kept at 0 px, so the thread and the panel stay in their columns. */
+          narrow ? null : <div className="chats-rail-none" aria-hidden="true" />
         ) : (
           <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
             {/* On a phone the list is the page until a chat is open: it has the page's bar, and the menu in it. */}
@@ -2380,7 +2337,11 @@ export function ChatsPage({
                 facts.push({ label: "Started", value: <When at={active.createdAt} /> }, { label: "Last active", value: <When at={active.updatedAt} /> });
                 const waiting = waitingOn.has(active.id) || active.activity === "needs-you";
                 // One chip, by what matters most: it waits on you, it works, it failed, it read text you did not write (its trust is in the card), it browses.
-                const status = waiting
+                // A blob's own thread says the blob's state, as its list row and panel do.
+                const blobStatus = agent && active.id === agentThread?.id && blobBar?.chip ? blobBar.chip : undefined;
+                const status = blobStatus
+                  ? blobStatus
+                  : waiting
                   ? ({ tone: "needs" } as const)
                   : active.activity === "working" || turnRunningHere
                     ? ({ tone: "working" } as const)
@@ -2423,7 +2384,12 @@ export function ChatsPage({
                       ),
                     }}
                     {...(kosOwn ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
+                    {...(agent && blobBar
+                      ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} disabled={blobBar.running} onConfirm={blobBar.remove} /> }
+                      : {})}
                     menu={[
+                      ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
+                      ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
                       { label: editing ? "Close settings" : "Configure…", act: () => setEditing((v) => !v) },
                       ...(kosOwn
                         ? []
@@ -2444,6 +2410,12 @@ export function ChatsPage({
                     ]}
                     actions={
                       <>
+                        {/* Wide enough, in the row; narrow, in the ⋯ (the menu's narrow item). */}
+                        {agent && blobBar?.run && (
+                          <button type="button" className="btn btn--sm page-bar-wide" disabled={blobBar.running} onClick={blobBar.run}>
+                            {blobBar.running ? "Running…" : "Run now"}
+                          </button>
+                        )}
                         {(project || agent) && (
                           <IconButton
                             className={`chats-panel-toggle ${panelShown ? "is-on" : ""}`}
@@ -2965,6 +2937,21 @@ export function ChatsPage({
             onError={agent.onError}
             onNotice={onNotice}
             onRemoved={agent.onRemoved}
+            crons={crons}
+            chats={{
+              ...(agentThread ? { own: agentThread } : {}),
+              asked: agentInstances.map((c) => ({ chat: c, project: c.projectSlug ? projectName(c.projectSlug) : c.title })),
+              ...(activeId ? { activeId } : {}),
+              onOpen,
+              // The marks its rail gave each chat: live, waiting on you, unread, queued.
+              mark: (c) => (
+                <>
+                  <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />
+                  <QueuedMark n={c.queued} />
+                </>
+              ),
+            }}
+            onControls={setBlobBar}
             hidden={!panelShown}
             modal={drawer.open}
             onClose={drawer.close}
@@ -2973,7 +2960,7 @@ export function ChatsPage({
         )}
 
         {/* The columns are the owner's to size. The handles sit in the gaps. */}
-        {!narrow && (
+        {!narrow && !agent && (
           <Gutter
             className="chats-gutter--rail"
             label="the chat list"

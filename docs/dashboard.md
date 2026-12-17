@@ -369,23 +369,54 @@ status control, is the reversible way to set one aside.
 
 ## Blobs
 
-The blobs, KOS's standing helpers, one row each, with its face: a blob drawn from its
+The blobs, KOS's standing helpers, a row each on the kit's list
+([components.md](components.md), Lists): its face (a blob drawn from its
 name that glances about while it works, bounces when it needs you, droops
-on an error and sleeps when paused. Then what it is for, its schedule or
-"on request", what it is up to (working now, waiting on you, its last turn
-failed, or the last thing it said), and when it runs next and last ran. A
-row opens the blob's own page: its thread in the middle, where you talk to
-it and where its schedule runs; the chats it has inside projects in the
-rail; and beside the thread its schedule and its folder, with Run now,
-Pause or Resume, Edit (its file as a form: its face, name and what it is
-for; the brief; the tool families it may reach as a list to tick, whether
-its memory is its own, the model class; the schedule as choices, read
-back in words, and the prompt for each run), the folder's contents with
-Open in Files, and Delete (two presses), which removes the file and the
+on an error and sleeps when paused), its name, what it is for and when it
+runs, then its state (Working, Needs you, Failed, Paused) and when it
+last ran (its schedule's last run, failed or not; a blob with no schedule,
+when it last spoke). One reading of its state (`blobstate.ts`) is said by
+the row, the pane's head, its Now line and its Last run, and the blob
+page's bar; those working, then waiting, then failed come first, the rest
+by name. Under the pointer Open its chat, Run now (a play) and Pause or
+Resume (a play after a bar) take the time's place. The search is the
+bar's, Escape in it clearing it and going back to the list; the filters
+are All, Working, Needs you (failed ones too) and On a schedule (paused
+ones too), each counting what the search leaves, a filter with none
+quieter. A row opens its pane:
+what it is doing now (working, waiting on you, its last turn or run failed, or
+the last thing it said), its schedule, next and last run, how it reports
+and its model, its reach, its last runs as rows with their state and how
+long each took, then Run now (a toast that says how the run went once it
+has: the run route answers when the run is done; its error cut to a line,
+the whole of it in the chat), Open its chat, Pause or Resume, and Edit in
+the head as the blob page has it (on a phone, Pause and Edit in the bar's
+⋯; Edit is its file as a form: its
+face, name and what it is for; the brief; the tool families it may reach
+as a list to tick, whether its memory is its own, the model class; the
+schedule as choices, read back in words, and the prompt for each run), and
+Delete at the pane's foot, which asks first, removes the file and the
 schedule, leaves the thread as an ordinary chat, and keeps the folder if
-the blob made anything in it. New blob writes one by hand; asking KOS in a
-chat is the usual way. A file under `blobs/` that does not read as a
-blob is listed with the reason. See docs/blobs.md.
+the blob made anything in it. Chosen rows (x, or a press on the face)
+swap the filters for the verbs that apply (Pause, Resume, the one for
+more of them first) and Delete; each blob is its own call, so a pause
+says how many went and why the rest did not, with Undo for those that
+went, and a delete says how many went and keeps the rest chosen. Delete
+waits while a blob's run started here is going. The keys are
+the list's: j and k (Shift to choose on the way), Enter, Space, x, e to
+edit, o to open its chat, Escape. Open its chat goes to the blob's own page, with no
+chat rail: its thread, where you talk to it and where its schedule runs,
+under a bar that says the blob's state in a word and holds Run now, with
+Edit and Delete in its ⋯; and beside the thread its panel in the project
+panel's sections: its head (its state, what it is up to, Open in Files and
+Edit), Schedule (when it runs, Next and Last run apart, and Pause; Run
+now is the bar's), Chats (its own, then each one a project asked it for,
+each with its rail's live marks), its folder
+as tall as its files, its artifacts, its reach, and Delete at the foot. New
+blob writes one by hand; asking KOS in a chat is the usual way. A file
+under `blobs/` that does not read as a blob is listed apart, with the
+reason, counted in the bar and All, reached by j and k, gone under a
+filter or a search it does not match, and opens the file. See docs/blobs.md.
 
 ## Files
 

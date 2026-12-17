@@ -1,77 +1,157 @@
-import { m } from "motion/react";
-import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { card, EmptyState, Face, moodOf, PageBar, stagger, StatusPill } from "@kos/kit";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import {
+  BulkBar,
+  ChatFlags,
+  ChatIcon,
+  Count,
+  DetailPane,
+  EditIcon,
+  EmptyState,
+  Face,
+  Facts,
+  FilterBar,
+  IconButton,
+  ListLayout,
+  listState,
+  moodOf,
+  PageBar,
+  PaneSection,
+  PauseIcon,
+  PlayIcon,
+  ResumeIcon,
+  Row,
+  RowGroup,
+  RowsLoading,
+  StatusChip,
+  StatusPill,
+  Tag,
+  toast,
+  useChoice,
+  useListKeys,
+  usePaneMode,
+  When,
+  type ChipOption,
+} from "@kos/kit";
+import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
-import { api, type AgentInfo, type InvalidAgent } from "./api.js";
+import { api, type AgentInfo, type CronJob, type InvalidAgent } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
+import { lastRunFact, useRunNow } from "./blobparts.js";
+import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
+import { ConfirmButton } from "./kit.js";
 import { hrefFor } from "./routes.js";
-import { errorWords, momentWords, stateOfRun, timeWords } from "@kos/shared";
 import { scheduleWords } from "./schedule.js";
-import { lastRunWords } from "./schedulewords.js";
+import { groupsOf } from "./ToolPicker.js";
 
 /**
- * The blobs, each with what it is up to.
+ * The blobs, a row each, its live state first.
  *
  * A blob is a folder under blobs/, and KOS makes them from a request. This
- * list is where the owner sees them all at once: the face, what it is for,
- * what it last said or is doing now, and when it runs next. A row opens the
- * agent's own page, its thread in the middle and its file beside it, so
- * the Chats tab stays the owner's own chats.
+ * list is who works for the owner: the face, what it does and when it runs,
+ * and at the right whether it is working, waiting on the owner, failed or
+ * paused, and when it last ran. Those at work or waiting come first. A row
+ * opens its pane (what it is doing now, its schedule, its last runs, Run
+ * now, Pause); Open its chat goes to its own page, its thread beside the
+ * panel, so the Chats tab stays the owner's own chats.
  */
 
 export interface AgentsPageProps {
   /** "new" opens the editor for a blank agent. */
   open?: string;
   onOpen: (agent?: string) => void;
-  onNotice: (text: string) => void;
   /** Something changed that the rest of the app lists: a thread, a job. */
   onChanged: () => void;
+  /** The schedules, for each blob's last runs. */
+  crons?: readonly CronJob[];
 }
 
 const POLL_MS = 5000;
 
-/** A line of markdown as the words alone: no emphasis marks, no code ticks, no heading hashes. */
-function plain(text: string): string {
-  return text.replace(/[*_`]+/g, "").replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim();
-}
-
-/** One line on what it is up to: doing now beats said last. */
-export function upTo(a: AgentInfo): string {
-  // A host from before the list said what an agent was up to sends no thread.
-  const t = a.thread ?? { activity: "idle" as const, lastSaid: null, updatedAt: a.updatedAt, unread: false, id: a.conversationId };
-  if (t.activity === "working") return "Working now…";
-  if (t.activity === "needs-you") return "Waiting on you";
-  if (t.activity === "error") return `Its last turn failed${t.lastError ? `: ${errorWords(t.lastError)}` : ""}`;
-  // Its schedule's last run, judged by its steps: a reply of "Done." over steps that all failed is no news to quote.
-  const run = a.job?.lastOutcome;
-  if (run && stateOfRun(run.status) === "failed") return `Its last run failed: ${errorWords(run.error)}`;
-  if (t.lastSaid) return `${run?.status === "partial" ? "With errors: " : ""}“${plain(t.lastSaid)}” · ${timeWords(t.updatedAt)}`;
-  return "Nothing said yet";
-}
-
-/** One line on when it runs. */
+/** When it runs, in a few words: its schedule, or when asked; paused said after. */
 export function runsWhen(a: AgentInfo): string {
   if (!a.job) return "When asked";
-  if (!a.job.enabled) return `Off · ${scheduleWords(a.job.schedule)}`;
-  const next = a.job.nextRunAt ? `Next ${momentWords(a.job.nextRunAt)}` : scheduleWords(a.job.schedule);
-  return `${next} · ${a.job.lastRunAt ? `last run ${lastRunWords(a.job.lastRunAt)}` : "never run"}`;
+  return a.job.enabled ? scheduleWords(a.job.schedule) : `${scheduleWords(a.job.schedule)} · paused`;
+}
+
+export type BlobFilter = "all" | "working" | "needs" | "scheduled";
+
+/** A blob as the list reads it: its schedule's job, its last run, its state. */
+export interface BlobView {
+  blob: AgentInfo;
+  job: CronJob | undefined;
+  last: LastRun | null;
+  state: BlobState;
+}
+
+export function viewOf(a: AgentInfo, crons: ReadonlyMap<number, CronJob>): BlobView {
+  const job = a.job ? crons.get(a.job.id) : undefined;
+  const last = lastRunOf(a, job);
+  return { blob: a, job, last, state: blobStateOf(a, last, job) };
+}
+
+/** Why a promise was turned down, in words. */
+const reasonOf = (r: PromiseRejectedResult): string => (r.reason instanceof Error ? r.reason.message : String(r.reason));
+
+const matches = (words: string, query: string): boolean => words.toLowerCase().includes(query.trim().toLowerCase());
+
+/** Whether a blob passes a filter and the words searched for. Needs you holds the failed too: both wait on the owner. */
+export function blobShown(v: BlobView, filter: BlobFilter, query: string): boolean {
+  const a = v.blob;
+  if (query.trim() && !matches(`${a.name} ${titleOf(a.name)} ${a.description}`, query)) return false;
+  if (filter === "working") return v.state === "working";
+  if (filter === "needs") return v.state === "needs" || v.state === "failed";
+  if (filter === "scheduled") return Boolean(a.job);
+  return true;
+}
+
+/** Working first, then waiting on the owner, then failed, then the rest; by name within each. */
+export function byState(a: BlobView, b: BlobView): number {
+  return STATE_RANK[a.state] - STATE_RANK[b.state] || titleOf(a.blob.name).localeCompare(titleOf(b.blob.name));
+}
+
+/** When a row says it last did something: its last run, or for a blob with no schedule, when it last spoke. */
+export function rowTime(v: BlobView): number | null {
+  if (v.last?.at) return v.last.at;
+  if (!v.blob.job && v.blob.thread?.lastSaid) return v.blob.thread.updatedAt;
+  return null;
 }
 
 /**
- * The last listing, kept across mounts. Coming back to the index from a
- * blob's page mounted it empty, showed "Loading…" and then staggered the
- * rows in once the fetch landed: a page that arrived in two steps beside
- * every other page's one. It arrives with what it last showed, and the
- * fetch refreshes that in place; the entrance plays on the first visit.
+ * The last listing, kept across mounts: coming back from a blob's page shows
+ * what it last showed, and the fetch refreshes it in place.
  */
 let remembered: { agents: AgentInfo[]; invalid: InvalidAgent[] } | null = null;
 
-export function AgentsPage({ open, onOpen, onNotice, onChanged }: AgentsPageProps): ReactElement {
+export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPageProps): ReactElement {
   const [agents, setAgents] = useState<AgentInfo[] | null>(remembered?.agents ?? null);
   const [invalid, setInvalid] = useState<InvalidAgent[]>(remembered?.invalid ?? []);
   const [error, setError] = useState<string | null>(null);
-  const [firstVisit] = useState(remembered === null);
+  const [filter, setFilter] = useState<BlobFilter>("all");
+  const [query, setQuery] = useState("");
+  /** The blob in the pane. */
+  const [shown, setShown] = useState<string | null>(null);
+  /** Where the keys are. */
+  const [current, setCurrent] = useState<string | null>(null);
+  const [editing, setEditing] = useState<AgentInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyNow = useRef(false);
+  busyNow.current = busy;
+  /** An Undo pressed while something else is going: it runs as soon as that is done, not never. */
+  const queued = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (busy || !queued.current) return;
+    const next = queued.current;
+    queued.current = null;
+    next();
+  }, [busy]);
+  const whenFree = (work: () => void): void => {
+    if (busyNow.current) queued.current = work;
+    else work();
+  };
+  const list = useRef<HTMLDivElement>(null);
+  const mode = usePaneMode();
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -93,70 +173,515 @@ export function AgentsPage({ open, onOpen, onNotice, onChanged }: AgentsPageProp
     return () => clearInterval(t);
   }, [load]);
 
+  const { running, run: runNow } = useRunNow(() => {
+    void load();
+    onChanged();
+  });
+  const cronMap = useMemo(() => cronsById(crons), [crons]);
+  const views = useMemo(() => (agents ?? []).map((a) => viewOf(a, cronMap)).sort(byState), [agents, cronMap]);
+  const all = useMemo(() => views.map((v) => v.blob), [views]);
+  const rows = useMemo(() => views.filter((v) => blobShown(v, filter, query)), [views, filter, query]);
+  // What cannot be read is listed only unfiltered, and under a search only when its name matches.
+  const unreadable = useMemo(() => (filter === "all" ? invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)) : []), [invalid, filter, query]);
+  const ids = useMemo(() => rows.map((v) => v.blob.name), [rows]);
+  const keyIds = useMemo(() => [...ids, ...unreadable.map((bad) => bad.path)], [ids, unreadable]);
+  const keySet = useMemo(() => new Set(keyIds), [keyIds]);
+  const blobSet = useMemo(() => new Set(ids), [ids]);
+  /** The row in the tab order: where the keys are, else the first, a blob or an unreadable file. */
+  const keyAt = current !== null && keySet.has(current) ? current : (keyIds[0] ?? null);
+  const choice = useChoice(ids);
+  const shownView = shown === null ? undefined : views.find((v) => v.blob.name === shown);
+  // A blob gone from the list (deleted elsewhere) takes its pane with it.
+  useEffect(() => {
+    if (shown !== null && agents !== null && !shownView) setShown(null);
+  }, [shown, agents, shownView]);
+  /** The focus onto a row, once the list is drawn again (after the pane or the search shut, which redraw it). */
+  const focusFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
+  const focusRow = useCallback((id: string | null): void => {
+    cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
+      const box = list.current;
+      const row = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id)?.querySelector<HTMLElement>("[data-row-main]");
+      (row ?? box?.querySelector<HTMLElement>("[data-row-main][tabindex='0']") ?? box)?.focus();
+    });
+  }, []);
+  // Shut, the pane gives the focus back to the row it showed, as a sheet gives it back to what opened it.
+  const close = useCallback(() => {
+    if (shown !== null) {
+      setCurrent(shown);
+      focusRow(shown);
+    }
+    setShown(null);
+  }, [shown, focusRow]);
+  // Over the list or in its place, the pane is somewhere Back returns from.
+  useBackCloses(shownView !== undefined && mode !== "beside", close);
+
+  // The counts follow the search, so a chip never offers more than it shows.
+  const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
+  const chips: ChipOption<BlobFilter>[] = [
+    ["all", <>All <Count n={count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length)} /></>],
+    ["working", <>Working <Count n={count("working")} /></>],
+    ["needs", <>Needs you <Count n={count("needs")} /></>, "Waiting on you, or failed"],
+    ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, paused ones too"],
+  ];
+
+  /** Act, then read the list again; a failure is said in a toast. */
+  const act = async (work: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await work();
+      await load();
+      onChanged();
+      return true;
+    } catch (err) {
+      toast.error(err);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Pause or resume blobs' schedules, each on its own: those that flipped are
+   * said, with Undo for just them, and any that failed are said with why.
+   */
+  const setOn = async (which: readonly AgentInfo[], on: boolean, undoable = true): Promise<void> => {
+    // Undo flips back exactly those that flipped, whatever the list read of them before.
+    const jobs = undoable ? which.filter((a) => a.job && a.job.enabled !== on) : which.filter((a) => a.job);
+    if (jobs.length === 0) return;
+    setBusy(true);
+    const results = await Promise.allSettled(jobs.map((a) => api.setCronEnabled(a.job!.id, on)));
+    setBusy(false);
+    void load();
+    onChanged();
+    const flipped = jobs.filter((_, i) => results[i]!.status === "fulfilled");
+    const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
+    const verb = on ? "Resumed" : "Paused";
+    if (flipped.length === 0) {
+      toast.error(capWords(reasonOf(failed[0]!)));
+      return;
+    }
+    const undo = undoable ? { action: { label: "Undo", run: () => whenFree(() => void setOn(flipped, !on, false)) } } : {};
+    if (failed.length === 0) {
+      toast.success(`${verb} ${flipped.length === 1 ? titleOf(flipped[0]!.name) : `${flipped.length} blobs`}`, undo);
+      return;
+    }
+    toast.warning(`${verb} ${flipped.length} of ${jobs.length}; ${failed.length} failed`, { ...undo, description: capWords(errorWords(reasonOf(failed[0]!))) });
+  };
+
+  /** Delete each on its own: how many went is said, and those that did not stay chosen, with why. */
+  const remove = (which: readonly AgentInfo[]): void => {
+    setBusy(true);
+    void Promise.allSettled(which.map((a) => api.deleteAgent(a.name))).then((results) => {
+      setBusy(false);
+      void load();
+      onChanged();
+      const gone = which.filter((_, i) => results[i]!.status === "fulfilled");
+      const failed = results.filter((x): x is PromiseRejectedResult => x.status === "rejected");
+      if (shown !== null && gone.some((a) => a.name === shown)) setShown(null);
+      if (gone.length === 0) {
+        toast.error(capWords(reasonOf(failed[0]!)));
+        return;
+      }
+      const stays = gone.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats.";
+      if (failed.length === 0) {
+        toast.success(gone.length === 1 ? `Deleted ${titleOf(gone[0]!.name)}` : `Deleted ${gone.length} blobs`, { description: stays });
+        return;
+      }
+      toast.warning(`Deleted ${gone.length} of ${which.length}; ${failed.length} failed`, { description: `${capWords(errorWords(reasonOf(failed[0]!)))} ${stays}` });
+    });
+  };
+
+  const openFile = (path: string): void => {
+    window.location.hash = hrefFor({ name: "files", path });
+  };
+  const isBlob = (id: string): boolean => blobSet.has(id);
+  const byName = (id: string): AgentInfo | undefined => all.find((a) => a.name === id);
+  useListKeys({
+    ids: keyIds,
+    current,
+    setCurrent,
+    list,
+    enabled: !(mode === "page" && shownView) && editing === null && open !== "new",
+    onOpen: (id) => (isBlob(id) ? setShown(id) : openFile(id)),
+    onPreview: (id) => (isBlob(id) ? setShown((was) => (was === id ? null : id)) : openFile(id)),
+    onChoose: (id, extend) => isBlob(id) && choice.toggle(id, extend),
+    onExtend: (to, from) => isBlob(to) && isBlob(from) && choice.extend(to, from),
+    onChooseAll: choice.all,
+    onEscape: () => {
+      if (shown !== null) {
+        close();
+        return true;
+      }
+      if (choice.chosen.size > 0) {
+        choice.clear();
+        return true;
+      }
+      return false;
+    },
+    onEdit: (id) => setEditing(byName(id) ?? null),
+    verbs: { o: (id) => isBlob(id) && onOpen(id) },
+  });
+
+  // The rows' verbs, the same functions every render, so a row redraws only when what it shows changes.
+  const latestActs = useRef<RowActs | null>(null);
+  latestActs.current = {
+    open: (id) => {
+      setCurrent(id);
+      setShown(id);
+    },
+    focus: setCurrent,
+    openChat: (id) => onOpen(id),
+    run: runNow,
+    setOn: (id, on) => {
+      const a = byName(id);
+      if (a) void setOn([a], on);
+    },
+  };
+  const rowActs = useMemo<RowActs>(
+    () => ({
+      open: (id) => latestActs.current?.open(id),
+      focus: (id) => latestActs.current?.focus(id),
+      openChat: (id) => latestActs.current?.openChat(id),
+      run: (id) => latestActs.current?.run(id),
+      setOn: (id, on) => latestActs.current?.setOn(id, on),
+    }),
+    [],
+  );
+
+  const chosen = all.filter((a) => choice.chosen.has(a.name));
+  const state = listState(agents !== null, all.length + invalid.length, rows.length + unreadable.length);
+  /** Out of the search, onto the list once it is drawn again: the row the keys were on, which stays theirs. */
+  const toFocus = (): void => {
+    if (keyAt !== null) setCurrent(keyAt);
+    focusRow(keyAt);
+  };
+  const newBlob = (
+    <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
+      New blob
+    </button>
+  );
+
+  const bar = <PageBar title="Blobs" {...(agents ? { count: agents.length + invalid.length } : {})} search={{ value: query, onChange: setQuery, noun: "blobs", onEscape: toFocus }} primary={newBlob} />;
+
+  // Only the verbs that apply, the one that applies to more of them first.
+  const pausable = chosen.filter((a) => a.job?.enabled);
+  const resumable = chosen.filter((a) => a.job && !a.job.enabled);
+  const bulkVerbs = [
+    pausable.length > 0 && { n: pausable.length, el: <button key="pause" type="button" className="btn btn--sm" disabled={busy} onClick={() => void setOn(chosen, false)}>Pause</button> },
+    resumable.length > 0 && { n: resumable.length, el: <button key="resume" type="button" className="btn btn--sm" disabled={busy} onClick={() => void setOn(chosen, true)}>Resume</button> },
+  ]
+    .filter((v): v is { n: number; el: ReactElement } => Boolean(v))
+    .sort((a, b) => b.n - a.n)
+    .map((v) => v.el);
+  const filterRow =
+    chosen.length > 0 ? (
+      <BulkBar count={chosen.length} noun={{ one: "blob", many: "blobs" }} onClear={choice.clear}>
+        {bulkVerbs}
+        <ConfirmButton
+          label="Delete"
+          title={chosen.some((a) => running.has(a.name)) ? "Wait for the run to finish" : undefined}
+          confirmLabel={chosen.length === 1 ? "Delete for good" : `Delete all ${chosen.length}`}
+          text={`Delete ${chosen.length === 1 ? titleOf(chosen[0]!.name) : `${chosen.length} blobs`}? ${chosen.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats."}`}
+          disabled={busy || chosen.some((a) => running.has(a.name))}
+          onConfirm={() => remove(chosen)}
+        />
+      </BulkBar>
+    ) : (
+      all.length + invalid.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "Ask KOS for a new one in any chat" } : {})} />
+    );
+
+  const paneBlob = shownView?.blob;
   return (
-    <div className="projects agents">
-      <PageBar
-        title="Blobs"
-        {...(agents ? { count: agents.length } : {})}
-        primary={
-          <button type="button" className="btn btn--primary" onClick={() => onOpen("new")}>
-            New blob
-          </button>
-        }
-      />
+    <div className="agents">
       {error && <p className="ops-alert ops-alert--err">{error}</p>}
+      <ListLayout
+        bar={bar}
+        filter={filterRow}
+        mode={mode}
+        pane={
+          shownView &&
+          paneBlob && (
+            <BlobPane
+              view={shownView}
+              busy={busy}
+              running={running.has(paneBlob.name)}
+              onClose={close}
+              onOpenChat={() => onOpen(paneBlob.name)}
+              onRun={() => runNow(paneBlob.name)}
+              onSetOn={(on) => void setOn([paneBlob], on)}
+              onEdit={() => setEditing(paneBlob)}
+              onDelete={() => remove([paneBlob])}
+              onTrust={() => act(() => api.trustChat(paneBlob.conversationId)).then(() => undefined)}
+            />
+          )
+        }
+      >
+        <div ref={list} className="agents-rows" tabIndex={-1}>
+          {state === "loading" && <RowsLoading label="Blobs" />}
+          {state === "empty" && (
+            <EmptyState title="No blobs yet" action={newBlob}>
+              A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one here.
+            </EmptyState>
+          )}
+          {state === "no-match" && (
+            <EmptyState
+              query={{
+                noun: "blobs",
+                words: query,
+                onClear: () => {
+                  setQuery("");
+                  setFilter("all");
+                },
+              }}
+            />
+          )}
+          {rows.length > 0 && (
+            <RowGroup title="Yours" count={rows.length}>
+              {rows.map((v) => (
+                <BlobRow key={v.blob.name} view={v} open={v.blob.name === shown} chosen={choice.chosen.has(v.blob.name)} current={v.blob.name === keyAt} busy={busy || running.has(v.blob.name)} acts={rowActs} onChoose={choice.toggle} />
+              ))}
+            </RowGroup>
+          )}
+          {unreadable.length > 0 && (
+            <RowGroup title="Can't be read" count={unreadable.length}>
+              {unreadable.map((bad) => (
+                <Row
+                  key={bad.path}
+                  id={bad.path}
+                  title={bad.name}
+                  label={`${bad.name}: open the file`}
+                  lead={<span aria-hidden="true">!</span>}
+                  tone="warn"
+                  meta={[`Does not read as a blob: ${bad.reason}`]}
+                  current={bad.path === keyAt}
+                  onFocus={setCurrent}
+                  onOpen={(id) => {
+                    setCurrent(id);
+                    openFile(id);
+                  }}
+                />
+              ))}
+            </RowGroup>
+          )}
+        </div>
+      </ListLayout>
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide onClose={() => onOpen()}>
         <AgentEditor
           onSaved={(agent) => {
-            onNotice(`Made ${titleOf(agent.name)}`);
+            toast.success(`Made ${titleOf(agent.name)}`);
             onChanged();
             onOpen(agent.name);
           }}
           onCancel={() => onOpen()}
         />
       </Drawer>
-
-      {/* The rows come in as the project cards do: staggered, lifting on
-          hover. Mounted once the rows are known: a list that mounted empty
-          and filled later had already played its entrance to nobody. */}
-      {agents === null && !error && <EmptyState loading shape="cards" itemHeight={110} />}
-      {agents !== null && (
-      <m.ul className="agents-list agents-list--index" variants={stagger} initial={firstVisit ? "hidden" : false} animate="show">
-        {agents.length === 0 && <li><EmptyState variant="inline">No blobs yet. Ask KOS to look after something for you, or make one with New blob.</EmptyState></li>}
-        {agents.map((a) => (
-          <m.li key={a.name} variants={card} whileHover={{ y: -2 }}>
-            <button type="button" className="agents-row" onClick={() => onOpen(a.name)}>
-              <span className="agents-row-top">
-                <span className="agents-row-who">
-                  <Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused: Boolean(a.job && !a.job.enabled) })} />
-                  <span className="card-name">
-                    {titleOf(a.name)}
-                    {a.thread?.unread && <span className="unread-dot" aria-label="unread" />}
-                  </span>
-                </span>
-                {a.job && <StatusPill state={a.job.enabled ? "on" : "off"} />}
-              </span>
-              <span className="agents-row-desc">{a.description}</span>
-              <span className={`agents-row-upto is-${a.thread?.activity ?? "idle"}`}>{upTo(a)}</span>
-              <span className="agents-row-meta">{runsWhen(a)}</span>
-            </button>
-          </m.li>
-        ))}
-        {invalid.map((bad) => (
-          <li key={bad.path} className="agents-invalid">
-            <span className="card-name">{bad.name}</span>
-            <span className="agents-row-desc">
-              Does not read as a blob: {bad.reason}.{" "}
-              <a className="link" href={hrefFor({ name: "files", path: bad.path })}>
-                Open the file
-              </a>
-            </span>
-          </li>
-        ))}
-      </m.ul>
-      )}
+      <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(null)}>
+        {editing && (
+          <AgentEditor
+            initial={editing}
+            onSaved={(saved) => {
+              setEditing(null);
+              void load();
+              onChanged();
+              toast.success(`Saved ${titleOf(saved.name)}`);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        )}
+      </Drawer>
     </div>
+  );
+}
+
+/** What a row does, by the blob's name: the page's verbs, kept the same across renders. */
+interface RowActs {
+  open: (id: string) => void;
+  focus: (id: string) => void;
+  openChat: (id: string) => void;
+  run: (id: string) => void;
+  setOn: (id: string, on: boolean) => void;
+}
+
+interface BlobRowProps {
+  view: BlobView;
+  open: boolean;
+  chosen: boolean;
+  current: boolean;
+  busy: boolean;
+  acts: RowActs;
+  onChoose: (id: string, extend?: boolean) => void;
+}
+
+/** A blob as a row: its face, what it does and when, its live state and when it last ran; its verbs under the pointer. */
+const BlobRow = memo(function BlobRow({ view, open, chosen, current, busy, acts, onChoose }: BlobRowProps): ReactElement {
+  const a = view.blob;
+  const title = titleOf(a.name);
+  const chip = blobChip(view.state);
+  const paused = view.state === "paused" || Boolean(a.job && !a.job.enabled);
+  const at = rowTime(view);
+  return (
+    <Row
+      id={a.name}
+      label={title}
+      title={
+        <>
+          <span className="list-row-title-text">{title}</span>
+          {a.thread?.unread && <span className="unread-dot" aria-label="unread" />}
+        </>
+      }
+      lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
+      bareLead
+      meta={[a.description, runsWhen(a)]}
+      status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
+      time={at !== null ? <When at={at} /> : ""}
+      actions={
+        <>
+          <IconButton tone="bare" label={`Open ${title}'s chat`} onClick={() => acts.openChat(a.name)}>
+            <ChatIcon size={14} />
+          </IconButton>
+          {a.job && (
+            <IconButton tone="bare" label={`Run ${title} now`} disabled={busy} onClick={() => acts.run(a.name)}>
+              <PlayIcon size={13} title="" />
+            </IconButton>
+          )}
+          {a.job && (
+            <IconButton tone="bare" label={paused ? `Resume ${title}'s schedule` : `Pause ${title}'s schedule`} disabled={busy} onClick={() => acts.setOn(a.name, paused)}>
+              {paused ? <ResumeIcon size={13} title="" /> : <PauseIcon size={13} title="" />}
+            </IconButton>
+          )}
+        </>
+      }
+      open={open}
+      chosen={chosen}
+      current={current}
+      onOpen={acts.open}
+      onFocus={acts.focus}
+      onChoose={onChoose}
+    />
+  );
+});
+
+interface BlobPaneProps {
+  view: BlobView;
+  busy: boolean;
+  /** A run asked for here, not yet answered. */
+  running: boolean;
+  onClose: () => void;
+  onOpenChat: () => void;
+  onRun: () => void;
+  onSetOn: (on: boolean) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onTrust: () => Promise<void>;
+}
+
+/** What a row opens: what it is doing now, its schedule and reach, its last runs, and what can be done with it. */
+function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, onEdit, onDelete, onTrust }: BlobPaneProps): ReactElement {
+  const { blob: a, job, last, state } = view;
+  const title = titleOf(a.name);
+  const paused = Boolean(a.job && !a.job.enabled);
+  const chip = blobChip(state);
+  const runs = job?.lastRuns ?? [];
+  const facts = [
+    { label: "Schedule", value: a.job ? scheduleWords(a.job.schedule) : "When asked" },
+    ...(a.job ? [{ label: "Next", value: a.job.nextRunAt ? momentWords(a.job.nextRunAt) : paused ? "When it is resumed" : "On its schedule" }] : []),
+    ...(a.job ? [{ label: "Last run", value: lastRunFact(last) }] : []),
+    { label: "Reports", value: a.report === "always" ? "Each run, to you" : "When it has news" },
+    { label: "Model", value: a.task === "cheap" ? "Cheap model" : "Thinking model" },
+  ];
+  return (
+    <DetailPane
+      title={title}
+      mark={<Face seed={a.name} look={a.face ?? {}} size={36} mood={moodOf(a.thread?.activity, { paused })} label="" />}
+      sub={a.description}
+      // One state, the row's: what asks for attention, else On while its schedule runs.
+      pill={chip ? <StatusChip tone={chip.tone} word={chip.word} quiet /> : a.job && <StatusPill state="on" />}
+      {...(chip ? { status: chip } : {})}
+      backLabel="Blobs"
+      onClose={onClose}
+      headActs={
+        <IconButton tone="bare" label={`Edit ${title}`} disabled={busy} onClick={onEdit}>
+          <EditIcon size={14} title="" />
+        </IconButton>
+      }
+      primary={
+        <>
+          {a.job && (
+            <button type="button" className="btn" disabled={busy || running} onClick={onRun}>
+              {running ? "Running…" : "Run now"}
+            </button>
+          )}
+          <button type="button" className="btn btn--primary" onClick={onOpenChat}>
+            Open its chat
+          </button>
+        </>
+      }
+      actions={
+        <>
+          {a.job && (
+            <button type="button" className="btn" disabled={busy} onClick={() => onSetOn(paused)}>
+              {paused ? "Resume" : "Pause"}
+            </button>
+          )}
+        </>
+      }
+      menu={[...(a.job ? [{ label: paused ? "Resume" : "Pause", act: () => onSetOn(paused) }] : []), { label: "Edit", act: onEdit }]}
+      danger={
+        <>
+          <span>Delete takes it away for good; its thread stays as a chat.</span>
+          <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={onDelete} />
+        </>
+      }
+    >
+      <PaneSection label="Now">
+        <p className={`blob-now is-${state}`}>{nowLine(a, state, last)}</p>
+        {/* Its history is its memory, so its taint stays with it until you trust it again. */}
+        <ChatFlags key={a.conversationId} tainted={a.thread?.tainted} onTrust={onTrust} />
+      </PaneSection>
+      <PaneSection>
+        <Facts facts={facts} />
+      </PaneSection>
+      <PaneSection label="Reach">
+        <div className="tags">
+          {a.tools?.length ? (
+            groupsOf(a.tools).map((g) => (
+              <Tag key={g.name} title={`${g.line} (${g.families.join(", ")})`}>
+                {g.name}
+              </Tag>
+            ))
+          ) : (
+            <Tag title="Every tool KOS has">Everything KOS can do</Tag>
+          )}
+          <Tag title={a.memory === "own" ? "What it remembers is its own" : "It shares memory with the project it is in, or the global pool"}>{a.memory === "own" ? "Own memory" : "Shared memory"}</Tag>
+        </div>
+      </PaneSection>
+      {a.job && (
+        <PaneSection label="Last runs">
+          {runs.length === 0 ? (
+            <EmptyState variant="inline">It has not run yet.</EmptyState>
+          ) : (
+            <RowGroup bare label="Last runs">
+              {runs.slice(0, 5).map((r) => {
+                const failed = stateOfRun(r.status) === "failed";
+                return (
+                  <Row
+                    key={r.id}
+                    id={String(r.id)}
+                    title={momentWords(r.startedAt)}
+                    meta={failed && r.error ? [errorWords(r.error)] : []}
+                    status={<StatusPill state={stateOfRun(r.status)} />}
+                    time={r.durationMs ? tookWords(r.durationMs) : ""}
+                  />
+                );
+              })}
+            </RowGroup>
+          )}
+        </PaneSection>
+      )}
+    </DetailPane>
   );
 }

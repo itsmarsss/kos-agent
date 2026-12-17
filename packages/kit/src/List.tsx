@@ -1,0 +1,284 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+
+import { CloseIcon } from "./icons.js";
+import { Chips, IconButton, type ChipOption } from "./kit.js";
+import { GroupHead } from "./PageParts.js";
+
+/**
+ * One row, one list, one bar over it: the pieces every list page is drawn
+ * with (docs/components.md, Lists). Six lists had six row styles at row
+ * heights from 34 to 160 px; these are the one.
+ *
+ * A row is a lead (the kind's icon on its tone, or a face), a title over a
+ * faint line of meta, and at its right one status and the time. Under the
+ * pointer or the focus the row's actions take the time's place, in the
+ * same box, so nothing moves.
+ */
+
+/** The lead's tone: the tint its icon sits on. */
+export type RowTone = "accent" | "ok" | "warn" | "danger" | "violet" | "muted";
+
+/** Two lines (56 px), one (40 px) or compact (34 px, Files and steps). */
+export type RowSize = "two" | "one" | "compact";
+
+export interface RowProps {
+  /** What the list knows the row by: the keys and the choice use it. */
+  id: string;
+  title: ReactNode;
+  /** The row's name for a screen reader when its title is not plain words. */
+  label?: string;
+  /** The kind's icon on its tone, or a face. */
+  lead?: ReactNode;
+  tone?: RowTone;
+  /** A lead that draws its own ground (a face): no tile under it. */
+  bareLead?: boolean;
+  /** The faint line under the title, its bits joined by dots. */
+  meta?: readonly ReactNode[];
+  /** The one state at the right. */
+  status?: ReactNode;
+  /** When, right-aligned at one width. */
+  time?: ReactNode;
+  /** In the time's place under the pointer or the focus. */
+  actions?: ReactNode;
+  size?: RowSize;
+  /** Shown in the pane beside the list. */
+  open?: boolean;
+  /** Chosen for a bulk verb: the lead becomes a box. */
+  chosen?: boolean;
+  /** In a keyed list, whether the keys are here: the one row in its tab order. Left out, the row is a tab stop of its own. */
+  current?: boolean;
+  /** The row took the focus (a press, a Tab): the keys move here, so j and Shift+j go on from it. */
+  onFocus?: (id: string) => void;
+  onOpen?: (id: string) => void;
+  /** A press on the lead chooses; `extend` with Shift held. */
+  onChoose?: (id: string, extend: boolean) => void;
+  className?: string;
+}
+
+export function Row(props: RowProps): ReactElement {
+  const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false } = props;
+  // Chosen is said with the row's name, as its lead's box says it to the eye.
+  const plainName = props.label ?? (typeof title === "string" ? title : undefined);
+  const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
+  const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.className].filter(Boolean).join(" ");
+  const leadTile = props.lead !== undefined && (
+    <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
+      {props.lead}
+    </span>
+  );
+  const words = (
+    <>
+      <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>
+      {size !== "compact" && shown.length > 0 && (
+        <span className="list-row-meta">
+          {shown.map((bit, i) => (
+            <span key={i} className="list-row-bit">
+              {bit}
+            </span>
+          ))}
+        </span>
+      )}
+    </>
+  );
+  return (
+    <li className={classes} data-row-id={id}>
+      {props.onChoose ? (
+        <button
+          type="button"
+          className="list-row-lead"
+          role="checkbox"
+          aria-checked={chosen}
+          aria-label={`Choose ${props.label ?? (typeof title === "string" ? title : id)}`}
+          tabIndex={-1}
+          onClick={(e) => props.onChoose?.(id, e.shiftKey)}
+        >
+          {chosen ? <span className="list-row-box" aria-hidden="true" /> : leadTile}
+        </button>
+      ) : (
+        leadTile !== false && <span className="list-row-lead">{leadTile}</span>
+      )}
+      {props.onOpen ? (
+        <button
+          type="button"
+          className="list-row-main"
+          data-row-main=""
+          tabIndex={props.current === false ? -1 : 0}
+          {...(open ? { "aria-current": "true" as const } : {})}
+          {...(name !== undefined ? { "aria-label": name } : {})}
+          onFocus={() => props.onFocus?.(id)}
+          onClick={(e) => {
+            // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen.
+            if (props.onChoose && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+              e.preventDefault();
+              props.onChoose(id, e.shiftKey);
+              return;
+            }
+            props.onOpen?.(id);
+          }}
+        >
+          {words}
+        </button>
+      ) : (
+        <span className="list-row-main list-row-main--still">{words}</span>
+      )}
+      <span className="list-row-trail">
+        {props.status}
+        {(props.time !== undefined || props.actions !== undefined) && (
+          <span className="list-row-end">
+            {props.time !== undefined && <span className="list-row-time">{props.time}</span>}
+            {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
+          </span>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * Rows under their group's head, in the settings card's frame: one border
+ * round the group, a hairline between rows. `bare` drops the frame, for rows
+ * inside a pane or a card that is already the box.
+ */
+export function RowGroup({ title, count, action, label, bare = false, children }: { title?: ReactNode; count?: number; action?: ReactNode; label?: string; bare?: boolean; children: ReactNode }): ReactElement {
+  const list = (
+    <ul className={`list-rows${bare ? " list-rows--bare" : ""}`} aria-label={label ?? (typeof title === "string" ? title : undefined)}>
+      {children}
+    </ul>
+  );
+  if (title === undefined) return list;
+  return (
+    <section className="list-rows-section">
+      <GroupHead title={title} {...(count !== undefined ? { count } : {})} {...(action ? { action } : {})} />
+      {list}
+    </section>
+  );
+}
+
+/** A list being read: its group's frame with a few rows' skeletons at the rows' own height, so nothing moves when they come. */
+export function RowsLoading({ rows = 3, label = "Loading" }: { rows?: number; label?: string }): ReactElement {
+  return (
+    <ul className="list-rows list-rows--loading" aria-label={label} aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="list-row list-row--two" aria-hidden="true">
+          <span className="list-row-lead">
+            <span className="skeleton list-row-skel-lead" />
+          </span>
+          <span className="list-row-main list-row-main--still">
+            <span className="skeleton list-row-skel-line" />
+            <span className="skeleton list-row-skel-line list-row-skel-line--meta" />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A choice over the list: its options, the one chosen, and what a press does. */
+export interface ListChoice<V extends string> {
+  options: readonly ChipOption<V>[];
+  value: V;
+  onChange: (value: V) => void;
+  /** What the choice is, for a screen reader: "Sub-pages", "Show". */
+  label: string;
+}
+
+/**
+ * The one row under the PageBar: the filters as chips (each with its count
+ * in the label) and a quiet tail (a count, a hint). Search is never here;
+ * it is the PageBar's. One at most under a bar; while rows are chosen the
+ * BulkBar takes its place.
+ */
+export function FilterBar<F extends string>({ chips, tail }: { chips: ListChoice<F>; tail?: ReactNode }): ReactElement {
+  return (
+    <div className="list-filter-bar">
+      <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />
+      {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
+    </div>
+  );
+}
+
+/**
+ * The FilterBar's place while rows are chosen, at its height: how many, the
+ * verbs for them, and the × that clears the choice. A reversible verb acts
+ * at once with an Undo toast; an irreversible one is a ConfirmButton.
+ */
+export function BulkBar({ count, noun, onClear, children }: { count: number; noun: { one: string; many: string }; onClear: () => void; children?: ReactNode }): ReactElement {
+  const words = `${count} ${count === 1 ? noun.one : noun.many} chosen`;
+  return (
+    <div className="list-bulk" role="toolbar" aria-label={words}>
+      <span className="list-bulk-count" aria-live="polite">
+        {words}
+      </span>
+      <span className="list-bulk-verbs">{children}</span>
+      <IconButton tone="bare" label="Clear the choice" onClick={onClear}>
+        <CloseIcon size={14} title="" />
+      </IconButton>
+    </div>
+  );
+}
+
+/** What is chosen in a list, and the moves that change it. */
+export interface Choice {
+  chosen: ReadonlySet<string>;
+  /** Choose or unchoose one; `extend` chooses every row from the last one chosen to this. */
+  toggle: (id: string, extend?: boolean) => void;
+  /** Shift and a move: every row from the last one chosen (or `from`, when none is) to this, chosen, none let go. */
+  extend: (id: string, from: string) => void;
+  all: () => void;
+  clear: () => void;
+}
+
+/**
+ * The choice over a list's rows, by id: x or a press on the lead chooses,
+ * Shift extends from the last row chosen, every shown row at once, none.
+ * Rows no longer shown (filtered out, gone) leave the choice.
+ */
+export function useChoice(ids: readonly string[]): Choice {
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  const shown = useMemo(() => new Set(ids), [ids]);
+  const chosen = useMemo(() => {
+    const kept = [...picked].filter((id) => shown.has(id));
+    return kept.length === picked.size ? picked : new Set(kept);
+  }, [picked, shown]);
+  // A row filtered out or gone leaves the choice for good, not until the filter is cleared.
+  useEffect(() => {
+    if (chosen !== picked) setPicked(chosen);
+  }, [chosen, picked]);
+
+  const toggle = useCallback(
+    (id: string, extend = false): void => {
+      const from = anchor.current === null ? -1 : ids.indexOf(anchor.current);
+      const to = ids.indexOf(id);
+      setPicked((prev) => {
+        const next = new Set([...prev].filter((p) => shown.has(p)));
+        if (extend && from >= 0 && to >= 0) {
+          const [a, b] = from < to ? [from, to] : [to, from];
+          for (const each of ids.slice(a, b + 1)) next.add(each);
+        } else if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      anchor.current = id;
+    },
+    [ids, shown],
+  );
+  const extend = useCallback(
+    (id: string, from: string): void => {
+      if (anchor.current === null || !shown.has(anchor.current)) anchor.current = from;
+      const a = ids.indexOf(anchor.current);
+      const b = ids.indexOf(id);
+      if (a < 0 || b < 0) return;
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      setPicked((prev) => new Set([...[...prev].filter((p) => shown.has(p)), ...ids.slice(lo, hi + 1)]));
+    },
+    [ids, shown],
+  );
+  const all = useCallback(() => setPicked(new Set(ids)), [ids]);
+  const clear = useCallback(() => {
+    anchor.current = null;
+    setPicked(new Set());
+  }, []);
+  return { chosen, toggle, extend, all, clear };
+}

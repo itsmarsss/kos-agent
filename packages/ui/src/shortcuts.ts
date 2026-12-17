@@ -62,6 +62,20 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    where: "Blobs, and the lists on the kit's rows",
+    keys: [
+      { keys: "J  K  ↓  ↑", does: "The next or the last row" },
+      { keys: "↵", does: "Open the row in the pane" },
+      { keys: "Space", does: "Open or shut the pane" },
+      { keys: "X  ⇧X", does: "Choose the row; extend from the last chosen" },
+      { keys: "⇧J  ⇧K", does: "Move and choose on the way" },
+      { keys: "⌘A", does: "Choose every row shown" },
+      { keys: "E", does: "Edit" },
+      { keys: "O", does: "Open its chat" },
+      { keys: "Esc", does: "Shut the pane, then clear the choice" },
+    ],
+  },
+  {
     where: "Memory, a claim",
     keys: [
       { keys: "P", does: "Pin or unpin" },
