@@ -58,11 +58,11 @@ describe("ApprovalQueue", () => {
 
   it("asks an approved ask again as a copy waiting on the owner, its taint, bar, run and fate carried over", () => {
     const taint = [{ kind: "page" as const, where: "portal.example.com" }];
-    const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true });
+    const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, assessed: { beyond: "deletes", reached: true, checkout: null } });
     queue.approve(asked.id, "owner", { via: "dashboard" });
     expect(queue.copyOf(asked.id)).toBeUndefined();
     const again = queue.again(asked.id)!;
-    expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, againOf: asked.id, decidedAt: null });
+    expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, assessed: { beyond: "deletes", reached: true, checkout: null }, againOf: asked.id, decidedAt: null });
     // A turn held for the first; none holds the copy.
     expect(again.detachedAt).not.toBeNull();
     expect(queue.copyOf(asked.id)?.id).toBe(again.id);

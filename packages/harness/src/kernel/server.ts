@@ -408,6 +408,7 @@ function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
     secret: a.secret !== null,
     tainted: a.heldByTaint || (a.taint?.length ?? 0) > 0,
     ...(place ? { place } : {}),
+    ...(a.againOf !== null ? { again: true } : {}),
   };
   if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
   let beyond: string | undefined;

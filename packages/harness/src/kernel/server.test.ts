@@ -214,6 +214,19 @@ describe("handleApiRequest", () => {
     expect(kernel.approvals.get(tainted.id)?.status).toBe("pending");
   });
 
+  it("never lets a key decide a copy asked again from Runs: its button does", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Again", type: "tracker" }).slug);
+    const first = kernel.approvals.enqueue({ tool: "files.write", args: { path: "plans/again.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: { beyond: null, reached: false, checkout: null } });
+    kernel.approvals.approve(first.id, "owner", { via: "dashboard" });
+    const copy = kernel.approvals.again(first.id)!;
+    const list = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
+    const listed = (list.body as { approvals: { id: number; barred: { reason: string } | null }[] }).approvals.find((a) => a.id === copy.id);
+    expect(listed?.barred?.reason).toBe("asked again from Runs: its button decides");
+    const keyed = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: copy.id, keyed: true } });
+    expect(keyed.body).toMatchObject({ ok: false });
+    expect(kernel.approvals.get(copy.id)?.status).toBe("pending");
+  });
+
   it("hands a key's yes to the turn waiting on it as create-only, and the mark is spent by that turn", async () => {
     const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Sketches", type: "tracker" }).slug);
     const asked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "ideas/new.md", content: "x" }, riskTier: "risky", conversationId: garden.id, waits: true, assessed: { beyond: null, reached: false, checkout: null } });
