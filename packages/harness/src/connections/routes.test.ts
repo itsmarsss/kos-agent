@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { placesAt } from "../google/account.js";
@@ -21,12 +21,31 @@ const stub = { generate: async () => ({ content: [{ type: "text", text: "ok" }],
 const MS_CLIENT = "11111111-2222-3333-4444-555555555555";
 const SECRET = "GOCSPX-not-a-real-secret-0000";
 
+/** Every temp root these tests make: each is gone when the file's last test ends. */
+const roots: string[] = [];
+const tempRoot = (prefix: string): string => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  roots.push(root);
+  return root;
+};
+
+/** Stop the kernel and everything it started for the accounts (sign-ins, installs), wait for it, then remove the root. */
+async function teardown(kernel: Kernel, root: string): Promise<void> {
+  kernel.close();
+  await kernel.connections.close();
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}
+
+afterAll(() => {
+  expect(roots.filter((root) => existsSync(root))).toEqual([]);
+});
+
 describe("the connections routes", () => {
   let root: string;
   let kernel: Kernel;
 
   beforeEach(async () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "kos-connections-api-")));
+    root = tempRoot("kos-connections-api-");
     const vault = new Vault({ dir: join(root, "secrets") });
     await vault.init();
     const secrets = new SecretsRegistry();
@@ -34,10 +53,7 @@ describe("the connections routes", () => {
     kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference: stub, chrome: { port: 1, exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
   });
 
-  afterEach(() => {
-    kernel.close();
-    rmSync(root, { recursive: true, force: true });
-  });
+  afterEach(() => teardown(kernel, root));
 
   const call = (method: string, path: string, body?: Record<string, unknown>) => handleApiRequest(kernel, { method, path, url: path, ...(body ? { body } : {}) });
 
@@ -94,7 +110,7 @@ describe("finishing a Google sign-in from its pasted return address", () => {
   let mode: "ok" | "slow" | "landed-but-refused";
 
   beforeEach(async () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), "kos-connections-return-")));
+    root = tempRoot("kos-connections-return-");
     hits = [];
     mode = "ok";
     // As workspace-mcp's callback does: the state it issued is spent on the first callback naming it, and only then is the token written.
@@ -168,9 +184,8 @@ describe("finishing a Google sign-in from its pasted return address", () => {
   });
 
   afterEach(async () => {
-    kernel.close();
     await new Promise<void>((done) => server.close(() => done()));
-    rmSync(root, { recursive: true, force: true });
+    await teardown(kernel, root);
   });
 
   const owner = { authorization: `Bearer ${TOKEN}`, "x-kos-write": WRITE_KEY, origin: "http://localhost:4317", host: "localhost:4317" };
