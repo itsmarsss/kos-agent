@@ -167,16 +167,16 @@ export class SpendStore {
       );
   }
 
-  /** Totals per model, newest window first. `since` is a timestamp. */
-  byModel(since = 0): ModelTotal[] {
+  /** Totals per model over [since, until), the most tokens first. Both are timestamps. */
+  byModel(since = 0, until = Number.MAX_SAFE_INTEGER): ModelTotal[] {
     return this.db
       .prepare(
         `SELECT ${MODEL_TOTALS}
-         FROM token_usage WHERE at >= ?
+         FROM token_usage WHERE at >= ? AND at < ?
          GROUP BY provider, model
          ORDER BY (SUM(input_tokens) + SUM(output_tokens)) DESC`,
       )
-      .all(since) as unknown as ModelTotal[];
+      .all(since, until) as unknown as ModelTotal[];
   }
 
   /**
@@ -307,6 +307,15 @@ export function sumSpend(totals: readonly ModelTotal[], rates: Rates): SpendSumm
     cost = cost === undefined || priced === undefined ? undefined : cost + priced;
   }
   return totals.length && cost !== undefined ? { ...summary, cost } : summary;
+}
+
+/**
+ * What a set of model totals cost where it is known: the priced models added
+ * up, the rest left out. Usage's headline and Models' month both say this
+ * figure, with how many calls it leaves out beside it.
+ */
+export function pricedCost(totals: readonly ModelTotal[], rates: Rates): number {
+  return totals.reduce((sum, total) => sum + (costOf(total, rates) ?? 0), 0);
 }
 
 /** Owner-set facts about a model, keyed by `provider:model`. */

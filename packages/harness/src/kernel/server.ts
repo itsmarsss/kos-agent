@@ -64,7 +64,7 @@ import { barOf } from "../risk/beyondauto.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
-import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
+import { costOf, parseRates, pricedCost, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
 import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
@@ -533,25 +533,26 @@ interface JobSpend extends SpendSummary {
 }
 
 /**
- * What a job has cost, from its thread's usage: its runs over its life and
- * the last run between its own start and end, so a self-prompt job and a
- * script job can be held side by side. A job that has run and made no
- * model call is the script job, and its zero calls are the saving.
+ * What a job has cost, from its thread's usage: its runs over its life (or
+ * those started from `since`) and the last run between its own start and
+ * end, so a self-prompt job and a script job can be held side by side. A
+ * job that has run and made no model call is the script job, and its zero
+ * calls are the saving.
  */
-function jobSpend(kernel: Kernel, job: CronJob, rates: Rates): JobSpend | undefined {
+function jobSpend(kernel: Kernel, job: CronJob, rates: Rates, since = 0): JobSpend | undefined {
   const ref = String(job.id);
-  const runs = kernel.runs.countFinished("cron", ref);
+  const runs = kernel.runs.countFinished("cron", ref, since);
   if (runs === 0) return undefined;
   // A blob's job runs in the blob's own thread, which the owner talks in
   // too: there only the job's own runs count, each between its start and
   // end. Read off the job's id alone, a blob's job read as no model turn.
   const thread = kernel.jobPlace(job);
-  const windows = kernel.runs.finishedFor("cron", ref, JOB_SPEND_RUNS);
+  const windows = kernel.runs.finishedFor("cron", ref, JOB_SPEND_RUNS, since);
   const within = (r: RunRecord): ModelTotal[] => kernel.spend.byModelFor(thread, r.startedAt, r.finishedAt ?? Number.MAX_SAFE_INTEGER);
   const [last] = windows;
   return {
     runs,
-    ...sumSpend(thread === cronSessionId(job.id) ? kernel.spend.byModelFor(thread) : windows.flatMap(within), rates),
+    ...sumSpend(thread === cronSessionId(job.id) ? kernel.spend.byModelFor(thread, since) : windows.flatMap(within), rates),
     ...(last ? { last: sumSpend(within(last), rates) } : {}),
   };
 }
@@ -3123,17 +3124,32 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/spend") {
     const days = clampLimit(queryParams(req.url).get("days"), 30);
-    const since = Date.now() - days * 24 * 60 * 60 * 1000;
+    const span = days * DAY_MS;
+    const since = Date.now() - span;
     const rates = parseRates(kernel.settings.get(RATES_KEY));
-    const models = kernel.spend.byModel(since).map((m) => ({
+    const totals = kernel.spend.byModel(since);
+    const models = totals.map((m) => ({
       ...m,
       // Undefined rather than zero when no rate is set: a model the owner has
       // not priced has an unknown cost, which is not the same as a free one.
       cost: costOf(m, rates),
     }));
+    const earlier = kernel.spend.byModel(since - span, since);
     return ok({
       days,
       models,
+      // The headline, and the same figure for the days before, to say which
+      // way it went: priced models only, both added up here, once.
+      spent: pricedCost(totals, rates),
+      before: { cost: pricedCost(earlier, rates), calls: earlier.reduce((n, m) => n + m.calls, 0) },
+      // What each schedule and blob cost in the window, by the same reckoning
+      // as its own sheet, so the two never disagree.
+      byJob: kernel.crons.list().flatMap((job) => {
+        const spend = jobSpend(kernel, job, rates, since);
+        if (!spend) return [];
+        const { runs, calls, inputTokens, outputTokens, cost } = spend;
+        return [{ id: job.id, name: job.name, blob: Boolean(job.agent), runs, calls, inputTokens, outputTokens, ...(cost !== undefined ? { cost } : {}) }];
+      }),
       byDay: kernel.spend.byDay(since),
       // Per model per day, so a total in the table can be opened up into the
       // days that made it. Costed here rather than in the browser: the rate

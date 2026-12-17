@@ -976,6 +976,31 @@ describe("handleApiRequest", () => {
     expect(jobs.find((j) => j.id === fresh.id)?.spend).toBeUndefined();
   });
 
+  it("says what the window cost, the window before it, and each job's runs inside it", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const job = kernel.crons.create({ name: "thinks", schedule: "0 9 * * *", type: "self_prompt", prompt: "think" });
+    kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const used = (model: string, inputTokens: number, at: number, conversationId: string | null = null): void =>
+      kernel.spend.record({ conversationId, task: "reasoning", provider: "openai", model, inputTokens, outputTokens: 0, at });
+    used("gpt-5.6-terra", 2_000_000, now - 40 * DAY);
+    used("gpt-5.6-terra", 3_000_000, now - DAY);
+    used("local-8b", 500_000, now - DAY);
+    // A run long before the window, and one inside it.
+    const old = kernel.runs.start("cron", String(job.id));
+    kernel.runs.finish(old, "ok");
+    kernel.workspace.db.prepare("UPDATE runs_log SET started_at = ? WHERE id = ?").run(now - 40 * DAY, old);
+    const run = kernel.runs.start("cron", String(job.id));
+    used("gpt-5.6-terra", 1_000_000, Date.now(), cronSessionId(job.id));
+    kernel.runs.finish(run, "ok");
+    const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=30" })).body as { spent: number; before: { cost: number; calls: number }; byJob: unknown[]; models: { model: string; cost?: number }[] };
+    // The unpriced model is left out of the headline, never counted as free.
+    expect(body.spent).toBe(4);
+    expect(body.models.find((m) => m.model === "local-8b")?.cost).toBeUndefined();
+    expect(body.before).toEqual({ cost: 2, calls: 1 });
+    expect(body.byJob).toEqual([{ id: job.id, name: "thinks", blob: false, runs: 1, calls: 1, inputTokens: 1_000_000, outputTokens: 0, cost: 1 }]);
+  });
+
   it("lists a project's own skills in its detail, with promotion and state", async () => {
     kernel.manifest.createProject({ name: "Books", type: "tracker" });
     const dir = join(root, "skills", "shelf");
