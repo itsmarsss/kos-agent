@@ -68,6 +68,8 @@ export function ModelPicker({ chat, onChanged }: { chat?: Conversation | undefin
 /** The API loop's chip: the reasoning route's model, for every chat. */
 function RouteModelPicker(): ReactElement | null {
   const [models, setModels] = useState<string[]>([]);
+  /** The provider's names for people, by id, where its list gives them. */
+  const [names, setNames] = useState<Record<string, string>>({});
   const [current, setCurrent] = useState<string>("");
   /** Read once: until then there is nothing true to show. */
   const [read, setRead] = useState(false);
@@ -81,7 +83,10 @@ function RouteModelPicker(): ReactElement | null {
       .finally(() => setRead(true));
     void api
       .availableModels()
-      .then((r) => setModels(r.models))
+      .then((r) => {
+        setModels(r.models);
+        setNames(r.names ?? {});
+      })
       .catch(() => setModels([]));
   }, []);
 
@@ -101,9 +106,10 @@ function RouteModelPicker(): ReactElement | null {
       className="composer-model"
       label="The model for thinking"
       value={current}
-      brief={briefModel(current)}
+      shown={names[current] ?? current}
+      brief={briefModel(names[current] ?? current)}
       disabled={busy}
-      options={[...choices.map((m) => ({ value: m, label: m })), MORE]}
+      options={[...choices.map((m) => (names[m] ? { value: m, label: names[m], hint: m } : { value: m, label: m })), MORE]}
       onChange={(model) => {
         if (model === MORE_MODELS) {
           openModels();
