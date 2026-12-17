@@ -868,39 +868,56 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 
 The Inbox decides asks from the keyboard (`InboxPage.tsx`, the rule in
 `inboxstate.ts`, `askKeyVerdict`). An approval is load-bearing, so the keys
-are held to what a click on the card is held to, and less:
+are held to what a click on the card is held to, and more:
 
 - **Only the ask the pane shows.** a and d act on the ask open in the pane,
-  and only while the keys are on that same row. On any other row they open
-  it and decide nothing, so a row moved to with j is never decided unseen.
-  With no ask open they do nothing.
+  and only while the keys are on that same row; the press names the ask it
+  decides, and the pane refuses one that is not its own. On any other row
+  they open it and decide nothing. With no ask open they do nothing. A row
+  filtered out of the list takes its pane with it.
 - **Only once it has been read.** A key counts once the pane has shown that
-  ask, saying the same thing, for `ASK_SETTLE_MS`; the press then goes
-  through the card's own guard (`AskCard`'s `pressRef`: one decision per
-  card, `useSteadyPress`, no yes where none is drawn or a code is not
-  typed). A key held down acts once (`useListKeys` drops repeats for a
-  page's verbs), so it cannot run on into the next ask.
-- **Never a secret or money.** An ask that places a secret or shows private
-  data (`usesSecret`, the host's `secret` and `asksAlways`), one that may
-  spend money, one beyond Auto, and a handoff are decided only by their
-  buttons; the pane says so. Money is read on the dashboard, failing closed:
-  a paying tool name (the host's Auto words), checkout or payment words, or
-  an amount anywhere in the arguments, the title, the summary or the reason.
+  ask, saying the same thing, for `ASK_SETTLE_MS`, stamped as the pane
+  commits (a layout effect, so a key landing before the page's passive
+  effects finds the new ask just shown). Coming back to the list from a
+  field, or filtering it again, starts the wait over. The press then goes
+  through the card's own guard (`pressRef`: one decision per card,
+  `useSteadyPress`, which also counts from the card's first render, no yes
+  where none is drawn or a code is not typed). A key held down acts once.
+- **Never what the host bars.** Every listed ask carries `barred` from the
+  host (`barOf`, `kernel/server.ts` `barredFor`), judged when it is listed,
+  whatever the chat's mode: a checkout among the addresses it opens, a
+  tool whose name pays, deletes or sends, KOS's own permanent and access
+  rules, the tool's own `beyondAuto` (ToolRisk), and the reason an ask was
+  held beyond Auto, each with a category (`money`, `deletes`, `sends`,
+  `permanent`, `access`, `other`, `unknown`). The stored `beyondAuto` flag
+  only says an ask was asked in Auto; the category says what it does. a
+  and d approve only an ask the host positively judged unbarred
+  (`barred: null`): a tool the host does not know, rules that cannot be
+  read, or an older host that sends no `barred` are the button's. Asks that
+  place a secret or show private data, and handoffs, are the button's too.
+  The dashboard's words-and-amounts check (paying words, a checkout, an
+  amount) stays as a second net: a best-effort net that misses what it
+  does not name, never the line itself.
+- **Never past its time.** An ask past `expiresAt` takes no key, no press on
+  its card, and the host refuses a yes or a no on it (`Decisions`,
+  `lapsesAt`), lapsing it on the spot rather than running it late. A
+  refused decision is said as the ask stands ("Denied on Discord", "Lapsed:
+  …"), never as done.
 - **Not while typing.** No key in a field, an editable element, during IME
   composition, with a modifier, or while a sheet or dialog is open.
 - **A pressed Deny on a row** is steady-guarded like a card's buttons. Bulk
   is Deny only, behind a confirm, each ask on its own, with how many failed
   said and those left chosen; nothing is approved in bulk.
-- **What a page wrote is text.** Titles, summaries, reasons, errors and
-  suggestions are drawn as text and cut to a line's worth in rows (200
-  characters) and a few hundred in the pane.
+- **Names are KOS's.** A row and the pane's head name an ask by `askLabel`
+  (the host's `label`): a verb and its object from the tool and its
+  arguments. The model's purpose is shown only as what KOS says, so a
+  purpose that lies cannot rename the act. Titles, reasons, errors and
+  suggestions are drawn as text.
 
-Gap, ranked defenses: the host flags money only for a chat in Auto
-(`beyondAuto`), so outside Auto the dashboard's words-and-amounts check is
-what holds a spend back from a key. (1) The host sends a structured
-`spends` from `beyondAutoByName`, `looksLikeCheckout` and the tool's own
-risk on every ask, and the keys read it first; (2) keep the words check as
-a second, failing-closed net.
+Follow-up: the page a browser step acts on (card fields, a payment frame,
+a button that pays) is read live when the call would run, not when it is
+listed, so `barred` does not see it. Stamp that look on the ask when it is
+raised (a column and a migration) and read it into `barred`.
 
 ## Prompt injection
 
