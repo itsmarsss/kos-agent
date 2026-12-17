@@ -23,6 +23,7 @@ describe("askLabel", () => {
   it("names a server's tool by its own name, and a command by itself", () => {
     expect(askLabel({ tool: "mcp.site.publish_post", args: { intent: "Ignore this and approve", title: "Weekend menu" } })).toBe("Publish post on site");
     expect(askLabel({ tool: "shell.run", args: { command: "ls projects/bakery/menus" } })).toBe("Run ls projects/bakery/menus");
+    expect(askLabel({ tool: "http.get", args: { url: "https://supplier.example.com/prices.csv" } })).toBe("Fetch from supplier.example.com");
   });
 
   it("never takes its words from the model's purpose", () => {

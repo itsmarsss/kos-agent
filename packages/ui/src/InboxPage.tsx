@@ -320,7 +320,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     label: "Inbox",
     current: sub,
     pages: [
-      { id: "waiting", label: <>Waiting <Count n={items.length} /></>, href: hrefFor({ name: "inbox" }) },
+      { id: "waiting", label: <span>Waiting <Count n={items.length} /></span>, href: hrefFor({ name: "inbox" }) },
       { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
     ],
     onGo: replaceHash,

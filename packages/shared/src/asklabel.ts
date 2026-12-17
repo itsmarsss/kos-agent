@@ -103,6 +103,7 @@ export function askLabel(input: AskLabelInput): string {
     return cut(verb === "Open" ? `Open ${site ?? "a page"}` : `${verb} on ${site ?? "a page"}`);
   }
   if (family === "computer") return "Use your Mac";
+  if (family === "http") return cut(`Fetch from ${site ?? "the web"}`);
   if (family === "files") {
     const path = shortPath(a.path ?? a.from ?? a.to);
     const verb = FILE_VERBS[server ?? ""];
