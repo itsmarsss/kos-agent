@@ -397,7 +397,8 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .pane-head-top { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .pane-head-mark { display: inline-flex; flex: none; }
 .pane-head-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.pane-head-titles h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+/* A long name wraps at its spaces; only a word longer than the line (a path) breaks inside. */
+.pane-head-titles h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; line-height: 1.25; overflow-wrap: break-word; }
 .pane-head-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-head-top .pill { flex: none; }
 .pane-head-close { margin: -4px -4px 0 auto; }
@@ -1257,6 +1258,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-facts > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; }
 .list-facts dt { color: var(--faint); }
 .list-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+/* While a pane is beside the list, toasts rise beside it, never over its verbs at its foot. */
+body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 /* Between 640 and 1100, a sheet from the right over the list. */
 .list-pane-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; background: rgba(0, 0, 0, 0.45); }
 .list-pane-sheet { display: flex; width: min(420px, 100vw); height: 100%; }

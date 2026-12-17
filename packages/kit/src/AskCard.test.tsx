@@ -222,18 +222,21 @@ describe("the approval card", () => {
 });
 
 describe("a card in a surface's own frame", () => {
-  it("leaves who asks, the countdown and the title to the surface's head", () => {
+  it("leaves who asks and the countdown to the surface's head, and keeps its title", () => {
     const { container } = card(vi.fn(), { headless: true, expiresAt: Date.now() + 60_000 });
     expect(container.querySelector(".kos-ask-who")).toBeNull();
     expect(container.querySelector(".countdown")).toBeNull();
-    expect(container.querySelector(".kos-ask-title")).toBeNull();
+    expect(container.querySelector(".kos-ask-title")).not.toBeNull();
     expect(container.querySelector(".kos-ask-steps")).not.toBeNull();
   });
 
-  it("still draws a fixed post whole under its title", () => {
-    const { container } = card(vi.fn(), { headless: true, view: { ...view, post: "Open 8 to 2 this weekend." } });
-    expect(container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
-    expect(container.querySelector(".kos-ask-post")?.textContent).toBe("Open 8 to 2 this weekend.");
+  it("leaves the title to a head that says it already, and still draws a fixed post whole", () => {
+    const { container, unmount } = card(vi.fn(), { untitled: true });
+    expect(container.querySelector(".kos-ask-title")).toBeNull();
+    unmount();
+    const posted = card(vi.fn(), { untitled: true, view: { ...view, post: "Open 8 to 2 this weekend." } });
+    expect(posted.container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
+    expect(posted.container.querySelector(".kos-ask-post")?.textContent).toBe("Open 8 to 2 this weekend.");
   });
 });
 

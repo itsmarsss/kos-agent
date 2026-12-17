@@ -61,6 +61,7 @@ export function PendingAsk({
   extra,
   children,
   headless,
+  untitled,
   pressRef,
 }: {
   ask: PendingAction;
@@ -70,8 +71,10 @@ export function PendingAsk({
   meta?: ReactNode;
   extra?: ReactNode;
   children?: ReactNode;
-  /** The surface's head says who asks and the title (the Inbox's pane). */
+  /** The surface's head says who asks and when it lapses (the Inbox's pane). */
   headless?: boolean;
+  /** The surface's head says the title in the same words. */
+  untitled?: boolean;
   /** The card's own press, for the surface's keys. */
   pressRef?: Ref<AskPress | null>;
 }): ReactElement {
@@ -113,6 +116,7 @@ export function PendingAsk({
         {...(request ? { labels: { yes: "Add it", no: "Not now" }, noRemember: true } : {})}
         {...(bare ? { bare } : {})}
         {...(headless ? { headless } : {})}
+        {...(untitled ? { untitled } : {})}
         {...(pressRef ? { pressRef } : {})}
         meta={meta}
         extra={extra}

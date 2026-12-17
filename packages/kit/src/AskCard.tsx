@@ -52,8 +52,10 @@ export interface AskCardProps {
   extra?: ReactNode;
   /** Under the steps: a picture of what it would act on. */
   children?: ReactNode;
-  /** The surface's own head says who asks, when it lapses and the title (a list's pane): the card starts at what it would do. A fixed post is still drawn whole. */
+  /** The surface's own head says who asks and when it lapses (a list's pane): the card starts at its title. */
   headless?: boolean;
+  /** The surface's head already says the title in the same words: the card starts at what it would do. A fixed post is still drawn whole. */
+  untitled?: boolean;
   /** Given the card's own press, for a surface's keys: it meets every guard a click on the button meets. */
   pressRef?: Ref<AskPress | null>;
 }
@@ -97,7 +99,7 @@ function handFocusOn(next: HTMLElement | null): void {
   });
 }
 
-export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, pressRef }: AskCardProps): ReactElement {
+export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, untitled = false, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
   useEffect(() => {
     if (!busy) setPressed(null);
@@ -232,7 +234,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
       </div>
       )}
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
-      {(!headless || view.post) && (
+      {(!untitled || view.post) && (
         <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
           <Breakable text={view.post ? "Fixed post" : view.title} />
         </p>
