@@ -158,6 +158,23 @@ describe("an ask, open", () => {
     expect(sent(onDecide)).toEqual([[32, false]]);
   });
 
+  it("is read again before a key decides it once the keys come back from the search, and shuts when filtered out", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:31");
+    settle();
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "menus" } });
+    fireEvent.change(search, { target: { value: "" } });
+    press("a");
+    expect(onDecide).not.toHaveBeenCalled();
+    settle();
+    press("a");
+    expect(sent(onDecide)).toEqual([[31, true]]);
+    fireEvent.change(search, { target: { value: "weekend" } });
+    expect(pane()).toBeNull();
+  });
+
   it("is never decided by a key held down", () => {
     const onDecide = vi.fn();
     render(page(props({ onDecide })));

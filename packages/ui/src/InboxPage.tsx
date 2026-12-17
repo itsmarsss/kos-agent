@@ -118,7 +118,15 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
 
   /** When the pane came to show what it shows: a new row, or the same ask saying something else. */
   const openSays = open?.kind === "ask" ? `${open.key}\n${open.ask.tool}\n${open.ask.args}\n${open.ask.title ?? ""}\n${open.ask.summary ?? ""}` : (shown ?? "");
-  const shownAt = useShownSince(openSays);
+  /**
+   * Bumped when the keys come back to the list from a field (Escape from the
+   * search, a Tab out of one) or the list is filtered again: what the pane
+   * shows is read again before a key decides it.
+   */
+  const [lookAgain, setLookAgain] = useState(0);
+  const again = useCallback(() => setLookAgain((n) => n + 1), []);
+  useEffect(again, [query, filter, again]);
+  const shownAt = useShownSince(`${openSays}\n${lookAgain}`);
   useEffect(() => setKeyNote(null), [openSays]);
 
   /** The focus onto a row, once the list is drawn again. */
@@ -176,6 +184,11 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     if (next !== undefined) setCurrent(next);
     focusRow(next ?? null);
   }, [ids, items, shown, data, focusRow]);
+
+  // Filtered out of the list, a row's pane shuts with it: the keys never act on what the list does not show.
+  useEffect(() => {
+    if (shown !== null && !ids.includes(shown) && items.some((w) => w.key === shown)) setShown(null);
+  }, [shown, ids, items]);
 
   // A link to an ask: shown in the pane while it waits, else on Decided, which finds it there.
   const linked = useRef<number | undefined>(undefined);
@@ -311,7 +324,15 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     ],
     onGo: replaceHash,
   };
-  const bar = <PageBar title="Inbox" {...(items.length > 0 ? { count: items.length } : {})} search={{ value: query, onChange: setQuery, noun: sub === "waiting" ? "what waits" : "what was decided", onEscape: () => focusRow(keyAt) }} />;
+  const bar = <PageBar title="Inbox" {...(items.length > 0 ? { count: items.length } : {})} search={{
+        value: query,
+        onChange: setQuery,
+        noun: sub === "waiting" ? "what waits" : "what was decided",
+        onEscape: () => {
+          again();
+          focusRow(keyAt);
+        },
+      }} />;
 
   if (sub === "decided") {
     return (
@@ -383,7 +404,15 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
   return (
     <div className="inbox">
       <ListLayout bar={bar} filter={filterRow} mode={mode} pane={pane}>
-        <div ref={list} className="inbox-rows" tabIndex={-1}>
+        <div
+          ref={list}
+          className="inbox-rows"
+          tabIndex={-1}
+          onFocus={(e) => {
+            // In from a field (a Tab out of the search): read the pane again before a key decides.
+            if (e.relatedTarget instanceof Element && e.relatedTarget.closest("input, textarea, select, [contenteditable]")) again();
+          }}
+        >
           {state === "loading" && <RowsLoading label="What waits" />}
           {state === "empty" && <EmptyState title="Nothing is waiting on you.">Tool calls that need a yes, memory questions Tidy could not settle, failing jobs and KOS's suggestions show up here.</EmptyState>}
           {state === "no-match" && (
