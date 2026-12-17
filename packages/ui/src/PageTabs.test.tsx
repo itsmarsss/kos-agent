@@ -12,26 +12,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("a page's tabs", () => {
-  it("draws Runs' tabs as links to their pages, the open one marked as the page", () => {
+describe("Runs' sub-pages", () => {
+  it("are links to their pages, the open one marked as the page", () => {
     render(<RunsTabs current="crons" />);
     const tabs = screen.getAllByRole("link");
     expect(tabs.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([
       ["History", "#/history", null],
-      ["Schedule", "#/schedule", "page"],
+      ["Schedules", "#/schedule", "page"],
       ["Builds", "#/builds", null],
     ]);
-    expect(screen.getByRole("navigation", { name: "Runs" }).className).toBe("page-tabs");
+    expect(screen.getByRole("navigation", { name: "Runs" }).className).toBe("list-pages");
   });
 });
 
-describe("a page's link tabs", () => {
+describe("a sub-page link", () => {
   it("take the entry's place, so Back leaves the page rather than walking its tabs", () => {
     history.replaceState(null, "", "#/history");
     const stop = startHistory(window);
     const at = position();
     render(<RunsTabs current="history" />);
-    fireEvent.click(screen.getByRole("link", { name: "Schedule" }));
+    fireEvent.click(screen.getByRole("link", { name: "Schedules" }));
     expect(window.location.hash).toBe("#/schedule");
     expect(position()).toBe(at);
     stop();

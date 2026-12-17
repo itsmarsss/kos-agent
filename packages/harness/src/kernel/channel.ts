@@ -6,6 +6,7 @@ import { ChannelRuntime } from "../channels/runtime.js";
 import type { ChannelAdapter } from "../channels/types.js";
 import type { UserMapping } from "../channels/identity.js";
 import type { Kernel } from "./kernel.js";
+import { surfaceQuote } from "./origin.js";
 
 /** The channels that are a paired device's own panel, whose decider is that device's id. */
 const DEVICE_PANELS: ReadonlySet<string> = new Set(["mac", "chrome", "phone"]);
@@ -104,7 +105,7 @@ export function connectChannel(
         ...(ctx.context ? { context: ctx.context } : {}),
         ...(ctx.contextRides ? { contextRides: true } : {}),
         ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
-        ...(ctx.quote ? { quote: ctx.quote } : {}),
+        ...(ctx.quote ? { quote: surfaceQuote(ctx.quote) } : {}),
         ...(ctx.roomTalk ? { roomTalk: ctx.roomTalk } : {}),
         ...(ctx.late ? { late: true } : {}),
         ...(ctx.sentAt !== undefined ? { sentAt: ctx.sentAt } : {}),

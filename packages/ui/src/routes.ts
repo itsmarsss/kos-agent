@@ -16,7 +16,7 @@ export type Route =
   | { name: "project"; slug: string; id?: string }
   | { name: "crons"; job?: string }
   | { name: "memory" }
-  | { name: "history" }
+  | { name: "history"; /** A run to open in the pane: a link to it from a chat. */ run?: number }
   /** `compose`: the landing, to start a new chat; on a phone, where the list is the page until a chat is open, it is shown in the list's place. */
   | { name: "chats"; id?: string; compose?: true }
   | { name: "files"; path?: string }
@@ -131,7 +131,8 @@ export function parseRoute(hash: string): Route {
     path === "/activity" ||
     path === "/runs"
   ) {
-    return { name: "history" };
+    const run = Number(new URLSearchParams(hash.split("?")[1] ?? "").get("run"));
+    return Number.isInteger(run) && run > 0 ? { name: "history", run } : { name: "history" };
   }
   // The trash, an address of its own so Back leaves it, as a view of the gallery: no artifact's id can take it.
   if (path === "/artifacts") return new URLSearchParams(hash.split("?")[1] ?? "").get("view") === "trash" ? { name: "artifacts", trash: true } : { name: "artifacts" };
@@ -167,6 +168,8 @@ export function hrefFor(route: Route): string {
       return route.job ? `#/schedule/${encodeURIComponent(route.job)}` : "#/schedule";
     case "inbox":
       return route.id !== undefined ? `#/inbox/${route.id}` : route.view === "decided" ? "#/inbox/decided" : "#/inbox";
+    case "history":
+      return route.run !== undefined ? `#/history?run=${route.run}` : "#/history";
     case "settings":
       return route.section ? `#/settings/${route.section}${route.sub ? `/${route.sub}` : ""}` : "#/settings";
     case "missing":

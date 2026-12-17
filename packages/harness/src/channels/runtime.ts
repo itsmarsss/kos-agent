@@ -9,6 +9,7 @@ import { scrubDeep } from "../secrets/scrub.js";
 import { SingleOwnerMapping, type UserMapping } from "./identity.js";
 import { TurnNarrator } from "./narrate.js";
 import { BindingGoneError } from "./types.js";
+import { surfaceQuote } from "../kernel/origin.js";
 import type {
   ApprovalDecided,
   ApprovalDecision,
@@ -441,7 +442,7 @@ export class ChannelRuntime {
         ...(msg.context ? { context: msg.context } : {}),
         ...(msg.contextRides ? { contextRides: true as const } : {}),
         ...(msg.contextTaint ? { contextTaint: msg.contextTaint } : {}),
-        ...(msg.quote ? { quote: msg.quote } : {}),
+        ...(msg.quote ? { quote: surfaceQuote(msg.quote) } : {}),
         ...(msg.roomTalk ? { roomTalk: msg.roomTalk } : {}),
         ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
         ...(msg.late ? { late: true } : {}),

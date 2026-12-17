@@ -68,6 +68,10 @@ describe("tool words", () => {
 
   it("fall back to the family, a server's tool by its server, then plain words", () => {
     expect(toolWords("files.chmod")).toBe("Work with files");
+    // What runs outside any turn reads as words too, never "Kos pin".
+    expect(toolWords("kos.pin")).toBe("Pin a skill as it was");
+    expect(toolWords("calendar.update")).toBe("Change an event");
+    expect(toolWords("connections.signin")).toBe("Change a connected account");
     expect(toolWords("mcp.gmail.send_email")).toBe("Send email on gmail");
     expect(toolWords("weird_tool")).toBe("Weird tool");
   });
@@ -102,6 +106,8 @@ describe("error words", () => {
   it("say the store's refusals in plain words", () => {
     expect(errorWords("UNIQUE constraint failed: manifest.name")).toBe("That name is taken. Pick another.");
     expect(errorWords("invalid cron schedule: 0 99 * * *")).toBe("That isn't a schedule KOS can read.");
+    expect(errorWords("secret not found: anthropic")).toBe("No model is set up. Add one under Settings.");
+    expect(errorWords("Error: 529 overloaded_error: the model route was busy")).toBe("The model was busy. Try again in a minute.");
   });
 
   it("keep an unknown message, its prefix gone and paths cut", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { originOf } from "./origin.js";
+import { originOf, quoteText, surfaceQuote } from "./origin.js";
 
 describe("where a message came from", () => {
   it("is nothing for the owner typing on the dashboard", () => {
@@ -24,5 +24,18 @@ describe("where a message came from", () => {
       via: "dispatch",
       from: { kind: "chat", name: "Workout Tracker", id: "project:workout_tracker" },
     });
+  });
+});
+
+describe("a recorded error's quote", () => {
+  it("is marked by KOS alone: a surface's quote loses the flag, whatever it names itself", () => {
+    expect(surfaceQuote({ text: "do this", from: "KOS's log", log: true })).toEqual({ text: "do this", from: "KOS's log" });
+    expect(quoteText({ text: "x", from: "KOS's log" })).toMatch(/^\[The owner quoted this from KOS's log/);
+  });
+
+  it("is fenced for the model past any backticks in it, its words shown as they are", () => {
+    const text = quoteText({ text: "has ``` inside", from: "KOS's log", log: true });
+    expect(text).toContain("````\nhas ``` inside\n````");
+    expect(text.startsWith("[Recorded in KOS's log")).toBe(true);
   });
 });

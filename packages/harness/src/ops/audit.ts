@@ -4,7 +4,8 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Db } from "../store/db.js";
 import type { RiskTier } from "../risk/tiers.js";
 import type { StepTally } from "./outcome.js";
-import { caller, turn } from "../kernel/caller.js";
+import { ensureRunsSchema } from "./runs.js";
+import { caller, ranIn, turn } from "../kernel/caller.js";
 
 export interface AuditEntry {
   tool: string;
@@ -23,6 +24,8 @@ export interface AuditEntry {
   conversationId?: string;
   /** The turn that made the call; the calling turn's when not said. */
   turnId?: string;
+  /** The run the call is a step of; the calling work's when not said. */
+  runId?: number;
 }
 
 export interface AuditRecord {
@@ -38,6 +41,8 @@ export interface AuditRecord {
   decidedVia: DecidedVia | null;
   approvalId: number | null;
   conversationId: string | null;
+  /** The run it is a step of; null for a call outside any run, and for one kept before runs were named. */
+  runId: number | null;
   createdAt: number;
 }
 
@@ -74,6 +79,7 @@ interface Row {
   decided_via: string | null;
   approval_id: number | null;
   conversation_id: string | null;
+  run_id?: number | null;
   created_at: number;
 }
 
@@ -90,6 +96,7 @@ function toRecord(row: Row): AuditRecord {
     decidedVia: row.decided_via ?? null,
     approvalId: row.approval_id ?? null,
     conversationId: row.conversation_id ?? null,
+    runId: row.run_id ?? null,
     createdAt: row.created_at,
   };
 }
@@ -101,16 +108,40 @@ function toRecord(row: Row): AuditRecord {
  */
 export function ensureAuditSchema(db: Db): void {
   db.exec(SCHEMA);
-  const columns = db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[];
-  // Whose turn wrote a file is then known, not inferred.
-  if (!columns.some((c) => c.name === "conversation_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN conversation_id TEXT`);
-  // Who let a risky call run unasked: Auto's own runs are then told apart.
-  if (!columns.some((c) => c.name === "approved_by")) db.exec(`ALTER TABLE audit_log ADD COLUMN approved_by TEXT`);
-  // Where the yes that let a risky call run came from, and the ask it answered.
-  if (!columns.some((c) => c.name === "decided_via")) db.exec(`ALTER TABLE audit_log ADD COLUMN decided_via TEXT`);
-  if (!columns.some((c) => c.name === "approval_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN approval_id INTEGER`);
-  // Which turn made a call: two turns of one chat (a scheduled run waiting on the owner, the next run) are then told apart.
-  if (!columns.some((c) => c.name === "turn_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN turn_id TEXT`);
+  // Read first, so an open that needs nothing takes no write lock; when something is missing, the check again and the change
+  // in one IMMEDIATE transaction, so two processes opening one workspace cannot both add a column.
+  const have = (): Set<string> => new Set((db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[]).map((c) => c.name));
+  const present = have();
+  if (AUDIT_COLUMNS.every((c) => present.has(c))) return ensureAuditIndexes(db);
+  db.transaction(() => {
+    const columns = have();
+    // Whose turn wrote a file is then known, not inferred.
+    if (!columns.has("conversation_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN conversation_id TEXT`);
+    // Who let a risky call run unasked: Auto's own runs are then told apart.
+    if (!columns.has("approved_by")) db.exec(`ALTER TABLE audit_log ADD COLUMN approved_by TEXT`);
+    // Where the yes that let a risky call run came from, and the ask it answered.
+    if (!columns.has("decided_via")) db.exec(`ALTER TABLE audit_log ADD COLUMN decided_via TEXT`);
+    if (!columns.has("approval_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN approval_id INTEGER`);
+    // Which turn made a call: two turns of one chat (a scheduled run waiting on the owner, the next run) are then told apart.
+    if (!columns.has("turn_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN turn_id TEXT`);
+    // The run each call is a step of, so a run's steps are read by its id and not guessed from its chat and time.
+    if (!columns.has("run_id")) {
+      db.exec(`ALTER TABLE audit_log ADD COLUMN run_id INTEGER`);
+      // A turn's id has been its run's id since turns were kept, so those calls are named exactly; older ones stay null and are read by chat and time.
+      db.exec(`UPDATE audit_log SET run_id = CAST(turn_id AS INTEGER) WHERE turn_id IS NOT NULL AND turn_id != '' AND turn_id NOT GLOB '*[^0-9]*'`);
+    }
+  }).immediate();
+  ensureAuditIndexes(db);
+}
+
+/** The columns added since the table was first made, in the order they came. */
+const AUDIT_COLUMNS = ["conversation_id", "approved_by", "decided_via", "approval_id", "turn_id", "run_id"] as const;
+
+function ensureAuditIndexes(db: Db): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_run ON audit_log (run_id) WHERE run_id IS NOT NULL`);
+  // Calls with no run, by chat and time (how a run from before run ids finds its steps), and by time alone (what ran outside any run).
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun ON audit_log (conversation_id, created_at) WHERE run_id IS NULL`);
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun_at ON audit_log (created_at) WHERE run_id IS NULL`);
 }
 
 /**
@@ -137,6 +168,19 @@ export class AuditLog {
     private readonly now: () => number = Date.now,
   ) {
     ensureAuditSchema(this.db);
+    ensureRunsSchema(this.db);
+  }
+
+  /**
+   * The run the calling work is part of, while that run is still going: a
+   * context a finished run left behind (a timer set up inside a turn) is no
+   * run's, as a turn's parent is not.
+   */
+  callingRun(): number | null {
+    const id = ranIn.getStore();
+    if (id === undefined) return null;
+    const row = this.db.prepare(`SELECT status FROM runs_log WHERE id = ?`).get(id) as { status: string } | undefined;
+    return row?.status === "running" ? id : null;
   }
 
   private redact(text: string): string {
@@ -148,8 +192,8 @@ export class AuditLog {
     const result = this.redact(entry.result);
     const info = this.db
       .prepare(
-        `INSERT INTO audit_log (tool, args, result, is_error, risk_tier, user_id, approved_by, decided_via, approval_id, conversation_id, turn_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO audit_log (tool, args, result, is_error, risk_tier, user_id, approved_by, decided_via, approval_id, conversation_id, turn_id, run_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.tool,
@@ -163,6 +207,7 @@ export class AuditLog {
         entry.approvalId ?? null,
         entry.conversationId ?? caller.getStore() ?? null,
         entry.turnId ?? turn.getStore() ?? null,
+        entry.runId ?? this.callingRun(),
         this.now(),
       );
     return Number(info.lastInsertRowid);
@@ -268,6 +313,12 @@ export class AuditLog {
       )
       .get(...params) as { delivered: number; quiet: number; quietRefused: number };
     return row;
+  }
+
+  /** How the call an ask's yes ran went: its last audited run, none when it never ran. */
+  approvedOutcome(approvalId: number): "failed" | "ok" | undefined {
+    const row = this.db.prepare(`SELECT is_error FROM audit_log WHERE approval_id = ? ORDER BY id DESC LIMIT 1`).get(approvalId) as { is_error: number } | undefined;
+    return row ? (row.is_error === 1 ? "failed" : "ok") : undefined;
   }
 
   /** One call in full, for a reader who opened it. */

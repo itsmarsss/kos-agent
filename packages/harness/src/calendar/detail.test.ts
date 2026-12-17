@@ -11,7 +11,7 @@ describe("an item's detail", () => {
     const f = calendarFixture();
     f.jobs.push(job);
     f.upcoming.set(5, [f.clock.now + 7 * 60_000]);
-    for (let i = 1; i <= 7; i += 1) f.runs.push({ id: i, kind: "cron", ref: "5", status: i === 7 ? "error" : "ok", error: i === 7 ? "line one\nline two\nline three\nline four\nline five" : null, startedAt: f.clock.now - (8 - i) * 3_600_000, finishedAt: f.clock.now - (8 - i) * 3_600_000 + 20_000, durationMs: 20_000 });
+    for (let i = 1; i <= 7; i += 1) f.runs.push({ id: i, kind: "cron", ref: "5", status: i === 7 ? "error" : "ok", error: i === 7 ? "line one\nline two\nline three\nline four\nline five" : null, startedAt: f.clock.now - (8 - i) * 3_600_000, finishedAt: f.clock.now - (8 - i) * 3_600_000 + 20_000, durationMs: 20_000, parentId: null });
     const past = f.calendar.detail("cron:run/7")!;
     expect(past.schedule).toMatchObject({ id: 5, name: "Hourly scan", schedule: "7 * * * *", project: "career", blob: "scout", enabled: true, nextRun: "2026-12-03T15:07:00Z" });
     // A line to read; the whole prompt, masked, to open.

@@ -64,7 +64,7 @@ describe("a blob's state", () => {
     const v = view(blob({ thread: thread("idle", "Done."), job: { ...job, id: 4, lastRunAt: null } }), failedRun(4));
     expect(v.state).toBe("failed");
     expect(v.last).toMatchObject({ at: 1_000, failed: true });
-    expect(nowLine(v.blob, v.state, v.last)).toBe("Its last run failed: The model route answered 529, overloaded");
+    expect(nowLine(v.blob, v.state, v.last)).toBe("Its last run failed: The model was busy. Try again in a minute.");
     expect(rowTime(v)).toBe(1_000);
   });
 
@@ -201,7 +201,7 @@ describe("the Blobs page", () => {
     const pane = screen.getByRole("complementary", { name: "Recap" });
     expect(pane.querySelector(".pane-head .status-chip")?.textContent).toBe("Failed");
     expect(within(pane).queryByText("On")).toBeNull();
-    expect(pane.querySelector(".blob-now")?.textContent).toBe("Its last run failed: The model route answered 529, overloaded");
+    expect(pane.querySelector(".blob-now")?.textContent).toBe("Its last run failed: The model was busy. Try again in a minute.");
     expect(pane.querySelector(".list-facts")?.textContent).toMatch(/Last run.*failed/);
   });
 
@@ -210,7 +210,7 @@ describe("the Blobs page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Recap" }));
     const pane = screen.getByRole("complementary", { name: "Recap" });
     expect(within(pane).getByText("Working now…")).toBeTruthy();
-    expect(within(pane).getByText("The model route answered 529, overloaded")).toBeTruthy();
+    expect(within(pane).getByText("The model was busy. Try again in a minute.")).toBeTruthy();
     expect(within(pane).getByRole("button", { name: "Run now" })).toBeTruthy();
     expect(within(pane).getByRole("button", { name: "Pause" })).toBeTruthy();
     expect(pane.querySelector(".list-pane-danger")?.textContent).toContain("Delete");

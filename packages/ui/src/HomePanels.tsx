@@ -7,7 +7,7 @@ import { AnimatePresence, m } from "motion/react";
 import { titleOf } from "./AgentEditor.js";
 import type { AgentInfo, FailingJob, HomeData, ModelSpend, RunRecord } from "./api.js";
 import { dayLabel, hourLabel, padDays, padHours } from "./chartdata.js";
-import { runKind } from "./HistoryPage.js";
+import { runKind } from "./runview.js";
 import { Bars, DayLine, ProjectMap, Share, Ticks, type Tick } from "./charts.js";
 import { PendingAsk } from "./PendingAsk.js";
 import { hrefFor } from "./routes.js";

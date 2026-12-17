@@ -40,6 +40,8 @@ const RULES: readonly [RegExp, (m: RegExpExecArray, root?: string) => string][] 
   [/ECONNREFUSED|ENOTFOUND|fetch failed|EAI_AGAIN/i, () => "KOS couldn't reach it."],
   [/not on the allow(ed)? ?(list|hosts)|not one of the sites KOS may reach/i, () => "That site is not one of the sites KOS may reach."],
   [/^denied\b|denied by (you|the owner)|refused by the owner/i, () => "You said no to it."],
+  [/secret not found:\s*(anthropic|openai|custom)\b/i, () => "No model is set up. Add one under Settings."],
+  [/\b529\b|overloaded/i, () => "The model was busy. Try again in a minute."],
 ];
 
 /** Internal prefixes that say nothing to the owner: "tool error:", "Error:". */
@@ -61,4 +63,19 @@ export function errorWords(raw: string | null | undefined, opts: { root?: string
   while (PREFIX.test(plain)) plain = plain.replace(PREFIX, "");
   plain = plain.replace(/(?:\/[^\s/'"]+){2,}\/([^\s/'"]+)/g, "$1");
   return plain ? plain[0]!.toUpperCase() + plain.slice(1) : "Something went wrong.";
+}
+
+/**
+ * An error that says the network or the model was unreachable, not that
+ * anything of ours is wrong. There is nothing in the workspace to repair,
+ * and a fix turn would meet the same wall: it opened a "Fix: kos.observe"
+ * chat that could only say it had failed to connect too.
+ *
+ * A messaging surface that is not connected is the same kind of thing: the
+ * owner's Discord mid-login or dropped, which no change to the job mends.
+ */
+const TRANSIENT = /connection error|econn(reset|refused)|etimedout|timed? ?out|fetch failed|socket hang up|network|rate limit|overloaded|is not connected|\b(429|502|503|504|529)\b/i;
+
+export function isTransient(error: string | null): boolean {
+  return error !== null && TRANSIENT.test(error);
 }

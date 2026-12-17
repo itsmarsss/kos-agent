@@ -53,7 +53,32 @@ describe("ApprovalQueue", () => {
     ws.db.exec(`INSERT INTO pending_actions (tool, args, risk_tier, requested_at) VALUES ('shell', '{}', 'risky', 1)`);
     const older = new ApprovalQueue(ws.db);
     expect(older.pending()).toHaveLength(1);
-    expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false });
+    expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false, runId: null });
+  });
+
+  it("asks an approved ask again as a copy waiting on the owner, its taint, bar, run and fate carried over", () => {
+    const taint = [{ kind: "page" as const, where: "portal.example.com" }];
+    const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, assessed: { beyond: "deletes", reached: true, checkout: null } });
+    queue.approve(asked.id, "owner", { via: "dashboard" });
+    expect(queue.copyOf(asked.id)).toBeUndefined();
+    const again = queue.again(asked.id)!;
+    expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, assessed: { beyond: "deletes", reached: true, checkout: null }, againOf: asked.id, decidedAt: null });
+    // A turn held for the first; none holds the copy.
+    expect(again.detachedAt).not.toBeNull();
+    expect(queue.copyOf(asked.id)?.id).toBe(again.id);
+    expect(queue.firstAskedAt(again.id)).toBe(asked.requestedAt);
+    // Said yes to, the copy still counts: the first is not asked again.
+    queue.approve(again.id, "owner", { via: "dashboard" });
+    expect(queue.copyOf(asked.id)?.id).toBe(again.id);
+    const unwaited = queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" });
+    queue.approve(unwaited.id, "owner", { via: "dashboard" });
+    expect(queue.again(unwaited.id)).toMatchObject({ waits: false, detachedAt: null });
+    expect(queue.again(999)).toBeUndefined();
+  });
+
+  it("keeps the run whose call asked, and none for an ask outside a run", () => {
+    expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky", runId: 41 }).runId).toBe(41);
+    expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" }).runId).toBeNull();
   });
 
   it("keeps the asking turn's judgment of a call whatever the chat's mode, and reads a row from before as unjudged", () => {

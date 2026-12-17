@@ -482,10 +482,23 @@ and Forget sit on a row under the pointer; a row opens the whole claim.
 
 ## Runs
 
-- **History**: everything KOS has done, newest first. Filter to tools, runs
-  or failures. A row opens its full record; a failure has Fix, which opens a
-  chat with KOS on it.
-- **Schedule**: the jobs. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
+- **History**: what KOS has done, a run to a row, newest first, by day: a
+  chat's reply, a schedule's run, a blob's, KOS's own upkeep, each with its
+  project, kind, steps and time taken. A run's steps fold under it; a row
+  opens its pane, a failure quoted with Fix in a chat. Calls no run holds
+  (what you did on the dashboard, an approval carried out after its run had
+  gone, KOS on its own) are a row a day under Outside a run; an approval
+  carried out that failed offers Try again, which asks it again in the Inbox
+  (never runs it without a yes; its card, on every surface, says "Asked again
+  from Runs; first asked" and when), and its chat; once asked again, the
+  original says "Asked again; see the copy". A failure the model's route
+  caused offers Try again in place of Fix in a chat. Filter by kind, Failed
+  and project (or No project), and search the runs' names, errors and steps:
+  the host keeps the matching runs, a page at a time, a search reading the
+  newest 2,000 runs a press and saying so ("Search older"). `#/history?run=<id>`
+  opens one run, as a fix chat's link to its run does.
+- **Schedules**: the jobs, grouped by project, each with its last outcome,
+  what it has cost and when it runs next. A row opens the editor: name, when (as choices: daily, weekdays, the days you pick, every so many hours or minutes, a day of the month; the cron line itself is there to edit for anything else),
   what it does (Ask KOS with a prompt and a model class, or fixed tool
   calls), Run now, Pause, Delete, and what its runs have cost: tokens over
   its life and per run, money where the model is priced under Settings,

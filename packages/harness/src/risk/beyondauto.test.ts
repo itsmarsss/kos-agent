@@ -137,6 +137,10 @@ describe("barOf, an allow-list", () => {
     expect(barOf("files.mkdir", { path: "notes/old" }, fresh)).toBeNull();
   });
 
+  it("bars a copy asked again from Runs, however keyable the first was", () => {
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, again: true })).toEqual({ reason: "was asked again from Runs, so its button decides", category: "other" });
+  });
+
   it("bars it when something is there, outside the chat's folder, after reading outside text, or never judged", () => {
     expect(barOf("files.write", { path: "notes/plan.md" }, { ...clean, place: { inHome: true, exists: true } })).toEqual({ reason: "replaces a file that is there", category: "deletes" });
     expect(barOf("files.write", { path: "../x" }, { ...clean, place: { inHome: false, exists: false } })?.category).toBe("other");

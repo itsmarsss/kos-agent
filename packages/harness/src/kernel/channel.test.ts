@@ -112,6 +112,17 @@ describe("connectChannel", () => {
     expect(adapter.sent[0]?.msg.text).toBe("hi back");
   });
 
+  it("raises an approved ask asked again from Runs on the channel, as any ask is", async () => {
+    await boot(stub([]));
+    const was = kernel.approvals.enqueue({ tool: "files.write", args: { path: "x.md" }, riskTier: "risky" });
+    kernel.approvals.approve(was.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "disk full", isError: true, approvalId: was.id });
+    const asked = kernel.askAgain(was.id);
+    expect(asked && "action" in asked).toBe(true);
+    await vi.waitFor(() => expect(adapter.approvalsRequested.map((a) => a.req.id)).toEqual([String((asked as { action: { id: number } }).action.id)]));
+    expect(kernel.askAgain(was.id)).toEqual({ refused: "It is already waiting for your yes in the Inbox." });
+  });
+
   it("says an answer came from a chat whose Auto let a call run, where no chip shows it", async () => {
     await boot(stub([...riskyScript().slice(0, 1)]));
     await adapter.receive({ channel: "memory", senderId: "u1", text: "hi" });

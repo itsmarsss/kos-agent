@@ -13,6 +13,7 @@ import { usesSecret } from "./secretref.js";
 import { PRIVATE_TOOLS, type AskSecret } from "./secrets.js";
 import type { KeyPlatform } from "./keys.js";
 import { readWords, taintLine, type TaintSource } from "./taint.js";
+import { momentWords } from "./chattime.js";
 
 /** What a yes-and-remember keeps: the tool or its family, the scope it covers, the project it holds in. */
 export interface AskRule {
@@ -98,6 +99,10 @@ export interface AskInput {
   beyondAuto?: boolean;
   /** No turn waits on the answer: the chat that asked has stopped, or nothing ever waited (a schedule's ask). */
   detached?: AskDetached;
+  /** Asked again from Runs after its run failed: when it was first asked. */
+  againAt?: number;
+  /** The owner's timezone, for that time: the host's own clock may be another (a UTC VM). */
+  timeZone?: string;
   /** What the asking turn read that the owner did not write: its card says so in one line. */
   taint?: readonly TaintSource[] | null;
   /**
@@ -122,6 +127,13 @@ export const DETACHED_WORDS: Readonly<Record<AskDetached, string>> = {
   stopped: "The chat that asked has stopped; approving runs it now and the result goes to its chat.",
   unwaited: "Nothing is waiting on this; approving runs it now and the result goes to its chat.",
 };
+
+/** What a card says of an ask that would run with no turn waiting on it, and of one asked again from Runs. */
+function detachedWords(input: Pick<AskInput, "detached" | "againAt" | "timeZone">): string | undefined {
+  const again = input.againAt !== undefined ? `Asked again from Runs; first asked ${momentWords(input.againAt, Date.now(), undefined, input.timeZone)}.` : undefined;
+  const words = [again, input.detached ? DETACHED_WORDS[input.detached] : undefined].filter(Boolean).join(" ");
+  return words || undefined;
+}
 
 /** The owner's clipboard read on their Mac, the one approval card that shows part of what the call would bring in. */
 export const CLIPBOARD_READ = "clipboard.read";
@@ -459,7 +471,7 @@ function grantView(a: Record<string, unknown>, input: AskInput): AskView {
     ],
     notice: `${sway}${shows}${chose}${GRANT_COVERS} ${GRANT_NEVER}`,
     ...(swayed || exposed.length || (unnamed.length && after) ? { warns: true } : {}),
-    ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
+    ...(detachedWords(input) ? { detached: detachedWords(input)! } : {}),
     ...(after ? { after } : {}),
     alwaysNote: `Ends in ${minutes} minute${minutes === 1 ? "" : "s"}, or when you end it in the chat`,
   };
@@ -506,7 +518,7 @@ export function askView(input: AskInput): AskView {
     ...(risk ? { risk } : {}),
     ...(notice ? { notice: notice.words, ...(notice.warns ? { warns: true } : {}) } : {}),
     ...(detail ? { detail } : {}),
-    ...(input.detached ? { detached: DETACHED_WORDS[input.detached] } : {}),
+    ...(detachedWords(input) ? { detached: detachedWords(input)! } : {}),
     ...(after ? { after } : {}),
     // A call that places a secret is asked about every time: nothing is remembered for it, so nothing is offered.
     // Nor for what a chat's Auto never covers, asked in one: the owner decides it each time.

@@ -114,41 +114,6 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
   );
 }
 
-/** One column of a table's head: its words, and which side its figures sit. */
-export interface Column {
-  label: ReactNode;
-  align?: "start" | "end";
-  /** A CSS width, for a column that should not grow: "6rem". */
-  width?: string;
-}
-
-/** A table's head, in the one style: small, quiet, the columns named. */
-export function TableHead({ columns }: { columns: readonly Column[] }): ReactElement {
-  return (
-    <thead className="table-head">
-      <tr>
-        {columns.map((c, i) => (
-          <th key={i} scope="col" className={c.align === "end" ? "is-end" : undefined} style={c.width ? { width: c.width } : undefined}>
-            {c.label}
-          </th>
-        ))}
-      </tr>
-    </thead>
-  );
-}
-
-/** A group's head inside a table (Today, Yours): a GroupHead across its columns. */
-export function TableGroup({ title, count, columns }: { title: ReactNode; count?: number; columns: number }): ReactElement {
-  return (
-    <tr className="table-group">
-      <th colSpan={columns} scope="colgroup">
-        {/* Under the page's h1 with nothing between: a level down, not two. */}
-        <GroupHead title={title} {...(count !== undefined ? { count } : {})} />
-      </th>
-    </tr>
-  );
-}
-
 /**
  * The head of a pane beside a chat, a project's or a blob's alike: its mark
  * (a project's tile, a blob's face), its name over its kind, its state at the
