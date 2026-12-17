@@ -102,15 +102,38 @@ function inWorkspace(path: string): boolean {
   return !p.startsWith("/") && !p.startsWith("~") && !p.includes("$") && !p.split("/").includes("..");
 }
 
-/** The values a call gives an option, however spelled: -o v, -ov for one letter, and n v or n=v for every name. */
+/** The long option an argument names by any prefix of it (--targ for --target-directory, --co= for --compress-program), getopt's way. */
+function longNamed(arg: string, name: string): boolean {
+  if (!arg.startsWith("--") || !name.startsWith("--")) return false;
+  const given = arg.slice(2).split("=")[0]!;
+  return given.length >= 1 && name.slice(2).startsWith(given);
+}
+
+/** The letters of a short-option cluster, past a leading count, up to the first digit (a value): -fn5 is f and n, -5lf l and f, -zA2 z and A. */
+function clusterLetters(arg: string): string {
+  return /^-\d*([A-Za-z]+)/.exec(arg)?.[1] ?? "";
+}
+
+/**
+ * The values a call gives an option, however spelled: -o v, -ov, a cluster
+ * ending in the letter (-vt dir) or holding its value after it (-vtdir), and
+ * for a long name n v or n=v by any prefix of it (--targ dir, --target=dir).
+ */
 function valuesOf(args: readonly string[], names: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     for (const n of names) {
-      if (a === n) out.push(args[i + 1] ?? "");
+      if (/^-[A-Za-z]$/.test(n)) {
+        if (!/^-[A-Za-z]/.test(a) || a.startsWith("--")) continue;
+        const at = a.indexOf(n[1]!, 1);
+        if (at < 0 || !/^-[A-Za-z]*$/.test(a.slice(0, at))) continue;
+        const rest = a.slice(at + 1);
+        out.push(rest || (args[i + 1] ?? ""));
+      } else if (n.startsWith("--") && longNamed(a, n)) {
+        out.push(a.includes("=") ? a.slice(a.indexOf("=") + 1) : (args[i + 1] ?? ""));
+      } else if (a === n) out.push(args[i + 1] ?? "");
       else if (a.startsWith(`${n}=`)) out.push(a.slice(n.length + 1));
-      else if (/^-[A-Za-z]$/.test(n) && a.startsWith(n)) out.push(a.slice(2));
     }
   }
   return out;
@@ -194,19 +217,13 @@ const SAFE_ASSIGNMENTS = /^(CI|NODE_ENV|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_[A-Z_]+|
 /** Programs that read, and nothing else, however they are called. */
 const READS = new Set(["ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq", "diff", "echo", "printf", "pwd", "true", "false", "test", "[", "which", "file", "stat", "du", "df", "date", "basename", "dirname", "realpath", "tr", "cut", "nl", "tree", "cmp", "comm"]);
 /**
- * Whether an argument is one of these options, however it is spelled: --pre x,
- * --pre=x, -z, a short one among others (-nz), and a long one cut to any
- * prefix of three letters or more, as getopt takes it (--compress= for
- * --compress-program, --foll for --follow).
+ * Whether an argument is one of these options, however it is spelled: a
+ * long one by any prefix of it, with or without its value (--co=sh for
+ * --compress-program, --f for --follow), and a short one anywhere in a
+ * cluster's letters (-fn5, -5lf, -zA2).
  */
 function hasOption(args: readonly string[], names: readonly string[]): boolean {
-  return args.some((a) =>
-    names.some((n) => {
-      if (/^-[A-Za-z]$/.test(n)) return a === n || (/^-[A-Za-z]+$/.test(a) && a.includes(n[1]!));
-      const given = a.startsWith("--") ? a.slice(2).split("=")[0]! : "";
-      return given.length >= 3 && n.slice(2).startsWith(given);
-    }),
-  );
+  return args.some((a) => names.some((n) => (/^-[A-Za-z]$/.test(n) ? !a.startsWith("--") && clusterLetters(a).includes(n[1]!) : longNamed(a, n))));
 }
 
 /** The options of a reading program that make it run another, write, or never end: each bars the line. */
@@ -214,8 +231,8 @@ const READ_OPTIONS_BEYOND: Readonly<Record<string, (args: readonly string[]) => 
   rg: (args) => (hasOption(args, ["--pre", "--pre-glob"]) ? "rg running a preprocessor program" : hasOption(args, ["--search-zip", "-z"]) ? "rg running decompression programs" : false),
   sort: (args) => (hasOption(args, ["--compress-program"]) ? "sort running a compression program" : false),
   file: (args) => (hasOption(args, ["-C", "--compile"]) ? "file compiling a magic file, which writes one" : hasOption(args, ["-z", "-Z", "--uncompress", "--uncompress-noreport"]) ? "file running decompression programs" : false),
-  // -5f and -10F follow too: tail's old form, a count and the letter.
-  tail: (args) => (hasOption(args, ["-f", "-F", "--follow", "--retry"]) || args.some((a) => /^-\d+[fF]$/.test(a)) ? "tail following a file, which never ends" : false),
+  // -5f and -10F follow too: tail's old form, a count and the letter, which a cluster's letters read.
+  tail: (args) => (hasOption(args, ["-f", "-F", "--follow", "--retry"]) ? "tail following a file, which never ends" : false),
 };
 
 /** Programs that build or test the workspace, called plainly. */
@@ -257,7 +274,7 @@ function callBeyond(call: Call): string | false {
       // git's own options come before its command: switch -c and log -C after it are the command's.
       const at = args.findIndex((a) => !a.startsWith("-"));
       const sub = at < 0 ? undefined : args[at];
-      if (args.slice(0, at < 0 ? args.length : at).some((a) => /^(-C|-c|--git-dir|--work-tree|--exec-path|--config-env|--namespace|--super-prefix)/.test(a))) return "git pointed elsewhere or reconfigured";
+      if (args.slice(0, at < 0 ? args.length : at).some((a) => /^-[Cc]/.test(a) || ["--git-dir", "--work-tree", "--exec-path", "--config-env", "--namespace", "--super-prefix"].some((n) => longNamed(a, n)))) return "git pointed elsewhere or reconfigured";
       if (sub === "checkout") return args.includes("-b") ? false : "git checkout, which can throw work away";
       if (sub === "branch") return args.some((a) => /^-[a-zA-Z]*[dDmMcCf]/.test(a) || a === "--delete" || a === "--force") ? "git branch that deletes, moves or resets one" : false;
       if (sub === "stash") return ["list", "show", "push", "save", undefined].includes(args[args.indexOf("stash") + 1]) ? false : "git stash that drops work";
@@ -265,9 +282,9 @@ function callBeyond(call: Call): string | false {
       if (sub === "switch" && args.some((a) => a === "-f" || a === "--force" || a === "--discard-changes")) return "git switch that throws away changes";
       if (sub === "commit" && args.includes("--amend")) return "git commit --amend, which rewrites a commit";
       if (sub === "switch" && args.some((a) => a === "--orphan" || a === "-C" || a === "--force-create")) return "git switch that resets a branch or starts one with no history";
-      if (args.includes("--ext-diff")) return "git running an external diff program";
-      // -u is upload-pack only to the commands that reach another repository; to add and commit it is --update.
-      if (args.some((a) => /^--(upload-pack|receive-pack|exec|config|textconv)(=|$)/.test(a)) || (["clone", "archive", "fetch", "ls-remote"].includes(sub ?? "") && args.includes("-u"))) return "git with a program or config set on the line";
+      if (args.some((a) => longNamed(a, "--ext-diff"))) return "git running an external diff program";
+      // The commands that reach another repository (and so take -u for upload-pack) are refused above, for the network.
+      if (args.some((a) => ["--upload-pack", "--receive-pack", "--exec", "--config", "--textconv"].some((n) => longNamed(a, n)))) return "git with a program or config set on the line";
       if (args.some((a) => a === "--output" || a.startsWith("--output=")) || (["diff", "show", "log"].includes(sub ?? "") && args.some((a) => /^-o/.test(a)))) return "git writing its output to a file";
       return sub && GIT_OK.has(sub) ? false : `git ${sub ?? ""}, which a chat's Auto does not run unasked`.replace("  ", " ");
     }
