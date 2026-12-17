@@ -23,6 +23,9 @@ import { useFocusTrap } from "./useFocusTrap.js";
  */
 export type PaneMode = "beside" | "sheet" | "page";
 
+/** The beside pane's gap under the bar, as a card stands apart from it. */
+const PANE_GAP = 8;
+
 /** The widths the pane changes at. */
 export const PANE_BESIDE_MIN = 1100;
 export const PANE_SHEET_MIN = 640;
@@ -104,7 +107,7 @@ export interface DetailPaneProps {
   status?: { tone: StatusTone; word?: string };
   /** What it is for, under the head. */
   desc?: ReactNode;
-  /** Small actions in the head, under its line (Edit), as a project's pane has them. */
+  /** Small verbs in the head's row beside its state and ×: Edit, as an icon. */
   headActs?: ReactNode;
   onClose: () => void;
   /** Where back goes on a phone: "Blobs". */
@@ -131,9 +134,7 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
 
   // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
   const head = (
-    <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} {...(mode === "page" ? {} : { onClose: props.onClose })}>
-      {props.headActs && <div className="list-pane-head-acts">{props.headActs}</div>}
-    </PaneHead>
+    <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} tools={props.headActs} {...(mode === "page" ? {} : { onClose: props.onClose })} />
   );
   const acts = mode !== "page" && (props.primary || props.actions) && (
     <div className="list-pane-acts">
@@ -218,7 +219,8 @@ function usePaneTop(box: RefObject<HTMLElement | null>, on: boolean): number | n
     const read = (): void => {
       frame = 0;
       const bar = parseFloat(getComputedStyle(el).getPropertyValue("--pane-stick")) || 48;
-      setTop(Math.max(bar, Math.round(split.getBoundingClientRect().top)));
+      // A card under the bar: never closer to it than the gap it keeps.
+      setTop(Math.max(bar + PANE_GAP, Math.round(split.getBoundingClientRect().top)));
     };
     const soon = (): void => {
       if (!frame) frame = requestAnimationFrame(read);

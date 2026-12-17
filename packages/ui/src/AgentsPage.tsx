@@ -5,6 +5,7 @@ import {
   ChatIcon,
   Count,
   DetailPane,
+  EditIcon,
   EmptyState,
   Face,
   Facts,
@@ -603,9 +604,9 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       backLabel="Blobs"
       onClose={onClose}
       headActs={
-        <button type="button" className="btn btn--sm" disabled={busy} onClick={onEdit}>
-          Edit
-        </button>
+        <IconButton tone="bare" label={`Edit ${title}`} disabled={busy} onClick={onEdit}>
+          <EditIcon size={14} title="" />
+        </IconButton>
       }
       primary={
         <>

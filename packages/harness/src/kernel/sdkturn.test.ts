@@ -40,9 +40,12 @@ describe("a turn on the SDK engine", () => {
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
   });
 
+  /** The roots of the extra hosts a test boots (heldPost), removed with the test's own. */
+  const extraRoots: string[] = [];
+
   afterEach(() => {
     kernel.close();
-    rmSync(root, { recursive: true, force: true });
+    for (const dir of [root, ...extraRoots.splice(0)]) rmSync(dir, { recursive: true, force: true });
   });
 
   const turn = (text: string) => kernel.handleChannelTurn({ text, userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat });
@@ -156,8 +159,10 @@ describe("a turn on the SDK engine", () => {
     // Any turn the decision starts in the job's thread says one line and calls nothing.
     sdk.run = async () => answer([], "Done.");
     const sent: { text: string; fixed?: boolean }[] = [];
+    const heldRoot = mkdtempSync(join(tmpdir(), "kos-sdkturn-held-"));
+    extraRoots.push(heldRoot);
     const host = await Kernel.boot({
-      rootDir: mkdtempSync(join(tmpdir(), "kos-sdkturn-held-")),
+      rootDir: heldRoot,
       secrets: new SecretsRegistry(),
       chrome: { port: 1, exists: () => false },
       notify: async (payload) => {

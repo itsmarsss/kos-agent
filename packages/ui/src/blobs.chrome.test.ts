@@ -159,7 +159,15 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     const pane = await rect(".list-pane--beside");
     expect(Math.round(pane!.width)).toBe(380);
     expect(Math.round(pane!.right)).toBeLessThanOrEqual(1280);
-    expect(Math.round(pane!.bottom)).toBe(800);
+    // A card of its own: 8 px under the bar, 12 px over the window's foot, its whole border and radius, its head padded evenly.
+    expect(Math.round(pane!.bottom)).toBe(788);
+    const card = await value<{ gap: number; border: string; radius: string; pad: string[] }>(`(() => { const p = document.querySelector(".list-pane--beside"); const cs = getComputedStyle(p); const bar = document.querySelector(".page-bar").getBoundingClientRect(); const h = getComputedStyle(p.querySelector(".pane-head")); return { gap: Math.round(p.getBoundingClientRect().top - bar.bottom), border: cs.borderTopWidth, radius: cs.borderTopLeftRadius, pad: [h.paddingTop, h.paddingLeft, h.paddingRight] }; })()`);
+    expect(card.gap).toBeGreaterThanOrEqual(8);
+    expect(card.border).toBe("1px");
+    expect(card.radius).not.toBe("0px");
+    expect(new Set(card.pad).size).toBe(1);
+    // Edit is in the head's row, beside the state and ×.
+    expect(await value<boolean>(`!!document.querySelector('.list-pane--beside .pane-head-top .pane-head-tools button[aria-label="Edit Recap"]')`)).toBe(true);
     const danger = await rect(".list-pane-danger");
     expect(danger!.bottom).toBeLessThanOrEqual(800);
     expect(await value<boolean>(`document.querySelector('[data-row-id="recap"]').classList.contains("is-open")`)).toBe(true);
