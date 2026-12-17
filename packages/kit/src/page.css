@@ -99,12 +99,11 @@ img, svg, canvas, video { max-width: 100%; }
 .meter::before { width: var(--value, 0%); }
 .meter:has(> *)::before { content: none; }
 
-/* A figure: its word above in a small grey line, the value in the serif, a caption or a change under it. In a row of them, each is a box of its own. */
-.stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* A figure (kit.css's .stat) at the reading scale. In a row of them, each is a box of its own. */
 .grid > .stat { padding: var(--a-pad); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
-.stat-label { order: -1; color: var(--muted); font-size: var(--a-small); }
-.stat-value { font: 400 var(--a-figure) / 1.15 var(--font-serif); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; }
-:where(.stat > :not(.stat-label, .stat-value)) { color: var(--muted); font-size: var(--a-small); }
+.stat-label { font-size: var(--a-small); }
+.stat-value { font-size: var(--a-figure); }
+:where(.stat > :not(.stat-label, .stat-value)) { font-size: var(--a-small); }
 
 /* Tables: a plain header in the text's ink, a hairline under each row and none between columns, figures right in tabular. A page's only: a doc, a deck and a sheet's grid draw their own. */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -187,21 +186,10 @@ label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { flex-dir
 .pill--danger::before { background: var(--danger-fill); }
 .tag { border-radius: 999px; background: transparent; border-color: var(--line-strong); color: var(--muted); }
 
-/* Charts: a recessive grid, the baseline stronger, 12 px tabular ticks, labels in the text's ink, figures grey. */
-.kos-chart { width: 100%; height: auto; display: block; overflow: visible; }
-.kos-chart text { fill: var(--muted); font-size: var(--a-label); font-variant-numeric: tabular-nums; }
-.kos-chart :where(text.category, text.legend) { fill: var(--text); font-size: var(--a-small); }
-.kos-chart text.legend { fill: var(--muted); }
+/* Charts (kit.css's .kos-chart) at the reading scale: 12 px tabular ticks, labels and figures at the small size. */
+.kos-chart text { font-size: var(--a-label); }
+.kos-chart :where(text.category, text.legend) { font-size: var(--a-small); }
 .kos-chart text.figure { font-size: var(--a-small); }
-.kos-chart text.value { fill: var(--text); font-weight: 500; }
-.kos-chart .gridline { stroke: var(--chart-grid); }
-.kos-chart .axis { stroke: var(--chart-axis); }
-.kos-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.kos-chart .area { opacity: 0.1; }
-.kos-chart .dot { stroke: var(--panel); stroke-width: 2; }
-.kos-chart .hit { fill: transparent; }
-.kos-chart .mark { transition: opacity 120ms ease-out; }
-.kos-chart:hover .mark:not(:hover) { opacity: 0.72; }
 
 /* Series by slot, for an author's own SVG or bars: style="--series: var(--chart-3)" or data-series="3". */
 [data-series="1"] { --series: var(--chart-1); }
