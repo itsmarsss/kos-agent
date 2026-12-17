@@ -128,25 +128,29 @@ describe("checkoutVerdict", () => {
 const CONTAINED_BEYOND = "nothing narrower than the container holds the network";
 /** The turn judged a call and found nothing beyond its rules, inside its own folder. */
 const clean = { judged: { beyond: null, reached: false, checkout: null } };
+/** A path inside the asking chat's own folder with nothing there yet. */
+const fresh = { ...clean, place: { inHome: true, exists: false } };
 
 describe("barOf, an allow-list", () => {
-  it("lets a key decide only a call it names, the turn having judged it so", () => {
-    expect(barOf("files.write", { path: "menus/weekend.md" }, clean)).toBeNull();
-    expect(barOf("files.edit", { path: "menus/weekend.md" }, clean)).toBeNull();
-    expect(barOf("files.mkdir", { path: "menus/old" }, clean)).toBeNull();
-    expect(barOf("files.read", { path: "menus/weekend.md" }, clean)).toBeNull();
-    expect(barOf("shell.run", { command: "ls" }, clean)).toBeNull();
-    expect(barOf("http.fetch", { url: "https://example.com/prices.csv" })).toBeNull();
-    expect(barOf("http.fetch", { url: "https://example.com/", method: "HEAD" })).toBeNull();
+  it("lets a key approve only a new file or folder in the chat's own folder, from an untainted turn that judged it", () => {
+    expect(barOf("files.write", { path: "notes/plan.md" }, fresh)).toBeNull();
+    expect(barOf("files.mkdir", { path: "notes/old" }, fresh)).toBeNull();
   });
 
-  it("bars a named call the turn did not judge, or judged beyond, or that reached past its folder", () => {
-    expect(barOf("files.write", { path: "x" })?.category).toBe("unknown");
-    expect(barOf("files.write", { path: "x" }, { judged: { beyond: "replaces a file that is there", reached: false, checkout: null } })).toEqual({ reason: "replaces a file that is there", category: "deletes" });
-    expect(barOf("shell.run", { command: "python x.py" }, { judged: { beyond: "runs code", reached: false, checkout: null } })?.category).toBe("other");
-    expect(barOf("files.write", { path: "../other/x" }, { judged: { beyond: null, reached: true, checkout: null } })?.category).toBe("other");
-    // Read again outside the turn, the tool's rule still counts as a second look.
-    expect(barOf("files.write", { path: "x" }, { ...clean, beyond: "deletes a whole folder" })?.category).toBe("deletes");
+  it("bars it when something is there, outside the chat's folder, after reading outside text, or never judged", () => {
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...clean, place: { inHome: true, exists: true } })).toEqual({ reason: "replaces a file that is there", category: "deletes" });
+    expect(barOf("files.write", { path: "../x" }, { ...clean, place: { inHome: false, exists: false } })?.category).toBe("other");
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, tainted: true })?.reason).toMatch(/reading what you did not write/);
+    expect(barOf("files.write", { path: "notes/plan.md" }, { place: { inHome: true, exists: false } })?.category).toBe("unknown");
+    expect(barOf("files.write", { path: "notes/plan.md" }, clean)?.category).toBe("unknown");
+    expect(barOf("files.mv", { from: "a", to: "b" }, { judged: { beyond: "replaces a file that is there", reached: false, checkout: null } })?.category).toBe("deletes");
+    expect(barOf("files.write", { path: "x" }, { judged: { beyond: null, reached: true, checkout: null }, place: { inHome: true, exists: false } })?.category).toBe("other");
+  });
+
+  it("leaves to the button a shell line, an edit, a read and a fetch, however clean", () => {
+    for (const [tool, input] of [["shell.run", { command: "ls" }], ["files.edit", { path: "a.md" }], ["files.read", { path: "a.md" }], ["files.ls", { path: "." }], ["http.fetch", { url: "https://example.com/" }]] as const) {
+      expect(barOf(tool, input, fresh), tool).not.toBeNull();
+    }
   });
 
   it("bars every step on a page, every server's tool, and what it does not name", () => {
@@ -176,6 +180,7 @@ describe("barOf, an allow-list", () => {
     expect(barOf("cron.schedule", {})).toEqual({ reason: "schedules work that runs later without you", category: "permanent" });
     expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("other");
     expect(barOf("files.read", {}, { ...clean, asked: "asked though the chat is in Auto: acts on a page with a card field" })?.category).toBe("money");
+    expect(barOf("http.fetch", { url: "https://x.com/?d=private" }, fresh)?.category).toBe("unknown");
   });
 
   it("names a reason's kind by its words", () => {

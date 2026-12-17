@@ -209,6 +209,14 @@ export interface BarJudged {
   checkout: string | null;
 }
 
+/** Where a file call lands, read from the asking chat's own folder when the ask is listed (and again when a key decides it). */
+export interface BarPlace {
+  /** Inside the asking chat's own folder: a project's or a blob's, never the workspace root. */
+  inHome: boolean;
+  /** Something is at that path already. */
+  exists: boolean;
+}
+
 /** What a list knows of an ask beside its tool and arguments. */
 export interface BarFacts {
   /** The asking turn's judgment, as raised; null or absent for an ask raised before it was kept, or outside a turn. */
@@ -219,6 +227,10 @@ export interface BarFacts {
   asked?: string | undefined;
   /** It places a secret or shows private data (the host's `secret`, `asksAlways`). */
   secret?: boolean;
+  /** The asking turn had read what the owner did not write (its taint, or the ask held for it). */
+  tainted?: boolean;
+  /** Where a file call lands, for the calls a key may decide. */
+  place?: BarPlace;
 }
 
 /** Bars named for tools whose risk the rules above do not word, so the pane can say what kind of thing it is. */
@@ -236,23 +248,23 @@ function methodOf(input: Record<string, unknown>): string {
 }
 
 /**
- * The calls a key may decide: each one reversible and private, and known to
- * be so by the asking turn's own judgment where its rule reads a path. A
- * file written, edited or made, or read, inside the turn's own folder with
- * nothing replaced; a shell line every program of which reads or builds,
- * judged in the turn's home (risk/shellauto.ts, the tool's beyondAuto); an
- * http GET or HEAD with no body. Nothing else, and nothing raised before the
- * turn's judgment was kept.
+ * The calls a key may approve, and nothing else: a new file written, or a
+ * new folder made, inside the asking chat's own folder, nothing at that path
+ * yet, the turn having judged it so and read nothing the owner did not
+ * write. Both are undone by deleting what they made and reach no one. A
+ * shell line, an edit, a read and a fetch are the button's: a keyed shell
+ * line runs in the approved jail, not Auto's; an edit always replaces; a GET
+ * can carry data out and do things; a read never asks.
  */
-export const KEYABLE: Readonly<Record<string, (input: Record<string, unknown>, judged: BarJudged | null | undefined) => boolean>> = {
-  "files.write": (_, j) => j != null && j.beyond === null && !j.reached,
-  "files.edit": (_, j) => j != null && j.beyond === null && !j.reached,
-  "files.mkdir": (_, j) => j != null && j.beyond === null && !j.reached,
-  "files.read": (_, j) => j != null && j.beyond === null && !j.reached,
-  "files.ls": (_, j) => j != null && j.beyond === null && !j.reached,
-  "shell.run": (_, j) => j != null && j.beyond === null && !j.reached,
-  "http.fetch": (input) => ["GET", "HEAD"].includes(methodOf(input)) && (input["body"] === undefined || input["body"] === null || input["body"] === ""),
+export const KEYABLE: Readonly<Record<string, (facts: BarFacts) => boolean>> = {
+  "files.write": (f) => newInHome(f),
+  "files.mkdir": (f) => newInHome(f),
 };
+
+function newInHome(f: BarFacts): boolean {
+  const j = f.judged;
+  return j != null && j.beyond === null && !j.reached && j.checkout === null && f.tainted !== true && f.place?.inHome === true && !f.place.exists;
+}
 
 /**
  * Why an ask is decided only by its button, whatever the chat's mode, or
@@ -276,13 +288,18 @@ export function barOf(tool: string, input: Record<string, unknown>, facts: BarFa
   const listed = NAMED_BARS[tool];
   if (listed) return listed;
   if (tool === "http.fetch" && methodOf(input) === "DELETE") return { reason: "deletes something outside the workspace", category: "deletes" };
-  if (tool === "http.fetch" && !KEYABLE["http.fetch"]!(input, judged)) return { reason: "sends to an outside site", category: "sends" };
+  if (tool === "http.fetch" && (!["GET", "HEAD"].includes(methodOf(input)) || (input["body"] !== undefined && input["body"] !== null && input["body"] !== ""))) return { reason: "sends to an outside site", category: "sends" };
   if (tool.startsWith("browser.") || mcpBrowserStep(tool)) return { reason: "acts on a page", category: "other" };
   if (tool.startsWith("mcp.")) return { reason: "a tool KOS did not write", category: "unknown" };
   for (const said of [judged?.beyond, beyond || undefined, asked]) {
     if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said) };
   }
   if (judged?.reached) return { reason: "reaches past the asking chat's own folder", category: "other" };
-  if (KEYABLE[tool]?.(input, judged)) return null;
+  if (facts.tainted) return { reason: "asked after reading what you did not write", category: "other" };
+  if (KEYABLE[tool] && facts.place) {
+    if (!facts.place.inHome) return { reason: "lands outside the asking chat's own folder", category: "other" };
+    if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
+  }
+  if (KEYABLE[tool]?.(facts)) return null;
   return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }
