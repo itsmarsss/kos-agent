@@ -10,7 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -62,7 +62,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
-import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, timeline, TIMELINE_PAGE, timelineRuns } from "../ops/timeline.js";
+import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, timeline, TIMELINE_PAGE, timelineRuns, type RunTest } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -1707,10 +1707,15 @@ export async function handleApiRequest(
     }
     const before = Number(q.get("before"));
     const looseFrom = Number(q.get("loose_from"));
+    const filter = q.get("filter") ?? "all";
+    const project = q.get("project") ?? "";
+    const words = (q.get("q") ?? "").slice(0, 200);
+    const keep = filter !== "all" || project || words.trim() ? runKeeper(kernel, isRunFilter(filter) ? filter : "all", project, words) : undefined;
     return ok(
       timeline(kernel.workspace.db, {
         ...(Number.isInteger(before) && before > 0 ? { before } : {}),
         ...(q.get("loose_from") !== null && Number.isInteger(looseFrom) && looseFrom >= 0 ? { looseFrom } : {}),
+        ...(keep ? { keep } : {}),
         limit: clampLimit(q.get("limit"), TIMELINE_PAGE),
       }),
     );
@@ -4026,6 +4031,27 @@ function queryParams(url?: string): URLSearchParams {
 
 function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
+}
+
+const RUN_FILTERS: readonly RunFilter[] = ["all", "chats", "schedules", "blobs", "failed"];
+const isRunFilter = (v: string): v is RunFilter => RUN_FILTERS.includes(v as RunFilter);
+
+/** Which runs History keeps for a filter, a project and words: read as the dashboard reads them (placeRun), so the two agree. */
+function runKeeper(kernel: Kernel, filter: RunFilter, project: string, words: string): RunTest {
+  const jobs = new Map(kernel.crons.list().map((j) => [String(j.id), { name: j.name, projectSlug: j.projectSlug ?? null }]));
+  const find = {
+    job: (id: string) => jobs.get(id),
+    chat: (id: string) => {
+      const c = kernel.conversations.get(id);
+      return c ? { title: c.title, projectSlug: c.projectSlug, role: blobOf(c, kernel.standing), ...(id.startsWith("orchestrator:") ? { kind: "orchestrator" } : {}) } : undefined;
+    },
+    projectName: (slug: string) => kernel.manifest.get(slug)?.name,
+  };
+  return (run, inner, steps) => {
+    const place = placeRun({ ...run, inner }, find);
+    if (!runPasses(place, run.status, filter, project)) return false;
+    return runHasWords(place, run, place.projectSlug ? find.projectName(place.projectSlug) : undefined, words, words.trim() ? steps() : []);
+  };
 }
 
 function clampLimit(raw: string | null, fallback: number): number {

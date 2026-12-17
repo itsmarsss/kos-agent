@@ -200,34 +200,75 @@ export function looseBuckets(db: Db, from: number, to: number, now: number = Dat
     .all({ from, to, now }) as LooseBucket[];
 }
 
+/** Which runs a page keeps: a run, the runs it held, and its steps in words when the test needs them. */
+export type RunTest = (run: RunRecord, inner: readonly RunRecord[], steps: () => readonly string[]) => boolean;
+
 export interface TimelineOptions {
   before?: number;
   limit?: number;
   /** Where the calls outside any run start, when an older page already holds those below it. */
   looseFrom?: number;
+  /** Keep only the runs this passes (a filter, a project, words searched for); the page reads on until it has enough or the log ends. */
+  keep?: RunTest;
   now?: number;
+}
+
+/** How many runs one page reads through at most, looking for ones a filter keeps; the next page reads on from there. */
+export const SCAN_MAX = 20_000;
+const SCAN_CHUNK = 500;
+
+/** Each of these runs' steps in words, its inner runs' too, under the run. */
+function stepWordsOf(db: Db, runs: readonly RunRecord[], inner: ReadonlyMap<number, RunRecord[]>): Map<number, string[]> {
+  const root = new Map<number, number>();
+  for (const r of runs) {
+    root.set(r.id, r.id);
+    for (const i of inner.get(r.id) ?? []) root.set(i.id, r.id);
+  }
+  const rows = db.prepare(`SELECT run_id, tool, args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...root.keys()])) as { run_id: number; tool: string; args: string }[];
+  const out = new Map<number, string[]>();
+  for (const row of rows) {
+    const line = stepLine(row.tool, row.args);
+    const at = root.get(row.run_id)!;
+    out.set(at, [...(out.get(at) ?? []), line.detail ? `${line.title} ${line.detail}` : line.title]);
+  }
+  return out;
 }
 
 /**
  * Runs that ran on their own, newest first, a page at a time, each with
  * the runs it held and its steps counted; and the calls no run holds over
- * the same stretch of time, so nothing in the audit goes unseen.
+ * the same stretch of time, so nothing in the audit goes unseen. With
+ * `keep`, a page is the runs it keeps, read on through the log until there
+ * are enough, so every next page adds matches.
  */
 export function timeline(db: Db, opts: TimelineOptions = {}): TimelinePage {
   const limit = Math.max(1, Math.min(opts.limit ?? TIMELINE_PAGE, 200));
   const now = opts.now ?? Date.now();
-  const rows = db
-    .prepare(`SELECT * FROM runs_log WHERE parent_id IS NULL AND id < ? ORDER BY id DESC LIMIT ?`)
-    .all(opts.before ?? Number.MAX_SAFE_INTEGER, limit + 1) as RunRow[];
-  const top = rows.slice(0, limit).map(toRun);
-  const more = rows.length > limit;
-  // The page's stretch of time, from its oldest run to where the page before began, on whole quarter hours: a quarter hour's
-  // calls are all on one page, so a row's count and the list it opens agree. The last page reaches a month before its oldest run.
+  const read = db.prepare(`SELECT * FROM runs_log WHERE parent_id IS NULL AND id < ? ORDER BY id DESC LIMIT ?`);
+  const kept: RunRecord[] = [];
+  let cursor = opts.before ?? Number.MAX_SAFE_INTEGER;
+  let last: RunRecord | undefined;
+  for (let scanned = 0; kept.length < limit && scanned < SCAN_MAX; ) {
+    const rows = (read.all(cursor, opts.keep ? SCAN_CHUNK : limit) as RunRow[]).map(toRun);
+    if (rows.length === 0) break;
+    const inner = opts.keep ? innerOf(db, rows.map((r) => r.id)) : new Map<number, RunRecord[]>();
+    let words: Map<number, string[]> | undefined;
+    for (const run of rows) {
+      scanned += 1;
+      cursor = run.id;
+      last = run;
+      if (!opts.keep || opts.keep(run, inner.get(run.id) ?? [], () => (words ??= stepWordsOf(db, rows, inner)).get(run.id) ?? [])) kept.push(run);
+      if (kept.length === limit) break;
+    }
+  }
+  const more = last !== undefined && db.prepare(`SELECT 1 FROM runs_log WHERE parent_id IS NULL AND id < ? LIMIT 1`).get(cursor) !== undefined;
+  // The page's stretch of time, from the oldest run it read to where the page before began, on whole quarter hours: a quarter
+  // hour's calls are all on one page, so a row's count and the list it opens agree. The last page reaches a month before its oldest run.
   const align = (at: number): number => Math.floor(at / TALLY_BUCKET_MS) * TALLY_BUCKET_MS;
   const ceiling = opts.before !== undefined ? align((db.prepare(`SELECT started_at FROM runs_log WHERE id = ?`).get(opts.before) as { started_at: number } | undefined)?.started_at ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
-  const oldest = top[top.length - 1]?.startedAt ?? now;
+  const oldest = last?.startedAt ?? now;
   const floor = opts.looseFrom ?? (more ? align(oldest) : Math.max(0, align(oldest - LOOSE_SPAN_MS)));
-  return { runs: assemble(db, top, now), before: more ? top[top.length - 1]!.id : null, loose: looseBuckets(db, floor, ceiling, now), looseFrom: floor };
+  return { runs: assemble(db, kept, now), before: more ? cursor : null, loose: looseBuckets(db, floor, ceiling, now), looseFrom: floor };
 }
 
 /** These runs as the timeline has them, to read again the ones still going. Missing ids are left out. */

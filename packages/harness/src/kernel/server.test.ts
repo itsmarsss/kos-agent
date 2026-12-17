@@ -940,6 +940,11 @@ describe("handleApiRequest", () => {
     expect(all.loose.map((b) => b.origin)).toContain("you");
     expect(((await get(`/api/runs/timeline?ids=${run},x,-3`)).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([run]);
 
+    // Kept by a filter and by words in a step, as the page reads them.
+    const failing = kernel.runs.start("chat", "c-fail");
+    kernel.runs.finish(failing, "error", "boom");
+    expect(((await get("/api/runs/timeline?filter=failed")).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([failing]);
+    expect(((await get("/api/runs/timeline?q=read%20a%20file")).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([run]);
     expect((await get("/api/runs/steps")).status).toBe(400);
     expect((await get("/api/runs/steps?id=999999")).status).toBe(404);
     expect(((await get(`/api/runs/steps?id=${run}`)).body as { total: number }).total).toBe(1);

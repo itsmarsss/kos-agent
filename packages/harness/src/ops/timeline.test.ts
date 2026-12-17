@@ -293,6 +293,27 @@ describe("timeline", () => {
     expect(looseSteps(ws.db, { from: bucket!.at, to: bucket!.at + 15 * 60_000, origin: "you", now: clock }).total).toBe(1);
   });
 
+  it("pages by what a filter keeps, reading on through the log so every page adds matches, and says when there are no more", () => {
+    const failed: number[] = [];
+    for (let i = 0; i < 1200; i += 1) {
+      const id = runs.start("chat", `c${i}`);
+      const bad = i % 400 === 0;
+      runs.finish(id, bad ? "error" : "ok", bad ? "boom" : null);
+      if (bad) failed.unshift(id);
+    }
+    const keep = (run: { status: string }) => run.status === "error";
+    const first = timeline(ws.db, { limit: 2, keep });
+    expect(first.runs.map((r) => r.id)).toEqual(failed.slice(0, 2));
+    const second = timeline(ws.db, { limit: 2, keep, before: first.before! });
+    expect(second.runs.map((r) => r.id)).toEqual(failed.slice(2));
+    expect(second.before).toBeNull();
+    // Words a run's steps hold, read only when the test asks for them.
+    const id = runs.start("chat", "c-steps");
+    step(id, "browser.act");
+    const found = timeline(ws.db, { keep: (_r, _i, steps) => steps().some((w) => w.includes("Work in a page")) });
+    expect(found.runs.map((r) => r.id)).toEqual([id]);
+  });
+
   it("reads runs again by id, as the timeline has them", () => {
     const going = runs.start("chat", "c1");
     step(going, "files.read");
