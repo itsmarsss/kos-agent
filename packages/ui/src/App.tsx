@@ -61,7 +61,8 @@ import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
-import { decidedWords } from "./decidedwords.js";
+import { decidedWords, refusedWords } from "./decidedwords.js";
+import { waitTitle } from "./inboxstate.js";
 import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
@@ -479,7 +480,7 @@ export function App(): React.ReactElement {
     go({ name: "page", id });
   };
 
-  const decide = async (id: number, approved: boolean, remember = false, code?: string): Promise<void> => {
+  const decide = async (id: number, approved: boolean, remember = false, code?: string, keyed = false): Promise<void> => {
     // Tracked per id rather than as one busy flag, so a second approval
     // pending elsewhere is not disabled by this one, and every copy of the
     // buttons for this action agrees about what is happening.
@@ -487,9 +488,19 @@ export function App(): React.ReactElement {
     setBusy(approved ? `approving #${id}` : `denying #${id}`);
     // Named by what it asked, never its number: "Declined #9." named an ask by an id the owner never saw.
     const ask = approvals.find((a) => a.id === id);
-    const what = ask?.title ?? ask?.summary ?? "the ask";
+    // By its name in KOS's words, as its row says it; the raw line is for its Details.
+    const what = ask ? waitTitle({ kind: "ask", key: `ask:${ask.id}`, at: ask.requestedAt, ask }) : "the ask";
     try {
-      const res = await (approved ? api.approve(id, remember, code) : api.deny(id));
+      const res = await (approved ? api.approve(id, remember, code, keyed) : api.deny(id));
+      // Refused (decided elsewhere first, lapsed, held by the kill switch): said as it stands now, never as done.
+      if (!res.ok) {
+        const now = await api.approval(id).catch(() => undefined);
+        const stands = now && now.status !== "pending" ? { status: now.status, decidedVia: now.decidedVia ?? null, decidedAt: now.decidedAt, requestedAt: now.requestedAt } : undefined;
+        const said = refusedWords(approved, what, stands, res.message);
+        toast.warning(said.title, { description: said.description });
+        await refresh();
+        return;
+      }
       // The agent's continuation shows in the conversation it belongs to,
       // which Chats is already watching; there is no panel to echo it into.
       // The server's own line when there is one: it says when the chat is
@@ -503,7 +514,9 @@ export function App(): React.ReactElement {
         return;
       }
       // A no is said in the quiet tone: the green check is for what was done, not for what was refused.
-      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held: /still waiting/.test(res.message ?? "") }));
+      // A yes ran: its toast leads to the chat that asked, where the result lands. Never an Undo: what ran, ran.
+      const chat = approved && ask?.conversationId ? { link: { label: "Open the chat", href: hrefFor({ name: "chats", id: ask.conversationId }) } } : {};
+      (approved ? toast.success : toast.info)(decidedWords(approved, what, { remember, kept, held: /still waiting/.test(res.message ?? "") }), chat);
       await refresh();
     } catch (err) {
       toast.error(err);
@@ -1568,8 +1581,9 @@ export function App(): React.ReactElement {
       <InboxPage
         data={inbox}
         {...(route.id !== undefined ? { highlight: route.id } : {})}
+        {...(route.view ? { view: route.view } : {})}
         deciding={deciding}
-        onDecide={(id, approved, remember, code) => void decide(id, approved, remember, code)}
+        onDecide={(id, approved, remember, code, keyed) => void decide(id, approved, remember, code, keyed)}
         onOpenChat={(id) => go({ name: "chats", id })}
         onOpenBrowser={() => {
           browserDismissed.current = false;

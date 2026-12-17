@@ -1161,6 +1161,26 @@ describe("Kernel", () => {
     // than the default five seconds.
   }, 15_000);
 
+  it("tells the chat a held ask lapsed in the window it had, when a late yes finds it past its time", async () => {
+    kernel = await boot({
+      async generate(): Promise<ModelResponse> {
+        return { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
+      },
+    });
+    const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Main" }).id;
+    const held = kernel.approvals.enqueue({ tool: "shell.run", args: { command: "rm z" }, riskTier: "risky", conversationId: id, waits: true });
+    // A turn holds for the answer.
+    const waiting = kernel.approvals.waitFor(held.id, 60 * 60_000).catch(() => undefined);
+    const later = vi.spyOn(Date, "now").mockReturnValue(held.requestedAt + 31 * 60_000);
+    try {
+      expect(await kernel.approve(held.id, undefined, { surface: "dashboard" })).toMatchObject({ ok: false, lapsed: true });
+    } finally {
+      later.mockRestore();
+    }
+    await waiting;
+    expect(JSON.stringify(kernel.sessions.get(id))).toContain(`@approval:${held.id} (Run: rm z) lapsed: nobody decided within 30 minutes, so nothing was done.`);
+  });
+
   it("lapses an ask nobody answered in a day, and tells the chat that asked", async () => {
     kernel = await boot({
       async generate(): Promise<ModelResponse> {

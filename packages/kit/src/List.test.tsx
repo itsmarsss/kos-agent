@@ -138,6 +138,26 @@ describe("FilterBar and BulkBar", () => {
     expect(screen.getByText("4 blobs").className).toBe("list-filter-tail");
   });
 
+  it("leads with the sub-pages as links, the one shown marked, a plain press going the app's way and a new tab the browser's", () => {
+    const onGo = vi.fn();
+    render(
+      <FilterBar
+        pages={{ label: "Runs", current: "history", onGo, pages: [{ id: "history", label: "History", href: "#/history" }, { id: "crons", label: "Schedules", href: "#/crons" }] }}
+        select={<button type="button">Any project</button>}
+      />,
+    );
+    const nav = screen.getByRole("navigation", { name: "Runs" });
+    expect(within(nav).getByRole("link", { name: "History" }).getAttribute("aria-current")).toBe("page");
+    const other = within(nav).getByRole("link", { name: "Schedules" });
+    expect(other.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(other, { metaKey: true });
+    expect(onGo).not.toHaveBeenCalled();
+    fireEvent.click(other);
+    expect(onGo).toHaveBeenCalledWith("#/crons");
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("button", { name: "Any project" })).toBeTruthy();
+  });
+
   it("says how many are chosen, holds the verbs and clears", () => {
     const onClear = vi.fn();
     render(
@@ -319,6 +339,16 @@ describe("useListKeys", () => {
     press("o");
     expect(onEdit).toHaveBeenCalledWith("a");
     expect(verb).toHaveBeenCalledWith("a");
+  });
+
+  it("runs a page's verb once per press, never again for a key held down", () => {
+    const verb = vi.fn();
+    render(<Keyed verb={verb} />);
+    press("j");
+    press("o");
+    press("o", { repeat: true });
+    press("o", { repeat: true });
+    expect(verb).toHaveBeenCalledOnce();
   });
 
   it("never fires while typing, with a modifier held, or for a focused button's own Enter", () => {

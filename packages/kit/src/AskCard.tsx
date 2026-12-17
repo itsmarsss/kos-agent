@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { Fragment, useEffect, useImperativeHandle, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 
 import { CODE_TTL_MS, codeProblem, registrableDomain, secretFieldWords, type AskSecret, type AskView, type StepLine } from "@kos/shared";
 
@@ -52,6 +52,17 @@ export interface AskCardProps {
   extra?: ReactNode;
   /** Under the steps: a picture of what it would act on. */
   children?: ReactNode;
+  /** The surface's own head says who asks and when it lapses (a list's pane): the card starts at its title. */
+  headless?: boolean;
+  /** The surface's head already says the title in the same words: the card starts at what it would do. A fixed post is still drawn whole. */
+  untitled?: boolean;
+  /** Given the card's own press, for a surface's keys: it meets every guard a click on the button meets. */
+  pressRef?: Ref<AskPress | null>;
+}
+
+/** A card's Approve or Deny pressed by a surface's key: let go, as a click would be, while the card is busy, just moved, or its yes not offered. */
+export interface AskPress {
+  press: (approved: boolean) => void;
 }
 
 /** How long a card is on screen, still and unchanged, before a press decides it. */
@@ -88,8 +99,21 @@ function handFocusOn(next: HTMLElement | null): void {
   });
 }
 
-export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children }: AskCardProps): ReactElement {
+export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, untitled = false, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
+  // Past its time the card says so where its yes was, its buttons still: nothing moves under a pointer resting there.
+  const [lapsed, setLapsed] = useState(() => expiresAt !== undefined && Date.now() >= expiresAt);
+  useEffect(() => {
+    if (expiresAt === undefined) return;
+    const left = expiresAt - Date.now();
+    if (left <= 0) {
+      setLapsed(true);
+      return;
+    }
+    setLapsed(false);
+    const t = setTimeout(() => setLapsed(true), Math.min(left, 2_147_000_000));
+    return () => clearTimeout(t);
+  }, [expiresAt]);
   useEffect(() => {
     if (!busy) setPressed(null);
   }, [busy]);
@@ -120,6 +144,11 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const decide = (which: "yes" | "always" | "no"): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed) return;
+    // Past its time it has lapsed, whatever the host has not yet said: no press decides it.
+    if (expiresAt !== undefined && Date.now() >= expiresAt) {
+      setHeld("This ask has lapsed. Nothing will run.");
+      return;
+    }
     if (!steady()) {
       setHeld("This card just moved. Press again.");
       return;
@@ -143,6 +172,13 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
     else if (code !== undefined) onDecide(true, false, code);
     else onDecide(true);
   };
+  // A key presses what the buttons would: no yes where none is drawn or it waits on a code.
+  useImperativeHandle(pressRef, () => ({
+    press: (approved) => {
+      if (approved && (view.tooLong === true || (asksCode && !codeReady))) return;
+      decide(approved ? "yes" : "no");
+    },
+  }));
   const onCodeInput = (e: FormEvent<HTMLFormElement>): void => {
     const typed = (e.target as HTMLInputElement).value ?? "";
     setCodeReady(codeProblem(typed) === undefined);
@@ -201,6 +237,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         if (e.target !== e.currentTarget) delete e.currentTarget.dataset[HANDED];
       }}
     >
+      {!headless && (
       <div className="kos-ask-head">
         {/* Who asks and when it lapses, quietly: a long chat title is cut, and whole in its tooltip. */}
         <Tooltip tip={asker ? `${asker} asks` : "KOS asks"}>
@@ -208,10 +245,13 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
         </Tooltip>
         {expiresAt !== undefined && <Countdown until={expiresAt} />}
       </div>
+      )}
       {/* With steps, they are what is approved: the title says only what they act on, quieter. */}
-      <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
-        <Breakable text={view.post ? "Fixed post" : view.title} />
-      </p>
+      {(!untitled || view.post) && (
+        <p className={`kos-ask-title${view.steps ? " kos-ask-title--quiet" : ""}`}>
+          <Breakable text={view.post ? "Fixed post" : view.title} />
+        </p>
+      )}
       {/* A job's fixed post: the post itself, whole, exactly as a yes sends it. */}
       {view.post && <pre className="kos-ask-post">{view.post}</pre>}
       {view.place && (
@@ -291,12 +331,12 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           </button>
         )}
         {extra}
-        <button type="button" className="btn kos-ask-no" disabled={busy} title="Deny (⌘⌫)" onClick={() => decide("no")}>
+        <button type="button" className="btn kos-ask-no" disabled={busy || lapsed} title="Deny (⌘⌫)" onClick={() => decide("no")}>
           {working("no", labels?.no ?? "Deny")}
         </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || (asksCode && !codeReady)} title="Approve (Enter)" onClick={() => decide("yes")}>
-            {working("yes", labels?.yes ?? "Approve")}
+          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || (asksCode && !codeReady)} title={lapsed ? "This ask has lapsed. Nothing will run." : "Approve (Enter)"} onClick={() => decide("yes")}>
+            {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
       </div>

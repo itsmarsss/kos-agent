@@ -10,8 +10,8 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { anchorOf, askView, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
-import type { PendingAction } from "../ops/approvals.js";
+import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
 
@@ -60,6 +60,7 @@ import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
 import { hostFacts } from "./hostfacts.js";
+import { barOf } from "../risk/beyondauto.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
@@ -360,6 +361,10 @@ function conversationLabeller(
  */
 interface PendingCard extends Omit<PendingAction, "secret">, AskView {
   asksAlways?: true;
+  /** Why only its button decides it, whatever the chat's mode; null when nothing bars it. */
+  barred: AskBar | null;
+  /** Its name in a list: a verb and its object, in KOS's words, never the model's (askLabel). */
+  label: string;
   /** When it lapses if nobody decides, so every card can count down to it. */
   expiresAt: number;
   asker?: string;
@@ -385,6 +390,53 @@ function apiSurface(body: Record<string, unknown>): "cli" | "dashboard" {
   return body.via === "cli" ? "cli" : "dashboard";
 }
 
+/**
+ * Why an ask is decided only by its button, or null for one a key may
+ * decide (risk/beyondauto.ts, `barOf`, an allow-list): the asking turn's
+ * own judgment kept on the ask, joined with the tool's rules read again now
+ * (outside the turn, so a second look and never the only one). A tool KOS
+ * does not know, or one whose rules cannot be read here, is barred.
+ */
+function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
+  const parsed = parsedArgs(a.args);
+  const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  const place = landingOf(kernel, a, input);
+  const facts = {
+    judged: a.assessed,
+    ...(a.beyondAuto ? { asked: a.reason ?? "" } : {}),
+    secret: a.secret !== null,
+    tainted: a.heldByTaint || (a.taint?.length ?? 0) > 0,
+    ...(place ? { place } : {}),
+  };
+  if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
+  let beyond: string | undefined;
+  try {
+    beyond = kernel.registry.classify(a.tool, input).beyondAuto;
+  } catch {
+    return { reason: "its rules could not be read for this ask", category: "unknown" };
+  }
+  return barOf(a.tool, input, { ...facts, beyond });
+}
+
+/**
+ * Where a file call lands, read now from the asking chat's own folder: in
+ * it or not (the workspace root's chat has none of its own), and whether
+ * something is there already. A path that cannot be read is taken as there.
+ */
+function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unknown>): { inHome: boolean; exists: boolean } | undefined {
+  if (!a.tool.startsWith("files.") || typeof input["path"] !== "string") return undefined;
+  const home = kernel.fileHome(a.conversationId ?? undefined);
+  const placed = placePath(home, input["path"], kernel.workspace.root);
+  const inHome = home.folder !== "" && !placed.outside && !placed.path.split("/").includes("..");
+  let exists = true;
+  try {
+    exists = existsSync(kernel.workspace.resolve(placed.path));
+  } catch {
+    exists = true;
+  }
+  return { inHome, exists };
+}
+
 function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const names = (kind: string, id: string): string | undefined => kernel.labelFor(kind, id);
   const where = kernel.actionHome(a.conversationId);
@@ -393,13 +445,16 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const asksAlways = usesSecret(a.tool, parsedArgs(a.args));
   const { secret, ...action } = a;
   const detached = detachedAs(a, kernel.registry.detached(a.tool));
+  const barred = barredFor(kernel, a);
   const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
     ...(asksAlways ? { asksAlways: true } : {}),
     asker: kernel.askerOf(a.conversationId)?.name,
-    expiresAt: a.requestedAt + kernel.behaviour().approvalExpiryHours * 3_600_000,
+    barred,
+    label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret, barred }),
+    expiresAt: approvalExpiry(a, kernel.behaviour(), kernel.approvals.isAwaited(a.id)),
     summary: summarizeAction(a.tool, a.args, names, where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
     ...view,
@@ -408,11 +463,12 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
 
 
 /** A decided ask as the Inbox lists it: in words, who asked, and none of the arguments. */
-function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "args"> & { asker?: string; summary: string } {
+function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "args"> & { asker?: string; summary: string; label: string } {
   const { args, ...rest } = a;
   return {
     ...rest,
     asker: kernel.askerOf(a.conversationId)?.name,
+    label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret }),
     summary: summarizeAction(a.tool, args, (kind, id) => kernel.labelFor(kind, id), kernel.actionHome(a.conversationId)),
   };
 }
@@ -2227,7 +2283,14 @@ export async function handleApiRequest(
     // Asked of the dashboard's handler: the dashboard, the CLI through the API, or the phone's relay, which decides its own asks through chat.decide.
     // A one-time code typed on the card goes to the host's memory with the yes, and nowhere else.
     const code = typeof body.code === "string" ? { code: body.code } : {};
-    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code }));
+    // A yes given by a key is judged again now, as the list judged it: a file that appeared since, or anything else
+    // the host no longer finds safe for a key, is refused and stays asked, for its button.
+    if (body.keyed === true) {
+      const action = kernel.approvals.get(id);
+      const bar = action && action.status === "pending" ? barredFor(kernel, action) : null;
+      if (bar) return ok({ ok: false, message: `#${id} was not approved from a key: it ${bar.reason}. Decide it with its button.` });
+    }
+    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code, ...(body.keyed === true ? { keyed: true } : {}) }));
   }
 
   if (method === "POST" && path === "/api/deny") {
