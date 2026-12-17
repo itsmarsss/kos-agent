@@ -183,11 +183,34 @@ export class OpenAICompatibleProvider implements Provider {
   }
 
   /** The models the endpoint says it serves. */
-  async listModels(apiKey: string): Promise<string[]> {
+  async listModels(apiKey: string): Promise<ListedModel[]> {
     const client = new OpenAI({ apiKey: apiKey || "none", baseURL: this.baseURL });
     const page = await client.models.list();
-    const ids: string[] = [];
-    for await (const m of page) ids.push(m.id);
-    return ids.sort();
+    const models: ListedModel[] = [];
+    for await (const m of page) {
+      const name = displayName(m as unknown as Record<string, unknown>);
+      models.push(name ? { id: m.id, name } : { id: m.id });
+    }
+    return models.sort((a, b) => a.id.localeCompare(b.id));
   }
 }
+
+/** A model an endpoint serves: its id, and the name it gives it for people when it gives one. */
+export interface ListedModel {
+  id: string;
+  name?: string;
+}
+
+/**
+ * The name an endpoint's list gives a model for people, when it gives one
+ * that is not just its id again: OpenRouter's `name`, `display_name` from
+ * others. Whatever the endpoint, never guessed from the id.
+ */
+export function displayName(entry: Record<string, unknown>): string | undefined {
+  for (const key of ["display_name", "name"]) {
+    const value = entry[key];
+    if (typeof value === "string" && value.trim() && value.trim() !== entry["id"]) return value.trim();
+  }
+  return undefined;
+}
+
