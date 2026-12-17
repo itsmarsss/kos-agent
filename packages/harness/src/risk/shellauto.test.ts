@@ -229,4 +229,32 @@ describe("which shell lines a chat's Auto runs", () => {
     expect(callsOf("a 'b c' \"d\\\"e\" f\\ g | h && i;j")).toEqual([["a", "b c", 'd"e', "f g"], ["h"], ["i"], ["j"]]);
     expect(callsOf("make 2>&1")).toEqual([["make", "2>&1"]]);
   });
+
+  it("bars a reading program's options that run another program, write, or never end", () => {
+    for (const line of [
+      "rg --pre sh foo .",
+      "rg --pre=./x foo",
+      "rg --pre-glob '*.pdf' --pre sh foo",
+      "rg -z foo",
+      "sort --compress-program=sh big.txt",
+      "sort --compress-program sh big.txt",
+      "file -C -m mymagic",
+      "tail -f log.txt",
+      "tail --follow=name log.txt",
+      "git --upload-pack=sh ls-files",
+      "git log --textconv",
+      "find . -newer x -exec sh {} ;",
+    ]) {
+      expect(beyond(line), line).not.toBe(false);
+    }
+  });
+
+  it("bars a line that writes into git's own folder, where config and hooks run next", () => {
+    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit"]) {
+      expect(beyond(line), line).toMatch(/git's own folder/);
+    }
+    expect(beyond("find . -newer x -print")).toBe(false);
+    expect(beyond("rg -n foo src")).toBe(false);
+    expect(beyond("tail -n 20 log.txt")).toBe(false);
+  });
 });

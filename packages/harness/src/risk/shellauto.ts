@@ -186,6 +186,19 @@ const SAFE_ASSIGNMENTS = /^(CI|NODE_ENV|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_[A-Z_]+|
 
 /** Programs that read, and nothing else, however they are called. */
 const READS = new Set(["ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq", "diff", "echo", "printf", "pwd", "true", "false", "test", "[", "which", "file", "stat", "du", "df", "date", "basename", "dirname", "realpath", "tr", "cut", "nl", "tree", "cmp", "comm"]);
+/** Whether an argument is one of these options, however its value is joined to it: --pre x, --pre=x, -z. */
+function hasOption(args: readonly string[], names: readonly string[]): boolean {
+  return args.some((a) => names.some((n) => a === n || a.startsWith(`${n}=`) || (/^-[A-Za-z]$/.test(n) && /^-[A-Za-z]+$/.test(a) && a.includes(n[1]!))));
+}
+
+/** The options of a reading program that make it run another, write, or never end: each bars the line. */
+const READ_OPTIONS_BEYOND: Readonly<Record<string, (args: readonly string[]) => string | false>> = {
+  rg: (args) => (hasOption(args, ["--pre", "--pre-glob"]) ? "rg running a preprocessor program" : hasOption(args, ["--search-zip", "-z"]) ? "rg running decompression programs" : false),
+  sort: (args) => (hasOption(args, ["--compress-program"]) ? "sort running a compression program" : false),
+  file: (args) => (hasOption(args, ["-C", "--compile"]) ? "file compiling a magic file, which writes one" : false),
+  tail: (args) => (hasOption(args, ["-f", "-F", "--follow", "--retry"]) ? "tail following a file, which never ends" : false),
+};
+
 /** Programs that build or test the workspace, called plainly. */
 const BUILDS = new Set(["mkdir", "touch", "tee"]);
 /** The package managers' scripts that build, test or check. */
@@ -214,6 +227,9 @@ function callBeyond(call: Call): string | false {
   const program = words[0]!;
   const args = words.slice(1);
   const runs = `runs ${program}, which a chat's Auto does not run unasked`;
+  // A reading program with an option that runs another program, writes a file of its own or never ends is no longer only reading.
+  const optionBeyond = READ_OPTIONS_BEYOND[program]?.(args);
+  if (optionBeyond) return optionBeyond;
   if (READS.has(program) || BUILDS.has(program)) return false;
   switch (program) {
     case "find":
@@ -231,6 +247,7 @@ function callBeyond(call: Call): string | false {
       if (sub === "commit" && args.includes("--amend")) return "git commit --amend, which rewrites a commit";
       if (sub === "switch" && args.some((a) => a === "--orphan" || a === "-C" || a === "--force-create")) return "git switch that resets a branch or starts one with no history";
       if (args.includes("--ext-diff")) return "git running an external diff program";
+      if (args.some((a) => /^--(upload-pack|receive-pack|exec|config|textconv)(=|$)/.test(a) || a === "-u")) return "git with a program or config set on the line";
       if (args.some((a) => a === "--output" || a.startsWith("--output=")) || (["diff", "show", "log"].includes(sub ?? "") && args.some((a) => /^-o/.test(a)))) return "git writing its output to a file";
       return sub && GIT_OK.has(sub) ? false : `git ${sub ?? ""}, which a chat's Auto does not run unasked`.replace("  ", " ");
     }
@@ -302,6 +319,8 @@ export function shellBeyondAuto(line: string, overwrites: (path: string) => bool
     for (const { path, truncates } of targets) {
       if (path === "/dev/null" || path === "/dev/stdout" || path === "/dev/stderr") continue;
       if (!inWorkspace(path)) return `writes ${path}, outside the workspace`;
+      // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
+      if ((homeRest(path) ?? path).split("/").includes(".git")) return `writes ${path}, inside git's own folder`;
       if (truncates && overwrites(homeRest(path) ?? posix.join(cwd, path))) return `overwrites ${path}`;
     }
     const beyond = callBeyond(words);
