@@ -44,8 +44,6 @@ export interface ToastOptions {
   duration?: number | null;
   /** Called when the owner puts it away (its close, a swipe, Escape), never when it times out. */
   onDismiss?: () => void;
-  /** Called when its time runs out, never when it is put away or answered: an act held for its Undo goes through then. */
-  onExpire?: () => void;
 }
 
 /** A shown toast, to change in place (a progress toast resolving) or take away. */
@@ -109,7 +107,7 @@ const keyOf = (e: Pick<ToastEntry, "variant" | "title" | "description">): string
  * that holds nothing of its own. Two Undos for two trashes are two toasts,
  * however alike their words.
  */
-const countable = (e: Pick<ToastEntry, "variant" | "action" | "link" | "onDismiss" | "onExpire">): boolean => e.variant !== "progress" && !e.action && !e.link && !e.onDismiss && !e.onExpire;
+const countable = (e: Pick<ToastEntry, "variant" | "action" | "link" | "onDismiss">): boolean => e.variant !== "progress" && !e.action && !e.link && !e.onDismiss;
 
 /** The same countable toast already shown or waiting, other than `id`. */
 const twinOf = (e: ToastEntry, id = 0): ToastEntry | undefined => (countable(e) ? entries.find((x) => x.id !== id && countable(x) && keyOf(x) === keyOf(e)) : undefined);
@@ -142,10 +140,7 @@ function run(): void {
     const c = clocks.get(e.id);
     if (!c || c.left === null || c.timer !== undefined) continue;
     c.started = now;
-    c.timer = setTimeout(() => {
-      close(e.id, false);
-      e.onExpire?.();
-    }, c.left);
+    c.timer = setTimeout(() => close(e.id, false), c.left);
   }
 }
 

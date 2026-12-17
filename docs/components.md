@@ -174,7 +174,7 @@ Clear filters (`listState` says which).
 | `e` | Edit (Blobs: the blob's form; Memory: the claim in its row) |
 | `o` | A page's verb: Blobs opens the blob's chat; Conversations, the chat a line was said in |
 | `p` | A page's verb: Memory pins or unpins the claim |
-| Delete | A page's verb: Memory forgets the claim, held for the toast's Undo |
+| Delete | A page's verb: Memory forgets the claim, KOS holding it two minutes for the toast's Undo |
 
 The calendar's J and K and Files' keys are their pages' own; no list page
 shares a page with them.
@@ -207,7 +207,7 @@ and KOS for iPhone).
 | `neutral` (`toast()`) | A plain acknowledgement, a command's reply | bell, muted | 4 s |
 | `progress` | Under way; its handle or `toast.promise` turns it into success or error | spinner, `--accent` | until resolved |
 
-A toast with an action or a link stays at least 10 s. `onExpire` is told when its time runs out (never when it is answered or put away), for an act held for its Undo: Memory's forget is sent then, or when the toast is put away or the page left, as it cannot be taken back once sent. The variant is only an
+A toast with an action or a link stays at least 10 s. The variant is only an
 accent, the 3 px edge at its left and its mark, never a fill; the body is
 the panel with a strong hairline and the floating shadow, in both themes.
 
