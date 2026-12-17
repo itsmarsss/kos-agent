@@ -2390,6 +2390,13 @@ describe("handleApiRequest", () => {
     expect(kernel.events.get(said)!.text).toBe("[forgotten]");
   });
 
+  it("tags a claim from outside without taking it for the owner's", async () => {
+    kernel.facts.upsert("owner", { key: "posting", value: "Acme ops lead", kind: "fact", trust: "external", scope: "caller:resume-ops" }, "caller:resume-ops");
+    const tagged = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "posting", scope: "caller:resume-ops", tags: ["career"] } });
+    expect(tagged.body).toMatchObject({ tags: ["career"], source: "caller:resume-ops", trust: "external" });
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "nope", tags: [] } })).status).toBe(404);
+  });
+
   it("reads past the usual 500 claims for the Memory page, to its own ceiling", async () => {
     for (let i = 0; i < 520; i++) kernel.facts.upsert("owner", { key: `k${i}`, value: `v${i}`, kind: "fact" });
     const all = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: `/api/memory?limit=${MEMORY_LIST_MAX * 2}` });

@@ -200,7 +200,8 @@ describe("the Memory page", () => {
   });
 
   it("tags the chosen claims in their own scopes, and Undo takes the tag off just those", async () => {
-    const save = vi.spyOn(api, "saveMemory").mockImplementation(async (k, value, kind, tags, scope) => fact({ key: k, value, kind, tags: tags ?? [], scope: scope ?? "global" }));
+    const save = vi.spyOn(api, "tagMemory").mockImplementation(async (k, tags, scope) => fact({ key: k, tags, scope: scope ?? "global" }));
+    const restate = vi.spyOn(api, "saveMemory");
     await page();
     fireEvent.click(within(rowOf("Butter and milk")!).getByRole("checkbox"));
     fireEvent.click(within(rowOf("Open 8 to 3")!).getByRole("checkbox"));
@@ -211,12 +212,14 @@ describe("the Memory page", () => {
     key("j", {}, field);
     key("Enter", {}, field);
     expect(await screen.findByText("Tagged 2 claims with “seasonal”")).toBeTruthy();
-    expect(save).toHaveBeenCalledWith("bakery.suppliers.dairy", expect.any(String), "fact", ["bakery", "suppliers", "seasonal"], "global");
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", expect.any(String), "fact", ["bakery", "seasonal"], "project:bakery");
+    expect(save).toHaveBeenCalledWith("bakery.suppliers.dairy", ["bakery", "suppliers", "seasonal"], "global");
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", ["bakery", "seasonal"], "project:bakery");
+    // A tag is the tags alone, never a restatement that would make the claim the owner's.
+    expect(restate).not.toHaveBeenCalled();
     save.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", expect.any(String), "fact", ["bakery"], "project:bakery");
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", ["bakery"], "project:bakery");
   });
 
   it("chooses every row with Cmd+A from the list, never from the search box", async () => {

@@ -86,6 +86,11 @@ describe("FactsStore", () => {
       expect(again.get("u1", "city")!.value).toBe("Montreal.");
     });
 
+    it("tags a claim without making it the owner's", () => {
+      facts.upsert("u1", { key: "resume", value: "Ops roles.", kind: "fact", trust: "external" }, "caller:resume-ops");
+      const tagged = facts.setTags("u1", "resume", ["career", " ", "career"])!;
+      expect(tagged).toMatchObject({ tags: ["career"], source: "caller:resume-ops", trust: "external", value: "Ops roles." });
+    });
   });
 
   it("keeps the owner's standing preferences in every turn, matched or not, and pinned entries before them", () => {

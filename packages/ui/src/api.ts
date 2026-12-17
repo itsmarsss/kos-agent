@@ -2415,6 +2415,8 @@ export const api = {
   /** Forget a claim, held by KOS for its Undo: out of every read at once, for good once the hold is over. */
   holdForget: (key: string, scope?: string) =>
     post<{ key: string; removed: boolean; until: number }>("/api/memory/delete", { key, hold: true, ...(scope ? { scope } : {}) }),
+  /** A claim's tags alone: its words, source and trust stay as they are. */
+  tagMemory: (key: string, tags: string[], scope?: string) => post<FactRow>("/api/memory/tags", { key, tags, ...(scope ? { scope } : {}) }),
   /** A held forget taken back; a scope where the key was said again since keeps the new claim (`kept`). */
   restoreMemory: (key: string, scope?: string) =>
     post<{ key: string; restored: number; kept: string[] }>("/api/memory/restore", { key, ...(scope ? { scope } : {}) }),

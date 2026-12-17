@@ -3491,6 +3491,16 @@ export async function handleApiRequest(
     return ok({ key, ...back });
   }
 
+  /** A claim's tags alone: its words, source and trust stay as they are. */
+  if (method === "POST" && path === "/api/memory/tags") {
+    const key = typeof body.key === "string" ? body.key : "";
+    if (!key || !Array.isArray(body.tags)) return { status: 400, body: { error: "key and tags required" } };
+    const tags = (body.tags as unknown[]).filter((t): t is string => typeof t === "string");
+    const updated = kernel.facts.setTags(kernel.profile.ownerId, key, tags, scopeOf(body));
+    if (!updated) return { status: 404, body: { error: "not found" } };
+    return ok(updated);
+  }
+
   /** What the extractor has not read yet, and whether it is on. */
   if (method === "GET" && path === "/api/memory/extract") {
     const how = kernel.behaviour();

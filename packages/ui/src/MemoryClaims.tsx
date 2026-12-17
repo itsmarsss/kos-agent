@@ -235,8 +235,8 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     else toast.warning(`${verb} ${done.length} of ${which.length}; ${failed.length} failed`, { ...undo, description: reasonOf(failed[0]!) });
   };
 
-  /** The write a tag change is: the claim's own words, kind and scope, with its tags as given. */
-  const withTags = (f: FactRow, tags: string[]): Promise<FactRow> => api.saveMemory(f.key, f.value, f.kind === "preference" ? "preference" : "fact", tags, f.scope);
+  /** A tag change writes the tags alone: a claim from outside stays from outside, never made the owner's by a tag. */
+  const withTags = (f: FactRow, tags: string[]): Promise<FactRow> => api.tagMemory(f.key, tags, f.scope);
 
   /** Give claims a tag, each on its own; Undo takes it off exactly those it went on. */
   const addTag = async (claims: readonly FactRow[], word: string): Promise<void> => {

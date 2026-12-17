@@ -473,6 +473,20 @@ export class FactsStore {
     return this.byId(claim.id);
   }
 
+  /**
+   * A claim's tags, and nothing else: its words, source, trust and pin stay as
+   * they are, so tagging a claim that came from outside does not make it the
+   * owner's. Revised as a tag, not a restatement.
+   */
+  setTags(userId: string, key: string, tags: readonly string[], scope?: ClaimScope): Fact | undefined {
+    const claim = this.get(userId, key, scope);
+    if (!claim) return undefined;
+    const clean = [...new Set(tags.map((t) => t.trim()).filter(Boolean))];
+    this.db.prepare(`UPDATE memory_claims SET tags = ?, updated_at = ? WHERE id = ?`).run(clean.length ? JSON.stringify(clean) : null, this.now(), claim.id);
+    this.revise(claim.id, "tag", null, clean.join(", "));
+    return this.byId(claim.id);
+  }
+
   /** Every distinct tag in use, for filters and for telling an agent what exists. */
   tags(userId: string): string[] {
     const seen = new Set<string>();
