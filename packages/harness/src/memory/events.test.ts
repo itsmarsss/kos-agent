@@ -51,7 +51,9 @@ describe("the events log", () => {
     expect(log.search({ userId: "owner", query: q, embedding: await embed(q) })).toEqual([]);
     expect(log.since("owner", 0)).toEqual([]);
     expect(log.latest("owner")).toEqual([]);
-    expect(log.recent("c1")).toEqual([]);
+    expect(log.get(id)).toBeUndefined();
+    // A chat's own record still counts it, so what is shadowed by position stays right.
+    expect(log.recent("c1").map((e) => e.id)).toEqual([id]);
     log.release([id], 1);
     // Another hold still sets it aside.
     expect(log.since("owner", 0)).toEqual([]);
@@ -61,6 +63,15 @@ describe("the events log", () => {
     log.withhold([id], 3);
     log.redact([id]);
     expect(ws.db.prepare(`SELECT count(*) AS n FROM memory_log_withheld`).get()).toEqual({ n: 0 });
+  });
+
+  it("still finds k lines when the best matches are withheld", async () => {
+    const held: number[] = [];
+    for (let i = 0; i < 25; i++) held.push(await say(`pantry shelf list number ${i}`));
+    const open = await say("pantry shelf restock on Fridays");
+    log.withhold(held, 9);
+    const q = "pantry shelf";
+    expect(log.search({ userId: "owner", query: q, embedding: await embed(q), k: 1 }).map((h) => h.id)).toEqual([open]);
   });
 
   it("finds by meaning when the words differ, and ranks a hit on both higher", async () => {
