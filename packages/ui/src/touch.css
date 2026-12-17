@@ -273,7 +273,7 @@
     padding-block: calc((var(--tap) - 1lh) / 2);
   }
   /* A checkbox with its words: the row is the target. */
-  label:has(> input[type="checkbox"]) {
+  :where(label:has(> input[type="checkbox"])) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -341,6 +341,11 @@
   .sheet-composer-bar > .icon-btn {
     width: var(--tap);
     height: var(--control-h-sm);
+  }
+  /* Under words a finger's box reaches down and to the sides, never up into them: a long press on the last line still selects it. The composer's row under its field, a message's actions under its words. */
+  :is(.sheet-composer-bar :is(.icon-btn, .sel-button, .recall-chip, .send, .mode-chip button), .acts > .icon-btn)::after {
+    top: 0;
+    transform: translateX(-50%);
   }
   /* A message's actions: glyphs a finger wide and drawn low, the outer one on the words' edge with its box inside the column. */
   .acts > .icon-btn {
