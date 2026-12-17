@@ -28,13 +28,13 @@ import {
 } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
-import { api, type FactRow, type ReviewItem } from "./api.js";
+import { api, type FactRow, type HeldForget, type ReviewItem } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
 import { capWords } from "./blobstate.js";
 import { claimId, claimShown, fromWords, groupBySubject, lineOf, placeWords, splitTags, subjectOf, trustOf, usedWords, type ClaimFilter, type Subject } from "./claims.js";
 import { useCreateParam, useHashParam } from "./hashparams.js";
 import { DecisionBlock, SettledAndChanges } from "./memorydecide.js";
-import { useForget } from "./memoryforget.js";
+import { restore, useForget } from "./memoryforget.js";
 import { ClaimPane, leadOf, type PaneDraft } from "./memorypane.js";
 import { NewClaim } from "./NewClaim.js";
 import { hrefFor } from "./routes.js";
@@ -67,8 +67,8 @@ export interface MemoryClaimsProps {
 
 /** The most claims read at once: the host's ceiling for this page. */
 const READ_MOST = 5000;
-/** How old the claims may be when the window comes back before they are read again. */
-const STALE_MS = 30_000;
+/** How often the page looks whether memory changed while it is in view. */
+const CHECK_MS = 10_000;
 /** Rows a subject shows before "Show more": a few at rest, more under a filter, never thousands at once. */
 const FIRST = 8;
 const FIRST_FILTERED = 20;
@@ -132,12 +132,15 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   const mode = usePaneMode();
   useCreateParam(() => setAdding(true));
 
-  /** When the claims were last read: coming back to the window reads them again only once that is a while ago. */
-  const read = useRef(0);
+  /** The forgets still in their hold, for the Recently forgotten line. */
+  const [heldNow, setHeldNow] = useState<HeldForget[]>([]);
+  /** Memory's mark as last read: the claims are read again only when it moves. */
+  const stamp = useRef<string | null>(null);
   const load = useCallback(async (): Promise<void> => {
     try {
-      const r = await api.memory(READ_MOST);
-      read.current = Date.now();
+      const [r, mark, held] = await Promise.all([api.memory(READ_MOST), api.memoryStamp().catch(() => null), api.memoryHeld().catch(() => null)]);
+      if (mark) stamp.current = mark.stamp;
+      if (held) setHeldNow(held.held ?? []);
       remembered = { facts: r.facts, tags: r.tags, total: r.total ?? r.facts.length };
       setFacts(r.facts);
       setTags(r.tags);
@@ -155,16 +158,37 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     await Promise.all([load(), loadReview()]);
     onChanged();
   }, [load, loadReview, onChanged]);
-  // Read on arrival, and when the window comes back after a while: a chat may have taught KOS something meanwhile.
+  // Read on arrival; then, while the page is in view, its mark every few seconds and on coming back to the window:
+  // a chat, a schedule or another tab may change memory meanwhile, and the list follows.
   useEffect(() => {
     void load();
     void loadReview();
-    const again = (): void => {
-      if (document.visibilityState !== "hidden" && Date.now() - read.current > STALE_MS) void load();
+    const check = (): void => {
+      if (document.visibilityState === "hidden") return;
+      void api.memoryStamp().then(
+        (r) => {
+          if (stamp.current !== null && r.stamp !== stamp.current) {
+            void load();
+            void loadReview();
+          }
+        },
+        () => undefined,
+      );
     };
-    window.addEventListener("focus", again);
-    return () => window.removeEventListener("focus", again);
+    const timer = window.setInterval(check, CHECK_MS);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
   }, [load, loadReview]);
+  // A hold over takes its line away when its time is up.
+  useEffect(() => {
+    if (heldNow.length === 0) return;
+    const next = Math.min(...heldNow.map((h) => h.until)) - Date.now();
+    const timer = window.setTimeout(() => setHeldNow((all) => all.filter((h) => h.until > Date.now())), Math.max(0, next) + 50);
+    return () => window.clearTimeout(timer);
+  }, [heldNow]);
 
   const { leaving, forget } = useForget(reload);
   const visible = useMemo(() => (facts ?? []).filter((f) => !leaving.has(claimId(f))), [facts, leaving]);
@@ -246,6 +270,9 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     const { done, failed } = await each(which, (f) => withTags(f, [...(f.tags ?? []), word]));
     setBusy(false);
     void reload();
+    // Those that failed stay chosen, to try again; those tagged let go.
+    choice.clear();
+    for (const f of which) if (!done.includes(f)) choice.toggle(claimId(f));
     if (done.length === 0) {
       toast.error(reasonOf(failed[0]!));
       return;
@@ -265,17 +292,42 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     else toast.warning(`Tagged ${done.length} of ${which.length}; ${failed.length} failed`, { ...undo, description: reasonOf(failed[0]!) });
   };
 
-  /** Forget, the keys going to the row beside the last one forgotten. */
-  const forgetAll = (claims: readonly FactRow[]): void => {
+  /**
+   * Forget. One claim: the keys go to the row beside it. Several: the list
+   * stays where it was scrolled, the focus where it was. By the pointer, the
+   * row sliding into its place keeps its verbs back until the pointer moves,
+   * so a second press never forgets the next claim.
+   */
+  const forgetAll = (claims: readonly FactRow[], how: "one" | "bulk" | "pointer" = "one"): void => {
     const gone = new Set(claims.map(claimId));
-    const last = Math.max(...claims.map((f) => rowIds.indexOf(claimId(f))));
-    const next = rowIds.slice(last + 1).find((id) => !gone.has(id)) ?? [...rowIds].reverse().find((id) => !gone.has(id)) ?? null;
     if (shown !== null && gone.has(shown)) setShown(null);
     choice.clear();
+    if (how === "pointer") setSettling(true);
     forget(claims);
+    if (how === "bulk") return;
+    const last = Math.max(...claims.map((f) => rowIds.indexOf(claimId(f))));
+    const next = rowIds.slice(last + 1).find((id) => !gone.has(id)) ?? [...rowIds].reverse().find((id) => !gone.has(id)) ?? null;
     if (next !== null) setCurrent(next);
     focusRow(next);
   };
+  /** The row verbs held back after a forget by the pointer, until it moves. */
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const box = list.current;
+    const go = (): void => setSettling(false);
+    // The first move is the press's own settle; the next is the pointer going somewhere.
+    let moves = 0;
+    const move = (): void => {
+      if (++moves > 1) go();
+    };
+    box?.addEventListener("pointermove", move);
+    box?.addEventListener("pointerleave", go);
+    return () => {
+      box?.removeEventListener("pointermove", move);
+      box?.removeEventListener("pointerleave", go);
+    };
+  }, [settling]);
 
   /** Save a claim's words from its row: the same write as the pane's, in its own scope. A refusal keeps the row open. */
   const saveInline = async (f: FactRow, value: string): Promise<void> => {
@@ -287,7 +339,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     }
     setBusy(true);
     try {
-      const saved = await api.saveMemory(f.key, words, f.kind === "preference" ? "preference" : "fact", f.tags ?? [], f.scope);
+      const saved = await api.saveMemory(f.key, words, f.kind === "preference" ? "preference" : "fact", f.tags ?? [], f.scope, f.id);
       setInline(null);
       await reload();
       // A new value is a new claim, under a new id: the keys and the pane follow it.
@@ -318,7 +370,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
       const moved = renamed ? await api.renameMemory(f.key, key, f.scope) : f;
       const tags = splitTags(draft.tags);
       const same = value === moved.value && draft.kind === (moved.kind === "preference" ? "preference" : "fact") && tags.join("\u0000") === (moved.tags ?? []).join("\u0000");
-      const saved = same ? moved : await api.saveMemory(key, value, draft.kind, tags, f.scope);
+      const saved = same ? moved : await api.saveMemory(key, value, draft.kind, tags, f.scope, moved.id);
       setPaneEdit(null);
       await reload();
       setShown(claimId(saved));
@@ -403,7 +455,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     edit: startInline,
     forget: (id) => {
       const f = byId.get(id);
-      if (f) forgetAll([f]);
+      if (f) forgetAll([f], "pointer");
     },
     typed: (value) => setInline((was) => (was ? { ...was, value } : was)),
     save: (id, value) => {
@@ -444,8 +496,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     ["preference", <>Preferences <Count n={counts.preference} /></>, "How you want things done"],
     ["decide", <>To decide <Count n={pending.length} /></>, "What KOS could not settle alone"],
   ];
-  // On a phone the chips and the sub-pages are the row: a subject is a tag in a claim's page, one press away, and the select shows once one is chosen.
-  const subjectSelect = tags.length > 0 && (mode !== "page" || tag !== null) && (
+  const subjectSelect = tags.length > 0 && (
     <Select
       className="mem-subject"
       label="Subject"
@@ -475,7 +526,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           {allPinned ? "Unpin" : "Pin"}
         </button>
         <TagVerb disabled={busy} onTag={(word) => void addTag(chosen, word)} />
-        <button type="button" className="btn btn--sm" disabled={busy} onClick={() => forgetAll(chosen)}>
+        <button type="button" className="btn btn--sm" disabled={busy} onClick={() => forgetAll(chosen, "bulk")}>
           Forget
         </button>
       </BulkBar>
@@ -520,7 +571,8 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           )
         }
       >
-        <div ref={list} className="mem-rows" tabIndex={-1}>
+        <div ref={list} className={`mem-rows${settling ? " is-settling" : ""}`} tabIndex={-1}>
+          {heldNow.length > 0 && <RecentlyForgotten held={heldNow} reload={reload} />}
           {state === "loading" && <RowsLoading label="Claims" />}
           {state === "empty" && (
             <EmptyState title="Nothing remembered yet" action={newClaim}>
@@ -614,14 +666,13 @@ interface ClaimRowProps {
   onChoose: (id: string, extend?: boolean) => void;
 }
 
-/** What a row's meta says: who, where it applies when that is not its subject's, trust when not yours, use, then its key. */
+/** What a row's meta says: trust when not yours, who, where it applies when that is not its subject's, use, then its key. */
 function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string> | undefined, titles: ReadonlyMap<string, string>): ReactElement[] {
   const trust = trustOf(f.trust);
   const scope = f.scope && f.scope !== "global" && subject.id !== subjectOf({ key: f.key, scope: f.scope }, names).id ? placeWords(f.scope, names) : null;
   const used = usedWords(f.useCount);
+  // Whose word it is first when it is not yours: on a narrow row it is what stays.
   return [
-    <span key="from">{fromWords(f, titles)}</span>,
-    ...(scope ? [<span key="where">{scope}</span>] : []),
     ...(trust.flagged
       ? [
           <Pill key="trust" tone="warn" title={trust.hint}>
@@ -629,6 +680,8 @@ function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string>
           </Pill>,
         ]
       : []),
+    <span key="from">{fromWords(f, titles)}</span>,
+    ...(scope ? [<span key="where">{scope}</span>] : []),
     ...(used ? [<span key="used">{used}</span>] : []),
     // The key as it is stored, last, so a narrow row cuts it rather than who said it.
     <span key="key" className="mem-row-key">
@@ -764,3 +817,35 @@ function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) 
   );
 }
 
+
+/** Forgets still in their hold, each with its time left and its Undo: there after a reload, gone when the hold is over. */
+function RecentlyForgotten({ held, reload }: { held: readonly HeldForget[]; reload: () => Promise<void> }): ReactElement {
+  // The time left counts down while it shows.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((n) => n + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <section className="mem-held" aria-label="Recently forgotten">
+      <span className="mem-held-head">Recently forgotten</span>
+      <ul className="mem-held-list">
+        {held.map((h) => (
+          <li key={`${h.hold}-${h.scope}`}>
+            <span className="mem-held-words">“{lineOf(h.value, 80)}”</span>
+            <span className="mem-held-left">{leftWords(h.until)}</span>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => void restore([h.hold], `“${lineOf(h.value, 60)}”`, reload)}>
+              Undo
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** How long a hold has left, in a few words: "2 min left", "under a minute left". */
+export function leftWords(until: number, now = Date.now()): string {
+  const min = Math.floor((until - now) / 60_000);
+  return min < 1 ? "under a minute left" : `${min} min left`;
+}

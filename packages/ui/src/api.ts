@@ -1488,6 +1488,15 @@ export interface FactRow {
   lastUsedAt?: number | null;
 }
 
+/** A forget still in its hold: what it held, and when it is for good. */
+export interface HeldForget {
+  hold: number;
+  key: string;
+  scope: string;
+  value: string;
+  until: number;
+}
+
 /** One line of the log a claim was drawn from: who said it, where, and whether it came from outside. */
 export interface MemoryEvidence {
   id: number;
@@ -2376,6 +2385,10 @@ export const api = {
     post<{ id: string; removed: boolean }>("/api/conversations/delete", { id }),
   memory: (limit = 200) =>
     get<{ facts: FactRow[]; tags: string[]; total?: number }>(`/api/memory?limit=${limit}`),
+  /** A mark that moves whenever memory changes: read often, the claims read again only when it moved. */
+  memoryStamp: () => get<{ stamp: string }>("/api/memory/stamp"),
+  /** The forgets still in their hold, with when each is over, for their Undo. */
+  memoryHeld: () => get<{ held: HeldForget[] }>("/api/memory/held"),
   /** Where a claim came from, what it replaced, and what was done to it. */
   memoryTrace: (key: string, scope?: string) =>
     get<MemoryTrace>(`/api/memory/trace?key=${encodeURIComponent(key)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}`),
@@ -2400,11 +2413,14 @@ export const api = {
     kind: "fact" | "preference" = "fact",
     tags?: string[],
     scope?: string,
+    /** The claim an edit began from: KOS refuses the write when it was forgotten or changed since. */
+    was?: number,
   ) =>
     post<FactRow>("/api/memory", {
       key,
       value,
       kind,
+      ...(was !== undefined ? { was } : {}),
       // Given, even empty: an edit that clears the tags clears them; left out, they are kept.
       ...(tags ? { tags } : {}),
       ...(scope ? { scope } : {}),

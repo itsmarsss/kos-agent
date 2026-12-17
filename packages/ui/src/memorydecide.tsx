@@ -298,6 +298,12 @@ const FIRST_SHOWN = 5;
 /** What a change did, in a word. */
 const CHANGE_WORD: Record<MemoryChange["action"], string> = { supersede: "Changed", merge: "Merged", archive: "Put away" };
 
+/** Who made a change, as the owner reads it: their own edits are "you", never the page they were made on. */
+export function byWords(by: string | null): string | null {
+  if (by === null) return null;
+  return by === "dashboard" || by === "owner" || /^[a-z]+:owner$/.test(by) ? "by you" : `by ${by}`;
+}
+
 /** A qualified key (`project:trip/city`) as its place and its name. */
 function keyPlace(qualified: string, names?: ReadonlyMap<string, string>): string {
   const slash = qualified.lastIndexOf("/");
@@ -356,7 +362,7 @@ export function SettledAndChanges({ names }: { names?: ReadonlyMap<string, strin
                   )}
                 </span>
               }
-              meta={[CHANGE_WORD[c.action], keyPlace(`${c.scope}/${c.key}`, names), c.by, c.reason]}
+              meta={[CHANGE_WORD[c.action], keyPlace(`${c.scope}/${c.key}`, names), byWords(c.by), c.reason]}
               time={<When at={c.at} />}
             />
           ))}

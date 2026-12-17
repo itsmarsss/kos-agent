@@ -4,6 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { clearToasts, ToastHost } from "@kos/kit";
 
 import { api, type FactRow, type ReviewItem } from "./api.js";
+import { leftWords } from "./MemoryClaims.js";
+import { byWords } from "./memorydecide.js";
 import { MemoryPage, notesEmptyWords, subPageOf } from "./MemoryPage.js";
 
 /**
@@ -51,6 +53,8 @@ beforeEach(() => {
   vi.spyOn(api, "memoryReview").mockResolvedValue({ pending: [QUESTION], recent: [], pages: [], edited: [] });
   vi.spyOn(api, "memoryChanges").mockResolvedValue({ changes: [] });
   vi.spyOn(api, "memoryTrace").mockResolvedValue({ key: "k", claim: null, evidence: [], before: [], revisions: [] });
+  vi.spyOn(api, "memoryStamp").mockResolvedValue({ stamp: "1" });
+  vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [] });
   window.location.hash = "#/memory";
 });
 afterEach(() => {
@@ -144,7 +148,7 @@ describe("the Memory page", () => {
     expect((again as HTMLTextAreaElement).value).toBe("Open 8 to 3 on weekends in December.");
     fireEvent.change(again, { target: { value: "Open 8 to 3 on December weekends." } });
     await act(async () => key("Enter", {}, again));
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 3 on December weekends.", "fact", ["bakery"], "project:bakery");
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 3 on December weekends.", "fact", ["bakery"], "project:bakery", 2);
   });
 
   it("forgets at once in its scope, KOS holding it for the toast's Undo, which brings it back", async () => {
@@ -281,6 +285,65 @@ describe("the Memory page", () => {
     await waitFor(() => expect(rename).toHaveBeenLastCalledWith("bakery.hours.december", "bakery.hours.weekend", "project:bakery"));
   });
 
+  it("offers the Undo of a forget still in its hold after a reload, and says it was brought back", async () => {
+    vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 12, key: "bakery.rye", scope: "global", value: "Rye flour is delivered on Mondays.", until: now + 90_000 }] });
+    const restore = vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 12, restored: 1, kept: [] });
+    await page();
+    const line = screen.getByRole("region", { name: "Recently forgotten" });
+    expect(line.textContent).toContain("“Rye flour is delivered on Mondays.”");
+    expect(line.textContent).toContain("1 min left");
+    fireEvent.click(within(line).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith(12));
+    expect(await screen.findByText("Brought back “Rye flour is delivered on Mondays.”")).toBeTruthy();
+  });
+
+  it("reads the claims again when memory's mark moves, as the window comes back", async () => {
+    const read = vi.mocked(api.memory);
+    await page();
+    const before = read.mock.calls.length;
+    vi.mocked(api.memoryStamp).mockResolvedValue({ stamp: "2" });
+    facts = [...facts, fact({ id: 7, key: "new.one", value: "Learned in a chat.", tags: ["profile"] })];
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await screen.findByText("Learned in a chat.");
+    expect(read.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("refuses to write an edit back over a claim changed elsewhere, and says so", async () => {
+    const save = vi.spyOn(api, "saveMemory").mockRejectedValue(new Error("This was forgotten or changed elsewhere; reload"));
+    await page();
+    act(() => mainOf("Open 8 to 3").focus());
+    await act(async () => key("e"));
+    const field = screen.getByRole("textbox", { name: "The claim" });
+    fireEvent.change(field, { target: { value: "Open 8 to 4." } });
+    await act(async () => key("Enter", {}, field));
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 4.", "fact", ["bakery"], "project:bakery", 2);
+    expect(await screen.findByText("This was forgotten or changed elsewhere; reload")).toBeTruthy();
+  });
+
+  it("counts a bulk forget by what KOS held, and keeps the failed tags chosen", async () => {
+    vi.spyOn(api, "holdForget").mockImplementation(async (k) => ({ key: k, removed: k !== "owner.timezone", hold: 3, until: now }));
+    await page();
+    fireEvent.click(within(rowOf("Butter and milk")!).getByRole("checkbox"));
+    fireEvent.click(within(rowOf("Toronto")!).getByRole("checkbox"));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "2 claims chosen" })).getByRole("button", { name: "Forget" }));
+    expect(await screen.findByText("Forgot 1 of 2; 1 already forgotten")).toBeTruthy();
+    vi.spyOn(api, "tagMemory").mockImplementation(async (k, tags) => {
+      if (k === "owner.timezone") throw new Error("It was already forgotten, or renamed elsewhere");
+      return fact({ key: k, tags });
+    });
+    await waitFor(() => expect(rowOf("Toronto")).toBeDefined());
+    fireEvent.click(within(rowOf("Open 8 to 3")!).getByRole("checkbox"));
+    fireEvent.click(within(rowOf("Toronto")!).getByRole("checkbox"));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "2 claims chosen" })).getByRole("button", { name: "Tag" }));
+    const tag = screen.getByRole("textbox", { name: "Tag" });
+    fireEvent.change(tag, { target: { value: "seasonal" } });
+    key("Enter", {}, tag);
+    expect(await screen.findByText("Tagged 1 of 2; 1 failed")).toBeTruthy();
+    expect(screen.getByText("It was already forgotten, or renamed elsewhere")).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "1 claim chosen" })).toBeTruthy();
+    expect(rowOf("Toronto")!.classList.contains("is-chosen")).toBe(true);
+  });
+
   it("makes a claim from the bar's New claim", async () => {
     await page();
     fireEvent.click(within(document.querySelector(".page-bar") as HTMLElement).getByRole("button", { name: "New claim" }));
@@ -307,6 +370,13 @@ describe("thousands of claims", () => {
     expect(document.querySelectorAll(".list-row").length).toBeLessThanOrEqual(30 * 8);
     fireEvent.click(screen.getByRole("button", { name: /^Show 30 more subjects of/ }));
     expect(document.querySelectorAll(".list-rows-section").length).toBe(60);
+  });
+});
+
+describe("words for holds and changes", () => {
+  it("says the time a hold has left, and the owner's own changes as theirs", () => {
+    expect([150_000, 61_000, 59_000].map((left) => leftWords(1_000_000 + left, 1_000_000))).toEqual(["2 min left", "1 min left", "under a minute left"]);
+    expect(["dashboard", "owner", "discord:owner", "kos.dream", null].map(byWords)).toEqual(["by you", "by you", "by you", "by kos.dream", null]);
   });
 });
 

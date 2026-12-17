@@ -54,6 +54,9 @@ window.fetch = async (path, init) => {
     return json({ hold: JSON.parse(init.body).hold, restored: 1, kept: [] });
   }
   if (url.startsWith("/api/memory/review")) return json({ pending: [], recent: [], pages: [], edited: [] });
+  if (url.startsWith("/api/memory/stamp")) return json({ stamp: String(facts.length) });
+  if (url.startsWith("/api/memory/held")) return json({ held: [] });
+  if (url === "/api/memory/pin") return json(facts[0]);
   if (url.startsWith("/api/memory/trace")) return json({ key: "k", claim: null, evidence: [], before: [], revisions: [] });
   if (url.startsWith("/api/memory?")) return json({ facts, tags: ["bakery", "career", "profile", "suppliers"] });
   return json({});
@@ -182,9 +185,23 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(Math.round(pane!.width)).toBe(380);
     // A card of its own, 12 px over the window's foot.
     expect(Math.round(pane!.bottom)).toBe(788);
+    // A toast while the pane is open sits left of it, never over its verbs.
+    await value(`[...document.querySelectorAll(".list-pane button")].find((b) => b.textContent.trim() === "Pin").click()`);
+    await until(`!!document.querySelector(".kos-toast")`, "the toast");
+    const toastBox = await rect(".kos-toasts");
+    expect(toastBox!.right).toBeLessThanOrEqual(pane!.left);
     await key("Escape");
     await until(`!document.querySelector(".list-pane")`, "the pane shut");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.textContent ?? ""`)).toContain("Butter and milk");
+    // Forgotten by the pointer, the row sliding into its place keeps its verbs back until the pointer moves on.
+    const row = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Rye flour")}.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+    await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y, button: "none", buttons: 0 });
+    await pause(100);
+    const bin = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Rye flour")}.querySelector('button[aria-label^="Forget"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: bin.x, y: bin.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    await until(`!${rowOf("Rye flour")} && document.querySelector(".mem-rows").classList.contains("is-settling")`, "the forget, its row's place settling");
+    const under = await value<string>(`(() => { const el = document.elementFromPoint(${bin.x}, ${bin.y}); const acts = el?.closest(".list-row")?.querySelector(".list-row-acts"); return acts ? getComputedStyle(acts).visibility : "none"; })()`);
+    expect(under).not.toBe("visible");
   });
 
   it("on a phone, keeps 60 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Pin and Forget at the thumb", async () => {

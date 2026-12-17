@@ -43,13 +43,19 @@ async function each<T>(claims: readonly FactRow[], work: (f: FactRow) => Promise
   return { done, answers, failed: results.filter((r): r is PromiseRejectedResult => r.status === "rejected") };
 }
 
-/** Undo: those holds taken back; a claim said again since keeps the new one, and a hold already over says so. */
-async function restore(holds: readonly number[], reload: () => Promise<void>): Promise<void> {
+/**
+ * Undo: those holds taken back. How it went is said, the live region with it:
+ * brought back; brought back but said again since, the newer claim kept; or
+ * a hold already over, forgotten for good.
+ */
+export async function restore(holds: readonly number[], what: string, reload: () => Promise<void>): Promise<void> {
   const results = await Promise.allSettled(holds.map((h) => api.restoreMemory(h)));
   await reload().catch(() => undefined);
   const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-  if (failed.length > 0) toast.error(failed.length === holds.length ? "Could not bring it back" : `Could not bring back ${failed.length} of ${holds.length}`, { description: reasonOf(failed[0]!) });
-  else if (results.some((r) => r.status === "fulfilled" && r.value.kept.length > 0)) toast.warning("Brought back, but said again since: the newer claim stays");
+  if (failed.length === holds.length) toast.error(`Could not bring back ${what}`, { description: reasonOf(failed[0]!) });
+  else if (failed.length > 0) toast.warning(`Brought back ${holds.length - failed.length} of ${holds.length}`, { description: reasonOf(failed[0]!) });
+  else if (results.some((r) => r.status === "fulfilled" && r.value.kept.length > 0)) toast.warning(`Brought back ${what}, but it was said again since: the newer claim stays`);
+  else toast.success(`Brought back ${what}`);
 }
 
 export function useForget(reload: () => Promise<void>): Forget {
@@ -59,16 +65,20 @@ export function useForget(reload: () => Promise<void>): Forget {
       if (claims.length === 0) return;
       const ids = claims.map(claimId);
       setLeaving((was) => new Set([...was, ...ids]));
-      void each(claims, (f) => api.holdForget(f.key, f.scope)).then(async ({ done, answers, failed }) => {
+      void each(claims, (f) => api.holdForget(f.key, f.scope)).then(async ({ done: asked, answers, failed }) => {
         await reload().catch(() => undefined);
         setLeaving((was) => new Set([...was].filter((id) => !ids.includes(id))));
+        // Only what KOS held counts: a claim gone already (forgotten elsewhere) is neither forgotten here nor undone.
+        const done = asked.filter((_, i) => answers[i]!.removed);
+        const holds = answers.filter((a) => a.removed).map((a) => a.hold);
         if (done.length === 0) {
-          toast.error(`Could not forget ${words(claims)}`, { description: reasonOf(failed[0]!) });
+          if (failed.length > 0) toast.error(`Could not forget ${words(claims)}`, { description: reasonOf(failed[0]!) });
+          else toast.info(claims.length === 1 ? "It was already forgotten" : "They were already forgotten");
           return;
         }
-        const undo = { action: { label: "Undo", run: () => void restore(answers.map((a) => a.hold), reload) } };
-        if (failed.length === 0) toast.success(`Forgot ${words(done)}`, undo);
-        else toast.warning(`Forgot ${done.length} of ${claims.length}; ${failed.length} failed`, { ...undo, description: reasonOf(failed[0]!) });
+        const undo = { action: { label: "Undo", run: () => void restore(holds, words(done), reload) } };
+        if (done.length === claims.length) toast.success(`Forgot ${words(done)}`, undo);
+        else toast.warning(`Forgot ${done.length} of ${claims.length}; ${claims.length - done.length} ${failed.length > 0 ? "failed" : "already forgotten"}`, { ...undo, ...(failed.length > 0 ? { description: reasonOf(failed[0]!) } : {}) });
       });
     },
     [reload],
