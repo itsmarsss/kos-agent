@@ -85,7 +85,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * widens its own reach or rewrites its own history; `secret_uses` is the
  * record of every secret used; `browse_grants` what a chat may browse unasked.
  */
-export const TRUST_TABLES = new Set(["pending_actions", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "secret_tries", "secret_uses"]);
+export const TRUST_TABLES = new Set(["pending_actions", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;

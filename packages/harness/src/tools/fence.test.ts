@@ -37,6 +37,7 @@ describe("the fence around the tables", () => {
       CREATE TABLE pages (id TEXT PRIMARY KEY);
       CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE pending_actions (id INTEGER PRIMARY KEY, status TEXT);
+      CREATE TABLE runs_log (id INTEGER PRIMARY KEY, parent_id INTEGER);
       CREATE TABLE pending_messages (id INTEGER PRIMARY KEY, conversation_id TEXT, text TEXT);
       CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT, platform TEXT, public_key TEXT, paired_at INTEGER);
       CREATE VIRTUAL TABLE memory_facts_fts USING fts5(value);
@@ -230,6 +231,8 @@ describe("the fence around the tables", () => {
     expect(trust.reason).toMatch(/trust tables are never written/);
     expect(fence(db, "UPDATE 'pending_actions' SET status = 'approved'", reach("books")).reason).toMatch(/trust tables/);
     expect(fence(db, "SELECT * FROM pending_actions", reach("maintenance")).ok).toBe(true);
+    // A run's parent is the record of what ran inside what: a write could hide a run's steps under another.
+    expect(fence(db, "UPDATE runs_log SET parent_id = 1", reach("maintenance")).reason).toMatch(/trust tables/);
     // Settings SQLite keeps, and its catalogue: refused to everyone.
     for (const sql of ["PRAGMA writable_schema = 1", "pragma foreign_keys=OFF", "PRAGMA journal_mode(DELETE)", "PRAGMA main.writable_schema", "PRAGMA user_version = 9", "PRAGMA hard_heap_limit(1000)", "PRAGMA wal_checkpoint(TRUNCATE)", "PRAGMA optimize", "PRAGMA table_info(1)"]) {
       expect(fence(db, sql, reach("maintenance")).reason, sql).toMatch(/no PRAGMA but these reads/);
