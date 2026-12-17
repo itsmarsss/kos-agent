@@ -201,6 +201,74 @@
   }
 }
 
+/*
+ * A finger's target, not a finger's pill (docs/design.md, Touch). On a
+ * phone a control is drawn compact, a button 36 and a chip, a mode, a
+ * model, memory and Send 32, and its 44 is a box round it that nothing
+ * draws (::after): a row of chips reads as one light line, not a row of
+ * grey slabs. A bare icon has no pill at all. Fields and rows keep their 44.
+ */
+@media (pointer: coarse) and (max-width: 640px) {
+  :root {
+    --control-h: 2.25rem;
+    --control-h-sm: 2rem;
+  }
+  .chips button,
+  .mode-chip button,
+  .mode-menu-spans button,
+  :is(.sheet-composer-bar, .list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button {
+    min-height: 0;
+  }
+  /* An icon button is its glyph: drawn 32, a ring only where its place gives it one, its 44 the box round it. */
+  .icon-btn:not(.icon-btn--bare),
+  .artifact-card-menu .artifact-view-more {
+    width: var(--control-h-sm);
+    height: var(--control-h-sm);
+  }
+  .chips button,
+  .finder-places .sel-button {
+    min-height: var(--control-h-sm);
+  }
+  .setting-ctl .chips button,
+  .setting-ctl .btn {
+    height: var(--control-h-sm);
+  }
+  /* In :where(), so a control placed absolutely keeps its place: it is the box for its ::after either way. */
+  :where(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
+    position: relative;
+  }
+  :is(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--tap));
+    height: max(100%, var(--tap));
+    transform: translate(-50%, -50%);
+    content: "";
+  }
+  /* What clipped a chip's words clipped its finger's box too: the words cut themselves (.sel-value). */
+  .sheet-composer-bar :is(.sel-button, .recall-chip) {
+    overflow: visible;
+  }
+  /* A strip that scrolls sideways clips what overhangs it: room for the boxes, taken back by as much margin. */
+  .chips--scroll {
+    padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
+    margin-block: calc((var(--control-h-sm) - var(--tap)) / 2);
+  }
+  /* The composer's row: bare glyphs and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. */
+  .composer-box .sheet-composer-bar {
+    gap: 0.5rem;
+  }
+  .sheet-composer-bar > .icon-btn {
+    width: calc(var(--control-h-sm) + 0.25rem);
+    height: var(--control-h-sm);
+  }
+  .sheet-composer-bar .icon-btn:not(:active) {
+    background: none;
+    border-color: transparent;
+  }
+}
+
 @media (hover: none) {
   /* What the pointer reveals on a row or a message is always there. */
   .chats-more,

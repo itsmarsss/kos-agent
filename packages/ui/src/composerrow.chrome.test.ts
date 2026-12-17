@@ -80,7 +80,8 @@ const MEASURE = `(() => {
     rows: tops.length,
     sendRight: Math.round(box.right - send.right),
     sendFirstRow: Math.abs(send.top - box.top) < 2,
-    overflow: bar.scrollWidth > bar.clientWidth + 1,
+    // What is drawn, not a finger's box round Send that hangs past the end (touch.css).
+    overflow: items.some((el) => el.getBoundingClientRect().right > box.right + 1),
     ready: !!bar.querySelector(".recall-chip") && !!bar.querySelector(".composer-model"),
     meterWords: shown(".ctx-words"),
     meterBar: shown(".ctx-track"),
@@ -89,7 +90,14 @@ const MEASURE = `(() => {
     modelBrief: shown(".composer-model .sel-brief"),
     modeCaret: shown(".mode-chip-more"),
     effortChip: shown(".composer-effort"),
-    smallest: Math.round(Math.min(...[...bar.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))),
+    // A finger's box: the button's own, or the one round it that nothing draws (touch.css).
+    smallest: Math.round(Math.min(...[...bar.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => {
+      const r = b.getBoundingClientRect();
+      const hit = getComputedStyle(b, "::after");
+      const boxed = hit.position === "absolute" && hit.content !== "none";
+      return Math.min(Math.max(r.width, boxed ? parseFloat(hit.width) : 0), Math.max(r.height, boxed ? parseFloat(hit.height) : 0));
+    }))),
+    tallest: Math.round(Math.max(...[...bar.children].map((el) => el.getBoundingClientRect().height))),
   };
 })()`;
 
@@ -107,6 +115,7 @@ interface Row {
   modeCaret: boolean;
   effortChip: boolean;
   smallest: number;
+  tallest: number;
 }
 
 describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
@@ -203,7 +212,7 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
     expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, meterBar: false, modeCaret: false, modelBrief: true });
   });
 
-  it("keeps the one row under a finger in a 390 px phone, every target 44, thinking in the model's menu", async () => {
+  it("keeps the one row under a finger in a 390 px phone, drawn 32 high, every target 44, thinking in the model's menu", async () => {
     // Not `mobile`: this page has no viewport tag, so a mobile one would lay it out 980 wide.
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -213,6 +222,8 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
       const m = await row(366);
       expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, effortChip: false });
       expect(m.smallest).toBeGreaterThanOrEqual(44);
+      // Drawn compact: a finger's box is not a finger's pill.
+      expect(m.tallest).toBeLessThanOrEqual(32);
     } finally {
       await raw("Emulation.setEmulatedMedia", { features: [] });
       await raw("Emulation.setTouchEmulationEnabled", { enabled: false, maxTouchPoints: 1 });

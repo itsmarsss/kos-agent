@@ -2911,7 +2911,8 @@ li:hover .chats-more,
 /* The mode chip keeps its own colours (lit in Auto); the model and memory take the same quiet fill. */
 .sheet-composer-bar :is(.composer-model .sel-button, .recall-chip) { border: 0; background: var(--panel-2); color: var(--muted); }
 .sheet-composer-bar .composer-engine { box-sizing: border-box; height: var(--composer-row-h); line-height: var(--composer-row-h); padding-block: 0; }
-.sheet-composer-bar .mode-chip button { padding-block: 0; }
+/* Each half the chip's whole height: centred in it, the press had a 12 px strip. */
+.sheet-composer-bar .mode-chip button { align-self: stretch; padding-block: 0; }
 .sheet-composer-bar :is(.composer-model .sel-button:hover:not(:disabled), .recall-chip:hover, .recall-chip.is-open) { color: var(--text); background: var(--line); }
 .sheet-composer-bar .recall-chip { gap: 0.3rem; padding-inline: 0.6rem; }
 .sheet-composer-bar .recall--none { display: inline-flex; align-items: center; gap: 0.3rem; height: var(--composer-row-h); }
