@@ -1,5 +1,6 @@
 import type { Inference } from "../agent/loop.js";
 import { textOf } from "../models/types.js";
+import { normalizeKey } from "./facts.js";
 import type { CandidateFact, FactKind } from "./salience.js";
 import type { SalienceConfirmer } from "./writer.js";
 
@@ -26,18 +27,11 @@ const SYSTEM = [
 ].join("\n");
 
 const MAX_FACTS = 5;
-const MAX_KEY_LENGTH = 60;
 const MAX_VALUE_LENGTH = 300;
 
-function normalizeKey(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const key = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, MAX_KEY_LENGTH);
-  return key || undefined;
+/** A proposed key, as every writer keeps keys; nothing when it is not a name. */
+function keyOf(raw: unknown): string | undefined {
+  return typeof raw === "string" ? normalizeKey(raw) : undefined;
 }
 
 /** Parse the model's reply defensively; malformed output yields no facts. */
@@ -64,7 +58,7 @@ export function parseConfirmerReply(text: string): CandidateFact[] {
       string,
       unknown
     >;
-    const key = normalizeKey(rawKey);
+    const key = keyOf(rawKey);
     if (!key) continue;
     if (typeof rawValue !== "string" || rawValue.trim() === "") continue;
     const kind: FactKind = rawKind === "preference" ? "preference" : "fact";

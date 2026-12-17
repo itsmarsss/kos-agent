@@ -99,7 +99,7 @@ function hashOf(markdown: string): string {
   return createHash("sha256").update(markdown.endsWith("\n") ? markdown : `${markdown}\n`).digest("hex");
 }
 
-export const CLAIM_LINE = /^\s*[-*]\s+([a-z0-9][a-z0-9_]{0,59})\s*:\s+(.+?)\s*$/;
+export const CLAIM_LINE = /^\s*[-*]\s+([\p{Ll}\p{Lo}\p{N}][\p{Ll}\p{Lo}\p{N}_]{0,59})\s*:\s+(.+?)\s*$/u;
 
 /** The scope a page's lines belong to: profile is the owner everywhere, any other name is a project. */
 export function pageScope(name: string): string {
