@@ -95,7 +95,8 @@ export function ensureRunsSchema(db: Db): void {
     if (!columns.some((c) => c.name === "parent_id")) {
       db.exec(`ALTER TABLE runs_log ADD COLUMN parent_id INTEGER`);
       // Before parents were kept, a schedule's or a heartbeat's turn ran in its own thread inside its run: nested once, under the
-      // nearest run of its job (or beat) before it, when that run was still going as the turn started.
+      // nearest run of its job (or beat) before it, when that run was still going as the turn started. Only the first turn in the
+      // thread after that run began, the one it started: the owner answering in the thread while it waited is a run of its own, as live.
       db.exec(
         `UPDATE runs_log SET parent_id = (
            SELECT o.id FROM runs_log o
@@ -105,7 +106,8 @@ export function ensureRunsSchema(db: Db): void {
                  AND n.ref = CASE WHEN runs_log.ref GLOB 'cron:*' THEN substr(runs_log.ref, 6) ELSE runs_log.ref END
                  AND n.id < runs_log.id
                ORDER BY n.id DESC LIMIT 1)
-             AND o.started_at <= runs_log.started_at AND o.finished_at >= runs_log.started_at)
+             AND o.started_at <= runs_log.started_at AND o.finished_at >= runs_log.started_at
+             AND NOT EXISTS (SELECT 1 FROM runs_log x WHERE x.kind = 'chat' AND x.ref = runs_log.ref AND x.id > o.id AND x.id < runs_log.id))
          WHERE kind = 'chat' AND (ref GLOB 'cron:*' OR ref GLOB 'heartbeat:*')`,
       );
     }

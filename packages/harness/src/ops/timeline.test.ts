@@ -43,10 +43,11 @@ describe("run ids on the audit and parents on runs", () => {
     const run = ws.db.prepare(`INSERT INTO runs_log (kind, ref, status, started_at, finished_at) VALUES (?, ?, ?, ?, ?)`);
     run.run("cron", "7", "ok", 1000, 1900); // 1
     run.run("chat", "cron:7", "ok", 1010, 1800); // 2: its schedule's turn
-    run.run("chat", "cron:7", "ok", 2500, 2600); // 3: the owner in the thread later, outside any run
-    run.run("chat", "c1", "ok", 3000, 3100); // 4: a chat of its own
-    run.run("heartbeat", "heartbeat:owner", "ok", 4000, 4500); // 5
-    run.run("chat", "heartbeat:owner", "ok", 4001, 4400); // 6
+    run.run("chat", "cron:7", "ok", 1850, 1890); // 3: the owner answering in the thread while the run waited: their own run, as live
+    run.run("chat", "cron:7", "ok", 2500, 2600); // 4: the owner in the thread later, outside any run
+    run.run("chat", "c1", "ok", 3000, 3100); // 5: a chat of its own
+    run.run("heartbeat", "heartbeat:owner", "ok", 4000, 4500); // 6
+    run.run("chat", "heartbeat:owner", "ok", 4001, 4400); // 7
     const call = ws.db.prepare(`INSERT INTO audit_log (tool, args, result, is_error, created_at, conversation_id, turn_id) VALUES ('files.read', '{}', 'ok', 0, ?, ?, ?)`);
     call.run(1020, "cron:7", "2");
     call.run(3050, "c1", null);
@@ -56,7 +57,7 @@ describe("run ids on the audit and parents on runs", () => {
     new RunsLog(ws.db);
 
     expect(ws.db.prepare(`SELECT run_id FROM audit_log ORDER BY id`).pluck().all()).toEqual([2, null, null]);
-    expect(ws.db.prepare(`SELECT parent_id FROM runs_log ORDER BY id`).pluck().all()).toEqual([null, 1, null, null, null, 5]);
+    expect(ws.db.prepare(`SELECT parent_id FROM runs_log ORDER BY id`).pluck().all()).toEqual([null, 1, null, null, null, null, 6]);
   });
 
   it("adds each column once when two processes open the same older workspace", () => {
