@@ -1,3 +1,5 @@
+import { usesSecret, type AskBar, type AskBarCategory } from "@kos/shared";
+
 import type { RiskAssessment } from "./tiers.js";
 
 /**
@@ -21,14 +23,19 @@ const SENDS = /(^|[^a-z])(send|post|message|email|mail|reply|publish|tweet|comme
  */
 export const CONTAINED_BEYOND_AUTO = "nothing narrower than the container holds the network";
 
-/** Why Auto does not cover a tool by this name (one KOS did not write: an MCP server's), or false. */
-export function beyondAutoByName(name: string): string | false {
+/** Why Auto does not cover a tool by this name, and what kind of thing it is, or null. */
+function barByName(name: string): AskBar | null {
   // Words split where camelCase joins them: removeLabel reads as remove_label, sendMoney as send_money.
   const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-  if (PAYS.test(words)) return "may spend money";
-  if (DELETES.test(words)) return "may delete or cancel something outside the workspace";
-  if (SENDS.test(words)) return "may send or publish something others see";
-  return false;
+  if (PAYS.test(words)) return { reason: "may spend money", category: "money" };
+  if (DELETES.test(words)) return { reason: "may delete or cancel something outside the workspace", category: "deletes" };
+  if (SENDS.test(words)) return { reason: "may send or publish something others see", category: "sends" };
+  return null;
+}
+
+/** Why Auto does not cover a tool by this name (one KOS did not write: an MCP server's), or false. */
+export function beyondAutoByName(name: string): string | false {
+  return barByName(name)?.reason ?? false;
 }
 
 /**
@@ -182,4 +189,117 @@ export function addressesIn(input: unknown): string[] {
   };
   walk(input);
   return out;
+}
+
+/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. */
+export function barCategoryOf(reason: string): AskBarCategory {
+  const r = reason.toLowerCase();
+  if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
+  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws work away|force-push/.test(r)) return "deletes";
+  if (/send|messag|publish|post|share|someone besides|in public/.test(r)) return "sends";
+  if (/who may see|access|people besides you/.test(r)) return "access";
+  if (/for good|commits|part of kos|module|schedul|keeps running|on its own|without you/.test(r)) return "permanent";
+  return "other";
+}
+
+/** What the asking turn judged of a call, kept on its ask (ApprovalQueue's `assessed`). */
+export interface BarJudged {
+  beyond: string | null;
+  reached: boolean;
+  checkout: string | null;
+}
+
+/** Where a file call lands, read from the asking chat's own folder when the ask is listed (and again when a key decides it). */
+export interface BarPlace {
+  /** Inside the asking chat's own folder: a project's or a blob's, never the workspace root. */
+  inHome: boolean;
+  /** Something is at that path already. */
+  exists: boolean;
+}
+
+/** What a list knows of an ask beside its tool and arguments. */
+export interface BarFacts {
+  /** The asking turn's judgment, as raised; null or absent for an ask raised before it was kept, or outside a turn. */
+  judged?: BarJudged | null;
+  /** The tool's own word now (its ToolRisk, read outside the turn): a second look, never the only one. */
+  beyond?: string | false | undefined;
+  /** The stored reason of an ask held beyond Auto. */
+  asked?: string | undefined;
+  /** It places a secret or shows private data (the host's `secret`, `asksAlways`). */
+  secret?: boolean;
+  /** The asking turn had read what the owner did not write (its taint, or the ask held for it). */
+  tainted?: boolean;
+  /** Where a file call lands, for the calls a key may decide. */
+  place?: BarPlace;
+}
+
+/** Bars named for tools whose risk the rules above do not word, so the pane can say what kind of thing it is. */
+const NAMED_BARS: Readonly<Record<string, AskBar>> = {
+  "systems.migrate": { reason: "changes a table's shape, which may drop what it held", category: "deletes" },
+  "discord.make": { reason: "makes a place on the server others may be let into", category: "access" },
+  "discord.bind": { reason: "binds a channel others may read", category: "access" },
+  "skills.run": { reason: "runs a skill's own code", category: "permanent" },
+  "browser.eval": { reason: "runs code on a page", category: "other" },
+};
+
+/** An http request's method, as the tool reads it: GET unless it says. */
+function methodOf(input: Record<string, unknown>): string {
+  return String(input["method"] ?? "GET").toUpperCase();
+}
+
+/**
+ * The calls a key may approve, and nothing else: a new file written, or a
+ * new folder made, inside the asking chat's own folder, nothing at that path
+ * yet, the turn having judged it so and read nothing the owner did not
+ * write. Both are undone by deleting what they made and reach no one. A
+ * shell line, an edit, a read and a fetch are the button's: a keyed shell
+ * line runs in the approved jail, not Auto's; an edit always replaces; a GET
+ * can carry data out and do things; a read never asks.
+ */
+const KEYABLE: Readonly<Record<string, (facts: BarFacts) => boolean>> = {
+  "files.write": (f) => newInHome(f),
+  "files.mkdir": (f) => newInHome(f),
+};
+
+function newInHome(f: BarFacts): boolean {
+  const j = f.judged;
+  return j != null && j.beyond === null && !j.reached && j.checkout === null && f.tainted !== true && f.place?.inHome === true && !f.place.exists;
+}
+
+/**
+ * Why an ask is decided only by its button, whatever the chat's mode, or
+ * null for one a key may decide. An allow-list: a key decides only a call
+ * KEYABLE names and the turn judged so; everything else is barred, with
+ * the most specific reason that can be told (a secret, money, a delete, a
+ * send, something for good, access), else "unknown". The page a browser
+ * step acts on is what the turn read when it asked (`judged.checkout`).
+ */
+export function barOf(tool: string, input: Record<string, unknown>, facts: BarFacts = {}): AskBar | null {
+  const { judged, beyond, asked } = facts;
+  if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
+  const checkout = looksLikeCheckout(addressesIn(input), undefined) || judged?.checkout;
+  if (checkout) return { reason: checkout, category: "money" };
+  const named = barByName(tool);
+  if (named) return named;
+  const permanent = PERMANENT[tool];
+  if (permanent) return { reason: permanent, category: "permanent" };
+  const rule = beyondAutoRule(tool, input);
+  if (rule) return { reason: rule, category: barCategoryOf(rule) };
+  const listed = NAMED_BARS[tool];
+  if (listed) return listed;
+  if (tool === "http.fetch" && methodOf(input) === "DELETE") return { reason: "deletes something outside the workspace", category: "deletes" };
+  if (tool === "http.fetch" && (!["GET", "HEAD"].includes(methodOf(input)) || (input["body"] !== undefined && input["body"] !== null && input["body"] !== ""))) return { reason: "sends to an outside site", category: "sends" };
+  if (tool.startsWith("browser.") || mcpBrowserStep(tool)) return { reason: "acts on a page", category: "other" };
+  if (tool.startsWith("mcp.")) return { reason: "a tool KOS did not write", category: "unknown" };
+  for (const said of [judged?.beyond, beyond || undefined, asked]) {
+    if (said !== undefined && said !== null) return { reason: said || "beyond what Auto covers", category: barCategoryOf(said) };
+  }
+  if (judged?.reached) return { reason: "reaches past the asking chat's own folder", category: "other" };
+  if (facts.tainted) return { reason: "asked after reading what you did not write", category: "other" };
+  if (KEYABLE[tool] && facts.place) {
+    if (!facts.place.inHome) return { reason: "lands outside the asking chat's own folder", category: "other" };
+    if (facts.place.exists) return { reason: tool === "files.write" ? "replaces a file that is there" : "a folder that is there already", category: tool === "files.write" ? "deletes" : "other" };
+  }
+  if (KEYABLE[tool]?.(facts)) return null;
+  return { reason: judged ? "KOS cannot tell this is safe to decide from a key" : "raised before KOS kept how the chat judged it", category: "unknown" };
 }

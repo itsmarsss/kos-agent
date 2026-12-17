@@ -183,16 +183,46 @@ export interface ListChoice<V extends string> {
   label: string;
 }
 
+/** A page's sub-pages, each a link of its own: the one shown, and how the app follows a press (in place of the link). */
+export interface SubPages {
+  label: string;
+  current: string;
+  pages: readonly { id: string; label: ReactNode; href: string }[];
+  /** A plain press: the app's own way there (one that replaces the entry); a new tab or window stays the browser's. */
+  onGo?: (href: string) => void;
+}
+
 /**
- * The one row under the PageBar: the filters as chips (each with its count
- * in the label) and a quiet tail (a count, a hint). Search is never here;
- * it is the PageBar's. One at most under a bar; while rows are chosen the
- * BulkBar takes its place.
+ * The one row under the PageBar: the sub-pages first (a segmented row of
+ * links), the filters as chips (each with its count in the label), a select
+ * for a long list (a project), and a quiet tail (a count, a hint). Search is
+ * never here; it is the PageBar's. One at most under a bar; while rows are
+ * chosen the BulkBar takes its place.
  */
-export function FilterBar<F extends string>({ chips, tail }: { chips: ListChoice<F>; tail?: ReactNode }): ReactElement {
+export function FilterBar<F extends string>({ pages, chips, select, tail }: { pages?: SubPages; chips?: ListChoice<F>; select?: ReactNode; tail?: ReactNode }): ReactElement {
   return (
-    <div className="list-filter-bar">
-      <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />
+    <div className={`list-filter-bar${pages ? " list-filter-bar--pages" : ""}`}>
+      {pages && (
+        <nav className="list-pages" aria-label={pages.label}>
+          {pages.pages.map((p) => (
+            <a
+              key={p.id}
+              href={p.href}
+              className="list-page"
+              aria-current={p.id === pages.current ? "page" : undefined}
+              onClick={(e) => {
+                if (!pages.onGo || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                pages.onGo(p.href);
+              }}
+            >
+              {p.label}
+            </a>
+          ))}
+        </nav>
+      )}
+      {chips && <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />}
+      {select}
       {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
     </div>
   );

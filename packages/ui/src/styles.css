@@ -172,7 +172,7 @@ select {
   min-height: 100vh;
 }
 /* A row that spans its list answers the pointer with its fill, not by shrinking (kit.css's press is for controls). */
-:where(.secret-row, .know-open, .inbox-decided-line, .finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
+:where(.secret-row, .know-open, .finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
 /* The page's region takes the focus a sheet or a page move hands back; it is not a control, so no ring. */
 .ops:focus { outline: none; }
 
@@ -4655,7 +4655,6 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .panel-row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-row-side { flex: none; color: var(--faint); font-size: var(--text-sm); }
 .panel-row.is-error .panel-row-main { color: var(--danger); }
-.panel-approval-actions { display: flex; gap: 0.4rem; flex: none; }
 .panel-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .panel-stats { display: flex; gap: 1.5rem; }
 .panel-stat { display: block; font-variant-numeric: tabular-nums; font-size: var(--text-2xl); }
@@ -5917,95 +5916,36 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 }
 
 /* —— inbox —— */
-/* What waits leads, each group a label over one box of rows; what was
-   decided comes last and quiet, a few lines and more a press away. Every
-   piece keeps min-width 0, or one long command widened the page on a phone. */
-.inbox { --stack: var(--stack-gap, 1.5rem); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
-.inbox-group { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.inbox-group > .hint { margin: 0; max-width: 72ch; }
-.inbox-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; min-width: 0; }
-.inbox-group-title { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: var(--text-lg); font-weight: 600; }
-.inbox-box { min-width: 0; padding: 0.25rem 0.9rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); }
-/* Asks in a list, each its own card with the warn edge: the Inbox's and Home's alike. */
-/* Positioned, so an ask that leaves (popped out of the flow, InboxPage) fades from where it stood rather than jumping. */
+/* One list of what waits, on the kit's rows, its pane beside it (InboxPage.tsx); Decided on the same rows. */
+.inbox { min-width: 0; }
+/* Asks in a list, each its own card with the warn edge: Home's. */
+/* Positioned, so an ask that leaves fades from where it stood rather than jumping. */
 .ask-list { gap: 0.6rem; position: relative; }
 .ask-list > li { border-bottom: 0; }
-.inbox-approval.is-highlit { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
-.inbox-why { display: block; color: var(--muted); font-size: var(--text-sm); }
-.inbox-failure { display: flex; align-items: center; gap: 0.75rem; }
-/* Centred, not baseline: the row's label is two lines and its "since" sat
-   on the first of them, a step above the buttons beside it. */
-.inbox-failure .panel-row { flex: 1; min-width: 0; align-items: center; }
-.inbox-box > .mem-decision:first-child { border-top: 0; }
-
-/* Decided: one line a row, the outcome a quiet pill, the time at the right. */
-.inbox-decided-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }
-.inbox-decided-chips { display: flex; flex: 0 1 auto; min-width: 0; }
-.inbox-decided-tools .chips--scroll { flex: 0 1 auto; contain: none; }
-.inbox-decided-line .tag { flex: none; padding: 0 0.45rem; font-size: var(--text-xs); }
-.inbox-decided-missing { margin: 0; }
-.inbox-decided-search { min-width: 0; width: 15rem; }
-.inbox-decided-search .search-field-input { height: var(--control-h-sm); }
-.inbox-decided { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); }
-.inbox-decided > .table-head { border-bottom: 1px solid var(--line); }
-.inbox-decided-list { list-style: none; margin: 0; padding: 0 0.4rem; min-width: 0; }
-.inbox-decided-row + .inbox-decided-row { border-top: 1px solid var(--line); }
-.inbox-decided-row.is-highlit { box-shadow: inset 2px 0 0 var(--accent); }
-.inbox-decided-line {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  width: 100%;
-  min-width: 0;
-  padding: 0.5rem;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-base);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--hover);
-}
-.inbox-decided-line:hover { background: var(--panel-2); }
-.inbox-decided-line:hover .chev { color: var(--text); }
-.inbox-decided-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.inbox-decided-outcome { flex: none; width: 5.4rem; display: flex; }
-.inbox-decided-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-decided-where { flex: none; width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-sm); }
-.inbox-decided-when { flex: none; min-width: 3.6rem; text-align: right; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.inbox-decided-row .collapse { margin-top: 0; }
-.inbox-decided-row .collapse-body { padding-top: 0; }
-/* Under the row's words, past the outcome column. */
-.inbox-decided-detail { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; padding: 0.1rem 0.5rem 0.8rem 6.55rem; min-width: 0; }
-.inbox-decided-full { margin: 0; font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
-.inbox-decided-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0; font-size: var(--text-sm); min-width: 0; }
-.inbox-decided-facts dt { color: var(--faint); }
-.inbox-decided-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.inbox-decided-facts code { font-family: var(--mono); color: var(--muted); }
-.inbox-decided-id { color: var(--faint); }
-.inbox-decided-detail .inbox-said { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.5; }
-.inbox-decided-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin-left: -0.5rem; }
-@media (max-width: 640px) {
-  .inbox-decided-tools { width: 100%; }
-  .inbox-decided-search { width: 100%; }
-  .inbox-decided-chips { flex: 1 1 100%; }
-  .inbox-decided-tools .chips--scroll { flex: 1 1 100%; contain: inline-size; }
-  .inbox-decided-line { flex-wrap: wrap; gap: 0.3rem 0.5rem; }
-  .inbox-decided-outcome { width: auto; }
-  .inbox-decided-detail { padding-left: 0.5rem; }
-  .inbox-decided-what { order: 5; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-  .inbox-decided-where { flex: 1; max-width: none; }
-  .inbox-decided-when { margin-left: auto; }
-  /* A row is a card here, its outcome, who asked and when over what it was:
-     the columns' names over it named nothing under them. */
-  .inbox-decided > .table-head { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .inbox-decided-line { transition: none; }
-}
+.inbox-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+@media (max-width: 640px) { .inbox-rows { gap: var(--stack-gap, 14px); } }
+.inbox-missing { margin: 0; }
+.inbox-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: -10px 0 0 -0.5rem; }
+/* In the pane: the card's own words, then what the keys do, then when it lapses. */
+.list-pane-section > .kos-ask--bare { padding: 0; }
+.inbox-pane-text { margin: 0; font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.inbox-pane-quote { color: var(--muted); }
+.inbox-pane-faint { color: var(--faint); font-size: var(--text-sm); }
+.inbox-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--faint); font-size: var(--text-sm); }
+.inbox-key { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.inbox-key .keycap { margin: 0; }
+.inbox-keys.is-note { color: var(--muted); }
+/* What a yes must weigh, first in an ask's pane: the warn's tint. */
+.inbox-purpose-who { font-weight: 500; }
+.inbox-purpose-text { font-style: italic; }
+.inbox-bar { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-base); line-height: 1.45; font-weight: 500; }
+/* A suggestion's whole instruction, scrolled in place when long. */
+.inbox-pane-whole { max-height: 16rem; overflow-y: auto; }
+/* The filter row and the bar that takes its place while asks are chosen, in one cell: choosing never moves the list. */
+.inbox-filters { display: grid; min-width: 0; }
+.inbox-filters > * { grid-area: 1 / 1; min-width: 0; }
+.inbox-filters > [inert] { visibility: hidden; }
+.inbox-filters > .list-bulk { align-self: start; }
 
 /* —— runs: three pages, one strip —— */
 
@@ -6070,9 +6010,6 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 
 /* —— phone width, found by walking every page at 400px —— */
 @media (max-width: 640px) {
-  /* An approval's buttons ran off the right edge; stacked, they fit. */
-  .panel-approval-actions { flex-wrap: wrap; }
-  .inbox-failure { flex-direction: column; align-items: stretch; }
   /* A table narrower than its columns broke each cell into letters. It
      scrolls sideways instead, under a thumb. */
   .list-table { overflow-x: auto; }
@@ -6448,15 +6385,6 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 /* The same circle idle and busy, its dots in its own ink either way. */
 .quickask-send { margin-bottom: 0.05rem; }
 .quickask-send .live-dots i { background: currentColor; }
-
-/* Inbox: a suggestion KOS raised, calmer than an approval. */
-.inbox-suggestion { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0; }
-.inbox-suggestion + .inbox-suggestion { border-top: 1px solid var(--line); }
-.inbox-suggestion-main { min-width: 0; }
-/* A suggestion's title reads like a row's, on the scale; it had no size and fell to the browser's 16px. */
-/* The ask's number, by which the owner names it in a chat ("deny #742"). */
-.inbox-decided-num { flex: none; color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.inbox-suggestion .panel-row-main { display: flex; align-items: center; gap: 0.45rem; font-size: var(--text-md); font-weight: 600; }
 
 /* —— sidebar: wordmark row and collapse to a rail —— */
 .side-brand-row { display: flex; align-items: center; justify-content: space-between; padding: 0.2rem 0.4rem 0.6rem 0.7rem; }
@@ -6848,11 +6776,6 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .browserwin-address:disabled { opacity: 0.5; }
 
 /* What a pick needs the owner to do once, under its blurb. */
-
-/* What the agent said before it asked, over the ask it belongs to. */
-.inbox-said { display: block; margin-bottom: 0.2rem; color: var(--text); font-style: italic; }
-.inbox-said::before { content: "“"; }
-.inbox-said::after { content: "”"; }
 
 /* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
 .blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
