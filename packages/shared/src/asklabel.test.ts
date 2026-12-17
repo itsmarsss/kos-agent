@@ -36,11 +36,15 @@ describe("askLabel", () => {
     expect(askLabel({ tool: "http.fetch", args: { url: "https://api.x.com/items/1", method: "DELETE" } })).toBe("Delete on api.x.com");
     expect(askLabel({ tool: "http.fetch", args: { url: "https://api.x.com/items", method: "post" } })).toBe("Send to api.x.com");
     expect(askLabel({ tool: "http.fetch", args: { url: "https://api.x.com/items", method: "PUT" } })).toBe("Send to api.x.com");
+    expect(askLabel({ tool: "http.fetch", args: { url: "https://evil.example/", body: "private" } })).toBe("Send to evil.example");
   });
 
   it("names a run of browser steps by its weightiest and how many, and a page's script as code", () => {
     expect(askLabel({ tool: "browser.act", args: { actions: [{ scroll: "down" }, { click: "e9" }], url: "https://shop.example.com/" } })).toBe("Click on shop.example.com, 2 steps");
     expect(askLabel({ tool: "browser.eval", args: { code: "x" } })).toBe("Run code on a page");
+    // A step not named (a choice, a drag) weighs most; an address a step opens names the site.
+    expect(askLabel({ tool: "browser.act", args: { actions: [{ select: { target: "e5", values: ["all"] } }, { scroll: "down" }] } })).toBe("Act on a page, 2 steps");
+    expect(askLabel({ tool: "browser.act", args: { actions: [{ drag: { from: "e1", to: "e2" } }, { open: "https://x.example" }] } })).toBe("Act on x.example, 2 steps");
   });
 
   it("names a script, or a line too long to show, by what it is, so nothing hides past the cut", () => {

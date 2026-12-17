@@ -44,9 +44,13 @@ function hostOf(url: unknown): string | undefined {
 
 /** The site a call acts on: an address it opens, the site its rule names, the secret's page. */
 function siteOf(a: Record<string, unknown>, rule: AskRule | null | undefined, secret: AskSecret | null | undefined): string | undefined {
-  for (const key of ["url", "open", "goto", "visit", "href"]) {
-    const host = hostOf(a[key]);
-    if (host) return host;
+  // The call's own address, else the first a step of it opens.
+  const steps = [a, ...(Array.isArray(a.actions) ? a.actions : []), ...(Array.isArray(a.steps) ? a.steps : [])].filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object");
+  for (const step of steps) {
+    for (const key of ["url", "open", "goto", "visit", "href"]) {
+      const host = hostOf(step[key]);
+      if (host) return host;
+    }
   }
   const scope = rule?.scope ?? "";
   const at = scope.indexOf(":");
@@ -100,7 +104,13 @@ export function askLabel(input: AskLabelInput): string {
   if (tool === "browser.eval") return cut(`Run code on ${site ?? "a page"}`);
   if (family === "browser") return cut(browserName(tool, a, site));
   if (family === "computer") return "Use your Mac";
-  if (family === "http") return cut(`${HTTP_VERBS[String(a.method ?? "GET").toUpperCase()] ?? `${(clean(String(a.method)) ?? "").toUpperCase()} to`} ${site ?? "the web"}`);
+  if (family === "http") {
+    const method = String(a.method ?? "GET").toUpperCase();
+    // A body goes out with any method: a GET that carries one sends.
+    const sends = a.body !== undefined && a.body !== null && a.body !== "";
+    const verb = sends && (method === "GET" || method === "HEAD") ? "Send to" : (HTTP_VERBS[method] ?? `${(clean(method) ?? "").toUpperCase()} to`);
+    return cut(`${verb} ${site ?? "the web"}`);
+  }
   if (family === "files") {
     const verb = FILE_VERBS[server ?? ""];
     const from = shortPath(clean(typeof a.from === "string" ? a.from : undefined));
@@ -135,14 +145,14 @@ export function clean(text: string | undefined | null): string | undefined {
 /** An http request's act by its method: a read, a delete, or something sent. */
 const HTTP_VERBS: Readonly<Record<string, string>> = { GET: "Fetch from", HEAD: "Fetch from", DELETE: "Delete on", POST: "Send to", PUT: "Send to", PATCH: "Send to" };
 
-/** How much a browser step weighs: typing over clicking over the rest. */
-const VERB_WEIGHT: Readonly<Record<string, number>> = { Type: 5, Click: 4, "Press keys": 3, Open: 2, Scroll: 1, Act: 0 };
+/** How much a browser step weighs: one not named here (a drag, a choice, an upload) most, then typing, clicking and the rest. */
+const VERB_WEIGHT: Readonly<Record<string, number>> = { Act: 6, Type: 5, Click: 4, "Press keys": 3, Open: 2, Scroll: 1 };
 
 /** A browser call by its weightiest step, and how many it takes. */
 function browserName(tool: string, a: Record<string, unknown>, site: string | undefined): string {
   const steps = (Array.isArray(a.actions) ? a.actions : Array.isArray(a.steps) ? a.steps : [a]).filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object");
   const verbs = steps.map((step) => browserVerb(tool, step));
-  const verb = verbs.reduce((best, v) => ((VERB_WEIGHT[v] ?? 0) > (VERB_WEIGHT[best] ?? 0) ? v : best), "Act");
+  const verb = verbs.reduce((best, v) => ((VERB_WEIGHT[v] ?? 0) > (VERB_WEIGHT[best] ?? 0) ? v : best), verbs[0] ?? "Act");
   const where = site ?? "a page";
   const named = verb === "Open" ? `Open ${where}` : `${verb} on ${where}`;
   return steps.length > 1 ? `${named}, ${steps.length} steps` : named;
