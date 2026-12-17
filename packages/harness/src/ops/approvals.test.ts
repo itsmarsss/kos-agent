@@ -57,7 +57,7 @@ describe("ApprovalQueue", () => {
   });
 
   it("keeps the asking turn's judgment of a call whatever the chat's mode, and reads a row from before as unjudged", () => {
-    const judged = queue.enqueue({ tool: "files.write", args: { path: "menus/weekend.md" }, riskTier: "risky", assessed: { beyond: "replaces a file that is there", reached: false, checkout: null } });
+    const judged = queue.enqueue({ tool: "files.mv", args: { from: "a.md", to: "menus/weekend.md" }, riskTier: "risky", assessed: { beyond: "replaces a file that is there", reached: false, checkout: null } });
     expect(queue.get(judged.id)?.assessed).toEqual({ beyond: "replaces a file that is there", reached: false, checkout: null });
     expect(queue.enqueue({ tool: "shell.run", args: { command: "ls" }, riskTier: "risky" }).assessed).toBeNull();
     ws.db.exec(`DROP TABLE pending_actions`);
