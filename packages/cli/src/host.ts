@@ -620,7 +620,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     const engine = await kernel.chatModels(chat);
     if (engine) return enginePanelModels(engine);
     const current = kernel.routes()?.["reasoning"]?.model ?? "";
-    const choices = await kernel.availableModels().catch((): string[] => []);
+    const choices = await kernel.availableModels().then((listed) => listed.map((m) => m.id)).catch((): string[] => []);
     return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices };
   };
   /** The chat a device panel shows (a Chrome's side panel, a Mac's window): its surface's current one, made only when the owner first speaks there. */

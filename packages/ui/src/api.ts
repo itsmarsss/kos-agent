@@ -1961,7 +1961,8 @@ export const api = {
     post<{ classifier: { url: string } | null }>("/api/settings/models/classifier", { url }),
   saveCustomEndpoint: (baseUrl: string) =>
     post<{ custom: { baseUrl: string } | null; providers: string[] }>("/api/settings/models/custom", { baseUrl }),
-  availableModels: () => get<{ models: string[] }>("/api/models"),
+  /** The reasoning route's models by id, and the names for people its provider gave, by id. */
+  availableModels: () => get<{ models: string[]; names?: Record<string, string> }>("/api/models"),
   projects: () => get<Project[]>("/api/projects"),
   /** What the owner may change about a project after it is made; the slug stays. */
   updateProject: (slug: string, patch: { name?: string; description?: string | null; type?: string }) => post<Project>("/api/projects/update", { slug, ...patch }),

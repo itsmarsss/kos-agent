@@ -165,6 +165,18 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 - Card padding 12 by 14, its rows 10 apart; sections 14 apart, a label 8
   above its card.
 - Button 6.5 by 12, chip 5.5 by 10, field 8 by 10, pill 3 by 8.
+- A phone (under 640 px) has one tighter scale, declared once in the
+  dashboard's `:root` and read by the kit: gutter 10 (`--page-gutter`), 4
+  over the page, a card's, a settings card's and a panel's insets 8 by 10
+  (`--card-pad-y`, `--card-pad-x`), sections 8 apart (`--stack-gap`), an
+  empty list's box 12 by 10 (`--empty-pad`), a sheet's sides 10
+  (`--sheet-x`), the page bar 48 (`--page-bar-h`), a group's head 4 over
+  its rows (`--group-head-gap`); a list keeps its rows 60 and takes the
+  same insets in its pane and the same gaps between its groups and under
+  its filter and bulk bars. A desk declares none of
+  them, so each piece keeps its own there. A chat's thread and composer sit
+  2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
+  stay 44 and words their size.
 
 ## Elevation
 
@@ -269,8 +281,8 @@ dashboard's `touch.css`, loaded after its sheet; the sizes are `TOUCH` in
 fingertip does not scale with the density setting.
 
 - **Targets.** Nothing to press is under 44 square. Both button heights
-  (`--control-h`, `--control-h-sm`) become `--tap`; an icon button is a 44
-  circle; a row, a tab, a chip, a menu row and an option are at least 44
+  (`--control-h`, `--control-h-sm`) become `--tap` (on a phone, a 44 box
+  round a smaller drawing: below); an icon button is a 44 circle; a row, a tab, a chip, a menu row and an option are at least 44
   high. A mark that would break its line grown keeps its look: a switch, a
   disclosure chevron and a link in a line are a 44 box themselves, drawn as
   before inside it (a clear border or padding, taken back by as much
@@ -279,10 +291,26 @@ fingertip does not scale with the density setting.
   tile's corner, its 44 box over a corner of the picture, not half of it.
   A tap flashes nothing of the engine's own (`--tap-highlight`); the press
   is the answer.
+- **A finger's box, not a finger's pill.** On a phone (under 640 px) a
+  44 target is not drawn 44: a button is drawn 36 and a chip, the
+  composer's model, mode and memory and its Send 32, each with a 44 box
+  round it that nothing draws (`::after` in `touch.css`); an icon button
+  draws no pill, so it stays its own 44 box and neighbours' boxes meet
+  rather than overlap (the composer's are 8 apart), and two rows of
+  compact controls are 12 apart for the same reason. No box reaches past
+  the window (the shell clips, and a pane's own tools reach in from its
+  edge); a control drawn over a larger one (a card's menu, a row's lead,
+  the composer's row over its field) is on top where they share a strip.
+  `phonetaps.chrome.test.ts` walks the pages at 390 for all of it. Something that clips its words (a model's name) lets the box
+  out and cuts the words inside; a strip that scrolls sideways makes room
+  for the boxes and takes it back by as much margin. Fields and rows keep
+  their 44. A choice of a few in a menu (how long Auto lasts) is one
+  segmented control on one line.
 - **Fields.** Every field's words are at least 16, or iOS zooms the page in
   on focus and leaves it there. The one `!important` in the sheets.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
-  message's actions, a claim's Pin, Edit and Forget (Forget set apart). A
+  message's actions (on a phone the last message's, and a tapped one's:
+  Chat), a claim's Pin, Edit and Forget (Forget set apart). A
   setting's words are whole, not cut at two lines. Keyboard shortcuts (⌘K,
   a menu row's keys, the search's key help) are not offered; the search has
   a Cancel instead of Escape.
@@ -427,7 +455,10 @@ the window draws it natively, and shows LaTeX as written.
 - **Spacing:** 10 between messages, 16 at the column's sides, 8 between
   blocks of a reply; a list indents 19. A message's actions take a row
   under it, kept while hidden, the row's room trimmed to the icons: never
-  over the words, and nothing moves when they show.
+  over the words, and nothing moves when they show. On a phone the row is
+  the last message's alone, and any other's while it is tapped (a tap
+  again, a tap elsewhere or 4 s puts it away), drawn low and close under
+  its words, its room kept while hidden so a tap moves nothing below.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
@@ -459,7 +490,16 @@ the window draws it natively, and shows LaTeX as written.
   the field borderless inside it, the chips under it (model, mode, context,
   the app in front), and a 30 px round send button in the accent, `line`
   with a `faint` arrow when there is nothing to send. The whole box takes
-  the focus ring. Its hint, in `faint`, is "Message <who>, / for commands,
+  the focus ring. On a phone, padded 6 (8 at its start), the field close
+  over its controls, they are
+  one row: attach, voice, the model by its name for people where the
+  engine's or the provider's list gives one, else its id (`briefModel`: a
+  name's notes and an id's date stamp go, nothing else), cut in its middle
+  so its version stays ("claude…s-4-8")
+  before anything else gives way, the mode (in Ask the chip alone, its
+  press opening the menu), memory and Send; the meter's figure is said in
+  memory's panel instead, and the thinking chip's choices join the model
+  chip's menu. Its hint, in `faint`, is "Message <who>, / for commands,
   @ to name things", on one line, cut short when the box is narrow.
 - **Chips:** 12, `muted` on a `panel-2` capsule with no edge, padded 3 by
   10, 24 high; the accent's tint when on. A long one is cut at its end,

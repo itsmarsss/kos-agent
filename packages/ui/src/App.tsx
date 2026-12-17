@@ -777,16 +777,18 @@ export function App(): React.ReactElement {
     document.title = title;
   }, [title]);
   // Arrived on a page, the keys go with you rather than back to the top of the document: a chat's box, else the page's heading, else its region.
+  // Not the box on a phone or under a finger: focused, it raises the keyboard, or folds the composer with none up (touch.css).
   useEffect(() => {
     let tries = 0;
     let frame = 0;
+    const touch = typeof matchMedia === "function" && matchMedia("(max-width: 640px), (pointer: coarse)").matches;
     const land = (): void => {
       const at = document.activeElement;
       if (at && at !== document.body && at.isConnected && !at.matches("[data-focus-home]")) return;
-      const box = document.querySelector<HTMLElement>(".ops-page .chats-composer textarea:not(:disabled)");
+      const box = touch ? null : document.querySelector<HTMLElement>(".ops-page .chats-composer textarea:not(:disabled)");
       if (box) box.focus({ preventScroll: true });
       // A chat's box comes with its thread, a moment after the page.
-      else if (chatShown(route) && ++tries < 30) frame = requestAnimationFrame(land);
+      else if (!touch && chatShown(route) && ++tries < 30) frame = requestAnimationFrame(land);
       else landOnHeading();
     };
     frame = requestAnimationFrame(land);

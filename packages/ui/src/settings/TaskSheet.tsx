@@ -9,7 +9,7 @@ import { Select } from "../Select.js";
 export type TaskKey = "reasoning" | "cheap" | "screen";
 
 /** One task's model, edited in a sheet: provider, model, thinking and token limit, saved together. */
-export function TaskSheet({ task, setting, route, providers, efforts, models, onClose, onSave }: { task: { key: TaskKey; label: string }; setting: TaskModelSetting; route: { provider: string; model: string } | undefined; providers: string[]; efforts: string[]; models: string[]; onClose: () => void; onSave: (next: TaskModelSetting) => void }): ReactElement {
+export function TaskSheet({ task, setting, route, providers, efforts, models, names = {}, onClose, onSave }: { task: { key: TaskKey; label: string }; setting: TaskModelSetting; route: { provider: string; model: string } | undefined; providers: string[]; efforts: string[]; models: string[]; /** The provider's names for people, by id: each suggestion's label, its id the value typed. */ names?: Record<string, string>; onClose: () => void; onSave: (next: TaskModelSetting) => void }): ReactElement {
   const [draft, setDraft] = useState<TaskModelSetting>(setting);
   const put = (patch: TaskModelSetting): void => setDraft((d) => {
     const next = { ...d, ...patch };
@@ -32,7 +32,7 @@ export function TaskSheet({ task, setting, route, providers, efforts, models, on
           <input className="kos-input" list={`models-${task.key}`} aria-label="Model" placeholder={route ? `${route.model}, as now` : "The provider's usual model"} value={draft.model ?? ""} onChange={(e) => put({ model: e.target.value })} />
           <datalist id={`models-${task.key}`}>
             {models.map((m) => (
-              <option key={m} value={m} />
+              <option key={m} value={m} {...(names[m] ? { label: names[m] } : {})} />
             ))}
           </datalist>
         </SettingRow>
