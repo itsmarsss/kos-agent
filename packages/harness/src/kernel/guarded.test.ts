@@ -290,6 +290,22 @@ describe("GuardedTools", () => {
       expect((await tools.execute("browser.act", { actions: [{ click: "@next" }] })).content).toBe(`${AUTO_PREFIX}\ndone`);
     });
 
+    it("keeps the turn's own judgment on the ask whatever the chat's mode: what is beyond, where it reached, the page", async () => {
+      registry.register({ name: "shop.pay", description: "p", inputSchema: { type: "object" } }, () => "paid", { floor: "risky", beyondAuto: () => "spends money" });
+      risky("browser.act", "files.read");
+      const ask = auto({ chatMode: () => ({ mode: "ask" }), beyondAutoNow: async () => "acts on a page with a card field" });
+      await ask.execute("shop.pay", {});
+      await ask.execute("browser.act", { actions: [{ click: "@e4" }] });
+      await ask.execute("files.read", { path: "x" });
+      expect(approvals.pending().map((a) => a.assessed)).toEqual([
+        { beyond: "spends money", reached: false, checkout: null },
+        { beyond: null, reached: false, checkout: "acts on a page with a card field" },
+        { beyond: null, reached: false, checkout: null },
+      ]);
+      // Asked in Ask mode: nothing says Auto held it, and the judgment is kept all the same.
+      expect(approvals.pending().every((a) => !a.beyondAuto)).toBe(true);
+    });
+
     it("asks when the check for a checkout fails, rather than reading the failure as no checkout", async () => {
       risky("browser.act");
       const tools = auto({ beyondAutoNow: async () => { throw new Error("page gone"); } });

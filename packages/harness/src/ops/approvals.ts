@@ -49,6 +49,21 @@ export interface EnqueueInput {
   heldByTaint?: boolean;
   /** The elements a browser call's refs point at, as the turn's looks named them, for its card. */
   targets?: AskTargets;
+  /** How the asking turn judged the call, whatever the chat's mode: kept so a surface reads it as the turn did. */
+  assessed?: AskAssessed;
+}
+
+/**
+ * The asking turn's judgment of a call, kept on its ask whatever the chat's
+ * mode: why its rules put it beyond Auto (null for nothing), whether it
+ * reached past the turn's own folder, and what the page said of a checkout
+ * (null when not read or not one). Path rules read the turn's own home, which
+ * a later read outside the turn cannot.
+ */
+export interface AskAssessed {
+  beyond: string | null;
+  reached: boolean;
+  checkout: string | null;
 }
 
 export interface PendingAction {
@@ -102,6 +117,8 @@ export interface PendingAction {
   heldByTaint: boolean;
   /** The elements a browser call's refs point at, as the turn's looks named them; null when it names none, and for a row from before. */
   targets: AskTargets | null;
+  /** The asking turn's judgment, as raised; null for an ask raised before it was kept, or outside a turn. */
+  assessed: AskAssessed | null;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -165,10 +182,11 @@ interface Row {
   taint: string | null;
   held_by_taint: number;
   targets: string | null;
+  assessed: string | null;
 }
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, assessed`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -217,7 +235,20 @@ function toAction(row: Row): PendingAction {
     taint: taintOf(row.taint),
     heldByTaint: row.held_by_taint === 1,
     targets: targetsOf(row.targets),
+    assessed: assessedOf(row.assessed),
   };
+}
+
+/** A stored judgment, read back: of its shape, or none. */
+function assessedOf(stored: string | null): AskAssessed | null {
+  if (!stored) return null;
+  try {
+    const v = JSON.parse(stored) as Partial<AskAssessed>;
+    if (!v || typeof v !== "object" || typeof v.reached !== "boolean") return null;
+    return { beyond: typeof v.beyond === "string" ? v.beyond : null, reached: v.reached, checkout: typeof v.checkout === "string" ? v.checkout : null };
+  } catch {
+    return null;
+  }
 }
 
 /** Stored targets, read back: those of their shape, none when none are left. */
@@ -342,6 +373,9 @@ export class ApprovalQueue {
     if (!columns.some((c) => c.name === "targets")) {
       this.db.exec(`ALTER TABLE pending_actions ADD COLUMN targets TEXT`);
     }
+    if (!columns.some((c) => c.name === "assessed")) {
+      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN assessed TEXT`);
+    }
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
     this.db.exec(`CREATE INDEX IF NOT EXISTS pending_actions_status_decided ON pending_actions (status, decided_at, id)`);
@@ -359,8 +393,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, assessed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -385,6 +419,7 @@ export class ApprovalQueue {
         input.taint?.length ? (this.secrets ? this.secrets.redact(JSON.stringify(input.taint)) : JSON.stringify(input.taint)) : null,
         input.heldByTaint === true ? 1 : 0,
         input.targets ? (this.secrets ? this.secrets.redact(JSON.stringify(input.targets)) : JSON.stringify(input.targets)) : null,
+        input.assessed ? JSON.stringify(input.assessed) : null,
       );
     return this.get(Number(info.lastInsertRowid))!;
   }

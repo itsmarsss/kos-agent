@@ -56,6 +56,16 @@ describe("ApprovalQueue", () => {
     expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false });
   });
 
+  it("keeps the asking turn's judgment of a call whatever the chat's mode, and reads a row from before as unjudged", () => {
+    const judged = queue.enqueue({ tool: "files.write", args: { path: "menus/weekend.md" }, riskTier: "risky", assessed: { beyond: "replaces a file that is there", reached: false, checkout: null } });
+    expect(queue.get(judged.id)?.assessed).toEqual({ beyond: "replaces a file that is there", reached: false, checkout: null });
+    expect(queue.enqueue({ tool: "shell.run", args: { command: "ls" }, riskTier: "risky" }).assessed).toBeNull();
+    ws.db.exec(`DROP TABLE pending_actions`);
+    ws.db.exec(`CREATE TABLE pending_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, risk_tier TEXT NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', user_id TEXT, conversation_id TEXT, requested_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT)`);
+    ws.db.exec(`INSERT INTO pending_actions (tool, args, risk_tier, requested_at) VALUES ('shell.run', '{}', 'risky', 1)`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.assessed).toBeNull();
+  });
+
   it("keeps who the asking turn was, and reads a row from before as nobody's", () => {
     const mine = queue.enqueue({ tool: "files.rm", args: { path: "x" }, riskTier: "risky", owner: true, attended: true });
     const theirs = queue.enqueue({ tool: "files.rm", args: { path: "y" }, riskTier: "risky", attended: true });

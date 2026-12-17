@@ -9,7 +9,7 @@ import { defang, type HeardWords } from "../models/heard.js";
 import type { AuditLog } from "../ops/audit.js";
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
-import { withBeyondAuto } from "../risk/beyondauto.js";
+import { mcpBrowserStep, withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
 import { GRANT_COUNTED, grantAllows, grantChooses, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
 import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
@@ -907,9 +907,15 @@ export class GuardedTools implements ToolBox {
       // A grant's card carries no line of the model's beside the owner's choice: its purpose is the model's words, said as such.
       const why = name === BROWSE_GRANT_TOOL ? undefined : this.deps.whyFor?.(conversationId)?.trim();
       const placing = registry.secretAsk(name, input);
+      // The turn's own judgment, kept on the ask whatever the chat's mode: its path rules read the turn's home, and a
+      // browser step's page is read now, which a surface listing the ask later cannot do. A page not read is said so.
+      const pageSays =
+        heldBack ?? pays ?? (name.startsWith("browser.") || mcpBrowserStep(name) ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined);
+      const assessed = { beyond: assessment.beyondAuto ?? null, reached: assessment.reached === true, checkout: pageSays ?? null };
       // The picture takes a moment; a stop in it leaves nobody to show a card to.
       if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
       const action = approvals.enqueue({
+        assessed,
         tool: name,
         args: input,
         riskTier: "risky",
