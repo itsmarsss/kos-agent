@@ -2469,6 +2469,13 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 .sel-option.is-on.is-cursor { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .sel-option-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sel-option-hint { color: var(--muted); font-size: var(--text-sm); }
+/* A phone: the menu inside the gutters, and an option's words over its hint, both whole, rather than a long hint leaving the words no width. */
+@media (max-width: 640px) {
+  .sel-menu { max-width: calc(100vw - 2 * var(--page-gutter)); }
+  .sel-option { flex-wrap: wrap; row-gap: 0; }
+  .sel-option-label { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; }
+  .sel-option-hint { flex: 1 1 100%; }
+}
 
 /* —— chat row actions —— */
 .chats-row { position: relative; }

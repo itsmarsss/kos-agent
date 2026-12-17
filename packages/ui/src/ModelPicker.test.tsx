@@ -116,6 +116,8 @@ describe("the composer's model chip on the chat engine", () => {
     expect(thinking[1]).toContain("now");
     fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent?.startsWith("Thinking: high"))!);
     expect(set).toHaveBeenLastCalledWith("c1", { model: "large", effort: "high" });
+    // The chip says the level the thinking chip would have.
+    expect(screen.getByRole("button", { name: "This chat's model on Claude Code" }).textContent).toContain("Large · high");
   });
 
   it("keeps the thinking choices out of the model's menu at a desk, on their own chip", async () => {

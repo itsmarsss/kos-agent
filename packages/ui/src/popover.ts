@@ -55,3 +55,19 @@ export function fitInside(el: HTMLElement): void {
   const overLeft = MARGIN - rect.left;
   if (overLeft > 0) el.style.left = `${MARGIN}px`;
 }
+
+/** A phone's margin for a panel: the page's gutter, not the desk's 8. */
+export const PHONE_MARGIN = 10;
+
+/**
+ * fitInside for a panel that animates in: shifted by `translate`, which the
+ * motion library leaves alone (it writes `left` back), and measured by its
+ * laid-out width, not the scaled one it arrives at.
+ */
+export function nudgeInside(el: HTMLElement, margin = MARGIN): void {
+  el.style.translate = "";
+  const rect = el.getBoundingClientRect();
+  const width = Math.max(rect.width, el.offsetWidth || 0);
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - width));
+  if (left !== rect.left) el.style.translate = `${left - rect.left}px 0`;
+}

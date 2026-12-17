@@ -177,7 +177,8 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
         label={`This chat's model on ${choice.name}`}
         value={pick.model ?? ""}
         shown={pickLabel(choice, runs.model)}
-        brief={briefModel(pickLabel(choice, runs.model))}
+        // On a phone the thinking chip is gone: its level rides on the model's.
+        brief={phone && efforts.length > 0 && runs.effort ? `${briefModel(pickLabel(choice, runs.model))} · ${runs.effort}` : briefModel(pickLabel(choice, runs.model))}
         disabled={!chat}
         options={[
           { value: "", label: `Default: ${fallbackLabel}`, hint: standardHint },

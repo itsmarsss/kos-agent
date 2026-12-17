@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ease, float, useDismiss } from "@kos/kit";
-import { fitInside, place, type Placement } from "./popover.js";
+import { nudgeInside, PHONE_MARGIN, place, type Placement } from "./popover.js";
 
 /**
  * A dropdown that belongs to this surface.
@@ -166,8 +166,8 @@ export function Select({
               ref={(el) => {
                 menu.current = el;
                 if (el) {
-                  // A menu wider than its button can still overrun the edge.
-                  fitInside(el);
+                  // A menu wider than its button can still overrun the edge; on a phone it keeps the page's gutter.
+                  nudgeInside(el, window.innerWidth <= 640 ? PHONE_MARGIN : undefined);
                   el.focus();
                 }
               }}
