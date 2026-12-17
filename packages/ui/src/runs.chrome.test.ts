@@ -214,6 +214,11 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     const chips = await value<number[]>(`[...document.querySelectorAll(".list-filter-bar .chips button")].map((b) => Math.round(b.getBoundingClientRect().top))`);
     expect(new Set(chips).size).toBe(1);
     expect(await value<boolean>(`getComputedStyle(document.querySelector(".runs-project")).display === "none"`)).toBe(true);
+    // In its place, the bar's menu holds today's count and the projects.
+    await value(`document.querySelector('.page-bar button[aria-label="More"]').click(), true`);
+    await until(`[...document.querySelectorAll(".kos-menu-row")].some((r) => r.textContent.includes("No project"))`, "the menu's projects");
+    expect(await value<boolean>(`[...document.querySelectorAll(".kos-menu-row")].some((r) => /runs? today/.test(r.textContent))`)).toBe(true);
+    await key("Escape");
     await key("j");
     await key("j");
     await key("Enter");

@@ -312,6 +312,18 @@ describe("History", () => {
     expect(acts).toEqual(["Open its chat"]);
   });
 
+  it("puts the open run in the address, and takes it off when the pane shuts, its time on one line", async () => {
+    setup();
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: /^Weekend menu, / }));
+    await waitFor(() => expect(window.location.hash).toBe("#/history?run=3"));
+    expect(document.querySelector(".list-pane .pane-head-sub")?.textContent).toMatch(/\d:\d\d\u00a0\S+$/);
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    });
+    await waitFor(() => expect(window.location.hash).toBe("#/history"));
+  });
+
   it("opens a run linked to, reading it on its own when no page holds it", async () => {
     vi.spyOn(api, "timelineRuns").mockResolvedValue([run({ id: 99, ref: "c1", startedAt: now - 40 * 86_400_000 })]);
     setup({ openRun: 99 });

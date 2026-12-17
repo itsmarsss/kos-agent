@@ -33,6 +33,7 @@ import { api, type Conversation, type CronJob, type Project, type TimelineStep }
 import { useBackCloses } from "./backcloses.js";
 import { tookWords } from "./blobstate.js";
 import { ProjectMark } from "./ProjectMark.js";
+import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { runsPages } from "./RunsTabs.js";
 import { useSteps, useTimeline, type Steps, type StepsSource } from "./runsdata.js";
@@ -129,6 +130,12 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   const [busy, setBusy] = useState<"fix" | "again" | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
+
+  // The address says which run is open, so it can be sent or come back to; a day's row outside a run, or none, takes it off.
+  useEffect(() => {
+    const href = shown !== null && !shown.startsWith("loose:") ? hrefFor({ name: "history", run: Number(shown) }) : hrefFor({ name: "history" });
+    if (window.location.hash !== href) replaceHash(href);
+  }, [shown]);
 
   // A link to a run opens it, read on its own when no page holds it.
   useEffect(() => {
@@ -278,7 +285,21 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
     <div className="runs">
       {error && <p className="ops-alert ops-alert--err">{error}</p>}
       <ListLayout
-        bar={<PageBar title="Runs" search={{ value: query, onChange: setQuery, noun: "runs", onEscape: toFocus }} />}
+        bar={
+          <PageBar
+            title="Runs"
+            search={{ value: query, onChange: setQuery, noun: "runs", onEscape: toFocus }}
+            // Narrow, the project and today's count leave the filter row: they are in the bar's menu.
+            {...(narrow
+              ? {
+                  menu: [
+                    { label: `${today} ${today === 1 ? "run" : "runs"} today`, act: () => undefined, disabled: true },
+                    ...projectOptions.map((o, i) => ({ label: o.label, act: () => setProject(o.value), checked: project === o.value, ...(i === 0 ? { divided: true } : {}) })),
+                  ],
+                }
+              : {})}
+          />
+        }
         filter={
           <FilterBar
             pages={runsPages("history")}
@@ -695,7 +716,8 @@ function RunPane({ view: v, steps, busy, onClose, onOpenStep, onOpenChat, onOpen
     <DetailPane
       title={v.name}
       mark={<RunLead view={v} size={36} />}
-      sub={[v.project?.name, KIND_WORDS[v.kind], momentWords(r.startedAt)].filter(Boolean).join(" · ")}
+      // Its time held together: "9:25 AM" never breaks over two lines.
+      sub={[v.project?.name, KIND_WORDS[v.kind], momentWords(r.startedAt).replace(/ /g, "\u00a0")].filter(Boolean).join(" · ")}
       pill={<StatusPill state={v.state} />}
       {...(failed ? { status: { tone: "failed" as const, word: "Failed" } } : {})}
       backLabel="Runs"
