@@ -119,7 +119,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   const [project, setProject] = useState("");
   const [query, setQuery] = useState("");
   const words = useSettled(query, SEARCH_SETTLE_MS);
-  const { runs, loose, settled, searched, more, older, error, loadOlder, reload, include } = useTimeline({ filter, project, query: words });
+  const { runs, loose, settled, searched, stepsCut, more, older, error, loadOlder, reload, include } = useTimeline({ filter, project, query: words });
   const steps = useSteps();
   /** The row in the pane, by its id. */
   const [shown, setShown] = useState<string | null>(openRun !== undefined ? String(openRun) : null);
@@ -342,6 +342,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
               </RowGroup>
             );
           })}
+          {stepsCut && <p className="runs-end">Some runs have more steps than a search reads; open one to see them all.</p>}
           {runs !== null && settled && searched !== undefined && more ? (
             // A search reads so far a page: said, so a match older than that is a press away, never out of reach.
             <p className="runs-end">

@@ -26,6 +26,8 @@ export interface Timeline {
   settled: boolean;
   /** How many runs the search has read so far, when the last page it read stopped short; undefined otherwise. */
   searched: number | undefined;
+  /** A page of this search read some runs without all their steps. */
+  stepsCut: boolean;
   more: boolean;
   older: boolean;
   error: string | null;
@@ -45,7 +47,7 @@ export function useTimeline(ask: TimelineAsk): Timeline {
   const [older, setOlder] = useState(false);
   const [settled, setSettled] = useState(false);
   /** Runs read so far for this search, and whether the last page stopped short. */
-  const [scan, setScan] = useState<{ read: number; stopped: boolean }>({ read: 0, stopped: false });
+  const [scan, setScan] = useState<{ read: number; stopped: boolean; cut: boolean }>({ read: 0, stopped: false, cut: false });
   const key = `${ask.filter}\u0000${ask.project}\u0000${ask.query.trim()}`;
   const keyNow = useRef(key);
   keyNow.current = key;
@@ -90,7 +92,7 @@ export function useTimeline(ask: TimelineAsk): Timeline {
         setFirstLoose(page.loose);
         firstFrom.current = page.looseFrom;
         setBefore(pages ? pages.before : page.before);
-        if (!pages) setScan({ read: page.scanned ?? 0, stopped: page.stopped === true });
+        if (!pages) setScan({ read: page.scanned ?? 0, stopped: page.stopped === true, cut: page.stepsCut === true });
         setSettled(true);
         setError(null);
       })
@@ -130,7 +132,7 @@ export function useTimeline(ask: TimelineAsk): Timeline {
         held.current = [...held.current, ...page.runs.filter((r) => !held.current.some((h) => h.id === r.id))];
         setRuns(held.current);
         setOlderLoose((had) => new Map(had).set(from, page.loose));
-        setScan((was) => ({ read: was.read + (page.scanned ?? 0), stopped: page.stopped === true }));
+        setScan((was) => ({ read: was.read + (page.scanned ?? 0), stopped: page.stopped === true, cut: was.cut || page.stepsCut === true }));
         setBefore(page.before);
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
@@ -151,7 +153,7 @@ export function useTimeline(ask: TimelineAsk): Timeline {
   }, []);
 
   const loose = useMemo(() => [...firstLoose, ...[...olderLoose.values()].flat()], [firstLoose, olderLoose]);
-  return { runs, loose, settled, searched: params.q && scan.stopped ? scan.read : undefined, more: before !== null, older, error, loadOlder, reload, include };
+  return { runs, loose, settled, searched: params.q && scan.stopped ? scan.read : undefined, stepsCut: Boolean(params.q) && scan.cut, more: before !== null, older, error, loadOlder, reload, include };
 }
 
 export type Steps = { steps: TimelineStep[]; total: number } | "loading" | "failed";

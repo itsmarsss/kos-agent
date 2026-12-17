@@ -35,6 +35,8 @@ export interface TimelinePage {
   scanned?: number;
   /** It stopped at its cap or its time with fewer than a page kept and more of the log left: older ones are a press away. */
   stopped?: true;
+  /** A search read some runs without all their steps (one run's steps past the cap): a match there may be missed. */
+  stepsCut?: true;
 }
 
 /** One step as a list says it: what it did and to what, in words, never its arguments. */
@@ -239,21 +241,22 @@ const STEP_ARGS_SEARCHED = 500;
 const STEP_ROWS_SEARCHED = 2_000;
 
 /** Each of these runs' steps as a search reads them, its inner runs' too, under the run: its words, and the start of its arguments as stored, unparsed. */
-function stepWordsOf(db: Db, runs: readonly RunRecord[], inner: ReadonlyMap<number, RunRecord[]>): Map<number, string[]> {
+function stepWordsOf(db: Db, runs: readonly RunRecord[], inner: ReadonlyMap<number, RunRecord[]>): { words: Map<number, string[]>; cut: boolean } {
   const root = new Map<number, number>();
   for (const r of runs) {
     root.set(r.id, r.id);
     for (const i of inner.get(r.id) ?? []) root.set(i.id, r.id);
   }
   const rows = db
-    .prepare(`SELECT run_id, tool, substr(args, 1, ${STEP_ARGS_SEARCHED}) AS args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?)) LIMIT ${STEP_ROWS_SEARCHED}`)
+    .prepare(`SELECT run_id, tool, substr(args, 1, ${STEP_ARGS_SEARCHED}) AS args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?)) ORDER BY run_id DESC, id LIMIT ${STEP_ROWS_SEARCHED + 1}`)
     .all(JSON.stringify([...root.keys()])) as { run_id: number; tool: string; args: string }[];
+  // The newest runs' steps first: past the cap it is the oldest of the chunk whose steps go unread, and the page says so.
   const out = new Map<number, string[]>();
-  for (const row of rows) {
+  for (const row of rows.slice(0, STEP_ROWS_SEARCHED)) {
     const at = root.get(row.run_id)!;
     out.set(at, [...(out.get(at) ?? []), `${toolWords(row.tool)} ${row.args}`]);
   }
-  return out;
+  return { words: out, cut: rows.length > STEP_ROWS_SEARCHED };
 }
 
 /**
@@ -271,20 +274,26 @@ export function timeline(db: Db, opts: TimelineOptions = {}): TimelinePage {
   let cursor = opts.before ?? Number.MAX_SAFE_INTEGER;
   let last: RunRecord | undefined;
   let scanned = 0;
+  /** A search's step cap left some runs' steps unread. */
+  let cut = false;
   const cap = opts.scanMax ?? SCAN_MAX;
   const until = opts.budgetMs !== undefined ? Date.now() + opts.budgetMs : Number.POSITIVE_INFINITY;
   while (kept.length < limit && scanned < cap && Date.now() < until) {
     const rows = (read.all(cursor, !opts.keep ? limit : opts.budgetMs !== undefined ? SEARCH_CHUNK : SCAN_CHUNK) as RunRow[]).map(toRun);
     if (rows.length === 0) break;
     const inner = opts.keep ? innerOf(db, rows.map((r) => r.id)) : new Map<number, RunRecord[]>();
-    let words: Map<number, string[]> | undefined;
+    let words: { words: Map<number, string[]>; cut: boolean } | undefined;
     for (const run of rows) {
       // Out of time part way through a chunk: stop at the run before, so the next page starts there.
       if (Date.now() >= until) break;
       scanned += 1;
       cursor = run.id;
       last = run;
-      if (!opts.keep || opts.keep(run, inner.get(run.id) ?? [], () => (words ??= stepWordsOf(db, rows, inner)).get(run.id) ?? [])) kept.push(run);
+      if (!opts.keep || opts.keep(run, inner.get(run.id) ?? [], () => {
+        words ??= stepWordsOf(db, rows, inner);
+        cut ||= words.cut;
+        return words.words.get(run.id) ?? [];
+      })) kept.push(run);
       if (kept.length === limit || scanned >= cap) break;
     }
   }
@@ -297,7 +306,7 @@ export function timeline(db: Db, opts: TimelineOptions = {}): TimelinePage {
   const floor = opts.looseFrom ?? (more ? align(oldest) : Math.max(0, align(oldest - LOOSE_SPAN_MS)));
   // A filtered page says how far it read, and when it stopped short of a page with more left, so what is older is a press away.
   const stopped = opts.keep !== undefined && more && kept.length < limit;
-  return { runs: assemble(db, kept, now), before: more ? cursor : null, loose: looseBuckets(db, floor, ceiling, now), looseFrom: floor, ...(opts.keep ? { scanned } : {}), ...(stopped ? { stopped: true as const } : {}) };
+  return { runs: assemble(db, kept, now), before: more ? cursor : null, loose: looseBuckets(db, floor, ceiling, now), looseFrom: floor, ...(opts.keep ? { scanned } : {}), ...(stopped ? { stopped: true as const } : {}), ...(cut ? { stepsCut: true as const } : {}) };
 }
 
 /** These runs as the timeline has them, to read again the ones still going. Missing ids are left out. */

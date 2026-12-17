@@ -312,6 +312,16 @@ describe("timeline", () => {
     step(id, "browser.act");
     const found = timeline(ws.db, { keep: (_r, _i, steps) => steps().some((w) => w.includes("Work in a page") && w.includes("notes/browser.act.md")) });
     expect(found.runs.map((r) => r.id)).toEqual([id]);
+    // A run with more steps than a search reads: the newer run's steps are read first, and the page says some went unread.
+    const long = runs.start("chat", "c-long");
+    ws.db.transaction(() => {
+      for (let i = 0; i < 2100; i += 1) audit.record({ tool: "files.read", args: { path: `old/${i}.md` }, result: "", isError: false, runId: long });
+    })();
+    const fresh = runs.start("chat", "c-fresh");
+    step(fresh, "web.fetch");
+    const read = timeline(ws.db, { keep: (_r, _i, steps) => steps().some((w) => w.includes("web.fetch.md")), scanMax: 10 });
+    expect(read.runs.map((r) => r.id)).toEqual([fresh]);
+    expect(read.stepsCut).toBe(true);
     // A search reads at most so many runs a page, and says it stopped short with more to read.
     const capped = timeline(ws.db, { keep: () => false, scanMax: 300 });
     expect(capped).toMatchObject({ runs: [], scanned: 300, stopped: true });

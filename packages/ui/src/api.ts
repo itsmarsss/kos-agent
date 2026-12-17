@@ -865,6 +865,8 @@ export interface TimelinePage {
   scanned?: number;
   /** It stopped short of a page with more of the log left: older ones are a press away. */
   stopped?: true;
+  /** A search read some runs without all their steps: a match there may be missed. */
+  stepsCut?: true;
 }
 
 /** Who started a call that is no run's step: the owner on the dashboard, a yes to an ask carried out, or KOS on its own. */
