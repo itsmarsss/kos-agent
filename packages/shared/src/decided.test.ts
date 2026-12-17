@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { askView, DETACHED_WORDS } from "./ask.js";
-import { clockWords } from "./chattime.js";
+import { clockWords, momentWords } from "./chattime.js";
 import { decidedWords, typedVia } from "./decided.js";
 
 const NOW = Date.UTC(2026, 10, 23, 22, 0);
@@ -41,6 +41,11 @@ describe("a detached ask's card", () => {
     const again = askView({ tool: "sql", args: { sql: "DELETE FROM t" }, detached: "unwaited", againAt: Date.now() - 3_600_000 }).detached!;
     expect(again.startsWith("Asked again from Runs; first asked ")).toBe(true);
     expect(again.endsWith(DETACHED_WORDS.unwaited)).toBe(true);
+    // In the owner's timezone, whatever the host's own clock is.
+    const at = Date.UTC(2026, 11, 16, 3, 30);
+    const owner = askView({ tool: "sql", args: { sql: "DELETE FROM t" }, detached: "unwaited", againAt: at, timeZone: "Pacific/Auckland" }).detached!;
+    expect(owner).toContain(`first asked ${momentWords(at, Date.now(), undefined, "Pacific/Auckland")}.`);
+    expect(momentWords(at, Date.now(), undefined, "Pacific/Auckland")).not.toBe(momentWords(at, Date.now(), undefined, "UTC"));
     expect(askView({ tool: "sql", args: { sql: "DELETE FROM t" } }).detached).toBeUndefined();
   });
 });

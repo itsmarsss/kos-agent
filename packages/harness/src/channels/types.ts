@@ -425,6 +425,8 @@ export interface ApprovalRequest {
   detached?: AskDetached;
   /** Asked again from Runs after its run failed: when it was first asked, which the card says. */
   againAt?: number;
+  /** The owner's timezone, for that time on a host whose clock is another. */
+  timeZone?: string;
   /** What the asking turn read that the owner did not write: the card says so in one line. */
   taint?: readonly TaintSource[];
   /** Only that reading kept Auto or a saved yes from covering it: the card says so plainly. */

@@ -86,6 +86,8 @@ export interface AskInput {
   detached?: AskDetached;
   /** Asked again from Runs after its run failed: when it was first asked. */
   againAt?: number;
+  /** The owner's timezone, for that time: the host's own clock may be another (a UTC VM). */
+  timeZone?: string;
   /** What the asking turn read that the owner did not write: its card says so in one line. */
   taint?: readonly TaintSource[] | null;
   /**
@@ -112,8 +114,8 @@ export const DETACHED_WORDS: Readonly<Record<AskDetached, string>> = {
 };
 
 /** What a card says of an ask that would run with no turn waiting on it, and of one asked again from Runs. */
-function detachedWords(input: Pick<AskInput, "detached" | "againAt">): string | undefined {
-  const again = input.againAt !== undefined ? `Asked again from Runs; first asked ${momentWords(input.againAt)}.` : undefined;
+function detachedWords(input: Pick<AskInput, "detached" | "againAt" | "timeZone">): string | undefined {
+  const again = input.againAt !== undefined ? `Asked again from Runs; first asked ${momentWords(input.againAt, Date.now(), undefined, input.timeZone)}.` : undefined;
   const words = [again, input.detached ? DETACHED_WORDS[input.detached] : undefined].filter(Boolean).join(" ");
   return words || undefined;
 }

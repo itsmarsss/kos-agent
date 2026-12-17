@@ -589,7 +589,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     const detached = detachedAs(action, kernel.registry.detached(action.tool));
     const againAt = action.againOf !== null ? kernel.approvals.firstAskedAt(action.id) : undefined;
     return {
-      ...(againAt !== undefined ? { againAt } : {}),
+      ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}),
       id: String(action.id),
       text: `Approve ${action.tool}?`,
       tool: action.tool,
