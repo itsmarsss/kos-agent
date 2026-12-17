@@ -72,7 +72,7 @@ import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
 import { mayRead } from "../memory/callers.js";
-import { FORGET_HOLD_MS, GLOBAL_SCOPE, RenameError, callerScope, type Fact } from "../memory/facts.js";
+import { cleanKey, FORGET_HOLD_MS, GLOBAL_SCOPE, RenameError, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
 import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
@@ -3452,16 +3452,18 @@ export async function handleApiRequest(
   }
 
   if (method === "POST" && path === "/api/memory") {
-    const key = typeof body.key === "string" ? body.key.trim() : "";
+    const named = typeof body.key === "string" ? body.key.trim() : "";
     const value = typeof body.value === "string" ? body.value : "";
     const kind = body.kind === "preference" ? "preference" : "fact";
-    if (!key || value === "") {
+    if (!named || value === "") {
       return { status: 400, body: { error: "key and value required" } };
     }
-    const tags = Array.isArray(body.tags)
-      ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string")
-      : undefined;
+    const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[]) : undefined;
+    if (typeof tags === "string") return { status: 400, body: { error: tags } };
     const scope = scopeOf(body) ?? "global";
+    // A claim kept already keeps its name as stored; a new one is named as KOS names keys.
+    const key = kernel.facts.get(kernel.profile.ownerId, named, scope) ? named : cleanKey(named);
+    if (!key) return { status: 400, body: { error: "a name needs letters or numbers" } };
     // An edit says which claim it began from: one forgotten or changed elsewhere since is not written back over.
     if (typeof body.was === "number" && kernel.facts.get(kernel.profile.ownerId, key, scope)?.id !== body.was) {
       return { status: 409, body: { error: "This was forgotten or changed elsewhere; reload" } };
@@ -3509,14 +3511,23 @@ export async function handleApiRequest(
   /** A claim under a new name, everything else kept; refused onto a name that already holds one there. Undo is the rename back. */
   if (method === "POST" && path === "/api/memory/rename") {
     const from = typeof body.from === "string" ? body.from.trim() : "";
-    const to = typeof body.to === "string" ? body.to.trim() : "";
-    if (!from || !to || from === to) return { status: 400, body: { error: "from and to required, and different" } };
+    const to = typeof body.to === "string" ? cleanKey(body.to) : undefined;
+    if (!from || !to || from === to) return { status: 400, body: { error: "a name to move from, and a new one with letters or numbers" } };
     try {
       return ok(kernel.facts.rename(kernel.profile.ownerId, from, to, scopeOf(body)));
     } catch (err) {
       if (err instanceof RenameError) return { status: err.reason === "taken" ? 409 : 404, body: { error: err.message } };
       throw err;
     }
+  }
+
+  /** A claim's kind alone, fact or preference: its words, source and trust stay as they are. */
+  if (method === "POST" && path === "/api/memory/kind") {
+    const key = typeof body.key === "string" ? body.key : "";
+    if (!key || (body.kind !== "fact" && body.kind !== "preference")) return { status: 400, body: { error: "key, and kind fact or preference, required" } };
+    const updated = kernel.facts.setKind(kernel.profile.ownerId, key, body.kind, scopeOf(body));
+    if (!updated) return { status: 404, body: { error: "It was already forgotten, or renamed elsewhere" } };
+    return ok(updated);
   }
 
   /** A claim's tags alone: its words, source and trust stay as they are. */

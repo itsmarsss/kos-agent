@@ -69,19 +69,38 @@ describe("FactsStore", () => {
       // The first, undone now, would be a second current claim: it stays held, for the sweep.
       expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
+      // Its hold is spent: no Undo left to offer for it.
+      expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).not.toContain(first);
+    });
+
+    it("never gives a hold's id twice, after a restore or a sweep, so a stale Undo finds nothing", () => {
+      seed();
+      const a = facts.hold("u1", "city", undefined).hold;
+      facts.restore("u1", a);
+      const b = facts.hold("u1", "city", undefined).hold;
+      clock += FORGET_HOLD_MS;
+      facts.sweep(clock - FORGET_HOLD_MS);
+      facts.upsert("u1", { key: "city", value: "Ottawa.", kind: "fact" });
+      const c = facts.hold("u1", "city", undefined).hold;
+      expect(new Set([a, b, c]).size).toBe(3);
+      expect(facts.restore("u1", b)).toEqual({ restored: 0, kept: [] });
+      expect(facts.restore("u1", a)).toEqual({ restored: 0, kept: [] });
+      expect(facts.get("u1", "city")).toBeUndefined();
     });
 
     it("is forgotten for good by the sweep once the hold is over, its log redacted in the same transaction, and not before", () => {
       seed();
       const { hold } = facts.hold("u1", "hours", "project:bakery");
       clock += FORGET_HOLD_MS - 1;
-      expect(facts.sweep(clock - FORGET_HOLD_MS)).toEqual([]);
+      const early: number[][] = [];
+      facts.sweep(clock - FORGET_HOLD_MS, (events) => early.push(events));
+      expect(early).toEqual([]);
       expect(facts.restore("u1", hold).restored).toBe(1);
       const again = facts.hold("u1", "hours", "project:bakery");
       const heldAt = clock;
       clock += FORGET_HOLD_MS;
       const redacted: number[][] = [];
-      expect(facts.sweep(clock - FORGET_HOLD_MS, (events) => redacted.push(events))).toEqual([8]);
+      facts.sweep(clock - FORGET_HOLD_MS, (events) => redacted.push(events));
       expect(redacted).toEqual([[8]]);
       expect(facts.restore("u1", again.hold)).toEqual({ restored: 0, kept: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 8 to 2.");
@@ -96,7 +115,9 @@ describe("FactsStore", () => {
       expect(() => facts.sweep(clock - FORGET_HOLD_MS, () => { throw new Error("disk full"); })).toThrow("disk full");
       expect(ws.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'hours' AND forgotten_at IS NOT NULL`).get()).toEqual({ n: 1 });
       expect(ws.db.prepare(`SELECT count(*) AS n FROM memory_evidence WHERE event_id = 7`).get()).toEqual({ n: 1 });
-      expect(facts.sweep(clock - FORGET_HOLD_MS, () => undefined)).toEqual([7]);
+      const later: number[][] = [];
+      facts.sweep(clock - FORGET_HOLD_MS, (events) => later.push(events));
+      expect(later).toEqual([[7]]);
     });
 
     it("adds its columns and indexes to a workspace from before, once, however often it opens", () => {
@@ -125,11 +146,28 @@ describe("FactsStore", () => {
       const moved = facts.rename("u1", "resume", "career.target");
       expect(moved).toMatchObject({ key: "career.target", value: "Ops roles.", source: "caller:resume-ops", trust: "external", tags: ["career"], scope: "global" });
       expect(facts.get("u1", "resume")).toBeUndefined();
-      expect(facts.history("u1", "resume")).toHaveLength(1);
+      // One row, one history: nothing is left under the old name.
+      expect(facts.history("u1", "resume")).toEqual([]);
       expect(facts.trace(moved.id)!.evidence).toEqual([5]);
       const back = facts.rename("u1", "career.target", "resume");
       expect(back).toMatchObject({ key: "resume", trust: "external", source: "caller:resume-ops" });
       expect(facts.get("u1", "career.target")).toBeUndefined();
+    });
+
+    it("moves what the claim replaced with it, so forgetting the new name leaves nothing under either", () => {
+      facts.upsert("u1", { key: "addr", value: "12 Elm St.", kind: "fact" });
+      clock += 10;
+      facts.upsert("u1", { key: "addr", value: "34 Oak Ave.", kind: "fact" });
+      facts.rename("u1", "addr", "home.address");
+      expect(facts.history("u1", "home.address").map((f) => f.value)).toEqual(["12 Elm St.", "34 Oak Ave."]);
+      facts.delete("u1", "home.address");
+      expect(facts.history("u1", "addr")).toEqual([]);
+      expect(facts.history("u1", "home.address")).toEqual([]);
+    });
+
+    it("changes a claim's kind alone, its source and trust kept", () => {
+      facts.upsert("u1", { key: "tone", value: "Short.", kind: "fact", trust: "external" }, "caller:x");
+      expect(facts.setKind("u1", "tone", "preference")).toMatchObject({ kind: "preference", trust: "external", source: "caller:x" });
     });
 
     it("refuses a name that already holds a claim in that scope, and a name with none", () => {

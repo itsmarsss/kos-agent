@@ -2425,6 +2425,34 @@ describe("handleApiRequest", () => {
     expect(kernel.facts.get("owner", "city")!.value).toBe("Montreal");
   });
 
+  it("keeps a line withheld by one claim's forget out of another claim's trace that cites it too", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "The dog sees Dr Lee, my dentist too.", caller: "kos" });
+    kernel.facts.upsert("owner", { key: "dog", value: "The vet is Dr Lee", kind: "fact", evidence: [said] });
+    kernel.facts.upsert("owner", { key: "dentist", value: "Dr Lee", kind: "fact", evidence: [said] });
+    await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "dentist", hold: true } });
+    const trace = await handleApiRequest(kernel, { method: "GET", path: "/api/memory/trace", url: "/api/memory/trace?key=dog" });
+    expect((trace.body as { evidence: unknown[] }).evidence).toEqual([]);
+    // The model's own trace tool reads the same evidence the same way.
+    const tool = await kernel.registry.execute("memory.trace", { key: "dog" });
+    expect(tool.isError).toBe(false);
+    expect(tool.content).toContain("The vet is Dr Lee");
+    expect(tool.content).not.toContain("my dentist too");
+  });
+
+  it("holds every write to the tag rules, names a new claim as KOS names keys, and changes a kind alone", async () => {
+    const write = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/memory", body });
+    expect((await write({ key: "k", value: "v", tags: ["<b>"] })).status).toBe(400);
+    expect((await write({ key: "k", value: "v", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) })).status).toBe(400);
+    expect((await write({ key: "  Home City ", value: "Toronto" })).body).toMatchObject({ key: "home_city" });
+    expect((await write({ key: "Bakery.Hours", value: "8 to 2" })).body).toMatchObject({ key: "bakery.hours" });
+    expect((await write({ key: "!!!", value: "v" })).status).toBe(400);
+    kernel.facts.upsert("owner", { key: "tone", value: "Short.", kind: "fact", trust: "external" }, "caller:x");
+    const kind = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/kind", body: { key: "tone", kind: "preference" } });
+    expect(kind.body).toMatchObject({ kind: "preference", trust: "external", source: "caller:x" });
+    const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "tone", to: " Reply Tone " } });
+    expect(moved.body).toMatchObject({ key: "reply_tone" });
+  });
+
   it("takes tags of a sane length and count", async () => {
     kernel.facts.upsert("owner", { key: "k", value: "v", kind: "fact" });
     const tag = (tags: unknown[]) => handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "k", tags } });
