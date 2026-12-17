@@ -35,6 +35,25 @@ describe("a key as every writer keeps it", () => {
   it("keeps a name with no ASCII letter or digit by its own letters, any script, accents with their letters", () => {
     expect(["住所", "コーヒー", "हिन्दी", "  𠀀𠀁 ", "!!!"].map(normalizeKey)).toEqual(["住所", "コーヒー", "हिन्दी", "𠀀𠀁", undefined]);
     for (const k of ["住所", "コーヒー", "हिन्दी"]) expect(normalizeKey(k)).toBe(k);
+    // Cut at 60 after a gap, a fallback key drops the underscore left at its end, so it is its own key.
+    const long = normalizeKey(`${"住".repeat(59)} 住`)!;
+    expect(long).toBe("住".repeat(59));
+    expect(normalizeKey(long)).toBe(long);
+  });
+
+  it("takes a 60-character name as itself only when it is a key the old rule cut after an underscore", () => {
+    for (const odd of [`a__${"b".repeat(57)}`, `${"a_".repeat(29)}b_`, `_${"a".repeat(59)}`, `${"a".repeat(58)}__`, `${"ab_".repeat(20)}`.slice(0, 59) + "_"]) {
+      const k = normalizeKey(odd)!;
+      expect([odd, k]).toEqual([odd, odd.length === 60 && odd.endsWith("_") && old(odd) === odd.slice(0, 59) ? odd : old(odd)]);
+      expect(normalizeKey(k)).toBe(k);
+    }
+  });
+
+  it("finds every key it makes again, in any script", () => {
+    for (const name of ["住所", "コーヒー 豆", "हिन्दी", "Ａ１", "𠀀𠀁", `${"住".repeat(59)} 住`, "é".normalize("NFD")]) {
+      const k = normalizeKey(name);
+      if (k) expect([name, normalizeKey(k)]).toEqual([name, k]);
+    }
   });
 });
 

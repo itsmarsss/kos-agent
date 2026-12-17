@@ -77,7 +77,10 @@ describe("the review queue", () => {
     expect(claimLine("- Favorite tea: oolong")).toBeUndefined();
     expect(claimLine("- favorite_tea: oolong")).toEqual({ key: "favorite_tea", value: "oolong" });
     expect(claimLine("* 住所: Toronto")).toEqual({ key: "住所", value: "Toronto" });
-    expect(claimLine("- favorite_tea_: oolong")).toBeUndefined();
+    // A line in the shape pages always had still imports as it did.
+    expect(claimLine("- favorite_tea_: oolong")).toEqual({ key: "favorite_tea_", value: "oolong" });
+    expect(claimLine("- a__b: c")).toEqual({ key: "a__b", value: "c" });
+    expect(claimLine("- Café: c")).toBeUndefined();
   });
 
   it("makes the owner's word, on their own import, only of the lines their edit changed", () => {

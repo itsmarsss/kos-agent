@@ -127,12 +127,12 @@ export const KEY_LONGEST = 60;
  * nothing is left.
  */
 export function normalizeKey(raw: string): string | undefined {
-  // A key that rule cut at 60 can end in an underscore: given back, it is itself, so a stored key always finds itself.
   const given = raw.trim();
-  if (/^[a-z0-9][a-z0-9_]{59}$/.test(given)) return given;
-  const ascii = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, KEY_LONGEST);
+  const ascii = given.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, KEY_LONGEST);
+  // A key that rule cut at 60 can end in an underscore, which the rule strips given back: such a key is itself, so a stored key always finds itself.
+  if (given.length === KEY_LONGEST && given.endsWith("_") && ascii === given.slice(0, KEY_LONGEST - 1)) return given;
   if (ascii) return ascii;
-  const any = [...raw.trim().normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")].slice(0, KEY_LONGEST).join("");
+  const any = [...raw.trim().normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")].slice(0, KEY_LONGEST).join("").replace(/_+$/, "");
   return any || undefined;
 }
 

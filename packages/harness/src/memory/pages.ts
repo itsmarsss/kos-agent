@@ -102,10 +102,13 @@ function hashOf(markdown: string): string {
 /** A bullet, a name, a colon and a value: what may be a claim line, before its name is checked. */
 const BULLET = /^\s*[-*]\s+(\S[^:]*?)\s*:\s+(.+?)\s*$/u;
 
-/** A page's line as a claim: "- name: value", the name exactly as KOS keeps keys (normalizeKey), else none. */
+/** The names a page's line was always taken by: a-z and 0-9 first, then those and underscores, up to 60. */
+const OLD_NAME = /^[a-z0-9][a-z0-9_]{0,59}$/;
+
+/** A page's line as a claim: "- name: value", the name in the shape lines always had, or exactly as KOS keeps keys (normalizeKey); else none. */
 export function claimLine(line: string): { key: string; value: string } | undefined {
   const m = BULLET.exec(line);
-  if (!m || normalizeKey(m[1]!) !== m[1]) return undefined;
+  if (!m || (!OLD_NAME.test(m[1]!) && normalizeKey(m[1]!) !== m[1])) return undefined;
   return { key: m[1]!, value: m[2]! };
 }
 
