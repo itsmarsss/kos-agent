@@ -273,18 +273,17 @@ function targetsOf(stored: string | null): AskTargets | null {
   }
 }
 
-/** A stored taint, read back: none when there was none or it no longer parses. */
-/** Stored when something was read; read back as no taint only when nothing was stored at all. */
-const UNREADABLE_TAINT: TaintSource[] = [{ kind: "stored", where: "a record KOS could not read" }];
+/** What a stored taint reads as when it cannot be read back: still a taint, never none. */
+const UNREADABLE_TAINT: readonly TaintSource[] = Object.freeze([Object.freeze({ kind: "stored", where: "a record of what it read that KOS could not read back" })]);
 
+/** A stored taint read back; no taint only when none was stored, and one kept but unreadable (or of kinds no longer known) is still one. */
 function taintOf(stored: string | null): TaintSource[] | null {
   if (!stored) return null;
   try {
     const sources = readSources(JSON.parse(stored));
-    // A taint kept but unreadable, or of kinds no longer known, is still a taint.
-    return sources.length ? sources : UNREADABLE_TAINT;
+    return sources.length ? sources : [...UNREADABLE_TAINT];
   } catch {
-    return UNREADABLE_TAINT;
+    return [...UNREADABLE_TAINT];
   }
 }
 
