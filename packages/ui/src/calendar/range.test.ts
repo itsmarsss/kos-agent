@@ -25,6 +25,8 @@ describe("the range a view shows", () => {
     expect(stepAnchor("month", "2027-01-31", 1)).toBe("2027-02-28");
     expect(stepAnchor("month", "2026-12-15", 1)).toBe("2027-01-15");
     expect(stepAnchor("agenda", "2026-12-03", 1)).toBe("2027-01-02");
+    // A phone's list steps a week, as its week strip does.
+    expect(stepAnchor("agenda", "2026-12-03", 1, true)).toBe("2026-12-10");
   });
 
   it("says the month and the week in words", () => {
@@ -67,6 +69,8 @@ describe("the span in a phone's bar", () => {
     expect(shortTitleOf("week", "2026-12-16")).not.toMatch(/2026/);
     expect(shortTitleOf("week", "2026-12-16").length).toBeLessThan(titleOf("week", "2026-12-16").length);
     expect(shortTitleOf("month", "2026-12-16")).toMatch(/Dec.*2026/);
+    // A phone's list says its month; the week strip under the bar says the days.
+    expect(shortTitleOf("agenda", "2026-12-16", true)).toBe(shortTitleOf("month", "2026-12-16"));
     // Across a new year, no years: what a phone's bar has room for.
     expect(shortTitleOf("agenda", "2026-12-16")).not.toMatch(/2026|2027/);
     expect(shortTitleOf("agenda", "2026-12-16")).toMatch(/^(Dec 16\s*–\s*Jan 14|16 Dec\s*–\s*14 Jan)$/);

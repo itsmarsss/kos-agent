@@ -1,19 +1,21 @@
-import { useMemo, type ReactElement } from "react";
-import { EmptyState, GroupHead, StatusPill } from "@kos/kit";
+import { useMemo, type ReactElement, type ReactNode } from "react";
+import { EmptyState, Row, RowGroup, StatusPill } from "@kos/kit";
 
 import type { CalendarItem } from "../api.js";
 import { itemClass, ItemTitle, SourceDot } from "./bits.js";
-import { itemLabel, kindWords, runState, whenWords } from "./items.js";
-import { itemsByDay } from "./layout.js";
+import { itemLabel, kindWords, runState, sourceWords, whenWords } from "./items.js";
+import { daysOf, itemsByDay } from "./layout.js";
 import { ItemHover } from "./facts.js";
 import { repeatSummary } from "./repeat.js";
 import { foldWords, isFold } from "./runs.js";
-import { dayWords, type Day } from "./time.js";
+import { clockOf, dayWords, type Day } from "./time.js";
 
 /**
  * The days as a list, each day that has something under its name: the
- * phone's calendar, and the desk's when a week of hours is too much. A row
- * is the time, the source's dot, the title over a line of what else it is.
+ * phone's calendar, and the desk's when a week of hours is too much. Each
+ * item is the list kit's Row: when it starts as the lead, the title (its
+ * hover card on it), and a faint line of where it is from, how long, and
+ * where, all of it plain text; a run's outcome at the trail.
  */
 export function AgendaList({
   days,
@@ -37,42 +39,58 @@ export function AgendaList({
   return (
     <div className="cal-agenda">
       {shown.map((day) => (
-        <section key={day} className="cal-agenda-day" aria-label={dayWords(day, "long")}>
-          <GroupHead as="h2" title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, "long")} count={byDay.get(day)!.length} />
-          <ul className="cal-agenda-list">
-            {byDay.get(day)!.map((item) => (
-              <li key={item.id}>
-                <ItemHover item={item} zone={zone}>
-                  <button type="button" className={itemClass(item, "cal-row")} aria-label={itemLabel(item, zone)} onClick={() => onOpen(item)}>
-                    <span className="cal-row-when">{whenWords(item, zone)}</span>
-                    <SourceDot source={item.source} color={item.color} />
-                    <span className="cal-row-words">
+        <RowGroup key={day} title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, "long")} count={byDay.get(day)!.length} label={dayWords(day, "long")}>
+          {byDay.get(day)!.map((item) => {
+            const state = runState(item);
+            return (
+              <Row
+                key={item.id}
+                id={item.id}
+                className={itemClass(item, "cal-agenda-row")}
+                label={itemLabel(item, zone)}
+                bareLead
+                lead={<span className="cal-agenda-when">{startWords(item, day, zone)}</span>}
+                title={
+                  <ItemHover item={item} zone={zone}>
+                    <span className="cal-agenda-title">
                       <ItemTitle item={item} />
-                      <RowDetail item={item} />
                     </span>
-                  </button>
-                </ItemHover>
-              </li>
-            ))}
-          </ul>
-        </section>
+                  </ItemHover>
+                }
+                meta={metaOf(item, zone)}
+                {...(state ? { status: <StatusPill state={state} /> } : {})}
+                onOpen={() => onOpen(item)}
+              />
+            );
+          })}
+        </RowGroup>
       ))}
     </div>
   );
 }
 
-/** The line under a row's title: a run's outcome, a task's list, an event's place. All of it plain text. */
-function RowDetail({ item }: { item: CalendarItem }): ReactElement {
-  const state = runState(item);
-  const words = isFold(item)
-    ? [foldWords(item)]
-    : item.source === "task" ? [kindWords(item), item.list ?? ""] : item.source === "cron" ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""] : [item.cancelled ? "Cancelled" : "", item.recurrence ? repeatSummary(item.recurrence) : "", item.location ?? ""];
-  const line = words.filter(Boolean).join(" · ");
-  if (!state && !line) return <></>;
-  return (
-    <span className="cal-row-detail">
-      {state && <StatusPill state={state} />}
-      {line && <span className="cal-row-line">{line}</span>}
+/** The lead: when it starts on this day, or All day for one that fills it (a day of an all-day event, or a day inside a longer one). */
+function startWords(item: CalendarItem, day: Day, zone: string): string {
+  if (item.allDay || isFold(item) || daysOf(item, zone).first !== day) return "All day";
+  return clockOf(Date.parse(item.start), zone);
+}
+
+/** The line under the title: where it is from (its dot), how long, then a run's error, a task's list, an event's repeat and place. */
+function metaOf(item: CalendarItem, zone: string): ReactNode[] {
+  const from = (
+    <span className="cal-agenda-from">
+      <SourceDot source={item.source} color={item.color} />
+      {sourceWords(item)}
     </span>
   );
+  const when = whenWords(item, zone);
+  const span = when.includes(" to ") ? when : "";
+  const words = isFold(item)
+    ? [foldWords(item)]
+    : item.source === "task"
+      ? [kindWords(item), item.list ?? ""]
+      : item.source === "cron"
+        ? [item.state === "scheduled" ? "Scheduled" : "", item.error ?? ""]
+        : [item.cancelled ? "Cancelled" : "", item.kind !== "event" ? kindWords(item) : "", item.recurrence ? repeatSummary(item.recurrence) : "", item.location ?? ""];
+  return [from, span, ...words].filter((w) => w !== "");
 }
