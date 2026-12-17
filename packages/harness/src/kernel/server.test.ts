@@ -2379,7 +2379,7 @@ describe("handleApiRequest", () => {
     expect(((await asCaller("memory")).body as { claims: unknown[] }).claims).toEqual([]);
     expect(kernel.facts.search("owner", "resume target staff roles")).toEqual([]);
     const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
-    expect(back.body).toMatchObject({ restored: 1, kept: [], moved: [] });
+    expect(back.body).toMatchObject({ restored: 1, kept: [], moved: [], newerHeld: [] });
     expect((await asCaller("memory/trace?key=resume_target")).status).toBe(200);
     expect(kernel.events.search({ userId: "owner", query: "aiming staff roles" }).map((e) => e.id)).toEqual([said]);
     const again = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
@@ -2402,10 +2402,10 @@ describe("handleApiRequest", () => {
     kernel.facts.upsert("owner", { key: "resume", value: "Ops roles", kind: "fact", trust: "external", evidence: [said] }, "caller:resume-ops");
     kernel.facts.upsert("owner", { key: "taken", value: "Something else", kind: "fact" });
     const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
-    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^Taken already holds a claim there/) } });
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^The name “Taken” already holds a claim there/) } });
     kernel.facts.archive("owner", "taken", "global", "test");
     const history = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
-    expect(history).toMatchObject({ status: 409, body: { error: "Taken has earlier versions; forget them first or pick another name" } });
+    expect(history).toMatchObject({ status: 409, body: { error: "The name “Taken” has earlier versions; forget them first or pick another name" } });
     const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "career.target", scope: "global" } });
     expect(moved.body).toMatchObject({ key: "career_target", source: "caller:resume-ops", trust: "external" });
     // Nothing forgotten, nothing redacted: the owner's log keeps its words.

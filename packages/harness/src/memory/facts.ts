@@ -851,12 +851,13 @@ export class FactsStore {
    * hold's claims there stay held, for the sweep, with no Undo left, and the
    * scope is named in `kept`; the newer one's own Undo still brings it back.
    * A scope where the key's claim was renamed since keeps it too, and names
-   * where it lives now in `moved`.
+   * where it lives now in `moved`. `newerHeld` names the scopes whose newer
+   * claim is itself held, for the Undo to say its own Undo brings it back.
    * So two forgets of one key undone in either order end with the newer
    * claim. `release` is told the log events of the claims brought back, in
    * the same transaction.
    */
-  restore(userId: string, hold: number, release?: (events: number[], hold: number) => void): { restored: number; kept: ClaimScope[]; moved: { scope: ClaimScope; to: string }[] } {
+  restore(userId: string, hold: number, release?: (events: number[], hold: number) => void): { restored: number; kept: ClaimScope[]; moved: { scope: ClaimScope; to: string }[]; newerHeld: ClaimScope[] } {
     return this.db.transaction(() => {
       const held = this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND forgotten_hold = ? AND forgotten_at IS NOT NULL`).all(userId, hold) as Row[];
       // Newer: a later claim under the key, held in another hold or not, or any live one (a rename keeps its id, so a live one is newer whatever its id).
@@ -871,11 +872,14 @@ export class FactsStore {
       );
       const moved: { scope: ClaimScope; to: string }[] = [];
       const keep = new Set<ClaimScope>();
+      /** Scopes kept for a newer claim that is itself in a hold: its own Undo brings it back. */
+      const newerHeld: ClaimScope[] = [];
       for (const r of held) {
         if (r.superseded_at !== null || keep.has(r.scope)) continue;
         // A claim under the key now comes first: said again since, wherever an older one went.
         if (newer.get(userId, r.key, r.scope, hold, r.id)) {
           keep.add(r.scope);
+          if (!this.current(userId, r.key, r.scope)) newerHeld.push(r.scope);
           continue;
         }
         const head = `${r.key} → `;
@@ -893,7 +897,7 @@ export class FactsStore {
       const spent = this.db.prepare(`UPDATE memory_claims SET forgotten_hold = NULL WHERE id = ?`);
       for (const r of held) if (keep.has(r.scope)) spent.run(r.id);
       release?.(this.evidenceOf(back.map((r) => r.id)), hold);
-      return { restored: back.length, kept, moved };
+      return { restored: back.length, kept, moved, newerHeld };
     }).immediate();
   }
 

@@ -106,7 +106,7 @@ describe("FactsStore", () => {
       seed();
       const { hold } = facts.hold("u1", "hours", undefined);
       const released: number[][] = [];
-      expect(facts.restore("u1", hold, (events) => released.push(events))).toEqual({ restored: 2, kept: [], moved: [] });
+      expect(facts.restore("u1", hold, (events) => released.push(events))).toEqual({ restored: 2, kept: [], moved: [], newerHeld: [] });
       expect(released[0]!.sort()).toEqual([7, 8]);
       expect(facts.get("u1", "hours", "global")).toMatchObject({ value: "Open 8 to 2.", pinned: true, tags: ["bakery"] });
       expect(facts.get("u1", "hours", "project:bakery")!.trust).toBe("agent");
@@ -115,10 +115,10 @@ describe("FactsStore", () => {
       clock += 10;
       facts.upsert("u1", { key: "hours", value: "Open 9 to 2.", kind: "fact" });
       const second = facts.hold("u1", "hours", "global").hold;
-      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [], moved: [] });
+      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [], moved: [], newerHeld: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
       // The first, undone now, would be a second current claim: it stays held, for the sweep.
-      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"], moved: [] });
+      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"], moved: [], newerHeld: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
       // Its hold is spent: no Undo left to offer for it.
       expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).not.toContain(first);
@@ -131,9 +131,9 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "zeta", value: "A2", kind: "fact" });
       const second = facts.hold("u1", "zeta", "global").hold;
       // The older first: the newer is held, so the older stays held, its Undo spent; the newer's still works.
-      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"], moved: [] });
+      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"], moved: [], newerHeld: ["global"] });
       expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).toEqual([second]);
-      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [], moved: [] });
+      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [], moved: [], newerHeld: [] });
       expect(facts.get("u1", "zeta")!.value).toBe("A2");
       // The newer first, then the older: the older finds the newer and stays held.
       const again = facts.hold("u1", "zeta", "global").hold;
@@ -160,7 +160,7 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "addr", value: "Addr", kind: "fact" });
       const held = facts.hold("u1", "addr", "global").hold;
       facts.rename("u1", "home", "addr");
-      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [] });
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [], newerHeld: [] });
       expect(facts.get("u1", "addr")!.value).toBe("Old home");
       expect(facts.holds("u1", 0, FORGET_HOLD_MS)).toEqual([]);
     });
@@ -171,7 +171,7 @@ describe("FactsStore", () => {
       clock += 10;
       facts.upsert("u1", { key: "x", value: "new", kind: "fact" });
       facts.rename("u1", "x", "y");
-      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }] });
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }], newerHeld: [] });
       expect(facts.get("u1", "x")).toBeUndefined();
       expect(facts.get("u1", "y")!.value).toBe("new");
     });
@@ -186,8 +186,8 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "city", value: "Ottawa.", kind: "fact" });
       const c = facts.hold("u1", "city", undefined).hold;
       expect(new Set([a, b, c]).size).toBe(3);
-      expect(facts.restore("u1", b)).toEqual({ restored: 0, kept: [], moved: [] });
-      expect(facts.restore("u1", a)).toEqual({ restored: 0, kept: [], moved: [] });
+      expect(facts.restore("u1", b)).toEqual({ restored: 0, kept: [], moved: [], newerHeld: [] });
+      expect(facts.restore("u1", a)).toEqual({ restored: 0, kept: [], moved: [], newerHeld: [] });
       expect(facts.get("u1", "city")).toBeUndefined();
     });
 
@@ -205,7 +205,7 @@ describe("FactsStore", () => {
       const redacted: number[][] = [];
       facts.sweep(clock - FORGET_HOLD_MS, (events) => redacted.push(events));
       expect(redacted).toEqual([[8]]);
-      expect(facts.restore("u1", again.hold)).toEqual({ restored: 0, kept: [], moved: [] });
+      expect(facts.restore("u1", again.hold)).toEqual({ restored: 0, kept: [], moved: [], newerHeld: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 8 to 2.");
       // The tombstone is dated when the owner forgot, not when the sweep came by.
       expect(facts.lastChange("u1", "hours", "project:bakery")).toBe(heldAt);
@@ -313,7 +313,7 @@ describe("FactsStore", () => {
       clock += 10;
       facts.upsert("u1", { key: "𠀀", value: "new", kind: "fact" });
       facts.rename("u1", "𠀀", "y");
-      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }] });
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }], newerHeld: [] });
     });
 
     it("says a claim under the key now, before where an older one went", () => {
@@ -323,7 +323,7 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "x", value: "mid", kind: "fact" });
       facts.rename("u1", "x", "y");
       facts.upsert("u1", { key: "x", value: "newest", kind: "fact" });
-      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [] });
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [], newerHeld: [] });
     });
 
     it("rebuilds the holds' counter an earlier build made, its ids carried on", () => {

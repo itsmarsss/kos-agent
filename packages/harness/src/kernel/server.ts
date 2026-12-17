@@ -3533,7 +3533,8 @@ export async function handleApiRequest(
       // Said with the name as the owner typed it, not as KOS keeps it.
       if (err instanceof RenameError) {
         const typed = String(body.to).trim();
-        const error = err.reason === "taken" ? `${typed} already holds a claim there; forget or rename that one first` : err.reason === "history" ? `${typed} has earlier versions; forget them first or pick another name` : err.message;
+        // The name is never the sentence's first word, so it keeps its case when the message is said.
+        const error = err.reason === "taken" ? `The name “${typed}” already holds a claim there; forget or rename that one first` : err.reason === "history" ? `The name “${typed}” has earlier versions; forget them first or pick another name` : err.message;
         return { status: err.reason === "missing" ? 404 : 409, body: { error } };
       }
       throw err;
