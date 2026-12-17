@@ -202,6 +202,31 @@ describe("FilterBar and BulkBar", () => {
     expect(screen.getByRole("button", { name: "Any project" })).toBeTruthy();
   });
 
+  it("holds layers each shown or hidden on its own, pressed while shown", () => {
+    const onToggle = vi.fn();
+    render(
+      <FilterBar
+        toggles={{
+          label: "What is shown",
+          onToggle,
+          options: [
+            { id: "local", label: "KOS", on: true },
+            { id: "cron", label: "Runs", on: false, title: "Schedules' runs" },
+            { id: "done", label: "Done runs", on: false, disabled: true },
+          ],
+        }}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "What is shown" });
+    const [kos, runs, done] = within(group).getAllByRole("button");
+    expect([kos!.getAttribute("aria-pressed"), runs!.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+    expect(runs!.title).toBe("Schedules' runs");
+    expect((done as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(runs!);
+    fireEvent.click(kos!);
+    expect(onToggle.mock.calls).toEqual([["cron"], ["local"]]);
+  });
+
   it("says how many are chosen, holds the verbs and clears", () => {
     const onClear = vi.fn();
     render(

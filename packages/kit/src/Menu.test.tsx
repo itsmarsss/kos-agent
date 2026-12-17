@@ -54,6 +54,22 @@ describe("the one menu", () => {
     expect(onRename).toHaveBeenCalledOnce();
   });
 
+  it("says a choice of a set as a radio and a layer on or off on its own as a checkbox, each ticked while on", () => {
+    render(
+      <Menu
+        open
+        onClose={() => undefined}
+        label="More"
+        items={[
+          { label: "Week", act: () => undefined, checked: true },
+          { label: "School", act: () => undefined, checked: false, toggle: true, divided: true },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("menuitemradio", { name: "Week" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "School" }).getAttribute("aria-checked")).toBe("false");
+  });
+
   it("hangs under what opened it, and above it when there is no room below", () => {
     Object.assign(window, { innerWidth: 1000, innerHeight: 800 });
     const anchor = { top: 100, bottom: 130, left: 600, right: 640, width: 40, height: 30 } as DOMRect;

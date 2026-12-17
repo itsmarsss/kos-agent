@@ -20,6 +20,8 @@ export interface MenuItem {
   hint?: string;
   /** One of a set of choices (the view, the sort): ticked when it is the one in force. */
   checked?: boolean;
+  /** With `checked`, on or off on its own (a layer shown) rather than one of a set. */
+  toggle?: boolean;
 }
 
 /** Which side of what opened it a menu hangs from, and which of its edges lines up with it. */
@@ -155,7 +157,7 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
         <button
           key={item.label}
           type="button"
-          role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+          role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
           aria-checked={item.checked}
           tabIndex={-1}
           className={["kos-menu-row", item.danger && "is-danger", item.divided && "is-divided"].filter(Boolean).join(" ")}
