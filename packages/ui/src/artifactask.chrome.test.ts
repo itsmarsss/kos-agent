@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { launchHeadless, type Headless } from "../../../scripts/lib/headless.mjs";
+import { launchChrome, type TestChrome } from "./chrometest.js";
 
 /**
  * The Ask bar, Select and the notes panel in a real Chrome: the dashboard's
@@ -78,7 +78,7 @@ createRoot(document.getElementById("root")).render(h(LazyMotion, { features: dom
 
 describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
   let host: Server;
-  let chrome: Headless | undefined;
+  let chrome: TestChrome | undefined;
   let base = "";
   let ws: WebSocket;
   let n = 0;
@@ -159,8 +159,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    // The shared launcher: Chrome in a group of its own, and on close the browser quits (killed after a grace), its exit awaited, then its profile deleted.
-    chrome = await launchHeadless({ binary: CHROME!, prefix: "kos-askbar-chrome-", args: ["--window-size=1280,900"] });
+    // Chrome in a group of its own; on close the browser quits (killed after a grace), its exit is awaited, then its profile deleted.
+    chrome = await launchChrome(CHROME!, { prefix: "kos-askbar-chrome-", args: ["--window-size=1280,900"] });
     ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
