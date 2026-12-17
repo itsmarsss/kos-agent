@@ -176,6 +176,8 @@ const PAGE = `# Page: an app, dashboard or tool
 
 A page is the general kind: anything that is not a document, a deck or a sheet. ${kindDefaults("page")} No runtime is added; the libraries are yours to name.
 
+Give each part a person may point at (a card, a chart, a table, a section) a short, stable id of its own, lower case with dashes (id="orders-chart"), and keep it across rewrites: the owner picks a part by its id to ask KOS about it or to pin a note to it, and a note follows the id.
+
 ## Data through window.kos
 
 Every call is a promise. A page in a project reads that project and nothing else; a workspace page has no tables or files.
