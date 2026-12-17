@@ -893,6 +893,8 @@ export interface TimelineStep {
   approvalId?: number;
   /** The chat it was made in, when it was. */
   conversationId?: string;
+  /** The ask whose yes ran it was asked again: a copy waits, or was said yes to. */
+  askedAgain?: true;
   createdAt: number;
 }
 

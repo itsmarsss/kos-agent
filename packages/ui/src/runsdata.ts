@@ -164,7 +164,7 @@ export interface StepsSource {
 }
 
 /** Steps by row, read when first wanted and again when the row's count moves (a run still going). */
-export function useSteps(): { of: (key: string) => Steps | undefined; want: (source: StepsSource) => void } {
+export function useSteps(): { of: (key: string) => Steps | undefined; want: (source: StepsSource) => void; reread: (source: StepsSource) => void } {
   const [cache, setCache] = useState<ReadonlyMap<string, Steps>>(new Map());
   const asked = useRef(new Map<string, number>());
   const want = useCallback((source: StepsSource): void => {
@@ -179,5 +179,13 @@ export function useSteps(): { of: (key: string) => Steps | undefined; want: (sou
         setCache((c) => new Map(c).set(source.key, "failed"));
       });
   }, []);
-  return useMemo(() => ({ of: (key: string) => cache.get(key), want }), [cache, want]);
+  /** Read again though the count has not moved: what an ask asked again changed about its steps. */
+  const reread = useCallback(
+    (source: StepsSource): void => {
+      asked.current.delete(source.key);
+      want(source);
+    },
+    [want],
+  );
+  return useMemo(() => ({ of: (key: string) => cache.get(key), want, reread }), [cache, want, reread]);
 }

@@ -266,6 +266,16 @@ describe("History", () => {
     expect(props.onOpenChat).toHaveBeenCalledWith("c1");
   });
 
+  it("offers no second Try again once an ask was asked again: it points to the copy", async () => {
+    const dayStart = new Date(now).setHours(0, 0, 0, 0);
+    setup({}, async () => ({ ...page, loose: [{ at: dayStart, origin: "approval", n: 1, failed: 1, last: now - 1000 }] }));
+    vi.spyOn(api, "looseSteps").mockResolvedValue({ steps: [step(92, { title: "Run a command", isError: true, error: "No such file", approvalId: 31, askedAgain: true })], total: 1 });
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: /^An approval, carried out, outside a run/ }));
+    expect((await screen.findByRole("link", { name: "Asked again; see the copy" })).getAttribute("href")).toBe("#/inbox");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("shuts the pane when a filter takes its row away", async () => {
     setup();
     await screen.findByRole("list", { name: "Today" });

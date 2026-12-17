@@ -33,6 +33,7 @@ import { api, type Conversation, type CronJob, type Project, type TimelineStep }
 import { useBackCloses } from "./backcloses.js";
 import { tookWords } from "./blobstate.js";
 import { ProjectMark } from "./ProjectMark.js";
+import { hrefFor } from "./routes.js";
 import { runsPages } from "./RunsTabs.js";
 import { useSteps, useTimeline, type Steps, type StepsSource } from "./runsdata.js";
 import { byDay, dayLabel, errorLine, failStreak, KIND_WORDS, LOOSE_WHY, LOOSE_WORDS, looseShown, looseViews, runContext, runShown, stepsWords, viewOfRun, type LooseView, type RunFilter, type RunView } from "./runview.js";
@@ -302,7 +303,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
               onRunAgain={again}
             />
           ) : (
-            <LoosePane view={shownItem.view} steps={steps.of(shownItem.id)} chats={ctx.chats} onClose={close} onOpenStep={onOpenStep} onOpenChat={onOpenChat} onAskAgain={onAskAgain} />
+            <LoosePane view={shownItem.view} steps={steps.of(shownItem.id)} chats={ctx.chats} onClose={close} onOpenStep={onOpenStep} onOpenChat={onOpenChat} onAskAgain={(id) => onAskAgain(id).then(() => steps.reread(stepsOf(shownItem)))} />
           ))
         }
       >
@@ -590,9 +591,15 @@ function LoosePane({
                 </p>
                 {s.error && <blockquote className="runs-error is-failed">{s.error}</blockquote>}
                 <div className="runs-ask-again-acts">
-                  <button type="button" className="btn btn--sm btn--primary" aria-disabled={asking !== null} onClick={() => s.approvalId !== undefined && askAgain(s.approvalId)}>
-                    {asking === s.approvalId ? "Asking…" : "Try again"}
-                  </button>
+                  {s.askedAgain ? (
+                    <a className="btn btn--sm" href={hrefFor({ name: "inbox" })}>
+                      Asked again; see the copy
+                    </a>
+                  ) : (
+                    <button type="button" className="btn btn--sm btn--primary" aria-disabled={asking !== null} onClick={() => s.approvalId !== undefined && askAgain(s.approvalId)}>
+                      {asking === s.approvalId ? "Asking…" : "Try again"}
+                    </button>
+                  )}
                   {chat && (
                     <button type="button" className="btn btn--sm" onClick={() => onOpenChat(chat)}>
                       Open the chat it came from
