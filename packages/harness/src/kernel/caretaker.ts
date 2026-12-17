@@ -295,6 +295,8 @@ export class Caretaker {
     // the log, kept in the chat where the owner reads it, and the chat is tainted by it, whether or not the turn ever starts.
     const quote: Quote = { text: input.error.slice(0, 2000), from: LOG_QUOTE_FROM, log: true };
     this.deps.taintChat(conversation.id, FIX_TAINT);
+    // How long the chat was before this turn: a message of its own is one after this, never a repeat's identical one before.
+    const before = this.deps.sessions.get(conversation.id).length;
     void this.deps
       // Via "fix" and from KOS: its own prompt about a failure, never the
       // owner's words, so no chat's Auto covers it, it is not remembered as
@@ -311,10 +313,10 @@ export class Caretaker {
         // The question goes in with the apology. A turn that failed before
         // it was recorded left a chat holding only "I could not finish",
         // and asked what it was for, KOS could not say.
-        // Every fix message with its quoted error, a repeat in the same chat too: unless the turn kept this one before it failed.
+        // Every fix message with its quoted error, a repeat in the same chat too,
+        // unless this turn kept its own before it failed.
         const history = this.deps.sessions.get(conversation.id);
-        const last = [...history].reverse().find((m) => m.role === "user");
-        const kept = last?.content.some((b) => b.type === "text" && b.text === prompt) === true;
+        const kept = history.slice(before).some((m) => m.role === "user" && m.content.some((b) => b.type === "text" && b.text === prompt));
         const asked: ModelMessage[] = kept ? history : [...history, { role: "user", content: [{ type: "text", text: prompt }, { type: "text", text: quoteText(quote), quote }], origin: { via: "fix", from: FIX_FROM } }];
         this.deps.sessions.record(conversation.id, [...asked, { role: "assistant", content: [{ type: "text", text }] }]);
         this.deps.conversations.touch(conversation.id);
