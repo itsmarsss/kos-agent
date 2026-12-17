@@ -398,6 +398,22 @@ describe("the Memory page", () => {
     expect(await screen.findByText("Did not bring back “old”: it was renamed since, and lives under y")).toBeTruthy();
   });
 
+  it("says the newer claim is forgotten too, with its own Undo, and keeps a refused tag in its field", async () => {
+    vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 5, key: "zeta", scope: "global", value: "A1", until: now + 90_000 }] });
+    vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 5, restored: 0, kept: ["global"], moved: [], newerHeld: ["global"] });
+    vi.spyOn(api, "metaMemory").mockRejectedValue(new Error("It was already forgotten, or renamed elsewhere"));
+    await page();
+    fireEvent.click(within(screen.getByRole("region", { name: "Recently forgotten" })).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Did not bring back “A1”: it was said again since, and the newer claim stays (also forgotten; its own Undo brings it back)")).toBeTruthy();
+    fireEvent.click(within(rowOf("Butter and milk")!).getByRole("checkbox"));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "1 claim chosen" })).getByRole("button", { name: "Tag" }));
+    const field = screen.getByRole("textbox", { name: "Tag" });
+    fireEvent.change(field, { target: { value: "seasonal" } });
+    key("Enter", {}, field);
+    expect(await screen.findByText("It was already forgotten, or renamed elsewhere")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Tag" }) as HTMLInputElement).value).toBe("seasonal");
+  });
+
   it("puts its failures away when the page is left", async () => {
     vi.spyOn(api, "holdForget").mockRejectedValue(new Error("the store is busy"));
     const { unmount } = render(<MemoryPage onChanged={() => undefined} />);

@@ -265,9 +265,10 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   const withTags = (f: FactRow, tags: string[]): Promise<FactRow> => api.metaMemory(f.key, { tags }, f.scope);
 
   /** Give claims a tag, each on its own; Undo takes it off exactly those it went on. */
-  const addTag = async (claims: readonly FactRow[], word: string): Promise<void> => {
+  /** Says whether any took the tag, so the field keeps what was typed when none did. */
+  const addTag = async (claims: readonly FactRow[], word: string): Promise<boolean> => {
     const which = claims.filter((f) => !(f.tags ?? []).includes(word));
-    if (which.length === 0) return;
+    if (which.length === 0) return true;
     setBusy(true);
     const { done, failed } = await each(which, (f) => withTags(f, [...(f.tags ?? []), word]));
     setBusy(false);
@@ -277,7 +278,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     for (const f of which) if (!done.includes(f)) choice.toggle(claimId(f));
     if (done.length === 0) {
       fail(reasonOf(failed[0]!));
-      return;
+      return false;
     }
     const undo = {
       action: {
@@ -292,6 +293,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     const said = `Tagged ${claimsWords(done)} with “${capWords(word, 40)}”`;
     if (failed.length === 0) toast.success(said, undo);
     else toast.warning(`Tagged ${done.length} of ${which.length}; ${failed.length} failed`, { ...undo, description: reasonOf(failed[0]!) });
+    return true;
   };
 
   /**
@@ -542,7 +544,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
         <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void setPinned(chosen, !allPinned)}>
           {allPinned ? "Unpin" : "Pin"}
         </button>
-        <TagVerb disabled={busy} onTag={(word) => void addTag(chosen, word)} />
+        <TagVerb disabled={busy} onTag={(word) => addTag(chosen, word)} />
         <button type="button" className="btn btn--sm" disabled={busy} onClick={() => forgetAll(chosen, "bulk")}>
           Forget
         </button>
@@ -797,7 +799,7 @@ function InlineEdit({ id, fact: f, value, stale, busy, acts }: { id: string; fac
 }
 
 /** The bulk Tag: a press opens a field in the bar; Enter gives every chosen claim the tag. */
-function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) => void }): ReactElement {
+function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) => Promise<boolean> }): ReactElement {
   const [open, setOpen] = useState(false);
   const [word, setWord] = useState("");
   if (!open) {
@@ -807,12 +809,15 @@ function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) 
       </button>
     );
   }
+  // Refused everywhere, the field stays open with what was typed, to fix and try again.
   const add = (): void => {
     const t = word.trim();
     if (!t) return;
-    onTag(t);
-    setWord("");
-    setOpen(false);
+    void onTag(t).then((took) => {
+      if (!took) return;
+      setWord("");
+      setOpen(false);
+    });
   };
   return (
     <span className="mem-tag-verb">

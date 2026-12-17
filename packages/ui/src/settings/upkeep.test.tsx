@@ -37,6 +37,20 @@ describe("Upkeep", () => {
 });
 
 describe("Other apps", () => {
+  it("puts a shown key away when its app is revoked", async () => {
+    vi.spyOn(api, "callers").mockResolvedValue({ callers: [] });
+    vi.spyOn(api, "createCaller").mockResolvedValue({ caller: { id: 5, name: "notes-app" } as never, token: "kos_made_up_token" });
+    vi.spyOn(api, "revokeCaller").mockResolvedValue({ id: 5, revoked: true });
+    render(<OtherAppsCard />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Its name" }), { target: { value: "notes-app" } });
+    vi.mocked(api.callers).mockResolvedValue({ callers: [{ id: 5, name: "notes-app", readTags: [], writeGlobal: false, lastSeenAt: null } as never] });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByText("kos_made_up_token")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Revoke its key" }));
+    await waitFor(() => expect(screen.queryByText("kos_made_up_token")).toBeNull());
+  });
+
   it("shows a new app's key once, and revokes one only once asked", async () => {
     vi.spyOn(api, "callers").mockResolvedValue({ callers: [{ id: 4, name: "resume-ops", readTags: ["career", "<old>"], oddTags: ["<old>"], writeGlobal: false, lastSeenAt: null } as never] });
     vi.spyOn(api, "createCaller").mockResolvedValue({ caller: { id: 5, name: "notes-app" } as never, token: "kos_made_up_token" });

@@ -5344,8 +5344,13 @@ a.health {
 /* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
 .mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
 /* While rows are chosen, their verbs stay in reach under the bar as the list scrolls. */
-.mem .list-bulk { position: sticky; top: 48px; z-index: 5; }
-@media (max-width: 860px) { .mem .list-bulk { top: 52px; } }
+/* Its top tucked a pixel under the bar's, so no sliver of the list shows between them. */
+.mem .list-bulk { position: sticky; top: 47px; z-index: 5; }
+@media (max-width: 860px) { .mem .list-bulk { top: 51px; } }
+/* The row under the bar starts clear of it, the switch and the chips whole on a fresh load. */
+.mem .list-filter-bar { margin-top: 0; padding-top: 4px; }
+/* A claim's tags in its pane, compact on a phone as the chips over the list are. */
+.list-facts .chips button { min-height: 0; height: 26px; padding-block: 0; }
 /* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
 .mem .list-filter-bar { flex-wrap: wrap; row-gap: 8px; }
 .mem .list-filter-bar > .chips--scroll { flex: 0 0 auto; max-width: 100%; contain: none; }

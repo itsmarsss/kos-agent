@@ -120,6 +120,8 @@ export function OtherAppsCard(): ReactElement {
     void api.revokeCaller(c.id).then(
       () => {
         toast.success(`Revoked ${c.name}'s key`);
+        // A key shown once for an app now revoked is no key at all: its box goes too.
+        setIssued((was) => (was?.name === c.name ? null : was));
         load();
       },
       (err: unknown) => toast.error(err),

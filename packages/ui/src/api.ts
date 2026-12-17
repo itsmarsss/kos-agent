@@ -2438,7 +2438,7 @@ export const api = {
   /** A claim's tags or kind, or both in one write: its words, source and trust stay as they are. */
   metaMemory: (key: string, change: { tags?: string[]; kind?: "fact" | "preference" }, scope?: string) => post<FactRow>("/api/memory/meta", { key, ...change, ...(scope ? { scope } : {}) }),
   /** A held forget taken back, by the hold its forget answered; a scope where the key was said again since keeps the new claim (`kept`). */
-  restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[] }>("/api/memory/restore", { hold }),
+  restoreMemory: (hold: number) => post<{ hold: number; restored: number; kept: string[]; moved: { scope: string; to: string }[]; newerHeld?: string[] }>("/api/memory/restore", { hold }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card. */
   approve: (id: number, remember = false, code?: string) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {
