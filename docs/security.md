@@ -427,6 +427,7 @@ could have triggered.
 | Dec 16 | memory-claims | H | A rename kept the old claim under the old name, so forgetting the new name left the words in its history (trace, phones, memory.trace). | A rename moves the claim and what it replaced in place: one row each, one history; Undo moves it back. |
 | Dec 16 | memory-claims | H | Hold ids were the largest in use plus one, so after a restore or a sweep a stale Undo could restore a different forget. | Ids from an AUTOINCREMENT table in an immediate transaction: never given twice. |
 | Dec 16 | memory-claims | M | A line withheld by one claim's forget still showed in another claim's trace that cited it. | Every evidence read goes through the log's own read, which leaves withheld lines out. |
+| Dec 16 | memory-claims | M | Undoing the older of two forgets of one key first brought the older claim back, and the newer one was swept. | A hold comes back only where no newer claim exists under its key, live or held; otherwise its Undo is spent and the newer one's own Undo still works. |
 
 ## Connected accounts
 
