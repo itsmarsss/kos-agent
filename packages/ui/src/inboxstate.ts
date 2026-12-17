@@ -76,7 +76,8 @@ function leanWords(item: ReviewItem): string | undefined {
  * the rest are cut to a line's worth and drawn as text, never as markup.
  */
 export function waitTitle(w: Waiting): string {
-  if (w.kind === "ask") return capWords(w.ask.label ?? askLabel({ tool: w.ask.tool, args: w.ask.args, rule: w.ask.rule ?? null, secret: w.ask.secret ?? null, barred: w.ask.barred ?? null }));
+  // Cut to a toast's line too: the name is said in toasts as well as rows.
+  if (w.kind === "ask") return capWords(unseenOut(w.ask.label) || askLabel({ tool: w.ask.tool, args: w.ask.args, rule: w.ask.rule ?? null, secret: w.ask.secret ?? null, barred: w.ask.barred ?? null }), 80);
   if (w.kind === "memory") {
     const topic = topicOf(w.item.claims?.[0]?.key ?? w.item.keys[0]);
     return topic ? `${topic}: ${MEMORY_ASKS[w.item.kind]}` : `Memory: ${MEMORY_ASKS[w.item.kind]}`;

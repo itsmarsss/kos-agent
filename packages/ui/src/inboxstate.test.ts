@@ -36,9 +36,9 @@ describe("what waits", () => {
     expect(all.filter((w) => waitShown(w, "idea", "weekend"))).toHaveLength(0);
   });
 
-  it("titles a row by the host's words, cut to a line's worth", () => {
-    const [w] = waitingOf(inbox({ approvals: [ask({ title: "x".repeat(500) })] }));
-    expect(waitTitle(w!).length).toBeLessThanOrEqual(200);
+  it("names an ask by the host's label, cut to a toast's line", () => {
+    const [w] = waitingOf(inbox({ approvals: [ask({ label: `Write ${"x".repeat(500)}` })] }));
+    expect(waitTitle(w!).length).toBeLessThanOrEqual(80);
   });
 });
 
