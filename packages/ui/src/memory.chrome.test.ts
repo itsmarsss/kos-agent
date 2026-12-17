@@ -196,13 +196,13 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     // Forgotten by the pointer, the row sliding into its place keeps its verbs back until the pointer moves on.
     const row = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Rye flour")}.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y, button: "none", buttons: 0 });
-    await pause(100);
+    await until(`getComputedStyle(${rowOf("Rye flour")}.querySelector(".list-row-acts")).visibility === "visible"`, "the row's verbs under the pointer");
     const bin = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Rye flour")}.querySelector('button[aria-label^="Forget"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: bin.x, y: bin.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     await until(`!${rowOf("Rye flour")} && document.querySelector(".mem-rows").classList.contains("is-settling")`, "the forget, its row's place settling");
     const under = await value<string>(`(() => { const el = document.elementFromPoint(${bin.x}, ${bin.y}); const acts = el?.closest(".list-row")?.querySelector(".list-row-acts"); return acts ? getComputedStyle(acts).visibility : "none"; })()`);
     expect(under).not.toBe("visible");
-  });
+  }, 60_000);
 
   it("between widths, never lays the subject over a chip, and draws the bulk bar on a solid surface", async () => {
     for (const width of [900, 1000, 1100, 1280]) {
@@ -220,7 +220,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
     expect(await value<string>(`getComputedStyle(document.querySelector(".list-bulk")).backgroundImage`)).toContain("gradient");
     await key("Escape");
-  });
+  }, 60_000);
 
   it("on a phone, keeps 60 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Pin and Forget at the thumb", async () => {
     await open(390, 844);
@@ -247,5 +247,5 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent.trim())`)).toEqual(["Pin", "Forget"]);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Memory"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
-  });
+  }, 60_000);
 });
