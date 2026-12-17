@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { CronJob, Project } from "./api.js";
+import { momentInLine } from "./runview.js";
 import { outcomeWords, SchedulesPage, type SchedulesPageProps } from "./SchedulesPage.js";
 
 beforeAll(() => {
@@ -45,7 +46,10 @@ describe("Schedules", () => {
     expect(row.textContent).toContain("failed twice");
     expect(row.textContent).toContain("The portal asked for a sign-in.");
     expect(within(row).queryByText("On")).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: "Fix in a chat" }));
+    const fix = within(row).getByRole("button", { name: "Fix in a chat" });
+    // Words, not a box.
+    expect(fix.className).toContain("btn--ghost");
+    fireEvent.click(fix);
     expect(props.onFix).toHaveBeenCalledWith({ label: "Invoice check", error: "The portal asked for a sign-in.", what: "scheduled job", ref: "cron #9" });
   });
 
@@ -59,9 +63,17 @@ describe("Schedules", () => {
     expect(props.onOpen).toHaveBeenCalledWith(crons[1]);
   });
 
-  it("says how the last run went in a few words", () => {
-    expect(outcomeWords(crons[0]!, now)).toBe("last ran 5d ago");
-    expect(outcomeWords({ ...crons[0]!, lastRuns: [run("partial", 2)] } as CronJob, now)).toBe("last ran 2d ago, with errors");
+  it("lists projects by name, and No project for those in none", () => {
+    setup({ projects: [{ slug: "school", name: "School", colour: null }, { slug: "bakery", name: "Bakery", colour: null }] as unknown as Project[] });
+    fireEvent.click(screen.getByRole("button", { name: /Project/ }));
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Any project", "No project", "BBakery", "SSchool"]);
+    fireEvent.click(screen.getByRole("option", { name: "No project" }));
+    expect([...document.querySelectorAll(".list-rows-section .group-head")].map((h) => h.textContent)).toEqual(["Yours1", "Blobs1", "KOS's upkeep1"]);
+  });
+
+  it("says how the last run went in a few words, its time as History says one", () => {
+    expect(outcomeWords(crons[0]!, now)).toBe(`last ran ${momentInLine(now - 5 * DAY, now)}`);
+    expect(outcomeWords({ ...crons[0]!, lastRuns: [run("partial", 1)] } as CronJob, now)).toMatch(/^last ran yesterday .*, with errors$/);
     expect(outcomeWords(crons[1]!, now)).toBe("failed twice");
     expect(outcomeWords(crons[2]!, now)).toBe("Never run");
   });

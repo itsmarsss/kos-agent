@@ -1,12 +1,12 @@
 import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, Count, EmptyState, Face, FilterBar, IconButton, ListLayout, listState, PageBar, PlayIcon, Row, RowGroup, RowsLoading, StatusPill, useListKeys, When, WrenchIcon, type ChipOption } from "@kos/kit";
-import { stateOfRun, timeWords } from "@kos/shared";
+import { ChatIcon, ClockIcon, Count, EmptyState, Face, FilterBar, IconButton, ListLayout, listState, PageBar, PlayIcon, PlusIcon, Row, RowGroup, RowsLoading, StatusPill, useListKeys, usePaneMode, When, WrenchIcon, type ChipOption } from "@kos/kit";
+import { NO_PROJECT, stateOfRun } from "@kos/shared";
 
 import type { Conversation, CronJob, FaceLook, Project } from "./api.js";
 import type { FixDetail } from "./HistoryPage.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { runsPages } from "./RunsTabs.js";
-import { errorLine, failingRuns } from "./runview.js";
+import { errorLine, failingRuns, momentInLine } from "./runview.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
 import { Select } from "./Select.js";
@@ -46,8 +46,8 @@ export function outcomeWords(c: CronJob, now: number = Date.now()): string {
   const failed = failingRuns(c);
   if (failed > 0) return failed === 1 ? "its last run failed" : failed === 2 ? "failed twice" : `failed ${failed} times in a row`;
   const last = c.lastRuns?.[0];
-  if (last) return `last ran ${timeWords(last.startedAt, now)}${stateOfRun(last.status) === "partial" ? ", with errors" : ""}`;
-  return c.lastRunAt ? `last ran ${timeWords(c.lastRunAt, now)}` : "Never run";
+  if (last) return `last ran ${momentInLine(last.startedAt, now)}${stateOfRun(last.status) === "partial" ? ", with errors" : ""}`;
+  return c.lastRunAt ? `last ran ${momentInLine(c.lastRunAt, now)}` : "Never run";
 }
 
 /** What its runs have cost, when every model they used is priced. */
@@ -59,7 +59,7 @@ function spendWords(c: CronJob): string | null {
 const matches = (c: CronJob, words: string): boolean => `${jobTitle(c.name)} ${c.name} ${scheduleWords(c.schedule)}`.toLowerCase().includes(words.trim().toLowerCase());
 
 export function schedulesShown(c: CronJob, filter: Filter, project: string, query: string): boolean {
-  if (project && c.projectSlug !== project) return false;
+  if (project === NO_PROJECT ? Boolean(c.projectSlug) : project && c.projectSlug !== project) return false;
   if (filter === "on" && !c.enabled) return false;
   if (filter === "failing" && failingRuns(c) === 0) return false;
   return !query.trim() || matches(c, query);
@@ -156,12 +156,24 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
     ["on", <>On <Count n={count("on")} /></>, "Each one that runs on its schedule"],
     ["failing", <>Failing <Count n={count("failing")} /></>, "Each one whose last run failed"],
   ];
-  const withJobs = new Set(crons.map((c) => c.projectSlug).filter((s): s is string => Boolean(s)));
-  const projectOptions = [{ value: "", label: "Any project" }, ...projects.filter((p) => withJobs.has(p.slug) || p.slug === project).map((p) => ({ value: p.slug, label: p.name, icon: <ProjectMark slug={p.slug} name={p.name} colour={p.colour} /> }))];
+  const projectOptions = [
+    { value: "", label: "Any project" },
+    { value: NO_PROJECT, label: "No project" },
+    ...[...projects].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.slug, label: p.name, icon: <ProjectMark slug={p.slug} name={p.name} colour={p.colour} /> })),
+  ];
   const state = listState(!loading, crons.length, rows.length);
-  const newSchedule = (
-    <button type="button" className="btn btn--primary" onClick={onNew}>
-      New schedule
+  const narrow = usePaneMode() === "page";
+  // Narrow, the bar's primary is a small plus and a word; the empty list keeps the words whole.
+  const newSchedule = (compact: boolean): ReactElement => (
+    <button type="button" className={`btn btn--primary${compact ? " btn--sm runs-new" : ""}`} onClick={onNew} {...(compact ? { "aria-label": "New schedule" } : {})}>
+      {compact ? (
+        <>
+          <PlusIcon size={14} title="" />
+          New
+        </>
+      ) : (
+        "New schedule"
+      )}
     </button>
   );
 
@@ -180,15 +192,15 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
                 </a>
               )
             }
-            primary={newSchedule}
+            primary={newSchedule(narrow)}
           />
         }
-        filter={<FilterBar pages={runsPages("crons")} chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} select={projectOptions.length > 1 && <Select className="runs-project" value={project} options={projectOptions} onChange={setProject} label="Project" />} />}
+        filter={<FilterBar pages={runsPages("crons")} chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} select={<Select className="runs-project" value={project} options={projectOptions} onChange={setProject} label="Project" />} />}
       >
         <div ref={list} className="runs-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Schedules" />}
           {state === "empty" && (
-            <EmptyState title="Nothing runs on its own yet" action={newSchedule}>
+            <EmptyState title="Nothing runs on its own yet" action={newSchedule(false)}>
               A schedule runs a prompt or a few steps at the times you pick, while nobody is watching. Ask KOS for one in any chat, or write one here.
             </EmptyState>
           )}
@@ -208,7 +220,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
           {groups.map((g) => (
             <RowGroup key={g.title} title={g.title} count={g.jobs.length}>
               {g.jobs.map((c) => (
-                <ScheduleRow key={c.id} job={c} face={c.conversationId ? faces.get(c.conversationId) : undefined} open={c.id === editing} current={String(c.id) === keyAt} running={firing === c.id || c.running === true} fixing={fixing === c.id} acts={acts} />
+                <ScheduleRow key={c.id} narrow={narrow} job={c} face={c.conversationId ? faces.get(c.conversationId) : undefined} open={c.id === editing} current={String(c.id) === keyAt} running={firing === c.id || c.running === true} fixing={fixing === c.id} acts={acts} />
               ))}
             </RowGroup>
           ))}
@@ -226,7 +238,12 @@ interface RowActs {
   fix: (id: string) => void;
 }
 
-const ScheduleRow = memo(function ScheduleRow({ job: c, face, open, current, running, fixing, acts }: { job: CronJob; face: FaceLook | undefined; open: boolean; current: boolean; running: boolean; fixing: boolean; acts: RowActs }): ReactElement {
+/**
+ * A schedule as a row. Failing, it says why on its line and offers Fix in a
+ * chat as words, not a box; narrow, its line is whether it is on and why it
+ * fails, the rest in its editor.
+ */
+const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, current, running, fixing, acts }: { job: CronJob; face: FaceLook | undefined; narrow: boolean; open: boolean; current: boolean; running: boolean; fixing: boolean; acts: RowActs }): ReactElement {
   const id = String(c.id);
   const title = jobTitle(c.name);
   const blob = blobOf(c);
@@ -241,19 +258,19 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, open, current, run
       lead={blob ? <Face seed={blob} look={face ?? {}} size={30} label="" /> : isUpkeep(c) ? <WrenchIcon size={15} title="" /> : <ClockIcon size={15} title="" />}
       tone={isUpkeep(c) ? "muted" : "violet"}
       {...(blob ? { bareLead: true } : {})}
-      meta={[scheduleWords(c.schedule), outcomeWords(c), why, spendWords(c)]}
+      meta={narrow ? (failing ? [c.enabled ? "On" : "Off", why] : [scheduleWords(c.schedule)]) : [scheduleWords(c.schedule), outcomeWords(c), why, spendWords(c)]}
       status={
         running ? (
           <StatusPill state="running" />
         ) : failing ? (
-          <button type="button" className="btn btn--sm" disabled={fixing} onClick={() => acts.fix(id)}>
+          <button type="button" className="btn btn--sm btn--ghost runs-fix" aria-disabled={fixing} onClick={() => !fixing && acts.fix(id)}>
             {fixing ? "Starting…" : "Fix in a chat"}
           </button>
         ) : (
           <StatusPill state={c.enabled ? "on" : "off"} />
         )
       }
-      time={c.enabled && c.nextRunAt ? <When at={c.nextRunAt} /> : ""}
+      time={c.enabled && c.nextRunAt && !(narrow && failing) ? <When at={c.nextRunAt} say="moment" /> : ""}
       actions={
         <>
           {chat && (
