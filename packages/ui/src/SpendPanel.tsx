@@ -1,512 +1,264 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
-
-import {
-  api,
-  type DayTotal,
-  type ModelDaySpend,
-  type ModelRate,
-  type ModelSpend,
-} from "./api.js";
-import { padDays } from "./chartdata.js";
-import { fitInside, place, type Placement } from "./popover.js";
-import { Drawer } from "./Drawer.js";
-import { Select } from "./Select.js";
-import { EmptyState, SheetFoot } from "@kos/kit";
+import { EmptyState, Figure } from "@kos/kit";
 import { providerWord } from "@kos/shared";
+import { useMemo, type CSSProperties, type ReactElement } from "react";
+
+import { bar } from "../pagelib/chartdraw.js";
+import type { SpendRead } from "./api.js";
+import { Chart } from "./Chart.js";
+import { clip } from "./chartdata.js";
+import { jobTitle } from "./schedulewords.js";
+import {
+  amountOf,
+  changeWords,
+  chartOf,
+  dayWords,
+  headline,
+  jobCostWords,
+  measureOf,
+  money,
+  percent,
+  PHONE_DAYS,
+  rankJobs,
+  rankModels,
+  slotOf,
+  tokens,
+  unpricedWords,
+  type Measure,
+  type RankedModel,
+} from "./usage.js";
 
 /**
- * What KOS has spent.
- *
- * Tokens are counted by the provider and are the honest part of this panel.
- * Money is not: prices change, differ by tier and by account, and a dollar
- * figure built into the code would go quietly wrong rather than loudly wrong.
- * So a rate is something you set, and a cost appears only for models you have
- * priced. A model you have not priced shows its tokens and says so.
+ * What KOS has spent, drawn as an artifact's dashboard is: a sentence that
+ * says the answer, four figures, a chart of each day by model, and two
+ * tables. Tokens are as each provider counted them; money is the host's,
+ * where a model has a price, and "price unknown" where it has none: never
+ * a guess, never counted as free.
  */
+export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: boolean; onRates: () => void }): ReactElement {
+  const days = read.days;
+  const measure = measureOf(read.models);
+  const ranked = useMemo(() => rankModels(read.models, measure), [read.models, measure]);
+  const span = phone ? Math.min(days, PHONE_DAYS) : days;
+  const chart = useMemo(() => chartOf(read, ranked, measure, span), [read, ranked, measure, span]);
+  const data = useMemo(() => ({ labels: chart.days.map(dayWords), series: chart.series, height: phone ? 180 : 220, ...(measure === "cost" ? { format: money } : {}) }), [chart, phone, measure]);
 
-export function tokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}k`;
-  return `${(n / 1_000_000).toFixed(2)}M`;
-}
+  if (read.models.length === 0) {
+    return (
+      <EmptyState title="Nothing spent yet">
+        No model has been called in the last {days} days. What each call costs shows here once one is.
+      </EmptyState>
+    );
+  }
 
-export function money(n: number): string {
-  return n < 0.01 && n > 0 ? "<$0.01" : `$${n.toFixed(2)}`;
-}
-
-const WINDOWS = [
-  { value: "1", label: "Today" },
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-  { value: "365", label: "Last year" },
-];
-
-/** A bar per day, scaled to the busiest one. */
-function Trend({
-  days,
-  byModelDay,
-}: {
-  days: DayTotal[];
-  byModelDay: ModelDaySpend[];
-}): ReactElement | null {
-  if (days.length < 2) return null;
-  const peak = Math.max(...days.map((d) => d.inputTokens + d.outputTokens));
-  if (peak <= 0) return null;
+  const totalIn = read.models.reduce((n, m) => n + m.inputTokens, 0);
+  const totalOut = read.models.reduce((n, m) => n + m.outputTokens, 0);
+  const cached = read.models.reduce((n, m) => n + m.cacheReadTokens, 0);
+  const calls = read.models.reduce((n, m) => n + m.calls, 0);
+  const perDay = calls / days;
+  const unpriced = unpricedWords(ranked, measure);
+  const charted = ranked.filter((r) => r.charted);
 
   return (
-    // Not aria-hidden any more: each bar is a real target with the day's
-    // numbers behind it, so it is worth reaching by keyboard.
-    <div className="spend-trend">
-      {days.map((d) => {
-        const total = d.inputTokens + d.outputTokens;
-        const models = byModelDay
-          .filter((m) => m.day === d.day)
-          .sort(
-            (a, b) =>
-              b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens),
-          );
-        return (
-          <HoverCard
-            className="spend-bar-slot"
-            key={d.day}
-            card={<DayCard day={d} models={models} />}
-          >
-            <span
-              className={`spend-bar ${total === 0 ? "is-empty" : ""}`}
-              // A quiet day gets a hairline rather than nothing, so the axis
-              // stays readable and a gap looks deliberate.
-              style={{
-                height: total === 0 ? "1px" : `${Math.max(2, (total / peak) * 100)}%`,
-              }}
-            />
-          </HoverCard>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * A card that appears beside whatever it wraps, on hover or on focus.
- *
- * Anchored with the same viewport placement the dropdowns use, and portalled
- * to the body: these live inside a card that scrolls, and an absolutely
- * positioned panel would be clipped by it.
- *
- * Keyboard reachable, because a chart whose only detail is behind a mouse
- * hover has no detail at all for anyone not using one.
- */
-function HoverCard({
-  card,
-  children,
-  className = "",
-}: {
-  /** Rendered into the floating panel. Null means there is nothing to say. */
-  card: ReactNode;
-  children: ReactNode;
-  className?: string;
-}): ReactElement {
-  const [at, setAt] = useState<Placement | null>(null);
-  const anchor = useRef<HTMLSpanElement>(null);
-
-  const show = (): void => {
-    const rect = anchor.current?.getBoundingClientRect();
-    if (rect && card) setAt(place(rect));
-  };
-  const hide = (): void => setAt(null);
-
-  return (
-    <span
-      className={className}
-      ref={anchor}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
-      tabIndex={card ? 0 : -1}
-    >
-      {children}
-      {at &&
-        createPortal(
-          <div
-            className="spend-pop"
-            role="tooltip"
-            // Measured once it exists: place() can only clamp by the width of
-            // what it is anchored to, and a wide card on a narrow bar ran off
-            // the side of the window.
-            ref={(el) => {
-              if (el) fitInside(el);
-            }}
-            style={{
-              left: at.left,
-              ...(at.top !== undefined ? { top: at.top } : {}),
-              ...(at.bottom !== undefined ? { bottom: at.bottom } : {}),
-              maxHeight: at.maxHeight,
-            }}
-          >
-            {card}
-          </div>,
-          document.body,
-        )}
-    </span>
-  );
-}
-
-/** The days behind a model's total. */
-function DaysCard({ days }: { days: ModelDaySpend[] }): ReactElement {
-  const busiest = Math.max(1, ...days.map((d) => d.inputTokens + d.outputTokens));
-  return (
-    <>
-      <div className="label spend-pop-head">
-        {days.length} {days.length === 1 ? "day" : "days"} with usage
-      </div>
-      <ul className="spend-pop-list">
-        {[...days].reverse().map((d) => {
-          const total = d.inputTokens + d.outputTokens;
-          return (
-            <li key={d.day}>
-              <span className="spend-pop-day">{d.day}</span>
-              <span
-                className="spend-pop-bar"
-                style={{ width: `${(total / busiest) * 100}%` }}
-              />
-              <span className="spend-pop-num">
-                {tokens(total)}
-                {d.cost !== undefined ? ` \u00b7 ${money(d.cost)}` : ""}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </>
-  );
-}
-
-/** One day of the chart: what it was made of, and which models made it. */
-function DayCard({
-  day,
-  models,
-}: {
-  day: DayTotal;
-  models: ModelDaySpend[];
-}): ReactElement {
-  const total = day.inputTokens + day.outputTokens;
-  const calls = models.reduce((n, m) => n + m.calls, 0);
-  const priced = models.filter((m) => m.cost !== undefined);
-  const cost = priced.reduce((n, m) => n + (m.cost ?? 0), 0);
-
-  return (
-    <>
-      <div className="label spend-pop-head">{day.day}</div>
-      {total === 0 ? (
-        <p className="spend-pop-none">Nothing ran.</p>
-      ) : (
-        <>
-          <dl className="spend-pop-facts">
-            <div>
-              <dt>In</dt>
-              <dd>{tokens(day.inputTokens)}</dd>
-            </div>
-            <div>
-              <dt>Out</dt>
-              <dd>{tokens(day.outputTokens)}</dd>
-            </div>
-            <div>
-              <dt>Calls</dt>
-              <dd>{calls}</dd>
-            </div>
-            <div>
-              <dt>Cost</dt>
-              {/* Only for the models priced: adding up a subset and calling
-                  it the day's cost would understate it silently. */}
-              <dd>
-                {priced.length === 0
-                  ? "no rate set"
-                  : `${money(cost)}${priced.length < models.length ? "*" : ""}`}
-              </dd>
-            </div>
-          </dl>
-          {/* Every day the same shape, one model or five. Drawing the split
-              only for a day with several meant the card changed layout
-              depending on what happened to have run, and a single-model day
-              answered "how much" and never "what". */}
-          {models.length > 0 && (
-            <ul className="spend-pop-list spend-pop-list--models">
-              {models.map((m) => (
-                <li key={m.model}>
-                  <span className="spend-pop-day">{m.model}</span>
-                  <span
-                    className="spend-pop-bar"
-                    style={{
-                      width: `${((m.inputTokens + m.outputTokens) / total) * 100}%`,
-                    }}
-                  />
-                  <span className="spend-pop-num">
-                    {tokens(m.inputTokens + m.outputTokens)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {priced.length > 0 && priced.length < models.length && (
-            <p className="spend-pop-note">
-              * only the {priced.length} of {models.length} models you have
-              priced
-            </p>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-export function SpendPanel(): ReactElement {
-  const [days, setDays] = useState("30");
-  const [data, setData] = useState<{
-    models: ModelSpend[];
-    byDay: { day: string; inputTokens: number; outputTokens: number }[];
-    byModelDay: ModelDaySpend[];
-    rates: Record<string, ModelRate>;
-  } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<Record<string, ModelRate>>({});
-  const [saving, setSaving] = useState(false);
-
-  const load = (window: string): void => {
-    void api
-      .spend(Number(window))
-      .then((r) => {
-        setData(r);
-        setDraft(r.rates);
-        setError(null);
-      })
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : String(err)),
-      );
-  };
-
-  useEffect(() => load(days), [days]);
-
-  const save = (): void => {
-    setSaving(true);
-    void api
-      .saveRates(draft)
-      .then(() => {
-        setEditing(false);
-        load(days);
-      })
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : String(err)),
-      )
-      .finally(() => setSaving(false));
-  };
-
-  const models = data?.models ?? [];
-  const totalIn = models.reduce((sum, m) => sum + m.inputTokens, 0);
-  const totalOut = models.reduce((sum, m) => sum + m.outputTokens, 0);
-  const priced = models.filter((m) => m.cost !== undefined);
-  const totalCost = priced.reduce((sum, m) => sum + (m.cost ?? 0), 0);
-  const unpriced = models.length - priced.length;
-
-  const setRate = (key: string, field: keyof ModelRate, value: string): void => {
-    const n = Number(value);
-    setDraft((d) => ({
-      ...d,
-      [key]: {
-        inputPerMillion: 0,
-        outputPerMillion: 0,
-        ...d[key],
-        [field]: Number.isFinite(n) ? n : 0,
-      },
-    }));
-  };
-
-  return (
-    <section className="spend">
-      <header className="spend-head">
-        <p className="hint">
-          Where a provider prices a call itself, that is the figure shown.
-          Everything else uses the rates you set below.
-        </p>
-        <Select
-          className="spend-window"
-          label="Period"
-          value={days}
-          options={WINDOWS}
-          onChange={setDays}
-        />
+    <article className="usage-report" aria-labelledby="usage-headline">
+      <header className="usage-head">
+        <h2 id="usage-headline" className="usage-headline">
+          {headline(ranked, read.spent, measure, days)}
+        </h2>
+        <p className="usage-sub">Tokens as each provider counted them; money as the provider priced it, or at the rates you set.</p>
       </header>
 
-      {error && (
-        <p className="ops-alert ops-alert--err" role="alert">
-          {error}
+      <div className="usage-figures">
+        {measure === "cost" && <Figure label="Spent" value={money(read.spent)} detail={changeWords(read.spent, read.before.cost, days)} />}
+        <Figure label="Calls" value={calls.toLocaleString()} detail={perDay >= 1 ? `${Math.round(perDay).toLocaleString()} a day` : "Fewer than one a day"} />
+        <Figure label="Tokens in" value={tokens(totalIn)} detail={cached > 0 ? `${percent(cached, totalIn)} read from cache` : undefined} />
+        <Figure label="Tokens out" value={tokens(totalOut)} detail={totalIn > 0 ? `${percent(totalOut, totalIn)} of what went in` : undefined} />
+      </div>
+
+      <section className="usage-card" aria-labelledby="usage-chart-head">
+        <h3 id="usage-chart-head">
+          {measure === "cost" ? "Cost" : "Tokens"} per day{charted.length > 1 ? ", by model" : ""}
+        </h3>
+        <p className="usage-card-line">
+          {dayWords(chart.days[0]!)} to {dayWords(chart.days.at(-1)!)}
+          {charted.length === 1 ? `, all on ${charted[0]!.name}` : ""}
+          {span < days ? `; the tables hold all ${days} days` : ""}.
         </p>
-      )}
+        <Chart draw={bar} data={data} className="usage-chart" />
+        <DayTable days={chart.days} series={chart.series} measure={measure} />
+      </section>
 
-      {data && models.length === 0 && (
-        <EmptyState variant="inline">Nothing spent in this period.</EmptyState>
-      )}
+      <section className="usage-card" aria-labelledby="usage-models-head">
+        <h3 id="usage-models-head">By model</h3>
+        <p className="usage-card-line">Where every token went.</p>
+        <ModelTable ranked={ranked} measure={measure} charted={charted.length} phone={phone} />
+        {unpriced && (
+          <p className="usage-warn">
+            <span>{unpriced}</span>
+            <button type="button" className="link" onClick={onRates}>
+              Set a rate
+            </button>
+          </p>
+        )}
+      </section>
 
-      {models.length > 0 && (
-        <>
-          <div className="spend-totals">
-            <div className="spend-stat">
-              <span className="spend-stat-value">{tokens(totalIn)}</span>
-              <span className="spend-stat-label">in</span>
-            </div>
-            <div className="spend-stat">
-              <span className="spend-stat-value">{tokens(totalOut)}</span>
-              <span className="spend-stat-label">out</span>
-            </div>
-            {priced.length > 0 && (
-              <div className="spend-stat">
-                <span className="spend-stat-value">{money(totalCost)}</span>
-                <span className="spend-stat-label">
-                  {unpriced > 0 ? `for ${priced.length} priced` : "estimated"}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <Trend
-            days={padDays(data?.byDay ?? [], Number(days))}
-            byModelDay={data?.byModelDay ?? []}
-          />
-
-          <table className="spend-table">
+      <section className="usage-card" aria-labelledby="usage-jobs-head">
+        <h3 id="usage-jobs-head">By schedule and blob</h3>
+        <p className="usage-card-line">What runs cost when you are not there.</p>
+        {read.byJob.length === 0 ? (
+          <EmptyState variant="inline">No schedule or blob ran in the last {days} days.</EmptyState>
+        ) : (
+          <table className="usage-table">
             <thead>
               <tr>
-                <th>Model</th>
-                <th>Calls</th>
-                <th>In</th>
-                <th>Out</th>
-                <th>Cost</th>
+                <th scope="col">Schedule</th>
+                {!phone && (
+                  <>
+                    <th scope="col" className="num">
+                      Runs
+                    </th>
+                    <th scope="col" className="num">
+                      Calls
+                    </th>
+                  </>
+                )}
+                <th scope="col" className="num">
+                  Cost
+                </th>
               </tr>
             </thead>
             <tbody>
-              {models.map((m) => (
-                <tr key={`${m.provider}:${m.model}`}>
-                  <td>
-                    <span className="spend-model">{m.model}</span>
-                    <span className="spend-provider">{providerWord(m.provider)}</span>
-                  </td>
-                  <td>{m.calls}</td>
-                  <td>{tokens(m.inputTokens)}</td>
-                  <td>{tokens(m.outputTokens)}</td>
-                  <td>
-                    {/* A total over thirty days is the one number you cannot
-                        act on: it does not say whether that was steady or one
-                        bad afternoon. Hovering opens the days behind it. */}
-                    <HoverCard
-                      className="spend-hover"
-                      card={
-                        <DaysCard
-                          days={(data?.byModelDay ?? []).filter(
-                            (d) =>
-                              d.model === m.model && d.provider === m.provider,
-                          )}
-                        />
-                      }
-                    >
-                      {m.cost === undefined ? (
-                        <span className="hint">no rate set</span>
-                      ) : (
-                        money(m.cost)
-                      )}
-                      <span className="spend-hint" aria-hidden="true" />
-                    </HoverCard>
-                  </td>
+              {rankJobs(read.byJob).map((job) => (
+                <tr key={job.id}>
+                  <th scope="row">
+                    <span className="usage-name">{clip(jobTitle(job.name), 60)}</span>
+                    <span className="usage-meta">
+                      {job.blob ? "Blob" : "Schedule"}
+                      {phone ? ` · ${job.runs.toLocaleString()} ${job.runs === 1 ? "run" : "runs"}` : ""}
+                    </span>
+                  </th>
+                  {!phone && (
+                    <>
+                      <td className="num">{job.runs.toLocaleString()}</td>
+                      <td className="num">{job.calls.toLocaleString()}</td>
+                    </>
+                  )}
+                  <td className={`num${job.cost === undefined && job.calls > 0 ? " usage-unknown" : ""}`}>{jobCostWords(job)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </>
-      )}
+        )}
+      </section>
+    </article>
+  );
+}
 
-      <div className="spend-rates">
-        <button type="button" className="btn" onClick={() => setEditing(true)}>
-          Set rates
-        </button>
-      </div>
+/** A model's slot as a small square, the chart's legend beside its row. */
+function Swatch({ slot }: { slot: number }): ReactElement {
+  return <span className="usage-swatch" aria-hidden="true" style={{ "--slot": `var(--chart-${slot})` } as CSSProperties} />;
+}
 
-      {/* A drawer: this is a table of numbers per model, which unfolding
-          inside the panel pushed the rest of the page around and left the
-          Done button stranded above what it was closing. */}
-      <Drawer
-        open={editing}
-        title="Rates"
-        subtitle="What each model costs, and how much it can hold"
-        onClose={() => setEditing(false)}
-        footer={
-          <SheetFoot
-            onCancel={() => setEditing(false)}
-            primary={
-              <button type="button" className="btn btn--primary" disabled={saving} onClick={save}>
-                {saving ? "Saving…" : "Save"}
-              </button>
-            }
-          />
-        }
-      >
-        <p className="hint">
-          Prices are in dollars per million tokens, from your provider&apos;s
-          pricing page. Leave one empty and KOS shows tokens, not a guessed cost.
-        </p>
-        <div className="spend-rate-list">
-          {models.map((m) => {
-            const key = `${m.provider}:${m.model}`;
-            const rate = draft[key];
-            return (
-              <div className="spend-rate" key={key}>
-                <div className="spend-rate-name">
-                  <strong>{m.model}</strong>
-                  <span className="hint">{providerWord(m.provider)}</span>
-                </div>
-                <div className="spend-rate-fields">
-                  <label className="spend-rate-field">
-                    <span>$ per million in</span>
-                    <input
-                      className="kos-input kos-input--num"
-                      inputMode="decimal"
-                      value={rate?.inputPerMillion ?? ""}
-                      placeholder="0.00"
-                      onChange={(e) => setRate(key, "inputPerMillion", e.target.value)}
-                    />
-                  </label>
-                  <label className="spend-rate-field">
-                    <span>$ per million out</span>
-                    <input
-                      className="kos-input kos-input--num"
-                      inputMode="decimal"
-                      value={rate?.outputPerMillion ?? ""}
-                      placeholder="0.00"
-                      onChange={(e) => setRate(key, "outputPerMillion", e.target.value)}
-                    />
-                  </label>
-                  <label className="spend-rate-field">
-                    <span>Most it can read at once</span>
-                    <input
-                      className="kos-input kos-input--num"
-                      inputMode="numeric"
-                      value={rate?.contextWindow ?? ""}
-                      placeholder="tokens"
-                      onChange={(e) => setRate(key, "contextWindow", e.target.value)}
-                    />
-                  </label>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </Drawer>
-    </section>
+/** Every model: its calls and tokens, its cost or that it has no price, and its share of the whole. */
+function ModelTable({ ranked, measure, charted, phone }: { ranked: readonly RankedModel[]; measure: Measure; charted: number; phone: boolean }): ReactElement {
+  const whole = ranked.reduce((n, r) => n + (r.charted ? amountOf(r.model, measure) : 0), 0);
+  return (
+    <table className="usage-table">
+      <thead>
+        <tr>
+          <th scope="col">Model</th>
+          {!phone && (
+            <>
+              <th scope="col" className="num">
+                Calls
+              </th>
+              <th scope="col" className="num">
+                In
+              </th>
+              <th scope="col" className="num">
+                Out
+              </th>
+            </>
+          )}
+          <th scope="col" className="num">
+            {measure === "cost" ? "Cost" : "Tokens"}
+          </th>
+          {!phone && <th scope="col">Share</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {ranked.map((r, i) => {
+          const amount = amountOf(r.model, measure);
+          const share = r.charted && whole > 0 ? amount / whole : undefined;
+          return (
+            <tr key={`${r.model.provider}:${r.model.model}`}>
+              <th scope="row">
+                <span className="usage-model">
+                  {r.charted ? <Swatch slot={slotOf(i, charted)} /> : <span className="usage-swatch usage-swatch--none" aria-hidden="true" />}
+                  <span className="usage-name">{r.name}</span>
+                </span>
+                <span className="usage-meta">{clip(providerWord(r.model.provider), 40)}</span>
+              </th>
+              {!phone && (
+                <>
+                  <td className="num">{r.model.calls.toLocaleString()}</td>
+                  <td className="num">{tokens(r.model.inputTokens)}</td>
+                  <td className="num">{tokens(r.model.outputTokens)}</td>
+                </>
+              )}
+              <td className={`num${r.charted ? "" : " usage-unknown"}`}>{measure === "tokens" ? tokens(amount) : r.model.cost === undefined ? "price unknown" : money(r.model.cost)}</td>
+              {!phone && (
+                <td className="usage-share">
+                  {share !== undefined && (
+                    <>
+                      <span className="usage-meter" aria-hidden="true">
+                        <span style={{ width: `${share * 100}%` }} />
+                      </span>
+                      <span className="usage-share-words">{percent(amount, whole)}</span>
+                    </>
+                  )}
+                </td>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** The chart in words, for a screen reader: each day that had any, by model, and its total. */
+function DayTable({ days, series, measure }: { days: readonly string[]; series: readonly { name: string; values: number[] }[]; measure: Measure }): ReactElement {
+  const say = measure === "cost" ? money : tokens;
+  const rows = days.flatMap((day, i) => {
+    const values = series.map((s) => s.values[i] ?? 0);
+    const total = values.reduce((a, b) => a + b, 0);
+    return total > 0 ? [{ day, values, total }] : [];
+  });
+  return (
+    <table className="sr-only">
+      <caption>{measure === "cost" ? "Cost" : "Tokens"} per day, by model. Days with none are left out.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Day</th>
+          {series.map((s) => (
+            <th scope="col" key={s.name}>
+              {s.name}
+            </th>
+          ))}
+          {series.length > 1 && <th scope="col">Total</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.day}>
+            <th scope="row">{dayWords(r.day)}</th>
+            {r.values.map((v, i) => (
+              <td key={series[i]!.name}>{say(v)}</td>
+            ))}
+            {series.length > 1 && <td>{say(r.total)}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

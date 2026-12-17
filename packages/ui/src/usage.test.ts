@@ -1,0 +1,139 @@
+import { CHART_COLOURS, LIGHT_COLOURS } from "@kos/shared";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import type { ModelSpend, SpendRead } from "./api.js";
+import { chartOf, changeWords, draftState, headline, jobCostWords, measureOf, rankModels, rateModels, ratesFrom, slotOf, unpricedWords } from "./usage.js";
+
+const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, ...over });
+
+const read = (models: ModelSpend[], extra: Partial<SpendRead> = {}): SpendRead => ({ days: 7, models, byDay: [], byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0 }, byJob: [], ...extra });
+
+describe("the models, in the page's order", () => {
+  it("puts the priced first by cost, the rest after by tokens, and draws only the priced", () => {
+    const models = [model({ model: "local-8b", inputTokens: 9_000_000 }), model({ model: "small", cost: 2 }), model({ model: "large", cost: 9 })];
+    const ranked = rankModels(models, measureOf(models));
+    expect(ranked.map((r) => [r.name, r.charted])).toEqual([["large", true], ["small", true], ["local-8b", false]]);
+    expect(unpricedWords(ranked, "cost")).toBe("local-8b has no price, so its 1 call is left out of the total.");
+  });
+
+  it("counts tokens when no model has a price, and draws every model", () => {
+    const models = [model({ model: "a", inputTokens: 10 }), model({ model: "b", inputTokens: 500 })];
+    expect(measureOf(models)).toBe("tokens");
+    const ranked = rankModels(models, "tokens");
+    expect(ranked.map((r) => [r.name, r.charted])).toEqual([["b", true], ["a", true]]);
+    expect(headline(ranked, 0, "tokens", 30)).toBe("710 tokens in the last 30 days, none of them priced yet");
+  });
+
+  it("names a model two providers share with its provider, so no two series read the same", () => {
+    const ranked = rankModels([model({ model: "gpt-x", provider: "openai", cost: 1 }), model({ model: "gpt-x", provider: "azure", cost: 2 })], "cost");
+    expect(new Set(ranked.map((r) => r.name)).size).toBe(2);
+    expect(ranked.every((r) => r.name.startsWith("gpt-x · "))).toBe(true);
+  });
+
+  it("says the headline for none, one and many priced models", () => {
+    expect(headline(rankModels([model({ model: "solo", cost: 3 })], "cost"), 3, "cost", 30)).toBe("$3.00 in the last 30 days, all of it on solo");
+    const many = rankModels([model({ model: "large", cost: 9 }), model({ model: "small", cost: 3 })], "cost");
+    expect(headline(many, 12, "cost", 30)).toBe("$12.00 in the last 30 days, 75% of it on large");
+  });
+
+  it("takes the chart's slots in order, and past eight folds the rest into the last, as the chart does", () => {
+    expect([0, 1, 7].map((i) => slotOf(i, 8))).toEqual([1, 2, 8]);
+    expect([6, 7, 8, 11].map((i) => slotOf(i, 12))).toEqual([7, 8, 8, 8]);
+  });
+});
+
+describe("the chart's days", () => {
+  it("draws each charted model's host-priced amount on its day, nothing on a quiet one, and adds up to the host's figure", () => {
+    const models = [model({ model: "large", cost: 1.5 }), model({ model: "local", inputTokens: 5 })];
+    const r = read(models, {
+      spent: 1.5,
+      byModelDay: [
+        { provider: "openai", model: "large", day: "2026-12-15", inputTokens: 1, outputTokens: 1, calls: 1, cost: 0.5 },
+        { provider: "openai", model: "large", day: "2026-12-17", inputTokens: 1, outputTokens: 1, calls: 1, cost: 1 },
+        { provider: "openai", model: "local", day: "2026-12-17", inputTokens: 5, outputTokens: 0, calls: 1 },
+      ],
+    });
+    const chart = chartOf(r, rankModels(models, "cost"), "cost", 3, new Date(2026, 11, 17));
+    expect(chart.days).toEqual(["2026-12-15", "2026-12-16", "2026-12-17"]);
+    expect(chart.series).toEqual([{ name: "large", values: [0.5, 0, 1] }]);
+    expect(chart.series[0]!.values.reduce((a, b) => a + b, 0)).toBe(r.spent);
+  });
+});
+
+describe("words", () => {
+  it("says which way the window went only where both have a price", () => {
+    expect(changeWords(10.8, 10, 30)).toBe("Up 8% on the 30 days before");
+    expect(changeWords(9, 10, 7)).toBe("Down 10% on the 7 days before");
+    expect(changeWords(5, 0, 7)).toBeUndefined();
+  });
+
+  it("says a job's cost: its money, nothing for a job with no model call, else price unknown", () => {
+    const job = { id: 1, name: "x", blob: false, runs: 2, calls: 3, inputTokens: 1, outputTokens: 1 };
+    expect(jobCostWords({ ...job, cost: 1.2 })).toBe("$1.20");
+    expect(jobCostWords({ ...job, calls: 0 })).toBe("$0.00");
+    expect(jobCostWords(job)).toBe("price unknown");
+  });
+});
+
+describe("rates as typed", () => {
+  const kept = { "openai:large": { inputPerMillion: 3, outputPerMillion: 15, cacheReadPerMillion: 0.3, contextWindow: 200_000 } };
+
+  it("sets a priced draft over what is kept, keeping its cache prices", () => {
+    const out = ratesFrom(kept, { "openai:large": { input: "2.5", output: "10", window: "" } });
+    expect(out).toEqual({ "openai:large": { inputPerMillion: 2.5, outputPerMillion: 10, cacheReadPerMillion: 0.3 } });
+  });
+
+  it("takes a rate off when every field is empty, never pricing a model at zero", () => {
+    expect(ratesFrom(kept, { "openai:large": { input: "", output: "", window: "" } })).toEqual({});
+  });
+
+  it("leaves what is kept alone while a draft is half typed or not a figure", () => {
+    for (const d of [{ input: "2", output: "", window: "" }, { input: "", output: "", window: "8000" }, { input: "x", output: "1", window: "" }, { input: "-1", output: "1", window: "" }]) {
+      expect(draftState(d)).toBe("partial");
+      expect(ratesFrom(kept, { "openai:large": d })).toEqual(kept);
+    }
+  });
+
+  it("lists the models that ran, then those with a rate kept", () => {
+    const ranked = rankModels([model({ model: "large", cost: 1, reportedCostUSD: 1 })], "cost");
+    expect(rateModels(ranked, { ...kept, "openai:old": { inputPerMillion: 1, outputPerMillion: 1 } }).map((m) => [m.key, m.priced])).toEqual([
+      ["openai:large", true],
+      ["openai:old", false],
+    ]);
+  });
+});
+
+/** WCAG contrast of two hexes, and an OKLab mix of them, as the light chart's edge is drawn. */
+const hex = (h: string): number[] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const toOk = ([r, g, b]: number[]): number[] => {
+  const l = Math.cbrt(0.4122214708 * r! + 0.5363325363 * g! + 0.0514459929 * b!);
+  const m = Math.cbrt(0.2119034982 * r! + 0.6806995451 * g! + 0.1073969566 * b!);
+  const s = Math.cbrt(0.0883024619 * r! + 0.2817188376 * g! + 0.6299787005 * b!);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+};
+const fromOk = ([L, a, b]: number[]): number[] => {
+  const l = (L! + 0.3963377774 * a! + 0.2158037573 * b!) ** 3;
+  const m = (L! - 0.1055613458 * a! - 0.0638541728 * b!) ** 3;
+  const s = (L! - 0.0894841775 * a! - 1.291485548 * b!) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map((v) => Math.min(1, Math.max(0, v)));
+};
+const luminance = (rgb: number[]): number => 0.2126 * rgb[0]! + 0.7152 * rgb[1]! + 0.0722 * rgb[2]!;
+const contrast = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+describe("the light chart's edges", () => {
+  const sheet = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+  const share = Number(/\.usage-chart \.kos-chart :is\(\.mark, \.swatch\) \{ stroke: color-mix\(in oklab, var\(--slot\) (\d+)%, var\(--text\)\)/.exec(sheet)?.[1]);
+
+  it("stand at 3:1 or more on the panel and the ground for every slot, the yellow and the pink too", () => {
+    expect(share).toBeGreaterThan(0);
+    for (const slot of CHART_COLOURS.light) {
+      const a = toOk(hex(slot).map(lin));
+      const b = toOk(hex(LIGHT_COLOURS.text).map(lin));
+      const edge = luminance(fromOk(a.map((v, i) => (v * share) / 100 + b[i]! * (1 - share / 100))));
+      for (const ground of [LIGHT_COLOURS.panel, LIGHT_COLOURS.bg]) expect(contrast(edge, luminance(hex(ground).map(lin))), `${slot} on ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+});

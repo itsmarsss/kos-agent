@@ -1241,6 +1241,9 @@ export interface FileText {
 export interface ModelRate {
   inputPerMillion: number;
   outputPerMillion: number;
+  /** What cached input costs, where the owner knows the model's own numbers; kept as they are when the rates are saved. */
+  cacheReadPerMillion?: number;
+  cacheWritePerMillion?: number;
   /** Set when KOS does not know this model's window and you do. */
   contextWindow?: number;
 }
@@ -1261,9 +1264,41 @@ export interface ModelSpend {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** The share of inputTokens read from the provider's cache. */
+  cacheReadTokens: number;
+  /** What the provider itself said these calls cost; zero where it says nothing. */
+  reportedCostUSD: number;
   calls: number;
   /** Absent when no rate has been set for this model. */
   cost?: number;
+}
+
+/** What a schedule or a blob's job cost over the window, by the reckoning its own sheet uses. */
+export interface JobWindowSpend {
+  id: number;
+  /** The store's name (kos.memory, blob.recap); `jobTitle` says it. */
+  name: string;
+  blob: boolean;
+  runs: number;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Absent when a model its runs used has no price. */
+  cost?: number;
+}
+
+/** What /api/spend says of a window of days. */
+export interface SpendRead {
+  days: number;
+  models: ModelSpend[];
+  byDay: DayTotal[];
+  byModelDay: ModelDaySpend[];
+  rates: Record<string, ModelRate>;
+  /** The priced models' cost, added up by the host: the page's headline. */
+  spent: number;
+  /** The same for the as many days before. */
+  before: { cost: number; calls: number };
+  byJob: JobWindowSpend[];
 }
 
 export interface ContextUse {
@@ -2360,14 +2395,7 @@ export const api = {
     if (!res.ok) throw new Error(await readError(res, url));
     save(await res.blob(), dispositionName(res.headers.get("content-disposition")) ?? `artifact.${format}`);
   },
-  spend: (days = 30) =>
-    get<{
-      days: number;
-      models: ModelSpend[];
-      byDay: { day: string; inputTokens: number; outputTokens: number }[];
-      byModelDay: ModelDaySpend[];
-      rates: Record<string, ModelRate>;
-    }>(`/api/spend?days=${days}`),
+  spend: (days = 30) => get<SpendRead>(`/api/spend?days=${days}`),
   saveRates: (rates: Record<string, ModelRate>) =>
     post<{ rates: Record<string, ModelRate> }>("/api/spend/rates", { rates }),
   context: (conversationId: string) =>

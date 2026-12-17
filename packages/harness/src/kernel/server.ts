@@ -519,6 +519,14 @@ function projectMap(
   });
 }
 
+/** The start of the day this many days before today, on the host's clock. */
+function daysBack(days: number, now = new Date()): number {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - days);
+  return start.getTime();
+}
+
 /** How many of a job's last runs its sheet lists. */
 const JOB_RUNS_SHOWN = 5;
 
@@ -3124,8 +3132,9 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/spend") {
     const days = clampLimit(queryParams(req.url).get("days"), 30);
-    const span = days * DAY_MS;
-    const since = Date.now() - span;
+    // Whole days on the host's clock, today the last: the days the totals
+    // are grouped by, so the days drawn add up to the window's figure.
+    const since = daysBack(days - 1);
     const rates = parseRates(kernel.settings.get(RATES_KEY));
     const totals = kernel.spend.byModel(since);
     const models = totals.map((m) => ({
@@ -3134,7 +3143,7 @@ export async function handleApiRequest(
       // not priced has an unknown cost, which is not the same as a free one.
       cost: costOf(m, rates),
     }));
-    const earlier = kernel.spend.byModel(since - span, since);
+    const earlier = kernel.spend.byModel(daysBack(2 * days - 1), since);
     return ok({
       days,
       models,

@@ -243,8 +243,8 @@ describe("the charts", () => {
   it("splits spend by day and by model, and leads with the cost", () => {
     show("spend", data({ spend: {
       models: [
-        { provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, calls: 2, cost: 1.25 },
-        { provider: "anthropic", model: "small", inputTokens: 50, outputTokens: 50, calls: 9, cost: 0.25 },
+        { provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 2, cost: 1.25 },
+        { provider: "anthropic", model: "small", inputTokens: 50, outputTokens: 50, cacheReadTokens: 0, reportedCostUSD: 0, calls: 9, cost: 0.25 },
       ],
       byDay: [],
     } }));
@@ -257,7 +257,7 @@ describe("the charts", () => {
 
   it("offers to set rates when no model is priced, and goes to the Spend settings", () => {
     const go = show("spend", data({ spend: {
-      models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, calls: 2 }],
+      models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 2 }],
       byDay: [],
     } }));
     screen.getByText("Set rates").click();

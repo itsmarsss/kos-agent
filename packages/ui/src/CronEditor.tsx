@@ -11,7 +11,7 @@ import { cronProblem, describeCron } from "./schedule.js";
 import { SchedulePicker } from "./SchedulePicker.js";
 import { jobTitle } from "./schedulewords.js";
 import { Select } from "./Select.js";
-import { money, tokens } from "./SpendPanel.js";
+import { money, tokens } from "./usage.js";
 
 /**
  * Writing a schedule by hand.
