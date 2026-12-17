@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS runs_log (
 );
 CREATE INDEX IF NOT EXISTS runs_log_kind_started ON runs_log (kind, started_at);
 CREATE INDEX IF NOT EXISTS runs_log_kind_ref ON runs_log (kind, ref, id);
+CREATE INDEX IF NOT EXISTS runs_log_kind_ref_started ON runs_log (kind, ref, started_at);
 `;
 
 /** A tally's bucket: fifteen minutes, so every zone's days (offsets of whole quarter hours) are whole buckets. */

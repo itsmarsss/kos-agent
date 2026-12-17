@@ -1,15 +1,19 @@
 import { stepLine } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
-import type { RunRecord, RunStatus } from "./runs.js";
+import { TALLY_BUCKET_MS, type RunRecord, type RunStatus } from "./runs.js";
 
 /**
  * Runs as the owner reads them: one row each, the runs it held and its
  * steps inside it, never interleaved with another run's.
  *
  * A step is tied to its run by the run id the audit keeps on each call. A
- * run from before that was kept finds its steps by its chat and its window:
- * the calls of that chat with no run id, made while it ran.
+ * call kept without one (a run from before run ids, a call a page made in a
+ * chat while a turn ran there) is a step of the run whose thread and window
+ * hold it. A call no run holds (the owner's own acts on the dashboard, an
+ * approved ask from before asks kept their run, KOS's own upkeep) is listed
+ * outside a run, by when and by who started it, so the audit has nothing
+ * the timeline does not show.
  */
 
 /** A run with the runs inside it and how many steps they took between them. */
@@ -23,6 +27,10 @@ export interface TimelinePage {
   runs: TimelineRun[];
   /** Where the next page starts (pass as `before`); null once there is no more. */
   before: number | null;
+  /** The calls no run holds, over the page's stretch of time. */
+  loose: LooseBucket[];
+  /** Where that stretch starts: the next page's calls outside a run are below it. */
+  looseFrom: number;
 }
 
 /** One step as a list says it: what it did and to what, in words, never its arguments. */
@@ -66,15 +74,22 @@ const toRun = (r: RunRow): RunRecord => ({
   parentId: r.parent_id,
 });
 
-/** A chat run's window, for the calls of its chat that carry no run id. */
+/** A run's window: the calls of its thread with no run id, made while it ran, are its steps too (a run from before run ids, a call a page made in the chat while a turn ran). */
 interface Window {
+  root: number;
   id: number;
   c: string;
   from: number;
   to: number;
 }
 
-const windowOf = (r: RunRecord, now: number): Window | null => (r.kind === "chat" && r.ref ? { id: r.id, c: r.ref, from: r.startedAt, to: r.finishedAt ?? now } : null);
+/** The thread a run's calls are in: a chat run's own, a schedule's run's `cron:<id>`. */
+const threadOf = (r: RunRecord): string | null => (r.kind === "chat" ? r.ref : r.kind === "cron" && r.ref ? `cron:${r.ref}` : null);
+
+const windowOf = (root: number, r: RunRecord, now: number): Window | null => {
+  const c = threadOf(r);
+  return c ? { root, id: r.id, c, from: r.startedAt, to: r.finishedAt ?? now } : null;
+};
 
 /** Every run inside these, however deep, with the run at the top it belongs to. */
 function innerOf(db: Db, roots: readonly number[]): Map<number, RunRecord[]> {
@@ -93,63 +108,112 @@ function innerOf(db: Db, roots: readonly number[]): Map<number, RunRecord[]> {
   return out;
 }
 
-/** The calls kept with these run ids, as one select over audit_log's columns. */
-const TAGGED = `SELECT id, run_id, tool, args, is_error, substr(result, 1, ${STEP_ERROR_MAX * 2}) AS result, created_at FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?))`;
-/** The calls with no run id in each window's chat and time, the window's run id beside each. */
-const WINDOWED = `SELECT a.id, json_extract(w.value, '$.id') AS run_id, a.tool, a.args, a.is_error, substr(a.result, 1, ${STEP_ERROR_MAX * 2}) AS result, a.created_at
+const STEP_COLUMNS = `a.id, a.tool, a.args, a.is_error, substr(a.result, 1, ${STEP_ERROR_MAX * 2}) AS result, a.created_at`;
+/** The calls kept with these runs' ids, each with the run at the top it belongs to. */
+const IN_RUNS = `SELECT json_extract(m.value, '$.root') AS root, a.run_id AS run_id, ${STEP_COLUMNS}
+  FROM json_each(?) m JOIN audit_log a ON a.run_id = json_extract(m.value, '$.id')`;
+/** The calls with no run id in each window's thread and time, the window's run beside each. */
+const IN_WINDOWS = `SELECT json_extract(w.value, '$.root') AS root, json_extract(w.value, '$.id') AS run_id, ${STEP_COLUMNS}
   FROM json_each(?) w JOIN audit_log a
     ON a.run_id IS NULL AND a.conversation_id = json_extract(w.value, '$.c')
    AND a.created_at >= json_extract(w.value, '$.from') AND a.created_at <= json_extract(w.value, '$.to')`;
 
-/** Which of these runs have steps kept by their id, and the windows of the chat runs that have none. */
-function split(db: Db, runs: readonly RunRecord[], now: number): { tagged: Map<number, { n: number; f: number }>; windows: Window[] } {
-  const tagged = new Map<number, { n: number; f: number }>();
-  if (runs.length === 0) return { tagged, windows: [] };
-  const rows = db
-    .prepare(`SELECT run_id AS id, COUNT(*) AS n, COALESCE(SUM(is_error), 0) AS f FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?)) GROUP BY run_id`)
-    .all(JSON.stringify(runs.map((r) => r.id))) as { id: number; n: number; f: number }[];
-  for (const t of rows) tagged.set(t.id, { n: t.n, f: t.f });
-  const windows = runs.filter((r) => !tagged.has(r.id)).map((r) => windowOf(r, now)).filter((w): w is Window => w !== null);
-  return { tagged, windows };
+/** The two lists IN_RUNS and IN_WINDOWS read, for runs under their roots. */
+function members(groups: readonly { root: number; runs: readonly RunRecord[] }[], now: number): [string, string] {
+  const ids = groups.flatMap((g) => g.runs.map((r) => ({ root: g.root, id: r.id })));
+  const windows = groups.flatMap((g) => g.runs.map((r) => windowOf(g.root, r, now)).filter((w): w is Window => w !== null));
+  return [JSON.stringify(ids), JSON.stringify(windows)];
 }
 
-/** Steps and failed steps by run: by run id, and for a chat run with none so kept, by its chat and window. */
-function tallies(db: Db, runs: readonly RunRecord[], now: number): Map<number, { n: number; f: number }> {
-  const { tagged: out, windows } = split(db, runs, now);
-  if (windows.length > 0) {
-    const rows = db
-      .prepare(`SELECT run_id AS id, COUNT(*) AS n, COALESCE(SUM(is_error), 0) AS f FROM (${WINDOWED}) GROUP BY run_id`)
-      .all(JSON.stringify(windows)) as { id: number; n: number; f: number }[];
-    for (const t of rows) out.set(t.id, { n: t.n, f: t.f });
-  }
+/** Steps and failed steps under each root, every call counted once however many of its runs' windows hold it. */
+function tallies(db: Db, groups: readonly { root: number; runs: readonly RunRecord[] }[], now: number): Map<number, { n: number; f: number }> {
+  const out = new Map<number, { n: number; f: number }>();
+  if (groups.length === 0) return out;
+  const rows = db
+    .prepare(
+      `SELECT root, COUNT(*) AS n, COALESCE(SUM(is_error), 0) AS f FROM (
+         SELECT root, id, is_error FROM (${IN_RUNS}) UNION SELECT root, id, is_error FROM (${IN_WINDOWS})
+       ) GROUP BY root`,
+    )
+    .all(...members(groups, now)) as { root: number; n: number; f: number }[];
+  for (const t of rows) out.set(t.root, { n: t.n, f: t.f });
   return out;
+}
+
+/** These top-level runs with the runs they held and their steps counted. */
+function assemble(db: Db, top: readonly RunRecord[], now: number): TimelineRun[] {
+  const inner = innerOf(db, top.map((r) => r.id));
+  const counts = tallies(db, top.map((r) => ({ root: r.id, runs: [r, ...(inner.get(r.id) ?? [])] })), now);
+  return top.map((r) => ({ ...r, inner: inner.get(r.id) ?? [], steps: counts.get(r.id)?.n ?? 0, failedSteps: counts.get(r.id)?.f ?? 0 }));
+}
+
+/** Who started a call that is no run's step: the owner from the dashboard, a yes to an ask, or KOS itself. */
+export type LooseOrigin = "you" | "approval" | "kos";
+
+const ORIGINS: readonly LooseOrigin[] = ["you", "approval", "kos"];
+export const isLooseOrigin = (v: unknown): v is LooseOrigin => ORIGINS.includes(v as LooseOrigin);
+
+/** Calls outside any run in one quarter hour, by who started them. */
+export interface LooseBucket {
+  /** The quarter hour's start, epoch ms. */
+  at: number;
+  origin: LooseOrigin;
+  n: number;
+  failed: number;
+  /** When the last of them was made. */
+  last: number;
+}
+
+const ORIGIN = `CASE WHEN a.approval_id IS NOT NULL THEN 'approval' WHEN a.user_id IS NOT NULL THEN 'you' ELSE 'kos' END`;
+/** In a run's window after all: its thread's newest run of that kind to start before it was still going. */
+const IN_A_WINDOW = `(a.conversation_id IS NOT NULL AND (
+    COALESCE((SELECT COALESCE(r.finished_at, @now) FROM runs_log r WHERE r.kind = 'chat' AND r.ref = a.conversation_id AND r.started_at <= a.created_at ORDER BY r.started_at DESC LIMIT 1), -1) >= a.created_at
+    OR (a.conversation_id GLOB 'cron:*' AND COALESCE((SELECT COALESCE(r.finished_at, @now) FROM runs_log r WHERE r.kind = 'cron' AND r.ref = substr(a.conversation_id, 6) AND r.started_at <= a.created_at ORDER BY r.started_at DESC LIMIT 1), -1) >= a.created_at)))`;
+/** The calls no run holds, made in [from, to). */
+const LOOSE = `FROM audit_log a WHERE a.run_id IS NULL AND a.created_at >= @from AND a.created_at < @to AND NOT ${IN_A_WINDOW}`;
+
+/** Calls outside any run in [from, to), by quarter hour and who started them, newest first. */
+export function looseBuckets(db: Db, from: number, to: number, now: number = Date.now()): LooseBucket[] {
+  return db
+    .prepare(
+      `SELECT (a.created_at / ${TALLY_BUCKET_MS}) * ${TALLY_BUCKET_MS} AS at, ${ORIGIN} AS origin, COUNT(*) AS n, COALESCE(SUM(a.is_error), 0) AS failed, MAX(a.created_at) AS last
+       ${LOOSE} GROUP BY at, origin ORDER BY at DESC, origin`,
+    )
+    .all({ from, to, now }) as LooseBucket[];
+}
+
+export interface TimelineOptions {
+  before?: number;
+  limit?: number;
+  /** Where the calls outside any run start, when an older page already holds those below it. */
+  looseFrom?: number;
+  now?: number;
 }
 
 /**
  * Runs that ran on their own, newest first, a page at a time, each with
- * the runs it held and its steps counted.
+ * the runs it held and its steps counted; and the calls no run holds over
+ * the same stretch of time, so nothing in the audit goes unseen.
  */
-export function timeline(db: Db, opts: { before?: number; limit?: number; now?: number } = {}): TimelinePage {
+export function timeline(db: Db, opts: TimelineOptions = {}): TimelinePage {
   const limit = Math.max(1, Math.min(opts.limit ?? TIMELINE_PAGE, 200));
   const now = opts.now ?? Date.now();
   const rows = db
     .prepare(`SELECT * FROM runs_log WHERE parent_id IS NULL AND id < ? ORDER BY id DESC LIMIT ?`)
     .all(opts.before ?? Number.MAX_SAFE_INTEGER, limit + 1) as RunRow[];
   const top = rows.slice(0, limit).map(toRun);
-  const inner = innerOf(db, top.map((r) => r.id));
-  const counts = tallies(db, [...top, ...[...inner.values()].flat()], now);
-  const runs = top.map((r): TimelineRun => {
-    const held = inner.get(r.id) ?? [];
-    let steps = 0;
-    let failedSteps = 0;
-    for (const each of [r, ...held]) {
-      const t = counts.get(each.id);
-      steps += t?.n ?? 0;
-      failedSteps += t?.f ?? 0;
-    }
-    return { ...r, inner: held, steps, failedSteps };
-  });
-  return { runs, before: rows.length > limit ? top[top.length - 1]!.id : null };
+  const more = rows.length > limit;
+  // The page's stretch of time: from its oldest run (the start of time on the last page) to where the page before began.
+  const ceiling = opts.before !== undefined ? ((db.prepare(`SELECT started_at FROM runs_log WHERE id = ?`).get(opts.before) as { started_at: number } | undefined)?.started_at ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
+  const floor = opts.looseFrom ?? (more ? top[top.length - 1]!.startedAt : 0);
+  return { runs: assemble(db, top, now), before: more ? top[top.length - 1]!.id : null, loose: looseBuckets(db, floor, ceiling, now), looseFrom: floor };
+}
+
+/** These runs as the timeline has them, to read again the ones still going. Missing ids are left out. */
+export function timelineRuns(db: Db, ids: readonly number[], now: number = Date.now()): TimelineRun[] {
+  if (ids.length === 0) return [];
+  const rows = db.prepare(`SELECT * FROM runs_log WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id DESC`).all(JSON.stringify(ids)) as RunRow[];
+  return assemble(db, rows.map(toRun), now);
 }
 
 interface StepRow {
@@ -176,6 +240,14 @@ const toStep = (s: StepRow): TimelineStep => {
   };
 };
 
+/** Steps as a list reads them, oldest first: `limit` of them and how many in all. */
+function readSteps(db: Db, union: string, params: unknown[], limit: number): { steps: TimelineStep[]; total: number } {
+  const total = (db.prepare(`SELECT COUNT(DISTINCT id) AS n FROM (${union})`).get(...params) as { n: number }).n;
+  // One row a call: a call two of the run's windows hold is listed once, under the first.
+  const steps = db.prepare(`SELECT id, MIN(run_id) AS run_id, tool, args, is_error, result, created_at FROM (${union}) GROUP BY id ORDER BY id LIMIT ?`).all(...params, limit) as StepRow[];
+  return { steps: steps.map(toStep), total };
+}
+
 /**
  * One run's steps and its inner runs', oldest first, at most `limit` of
  * them, with how many there are in all. Undefined for no such run.
@@ -185,12 +257,16 @@ export function runSteps(db: Db, id: number, opts: { limit?: number; now?: numbe
   if (!row) return undefined;
   const run = toRun(row);
   const limit = Math.max(1, Math.min(opts.limit ?? STEPS_MAX, STEPS_MAX));
-  const all = [run, ...(innerOf(db, [id]).get(id) ?? [])];
-  const { windows } = split(db, all, opts.now ?? Date.now());
-  // UNION, not UNION ALL: two windows of one chat may hold the same call.
-  const union = `${TAGGED} UNION ${WINDOWED}`;
-  const params = [JSON.stringify(all.map((r) => r.id)), JSON.stringify(windows)];
-  const total = (db.prepare(`SELECT COUNT(*) AS n FROM (${union})`).get(...params) as { n: number }).n;
-  const steps = db.prepare(`SELECT * FROM (${union}) ORDER BY id LIMIT ?`).all(...params, limit) as StepRow[];
-  return { run, steps: steps.map(toStep), total };
+  const params = members([{ root: id, runs: [run, ...(innerOf(db, [id]).get(id) ?? [])] }], opts.now ?? Date.now());
+  return { run, ...readSteps(db, `${IN_RUNS} UNION ALL ${IN_WINDOWS}`, params, limit) };
+}
+
+/** The calls outside any run in [from, to) that one origin started, oldest first. */
+export function looseSteps(db: Db, opts: { from: number; to: number; origin: LooseOrigin; limit?: number; now?: number }): { steps: TimelineStep[]; total: number } {
+  const limit = Math.max(1, Math.min(opts.limit ?? STEPS_MAX, STEPS_MAX));
+  const named = { from: opts.from, to: opts.to, now: opts.now ?? Date.now(), origin: opts.origin };
+  const union = `SELECT NULL AS run_id, ${STEP_COLUMNS} ${LOOSE} AND ${ORIGIN} = @origin`;
+  const total = (db.prepare(`SELECT COUNT(*) AS n FROM (${union})`).get(named) as { n: number }).n;
+  const steps = db.prepare(`${union} ORDER BY a.id LIMIT @limit`).all({ ...named, limit }) as StepRow[];
+  return { steps: steps.map(toStep), total };
 }

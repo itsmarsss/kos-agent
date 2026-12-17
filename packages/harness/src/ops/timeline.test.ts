@@ -8,7 +8,7 @@ import { ranIn } from "../kernel/caller.js";
 import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { AuditLog, ensureAuditSchema } from "./audit.js";
 import { ensureRunsSchema, RunsLog } from "./runs.js";
-import { runSteps, STEP_ERROR_MAX, timeline } from "./timeline.js";
+import { looseSteps, runSteps, STEP_ERROR_MAX, timeline, timelineRuns } from "./timeline.js";
 
 /** The two tables as a build from before run ids made them. */
 const OLD_AUDIT = `CREATE TABLE audit_log (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, result TEXT NOT NULL, is_error INTEGER NOT NULL, risk_tier TEXT, user_id TEXT, created_at INTEGER NOT NULL, conversation_id TEXT, approved_by TEXT, decided_via TEXT, approval_id INTEGER, turn_id TEXT)`;
@@ -175,7 +175,7 @@ describe("timeline", () => {
     expect(runSteps(ws.db, 9999)).toBeUndefined();
   });
 
-  it("finds an older run's steps by its chat and window, and leaves a run that named its own alone", () => {
+  it("holds the calls of a run's chat made while it ran, kept with no run id, and lists the rest outside a run by who started them", () => {
     const old = runs.start("chat", "c1");
     step(undefined, "files.read");
     step(undefined, "files.write", true);
@@ -183,17 +183,48 @@ describe("timeline", () => {
     runs.finish(old, "ok");
     clock += 10;
     step(undefined, "after");
+    clock += 5;
     const named = runs.start("chat", "c1");
     step(named, "files.read");
     clock += 1;
+    // A page's own call in the chat while the turn ran: the turn's too.
     step(undefined, "route.call");
     runs.finish(named, "ok");
+    clock += 10;
+    audit.record({ tool: "files.reveal", args: {}, result: "", isError: false, userId: "owner" });
+    audit.record({ tool: "shell", args: {}, result: "", isError: true, userId: "owner", approvalId: 7 });
 
-    const [late, early] = timeline(ws.db).runs;
+    const page = timeline(ws.db, { now: clock });
+    const [late, early] = page.runs;
     expect([early!.steps, early!.failedSteps]).toEqual([2, 1]);
-    expect(late!.steps).toBe(1);
+    expect(late!.steps).toBe(2);
     expect(runSteps(ws.db, old)!.steps.map((s) => s.runId)).toEqual([old, old]);
-    expect(runSteps(ws.db, named)!.total).toBe(1);
+    expect(runSteps(ws.db, named)!.total).toBe(2);
+    // Outside a run: a chat with no run then, the gap between turns, the owner's own act, a yes carried out.
+    const byOrigin = Object.fromEntries(["kos", "you", "approval"].map((o) => [o, page.loose.filter((b) => b.origin === o).reduce((n, b) => n + b.n, 0)]));
+    expect(byOrigin).toEqual({ kos: 2, you: 1, approval: 1 });
+    expect(page.loose.find((b) => b.origin === "approval")).toMatchObject({ failed: 1 });
+    expect(looseSteps(ws.db, { from: 0, to: clock + 1, origin: "kos", now: clock }).steps.map((s) => s.title)).toEqual(["Elsewhere", "After"]);
+  });
+
+  it("holds an older fixed-step schedule run's calls by its thread, and counts a call two windows hold once", () => {
+    const job = runs.start("cron", "7");
+    step(undefined, "files.read", false, "cron:7");
+    const turn = runs.start("chat", "cron:7", job);
+    step(undefined, "notify", false, "cron:7");
+    runs.finish(turn, "ok");
+    runs.finish(job, "ok");
+    const [top] = timeline(ws.db, { now: clock }).runs;
+    expect(top).toMatchObject({ id: job, steps: 2 });
+    expect(runSteps(ws.db, job)!.total).toBe(2);
+    expect(timeline(ws.db, { now: clock }).loose).toEqual([]);
+  });
+
+  it("reads runs again by id, as the timeline has them", () => {
+    const going = runs.start("chat", "c1");
+    step(going, "files.read");
+    expect(timelineRuns(ws.db, [going, 999])).toEqual([expect.objectContaining({ id: going, status: "running", steps: 1 })]);
+    expect(timelineRuns(ws.db, [])).toEqual([]);
   });
 
   it("pages by id, newest first", () => {
@@ -206,6 +237,6 @@ describe("timeline", () => {
     expect(first.runs.map((r) => r.id)).toEqual([ids[4], ids[3]]);
     const second = timeline(ws.db, { limit: 2, before: first.before! });
     expect(second.runs.map((r) => r.id)).toEqual([ids[2], ids[1]]);
-    expect(timeline(ws.db, { limit: 2, before: second.before! })).toEqual({ runs: [expect.objectContaining({ id: ids[0] })], before: null });
+    expect(timeline(ws.db, { limit: 2, before: second.before! })).toMatchObject({ runs: [expect.objectContaining({ id: ids[0] })], before: null });
   });
 });
