@@ -173,6 +173,10 @@ describe("handleApiRequest", () => {
     expect(barred.get(held.id)).toMatchObject({ category: "deletes" });
     expect(barred.get(unknown.id)).toMatchObject({ category: "unknown" });
     expect(barred.get(scheduled.id)).toMatchObject({ category: "permanent" });
+    // Its name in a list is KOS's, from the tool and its arguments.
+    const labels = new Map((res.body as { approvals: { id: number; label: string }[] }).approvals.map((a) => [a.id, a.label]));
+    expect(labels.get(pays.id)).toBe("Pay on portal.example.com");
+    expect(labels.get(plain.id)).toBe("Read x");
   });
 
   it("refuses a decision on an ask past its time, lapsing it then, as the card's countdown said", async () => {
