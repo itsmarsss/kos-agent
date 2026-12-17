@@ -159,6 +159,22 @@ describe("handleApiRequest", () => {
     expect(body.suggestions).toEqual([]);
   });
 
+  it("says of every ask whether only its button decides it, whatever the chat's mode", async () => {
+    const plain = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
+    // Asked in a chat in Ask mode: no beyondAuto flag was stored, and still the host bars it.
+    const pays = kernel.approvals.enqueue({ tool: "browser.act", args: { open: "https://portal.example.com/checkout" }, riskTier: "risky" });
+    const held = kernel.approvals.enqueue({ tool: "files.read", args: { path: "y" }, riskTier: "risky", reason: "asked though the chat is in Auto: deletes a whole folder", beyondAuto: true });
+    const unknown = kernel.approvals.enqueue({ tool: "mcp.gone.thing", args: {}, riskTier: "risky" });
+    const scheduled = kernel.approvals.enqueue({ tool: "cron.schedule", args: { name: "x" }, riskTier: "risky" });
+    const res = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
+    const barred = new Map((res.body as { approvals: { id: number; barred: unknown }[] }).approvals.map((a) => [a.id, a.barred]));
+    expect(barred.get(plain.id)).toBeNull();
+    expect(barred.get(pays.id)).toMatchObject({ category: "money" });
+    expect(barred.get(held.id)).toMatchObject({ category: "deletes" });
+    expect(barred.get(unknown.id)).toMatchObject({ category: "unknown" });
+    expect(barred.get(scheduled.id)).toMatchObject({ category: "permanent" });
+  });
+
   it("carries a suggestion in the inbox, and accepting it opens a chat while dismissing closes it", async () => {
     const a = kernel.suggestions.add("blueprint", "Make the pantry a module", "three pantry-shaped projects", "Promote pantry.");
     const b = kernel.suggestions.add("skill", "A digest skill", "done by hand four times");

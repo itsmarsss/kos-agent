@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
-import { errorWords, kindWord, toolWords, usesSecret } from "@kos/shared";
+import { errorWords, kindWord, toolWords, usesSecret, type AskBarCategory } from "@kos/shared";
 
 import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
@@ -120,7 +120,23 @@ const PAYS_BY_NAME = /(^|[^a-z])(pay|payment|purchase|checkout|charge|buy|order|
 /** Words of paying anywhere in what the ask would do or why it asks: a checkout, a card, an amount. */
 const PAYS_IN_WORDS = /\b(check ?out|place (?:your |the )?order|buy(?: now)?|purchase|pay(?:s|ing|ment|ments)?|billing|subscribe|donate|refund|spends? money|card (?:field|number))\b|[$€£¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|cad|aud)\b/i;
 
-/** Why a key may not decide an ask, in a sentence the pane says; null for one it may. */
+/** What the pane says of an ask the host bars, by its kind. */
+const BAR_WORDS: Record<AskBarCategory, string> = {
+  money: "It may spend money",
+  deletes: "It deletes or cancels something",
+  sends: "It sends or publishes something others see",
+  permanent: "It changes something for good",
+  access: "It changes who may see something",
+  other: "KOS never lets it run on its own",
+  unknown: "KOS cannot say what it touches",
+};
+
+/**
+ * Why a key may not decide an ask, in a sentence the pane says; null for one
+ * it may. A key decides only an ask the host has judged and found nothing
+ * barring (`barred: null`): one from a host that does not say is the
+ * button's. Words of paying, a secret and a handoff are a second net.
+ */
 export function buttonOnly(a: PendingAction): string | null {
   let args: unknown = a.args;
   try {
@@ -129,10 +145,12 @@ export function buttonOnly(a: PendingAction): string | null {
     // Text that is not JSON is read as it came.
   }
   if (a.secret || a.asksAlways || usesSecret(a.tool, args)) return "It places a secret or shows your private data, so only its button decides it.";
+  if (a.barred === undefined) return "This host does not say what the ask touches, so only its button decides it.";
+  if (a.barred) return `${BAR_WORDS[a.barred.category]}, so only its button decides it.`;
   const name = a.tool.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
   const words = [a.args, a.title, a.summary, a.reason, a.notice, a.detail, a.always].filter(Boolean).join("\n");
-  if (PAYS_BY_NAME.test(name) || PAYS_IN_WORDS.test(words)) return "It may spend money, so only its button decides it.";
-  if (a.beyondAuto) return "It is beyond what Auto covers, so only its button decides it.";
+  if (PAYS_BY_NAME.test(name) || PAYS_IN_WORDS.test(words)) return `${BAR_WORDS.money}, so only its button decides it.`;
+  if (a.beyondAuto) return `${BAR_WORDS.other}, so only its button decides it.`;
   if (a.tool === "browser.handoff") return "Say it is done with its button, once you have done it.";
   return null;
 }

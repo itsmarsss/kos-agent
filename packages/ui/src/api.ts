@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -172,6 +172,8 @@ export interface PendingAction {
   targets?: AskTargets | null;
   /** Only what the asking turn read kept Auto or a saved yes from covering it: no saved yes is offered. */
   heldByTaint?: boolean;
+  /** Why only its button decides it, by the host's rules whatever the chat's mode; null when nothing bars it; absent from an older host. */
+  barred?: AskBar | null;
 }
 
 export interface Project {

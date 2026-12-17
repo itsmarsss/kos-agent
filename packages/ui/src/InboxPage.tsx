@@ -18,7 +18,7 @@ import {
   usePaneMode,
   When,
   type ChipOption,
-  type ListChoice,
+  type SubPages,
   type StatusTone,
 } from "@kos/kit";
 import { errorWords } from "@kos/shared";
@@ -30,6 +30,8 @@ import { InboxDecided } from "./InboxDecided.js";
 import { AskPane, type AskKeyPress, FailurePane, IdeaPane, leadOf, MemoryPane, RowChat, RowDeny } from "./InboxPanes.js";
 import { askIdOf, askKey, askKeyVerdict, waitChip, waitingOf, waitMeta, waitShown, waitTitle, type InboxSub, useShownSince, type WaitFilter, type Waiting } from "./inboxstate.js";
 import { ConfirmButton } from "./kit.js";
+import { replaceHash } from "./navhistory.js";
+import { hrefFor } from "./routes.js";
 import { pendingView } from "./PendingAsk.js";
 
 /**
@@ -48,6 +50,8 @@ export interface InboxPageProps {
   data: InboxData | null;
   /** An approval to show first, by number: the one a link in a chat pointed at, waiting or decided. */
   highlight?: number;
+  /** The sub-page the address names: what was decided, else what waits. */
+  view?: "decided";
   deciding: ReadonlySet<number>;
   onDecide: (id: number, approved: boolean, remember?: boolean, code?: string) => void;
   onOpenChat: (id: string) => void;
@@ -84,8 +88,10 @@ function chatOf(w: Waiting | undefined): string | null {
   return null;
 }
 
-export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
-  const [sub, setSub] = useState<InboxSub>("waiting");
+export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
+  /** A link to an ask no longer waiting: shown on Decided, which finds it there. */
+  const [linkedDecided, setLinkedDecided] = useState(false);
+  const sub: InboxSub = view === "decided" || (highlight !== undefined && linkedDecided) ? "decided" : "waiting";
   const [filter, setFilter] = useState<WaitFilter>("all");
   const [query, setQuery] = useState("");
   /** The row in the pane. */
@@ -176,16 +182,22 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
   useEffect(() => {
     if (highlight === undefined || data === null || linked.current === highlight) return;
     linked.current = highlight;
-    if (data.approvals.some((a) => a.id === highlight)) {
-      setSub("waiting");
+    const waits = data.approvals.some((a) => a.id === highlight);
+    setLinkedDecided(!waits);
+    setQuery("");
+    if (waits) {
       setFilter("all");
-      setQuery("");
       openRow(askKey(highlight));
-    } else {
-      setQuery("");
-      setSub("decided");
     }
   }, [highlight, data, openRow]);
+  // Another sub-page: nothing it showed stays open or chosen.
+  const shownSub = useRef(sub);
+  useEffect(() => {
+    if (shownSub.current === sub) return;
+    shownSub.current = sub;
+    setShown(null);
+    choice.clear();
+  }, [sub, choice.clear]);
 
   // A linked ask's row is scrolled to once it is drawn.
   const scrolledTo = useRef<number | undefined>(undefined);
@@ -289,18 +301,14 @@ export function InboxPage({ data, highlight, deciding, onDecide, onOpenChat, onO
   const chips: ChipOption<WaitFilter>[] = (["all", "ask", "memory", "failure", "idea"] as const)
     .filter((f) => f === "all" || filter === f || items.some((w) => w.kind === f))
     .map((f) => [f, <>{FILTER_WORDS[f]} <Count n={count(f)} /></>] as const);
-  const pages: ListChoice<InboxSub> = {
-    options: [
-      ["waiting", <>Waiting <Count n={items.length} /></>],
-      ["decided", "Decided"],
+  const pages: SubPages = {
+    label: "Inbox",
+    current: sub,
+    pages: [
+      { id: "waiting", label: <>Waiting <Count n={items.length} /></>, href: hrefFor({ name: "inbox" }) },
+      { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
     ],
-    value: sub,
-    onChange: (p) => {
-      setSub(p);
-      setShown(null);
-      choice.clear();
-    },
-    label: "Show",
+    onGo: replaceHash,
   };
   const bar = <PageBar title="Inbox" {...(items.length > 0 ? { count: items.length } : {})} search={{ value: query, onChange: setQuery, noun: sub === "waiting" ? "what waits" : "what was decided", onEscape: () => focusRow(keyAt) }} />;
 

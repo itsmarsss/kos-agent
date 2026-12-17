@@ -25,12 +25,12 @@ import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
 import { InboxPage } from "./InboxPage.js";
 const now = Date.now();
-const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", ...over });
+const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
 const approvals = [
   ask(31, { title: "List the menus folder" }),
   ask(32, { tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", asker: "Weekend menu post" }),
   ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login" }),
-  ask(34, { tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click Place order on portal.example.com", summary: "Order 20 kg flour for $34.80", expiresAt: now + 49 * 60000 }),
+  ask(34, { tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click Place order on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: now + 49 * 60000 }),
 ];
 const data = { approvals, decisions: [], failures: [{ key: "cron:4", label: "Invoice check", streak: 2, error: "The portal asked for a sign-in", since: now - 7200000, lastAt: now - 600000 }], suggestions: [], decided: { total: 0, latest: null } };
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });

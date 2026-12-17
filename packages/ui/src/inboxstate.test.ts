@@ -11,7 +11,7 @@ import { askKey, askKeyVerdict, buttonOnly, waitChip, waitingOf, waitShown, wait
  */
 
 const NOW = 1_700_000_000_000;
-const ask = (over: Partial<PendingAction> = {}): PendingAction => ({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: NOW - 60_000, ...over });
+const ask = (over: Partial<PendingAction> = {}): PendingAction => ({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: NOW - 60_000, barred: null, ...over });
 
 function inbox(over: Partial<InboxData> = {}): InboxData {
   return { approvals: [], decisions: [], failures: [], suggestions: [], ...over };
@@ -58,6 +58,13 @@ describe("the one state a row, its pane and the page say", () => {
 });
 
 describe("an ask only its button decides", () => {
+  it("is one the host bars, by its kind, and one from a host that does not say", () => {
+    expect(buttonOnly(ask({ barred: { reason: "deletes a whole folder", category: "deletes" } }))).toMatch(/^It deletes or cancels something/);
+    expect(buttonOnly(ask({ barred: { reason: "schedules work that runs later without you", category: "permanent" } }))).toMatch(/for good/);
+    const { barred: _, ...older } = ask();
+    expect(buttonOnly(older)).toMatch(/does not say/);
+  });
+
   it("is one that places a secret or shows private data, however it says so", () => {
     expect(buttonOnly(ask({ tool: "secrets.fill" }))).toMatch(/secret/);
     expect(buttonOnly(ask({ tool: "clipboard.read" }))).toMatch(/secret/);
@@ -76,7 +83,7 @@ describe("an ask only its button decides", () => {
   });
 
   it("is one beyond Auto, and a handoff, which says it is done", () => {
-    expect(buttonOnly(ask({ beyondAuto: true }))).toMatch(/Auto/);
+    expect(buttonOnly(ask({ beyondAuto: true }))).toMatch(/on its own/);
     expect(buttonOnly(ask({ tool: "browser.handoff", args: "{}" }))).toMatch(/done/);
   });
 

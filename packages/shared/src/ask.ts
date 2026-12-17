@@ -28,6 +28,20 @@ export interface AskPlace {
   words: string;
 }
 
+/** What kind of thing puts an ask beyond what a chat's Auto, a saved yes or a key may decide. */
+export type AskBarCategory = "money" | "deletes" | "sends" | "permanent" | "access" | "other" | "unknown";
+
+/**
+ * Why an ask is decided only by a press of its button, whatever the chat's
+ * mode: the host's own rules, judged when the ask is listed. Null when the
+ * host judged it and found nothing; absent from an older host, which a
+ * surface reads as barred.
+ */
+export interface AskBar {
+  reason: string;
+  category: AskBarCategory;
+}
+
 /** An ask, as a card lays it out. */
 export interface AskView {
   /** What the call does, its ids named: one action, or what a run of them acts on. The card's title. */

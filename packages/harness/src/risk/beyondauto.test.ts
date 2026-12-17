@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressesIn, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep } from "./beyondauto.js";
+import { addressesIn, barCategoryOf, barOf, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep } from "./beyondauto.js";
 
 describe("beyondAutoByName", () => {
   it("names a tool that spends money, deletes or cancels", () => {
@@ -122,5 +122,39 @@ describe("checkoutVerdict", () => {
     expect(checkoutVerdict(["https://a.example/checkout"], undefined, false)).toMatch(/checkout/);
     expect(checkoutVerdict([], { text: "Pay now", cardField: false, payButton: true }, true)).toMatch(/reads like a checkout/);
     expect(checkoutVerdict([], { text: "Pay now", cardField: false }, true)).toBe(false);
+  });
+});
+
+const CONTAINED_BEYOND = "nothing narrower than the container holds the network";
+
+describe("barOf", () => {
+  it("bars money: a tool whose name pays, and a step on a checkout address", () => {
+    expect(barOf("mcp.shop.buy_now", {})).toEqual({ reason: "may spend money", category: "money" });
+    expect(barOf("browser.act", { open: "https://portal.example.com/checkout" })?.category).toBe("money");
+  });
+
+  it("bars deletes and sends by the tool's name", () => {
+    expect(barOf("mcp.drive.delete_file", {})?.category).toBe("deletes");
+    expect(barOf("mcp.mail.send_email", {})?.category).toBe("sends");
+  });
+
+  it("bars what KOS's own rules say never runs on its own", () => {
+    expect(barOf("cron.schedule", {})).toEqual({ reason: "schedules work that runs later without you", category: "permanent" });
+    expect(barOf("discord.access", {})?.category).toBe("access");
+  });
+
+  it("bars on the tool's own word, and on the reason an ask was held beyond Auto, by what they say", () => {
+    expect(barOf("files.write", {}, "replaces a file that is there")).toEqual({ reason: "replaces a file that is there", category: "deletes" });
+    expect(barOf("python.run", {}, CONTAINED_BEYOND)?.category).toBe("other");
+    expect(barOf("browser.act", {}, undefined, "asked though the chat is in Auto: acts on a page with a card field")?.category).toBe("money");
+  });
+
+  it("bars nothing a plain read or write says nothing about", () => {
+    expect(barOf("files.read", { path: "menus/weekend.md" })).toBeNull();
+    expect(barOf("shell.run", { command: "ls" })).toBeNull();
+  });
+
+  it("names a reason's kind by its words", () => {
+    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "other"]);
   });
 });

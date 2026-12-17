@@ -10,7 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -57,6 +57,7 @@ import { isUndone } from "./guarded.js";
 import { defaultFilesDeps, handleFilesRoute } from "./filesroutes.js";
 import { canReveal, hostOpener, reveal, type Opener } from "./reveal.js";
 import { hostFacts } from "./hostfacts.js";
+import { barOf } from "../risk/beyondauto.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
@@ -357,6 +358,8 @@ function conversationLabeller(
  */
 interface PendingCard extends Omit<PendingAction, "secret">, AskView {
   asksAlways?: true;
+  /** Why only its button decides it, whatever the chat's mode; null when nothing bars it. */
+  barred: AskBar | null;
   /** When it lapses if nobody decides, so every card can count down to it. */
   expiresAt: number;
   asker?: string;
@@ -382,6 +385,26 @@ function apiSurface(body: Record<string, unknown>): "cli" | "dashboard" {
   return body.via === "cli" ? "cli" : "dashboard";
 }
 
+/**
+ * Why an ask is decided only by its button, judged as it is listed by the
+ * same rules that hold it beyond Auto, whatever mode its chat is in: so a
+ * surface's keys never decide one that spends, deletes, sends or changes
+ * something for good. A tool KOS does not know, or one whose rules cannot
+ * be read here, is barred.
+ */
+function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
+  const parsed = parsedArgs(a.args);
+  const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, undefined, a.beyondAuto ? (a.reason ?? "") : undefined) ?? { reason: "a tool KOS does not know now", category: "unknown" };
+  let beyond: string | undefined;
+  try {
+    beyond = kernel.registry.classify(a.tool, input).beyondAuto;
+  } catch {
+    return { reason: "its rules could not be read for this ask", category: "unknown" };
+  }
+  return barOf(a.tool, input, beyond, a.beyondAuto ? (a.reason ?? "") : undefined);
+}
+
 function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const names = (kind: string, id: string): string | undefined => kernel.labelFor(kind, id);
   const where = kernel.actionHome(a.conversationId);
@@ -396,6 +419,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
     // It places a secret: asked about every time, never remembered.
     ...(asksAlways ? { asksAlways: true } : {}),
     asker: kernel.askerOf(a.conversationId)?.name,
+    barred: barredFor(kernel, a),
     expiresAt: a.requestedAt + kernel.behaviour().approvalExpiryHours * 3_600_000,
     summary: summarizeAction(a.tool, a.args, names, where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),

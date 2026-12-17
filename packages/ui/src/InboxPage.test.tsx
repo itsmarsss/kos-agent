@@ -42,11 +42,11 @@ function settle(): void {
 }
 
 const at = REAL_NOW();
-const ask = (over: Partial<PendingAction>): PendingAction => ({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", ...over });
+const ask = (over: Partial<PendingAction>): PendingAction => ({ id: 1, tool: "shell.run", args: '{"command":"ls"}', reason: "a command that may write", summary: "Run: ls", conversationId: "c1", requestedAt: at - 60_000, asker: "KOS", barred: null, ...over });
 const PLAIN = ask({ id: 31, title: "List the menus folder", requestedAt: at - 5 * 60_000 });
 const FILE = ask({ id: 32, tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", conversationId: "c2", requestedAt: at - 2 * 60_000 });
 const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", requestedAt: at - 3 * 60_000 });
-const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
+const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
 
 function inbox(over: Partial<InboxData> = {}): InboxData {
   return { approvals: [PLAIN, FILE, SECRET, SPEND], decisions: [], failures: [], suggestions: [], decided: { total: 0, latest: null }, ...over };
@@ -103,7 +103,10 @@ describe("what waits", () => {
     expect(within(kinds).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 7", "Approvals 4", "Memory 1", "Failures 1", "Ideas 1"]);
     fireEvent.click(within(kinds).getByRole("button", { name: /Memory/ }));
     expect(rowIds()).toEqual(["memory:7"]);
-    expect(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: /Waiting/ }).textContent).toBe("Waiting 7");
+    const pages = screen.getByRole("navigation", { name: "Inbox" });
+    expect(within(pages).getByRole("link", { name: /Waiting/ }).textContent).toBe("Waiting 7");
+    expect(within(pages).getByRole("link", { name: /Waiting/ }).getAttribute("aria-current")).toBe("page");
+    expect(within(pages).getByRole("link", { name: "Decided" }).getAttribute("href")).toBe("#/inbox/decided");
   });
 
   it("draws a model's words as text, cut to a line's worth", () => {
@@ -291,7 +294,11 @@ describe("an ask, open", () => {
     expect(rowOf("ask:32").classList.contains("is-open")).toBe(true);
     unmount();
     render(page(props({ highlight: 7 })));
-    await waitFor(() => expect(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Decided" }).getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Inbox" })).getByRole("link", { name: "Decided" }).getAttribute("aria-current")).toBe("page"));
+    cleanup();
+    // Its own address opens it.
+    render(page(props({ view: "decided" })));
+    expect(within(screen.getByRole("navigation", { name: "Inbox" })).getByRole("link", { name: "Decided" }).getAttribute("aria-current")).toBe("page");
   });
 
   it("offers KOS's browser for a handoff there, and not for one in the owner's Chrome", () => {

@@ -1,3 +1,5 @@
+import type { AskBar, AskBarCategory } from "@kos/shared";
+
 import type { RiskAssessment } from "./tiers.js";
 
 /**
@@ -21,14 +23,19 @@ const SENDS = /(^|[^a-z])(send|post|message|email|mail|reply|publish|tweet|comme
  */
 export const CONTAINED_BEYOND_AUTO = "nothing narrower than the container holds the network";
 
-/** Why Auto does not cover a tool by this name (one KOS did not write: an MCP server's), or false. */
-export function beyondAutoByName(name: string): string | false {
+/** Why Auto does not cover a tool by this name, and what kind of thing it is, or null. */
+function barByName(name: string): AskBar | null {
   // Words split where camelCase joins them: removeLabel reads as remove_label, sendMoney as send_money.
   const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-  if (PAYS.test(words)) return "may spend money";
-  if (DELETES.test(words)) return "may delete or cancel something outside the workspace";
-  if (SENDS.test(words)) return "may send or publish something others see";
-  return false;
+  if (PAYS.test(words)) return { reason: "may spend money", category: "money" };
+  if (DELETES.test(words)) return { reason: "may delete or cancel something outside the workspace", category: "deletes" };
+  if (SENDS.test(words)) return { reason: "may send or publish something others see", category: "sends" };
+  return null;
+}
+
+/** Why Auto does not cover a tool by this name (one KOS did not write: an MCP server's), or false. */
+export function beyondAutoByName(name: string): string | false {
+  return barByName(name)?.reason ?? false;
 }
 
 /**
@@ -182,4 +189,38 @@ export function addressesIn(input: unknown): string[] {
   };
   walk(input);
   return out;
+}
+
+/** The kind of thing a rule's words say a call does, for a reason that came with no kind of its own. */
+export function barCategoryOf(reason: string): AskBarCategory {
+  const r = reason.toLowerCase();
+  if (/spend|money|pay|checkout|card field|purchase/.test(r)) return "money";
+  if (/delet|remov|replac|overwrit|cancel|destroy|wipe|prune|throws work away|force-push/.test(r)) return "deletes";
+  if (/send|messag|publish|post|share|someone besides|in public/.test(r)) return "sends";
+  if (/who may see|access|people besides you/.test(r)) return "access";
+  if (/for good|commits|part of kos|module|schedul|keeps running|on its own|without you/.test(r)) return "permanent";
+  return "other";
+}
+
+/**
+ * Why an ask is decided only by its button, whatever the chat's mode: a
+ * checkout among the addresses it opens, a tool whose name pays, deletes or
+ * sends, KOS's own rules for what never runs on its own, the tool's own
+ * word (`beyond`, from its ToolRisk), and what was said when it was asked
+ * (`asked`, the stored reason of an ask held beyond Auto). Null when none
+ * holds. The page a browser step acts on (card fields, a payment frame) is
+ * not read here: it is read live when the call runs, not when it is listed.
+ */
+export function barOf(tool: string, input: Record<string, unknown>, beyond?: string | false, asked?: string): AskBar | null {
+  const checkout = looksLikeCheckout(addressesIn(input), undefined);
+  if (checkout) return { reason: checkout, category: "money" };
+  const named = barByName(tool);
+  if (named) return named;
+  const permanent = PERMANENT[tool];
+  if (permanent) return { reason: permanent, category: "permanent" };
+  const rule = beyondAutoRule(tool, input);
+  if (rule) return { reason: rule, category: barCategoryOf(rule) };
+  if (beyond) return { reason: beyond, category: barCategoryOf(beyond) };
+  if (asked !== undefined) return { reason: asked || "beyond what Auto covers", category: barCategoryOf(asked) };
+  return null;
 }

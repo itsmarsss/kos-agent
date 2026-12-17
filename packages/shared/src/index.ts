@@ -123,6 +123,8 @@ export {
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
   DETACHED_WORDS,
+  type AskBar,
+  type AskBarCategory,
   type AskDetached,
   type AskInput,
   type AskPlace,
