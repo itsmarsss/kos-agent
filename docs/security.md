@@ -883,21 +883,25 @@ are held to what a click on the card is held to, and more:
   through the card's own guard (`pressRef`: one decision per card,
   `useSteadyPress`, which also counts from the card's first render, no yes
   where none is drawn or a code is not typed). A key held down acts once.
-- **Never what the host bars.** Every listed ask carries `barred` from the
-  host (`barOf`, `kernel/server.ts` `barredFor`), judged when it is listed,
-  whatever the chat's mode: a checkout among the addresses it opens, a
-  tool whose name pays, deletes or sends, KOS's own permanent and access
-  rules, the tool's own `beyondAuto` (ToolRisk), and the reason an ask was
-  held beyond Auto, each with a category (`money`, `deletes`, `sends`,
-  `permanent`, `access`, `other`, `unknown`). The stored `beyondAuto` flag
-  only says an ask was asked in Auto; the category says what it does. a
-  and d approve only an ask the host positively judged unbarred
-  (`barred: null`): a tool the host does not know, rules that cannot be
-  read, or an older host that sends no `barred` are the button's. Asks that
-  place a secret or show private data, and handoffs, are the button's too.
-  The dashboard's words-and-amounts check (paying words, a checkout, an
-  amount) stays as a second net: a best-effort net that misses what it
-  does not name, never the line itself.
+- **Only what the host knows is safe.** Every listed ask carries `barred`
+  from the host (`barOf`, an allow-list, joined in `kernel/server.ts`
+  `barredFor`). A key may decide an ask only when `barred` is null, and it
+  is null only for a call `KEYABLE` names, judged so by the asking turn
+  itself: a file written, edited, made or read inside the turn's own
+  folder with nothing replaced; a shell line every program of which reads
+  or builds (`risk/shellauto.ts`), judged in the turn's home; an http GET or
+  HEAD with no body. The turn's judgment (what is beyond Auto, whether it
+  reached past its folder, what the page said of a checkout) is kept on the
+  ask whatever the chat's mode (`pending_actions.assessed`), since a read
+  outside the turn misjudges path rules; the tool's rule read again at list
+  time is a second look, never the only one. Everything else is barred:
+  every step on a page, every server's tool, every tool KOS does not know
+  or whose rules cannot be read, and every ask raised before the judgment
+  was kept, each with the most specific reason that can be told
+  (`secret`, `money`, `deletes`, `sends`, `permanent`, `access`, `other`,
+  `unknown`). Secrets are inside `barred` (`secret`), so a surface reading
+  `barred` alone never decides one from a key; an older host that sends no
+  `barred` gets no key at all.
 - **Never past its time.** An ask past `expiresAt` takes no key, no press on
   its card, and the host refuses a yes or a no on it (`Decisions`,
   `lapsesAt`), lapsing it on the spot rather than running it late. A
@@ -914,10 +918,20 @@ are held to what a click on the card is held to, and more:
   purpose that lies cannot rename the act. Titles, reasons, errors and
   suggestions are drawn as text.
 
-Follow-up: the page a browser step acts on (card fields, a payment frame,
-a button that pays) is read live when the call would run, not when it is
-listed, so `barred` does not see it. Stamp that look on the ask when it is
-raised (a column and a migration) and read it into `barred`.
+Gaps, with defenses ranked:
+
+1. The allow-list is the guard. What it names is only as safe as the
+   rules that judge it in the turn (a shell program wrongly on the read
+   list, a path rule with a hole); each entry is in `KEYABLE` with a test.
+2. The words-and-amounts check in the dashboard (paying words, a checkout,
+   an amount) is a second net: a best-effort net that misses what it does
+   not name, never the line itself.
+3. The page a browser step acts on is read when the ask is raised and kept
+   (`assessed.checkout`); a page that changes after that is not seen. Every
+   browser step is barred anyway, so this only sharpens the pane's line.
+4. Other surfaces (Discord, the phone, KOS for Mac and Chrome) do not read
+   `barred` yet; they keep their own secret and private-data checks
+   (`usesSecret`, `asksAlways`) and decide only by a press.
 
 ## Prompt injection
 
