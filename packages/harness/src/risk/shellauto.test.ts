@@ -244,17 +244,29 @@ describe("which shell lines a chat's Auto runs", () => {
       "git --upload-pack=sh ls-files",
       "git log --textconv",
       "find . -newer x -exec sh {} ;",
+      "sort --compress=sh big.txt",
+      "sort --compress-prog=sh big.txt",
+      "file --comp -m mymagic",
+      "file -z a.gz",
+      "file -Z a.gz",
+      "tail --foll log.txt",
+      "tail -5f log.txt",
+      "tail -10F log.txt",
+      "rg --pre-g '*.pdf' foo",
+      "git clone -u sh repo",
     ]) {
       expect(beyond(line), line).not.toBe(false);
     }
   });
 
   it("bars a line that writes into git's own folder, where config and hooks run next", () => {
-    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit"]) {
+    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit", "echo x > .GIT/config", "cp -t .Git/hooks scratch/h", "mv --target-directory=.git/hooks scratch/h"]) {
       expect(beyond(line), line).toMatch(/git's own folder/);
     }
     expect(beyond("find . -newer x -print")).toBe(false);
     expect(beyond("rg -n foo src")).toBe(false);
     expect(beyond("tail -n 20 log.txt")).toBe(false);
+    expect(beyond("git add -u")).toBe(false);
+    expect(beyond("sort -o out.txt in.txt")).toBe(false);
   });
 });

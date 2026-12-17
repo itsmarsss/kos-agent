@@ -1,5 +1,7 @@
 import { posix } from "node:path";
 
+import { foldName } from "../kernel/files.js";
+
 /**
  * Which shell lines a chat's Auto may run unasked: an allow-list, not a
  * deny-list. A line is covered only when every program in it (through
@@ -177,7 +179,12 @@ function writesOf(words: string[]): { path: string; truncates: boolean }[] {
     }
     if (program === "uniq" && operands.length >= 2) out.push({ path: operands[1]!, truncates: true });
   }
-  if ((program === "cp" || program === "mv") && operands.length >= 2) out.push({ path: operands.at(-1)!, truncates: true });
+  if (program === "cp" || program === "mv") {
+    // -t dir and --target-directory=dir name where they write, before the sources.
+    const into = valuesOf(args, ["-t", "--target-directory"]);
+    for (const dir of into) out.push({ path: dir, truncates: true });
+    if (!into.length && operands.length >= 2) out.push({ path: operands.at(-1)!, truncates: true });
+  }
   return out;
 }
 
@@ -186,17 +193,29 @@ const SAFE_ASSIGNMENTS = /^(CI|NODE_ENV|FORCE_COLOR|NO_COLOR|TZ|LANG|LC_[A-Z_]+|
 
 /** Programs that read, and nothing else, however they are called. */
 const READS = new Set(["ls", "cat", "head", "tail", "grep", "egrep", "fgrep", "rg", "wc", "sort", "uniq", "diff", "echo", "printf", "pwd", "true", "false", "test", "[", "which", "file", "stat", "du", "df", "date", "basename", "dirname", "realpath", "tr", "cut", "nl", "tree", "cmp", "comm"]);
-/** Whether an argument is one of these options, however its value is joined to it: --pre x, --pre=x, -z. */
+/**
+ * Whether an argument is one of these options, however it is spelled: --pre x,
+ * --pre=x, -z, a short one among others (-nz), and a long one cut to any
+ * prefix of three letters or more, as getopt takes it (--compress= for
+ * --compress-program, --foll for --follow).
+ */
 function hasOption(args: readonly string[], names: readonly string[]): boolean {
-  return args.some((a) => names.some((n) => a === n || a.startsWith(`${n}=`) || (/^-[A-Za-z]$/.test(n) && /^-[A-Za-z]+$/.test(a) && a.includes(n[1]!))));
+  return args.some((a) =>
+    names.some((n) => {
+      if (/^-[A-Za-z]$/.test(n)) return a === n || (/^-[A-Za-z]+$/.test(a) && a.includes(n[1]!));
+      const given = a.startsWith("--") ? a.slice(2).split("=")[0]! : "";
+      return given.length >= 3 && n.slice(2).startsWith(given);
+    }),
+  );
 }
 
 /** The options of a reading program that make it run another, write, or never end: each bars the line. */
 const READ_OPTIONS_BEYOND: Readonly<Record<string, (args: readonly string[]) => string | false>> = {
   rg: (args) => (hasOption(args, ["--pre", "--pre-glob"]) ? "rg running a preprocessor program" : hasOption(args, ["--search-zip", "-z"]) ? "rg running decompression programs" : false),
   sort: (args) => (hasOption(args, ["--compress-program"]) ? "sort running a compression program" : false),
-  file: (args) => (hasOption(args, ["-C", "--compile"]) ? "file compiling a magic file, which writes one" : false),
-  tail: (args) => (hasOption(args, ["-f", "-F", "--follow", "--retry"]) ? "tail following a file, which never ends" : false),
+  file: (args) => (hasOption(args, ["-C", "--compile"]) ? "file compiling a magic file, which writes one" : hasOption(args, ["-z", "-Z", "--uncompress", "--uncompress-noreport"]) ? "file running decompression programs" : false),
+  // -5f and -10F follow too: tail's old form, a count and the letter.
+  tail: (args) => (hasOption(args, ["-f", "-F", "--follow", "--retry"]) || args.some((a) => /^-\d+[fF]$/.test(a)) ? "tail following a file, which never ends" : false),
 };
 
 /** Programs that build or test the workspace, called plainly. */
@@ -247,7 +266,8 @@ function callBeyond(call: Call): string | false {
       if (sub === "commit" && args.includes("--amend")) return "git commit --amend, which rewrites a commit";
       if (sub === "switch" && args.some((a) => a === "--orphan" || a === "-C" || a === "--force-create")) return "git switch that resets a branch or starts one with no history";
       if (args.includes("--ext-diff")) return "git running an external diff program";
-      if (args.some((a) => /^--(upload-pack|receive-pack|exec|config|textconv)(=|$)/.test(a) || a === "-u")) return "git with a program or config set on the line";
+      // -u is upload-pack only to the commands that reach another repository; to add and commit it is --update.
+      if (args.some((a) => /^--(upload-pack|receive-pack|exec|config|textconv)(=|$)/.test(a)) || (["clone", "archive", "fetch", "ls-remote"].includes(sub ?? "") && args.includes("-u"))) return "git with a program or config set on the line";
       if (args.some((a) => a === "--output" || a.startsWith("--output=")) || (["diff", "show", "log"].includes(sub ?? "") && args.some((a) => /^-o/.test(a)))) return "git writing its output to a file";
       return sub && GIT_OK.has(sub) ? false : `git ${sub ?? ""}, which a chat's Auto does not run unasked`.replace("  ", " ");
     }
@@ -320,7 +340,7 @@ export function shellBeyondAuto(line: string, overwrites: (path: string) => bool
       if (path === "/dev/null" || path === "/dev/stdout" || path === "/dev/stderr") continue;
       if (!inWorkspace(path)) return `writes ${path}, outside the workspace`;
       // git's own folder holds config and hooks git runs: a line that writes there changes what runs next.
-      if ((homeRest(path) ?? path).split("/").includes(".git")) return `writes ${path}, inside git's own folder`;
+      if ((homeRest(path) ?? path).split("/").some((part) => foldName(part) === ".git")) return `writes ${path}, inside git's own folder`;
       if (truncates && overwrites(homeRest(path) ?? posix.join(cwd, path))) return `overwrites ${path}`;
     }
     const beyond = callBeyond(words);
