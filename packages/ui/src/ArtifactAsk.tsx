@@ -178,9 +178,9 @@ export function ArtifactAsk({ record, chatName, chatId, picking, onPicking, pick
     api.askArtifact(record.id, text, picked?.anchor ?? null).then(
       (res) => {
         // Heard a moment longer, then no more: a later change by the same chat is another turn's.
-        if (asked.current?.ask === ask) asked.current = { chat: res.chat, until: Date.now() + ASK_GRACE_MS, request, ask };
+        if (asked.current?.ask === ask) asked.current = { chat: typeof res?.chat === "string" ? res.chat : chatId, until: Date.now() + ASK_GRACE_MS, request, ask };
         // Said only while the bar still waits on it: a change stands; after the owner's Undo, the reply is said as undone.
-        const reply = res.reply.trim().slice(0, REPLY_MAX) || "KOS answered in the chat.";
+        const reply = String(res?.reply ?? "").trim().slice(0, REPLY_MAX) || "KOS answered in the chat.";
         setSaid((was) => (was?.state === "working" ? { state: "replied", text: reply, request } : was?.state === "undone" ? { state: "replied", text: `${reply} (undone)`, request } : was));
       },
       (err: unknown) => {

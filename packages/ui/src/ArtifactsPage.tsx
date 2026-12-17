@@ -664,13 +664,13 @@ export function ArtifactViewer({
     // Only the newest read counts: an older answer arriving late is dropped.
     const seq = ++reads.current;
     const mine = (now: Picked | undefined): boolean => seq === reads.current && !!now && sameAnchor(now.anchor, anchor);
-    api.anchorPlace(id, anchor).then(
-      (place) => setPicked((now) => (mine(now) ? { anchor, place } : now)),
+    api
+      .anchorPlace(id, anchor)
+      .then((place) => setPicked((now) => (mine(now) ? { anchor, place } : now)))
       // Removed only on the server's word that the artifact no longer holds it; a failed read keeps the chip as it was.
-      (err: unknown) => {
+      .catch((err: unknown) => {
         if (err instanceof HttpError && err.status === 404) setPicked((now) => (mine(now) ? { anchor, place: { label: now!.place?.label ?? "The part picked", path: now!.place?.path ?? "", present: false } } : now));
-      },
-    );
+      });
   };
   // The owner picked a part: its words, and their words next, in the bar.
   const pick = (anchor: PartAnchor | null): void => {
@@ -755,7 +755,12 @@ export function ArtifactViewer({
   }, [picking]);
   // How many comments are open, for the page bar before the panel opens; read again as they change.
   useEffect(() => {
-    const count = (): void => void api.notes(id).then((all) => setNoteCount(all.filter((n) => n.resolvedAt === undefined).length), () => undefined);
+    // An answer that is no list counts as none; a failed read leaves the count as it was.
+    const count = (): void =>
+      void api
+        .notes(id)
+        .then((all) => setNoteCount(Array.isArray(all) ? all.filter((n) => n.resolvedAt === undefined).length : 0))
+        .catch(() => undefined);
     count();
     return socket.watch("artifacts", {}, (m) => {
       const event = m as { type?: string; id?: string };

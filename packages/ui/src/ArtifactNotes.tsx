@@ -64,13 +64,14 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   const [late, setLate] = useState<ReadonlyMap<number, number>>(new Map());
 
   const load = useCallback((): void => {
-    api.notes(id).then(
-      (got) => {
-        setNotes(got);
+    api
+      .notes(id)
+      .then((got) => {
+        // An answer that is no list is no comments.
+        setNotes(Array.isArray(got) ? got : []);
         setError(undefined);
-      },
-      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
-    );
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }, [id]);
   useEffect(load, [load]);
   // Written, answered or resolved anywhere (KOS's reply included), and each new version, whose parts a comment may be on.
@@ -123,10 +124,13 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   const add = (): void => {
     const text = draft.trim();
     if (!text) return;
-    api.addNote(id, text, picked?.anchor ?? null).then((sent) => {
-      setDraft("");
-      wrote(sent);
-    }, failed);
+    api
+      .addNote(id, text, picked?.anchor ?? null)
+      .then((sent) => {
+        setDraft("");
+        wrote(sent);
+      })
+      .catch(failed);
   };
 
   const shown = showResolved ? [...open, ...resolved] : open;
@@ -240,10 +244,13 @@ function NoteCard({
   const send = (): void => {
     const text = reply.trim();
     if (!text) return;
-    api.replyNote(artifact, note.id, text).then((sent) => {
-      setReply("");
-      onWrote(sent);
-    }, onFailed);
+    api
+      .replyNote(artifact, note.id, text)
+      .then((sent) => {
+        setReply("");
+        onWrote(sent);
+      })
+      .catch(onFailed);
   };
   return (
     <li className={`artifact-note${done ? " is-resolved" : ""}${active ? " is-active" : ""}`}>
@@ -313,7 +320,7 @@ function NoteCard({
               className={`btn btn--sm${answered ? "" : " btn--primary"}`}
               title={waiting === "working" ? "KOS is working on this comment" : "Send this comment to KOS, pinned where it is"}
               disabled={waiting === "working"}
-              onClick={() => api.askNote(artifact, note.id).then(onWrote, onFailed)}
+              onClick={() => api.askNote(artifact, note.id).then(onWrote).catch(onFailed)}
             >
               {waiting === "working" ? "Working" : "Do it"}
             </button>
@@ -321,14 +328,14 @@ function NoteCard({
         </form>
       )}
       <div className="artifact-note-acts">
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => api.resolveNote(artifact, note.id, !done).then(onWrote, onFailed)}>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={() => api.resolveNote(artifact, note.id, !done).then(onWrote).catch(onFailed)}>
           {done ? "Reopen" : "Resolve"}
         </button>
         <ConfirmButton
           label="Delete"
           text="Delete this comment and its replies?"
           className="btn btn--ghost btn--sm"
-          onConfirm={() => api.deleteNote(artifact, note.id).then(() => onDeleted(note.id), onFailed)}
+          onConfirm={() => api.deleteNote(artifact, note.id).then(() => onDeleted(note.id)).catch(onFailed)}
         />
       </div>
     </li>
