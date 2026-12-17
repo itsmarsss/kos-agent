@@ -429,7 +429,7 @@ could have triggered.
 | Dec 16 | memory-claims | M | A line withheld by one claim's forget still showed in another claim's trace that cited it. | Every evidence read goes through the log's own read, which leaves withheld lines out. |
 | Dec 16 | memory-claims | M | Undoing the older of two forgets of one key first brought the older claim back, and the newer one was swept. | A hold comes back only where no newer claim exists under its key: a later one, held or not, or any live one (a rename keeps its id); otherwise its Undo is spent and the newer one's own Undo still works. |
 | Dec 17 | memory-claims | M | A new key normaliser changed keys that already existed (accented names, keys cut at 60), so the model's remember duplicated and forget missed. | One normaliser for every writer, outside apps included: the old rule, unchanged for every name it ever keyed; only a name with no ASCII letter or digit is kept by its own letters. A page's claim line names a key exactly as it normalises. |
-| Dec 17 | memory-claims | M | A rename onto a name with archived versions mixed them into the moved claim's history. | Refused, saying the name has earlier versions. |
+| Dec 17 | memory-claims | M | A rename onto a name with archived versions mixed them into the moved claim's history. | Refused, saying the name has earlier versions. The check skips claims in a forget hold: safe, since that hold's Undo then finds a claim under the name and brings nothing back. |
 
 ## Connected accounts
 
