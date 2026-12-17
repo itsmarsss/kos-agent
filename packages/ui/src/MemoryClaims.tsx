@@ -23,8 +23,8 @@ import {
   usePaneMode,
   When,
   type ChipOption,
-  type ListChoice,
   type OverflowItem,
+  type SubPages,
 } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
@@ -55,7 +55,7 @@ import { Select } from "./Select.js";
 
 export interface MemoryClaimsProps {
   /** The sub-pages, for the FilterBar's first control. */
-  pages: ListChoice<string>;
+  pages: SubPages;
   /** The PageBar's ⋯: where memory's upkeep lives now. */
   menu: OverflowItem[];
   projectNames?: ReadonlyMap<string, string>;

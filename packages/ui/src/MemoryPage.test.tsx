@@ -79,10 +79,15 @@ describe("the Memory page", () => {
   it("has three sub-pages, and sends an old tab's settings to Settings, Memory", async () => {
     vi.spyOn(api, "crons").mockResolvedValue([]);
     await page();
-    const subs = screen.getByRole("group", { name: "Memory" });
-    expect(within(subs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Claims", "Notes", "Conversations"]);
-    fireEvent.click(within(subs).getByRole("button", { name: "Notes" }));
+    const subs = screen.getByRole("navigation", { name: "Memory" });
+    expect(within(subs).getAllByRole("link").map((b) => [b.textContent, b.getAttribute("href"), b.getAttribute("aria-current")])).toEqual([
+      ["Claims", "#/memory?tab=claims", "page"],
+      ["Notes", "#/memory?tab=pages", null],
+      ["Conversations", "#/memory?tab=log", null],
+    ]);
+    fireEvent.click(within(subs).getByRole("link", { name: "Notes" }));
     expect(window.location.hash).toBe("#/memory?tab=pages");
+    expect(within(screen.getByRole("navigation", { name: "Memory" })).getByRole("link", { name: "Notes" }).getAttribute("aria-current")).toBe("page");
     expect(["claims", "decisions", "pages", "log", "jobs", "callers", undefined].map(subPageOf)).toEqual(["claims", "claims", "pages", "log", "settings", "settings", "claims"]);
   });
 

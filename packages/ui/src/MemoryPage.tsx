@@ -18,8 +18,8 @@ import {
   useListKeys,
   usePaneMode,
   When,
-  type ListChoice,
   type OverflowItem,
+  type SubPages,
 } from "@kos/kit";
 import { slugWords } from "@kos/shared";
 
@@ -71,12 +71,21 @@ export function MemoryPage({ conversations = [], projectNames, onChanged }: { co
     if (at === "settings") window.location.replace(SETTINGS);
     else setSub(at);
   }, [asked]);
-  /** The sub-page goes on the address in this entry's place, so Back from a page opened here comes back to it; a turn's claims are left behind. */
-  const choose = (next: SubPage): void => {
-    history.replaceState(history.state, "", `${hrefFor({ name: "memory" })}?tab=${next}`);
-    setSub(next);
+  /**
+   * Each sub-page is a link to its address; a plain press puts it on the
+   * address in this entry's place, so Back from a page opened here comes back
+   * to it, and a turn's claims are left behind. A new tab is the browser's.
+   */
+  const pages: SubPages = {
+    label: "Memory",
+    current: sub,
+    pages: SUBPAGES.map(([id, label]) => ({ id, label, href: `${hrefFor({ name: "memory" })}?tab=${id}` })),
+    onGo: (href) => {
+      history.replaceState(history.state, "", href);
+      const at = subPageOf(new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("tab") ?? undefined);
+      if (at !== "settings") setSub(at);
+    },
   };
-  const pages: ListChoice<string> = { options: SUBPAGES, value: sub, onChange: (v) => choose(v as SubPage), label: "Memory" };
   const menu: OverflowItem[] = [{ label: "Upkeep and other apps", hint: "Memory's schedules and the apps that share it, in Settings", act: () => (window.location.hash = SETTINGS) }];
   if (sub === "pages") return <MemoryNotes pages={pages} menu={menu} {...(projectNames ? { projectNames } : {})} />;
   if (sub === "log") return <MemoryLog pages={pages} menu={menu} titles={titles} {...(projectNames ? { projectNames } : {})} />;
@@ -84,7 +93,7 @@ export function MemoryPage({ conversations = [], projectNames, onChanged }: { co
 }
 
 interface SubPageProps {
-  pages: ListChoice<string>;
+  pages: SubPages;
   menu: OverflowItem[];
   projectNames?: ReadonlyMap<string, string>;
 }
