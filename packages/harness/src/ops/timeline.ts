@@ -42,6 +42,10 @@ export interface TimelineStep {
   isError: boolean;
   /** What went wrong, cut to a line's worth: the whole is the call's own. */
   error?: string;
+  /** The ask whose yes ran it, when one did. */
+  approvalId?: number;
+  /** The chat it was made in, when it was. */
+  conversationId?: string;
   createdAt: number;
 }
 
@@ -110,7 +114,7 @@ function innerOf(db: Db, roots: readonly number[]): Map<number, RunRecord[]> {
   return out;
 }
 
-const STEP_COLUMNS = `a.id, a.tool, a.args, a.is_error, substr(a.result, 1, ${STEP_ERROR_MAX * 2}) AS result, a.created_at`;
+const STEP_COLUMNS = `a.id, a.tool, a.args, a.is_error, substr(a.result, 1, ${STEP_ERROR_MAX * 2}) AS result, a.created_at, a.approval_id, a.conversation_id`;
 /** How many of a thread's newest runs before a call are looked at to place it: a run further back holding it is rare, and its call is then listed outside a run, never lost. */
 export const OWNER_LOOK = 4;
 
@@ -241,6 +245,8 @@ interface StepRow {
   is_error: number;
   result: string;
   created_at: number;
+  approval_id: number | null;
+  conversation_id: string | null;
 }
 
 const toStep = (s: StepRow): TimelineStep => {
@@ -253,6 +259,8 @@ const toStep = (s: StepRow): TimelineStep => {
     ...(line.detail ? { detail: line.detail } : {}),
     isError: s.is_error === 1,
     ...(error ? { error: error.length > STEP_ERROR_MAX ? `${error.slice(0, STEP_ERROR_MAX - 1)}…` : error } : {}),
+    ...(s.approval_id !== null ? { approvalId: s.approval_id } : {}),
+    ...(s.conversation_id !== null ? { conversationId: s.conversation_id } : {}),
     createdAt: s.created_at,
   };
 };
@@ -261,7 +269,7 @@ const toStep = (s: StepRow): TimelineStep => {
 function readSteps(db: Db, union: string, params: Record<string, unknown>, limit: number): { steps: TimelineStep[]; total: number } {
   const total = (db.prepare(`SELECT COUNT(DISTINCT id) AS n FROM (${union})`).get(params) as { n: number }).n;
   // One row a call: a call kept with one inner run's id and owned by none is listed once.
-  const steps = db.prepare(`SELECT id, MIN(run_id) AS run_id, tool, args, is_error, result, created_at FROM (${union}) GROUP BY id ORDER BY id LIMIT @limit`).all({ ...params, limit }) as StepRow[];
+  const steps = db.prepare(`SELECT id, MIN(run_id) AS run_id, tool, args, is_error, result, created_at, approval_id, conversation_id FROM (${union}) GROUP BY id ORDER BY id LIMIT @limit`).all({ ...params, limit }) as StepRow[];
   return { steps: steps.map(toStep), total };
 }
 

@@ -1104,6 +1104,14 @@ export async function handleApiRequest(
     return ok(a.status === "pending" ? pendingView(kernel, a) : decidedView(kernel, a));
   }
 
+  if (method === "POST" && path === "/api/approvals/again") {
+    // An approved ask whose run failed, asked again: back in the Inbox, waiting on the owner's yes, never run without it.
+    const id = typeof body.id === "number" ? body.id : NaN;
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    const action = kernel.approvals.again(id);
+    return action ? ok(pendingView(kernel, action)) : { status: 404, body: { error: "no approved ask with that id" } };
+  }
+
   if (method === "GET" && path === "/api/approvals") {
     // With the ids named, so the inbox says #leetcode where the arguments say an id.
     return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a)));

@@ -944,9 +944,12 @@ describe("handleApiRequest", () => {
     expect((await get("/api/runs/steps?id=999999")).status).toBe(404);
     expect(((await get(`/api/runs/steps?id=${run}`)).body as { total: number }).total).toBe(1);
     expect((await get("/api/runs/loose?from=0&to=10&origin=someone")).status).toBe(400);
+    const again = (id: unknown) => handleApiRequest(kernel, { method: "POST", path: "/api/approvals/again", body: { id } });
+    expect((await again("x")).status).toBe(400);
+    expect((await again(999_999)).status).toBe(404);
     expect((await get("/api/runs/loose?from=10&to=10&origin=you")).status).toBe(400);
     expect((await get(`/api/runs/loose?from=0&to=${32 * 86_400_000}&origin=you`)).status).toBe(400);
-    expect(((await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=you`)).body as { steps: { title: string }[] }).steps.map((s) => s.title)).toEqual(["Work with files"]);
+    expect(((await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=you`)).body as { steps: { title: string }[] }).steps.map((s) => s.title)).toEqual(["Show a file in Finder"]);
   });
 
   it("lists skills and lets the owner switch one off and on", async () => {

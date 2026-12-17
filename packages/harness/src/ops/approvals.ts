@@ -426,6 +426,20 @@ export class ApprovalQueue {
   }
 
   /**
+   * An approved ask, asked again: a copy waiting on the owner as it was
+   * asked, its run and its chat with it, that nothing waits on. Never run
+   * until it is said yes to again. Undefined for no such ask, or one that
+   * was not approved.
+   */
+  again(id: number): PendingAction | undefined {
+    const was = this.get(id);
+    if (was?.status !== "approved") return undefined;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id`;
+    const info = this.db.prepare(`INSERT INTO pending_actions (${kept}, requested_at) SELECT ${kept}, ? FROM pending_actions WHERE id = ?`).run(this.now(), id);
+    return this.get(Number(info.lastInsertRowid));
+  }
+
+  /**
    * What was decided, newest first, a page at a time: approved, denied or
    * lapsed, so a reference to an old ask still lands.
    *

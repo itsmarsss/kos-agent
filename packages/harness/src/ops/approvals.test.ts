@@ -56,6 +56,17 @@ describe("ApprovalQueue", () => {
     expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false, runId: null });
   });
 
+  it("asks an approved ask again as a new one waiting on the owner, and nothing else", () => {
+    const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true });
+    expect(queue.again(asked.id)).toBeUndefined();
+    queue.approve(asked.id, "owner", { via: "dashboard" });
+    const again = queue.again(asked.id)!;
+    expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: false, decidedAt: null });
+    expect(again.id).not.toBe(asked.id);
+    expect(queue.pending().map((a) => a.id)).toEqual([again.id]);
+    expect(queue.again(999)).toBeUndefined();
+  });
+
   it("keeps the run whose call asked, and none for an ask outside a run", () => {
     expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky", runId: 41 }).runId).toBe(41);
     expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" }).runId).toBeNull();
