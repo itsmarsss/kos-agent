@@ -18,7 +18,7 @@ export interface AskLabelInput {
 }
 
 /** A file tool's act as a verb. */
-const FILE_VERBS: Readonly<Record<string, string>> = { delete: "Delete", rm: "Delete", remove: "Delete", trash: "Delete", write: "Write", edit: "Edit", move: "Move", read: "Read", copy: "Copy" };
+const FILE_VERBS: Readonly<Record<string, string>> = { delete: "Delete", rm: "Delete", remove: "Delete", trash: "Delete", write: "Write", edit: "Edit", move: "Move", mv: "Move", read: "Read", copy: "Copy", cp: "Copy", mkdir: "Make folder", ls: "List" };
 
 /** The longest a name runs before it is cut. */
 const MAX = 72;
