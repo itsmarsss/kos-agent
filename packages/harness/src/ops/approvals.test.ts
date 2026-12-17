@@ -60,12 +60,16 @@ describe("ApprovalQueue", () => {
     const taint = [{ kind: "page" as const, where: "portal.example.com" }];
     const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true });
     queue.approve(asked.id, "owner", { via: "dashboard" });
-    expect(queue.pendingCopyOf(asked.id)).toBeUndefined();
+    expect(queue.copyOf(asked.id)).toBeUndefined();
     const again = queue.again(asked.id)!;
     expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, againOf: asked.id, decidedAt: null });
     // A turn held for the first; none holds the copy.
     expect(again.detachedAt).not.toBeNull();
-    expect(queue.pendingCopyOf(asked.id)?.id).toBe(again.id);
+    expect(queue.copyOf(asked.id)?.id).toBe(again.id);
+    expect(queue.firstAskedAt(again.id)).toBe(asked.requestedAt);
+    // Said yes to, the copy still counts: the first is not asked again.
+    queue.approve(again.id, "owner", { via: "dashboard" });
+    expect(queue.copyOf(asked.id)?.id).toBe(again.id);
     const unwaited = queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" });
     queue.approve(unwaited.id, "owner", { via: "dashboard" });
     expect(queue.again(unwaited.id)).toMatchObject({ waits: false, detachedAt: null });

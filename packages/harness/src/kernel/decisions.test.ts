@@ -28,17 +28,21 @@ function deps(action: PendingAction | undefined, awaited: boolean, over: Partial
 }
 
 describe("asking an approved ask again", () => {
-  it("only for one whose run failed, never a secret's, never one that would lapse with nobody waiting, never twice at once", () => {
+  it("only for one whose run failed, never a secret's, never one that would lapse with nobody waiting, never while a copy waits or was said yes to", () => {
     const yes = pending({ status: "approved", waits: false });
-    expect(askAgainRefusal(yes, undefined, "failed", false)).toBeNull();
-    expect(askAgainRefusal(pending({ status: "denied" }), undefined, "failed", false)).toMatch(/said yes to/);
-    expect(askAgainRefusal(yes, undefined, "ok", false)).toMatch(/did not fail/);
-    expect(askAgainRefusal(yes, undefined, undefined, false)).toMatch(/did not fail/);
-    expect(askAgainRefusal(pending({ status: "approved", tool: "secrets.fill" }), undefined, "failed", false)).toMatch(/secret/);
+    expect(askAgainRefusal(yes, undefined, "failed", undefined)).toBeNull();
+    expect(askAgainRefusal(pending({ status: "denied" }), undefined, "failed", undefined)).toMatch(/said yes to/);
+    expect(askAgainRefusal(yes, undefined, "ok", undefined)).toMatch(/did not fail/);
+    expect(askAgainRefusal(yes, undefined, undefined, undefined)).toMatch(/did not fail/);
+    expect(askAgainRefusal(pending({ status: "approved", tool: "secrets.fill" }), undefined, "failed", undefined)).toMatch(/secret/);
+    // A secret placed by reference in its arguments is a secret's ask too.
+    expect(askAgainRefusal(pending({ status: "approved", tool: "browser.act", args: JSON.stringify({ text: "{{secret:visa}}" }) }), undefined, "failed", undefined)).toMatch(/secret/);
     // A turn held for it, and its tool runs only for a turn: its fate with nobody waiting is to lapse, and that carries over.
-    expect(askAgainRefusal(pending({ status: "approved", waits: true }), undefined, "failed", false)).toMatch(/chat has moved on/);
-    expect(askAgainRefusal(pending({ status: "approved", waits: true }), "runs", "failed", false)).toBeNull();
-    expect(askAgainRefusal(yes, undefined, "failed", true)).toMatch(/already waiting/);
+    expect(askAgainRefusal(pending({ status: "approved", waits: true }), undefined, "failed", undefined)).toMatch(/chat has moved on/);
+    expect(askAgainRefusal(pending({ status: "approved", waits: true }), "runs", "failed", undefined)).toBeNull();
+    expect(askAgainRefusal(yes, undefined, "failed", { status: "pending" })).toMatch(/already waiting/);
+    // A copy said yes to, whatever came of it: the first is not asked again, or it would run twice.
+    expect(askAgainRefusal(yes, undefined, "failed", { status: "approved" })).toMatch(/try again from that copy/);
   });
 });
 
@@ -385,6 +389,19 @@ describe("the consent a yes gives a job", () => {
     const kept: unknown[] = [];
     const always = deps(asked, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
     await new Decisions(always.d).approve(5, "owner", { remember: true, surface: "dashboard" });
+    expect(kept).toEqual([rule]);
+  });
+
+  it("judges a copy asked again by when it was first asked, so its Always never attaches to a newer job that reused the id", async () => {
+    const copy = ask({ args: JSON.stringify({ url: "https://api.example/x" }), againOf: 4 });
+    const kept: unknown[] = [];
+    const firstBeforeJob = deps(copy, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
+    firstBeforeJob.d.approvals.firstAskedAt = () => 50;
+    await new Decisions(firstBeforeJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
+    expect(kept).toEqual([]);
+    const firstAfterJob = deps(copy, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
+    firstAfterJob.d.approvals.firstAskedAt = () => 150;
+    await new Decisions(firstAfterJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
     expect(kept).toEqual([rule]);
   });
 });

@@ -587,7 +587,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     const picture = pictured && action.picture ? kernel.approvals.pictureOf(action.id) : undefined;
     const asker = kernel.askerOf(action.conversationId);
     const detached = detachedAs(action, kernel.registry.detached(action.tool));
+    const againAt = action.againOf !== null ? kernel.approvals.firstAskedAt(action.id) : undefined;
     return {
+      ...(againAt !== undefined ? { againAt } : {}),
       id: String(action.id),
       text: `Approve ${action.tool}?`,
       tool: action.tool,

@@ -12,7 +12,7 @@ import { parseHomeLayout,
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { anchorOf, askView, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
-import { askAgainRefusal, detachedAs } from "./decisions.js";
+import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
 
 import { backfillWindow, type BackfillWindow } from "../memory/backfill.js";
@@ -65,7 +65,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
-import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest } from "../ops/timeline.js";
+import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -394,7 +394,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const asksAlways = usesSecret(a.tool, parsedArgs(a.args));
   const { secret, ...action } = a;
   const detached = detachedAs(a, kernel.registry.detached(a.tool));
-  const againAt = a.againOf !== null ? kernel.approvals.get(a.againOf)?.requestedAt : undefined;
+  const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
   const view = askView({ ...(againAt !== undefined ? { againAt } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
   return {
     ...action,
@@ -1179,11 +1179,9 @@ export async function handleApiRequest(
     // An approved ask whose run failed, asked again: back in the Inbox, waiting on the owner's yes, never run without it.
     const id = typeof body.id === "number" ? body.id : NaN;
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    const was = kernel.approvals.get(id);
-    if (!was) return { status: 404, body: { error: "no such ask" } };
-    const refusal = askAgainRefusal(was, kernel.registry.detached(was.tool), kernel.audit.approvedOutcome(id), kernel.approvals.pendingCopyOf(id) !== undefined);
-    if (refusal) return { status: 409, body: { error: refusal } };
-    return ok(pendingView(kernel, kernel.approvals.again(id)!));
+    const asked = kernel.askAgain(id);
+    if (!asked) return { status: 404, body: { error: "no such ask" } };
+    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action));
   }
 
   if (method === "GET" && path === "/api/approvals") {
@@ -1802,7 +1800,7 @@ export async function handleApiRequest(
     const id = Number(queryParams(req.url).get("id") ?? NaN);
     if (!Number.isInteger(id) || id < 1) return { status: 400, body: { error: "id required" } };
     const found = runSteps(kernel.workspace.db, id);
-    return found ? ok(found) : { status: 404, body: { error: "no such run" } };
+    return found ? ok({ ...found, steps: withAskedAgain(kernel, found.steps) }) : { status: 404, body: { error: "no such run" } };
   }
 
   if (method === "GET" && path === "/api/runs/loose") {
@@ -1813,7 +1811,8 @@ export async function handleApiRequest(
     const origin = q.get("origin");
     if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || !isLooseOrigin(origin)) return { status: 400, body: { error: "from, to and origin (you, approval, kos) required" } };
     if (to - from > LOOSE_SPAN_MS) return { status: 400, body: { error: "at most 31 days at once" } };
-    return ok(looseSteps(kernel.workspace.db, { from, to, origin }));
+    const found = looseSteps(kernel.workspace.db, { from, to, origin });
+    return ok({ ...found, steps: withAskedAgain(kernel, found.steps) });
   }
 
 
@@ -4208,6 +4207,11 @@ function queryParams(url?: string): URLSearchParams {
 
 function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
+}
+
+/** A step an approved ask ran, marked when that ask was asked again (a copy waiting or said yes to), so Runs offers no second Try again. */
+function withAskedAgain(kernel: Kernel, steps: readonly TimelineStep[]): TimelineStep[] {
+  return steps.map((s) => (s.approvalId !== undefined && kernel.approvals.copyOf(s.approvalId) ? { ...s, askedAgain: true as const } : s));
 }
 
 const RUN_FILTERS: readonly RunFilter[] = ["all", "chats", "schedules", "blobs", "failed"];

@@ -450,10 +450,22 @@ export class ApprovalQueue {
     return this.get(Number(info.lastInsertRowid));
   }
 
-  /** The copy of an ask still waiting on the owner, when it was asked again. */
-  pendingCopyOf(id: number): PendingAction | undefined {
-    const row = this.db.prepare(`SELECT ${LIST_COLUMNS} FROM pending_actions WHERE again_of = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`).get(id) as Row | undefined;
+  /** The copy of an ask that is waiting on the owner or was said yes to: while one is, the ask is not asked again. */
+  copyOf(id: number): PendingAction | undefined {
+    const row = this.db.prepare(`SELECT ${LIST_COLUMNS} FROM pending_actions WHERE again_of = ? AND status IN ('pending', 'approved') ORDER BY id DESC LIMIT 1`).get(id) as Row | undefined;
     return row ? toAction(row) : undefined;
+  }
+
+  /** When an ask was first asked: its own time, or for a copy asked again, the time of the ask it copies, however many back. */
+  firstAskedAt(id: number): number | undefined {
+    let at: PendingAction | undefined = this.get(id);
+    for (const seen = new Set<number>(); at?.againOf != null && !seen.has(at.id); ) {
+      seen.add(at.id);
+      const was = this.get(at.againOf);
+      if (!was) break;
+      at = was;
+    }
+    return at?.requestedAt;
   }
 
   /**

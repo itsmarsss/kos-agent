@@ -94,6 +94,12 @@ describe("an approval card drawn from the ask view", () => {
     expect(approvalCard({ ...later, detached: undefined }).content).not.toContain("⚠ Nothing is waiting");
   });
 
+  it("says an ask was asked again from Runs and when it was first asked, on the card and in the text surfaces", () => {
+    const again: ApprovalRequest = { id: "44", text: "x", tool: "sql", args: { sql: "DELETE FROM notes" }, detached: "unwaited", againAt: Date.now() - 3_600_000 };
+    expect(approvalCard(again).content).toContain("Asked again from Runs; first asked ");
+    expect(approvalLines(again).some((l) => l.startsWith("Asked again from Runs; first asked "))).toBe(true);
+  });
+
   it("names what a tainted turn read before any yes, on the card and in a text", () => {
     const tainted: ApprovalRequest = { id: "44", text: "x", tool: "notify", args: { to: "discord:channel:9", text: "hi" }, taint: [{ kind: "mail", where: "x@evil.example" }, { kind: "page", where: "evil.example" }] };
     const line = "After reading: an email from x@evil.example, a page on evil.example";

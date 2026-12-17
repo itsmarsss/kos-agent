@@ -961,6 +961,15 @@ describe("handleApiRequest", () => {
     expect((asked.body as { detached?: string }).detached).toMatch(/^Asked again from Runs; first asked /);
     const twice = await again(failedAsk.id);
     expect([twice.status, (twice.body as { error: string }).error]).toEqual([409, "It is already waiting for your yes in the Inbox."]);
+    // The copy said yes to and run without failing: Try again on the first is refused, or the action would run twice.
+    const copy = kernel.approvals.copyOf(failedAsk.id)!;
+    kernel.approvals.approve(copy.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "ok", isError: false, approvalId: copy.id });
+    const afterCopy = await again(failedAsk.id);
+    expect([afterCopy.status, (afterCopy.body as { error: string }).error]).toEqual([409, "It was asked again and you said yes to the copy; try again from that copy."]);
+    // Its step says so, so Runs offers no second Try again.
+    const steps = (await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=approval`)).body as { steps: { approvalId?: number; askedAgain?: boolean }[] };
+    expect(steps.steps.find((s) => s.approvalId === failedAsk.id)?.askedAgain).toBe(true);
     const worked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "y.md" }, riskTier: "risky" });
     kernel.approvals.approve(worked.id, "owner", { via: "dashboard" });
     kernel.audit.record({ tool: "files.write", args: {}, result: "ok", isError: false, approvalId: worked.id });
