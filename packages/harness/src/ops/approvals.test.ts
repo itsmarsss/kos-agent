@@ -67,6 +67,11 @@ describe("ApprovalQueue", () => {
     // A judgment stored in a shape it never has is read as one that could not be read, never as one that found nothing.
     ws.db.exec(`UPDATE pending_actions SET assessed = '{"beyond":7,"reached":false,"checkout":null}'`);
     expect(new ApprovalQueue(ws.db).pending()[0]?.assessed).toEqual({ beyond: "its judgment could not be read", reached: false, checkout: null });
+    // A taint kept but unreadable, or of kinds no longer known, is still a taint.
+    ws.db.exec(`UPDATE pending_actions SET taint = 'not json'`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.taint?.length).toBe(1);
+    ws.db.exec(`UPDATE pending_actions SET taint = '[{"kind":"gone-kind"}]'`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.taint?.length).toBe(1);
   });
 
   it("keeps who the asking turn was, and reads a row from before as nobody's", () => {

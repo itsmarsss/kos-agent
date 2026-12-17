@@ -397,7 +397,7 @@ function apiSurface(body: Record<string, unknown>): "cli" | "dashboard" {
 function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
   const parsed = parsedArgs(a.args);
   const input = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  const place = placeFor(kernel, a, input);
+  const place = landingOf(kernel, a, input);
   const facts = {
     judged: a.assessed,
     ...(a.beyondAuto ? { asked: a.reason ?? "" } : {}),
@@ -420,7 +420,7 @@ function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
  * it or not (the workspace root's chat has none of its own), and whether
  * something is there already. A path that cannot be read is taken as there.
  */
-function placeFor(kernel: Kernel, a: PendingAction, input: Record<string, unknown>): { inHome: boolean; exists: boolean } | undefined {
+function landingOf(kernel: Kernel, a: PendingAction, input: Record<string, unknown>): { inHome: boolean; exists: boolean } | undefined {
   if (!a.tool.startsWith("files.") || typeof input["path"] !== "string") return undefined;
   const home = kernel.fileHome(a.conversationId ?? undefined);
   const placed = placePath(home, input["path"], kernel.workspace.root);
@@ -2098,7 +2098,7 @@ export async function handleApiRequest(
       const bar = action && action.status === "pending" ? barredFor(kernel, action) : null;
       if (bar) return ok({ ok: false, message: `#${id} was not approved from a key: it ${bar.reason}. Decide it with its button.` });
     }
-    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code }));
+    return ok(await kernel.approve(id, undefined, { remember: body.remember === true, surface: apiSurface(body), ...code, ...(body.keyed === true ? { keyed: true } : {}) }));
   }
 
   if (method === "POST" && path === "/api/deny") {

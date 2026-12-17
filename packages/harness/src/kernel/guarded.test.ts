@@ -605,6 +605,21 @@ describe("GuardedTools", () => {
     expect(res.isError).toBeFalsy();
   });
 
+  it("runs a key's yes to a new file as create-only, for the turn that held for it", async () => {
+    let given: Record<string, unknown> | undefined;
+    registry.register({ name: "files.write", description: "w", inputSchema: { type: "object" } }, (input) => {
+      given = input;
+      return "wrote";
+    }, RISKY);
+    const call = guarded().execute("files.write", { path: "notes/new.md", content: "x" });
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    const id = approvals.pending()[0]!.id;
+    approvals.markCreateOnly(id);
+    approvals.approve(id, "owner", { via: "dashboard" });
+    await call;
+    expect(given).toMatchObject({ path: "notes/new.md", createOnly: true });
+  });
+
   it("does not run it when the owner says no", async () => {
     registry.register(
       { name: "danger", description: "d", inputSchema: { type: "object" } },

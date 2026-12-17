@@ -1001,7 +1001,9 @@ export class GuardedTools implements ToolBox {
       if (unready) return unready;
       const decided = approvals.get(action.id);
       this.spendGrant(name, input);
-      const approvedRun = await run(name, input, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
+      // A key's yes creates only: the write refuses a file that has appeared since.
+      const approvedInput = approvals.takeCreateOnly(action.id) ? { ...input, createOnly: true } : input;
+      const approvedRun = await run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
       audit.record({
         tool: name,
         ...audited(approvedRun),

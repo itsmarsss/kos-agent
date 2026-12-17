@@ -124,6 +124,8 @@ export interface DecisionsDeps {
     approve: (id: number, by: string, how: DecidedHow) => unknown;
     deny: (id: number, by: string, how: DecidedHow) => PendingAction | undefined;
     lapse: (id: number, via: LapseVia) => PendingAction | undefined;
+    /** A yes that may only create: the write refuses a file that is there (a key's yes). */
+    markCreateOnly?: (id: number) => void;
     /** Everything still waiting, so a decision can see its siblings. */
     pending: () => PendingAction[];
   };
@@ -222,6 +224,8 @@ export interface DecisionOptions extends DecisionPlace {
   remember?: boolean;
   /** The one-time code the owner typed into the card of an ask for one. Held in memory, never stored or logged. */
   code?: string;
+  /** Given by a key, which approves only a new file or folder: a write is then made create-only, refusing a file that is there by the time it runs. */
+  keyed?: boolean;
 }
 
 /** Said on a chat surface for an ask that places a secret, or shows the owner's private data, in place of its buttons or a typed decision. */
@@ -325,6 +329,9 @@ export class Decisions {
       if (refused) return { ok: false, message: `#${id} was not approved: ${refused}` };
     }
     const how = decidedHow(options);
+    // A key's yes creates only: whoever runs the write (the waiting turn, or this decision) opens the file to create it.
+    const createOnly = options.keyed === true && action.tool === "files.write";
+    if (createOnly) d.approvals.markCreateOnly?.(id);
     d.approvals.approve(id, decidedBy ?? d.ownerId, how);
 
     // Kept, when the owner said so: the rule the ask named when it was
@@ -373,7 +380,7 @@ export class Decisions {
             const rows = d.rowWrites?.watch(action.tool, placed.input, (action.taint ?? []).length > 0, action.job ?? undefined);
             const journaled = d.undo?.(action, stored);
             try {
-              const done = await approvedAs.run({ id, by }, () => d.registry.execute(action.tool, placed.input));
+              const done = await approvedAs.run({ id, by }, () => d.registry.execute(action.tool, createOnly ? { ...placed.input, createOnly: true } : placed.input));
               if (!done.isError) rows?.();
               return done;
             } finally {

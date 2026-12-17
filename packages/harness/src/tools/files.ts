@@ -300,7 +300,14 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     (input) => {
       const { abs, rel } = fenced(str(input, "path"), "replace");
       mkdirSync(dirname(abs), { recursive: true });
-      writeFileSync(abs, str(input, "content"));
+      // createOnly comes from a yes given by a key, which approved a new file: one that is there by now is refused.
+      const createOnly = input["createOnly"] === true;
+      try {
+        writeFileSync(abs, str(input, "content"), { flag: createOnly ? "wx" : "w" });
+      } catch (err) {
+        if (createOnly && (err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${rel} is there now, so it was not replaced. Ask again to decide it with its button.`);
+        throw err;
+      }
       return `wrote ${rel}`;
     },
     { floor: "safe", reach: changing("path") },

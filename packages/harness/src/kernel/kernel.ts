@@ -5654,8 +5654,8 @@ export class Kernel {
     const id = action.conversationId;
     if (!id) return;
     const minutes = Math.round((approvalExpiry(action, this.behaviour(), awaited) - action.requestedAt) / 60_000);
-    const window = minutes < 120 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : `${Math.round(minutes / 60)} hours`;
-    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${window}, so nothing was done. Ask again if it is still wanted.`);
+    const span = minutes < 120 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : `${Math.round(minutes / 60)} hours`;
+    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${span}, so nothing was done. Ask again if it is still wanted.`);
   }
 
   /** How KOS runs its Chrome, as Settings > Browser has it. */

@@ -396,3 +396,17 @@ describe("an ask past its time", () => {
     expect(log.some((l) => l.startsWith("lapse:"))).toBe(false);
   });
 });
+
+describe("a yes from a key", () => {
+  it("runs a new file's write create-only, and marks the ask so a waiting turn does too", async () => {
+    const marked: number[] = [];
+    const ran: Record<string, unknown>[] = [];
+    const { d } = deps(pending({ tool: "files.write", args: JSON.stringify({ path: "notes/new.md", content: "x" }) }), false, {
+      registry: { execute: async (_tool, input) => (ran.push(input), { content: "wrote", isError: false }), secretSlots: () => undefined },
+    });
+    d.approvals.markCreateOnly = (id) => marked.push(id);
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard", keyed: true });
+    expect(marked).toEqual([5]);
+    expect(ran[0]).toMatchObject({ path: "notes/new.md", createOnly: true });
+  });
+});

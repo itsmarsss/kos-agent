@@ -202,6 +202,18 @@ describe("handleApiRequest", () => {
     expect(kernel.approvals.get(asked.id)?.status).toBe("pending");
   });
 
+  it("approves a key's yes to a new file in the chat's own folder, and refuses one the turn raised after reading outside text", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Drafts", type: "tracker" }).slug);
+    const judged = { beyond: null, reached: false, checkout: null };
+    const fresh = kernel.approvals.enqueue({ tool: "files.write", args: { path: "plans/fresh.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: judged });
+    const ok1 = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: fresh.id, keyed: true } });
+    expect(ok1.body).toMatchObject({ ok: true });
+    const tainted = kernel.approvals.enqueue({ tool: "files.write", args: { path: "plans/other.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: judged, taint: [{ kind: "page", where: "example.com" }] });
+    const no = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: tainted.id, keyed: true } });
+    expect(no.body).toMatchObject({ ok: false });
+    expect(kernel.approvals.get(tainted.id)?.status).toBe("pending");
+  });
+
   it("refuses a decision on an ask past its time, lapsing it then, as the card's countdown said", async () => {
     const asked = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
     const later = Date.now() + (kernel.behaviour().approvalExpiryHours * 3_600_000) + 1000;

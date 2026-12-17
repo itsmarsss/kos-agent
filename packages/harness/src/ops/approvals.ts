@@ -274,13 +274,17 @@ function targetsOf(stored: string | null): AskTargets | null {
 }
 
 /** A stored taint, read back: none when there was none or it no longer parses. */
+/** Stored when something was read; read back as no taint only when nothing was stored at all. */
+const UNREADABLE_TAINT: TaintSource[] = [{ kind: "stored", where: "a record KOS could not read" }];
+
 function taintOf(stored: string | null): TaintSource[] | null {
   if (!stored) return null;
   try {
     const sources = readSources(JSON.parse(stored));
-    return sources.length ? sources : null;
+    // A taint kept but unreadable, or of kinds no longer known, is still a taint.
+    return sources.length ? sources : UNREADABLE_TAINT;
   } catch {
-    return null;
+    return UNREADABLE_TAINT;
   }
 }
 
@@ -555,6 +559,18 @@ export class ApprovalQueue {
   /** A decided action's arguments, as its tool keeps them on the record: less than its card showed. */
   restate(id: number, args: Record<string, unknown>): void {
     this.db.prepare(`UPDATE pending_actions SET args = ? WHERE id = ? AND status != 'pending'`).run(this.secrets ? this.secrets.redact(JSON.stringify(args)) : JSON.stringify(args), id);
+  }
+
+  /** Asks approved to create only (a key's yes to a new file): their write refuses a file that is there. In memory: the run follows at once. */
+  private readonly createOnlyIds = new Set<number>();
+
+  markCreateOnly(id: number): void {
+    this.createOnlyIds.add(id);
+  }
+
+  /** Whether this ask's yes may only create, spent as it is read. */
+  takeCreateOnly(id: number): boolean {
+    return this.createOnlyIds.delete(id);
   }
 
   /** Whether a turn is currently suspended on this action. */

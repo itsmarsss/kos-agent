@@ -256,7 +256,7 @@ function methodOf(input: Record<string, unknown>): string {
  * line runs in the approved jail, not Auto's; an edit always replaces; a GET
  * can carry data out and do things; a read never asks.
  */
-export const KEYABLE: Readonly<Record<string, (facts: BarFacts) => boolean>> = {
+const KEYABLE: Readonly<Record<string, (facts: BarFacts) => boolean>> = {
   "files.write": (f) => newInHome(f),
   "files.mkdir": (f) => newInHome(f),
 };
