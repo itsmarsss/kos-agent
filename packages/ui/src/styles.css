@@ -6602,6 +6602,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .runs-error.is-partial { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .runs-error.is-skipped { border-left-color: var(--line-strong); background: var(--bg); }
 .runs-older { align-self: center; }
+.runs-loose-why { margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
 /* A step's words before what it was done to: the target gives way first. */
 .list-row-title:has(> .runs-step-detail) > .list-row-title-text { flex: none; max-width: 70%; }
 /* The pane's steps keep one lead column, a failed one's two lines too. */

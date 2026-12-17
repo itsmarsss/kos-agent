@@ -35,6 +35,8 @@ const page: TimelinePage = {
     run({ id: 1, kind: "cron", ref: "9", status: "skipped", error: "missed by 14h; next run at Wed, 9:00 AM", startedAt: now - 3 * 86_400_000, durationMs: null }),
   ],
   before: null,
+  loose: [],
+  looseFrom: 0,
 };
 
 function setup(over: Partial<HistoryPageProps> = {}, timeline: (before?: number) => Promise<TimelinePage> = async () => page) {
@@ -137,7 +139,7 @@ describe("History", () => {
   });
 
   it("filters by kind and failure with counts, and reads older runs a page at a time", async () => {
-    const older: TimelinePage = { runs: [run({ id: 0, ref: "c1", startedAt: now - 9 * 86_400_000 })], before: null };
+    const older: TimelinePage = { runs: [run({ id: 0, ref: "c1", startedAt: now - 9 * 86_400_000 })], before: null, loose: [], looseFrom: 0 };
     const { pages } = setup({}, async (before) => (before === undefined ? { ...page, before: 1 } : older));
     await screen.findByRole("list", { name: "Today" });
     const show = screen.getByRole("group", { name: "Show" });
@@ -150,6 +152,63 @@ describe("History", () => {
     await waitFor(() => expect(pages).toHaveBeenCalledWith(1));
     await waitFor(() => expect(screen.getAllByRole("button", { name: /^Weekend menu, / })).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
+  });
+
+  it("lists what ran outside any run as a row a day and origin, folded open and opened like a run, and only where it belongs", async () => {
+    const dayStart = new Date(now).setHours(0, 0, 0, 0);
+    const withLoose = async (): Promise<TimelinePage> => ({ ...page, loose: [{ at: dayStart, origin: "you", n: 2, failed: 0, last: now - 30_000 }, { at: dayStart + 900_000, origin: "you", n: 201, failed: 1, last: now - 20_000 }] });
+    setup({}, withLoose);
+    const loose = vi.spyOn(api, "looseSteps").mockResolvedValue({ steps: [step(90, { title: "Reveal in Finder", detail: "menus/weekend.md" })], total: 203 });
+    await screen.findByRole("list", { name: "Today" });
+    const row = rowOf("You, from the dashboard");
+    expect(row.textContent).toContain("Outside a run");
+    expect(row.textContent).toContain("203 steps, 1 failed");
+    fireEvent.click(screen.getByRole("button", { name: "203 steps of You, from the dashboard" }));
+    await screen.findByText("menus/weekend.md");
+    expect(loose).toHaveBeenCalledWith(dayStart, expect.any(Number), "you");
+    // Opened, it says how many more past those read, with no chat to point at.
+    fireEvent.click(screen.getByRole("button", { name: /^You, from the dashboard, outside a run/ }));
+    expect(await screen.findByText("And 202 more.")).toBeTruthy();
+    // It is no chat's, and no project's.
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Chats" }));
+    expect(screen.queryByRole("button", { name: /^You, from the dashboard/ })).toBeNull();
+  });
+
+  it("says a run's steps past those read are in its chat only when it has one", async () => {
+    setup({ conversations: [] });
+    vi.spyOn(api, "runSteps").mockResolvedValue({ run: page.runs[1]!, steps: [step(1)], total: 250 });
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: /^An archived or deleted chat, Done/ }));
+    expect(await screen.findByText("And 249 more.")).toBeTruthy();
+  });
+
+  it("keeps the folds, the open pane and the focus as it polls, and reads again a run still going on an older page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const going = run({ id: -1, status: "running", startedAt: now - 9 * 86_400_000, steps: 1 });
+      const older: TimelinePage = { runs: [going], before: null, loose: [], looseFrom: 0 };
+      const { pages } = setup({}, async (before) => (before === undefined ? { ...page, before: 1 } : older));
+      const again = vi.spyOn(api, "timelineRuns").mockResolvedValue([{ ...going, status: "ok" }]);
+      await screen.findByRole("list", { name: "Today" });
+      fireEvent.click(screen.getByRole("button", { name: "7 steps of Weekend menu" }));
+      await screen.findByRole("list", { name: "Steps of Weekend menu" });
+      fireEvent.click(screen.getByRole("button", { name: /^Invoice check, Failed/ }));
+      act(() => screen.getByRole("button", { name: /^Invoice check, Failed/ }).focus());
+      fireEvent.click(screen.getByRole("button", { name: "Show older runs" }));
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /^Weekend menu, Running/ })).toHaveLength(1));
+      const before = pages.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(pages.mock.calls.length).toBeGreaterThan(before);
+      await waitFor(() => expect(again).toHaveBeenCalledWith([-1]));
+      await waitFor(() => expect(screen.queryByRole("button", { name: /^Weekend menu, Running/ })).toBeNull());
+      expect(screen.getByRole("list", { name: "Steps of Weekend menu" })).toBeTruthy();
+      expect(document.querySelector(".list-pane .runs-error")).not.toBeNull();
+      expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Invoice check, Failed/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows where the rows will be while they are read, never an empty page", async () => {

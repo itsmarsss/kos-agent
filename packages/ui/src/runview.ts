@@ -1,6 +1,6 @@
 import { errorWords, kindWord, STATE_WORDS, stateOfRun, type State } from "@kos/shared";
 
-import type { Conversation, CronJob, FaceLook, Project, RunRecord, TimelineRun } from "./api.js";
+import type { Conversation, CronJob, FaceLook, LooseBucket, LooseOrigin, Project, TimelineRun } from "./api.js";
 import { capWords } from "./blobstate.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -149,16 +149,63 @@ export function dayLabel(ts: number, now: number = Date.now()): string {
   return DATE.format(ts);
 }
 
-/** Runs by the day they started, newest day first, in the order given within each. */
-export function byDay<T extends { run: RunRecord }>(views: readonly T[], now: number = Date.now()): { day: string; views: T[] }[] {
+/** Items by the day of their moment, newest first, the newest first within each day. */
+export function byDay<T>(items: readonly T[], at: (item: T) => number, now: number = Date.now()): { day: string; views: T[] }[] {
   const days: { day: string; views: T[] }[] = [];
-  for (const v of views) {
-    const day = dayLabel(v.run.startedAt, now);
+  for (const v of [...items].sort((a, b) => at(b) - at(a))) {
+    const day = dayLabel(at(v), now);
     const last = days[days.length - 1];
     if (last?.day === day) last.views.push(v);
     else days.push({ day, views: [v] });
   }
   return days;
+}
+
+/**
+ * What ran outside any run on one day, from one origin: the owner's own acts
+ * on the dashboard, a yes carried out after its run had gone, KOS on its
+ * own. One row a day and origin, so nothing in the audit goes unseen.
+ */
+export interface LooseView {
+  id: string;
+  origin: LooseOrigin;
+  /** The day's bounds, local midnight to the next. */
+  from: number;
+  to: number;
+  n: number;
+  failed: number;
+  last: number;
+}
+
+export const LOOSE_WORDS: Record<LooseOrigin, string> = {
+  you: "You, from the dashboard",
+  approval: "An approval, carried out",
+  kos: "KOS's upkeep",
+};
+
+/** The quarter hours outside a run as one row a day and origin. */
+export function looseViews(buckets: readonly LooseBucket[]): LooseView[] {
+  const by = new Map<string, LooseView>();
+  for (const b of buckets) {
+    const from = startOfDay(b.at);
+    const id = `loose:${from}:${b.origin}`;
+    const had = by.get(id);
+    if (had) by.set(id, { ...had, n: had.n + b.n, failed: had.failed + b.failed, last: Math.max(had.last, b.last) });
+    else {
+      const next = new Date(from);
+      next.setDate(next.getDate() + 1);
+      by.set(id, { id, origin: b.origin, from, to: next.getTime(), n: b.n, failed: b.failed, last: b.last });
+    }
+  }
+  return [...by.values()];
+}
+
+/** Whether a day's calls outside a run pass a filter, a project and the words: they are no chat's, schedule's or project's. */
+export function looseShown(v: LooseView, filter: RunFilter, project: string, query: string): boolean {
+  if (project || (filter !== "all" && filter !== "failed")) return false;
+  if (filter === "failed" && v.failed === 0) return false;
+  const words = query.trim().toLowerCase();
+  return !words || `${LOOSE_WORDS[v.origin]} outside a run`.toLowerCase().includes(words);
 }
 
 /** Steps in words: "6 steps", "1 step", "6 steps, 1 failed". */

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElem
 import {
   ErrorIcon,
   ChatIcon,
+  CheckIcon,
   ClockIcon,
   Count,
   DetailPane,
@@ -9,6 +10,7 @@ import {
   Face,
   Facts,
   FilterBar,
+  HandIcon,
   IconButton,
   ListLayout,
   listState,
@@ -27,12 +29,13 @@ import {
 } from "@kos/kit";
 import { momentWords, STATE_WORDS } from "@kos/shared";
 
-import { api, type Conversation, type CronJob, type Project, type TimelineRun, type TimelineStep } from "./api.js";
+import { api, type Conversation, type CronJob, type Project, type TimelineStep } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
 import { tookWords } from "./blobstate.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { runsPages } from "./RunsTabs.js";
-import { byDay, errorLine, failStreak, KIND_WORDS, runContext, runShown, stepsWords, viewOfRun, type RunFilter, type RunView } from "./runview.js";
+import { useSteps, useTimeline, type Steps, type StepsSource } from "./runsdata.js";
+import { byDay, dayLabel, errorLine, failStreak, KIND_WORDS, LOOSE_WORDS, looseShown, looseViews, runContext, runShown, stepsWords, viewOfRun, type LooseView, type RunFilter, type RunView } from "./runview.js";
 import { scheduleWords } from "./schedule.js";
 import { Select } from "./Select.js";
 
@@ -71,77 +74,18 @@ export interface HistoryPageProps {
   onRunAgain: (job: CronJob) => Promise<void>;
 }
 
-const POLL_MS = 5000;
-/** Steps a folded-open run shows under it; the rest are in its pane. */
+/** Steps a folded-open row shows under it; the rest are in its pane. */
 const FOLD_STEPS = 5;
 
-type Steps = { steps: TimelineStep[]; total: number } | "loading" | "failed";
+/** A row of History: a run, or a day's calls outside a run from one origin. */
+type Item = { kind: "run"; id: string; at: number; view: RunView } | { kind: "loose"; id: string; at: number; view: LooseView };
 
-/** The runs a page at a time, the first page read again as it polls. */
-function useTimeline(): { runs: TimelineRun[] | null; more: boolean; older: boolean; error: string | null; loadOlder: () => void; reload: () => void } {
-  const [runs, setRuns] = useState<TimelineRun[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  /** Where the next page starts: the first page's, until an older page is read. */
-  const [before, setBefore] = useState<number | null>(null);
-  const olderBefore = useRef<number | null | undefined>(undefined);
-  const [older, setOlder] = useState(false);
-
-  const reload = useCallback((): void => {
-    void api
-      .timeline()
-      .then((page) => {
-        // The first page anew, and what older pages held below it: a run that slid off the first page stays.
-        const floor = page.runs.length > 0 ? page.runs[page.runs.length - 1]!.id : Number.MAX_SAFE_INTEGER;
-        setRuns((had) => [...page.runs, ...(olderBefore.current === undefined ? [] : (had ?? []).filter((r) => r.id < floor))]);
-        setBefore(olderBefore.current === undefined ? page.before : olderBefore.current);
-        setError(null);
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-  }, []);
-
-  useEffect(() => {
-    reload();
-    const t = setInterval(() => {
-      if (document.visibilityState !== "hidden") reload();
-    }, POLL_MS);
-    return () => clearInterval(t);
-  }, [reload]);
-
-  const loadOlder = useCallback((): void => {
-    if (before === null || older) return;
-    setOlder(true);
-    void api
-      .timeline(before)
-      .then((page) => {
-        olderBefore.current = page.before;
-        setRuns((had) => [...(had ?? []), ...page.runs.filter((r) => !had?.some((h) => h.id === r.id))]);
-        setBefore(page.before);
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setOlder(false));
-  }, [before, older]);
-
-  return { runs, more: before !== null, older, error, loadOlder, reload };
-}
-
-/** Each run's steps, read when first wanted and again when its count moves (a run still going). */
-function useSteps(): { of: (run: TimelineRun) => Steps | undefined; want: (run: TimelineRun) => void } {
-  const [cache, setCache] = useState<ReadonlyMap<number, Steps>>(new Map());
-  const asked = useRef(new Map<number, number>());
-  const want = useCallback((run: TimelineRun): void => {
-    if (asked.current.get(run.id) === run.steps) return;
-    asked.current.set(run.id, run.steps);
-    setCache((c) => (c.has(run.id) ? c : new Map(c).set(run.id, "loading")));
-    void api
-      .runSteps(run.id)
-      .then((r) => setCache((c) => new Map(c).set(run.id, { steps: r.steps, total: r.total })))
-      .catch(() => {
-        asked.current.delete(run.id);
-        setCache((c) => new Map(c).set(run.id, "failed"));
-      });
-  }, []);
-  return useMemo(() => ({ of: (run: TimelineRun) => cache.get(run.id), want }), [cache, want]);
-}
+/** How a row's steps are read, and how many it has. */
+const stepsOf = (item: Item): StepsSource =>
+  item.kind === "run"
+    ? { key: item.id, count: item.view.run.steps, read: () => api.runSteps(item.view.run.id) }
+    : { key: item.id, count: item.view.n, read: () => api.looseSteps(item.view.from, item.view.to, item.view.origin) };
+const countOf = (item: Item): number => (item.kind === "run" ? item.view.run.steps : item.view.n);
 
 const CHIP_WORDS: { value: RunFilter; label: string; title: string }[] = [
   { value: "all", label: "All", title: "Every run" },
@@ -152,36 +96,44 @@ const CHIP_WORDS: { value: RunFilter; label: string; title: string }[] = [
 ];
 
 export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpenChat, onOpenSchedule, onFix, onRunAgain }: HistoryPageProps): ReactElement {
-  const { runs, more, older, error, loadOlder, reload } = useTimeline();
+  const { runs, loose, more, older, error, loadOlder, reload } = useTimeline();
   const steps = useSteps();
   const [filter, setFilter] = useState<RunFilter>("all");
   const [project, setProject] = useState("");
   const [query, setQuery] = useState("");
-  /** The run in the pane. */
-  const [shown, setShown] = useState<number | null>(null);
+  /** The row in the pane, by its id. */
+  const [shown, setShown] = useState<string | null>(null);
   /** Where the keys are. */
   const [current, setCurrent] = useState<string | null>(null);
-  const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState<"fix" | "again" | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
 
   const ctx = useMemo(() => runContext(crons, conversations, projects), [crons, conversations, projects]);
-  const views = useMemo(() => (runs ?? []).map((r) => viewOfRun(r, ctx)), [runs, ctx]);
-  const rows = useMemo(() => views.filter((v) => runShown(v, filter, project, query)), [views, filter, project, query]);
-  const days = useMemo(() => byDay(rows), [rows]);
-  const ids = useMemo(() => rows.map((v) => String(v.run.id)), [rows]);
+  const items = useMemo<Item[]>(
+    () => [
+      ...(runs ?? []).map((r): Item => ({ kind: "run", id: String(r.id), at: r.startedAt, view: viewOfRun(r, ctx) })),
+      ...looseViews(loose).map((v): Item => ({ kind: "loose", id: v.id, at: v.last, view: v })),
+    ],
+    [runs, loose, ctx],
+  );
+  const passes = useCallback((item: Item, f: RunFilter): boolean => (item.kind === "run" ? runShown(item.view, f, project, query) : looseShown(item.view, f, project, query)), [project, query]);
+  const rows = useMemo(() => items.filter((i) => passes(i, filter)), [items, passes, filter]);
+  const days = useMemo(() => byDay(rows, (i) => i.at), [rows]);
+  const ids = useMemo(() => days.flatMap((d) => d.views.map((i) => i.id)), [days]);
   const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
-  const shownView = shown === null ? undefined : views.find((v) => v.run.id === shown);
+  const byId = useCallback((id: string | null): Item | undefined => (id === null ? undefined : items.find((i) => i.id === id)), [items]);
+  const shownItem = byId(shown);
 
-  // A run gone from what is read (paged out) takes its pane with it.
+  // A row gone from what is read (paged out) takes its pane with it.
   useEffect(() => {
-    if (shown !== null && runs !== null && !shownView) setShown(null);
-  }, [shown, runs, shownView]);
+    if (shown !== null && runs !== null && !shownItem) setShown(null);
+  }, [shown, runs, shownItem]);
   // Steps are read for what is unfolded and what is open.
   useEffect(() => {
-    for (const v of views) if (v.run.steps > 0 && (folded.has(v.run.id) || v.run.id === shown)) steps.want(v.run);
-  }, [views, folded, shown, steps]);
+    for (const item of items) if (countOf(item) > 0 && (folded.has(item.id) || item.id === shown)) steps.want(stepsOf(item));
+  }, [items, folded, shown, steps]);
 
   const focusFrame = useRef(0);
   useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
@@ -196,20 +148,18 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
   // Shut, the pane gives the focus back to the row it showed.
   const close = useCallback(() => {
     if (shown !== null) {
-      setCurrent(String(shown));
-      focusRow(String(shown));
+      setCurrent(shown);
+      focusRow(shown);
     }
     setShown(null);
   }, [shown, focusRow]);
-  useBackCloses(shownView !== undefined && mode !== "beside", close);
+  useBackCloses(shownItem !== undefined && mode !== "beside", close);
 
-  const byId = (id: string): RunView | undefined => views.find((v) => String(v.run.id) === id);
   const toggleFold = useCallback((id: string): void => {
-    const n = Number(id);
     setFolded((was) => {
       const next = new Set(was);
-      if (next.has(n)) next.delete(n);
-      else next.add(n);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
@@ -218,10 +168,11 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
     current,
     setCurrent,
     list,
-    enabled: !(mode === "page" && shownView),
-    onOpen: (id) => setShown(Number(id)),
+    enabled: !(mode === "page" && shownItem),
+    onOpen: setShown,
     onPreview: (id) => {
-      if ((byId(id)?.run.steps ?? 0) > 0) toggleFold(id);
+      const item = byId(id);
+      if (item && countOf(item) > 0) toggleFold(id);
     },
     onEscape: () => {
       if (shown === null) return false;
@@ -230,14 +181,14 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
     },
     verbs: {
       o: (id) => {
-        const chat = byId(id)?.chat;
-        if (chat) onOpenChat(chat);
+        const item = byId(id);
+        if (item?.kind === "run" && item.view.chat) onOpenChat(item.view.chat);
       },
     },
   });
 
   const fix = (v: RunView): void => {
-    const s = steps.of(v.run);
+    const s = steps.of(String(v.run.id));
     const failedStep = typeof s === "object" ? s.steps.find((x) => x.isError)?.error : undefined;
     setBusy("fix");
     void onFix({
@@ -260,7 +211,7 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
   latest.current = {
     open: (id) => {
       setCurrent(id);
-      setShown(Number(id));
+      setShown(id);
     },
     focus: setCurrent,
     fold: toggleFold,
@@ -278,13 +229,13 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
     [],
   );
 
-  // Failed alone carries a count (of the runs read, by the project and the search): the rest are views, not something to act on.
-  const failedCount = views.filter((v) => runShown(v, "failed", project, query)).length;
+  // Failed alone carries a count (of what is read, by the project and the search): the rest are views, not something to act on.
+  const failedCount = items.filter((i) => passes(i, "failed")).length;
   const chips: ChipOption<RunFilter>[] = CHIP_WORDS.map((c) => [c.value, c.value === "failed" ? <>{c.label} <Count n={failedCount} /></> : c.label, c.title]);
-  const withRuns = useMemo(() => new Set(views.map((v) => v.project?.slug).filter((s): s is string => s !== undefined)), [views]);
+  const withRuns = useMemo(() => new Set(items.flatMap((i) => (i.kind === "run" && i.view.project ? [i.view.project.slug] : []))), [items]);
   const projectOptions = [{ value: "", label: "Any project" }, ...projects.filter((p) => withRuns.has(p.slug) || p.slug === project).map((p) => ({ value: p.slug, label: p.name, icon: <ProjectMark slug={p.slug} name={p.name} colour={p.colour} /> }))];
-  const today = days[0]?.day === "Today" ? days[0].views.length : 0;
-  const state = listState(runs !== null, views.length, rows.length);
+  const today = days[0]?.day === "Today" ? days[0].views.filter((i) => i.kind === "run").length : 0;
+  const state = listState(runs !== null, items.length, rows.length);
   const toFocus = (): void => focusRow(keyAt);
 
   return (
@@ -302,19 +253,22 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
         }
         mode={mode}
         pane={
-          shownView && (
+          shownItem &&
+          (shownItem.kind === "run" ? (
             <RunPane
-              view={shownView}
-              steps={steps.of(shownView.run)}
+              view={shownItem.view}
+              steps={steps.of(shownItem.id)}
               busy={busy}
               onClose={close}
               onOpenStep={onOpenStep}
               onOpenChat={onOpenChat}
               onOpenSchedule={onOpenSchedule}
-              onFix={() => fix(shownView)}
+              onFix={() => fix(shownItem.view)}
               onRunAgain={again}
             />
-          )
+          ) : (
+            <LoosePane view={shownItem.view} steps={steps.of(shownItem.id)} onClose={close} onOpenStep={onOpenStep} />
+          ))
         }
       >
         <div ref={list} className="runs-rows" tabIndex={-1}>
@@ -335,11 +289,16 @@ export function HistoryPage({ crons, conversations, projects, onOpenStep, onOpen
           )}
           {days.map(({ day, views: dayRows }) => (
             <RowGroup key={day} title={day} count={dayRows.length}>
-              {dayRows.flatMap((v) => {
-                const id = String(v.run.id);
-                const open = folded.has(v.run.id) && v.run.steps > 0;
-                const row = <RunRow key={id} view={v} open={v.run.id === shown} folded={open} current={id === keyAt} acts={acts} />;
-                return open ? [row, <StepsFold key={`${id}-steps`} view={v} steps={steps.of(v.run)} acts={acts} />] : [row];
+              {dayRows.flatMap((item) => {
+                const open = folded.has(item.id) && countOf(item) > 0;
+                const row =
+                  item.kind === "run" ? (
+                    <RunRow key={item.id} view={item.view} open={item.id === shown} folded={open} current={item.id === keyAt} acts={acts} />
+                  ) : (
+                    <LooseRow key={item.id} view={item.view} open={item.id === shown} folded={open} current={item.id === keyAt} acts={acts} />
+                  );
+                const label = item.kind === "run" ? item.view.name : LOOSE_WORDS[item.view.origin];
+                return open ? [row, <StepsFold key={`${item.id}-steps`} id={item.id} label={label} steps={steps.of(item.id)} acts={acts} />] : [row];
               })}
             </RowGroup>
           ))}
@@ -414,7 +373,7 @@ const RunRow = memo(function RunRow({ view: v, open, folded, current, acts }: { 
             ),
           }
         : {})}
-      {...(v.run.steps > 0 ? { fold: { open: folded, controls: `run-${id}-steps`, label: `${stepsWords(v.run.steps)} of ${v.name}`, onToggle: acts.fold } } : {})}
+      {...(v.run.steps > 0 ? { fold: { open: folded, controls: foldIdOf(id), label: `${stepsWords(v.run.steps)} of ${v.name}`, onToggle: acts.fold } } : {})}
       open={open}
       current={current}
       onOpen={acts.open}
@@ -445,11 +404,13 @@ function StepRow({ step: s, size = "compact", onOpen }: { step: TimelineStep; si
   );
 }
 
-/** A run's first steps, under its row. */
-function StepsFold({ view: v, steps, acts }: { view: RunView; steps: Steps | undefined; acts: RowActs }): ReactElement {
-  const id = String(v.run.id);
+/** The fold under a row, by the row's id: an element id with nothing a selector would trip on. */
+const foldIdOf = (id: string): string => `steps-${id.replace(/[^a-z0-9-]/gi, "-")}`;
+
+/** A row's first steps, under it; the rest are in its pane. */
+function StepsFold({ id, label, steps, acts }: { id: string; label: string; steps: Steps | undefined; acts: RowActs }): ReactElement {
   return (
-    <RowFold id={`run-${id}-steps`} label={`Steps of ${v.name}`}>
+    <RowFold id={foldIdOf(id)} label={`Steps of ${label}`}>
       {steps === undefined || steps === "loading" ? (
         <Row id={`${id}-reading`} size="compact" title="Reading its steps…" />
       ) : steps === "failed" ? (
@@ -465,6 +426,81 @@ function StepsFold({ view: v, steps, acts }: { view: RunView; steps: Steps | und
     </RowFold>
   );
 }
+
+/** What started a day's calls outside a run, as the row's mark. */
+function LooseLead({ origin, size }: { origin: LooseView["origin"]; size: number }): ReactElement {
+  if (origin === "approval") return <CheckIcon size={size} title="" />;
+  if (origin === "kos") return <WrenchIcon size={size} title="" />;
+  return <HandIcon size={size} title="" />;
+}
+
+/** A day's calls outside any run from one origin, as one row: who started them, how many, the last one's time. */
+const LooseRow = memo(function LooseRow({ view: v, open, folded, current, acts }: { view: LooseView; open: boolean; folded: boolean; current: boolean; acts: RowActs }): ReactElement {
+  const label = LOOSE_WORDS[v.origin];
+  return (
+    <Row
+      id={v.id}
+      title={label}
+      label={`${label}, outside a run, ${stepsWords(v.n, v.failed)}`}
+      lead={<LooseLead origin={v.origin} size={15} />}
+      tone="muted"
+      meta={["Outside a run", stepsWords(v.n, v.failed)]}
+      {...(v.failed > 0 ? { status: <StatusPill state="partial" /> } : {})}
+      time={<When at={v.last} say="clock" />}
+      fold={{ open: folded, controls: foldIdOf(v.id), label: `${stepsWords(v.n)} of ${label}`, onToggle: acts.fold }}
+      open={open}
+      current={current}
+      onOpen={acts.open}
+      onFocus={acts.focus}
+    />
+  );
+});
+
+/** The steps of a list's pane, a failed one with its words, and how many more there are past those read. */
+function PaneSteps({ steps, count, onOpenStep, more }: { steps: Steps | undefined; count: number; onOpenStep: (id: number) => void; more: (n: number) => string }): ReactElement {
+  if (steps === undefined || steps === "loading") return <RowsLoading rows={Math.min(3, count)} label="Steps" />;
+  if (steps === "failed") return <EmptyState variant="inline">Its steps could not be read.</EmptyState>;
+  return (
+    <div className="runs-steps">
+      <RowGroup bare label="Steps">
+        {steps.steps.map((s) => (
+          <StepRow key={s.id} step={s} size={s.isError && s.error ? "two" : "compact"} onOpen={onOpenStep} />
+        ))}
+      </RowGroup>
+      {steps.total > steps.steps.length && <EmptyState variant="inline">{more(steps.total - steps.steps.length)}</EmptyState>}
+    </div>
+  );
+}
+
+/** What a day's row of calls outside a run opens: who started them, how many, and each. */
+function LoosePane({ view: v, steps, onClose, onOpenStep }: { view: LooseView; steps: Steps | undefined; onClose: () => void; onOpenStep: (id: number) => void }): ReactElement {
+  const label = LOOSE_WORDS[v.origin];
+  return (
+    <DetailPane
+      title={label}
+      mark={<LooseLead origin={v.origin} size={16} />}
+      sub={`Outside a run · ${dayLabel(v.from)}`}
+      {...(v.failed > 0 ? { pill: <StatusPill state="partial" /> } : {})}
+      backLabel="Runs"
+      onClose={onClose}
+    >
+      <PaneSection>
+        <p className="runs-loose-why">{LOOSE_WHY[v.origin]}</p>
+        <Facts facts={[{ label: "Steps", value: stepsWords(v.n, v.failed) }, { label: "Last", value: momentWords(v.last) }]} />
+      </PaneSection>
+      <PaneSection label="Steps">
+        <PaneSteps steps={steps} count={v.n} onOpenStep={onOpenStep} more={(n) => `And ${n} more.`} />
+      </PaneSection>
+    </DetailPane>
+  );
+}
+
+/** Why these calls are no run's, in a line. */
+const LOOSE_WHY: Record<LooseView["origin"], string> = {
+  you: "What you did on the dashboard yourself: no turn of KOS's ran it.",
+  approval: "Asks you said yes to, carried out after the run that asked had gone, or from before asks kept their run.",
+  kos: "What KOS did on its own outside a turn: setting up, upkeep, and calls kept before runs were.",
+};
 
 interface RunPaneProps {
   view: RunView;
@@ -547,20 +583,7 @@ function RunPane({ view: v, steps, busy, onClose, onOpenStep, onOpenChat, onOpen
       </PaneSection>
       {r.steps > 0 && (
         <PaneSection label="Steps">
-          {steps === undefined || steps === "loading" ? (
-            <RowsLoading rows={Math.min(3, r.steps)} label="Steps" />
-          ) : steps === "failed" ? (
-            <EmptyState variant="inline">Its steps could not be read.</EmptyState>
-          ) : (
-            <div className="runs-steps">
-              <RowGroup bare label="Steps">
-                {steps.steps.map((s) => (
-                  <StepRow key={s.id} step={s} size={s.isError && s.error ? "two" : "compact"} onOpen={onOpenStep} />
-                ))}
-              </RowGroup>
-              {steps.total > steps.steps.length && <EmptyState variant="inline">{`And ${steps.total - steps.steps.length} more, in its chat.`}</EmptyState>}
-            </div>
-          )}
+          <PaneSteps steps={steps} count={r.steps} onOpenStep={onOpenStep} more={(n) => (chat ? `And ${n} more, in its chat.` : `And ${n} more.`)} />
         </PaneSection>
       )}
     </DetailPane>

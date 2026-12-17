@@ -857,6 +857,23 @@ export interface TimelinePage {
   runs: TimelineRun[];
   /** Where the next page starts; null once there are no more. */
   before: number | null;
+  /** The calls no run holds over the page's stretch of time. */
+  loose: LooseBucket[];
+  /** Where that stretch starts: the next page's calls outside a run are below it. */
+  looseFrom: number;
+}
+
+/** Who started a call that is no run's step: the owner on the dashboard, a yes to an ask carried out, or KOS on its own. */
+export type LooseOrigin = "you" | "approval" | "kos";
+
+/** Calls outside any run in one quarter hour, by who started them. */
+export interface LooseBucket {
+  at: number;
+  origin: LooseOrigin;
+  n: number;
+  failed: number;
+  /** When the last of them was made. */
+  last: number;
 }
 
 /** One step as a list says it: what it did and to what, in words; its arguments are the call's own. */
@@ -2032,8 +2049,15 @@ export const api = {
   call: (id: number) => get<AuditRecord>(`/api/activity/call?id=${id}`),
   /** One run, by its id. */
   run: (id: number) => get<RunRecord[]>(`/api/runs?id=${id}`).then((r) => r[0]),
-  /** Runs on their own, newest first, a page at a time from `before`. */
-  timeline: (before?: number) => get<TimelinePage>(`/api/runs/timeline${before ? `?before=${before}` : ""}`),
+  /** Runs on their own, newest first, a page at a time from `before`; `looseFrom` holds the calls outside a run to above an older page already read. */
+  timeline: (before?: number, looseFrom?: number) => {
+    const q = new URLSearchParams({ ...(before ? { before: String(before) } : {}), ...(looseFrom !== undefined ? { loose_from: String(looseFrom) } : {}) }).toString();
+    return get<TimelinePage>(`/api/runs/timeline${q ? `?${q}` : ""}`);
+  },
+  /** These runs again, as the timeline has them: the ones still going on a page read earlier. */
+  timelineRuns: (ids: readonly number[]) => get<{ runs: TimelineRun[] }>(`/api/runs/timeline?ids=${ids.join(",")}`).then((r) => r.runs),
+  /** The calls outside any run one origin started in [from, to), oldest first, with how many in all. */
+  looseSteps: (from: number, to: number, origin: LooseOrigin) => get<{ steps: TimelineStep[]; total: number }>(`/api/runs/loose?${new URLSearchParams({ from: String(from), to: String(to), origin })}`),
   /** One run's steps and its inner runs', oldest first, with how many there are in all. */
   runSteps: (id: number) => get<{ run: RunRecord; steps: TimelineStep[]; total: number }>(`/api/runs/steps?id=${id}`),
   /** Search everything, or only `kinds`; answered by the host's deadline with what its sources found by then. */

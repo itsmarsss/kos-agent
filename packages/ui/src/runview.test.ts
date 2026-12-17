@@ -79,7 +79,7 @@ describe("days", () => {
 
   it("groups runs by the day they started, in the order given", () => {
     const rows = [{ run: run({ id: 3, startedAt: noon }) }, { run: run({ id: 2, startedAt: noon - 60_000 }) }, { run: run({ id: 1, startedAt: noon - DAY }) }];
-    expect(byDay(rows, noon).map((d) => [d.day, d.views.map((v) => v.run.id)])).toEqual([
+    expect(byDay(rows, (v) => v.run.startedAt, noon).map((d) => [d.day, d.views.map((v) => v.run.id)])).toEqual([
       ["Today", [3, 2]],
       ["Yesterday", [1]],
     ]);

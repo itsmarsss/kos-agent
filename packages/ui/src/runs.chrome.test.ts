@@ -39,7 +39,8 @@ const steps = { 1: [step(11, "Read a file", "invoices/rogers-mill-1182.pdf"), st
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 window.fetch = async (path) => {
   const url = String(path);
-  if (url.startsWith("/api/runs/timeline")) return json({ runs, before: null });
+  if (url.startsWith("/api/runs/timeline")) return json({ runs, before: null, loose: [{ at: at - 7200000, origin: "you", n: 2, failed: 0, last: at - 7000000 }], looseFrom: 0 });
+  if (url.startsWith("/api/runs/loose")) return json({ steps: [step(31, "Reveal in Finder", "menus/weekend.md")], total: 1 });
   const id = Number(new URL(url, location.href).searchParams.get("id"));
   if (url.startsWith("/api/runs/steps")) return json({ run: runs.find((r) => r.id === id), steps: steps[id] ?? [], total: (steps[id] ?? []).length });
   return json({});
@@ -96,7 +97,7 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
   const open = async (width: number, height: number): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await raw("Page.navigate", { url: `${base}/?w=${width}` });
-    await until(`document.querySelectorAll(".list-rows:not(.list-rows--fold) > .list-row").length === 5`, "the rows");
+    await until(`document.querySelectorAll(".list-rows:not(.list-rows--fold) > .list-row").length === 6`, "the rows");
     await pause(200);
   };
 
@@ -156,19 +157,19 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     expect(new Set(times).size).toBe(1);
     // The chevron folds the steps open under the run, the first five and the rest in its pane.
     await value(`document.querySelector('[data-row-id="1"] .list-row-fold-btn').click(), true`);
-    await until(`document.querySelectorAll("#run-1-steps .list-row").length === 6`, "the steps");
-    const stepHeights = await value<number[]>(`[...document.querySelectorAll("#run-1-steps .list-row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
+    await until(`document.querySelectorAll("#steps-1 .list-row").length === 6`, "the steps");
+    const stepHeights = await value<number[]>(`[...document.querySelectorAll("#steps-1 .list-row")].map((r) => Math.round(r.getBoundingClientRect().height))`);
     expect(Math.max(...stepHeights)).toBeLessThanOrEqual(34);
     expect(await value<string>(`document.querySelector('[data-row-id="1"] .list-row-fold-btn').getAttribute("aria-expanded")`)).toBe("true");
     // Their times sit under the runs' times.
-    const stepTime = await value<number>(`Math.round(document.querySelector("#run-1-steps .list-row-time").getBoundingClientRect().right)`);
+    const stepTime = await value<number>(`Math.round(document.querySelector("#steps-1 .list-row-time").getBoundingClientRect().right)`);
     expect(Math.abs(stepTime - times[0]!)).toBeLessThanOrEqual(2);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(1280);
     // Space on the run folds them again.
     await key("j");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("1");
     await key(" ");
-    await until(`!document.querySelector("#run-1-steps")`, "the fold shutting");
+    await until(`!document.querySelector("#steps-1")`, "the fold shutting");
   });
 
   it("opens a failed run in the 380 px pane, its error quoted and Fix in a chat first, and Escape gives the row the focus", async () => {
@@ -217,6 +218,6 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     const stepHeights = await value<number[]>(`[...document.querySelectorAll(".runs-steps .list-row--compact")].map((r) => Math.round(r.getBoundingClientRect().height))`);
     expect(Math.max(...stepHeights)).toBeLessThanOrEqual(34);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Runs"]').click()`);
-    await until(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === 5`, "the list again");
+    await until(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === 6`, "the list again");
   });
 });
