@@ -3,6 +3,7 @@ import { marksOfLetters } from "@kos/shared";
 import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, useOverlayScroll } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
+import { useHashParam } from "./hashparams.js";
 import { goBack } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { innerOf, placeLabel, searchSettings, TABS, type InnerTab, type SettingHit, type SettingsTab } from "./settingsindex.js";
@@ -89,6 +90,13 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
   const [found, setFound] = useState<{ label?: string; n: number } | null>(null);
+  // An address that names a setting (`?find=Upkeep`, where Memory's old tabs went) lands on it, as a search hit does.
+  const [find, clearFind] = useHashParam("find");
+  useEffect(() => {
+    if (!find) return;
+    clearFind();
+    setFound({ label: find, n: Date.now() });
+  }, [find, clearFind]);
   const paneRef = useRef<HTMLDivElement>(null);
   const paneScroll = useOverlayScroll(paneRef);
   const railRef = useRef<HTMLElement>(null);

@@ -615,6 +615,13 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
   flex-direction: column-reverse;
 }
 /* A drawer is filled from its head: the toasts go to the bottom right, above its foot (a control's height and 0.75rem each way) and the keyboard. */
+/* A list's pane beside the list: toasts in the corner left of it, never over its verbs; with a sheet, at the top left, over the dimmed list. */
+@media (min-width: 1100px) {
+  body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
+}
+@media (max-width: 1099px) and (min-width: 641px) {
+  body:has(.list-pane--sheet) .kos-toasts { top: 1rem; bottom: auto; left: 1rem; right: auto; width: min(22.5rem, calc(100vw - min(420px, 100vw) - 2rem)); }
+}
 body:has(:where(.drawer)) .kos-toasts {
   top: auto;
   bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + var(--control-h) + 2rem);
@@ -5323,6 +5330,32 @@ a.health {
 .mem-more-row { list-style: none; padding: 6px 8px; border-top: 1px solid var(--line); }
 .mem-more-subjects { align-self: flex-start; }
 .mem-row-key { font-family: var(--mono); font-size: var(--text-xs); }
+/* Forgets still in their hold, at the head of the claims, each with its Undo until it is for good. */
+.mem-held { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-md); font-size: var(--text-sm); }
+.mem-held-head { color: var(--faint); font-weight: 600; }
+.mem-held-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.mem-held-list > li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mem-held-words { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.mem-held-left { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* After a forget by the pointer, the row sliding under it keeps its verbs back until the pointer moves. */
+.mem-rows.is-settling .list-row-acts { visibility: hidden !important; }
+.mem-rows.is-settling .list-row-end .list-row-time { visibility: visible !important; }
+/* While rows are chosen, their verbs stay in reach under the bar as the list scrolls. */
+.mem .list-bulk { position: sticky; top: 48px; z-index: 5; }
+@media (max-width: 860px) { .mem .list-bulk { top: 52px; } }
+/* Narrower than a pane beside the list, the subject goes on its own line rather than over the last chip. */
+@media (max-width: 1099px) {
+  .mem .list-filter-bar { flex-wrap: wrap; row-gap: 8px; }
+  .mem .list-filter-bar > .mem-subject { flex: none; }
+}
+@media (max-width: 640px) {
+  /* The chips in one line that scrolls sideways, the subject under them. */
+  .mem .list-filter-bar .chips--scroll { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .mem .list-filter-bar > .mem-subject { flex: 1 1 100%; }
+  /* The kind as a small mark, not a tile: the claim keeps the row. */
+  .mem-rows .list-row-tile { width: 20px; height: 20px; background: none; }
+  .mem-rows .list-row { column-gap: 8px; }
+}
 .mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
 .mem-rows .list-row.is-shadowed .list-row-main { opacity: 0.6; }
 /* A claim edited in its row: the words wrap as typed, the hint under them, Save at the right. */

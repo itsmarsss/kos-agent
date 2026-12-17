@@ -68,7 +68,7 @@ export function MemoryPage({ conversations = [], projectNames, onChanged }: { co
   useEffect(() => {
     if (asked === undefined) return;
     const at = subPageOf(asked);
-    if (at === "settings") window.location.replace(SETTINGS);
+    if (at === "settings") window.location.replace(`${SETTINGS}?find=${encodeURIComponent(asked === "jobs" ? "Upkeep" : "Other apps")}`);
     else setSub(at);
   }, [asked]);
   /**
