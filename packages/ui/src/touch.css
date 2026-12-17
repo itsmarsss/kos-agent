@@ -120,6 +120,11 @@
     height: var(--tap);
     margin: calc((0.95rem - var(--tap)) / 2);
   }
+  /* In the compact list it sits on the name's first line, its box centred on the glyph (the list's own margin had moved the box, and the glyph with it, half a row down), and inside the list's left edge. */
+  .finder-row--compact .finder-col--name > button.finder-disclose {
+    margin-top: calc((1.3em - var(--tap)) / 2 + 0.05rem);
+    margin-left: calc((0.95rem - var(--tap)) / 2 + 0.25rem);
+  }
   /* An attachment's ×: a 24 px circle on its tile's corner, centred on it,
      inside a clear 44 px box, so the box takes a corner of the picture and
      not the half of it a 44 px circle on top did. */
@@ -137,10 +142,18 @@
     outline: 1px solid var(--line);
     outline-offset: calc(-1 * var(--x-ring));
   }
-  button.link {
+  :is(button.link, a.link, a.setting-value, .setting-more) {
     --link-pad: calc((var(--tap) - 1lh) / 2);
     margin-block: calc(-1 * var(--link-pad));
     padding-block: var(--link-pad);
+  }
+  /* A setting's More is a word: a finger wide. */
+  .setting-more {
+    min-width: var(--tap);
+  }
+  /* A link in a line is as tall as its font, not its line. */
+  :is(a.link, a.setting-value) {
+    --link-pad: calc((var(--tap) - 1em) / 2 + 2px);
   }
 
   /* A list's group heads stick as one finger's row, no padding round it: two stuck at 53 px took a sixth of a phone's list. */
@@ -206,7 +219,10 @@
  * phone a control is drawn compact, a button 36 and a chip, a mode, a
  * model, memory and Send 32, and its 44 is a box round it that nothing
  * draws (::after): a row of chips reads as one light line, not a row of
- * grey slabs. A bare icon has no pill at all. Fields and rows keep their 44.
+ * grey slabs. An icon button draws no pill, so it stays its own 44 box,
+ * and its neighbours' boxes meet rather than overlap. Two rows of compact
+ * controls are 12 apart, so their boxes meet too. Fields and rows keep
+ * their 44, and no box reaches past the window (.app clips).
  */
 @media (pointer: coarse) and (max-width: 640px) {
   :root {
@@ -219,11 +235,49 @@
   :is(.sheet-composer-bar, .list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button {
     min-height: 0;
   }
-  /* An icon button is its glyph: drawn 32, a ring only where its place gives it one, its 44 the box round it. */
-  .icon-btn:not(.icon-btn--bare),
+  /* An icon with a ring of its own (a card's menu) is drawn small, its 44 the box round it. */
   .artifact-card-menu .artifact-view-more {
     width: var(--control-h-sm);
     height: var(--control-h-sm);
+  }
+  /* A box past the window's edge widened the page, which then panned. */
+  .app {
+    overflow-x: clip;
+  }
+  /* Compact controls wrapped to a second row: their boxes meet, not overlap. */
+  :is(.chips, .artifacts-bar, .list-filter-bar, .setting-ctl) {
+    row-gap: calc(var(--tap) - var(--control-h-sm));
+  }
+  /* A page's title is a press (its details): a finger's height in the bar. */
+  .page-bar-title-btn {
+    position: relative;
+    min-height: var(--tap);
+  }
+  /* A tool call's head and a fold's line are rows: a finger's height. */
+  .toolcall-head {
+    min-height: var(--tap);
+  }
+  .mode-menu-fold-head {
+    min-height: var(--tap);
+  }
+  /* A pane's own tools sit on its right edge: their boxes reach in from it, not out past the window. */
+  :is(.pane-head-tools, .pane-head-close) .icon-btn--bare::after,
+  .pane-head-close.icon-btn--bare::after {
+    left: auto;
+    right: 0;
+    transform: translateY(-50%);
+  }
+  .settings-more > summary {
+    box-sizing: border-box;
+    min-height: var(--tap);
+    padding-block: calc((var(--tap) - 1lh) / 2);
+  }
+  /* A checkbox with its words: the row is the target. */
+  label:has(> input[type="checkbox"]) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: var(--tap);
   }
   .chips button,
   .finder-places .sel-button {
@@ -234,10 +288,10 @@
     height: var(--control-h-sm);
   }
   /* In :where(), so a control placed absolutely keeps its place: it is the box for its ::after either way. */
-  :where(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
+  :where(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .list-row-lead, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
     position: relative;
   }
-  :is(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
+  :is(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), .list-row-lead, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -250,18 +304,59 @@
   .sheet-composer-bar :is(.sel-button, .recall-chip) {
     overflow: visible;
   }
+  /* A list's filters and the calendar's sources: one row that scrolls sideways, not two. */
+  :is(.list-filter-bar, .cal-legend) > .chips {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  :is(.list-filter-bar, .cal-legend) > .chips > button {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* The accounts' line under the sources: its link's box clear of theirs. */
+  .cal-legend {
+    row-gap: 1.5rem;
+  }
+  /* A status tile's detail wraps rather than clip its link's box. */
+  .status-tile-detail {
+    white-space: normal;
+    overflow: visible;
+  }
   /* A strip that scrolls sideways clips what overhangs it: room for the boxes, taken back by as much margin. */
+  :is(.list-filter-bar, .cal-legend) > .chips,
   .chips--scroll {
     padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
     margin-block: calc((var(--control-h-sm) - var(--tap)) / 2);
   }
-  /* The composer's row: bare glyphs and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. */
+  /* The composer's row: bare glyphs a finger wide and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. Over the field, so the field does not take the top of their boxes. */
   .composer-box .sheet-composer-bar {
+    position: relative;
+    z-index: 1;
     gap: 0.5rem;
   }
   .sheet-composer-bar > .icon-btn {
-    width: calc(var(--control-h-sm) + 0.25rem);
+    width: var(--tap);
     height: var(--control-h-sm);
+  }
+  /* A message's actions: glyphs a finger wide and drawn low, the outer one on the words' edge with its box inside the column. */
+  .acts > .icon-btn {
+    height: var(--control-h-sm);
+  }
+  .turn--kos > .acts {
+    margin-left: 0;
+  }
+  .turn--kos > .acts > .icon-btn:first-child {
+    justify-content: flex-start;
+  }
+  .turn--you > .acts {
+    margin-right: 0;
+  }
+  .turn--you > .acts > .icon-btn:last-child {
+    justify-content: flex-end;
   }
   .sheet-composer-bar .icon-btn:not(:active) {
     background: none;

@@ -294,9 +294,14 @@ fingertip does not scale with the density setting.
 - **A finger's box, not a finger's pill.** On a phone (under 640 px) a
   44 target is not drawn 44: a button is drawn 36 and a chip, the
   composer's model, mode and memory and its Send 32, each with a 44 box
-  round it that nothing draws (`::after` in `touch.css`); a bare icon has
-  no pill at all, and the composer's sit 8 apart so no box reaches into
-  the next. Something that clips its words (a model's name) lets the box
+  round it that nothing draws (`::after` in `touch.css`); an icon button
+  draws no pill, so it stays its own 44 box and neighbours' boxes meet
+  rather than overlap (the composer's are 8 apart), and two rows of
+  compact controls are 12 apart for the same reason. No box reaches past
+  the window (the shell clips, and a pane's own tools reach in from its
+  edge); a control drawn over a larger one (a card's menu, a row's lead,
+  the composer's row over its field) is on top where they share a strip.
+  `phonetaps.chrome.test.ts` walks the pages at 390 for all of it. Something that clips its words (a model's name) lets the box
   out and cuts the words inside; a strip that scrolls sideways makes room
   for the boxes and takes it back by as much margin. Fields and rows keep
   their 44. A choice of a few in a menu (how long Auto lasts) is one
@@ -452,7 +457,8 @@ the window draws it natively, and shows LaTeX as written.
   under it, kept while hidden, the row's room trimmed to the icons: never
   over the words, and nothing moves when they show. On a phone the row is
   the last message's alone, and any other's while it is tapped (a tap
-  again, a tap elsewhere or 4 s puts it away), drawn close under its words.
+  again, a tap elsewhere or 4 s puts it away), drawn low and close under
+  its words, its room kept while hidden so a tap moves nothing below.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest

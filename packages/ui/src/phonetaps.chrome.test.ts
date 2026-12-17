@@ -1,0 +1,225 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Plugin } from "esbuild";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+/**
+ * The dashboard under a finger on a 390 px phone, in a real Chrome, page by
+ * page with a scratch host's made-up answers (phonetaps.fixture.json): no
+ * page is wider than the window (a finger's box past its edge made the page
+ * pan), every control has its 44 px box, and no two controls' boxes overlap
+ * (one would take the other's edge). Skipped without Chrome.
+ */
+
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
+const BOUND_MS = 20_000;
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Each page, and a pane or menu opened on it: [what it is, its address, what is pressed there]. */
+const ROUTES: Array<[string, string, string?]> = [
+  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar"].map((r): [string, string] => [r, r]),
+  ["a blob's pane", "/blobs", `document.querySelector('[data-row-id="recap"] [data-row-main]')?.click()`],
+  ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+];
+
+/** The dashboard as main.tsx draws it, its reads answered from the fixture: by path and query, else by path, else nothing. */
+const ENTRY = `
+import { createElement as h } from "react";
+import { createRoot } from "react-dom/client";
+import { LazyMotion, domMax } from "motion/react";
+import { App } from "./App.js";
+import kitCss from "@kos/kit/kit.css";
+import barsCss from "@kos/kit/scrollbars.css";
+import appCss from "./styles.css";
+import touchCss from "./touch.css";
+const style = document.createElement("style");
+style.textContent = kitCss + barsCss + appCss + touchCss;
+document.head.append(style);
+document.documentElement.dataset.theme = "light";
+const answers = window.ANSWERS;
+const byPath = {};
+for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
+window.fetch = async (input) => {
+  const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+  const key = url.pathname + url.search;
+  const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
+  return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+};
+window.EventSource = class { close() {} addEventListener() {} };
+window.WebSocket = class { close() {} addEventListener() {} send() {} };
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
+`;
+
+/** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
+const rawText: Plugin = {
+  name: "raw",
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, async (a) => {
+      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
+      return { path: found.path, namespace: "raw" };
+    });
+    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
+  },
+};
+
+/**
+ * Every control's box on the page: itself, or the ::after round it, inside
+ * whatever clips it, where a finger lands on it (what is under its middle
+ * is it). Then the page's width, the boxes under 44, and two compact boxes
+ * that overlap; a control drawn over a larger one (a card's menu, a row's
+ * lead, the composer's row over its field) takes the strip they share.
+ */
+const MEASURE = `(() => {
+  const TAP = 44, SLACK = 1.5;
+  const sel = 'button, a[href], [role="button"], [role="tab"], [role="switch"], input:not([type="hidden"]), select, textarea, summary';
+  const name = (e) => (e.getAttribute("aria-label") || e.textContent || e.className.toString() || e.tagName).trim().replace(/\\s+/g, " ").slice(0, 40);
+  const clipOf = (e) => {
+    let r = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
+    for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const q = p.getBoundingClientRect(); r = { l: Math.max(r.l, q.left), t: Math.max(r.t, q.top), r: Math.min(r.r, q.right), b: Math.min(r.b, q.bottom) }; }
+      if (cs.position === "fixed") break;
+    }
+    return r;
+  };
+  const boxes = [];
+  for (const e of document.querySelectorAll(sel)) {
+    if (e.closest('[aria-hidden="true"], [inert]')) continue;
+    if (e.matches('input[type="checkbox"]') && e.closest("label")) continue;
+    const cs = getComputedStyle(e);
+    if (cs.visibility === "hidden" || cs.pointerEvents === "none" || e.disabled) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
+    const at = document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, (r.left + r.right) / 2)), Math.min(innerHeight - 1, Math.max(0, (r.top + r.bottom) / 2)));
+    if (!at || !(e.contains(at) || at.contains(e) || (e.labels && [...e.labels].some((l) => l.contains(at))))) continue;
+    let l = r.left, t = r.top, rr = r.right, b = r.bottom;
+    const a = getComputedStyle(e, "::after");
+    if (a.content !== "none" && a.position === "absolute" && a.pointerEvents !== "none") {
+      // Where it is drawn: its offsets in the control's padding box, then its translation.
+      const w = parseFloat(a.width), hh = parseFloat(a.height);
+      const m = a.transform.match(/matrix\(([^)]+)\)/)?.[1].split(",").map(Number) ?? [1, 0, 0, 1, 0, 0];
+      const x = r.left + e.clientLeft + parseFloat(a.left) + m[4], y = r.top + e.clientTop + parseFloat(a.top) + m[5];
+      l = Math.min(l, x); rr = Math.max(rr, x + w); t = Math.min(t, y); b = Math.max(b, y + hh);
+    }
+    const c = clipOf(e);
+    const box = { e, n: name(e), l: Math.max(l, c.l), t: Math.max(t, c.t), r: Math.min(rr, c.r), b: Math.min(b, c.b) };
+    if (box.r - box.l >= 1 && box.b - box.t >= 1) boxes.push(box);
+  }
+  const field = (x) => ["INPUT", "TEXTAREA", "SELECT"].includes(x.e.tagName);
+  const small = boxes.filter((x) => !field(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
+  const compact = (x) => x.r - x.l <= 120 && x.b - x.t <= 60;
+  const over = [];
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const A = boxes[i], B = boxes[j];
+    if (A.e.contains(B.e) || B.e.contains(A.e)) continue;
+    const w = Math.min(A.r, B.r) - Math.max(A.l, B.l), hh = Math.min(A.b, B.b) - Math.max(A.t, B.t);
+    if (!(w > SLACK && hh > SLACK)) continue;
+    if (!(compact(A) && compact(B))) {
+      const at = document.elementFromPoint((Math.max(A.l, B.l) + Math.min(A.r, B.r)) / 2, (Math.max(A.t, B.t) + Math.min(A.b, B.b)) / 2);
+      const less = (A.r - A.l) * (A.b - A.t) <= (B.r - B.l) * (B.b - B.t) ? A : B;
+      if (at && less.e.contains(at)) continue;
+    }
+    over.push(A.n + " x " + B.n);
+  }
+  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over };
+})()`;
+
+interface Taps {
+  wide: number;
+  controls: number;
+  small: string[];
+  over: string[];
+}
+
+describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
+  let host: Server;
+  let chrome: ChildProcess;
+  let profile = "";
+  let base = "";
+  let ws: WebSocket;
+  let n = 0;
+  let session = "";
+  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
+  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const id = ++n;
+      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
+      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
+      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+    });
+  const value = async <T>(expression: string): Promise<T> => {
+    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
+    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
+    return out.result.value;
+  };
+
+  beforeAll(async () => {
+    const { build } = await import("esbuild");
+    const here = import.meta.dirname;
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", jsx: "automatic", loader: { ".css": "text", ".svg": "text", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [rawText] })).outputFiles[0]!.text;
+    const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
+    host = createServer((req, res) => {
+      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+    });
+    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
+    profile = mkdtempSync(join(tmpdir(), "kos-phonetaps-chrome-"));
+    const port = 9800 + Math.floor(Math.random() * 150);
+    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    let version: { webSocketDebuggerUrl: string } | undefined;
+    for (let i = 0; i < 300 && !version; i++) {
+      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
+      if (!version) await pause(100);
+    }
+    ws = new WebSocket(version!.webSocketDebuggerUrl);
+    await new Promise((r) => (ws.onopen = r));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { id?: number };
+      if (m.id) wait.get(m.id)?.(m as never);
+    };
+    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
+  }, 90_000);
+
+  afterAll(async () => {
+    ws?.close();
+    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
+    host?.close();
+    if (profile) {
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch {
+        // The OS clears tmp.
+      }
+    }
+  });
+
+  for (const [what, route, press] of ROUTES) {
+    it(`${what}: no wider than the window, every control a 44 px box, no two boxes overlapping`, async () => {
+      await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
+      if (press) {
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar")`)) && Date.now() < end; await pause(100));
+        await pause(600);
+        await value(`(${press}, true)`);
+      }
+      let m: Taps | undefined;
+      // Drawn once its reads are in: the same controls twice running.
+      for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pause(300)) {
+        m = await value<Taps>(MEASURE).catch(() => undefined);
+        if (m && m.controls > 0 && m.controls === last) break;
+        last = m?.controls ?? -1;
+      }
+      expect(m).toBeDefined();
+      expect(m!.wide).toBe(0);
+      expect(m!.small).toEqual([]);
+      expect(m!.over).toEqual([]);
+    }, 40_000);
+  }
+});
