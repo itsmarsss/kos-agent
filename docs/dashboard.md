@@ -489,7 +489,9 @@ and Forget sit on a row under the pointer; a row opens the whole claim.
   (what you did on the dashboard, an approval carried out after its run had
   gone, KOS on its own) are a row a day under Outside a run; an approval
   carried out that failed offers Try again, which asks it again in the Inbox
-  (never runs it without a yes), and its chat. A failure the model's route
+  (never runs it without a yes; its card, on every surface, says "Asked again
+  from Runs; first asked" and when), and its chat; once asked again, the
+  original says "Asked again; see the copy". A failure the model's route
   caused offers Try again in place of Fix in a chat. Filter by kind, Failed
   and project (or No project), and search the runs' names, errors and steps:
   the host keeps the matching runs, a page at a time, a search reading the
