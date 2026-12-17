@@ -857,11 +857,15 @@ p.list-loading { padding: 4px 0; }
 .mode-menu-row > svg:last-child:not(:first-child) { flex: none; margin-top: 2px; color: var(--accent); }
 .mode-menu-row:hover, .mode-menu-row:focus-visible { background: color-mix(in srgb, var(--accent) 10%, transparent); outline: none; }
 .mode-menu-row[aria-checked="true"] > svg:first-child { color: var(--accent); }
-.mode-menu-spans { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 8px 4px; }
-.mode-menu-spans button { appearance: none; padding: 0.15rem 0.55rem; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
-.mode-menu-spans button:hover { color: var(--text); border-color: var(--line-strong); }
-.mode-menu-spans button[aria-checked="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.mode-menu-spans button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* How long Auto lasts: one segmented control, four equal parts on one line. */
+.mode-menu-spans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 2px 8px 6px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.mode-menu-spans button { appearance: none; display: flex; align-items: center; justify-content: center; min-width: 0; height: var(--control-h-sm, 30px); padding: 0 4px; border: 0; border-radius: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); white-space: nowrap; cursor: pointer; }
+.mode-menu-spans button + button { border-left: 1px solid var(--line); }
+.mode-menu-spans button:first-child { border-radius: var(--r-xs) 0 0 var(--r-xs); }
+.mode-menu-spans button:last-child { border-radius: 0 var(--r-xs) var(--r-xs) 0; }
+.mode-menu-spans button:hover { color: var(--text); background: var(--panel-2); }
+.mode-menu-spans button[aria-checked="true"] { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.mode-menu-spans button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mode-menu .line-text strong { font-weight: 500; }
 .mode-menu-head { padding: 8px 8px 3px; }
 .mode-menu-switch { display: flex; align-items: center; gap: 10px; padding: 6px 8px; cursor: pointer; }
