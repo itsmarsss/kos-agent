@@ -1214,6 +1214,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   /* A row with a state still says when: the time takes only its own width. */
   .list-row-trail { gap: 8px; }
   .list-row-end { min-width: 0; }
+  /* No column of icons at a phone's width, touch or not: the row opens its pane, where its verbs are. */
+  .list-row-acts { display: none; }
+  .list-row:is(:hover, :focus-within) .list-row-end .list-row-time { visibility: visible; }
 }
 
 /* A group of rows in the settings card's frame: one border, hairlines between. */
