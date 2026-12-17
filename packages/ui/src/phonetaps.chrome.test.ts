@@ -19,6 +19,20 @@ const BOUND_MS = 20_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** Each page, and a pane or menu opened on it: [what it is, its address, what is pressed there]. */
+/**
+ * The fixture's day, noon in UTC, ticking from there: the calendar asks for
+ * its span by date, so on another day its reads would find nothing.
+ */
+const CLOCK = `(() => {
+  const start = Date.parse("2026-12-16T12:00:00Z") - performance.now();
+  const Real = Date;
+  class Pinned extends Real {
+    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
+    static now() { return start + performance.now(); }
+  }
+  globalThis.Date = Pinned;
+})();`;
+
 const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar"].map((r): [string, string] => [r, r]),
   ["a blob's pane", "/blobs", `document.querySelector('[data-row-id="recap"] [data-row-main]')?.click()`],
@@ -172,7 +186,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -194,6 +208,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    // The fixture's zone: its owner's time zone is UTC too.
+    await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
     await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
   }, 90_000);
 
