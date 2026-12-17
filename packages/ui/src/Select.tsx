@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ease, float, useDismiss } from "@kos/kit";
-import { middleEllipsis, measure } from "./finder/names.js";
+import { middleEllipsis, measure as textWidth, watch } from "./finder/names.js";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
@@ -47,6 +47,7 @@ export function Select({
   className = "",
   shown,
   brief,
+  tip,
 }: {
   value: string;
   options: SelectOption[];
@@ -58,6 +59,8 @@ export function Select({
   shown?: string;
   /** A shorter word still, for a row with no room for `shown` (the composer's, styles.css); the full one stays its description. */
   brief?: string;
+  /** The button's tooltip: what its words stand for (a model's id under its name). */
+  tip?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const valueId = useId();
@@ -78,16 +81,13 @@ export function Select({
   useLayoutEffect(() => {
     if (open) measure();
   }, [open, measure]);
-  // A menu wider than its button can still overrun the edge: kept inside once it is drawn, and again when the window changes.
-  const placed = open && at !== null;
+  // A menu wider than its button can still overrun the edge: kept inside once per placement, after `at` has it where its button is.
+  // A resize places it again (measure, then a new `at`), and that placement is nudged in turn, never a stale one.
   useLayoutEffect(() => {
     const el = menu.current;
-    if (!placed || !el) return undefined;
-    const fit = (): void => nudgeInside(el, panelMargin());
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
-  }, [placed]);
+    if (!open || !at || !el) return;
+    nudgeInside(el, panelMargin());
+  }, [open, at]);
 
   // A press away or a scroll closes it; it handles its own keys, and a resize places it again.
   useDismiss(open, () => setOpen(false), { inside: [root, menu], resize: false, escape: false });
@@ -123,6 +123,7 @@ export function Select({
         type="button"
         ref={button}
         className="sel-button"
+        {...(tip ? { title: tip } : {})}
         aria-label={label}
         // What it holds, said after its name: the label alone hid the choice from a screen reader.
         aria-describedby={valueId}
@@ -245,17 +246,14 @@ function MiddleCut({ className, text }: { className: string; text: string }): Re
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
-    const fit = (): void => {
+    const fit = (width: number): void => {
       const font = getComputedStyle(el).font;
-      const room = el.clientWidth - 1;
-      if (room <= 0 || measure(text, font) === undefined) return setShown(text);
-      setShown(middleEllipsis(text, (t) => (measure(t, font) ?? 0) <= room, false));
+      const room = width - 1;
+      if (room <= 0 || textWidth(text, font) === undefined) return setShown(text);
+      setShown(middleEllipsis(text, (t) => (textWidth(t, font) ?? 0) <= room, false));
     };
-    fit();
-    if (typeof ResizeObserver !== "function") return undefined;
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    return () => watch.disconnect();
+    fit(el.clientWidth);
+    return watch(el, fit);
   }, [text]);
   return (
     <span className={className} aria-hidden="true">
