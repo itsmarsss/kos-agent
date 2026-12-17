@@ -221,7 +221,7 @@ describe("handleApiRequest", () => {
     const copy = kernel.approvals.again(first.id)!;
     const list = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
     const listed = (list.body as { approvals: { id: number; barred: { reason: string } | null }[] }).approvals.find((a) => a.id === copy.id);
-    expect(listed?.barred?.reason).toBe("asked again from Runs: its button decides");
+    expect(listed?.barred?.reason).toBe("was asked again from Runs, so its button decides");
     const keyed = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: copy.id, keyed: true } });
     expect(keyed.body).toMatchObject({ ok: false });
     expect(kernel.approvals.get(copy.id)?.status).toBe("pending");

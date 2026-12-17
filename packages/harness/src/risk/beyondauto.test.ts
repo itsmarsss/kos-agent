@@ -138,7 +138,7 @@ describe("barOf, an allow-list", () => {
   });
 
   it("bars a copy asked again from Runs, however keyable the first was", () => {
-    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, again: true })).toEqual({ reason: "asked again from Runs: its button decides", category: "other" });
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, again: true })).toEqual({ reason: "was asked again from Runs, so its button decides", category: "other" });
   });
 
   it("bars it when something is there, outside the chat's folder, after reading outside text, or never judged", () => {

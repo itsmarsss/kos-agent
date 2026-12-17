@@ -278,7 +278,7 @@ function newInHome(f: BarFacts): boolean {
  */
 export function barOf(tool: string, input: Record<string, unknown>, facts: BarFacts = {}): AskBar | null {
   const { judged, beyond, asked } = facts;
-  if (facts.again) return { reason: "asked again from Runs: its button decides", category: "other" };
+  if (facts.again) return { reason: "was asked again from Runs, so its button decides", category: "other" };
   if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
   const checkout = looksLikeCheckout(addressesIn(input), undefined) || judged?.checkout;
   if (checkout) return { reason: checkout, category: "money" };
