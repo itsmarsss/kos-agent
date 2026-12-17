@@ -85,12 +85,18 @@
     justify-content: center;
   }
 
+  /* A row drawn compact (a run's steps) is a row all the same: a finger's height. */
+  .list-row.list-row--compact,
+  .list-rows--fold > .list-row.list-row--compact {
+    min-height: var(--tap);
+  }
+
   /* A mark too small to grow without breaking its line (a bare ×, a head's
-     All, a colour) keeps its look and takes a finger's area round it. */
-  :is(.icon-btn--bare, .panel-more, .swatch) {
+     All, a colour, a row's fold) keeps its look and takes a finger's area round it. */
+  :is(.icon-btn--bare, .panel-more, .swatch, .list-row-fold-btn) {
     position: relative;
   }
-  :is(.icon-btn--bare, .panel-more, .swatch)::after {
+  :is(.icon-btn--bare, .panel-more, .swatch, .list-row-fold-btn)::after {
     position: absolute;
     top: 50%;
     left: 50%;

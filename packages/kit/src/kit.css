@@ -1195,7 +1195,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-box { position: relative; width: 16px; height: 16px; box-sizing: border-box; border-radius: var(--r-xs); background: var(--accent); }
 .list-row-box::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 /* The main press covers the whole row; the lead and the trail sit over it. */
-.list-row-main { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; padding: 6px 0; cursor: pointer; }
+.list-row-main { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 2px; align-self: stretch; min-width: 0; padding: 6px 0; cursor: pointer; }
 .list-row-main::after { content: ""; position: absolute; inset: 0; }
 .list-row-main:focus-visible { outline: none; }
 .list-row:has(> .list-row-main:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
