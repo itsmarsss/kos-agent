@@ -36,6 +36,8 @@ const CLOCK = `(() => {
 const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar"].map((r): [string, string] => [r, r]),
   ["a blob's pane", "/blobs", `document.querySelector('[data-row-id="recap"] [data-row-main]')?.click()`],
+  ["what was decided", "/inbox/decided"],
+  ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
 ];
 
@@ -70,6 +72,7 @@ createRoot(document.getElementById("root")).render(h(LazyMotion, { features: dom
 window.mountRow = () => {
   window.rowOpened = 0;
   const box = document.createElement("div");
+  box.id = "lone-row";
   box.style.cssText = "position: fixed; inset: 200px 10px auto; z-index: 999; background: var(--bg)";
   document.body.append(box);
   createRoot(box).render(h("ul", { className: "list-rows" }, h(Row, { id: "own", title: "Its own chat", lead: h("span", null, "C"), onOpen: () => window.rowOpened++ })));
@@ -231,7 +234,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>("typeof window.mountRow === 'function'")) && Date.now() < end; await pause(100));
     await value("(window.mountRow(), true)");
     await pause(300);
-    const lead = await value<{ x: number; y: number; right: number }>(`(() => { const r = document.querySelector("span.list-row-lead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; })()`);
+    const lead = await value<{ x: number; y: number; right: number }>(`(() => { const r = document.querySelector("#lone-row span.list-row-lead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right }; })()`);
     for (const x of [lead.x, lead.right - 1, lead.right + 3]) {
       for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x, y: lead.y, button: "left", clickCount: 1 });
     }
