@@ -899,7 +899,8 @@ are held to what a click on the card is held to, and more:
   and reach no one. A yes from a key goes to the host marked (`keyed`) and
   is judged again as it is given: a file that appeared since, or anything
   else the host no longer finds safe, is refused and stays asked for its
-  button. Everything else is the button's: a shell line (a keyed line runs
+  button; the write itself is create-only (`wx`), so one that appears even
+  later is refused by the write. Everything else is the button's: a shell line (a keyed line runs
   in the approved jail, not Auto's, so it has the network, `.env`,
   `.git/config` and hooks), an edit (it always replaces), a read or a
   listing (they never ask), an http GET (the checkpoint against carrying
