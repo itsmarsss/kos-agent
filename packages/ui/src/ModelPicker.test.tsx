@@ -44,13 +44,11 @@ describe("a model's short name, for a narrow composer", () => {
     expect(briefModel("Haiku 5 · fast")).toBe("Haiku 5");
   });
 
-  it("drops an id's date stamp, and its maker's word before a named, versioned model", () => {
-    expect(briefModel("claude-opus-4-8")).toBe("opus-4-8");
-    expect(briefModel("claude-haiku-4-5-20251001")).toBe("haiku-4-5");
+  it("drops an id's trailing date stamp and nothing else, whoever made the model", () => {
+    expect(briefModel("claude-haiku-4-5-20251001")).toBe("claude-haiku-4-5");
     expect(briefModel("gpt-4o-2024-08-06")).toBe("gpt-4o");
-    expect(briefModel("gpt-5-mini")).toBe("gpt-5-mini");
-    expect(briefModel("deepseek-chat")).toBe("deepseek-chat");
-    expect(briefModel("qwen2.5-coder-32b")).toBe("qwen2.5-coder-32b");
+    expect(briefModel("command-r-plus-08-2024")).toBe("command-r-plus-08-2024");
+    for (const id of ["claude-opus-4-8", "claude-3-5-sonnet", "gpt-5-mini", "mistral-large-2411", "deepseek-coder-v2", "llama-guard-3-8b", "qwen2.5-coder-32b", "gemini-2.5-pro", "o3-mini"]) expect(briefModel(id)).toBe(id);
   });
 });
 

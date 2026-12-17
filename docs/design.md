@@ -492,8 +492,8 @@ the window draws it natively, and shows LaTeX as written.
   with a `faint` arrow when there is nothing to send. The whole box takes
   the focus ring. On a phone, padded 6 (8 at its start), the field close
   over its controls, they are
-  one row: attach, voice, the model by its short name (`briefModel`: an
-  id's maker and date go, "claude-opus-4-8" is "opus-4-8") cut at its end
+  one row: attach, voice, the model by its short name (`briefModel`: a
+  name's notes and an id's date stamp go, nothing else) cut at its end
   before anything else gives way, the mode (in Ask the chip alone, its
   press opening the menu), memory and Send; the meter's figure is said in
   memory's panel instead, and the thinking chip's choices join the model
