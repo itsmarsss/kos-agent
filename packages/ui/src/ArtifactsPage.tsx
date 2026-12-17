@@ -1,8 +1,8 @@
 import { type ChipOption, Chips, Count, EmptyState, Face, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, When } from "@kos/kit";
-import { SPAN_COLUMNS, WORKSPACE_SCOPE, type ArtifactKind, type HtmlPage, type WidgetOutline, timeWords } from "@kos/shared";
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
+import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
-import { api, HttpError, type AnyPagePayload, type ArtifactSummary, type PageSummary, type PageVersion, type Project } from "./api.js";
+import { api, HttpError, type AnchorPlace, type AnyPagePayload, type ArtifactSummary, type PageSummary, type PageVersion, type Project } from "./api.js";
 import { chatIdOf, KIND_WORD, ownerOf, type ArtifactOwner } from "./artifactowner.js";
 import { Drawer } from "./Drawer.js";
 import { ProjectMark } from "./ProjectMark.js";
@@ -19,7 +19,10 @@ import { openAudience, presentSession } from "./presentlink.js";
 import { previousHash } from "./navhistory.js";
 import { chatShown, hrefFor } from "./routes.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
+import { ArtifactAsk, type AskHandle, type Picked } from "./ArtifactAsk.js";
+import { ArtifactNotes } from "./ArtifactNotes.js";
 import { Signed } from "./signed.js";
+import { socket } from "./socket.js";
 import { useDashboardTheme } from "./theme.js";
 
 /**
@@ -473,11 +476,6 @@ export function OwnerMark({ record, projects }: { record: Pick<PageSummary, "pro
 const ownerName = (r: Pick<PageSummary, "projectSlug" | "blob" | "blobRemoved">, projects: Project[]): string =>
   r.blob ? (r.blobRemoved ? `Removed blob: ${r.blob}` : r.blob) : r.projectSlug ? projects.find((p) => p.slug === r.projectSlug)?.name ?? r.projectSlug : "Workspace";
 
-/** What "Edit with KOS" sends: the owner's words, then which artifact they are about. */
-export function editRequest(words: string, record: PageSummary): string {
-  return `${words.trim()}\n\nThis is about @page:${record.id}, the ${KIND_WORD[record.artifactKind].toLowerCase()} "${record.title}". Read the files it is kept as with artifacts.files and change only what is asked with artifacts.patch by path, on the version you read, which checks it as it saves. Only for a redesign, write it whole with artifacts.write under the same id, leaving project out so it stays where it is, and check it once with artifacts.check.`;
-}
-
 /** What "Convert with KOS" sends to the owning chat: rewrite the widget page as an artifact under the same id. */
 export function convertRequest(record: PageSummary): string {
   return `Convert the older widget page @page:${record.id} ("${record.title}") into an artifact. Read it with artifacts.get, read artifacts.guide for the kind that fits (usually a page), and write it with artifacts.write as HTML under the same id, leaving project out so it stays in its project and keeps its versions. Keep what it shows and what it lets the owner change. Check it once with artifacts.check.`;
@@ -547,9 +545,14 @@ export function ArtifactViewer({
   /** There is no artifact by this id: said in words, never as the server's or under a head waiting for it. */
   const [missing, setMissing] = useState(false);
   const [older, setOlder] = useState(false);
-  const [asking, setAsking] = useState(false);
   const [history, setHistory] = useState(false);
-  const [words, setWords] = useState("");
+  // Picking a part for KOS, the part picked, and the notes beside the artifact.
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Picked>();
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [noteCount, setNoteCount] = useState(0);
+  const asker = useRef<AskHandle>(null);
+  const main = useRef<HTMLDivElement>(null);
   /** An older version shown in place of the current one, to look at before restoring it. */
   const [preview, setPreview] = useState<{ version: PageVersion; page: HtmlPage }>();
   /** The copy just made of it, to go to. */
@@ -654,13 +657,116 @@ export function ArtifactViewer({
     void load().catch(failed);
   };
 
-  const ask = (): void => {
-    if (!record || !words.trim()) return;
-    void api.message(editRequest(words, record), chatIdOf(whose)).catch(() => undefined);
-    setAsking(false);
-    setWords("");
-    onOpenChat(whose);
+  /** The part the owner picked, by id; its words read from the artifact's files, never the frame's. */
+  /** The words for a place picked, read again from the artifact's files: marked removed when the artifact no longer holds it. */
+  const reads = useRef(0);
+  const describe = (anchor: PartAnchor): void => {
+    // Only the newest read counts: an older answer arriving late is dropped.
+    const seq = ++reads.current;
+    const mine = (now: Picked | undefined): boolean => seq === reads.current && !!now && sameAnchor(now.anchor, anchor);
+    api
+      .anchorPlace(id, anchor)
+      .then((place) => setPicked((now) => (mine(now) ? { anchor, place } : now)))
+      // Removed only on the server's word that the artifact no longer holds it; a failed read keeps the chip as it was.
+      .catch((err: unknown) => {
+        if (err instanceof HttpError && err.status === 404) setPicked((now) => (mine(now) ? { anchor, place: { label: now!.place?.label ?? "The part picked", path: now!.place?.path ?? "", present: false } } : now));
+      });
   };
+  // The owner picked a part: its words, and their words next, in the bar.
+  const pick = (anchor: PartAnchor | null): void => {
+    if (!anchor) return;
+    setPicked((now) => (now && sameAnchor(now.anchor, anchor) ? now : { anchor }));
+    describe(anchor);
+    asker.current?.focus();
+  };
+  const clearPick = (): void => {
+    setPicked(undefined);
+    frame.current?.mark(null);
+  };
+  /** Show a place on the page: a deck goes to its slide, anything else is outlined (dashed for a comment's, apart from the pick) and scrolled to. */
+  const showPlace = (anchor: PartAnchor | undefined, place: AnchorPlace | undefined, parts: string[] = [], shown = false): void => {
+    const slide = place?.index ?? (record?.artifactKind === "deck" && !anchor ? Number(/^Slide (\d+)$/.exec(parts[0] ?? "")?.[1] ?? 0) - 1 : -1);
+    if (record?.artifactKind === "deck" && slide >= 0) frame.current?.go(slide);
+    if (anchor) frame.current?.mark(anchor, { reveal: record?.artifactKind !== "deck", show: shown });
+  };
+  // Another artifact: nothing picked carries over.
+  useEffect(() => {
+    setPicking(false);
+    setPicked(undefined);
+  }, [id]);
+  // Each new version, the owner's own saves too: the part picked may be gone.
+  useEffect(() => {
+    if (picked) describe(picked.anchor);
+  }, [record?.updatedAt]);
+  /*
+   * The view exactly fills the window under a short artifact, so the Ask bar
+   * sits at its foot with nothing to scroll: the artifact's column is at
+   * least the window's height below where it starts, less what sits under
+   * it, measured, never guessed, as the window changes.
+   */
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    const fit = (): void => {
+      // What sits under the column to the page's end: each holder's padding and margin below it.
+      let below = 0;
+      for (let at: HTMLElement | null = el; at && at !== document.documentElement; at = at.parentElement) {
+        const css = getComputedStyle(at);
+        below += (parseFloat(css.marginBottom) || 0) + (at === el ? 0 : (parseFloat(css.paddingBottom) || 0) + (parseFloat(css.borderBottomWidth) || 0));
+      }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.minHeight = `${Math.max(0, Math.floor(window.innerHeight - top - below))}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [page, preview, notesOpen, edit?.editing, record?.id]);
+  /*
+   * With a part picked, what the owner types goes to the Ask bar, wherever
+   * the focus was left (a deck's arrows in the page bar): a printable key
+   * outside a field moves the focus to the bar, which takes the key; Enter
+   * on a button does the button's own job unless a request is being typed.
+   */
+  useEffect(() => {
+    if (!picked) return;
+    const key = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null;
+      // Never from a field, a dialog, a menu, a list or any popover over the page.
+      if (!t || t.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog'], [role='alertdialog'], [aria-modal='true'], [role='menu'], [role='listbox'], .kos-pop, .kos-menu") || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Space on a button or another control presses it.
+      if (e.key === " " && t.closest("button, a[href], [role='button'], [role='tab'], [role='checkbox'], [role='switch'], [role='menuitem'], summary")) return;
+      if (e.key.length === 1 || (e.key === "Enter" && asker.current?.hasDraft())) {
+        if (e.key === "Enter") e.preventDefault();
+        asker.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [picked]);
+  // Escape anywhere on the dashboard stops selecting, as in the frame.
+  useEffect(() => {
+    if (!picking) return;
+    const key = (e: KeyboardEvent): void => {
+      // A dialog over the page takes its own Escape.
+      if (e.key === "Escape" && !document.querySelector('[aria-modal="true"]')) setPicking(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [picking]);
+  // How many comments are open, for the page bar before the panel opens; read again as they change.
+  useEffect(() => {
+    // An answer that is no list counts as none; a failed read leaves the count as it was.
+    const count = (): void =>
+      void api
+        .notes(id)
+        .then((all) => setNoteCount(Array.isArray(all) ? all.filter((n) => n.resolvedAt === undefined).length : 0))
+        .catch(() => undefined);
+    count();
+    return socket.watch("artifacts", {}, (m) => {
+      const event = m as { type?: string; id?: string };
+      if (event.type === "notes" && event.id === id) count();
+    });
+  }, [id]);
 
   if (missing && !record) {
     return (
@@ -685,8 +791,9 @@ export function ArtifactViewer({
           {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}
           onHistory={() => setHistory(true)}
-          {...(!record.blobRemoved && !older && !trashed ? { onAsk: () => setAsking((v) => !v) } : {})}
-          asking={asking}
+          {...(!older && !trashed ? { onNotes: () => setNotesOpen((v) => !v) } : {})}
+          notes={notesOpen}
+          noteCount={noteCount}
           manage={manage}
           {...(record.artifactKind === "deck" && !older ? { onPresent: () => frame.current?.present() } : {})}
           {...(record.artifactKind === "deck" && page && deck && !deck.reading && !preview && !trashed ? { onPresentNotes: () => presentNotes(record.id, deck) } : {})}
@@ -697,23 +804,6 @@ export function ArtifactViewer({
         />
       ) : (
         <PageBar title="Artifact" crumbs={[{ label: "Artifacts", href: "#/artifacts" }]} className="artifact-view-head is-loading" />
-      )}
-      {asking && record && (
-        <form
-          className="artifact-ask-edit"
-          onSubmit={(e) => {
-            e.preventDefault();
-            ask();
-          }}
-        >
-          <label htmlFor="artifact-edit-words">What should change? It goes to {whose ? `${owner}'s chat` : "KOS"}.</label>
-          <div className="artifact-ask-edit-row">
-            <input id="artifact-edit-words" className="kos-input" autoFocus value={words} onChange={(e) => setWords(e.target.value)} placeholder="Add a slide on risks after the timeline" />
-            <button type="submit" className="btn btn--primary btn--sm" disabled={!words.trim()}>
-              Send
-            </button>
-          </div>
-        </form>
       )}
       {record && trashed && <TrashNotice record={record} ops={ops} />}
       {copy && (
@@ -766,7 +856,52 @@ export function ArtifactViewer({
       {record && preview && <ArtifactPage key={`v${preview.version.version}`} ref={frame} record={record} page={preview.page} locked onDeck={setDeck} cover={head} />}
       {record && page && !preview && trashed && <ArtifactPage key="trashed" ref={frame} record={record} page={page} locked onDeck={setDeck} cover={head} />}
       {record && page && !preview && !trashed && (
-        <ArtifactPage ref={frame} record={record} page={page} onSaved={saved} onReload={() => void load().catch(failed)} onEdit={setEdit} onDeck={setDeck} cover={head} />
+        <div className={`artifact-view-body${notesOpen ? " has-notes" : ""}`}>
+          <div className="artifact-view-main" ref={main}>
+            <ArtifactPage
+              ref={frame}
+              record={record}
+              page={page}
+              onSaved={saved}
+              onReload={() => void load().catch(failed)}
+              onEdit={setEdit}
+              onDeck={setDeck}
+              cover={head}
+              picking={picking && !edit?.editing}
+              onPick={pick}
+              onPickOff={() => setPicking(false)}
+              onHeard={(event) => asker.current?.heard(event) ?? false}
+            />
+            {!record.blobRemoved && !edit?.editing && (
+              <ArtifactAsk
+                ref={asker}
+                record={record}
+                chatName={whose ? `${owner}'s chat` : "KOS"}
+                chatId={chatIdOf(whose) ?? "primary"}
+                picking={picking}
+                onPicking={setPicking}
+                {...(picked ? { picked } : {})}
+                onClear={clearPick}
+                onOpenChat={() => onOpenChat(whose)}
+                onView={(from, parts) => showPlace(from?.anchor, from?.place, parts)}
+                onReload={() => void load().catch(failed)}
+              />
+            )}
+          </div>
+          {notesOpen && (
+            <ArtifactNotes
+              id={record.id}
+              kind={record.artifactKind}
+              {...(picked ? { picked } : {})}
+              onShow={(anchor, place) => showPlace(anchor, place, [], true)}
+              onSent={(chat) => asker.current?.expect(chat)}
+              onAnswered={() => asker.current?.answered()}
+              onOpenChat={() => onOpenChat(whose)}
+              onCount={setNoteCount}
+              onClose={() => setNotesOpen(false)}
+            />
+          )}
+        </div>
       )}
       {presenter && record && page && record.id === presenter.id && (
         <DeckPresenter

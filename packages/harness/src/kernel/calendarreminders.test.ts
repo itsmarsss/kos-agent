@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -35,7 +35,13 @@ describe("reminders from a booted KOS", () => {
     kernel.calendar!.create({ title, start: wall, reminders: [10] }, { by: trust === "owner" ? "owner" : "chat-x", trust });
   }
 
+  // Pinned mid-day so "ten minutes from now" never crosses the owner's midnight and reads "tomorrow at".
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T12:30:00Z") });
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     kernel.close();
     if (googleDir === undefined) delete process.env.KOS_GOOGLE_DIR;
     else process.env.KOS_GOOGLE_DIR = googleDir;

@@ -352,6 +352,7 @@ export class PageStore {
   private readonly mismatched = new Map<string, string[]>();
   /** Who hears of each version as it is kept. */
   private readonly watchers = new Set<(event: ArtifactVersionEvent) => void>();
+  private readonly removers = new Set<(id: string) => void>();
   /** Which blob is which, by id. */
   readonly blobIds: BlobIds;
 
@@ -567,6 +568,16 @@ export class PageStore {
   watch(listener: (event: ArtifactVersionEvent) => void): () => void {
     this.watchers.add(listener);
     return () => this.watchers.delete(listener);
+  }
+
+  /** Hear of every artifact deleted for good (its row gone, not trashed), by its id; the returned function stops. */
+  onRemoved(listener: (id: string) => void): () => void {
+    this.removers.add(listener);
+    return () => this.removers.delete(listener);
+  }
+
+  private removed(ids: string[]): void {
+    for (const id of ids) for (const listener of this.removers) listener(id);
   }
 
   /**
@@ -1465,6 +1476,7 @@ export class PageStore {
     rmSync(this.historyDir(ownerOfRecord(record), id), { recursive: true, force: true });
     rmSync(this.capturesDir(id), { recursive: true, force: true });
     this.db.prepare(`DELETE FROM pages WHERE id = ?`).run(id);
+    this.removed([id]);
     return true;
   }
 
@@ -1482,11 +1494,13 @@ export class PageStore {
     this.refuseTrashClash(projectSlug);
     const trashed = this.projectTrash(projectSlug);
     for (const row of trashed) this.toWorkspaceTrash(row);
+    const going = (this.db.prepare(`SELECT id FROM pages WHERE project_slug = ?`).all(projectSlug) as { id: string }[]).map((r) => r.id);
     const info = this.db
       .prepare(`DELETE FROM pages WHERE project_slug = ?`)
       .run(projectSlug);
     const abs = this.workspace.resolve(join("projects", projectSlug));
     rmSync(abs, { recursive: true, force: true });
+    this.removed(going);
     return { removed: info.changes, keptInTrash: trashed.length };
   }
 

@@ -10,7 +10,7 @@ import { BIDI, showInvisible } from "./invisible.js";
  */
 
 /** The kind of outside text a turn read. */
-export type TaintKind = "page" | "mail" | "doc" | "file" | "guest" | "rows" | "stored" | "server" | "chat" | "log" | "program";
+export type TaintKind = "page" | "mail" | "doc" | "file" | "artifact" | "guest" | "rows" | "stored" | "server" | "chat" | "log" | "program";
 
 /** One thing a turn read that the owner did not write: what kind, and where it came from (a host, a sender, a file, a table). */
 export interface TaintSource {
@@ -31,6 +31,8 @@ const WORDS: Readonly<Record<TaintKind, (where: string | undefined) => string>> 
   mail: (w) => (w ? `an email from ${w}` : "an email"),
   doc: (w) => (w ? `a document, ${w}` : "a document"),
   file: (w) => (w ? `the file ${w}` : "a file someone else wrote"),
+  // Set only where an artifact is read (artifacts.get, artifacts.files) or asked about: a file's name never makes one.
+  artifact: (w) => (w ? `the artifact ${w}` : "an artifact"),
   guest: (w) => (w ? `a message from ${w}, a guest` : "a guest's message"),
   rows: (w) => (w ? `rows guests wrote in ${w}` : "rows guests wrote"),
   stored: (w) => (w ? `what was kept after reading outside text, in ${w}` : "what was kept after reading outside text"),
@@ -83,6 +85,7 @@ const READ: Readonly<Record<TaintKind, (where: string | undefined) => string>> =
   mail: (w) => (w ? `an email from ${w}` : "an email"),
   doc: () => "a document someone else wrote",
   file: () => "a file someone else wrote",
+  artifact: () => "an artifact, which may hold outside text",
   guest: () => "a guest's message",
   rows: () => "rows guests wrote",
   stored: () => "something kept from outside text",

@@ -1219,6 +1219,122 @@ Before the page's own markup the frame gets:
   script. A runtime adds its stylesheet right after itself, before the
   artifact's own, so the artifact's CSS wins without a fight.
 
+## Asking KOS about a part, and notes
+
+**Picking a part.** The Ask bar's Select (the arrow into a box) turns
+picking on in the frame; the owner's next press on the page picks the part
+under it, and nothing of the page's own runs for that press (the bridge's
+capture listeners come before any of the page's code). What is picked is an
+id (`PartAnchor` in `@kos/shared` `artifactanchor.ts`): a slide or a doc's
+section by its `data-kos-part`, a sheet's tab by its id (the sheet runtime
+marks the tab drawn, `data-kos-tab`) with the cell or range pressed (shift
+extends one), or a page's element by the nearest `id` of its own. A doc's
+section is picked by a press anywhere in it: its heading carries the id, and
+the section runs to the next heading that does. The press's release picks
+(a page's touch handling can cancel a click), text is not selected, and a
+press on nothing pickable keeps the pick as it was. The bridge draws a box
+around all the part covers, with a "Selected for KOS" tag in its corner (a
+sheet's own cell cursor gives way to it), and sends the pick over its own
+gesture port (which the page never holds), once per trusted release, read
+with DOM methods kept from before the page ran; the dashboard takes it only
+while picking, as an id checked by `anchorOf`, of the kind's own way of
+pointing (a part on a deck or a doc, a tab on a sheet, an element on a
+page). A page can still draw an outline of its own; the chip is what was
+picked. Escape stops picking, in the frame or the dashboard. After a pick
+the keys go to the bar, and while a part is picked, typing anywhere on the
+page outside a field (a dialog, a menu, a list or a popover excepted) goes
+there too; Space and Enter on a button still press it, unless Enter comes
+with a request typed. The chip in the
+bar says the part in words read from the artifact's files on the server
+(`describeAnchor`: "Slide 3", a section's heading, "B4" on a sheet of one
+tab or "Costs!B4" on one of several, "orders chart (page part)" for a
+page's element), never from
+the frame; after each new version it is read again, and a part since
+removed is said as removed, its name kept, and asked about no more. The server refuses a place
+of another kind, or one the artifact does not hold (`anchorRefusal`). A place the dashboard
+shows (a comment's) is drawn as a dashed box with no tag (`{__kos: "mark",
+anchor, show, reveal}`), apart from the pick; with `reveal` the bridge says
+where it is (`marked`, numbers only) and a page or a doc scrolls there, a
+deck goes to the slide. Each new document of the frame (a new version, or
+another artifact) is a frame element of its own, so its channel is always
+taken; picking and the pick are told to it again, and a deck goes back to
+the slide the owner was on.
+
+**The Ask KOS bar** sits at the foot of the viewer (`ArtifactAsk.tsx`). The
+owner's words and the part picked go to `POST /api/artifacts/<id>/ask`,
+which sends them to the chat that owns the artifact (its project's, its
+blob's thread, KOS at the root) as the owner's turn, through every guard a
+chat turn has, started as having read the artifact (its ids are its own
+text), one at a time per artifact. The request (`askRequest`, `systems/artifactask.ts`) is the
+owner's words, then the artifact by id, the version open, and the place by
+its file and order ("slide 3, part plan, kept as slides/plan.html"), never
+by a title or a heading, then how to change it (read with
+`artifacts.files`, `artifacts.patch` by path on the version read). KOS's
+versions from that chat while it works, and a moment after, are said in the
+bar under a line echoing the request, not in a toast: "KOS changed Slide 3"
+(by the chip's name, whatever KOS made the heading) with View and Undo; so
+are those of a comment sent to KOS, heard until KOS replies in it (or two
+minutes pass) and a moment after, so a later change in that chat is
+another's. Each ask's (or comment's) changes are
+one notice ("KOS changed Slide 2 (2 changes)" when a check's fix followed
+its patch), and its Undo goes back to the version before that ask; another
+ask's or comment's change is a notice of its own. A change by
+anyone else lets that notice and its Undo go, and a late reply after an Undo
+is said as undone.
+
+Every ask, Do it and @KOS leaves the owning chat marked "Read outside text"
+until the owner presses "Trust this chat again": the turn starts as having
+read the artifact, whose ids and text are its own. That is a deliberate
+cost. An ask said while that chat is working waits as a turn of its own,
+never folded into the one running; parked, it keeps its taint and its
+comment through a restart (a replayed comment turn takes the comment's
+place again), and forked into a chat of its own, the copy keeps the chat's
+taint and the words' and never the comment's leave to reply.
+
+Picking by keyboard alone (moving between parts with keys in the frame) is
+not built yet. Undo restores the version before KOS's first,
+through the owner's restore route, made on the version KOS kept, so a change
+since is refused rather than written over. When KOS changes nothing, the
+bar shows the first lines of what it said, with Open chat. Suggested
+follow-ups are not built.
+
+**Comments** (notes, in the code and the routes, but never on screen, where
+"Notes" is a deck's speaker notes) are threads pinned to a part (or the
+whole artifact), in a panel beside the viewer (`ArtifactNotes.tsx`, the
+bubble in the page bar, "Comments on it" in its menu), kept in
+KOS's own tables (`artifact_notes`, `artifact_note_replies`,
+`systems/artifactnotes.ts`), apart from the artifact's versions. A note
+names its part by id, so it survives every edit of it and moves with it; it
+is on a removed part once that id is gone from the files (read live), and
+keeps the part's name it was written on ("On Staff (removed)"). The
+owner writes, answers, resolves and deletes notes from the dashboard
+(`/api/artifacts/<id>/notes...`); a note naming @KOS, or Do it, sends the
+note's owner words to KOS as the Ask bar does, pinned where the note is, and
+KOS replies in the thread with `artifacts.note`, only in the note whose
+turn it is; one turn per note at a time. Do it leaves a line in the thread
+("Asked KOS to do it"), which is no one's words and never sent; the comment
+says KOS is working on it until KOS replies, and after two minutes that no
+reply came, with Open chat. A reply that fills a thread is kept but starts
+no turn, and Do it on a full thread is refused before anything runs. KOS's
+replies are kept as KOS's, with the version its own change in that turn
+made (none if it made none), said as undone once a restore put it back, and
+marked when its turn had read text the owner did not write: quietly when
+that was only artifacts (every ask starts so; an artifact read is a taint
+source of its own kind, so no file named like one passes for it), in amber
+when it was more (a page, mail, an upload, another file). The quiet mark
+can hide that an artifact holds web text an earlier tainted turn put there:
+an accepted cost, since the mark is display only and the taint, the guards
+and the asks are the same either way. They are never sent
+back to KOS as a request. On a screen with a pointer, a comment's reply box
+and actions come with the hand or the keys. A note's words are set as text.
+Deleting an artifact for good, by itself or with its project, deletes its
+notes; any left at start are swept.
+
+To try it all without a model, `scripts/standin-model.mjs` is an
+OpenAI-compatible stand-in for a scratch host (its head says how): it seeds
+a project with one artifact of each kind and answers the Ask bar and notes
+by patching the part's first heading. Never point a real host at it.
+
 ## window.kos
 
 | Call | What it does |

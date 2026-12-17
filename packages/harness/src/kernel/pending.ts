@@ -66,6 +66,10 @@ export interface PendingFlags {
   guested?: GuestOrigin;
   /** When the surface says it was sent, in ms: a restart judges its age by this, not by when it was queued. */
   sentAt?: number;
+  /** What the turn starts as having read that the owner did not write (an ask about an artifact): kept, so a replay is no cleaner. */
+  tainted?: readonly TaintSource[];
+  /** The comment it was sent from, the one thread it may reply in. */
+  replyNote?: { artifact: string; note: number };
 }
 
 const SCHEMA = `
