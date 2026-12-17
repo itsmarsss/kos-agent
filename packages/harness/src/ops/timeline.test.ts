@@ -318,6 +318,12 @@ describe("timeline", () => {
     expect(capped.before).not.toBeNull();
     const next = timeline(ws.db, { keep: () => false, scanMax: 300, before: capped.before! });
     expect(next.scanned).toBe(300);
+    // Out of time inside a chunk: it stops at the run it reached, and says how far it read.
+    let calls = 0;
+    const slow = timeline(ws.db, { keep: () => { calls += 1; const end = Date.now() + 2; while (Date.now() < end); return false; }, budgetMs: 20 });
+    expect(slow.stopped).toBe(true);
+    expect(slow.scanned).toBe(calls);
+    expect(calls).toBeLessThan(100);
   });
 
   it("reads runs again by id, as the timeline has them", () => {

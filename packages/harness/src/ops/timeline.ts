@@ -50,6 +50,8 @@ export interface TimelineStep {
   approvalId?: number;
   /** The chat it was made in, when it was. */
   conversationId?: string;
+  /** The ask whose yes ran it was asked again: a copy waits, or was said yes to. */
+  askedAgain?: true;
   createdAt: number;
 }
 
@@ -226,9 +228,13 @@ export const SCAN_MAX = 20_000;
 export const SEARCH_SCAN_MAX = 2_000;
 export const SEARCH_BUDGET_MS = 200;
 const SCAN_CHUNK = 500;
+/** A search's chunk: fewer runs at once, so its clock is looked at often. */
+const SEARCH_CHUNK = 100;
 
 /** How much of a step's arguments a search reads: enough for a path, an address or a query, never a whole file written. */
 const STEP_ARGS_SEARCHED = 500;
+/** The most step rows a search reads for one chunk of runs: a run with thousands of steps cannot hold it up. */
+const STEP_ROWS_SEARCHED = 2_000;
 
 /** Each of these runs' steps as a search reads them, its inner runs' too, under the run: its words, and the start of its arguments as stored, unparsed. */
 function stepWordsOf(db: Db, runs: readonly RunRecord[], inner: ReadonlyMap<number, RunRecord[]>): Map<number, string[]> {
@@ -238,7 +244,7 @@ function stepWordsOf(db: Db, runs: readonly RunRecord[], inner: ReadonlyMap<numb
     for (const i of inner.get(r.id) ?? []) root.set(i.id, r.id);
   }
   const rows = db
-    .prepare(`SELECT run_id, tool, substr(args, 1, ${STEP_ARGS_SEARCHED}) AS args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?))`)
+    .prepare(`SELECT run_id, tool, substr(args, 1, ${STEP_ARGS_SEARCHED}) AS args FROM audit_log WHERE run_id IN (SELECT value FROM json_each(?)) LIMIT ${STEP_ROWS_SEARCHED}`)
     .all(JSON.stringify([...root.keys()])) as { run_id: number; tool: string; args: string }[];
   const out = new Map<number, string[]>();
   for (const row of rows) {
@@ -266,11 +272,13 @@ export function timeline(db: Db, opts: TimelineOptions = {}): TimelinePage {
   const cap = opts.scanMax ?? SCAN_MAX;
   const until = opts.budgetMs !== undefined ? Date.now() + opts.budgetMs : Number.POSITIVE_INFINITY;
   while (kept.length < limit && scanned < cap && Date.now() < until) {
-    const rows = (read.all(cursor, opts.keep ? SCAN_CHUNK : limit) as RunRow[]).map(toRun);
+    const rows = (read.all(cursor, !opts.keep ? limit : opts.budgetMs !== undefined ? SEARCH_CHUNK : SCAN_CHUNK) as RunRow[]).map(toRun);
     if (rows.length === 0) break;
     const inner = opts.keep ? innerOf(db, rows.map((r) => r.id)) : new Map<number, RunRecord[]>();
     let words: Map<number, string[]> | undefined;
     for (const run of rows) {
+      // Out of time part way through a chunk: stop at the run before, so the next page starts there.
+      if (Date.now() >= until) break;
       scanned += 1;
       cursor = run.id;
       last = run;
