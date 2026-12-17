@@ -186,12 +186,9 @@ export class OpenAICompatibleProvider implements Provider {
   async listModels(apiKey: string): Promise<ListedModel[]> {
     const client = new OpenAI({ apiKey: apiKey || "none", baseURL: this.baseURL });
     const page = await client.models.list();
-    const models: ListedModel[] = [];
-    for await (const m of page) {
-      const name = displayName(m as unknown as Record<string, unknown>);
-      models.push(name ? { id: m.id, name } : { id: m.id });
-    }
-    return models.sort((a, b) => a.id.localeCompare(b.id));
+    const entries: ModelEntry[] = [];
+    for await (const m of page) entries.push(m as unknown as ModelEntry);
+    return namedModels(entries);
   }
 }
 
@@ -201,16 +198,42 @@ export interface ListedModel {
   name?: string;
 }
 
+/** One entry of an endpoint's model list, as it sent it. */
+export type ModelEntry = { id: string } & Record<string, unknown>;
+
+/** The longest name for people a list may give a model; past it, cut with an ellipsis. */
+export const NAME_MAX = 80;
+
+/** Controls and format marks (the bidi overrides and isolates among them), and the line and paragraph separators. */
+const UNSEEN = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
 /**
- * The name an endpoint's list gives a model for people, when it gives one
- * that is not just its id again: OpenRouter's `name`, `display_name` from
- * others. Whatever the endpoint, never guessed from the id.
+ * The name an endpoint's list gives a model for people, when it gives one:
+ * OpenRouter's `name`, `display_name` from others; never guessed from the
+ * id. The endpoint is not trusted (docs/security.md): controls and bidi
+ * marks go, spaces collapse, it is cut at NAME_MAX, and a name that is the
+ * model's own id or another listed model's is no name.
  */
-export function displayName(entry: Record<string, unknown>): string | undefined {
+export function displayName(entry: Record<string, unknown>, ids: ReadonlySet<string> = new Set()): string | undefined {
   for (const key of ["display_name", "name"]) {
     const value = entry[key];
-    if (typeof value === "string" && value.trim() && value.trim() !== entry["id"]) return value.trim();
+    if (typeof value !== "string") continue;
+    // Breaks and tabs are spaces first; then what draws nothing, or turns text around, goes.
+    const clean = value.replace(/\s+/g, " ").replace(UNSEEN, "").replace(/ +/g, " ").trim();
+    if (!clean || clean === entry["id"] || ids.has(clean)) continue;
+    return clean.length > NAME_MAX ? `${clean.slice(0, NAME_MAX - 1).trimEnd()}…` : clean;
   }
   return undefined;
+}
+
+/** A list's models by id, each with its name for people where it gives one that passes displayName. */
+export function namedModels(entries: readonly ModelEntry[]): ListedModel[] {
+  const ids = new Set(entries.map((m) => m.id));
+  return entries
+    .map((m): ListedModel => {
+      const name = displayName(m, ids);
+      return name ? { id: m.id, name } : { id: m.id };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 

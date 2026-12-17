@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { displayName, OpenAICompatibleProvider, toChatMessages } from "./compat.js";
+import { displayName, NAME_MAX, namedModels, OpenAICompatibleProvider, toChatMessages } from "./compat.js";
 
 describe("an OpenAI-compatible endpoint", () => {
   let server: Server;
@@ -108,6 +108,17 @@ describe("an OpenAI-compatible endpoint", () => {
     expect(displayName({ id: "meta-llama/Llama-3.3-70B", display_name: "Llama 3.3 70B" })).toBe("Llama 3.3 70B");
     expect(displayName({ id: "mistral-large-2411", name: "mistral-large-2411" })).toBeUndefined();
     expect(displayName({ id: "qwen2.5-coder-32b" })).toBeUndefined();
+  });
+
+  it("takes an endpoint's name as untrusted: no controls or bidi marks, one line, cut at 80, never another model's id", () => {
+    // A right-to-left override that would draw "Opus" as the reverse of what it is.
+    expect(displayName({ id: "m1", name: "Claude \u202eOpus\u202c 4.8\u200b\n\tfast" })).toBe("Claude Opus 4.8 fast");
+    const long = displayName({ id: "m2", name: "A".repeat(200) })!;
+    expect(long.length).toBe(NAME_MAX);
+    expect(long.endsWith("…")).toBe(true);
+    expect(displayName({ id: "cheap", name: "gpt-5" }, new Set(["cheap", "gpt-5"]))).toBeUndefined();
+    expect(displayName({ id: "m3", name: "\u202e\u200f" })).toBeUndefined();
+    expect(namedModels([{ id: "b", name: "a" }, { id: "a" }])).toEqual([{ id: "a" }, { id: "b" }]);
   });
 });
 

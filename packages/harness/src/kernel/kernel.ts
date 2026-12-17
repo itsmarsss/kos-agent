@@ -109,7 +109,7 @@ import { MATCHED_LIMIT, STANDING_LIMIT, withStanding } from "../memory/retriever
 import { SCREEN_SUGGESTION, type Route, type Task } from "../models/router.js";
 import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
-import { CUSTOM_PROVIDER, displayName, OpenAICompatibleProvider, type ListedModel } from "../models/providers/compat.js";
+import { CUSTOM_PROVIDER, namedModels, OpenAICompatibleProvider, type ListedModel, type ModelEntry } from "../models/providers/compat.js";
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
@@ -6341,15 +6341,12 @@ export class Kernel {
       headers: { authorization: `Bearer ${key}` },
     });
     if (!res.ok) throw new Error(`model list failed: ${res.status}`);
-    const body = (await res.json()) as { data?: ({ id: string } & Record<string, unknown>)[] };
-    return (body.data ?? [])
-      .filter((m) => /^(gpt|o[0-9])/.test(m.id))
-      .filter((m) => !/(audio|realtime|transcribe|tts|image|search|embedding)/.test(m.id))
-      .map((m): ListedModel => {
-        const name = displayName(m);
-        return name ? { id: m.id, name } : { id: m.id };
-      })
-      .sort((a, b) => a.id.localeCompare(b.id));
+    const body = (await res.json()) as { data?: ModelEntry[] };
+    return namedModels(
+      (body.data ?? [])
+        .filter((m) => /^(gpt|o[0-9])/.test(m.id))
+        .filter((m) => !/(audio|realtime|transcribe|tts|image|search|embedding)/.test(m.id)),
+    );
   }
 
   /** Whether a turn is running in a chat now; one waiting on the owner is not. */
