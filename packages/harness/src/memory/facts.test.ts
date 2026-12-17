@@ -73,6 +73,37 @@ describe("FactsStore", () => {
       expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).not.toContain(first);
     });
 
+    it("ends with the newer claim whichever of two forgets of one key is undone first", () => {
+      facts.upsert("u1", { key: "zeta", value: "A1", kind: "fact" });
+      const first = facts.hold("u1", "zeta", "global").hold;
+      clock += 10;
+      facts.upsert("u1", { key: "zeta", value: "A2", kind: "fact" });
+      const second = facts.hold("u1", "zeta", "global").hold;
+      // The older first: the newer is held, so the older stays held, its Undo spent; the newer's still works.
+      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"] });
+      expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).toEqual([second]);
+      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [] });
+      expect(facts.get("u1", "zeta")!.value).toBe("A2");
+      // The newer first, then the older: the older finds the newer and stays held.
+      const again = facts.hold("u1", "zeta", "global").hold;
+      expect(facts.restore("u1", again).restored).toBe(1);
+      expect(facts.get("u1", "zeta")!.value).toBe("A2");
+    });
+
+    it("keeps a claim's versions, revisions and date through a rename and back", () => {
+      facts.upsert("u1", { key: "addr", value: "12 Elm St.", kind: "fact" });
+      clock += 10;
+      const now = facts.upsert("u1", { key: "addr", value: "34 Oak Ave.", kind: "fact" });
+      clock += 1000;
+      const moved = facts.rename("u1", "addr", "home.address");
+      expect(moved.updatedAt).toBe(now.updatedAt);
+      expect(facts.trace(moved.id)!.before.map((b) => b.value)).toEqual(["12 Elm St."]);
+      expect(facts.changes("u1").map((c) => [c.key, c.was, c.value])).toEqual([["home.address", "12 Elm St.", "34 Oak Ave."]]);
+      const back = facts.rename("u1", "home.address", "addr");
+      expect(facts.trace(back.id)!.before.map((b) => b.value)).toEqual(["12 Elm St."]);
+      expect(facts.trace(back.id)!.revisions.map((r) => r.action)).toEqual(["supersede", "rename", "rename"]);
+    });
+
     it("never gives a hold's id twice, after a restore or a sweep, so a stale Undo finds nothing", () => {
       seed();
       const a = facts.hold("u1", "city", undefined).hold;

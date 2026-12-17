@@ -3516,7 +3516,8 @@ export async function handleApiRequest(
     try {
       return ok(kernel.facts.rename(kernel.profile.ownerId, from, to, scopeOf(body)));
     } catch (err) {
-      if (err instanceof RenameError) return { status: err.reason === "taken" ? 409 : 404, body: { error: err.message } };
+      // Said with the name as the owner typed it, not as KOS keeps it.
+      if (err instanceof RenameError) return { status: err.reason === "taken" ? 409 : 404, body: { error: err.reason === "taken" ? `${String(body.to).trim()} already holds a claim there; forget or rename that one first` : err.message } };
       throw err;
     }
   }

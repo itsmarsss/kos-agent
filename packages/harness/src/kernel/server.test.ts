@@ -2401,8 +2401,8 @@ describe("handleApiRequest", () => {
     const said = kernel.events.append({ userId: "owner", role: "owner", text: "Target ops roles.", caller: "resume-ops", trust: "external" });
     kernel.facts.upsert("owner", { key: "resume", value: "Ops roles", kind: "fact", trust: "external", evidence: [said] }, "caller:resume-ops");
     kernel.facts.upsert("owner", { key: "taken", value: "Something else", kind: "fact" });
-    const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "taken" } });
-    expect(refused.status).toBe(409);
+    const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
+    expect(refused).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^Taken already holds a claim there/) } });
     const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "career.target", scope: "global" } });
     expect(moved.body).toMatchObject({ key: "career.target", source: "caller:resume-ops", trust: "external" });
     // Nothing forgotten, nothing redacted: the owner's log keeps its words.

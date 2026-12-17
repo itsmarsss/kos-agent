@@ -791,15 +791,19 @@ export class FactsStore {
   }
 
   /**
-   * Take one hold back, its claims exactly. A scope where the key was said
-   * again meanwhile keeps the new claim: that hold's claims there stay held,
-   * for the sweep, and the scope is named in `kept`. `release` is told the
-   * log events of the claims brought back, in the same transaction.
+   * Take one hold back, its claims exactly. A scope where any newer claim
+   * exists under the key, live or in a hold of its own, keeps it: this
+   * hold's claims there stay held, for the sweep, with no Undo left, and the
+   * scope is named in `kept`; the newer one's own Undo still brings it back.
+   * So two forgets of one key undone in either order end with the newer
+   * claim. `release` is told the log events of the claims brought back, in
+   * the same transaction.
    */
   restore(userId: string, hold: number, release?: (events: number[], hold: number) => void): { restored: number; kept: ClaimScope[] } {
     return this.db.transaction(() => {
       const held = this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND forgotten_hold = ? AND forgotten_at IS NOT NULL`).all(userId, hold) as Row[];
-      const kept = [...new Set(held.filter((r) => r.superseded_at === null && this.current(userId, r.key, r.scope)).map((r) => r.scope))];
+      const newer = this.db.prepare(`SELECT 1 FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND id > ? AND (forgotten_hold IS NULL OR forgotten_hold <> ?) LIMIT 1`);
+      const kept = [...new Set(held.filter((r) => r.superseded_at === null && newer.get(userId, r.key, r.scope, r.id, hold)).map((r) => r.scope))];
       const back = held.filter((r) => !kept.includes(r.scope));
       const clear = this.db.prepare(`UPDATE memory_claims SET forgotten_at = NULL, forgotten_hold = NULL WHERE id = ?`);
       for (const r of back) clear.run(r.id);
@@ -855,7 +859,7 @@ export class FactsStore {
         move.run(to, id);
         id = row.supersedes;
       }
-      this.db.prepare(`UPDATE memory_claims SET updated_at = ? WHERE id = ?`).run(at, was.id);
+      // Its date stays when it was last said: a rename is not news about it, and its revision says when it was renamed.
       this.revise(was.id, "rename", null, `${from} → ${to}`, at);
       return this.byId(was.id)!;
     })();
