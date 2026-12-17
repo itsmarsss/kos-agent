@@ -2377,12 +2377,13 @@ export const api = {
     }),
   deleteMemory: (key: string) =>
     post<{ key: string; removed: boolean }>("/api/memory/delete", { key }),
-  /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card. */
-  approve: (id: number, remember = false, code?: string) =>
+  /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` when a key gave the yes, which the host judges again. */
+  approve: (id: number, remember = false, code?: string, keyed = false) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {
       id,
       ...(remember ? { remember: true } : {}),
       ...(code !== undefined ? { code } : {}),
+      ...(keyed ? { keyed: true } : {}),
     }),
   callers: () => get<{ callers: CallerInfo[] }>("/api/callers"),
   createCaller: (name: string, readTags: string[], writeGlobal: boolean) =>

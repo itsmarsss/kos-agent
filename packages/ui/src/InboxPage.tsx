@@ -53,7 +53,8 @@ export interface InboxPageProps {
   /** The sub-page the address names: what was decided, else what waits. */
   view?: "decided";
   deciding: ReadonlySet<number>;
-  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string) => void;
+  /** `keyed` when a key gave the yes: the host judges it again before it runs. */
+  onDecide: (id: number, approved: boolean, remember?: boolean, code?: string, keyed?: boolean) => void;
   onOpenChat: (id: string) => void;
   /** Show the browser window, where a handoff is done by hand. */
   onOpenBrowser?: () => void;
@@ -223,10 +224,14 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     row.scrollIntoView({ block: "center" });
   }, [highlight, ids, sub]);
 
+  /** The ask a key is pressing the card for, so its yes goes to the host marked as a key's. */
+  const keyedFor = useRef<number | null>(null);
   const decide = useCallback(
     (id: number, approved: boolean, remember?: boolean, code?: string): void => {
+      const keyed = keyedFor.current === id;
+      keyedFor.current = null;
       settle(askKey(id));
-      onDecide(id, approved, remember, code);
+      onDecide(id, approved, remember, code, keyed && approved);
     },
     [onDecide, settle],
   );
@@ -265,7 +270,11 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     else if (verdict.act === "button") setKeyNote(verdict.why);
     else if (verdict.act === "wait") setKeyNote("Just shown. Read it, then press again.");
     else if (verdict.act === "lapsed") setKeyNote("This ask has lapsed. Nothing will run.");
-    else if (verdict.act === "decide") press.current?.press(verdict.id, verdict.approved);
+    else if (verdict.act === "decide") {
+      keyedFor.current = verdict.id;
+      press.current?.press(verdict.id, verdict.approved);
+      keyedFor.current = null;
+    }
   };
   useListKeys({
     ids,

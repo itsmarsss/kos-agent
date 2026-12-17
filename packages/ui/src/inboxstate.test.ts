@@ -121,12 +121,10 @@ describe("the keys a and d", () => {
     expect(askKeyVerdict(true, state({ openAsk: ask({ id: 9 }) }))).toEqual({ act: "none" });
   });
 
-  it("never decide an ask that places a secret or may spend money, however long it has been open", () => {
-    for (const a of [ask({ id: 5, tool: "secrets.fill" }), ask({ id: 5, tool: "mcp.shop.checkout" }), ask({ id: 5, summary: "Pay $12 to the mill" })]) {
-      for (const approved of [true, false]) {
-        const v = askKeyVerdict(approved, state({ openAsk: a, shownAt: 0 }));
-        expect(v.act).toBe("button");
-      }
+  it("never approve an ask that places a secret, may spend money, or the host bars, however long it has been open; d denies any", () => {
+    for (const a of [ask({ id: 5, tool: "secrets.fill" }), ask({ id: 5, tool: "mcp.shop.checkout" }), ask({ id: 5, summary: "Pay $12 to the mill" }), ask({ id: 5, barred: { reason: "acts on a page", category: "other" } })]) {
+      expect(askKeyVerdict(true, state({ openAsk: a, shownAt: 0 })).act).toBe("button");
+      expect(askKeyVerdict(false, state({ openAsk: a, shownAt: 0 }))).toEqual({ act: "decide", id: 5, approved: false });
     }
   });
 });

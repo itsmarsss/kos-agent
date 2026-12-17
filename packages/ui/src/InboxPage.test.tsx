@@ -220,22 +220,34 @@ describe("an ask, open", () => {
     expect(onDecide).not.toHaveBeenCalled();
   });
 
-  it("that places a secret or may spend money is never decided by a key, and says so; its buttons still decide it", () => {
+  it("that places a secret or may spend money is never approved by a key, and says so; d denies it, and its buttons still decide it", () => {
     const onDecide = vi.fn();
     render(page(props({ onDecide })));
     for (const key of ["ask:33", "ask:34"]) {
       openRow(key);
       settle();
-      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button decides it/i);
+      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button approves it/i);
       // What a yes must weigh leads the pane, on every layout, not only beside the keys.
       expect(pane()!.querySelector(".inbox-bar")?.textContent).toMatch(/^It (may spend money|places a secret)/);
       press("a");
-      press("d");
       expect(onDecide).not.toHaveBeenCalled();
     }
-    settle();
-    fireEvent.click(within(pane()!).getByRole("button", { name: "Deny" }));
+    press("d");
     expect(sent(onDecide)).toEqual([[34, false]]);
+  });
+
+  it("marks a yes given by a key, so the host judges it again; a click is not marked", () => {
+    const onDecide = vi.fn();
+    render(page(props({ onDecide })));
+    openRow("ask:31");
+    settle();
+    press("a");
+    expect(onDecide.mock.calls[0]?.[4]).toBe(true);
+    openRow("ask:32");
+    settle();
+    fireEvent.click(within(pane()!).getByRole("button", { name: "Approve" }));
+    expect(onDecide.mock.calls[1]?.slice(0, 2)).toEqual([32, true]);
+    expect(onDecide.mock.calls[1]?.[4]).toBe(false);
   });
 
   it("takes no key typed into the search or anything editable", () => {

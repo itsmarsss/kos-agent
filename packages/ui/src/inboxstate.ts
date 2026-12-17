@@ -184,13 +184,13 @@ export function barLine(a: PendingAction): string | null {
  * button's. Words of paying, a secret and a handoff are a second net.
  */
 export function buttonOnly(a: PendingAction): string | null {
-  if (a.secret || a.asksAlways || usesSecret(a.tool, argsOf(a.args))) return "It places a secret or shows your private data, so only its button decides it.";
-  if (a.barred === undefined) return "This host does not say what the ask touches, so only its button decides it.";
-  if (a.barred) return `${BAR_WORDS[a.barred.category]}, so only its button decides it.`;
+  if (a.secret || a.asksAlways || usesSecret(a.tool, argsOf(a.args))) return "It places a secret or shows your private data, so only its button approves it.";
+  if (a.barred === undefined) return "This host does not say what the ask touches, so only its button approves it.";
+  if (a.barred) return `${BAR_WORDS[a.barred.category]}, so only its button approves it.`;
   const name = a.tool.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
   const words = [a.args, a.title, a.summary, a.reason, a.notice, a.detail, a.always].filter(Boolean).join("\n");
-  if (PAYS_BY_NAME.test(name) || PAYS_IN_WORDS.test(words)) return `${BAR_WORDS.money}, so only its button decides it.`;
-  if (a.beyondAuto) return `${BAR_WORDS.other}, so only its button decides it.`;
+  if (PAYS_BY_NAME.test(name) || PAYS_IN_WORDS.test(words)) return `${BAR_WORDS.money}, so only its button approves it.`;
+  if (a.beyondAuto) return `${BAR_WORDS.other}, so only its button approves it.`;
   if (a.tool === "browser.handoff") return "Say it is done with its button, once you have done it.";
   return null;
 }
@@ -224,14 +224,16 @@ export interface AskKeyState {
 
 /**
  * The key model's one rule: a and d decide only the ask the pane shows,
- * only once it has been there a moment, and never one only its button may
- * decide. On a row the pane does not show, they show it.
+ * only once it has been there a moment; d may deny any ask, a approves only
+ * one the host judged safe for a key. On a row the pane does not show, they
+ * show it.
  */
 export function askKeyVerdict(approved: boolean, s: AskKeyState): AskKeyVerdict {
   if (s.current !== null && s.current !== s.open) return askIdOf(s.current) !== null ? { act: "open", key: s.current } : { act: "none" };
   if (s.open === null || !s.openAsk || askKey(s.openAsk.id) !== s.open) return { act: "none" };
   if (s.openAsk.expiresAt !== undefined && s.now >= s.openAsk.expiresAt) return { act: "lapsed" };
-  const why = buttonOnly(s.openAsk);
+  // A no is the safe direction: d decides any ask the pane shows. A yes only what the host judged safe for a key.
+  const why = approved ? buttonOnly(s.openAsk) : null;
   if (why) return { act: "button", why };
   if (s.busy || s.now - s.shownAt < ASK_SETTLE_MS) return { act: "wait" };
   return { act: "decide", id: s.openAsk.id, approved };

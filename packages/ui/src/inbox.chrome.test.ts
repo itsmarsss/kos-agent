@@ -181,7 +181,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await until(`document.activeElement?.closest(".list-row")?.dataset.rowId === "failure:cron:4" || document.activeElement?.closest(".list-row")?.dataset.rowId === "ask:32"`, "the focus on the next row");
   });
 
-  it("decides no ask that spends money or places a secret from a key, and says so", async () => {
+  it("approves no ask that spends money or places a secret from a key, and says so; d denies one", async () => {
     await open(1280, 800);
     for (const id of ["ask:34", "ask:33"]) {
       await toRow(id);
@@ -189,13 +189,13 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
       await until(`document.querySelector('[data-row-id="${id}"]').classList.contains("is-open")`, `${id} open`);
       await pause(650);
       await key("a");
-      await key("d");
-      expect(await value<string>(`document.querySelector(".inbox-keys").textContent`)).toMatch(/only its button decides it/);
+      expect(await value<string>(`document.querySelector(".inbox-keys").textContent`)).toMatch(/only its button approves it/i);
     }
     expect(await value<unknown[]>("window.decided")).toEqual([]);
-    await key("Escape");
-    await until(`!document.querySelector(".list-pane")`, "the pane shutting");
-    expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("ask:33");
+    // A no is the safe direction: d denies the secret's ask the pane shows.
+    await key("d");
+    await until(`window.decided.length === 1`, "the denial");
+    expect(await value<unknown[]>("window.decided")).toEqual([[33, false]]);
   });
 
   it("on a phone, keeps 60 px rows inside the window and opens an ask as the page, its buttons inside the window", async () => {

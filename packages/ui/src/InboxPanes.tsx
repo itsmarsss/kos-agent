@@ -227,7 +227,11 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       {mode === "beside" && (
         <PaneSection>
           <p className={`inbox-keys${onlyButton || keyNote ? " is-note" : ""}`} role="status">
-            {keyNote ?? (onlyButton ? (lead ? "Only its button decides it." : onlyButton) : null) ?? (
+            {keyNote ?? (onlyButton ? (
+              <>
+                {lead ? "Only its button approves it." : onlyButton} <KeyHint keys={["d"]}>deny</KeyHint>
+              </>
+            ) : null) ?? (
               <>
                 <KeyHint keys={["a"]}>approve</KeyHint>
                 <KeyHint keys={["d"]}>deny</KeyHint>

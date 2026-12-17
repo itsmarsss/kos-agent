@@ -479,7 +479,7 @@ export function App(): React.ReactElement {
     go({ name: "page", id });
   };
 
-  const decide = async (id: number, approved: boolean, remember = false, code?: string): Promise<void> => {
+  const decide = async (id: number, approved: boolean, remember = false, code?: string, keyed = false): Promise<void> => {
     // Tracked per id rather than as one busy flag, so a second approval
     // pending elsewhere is not disabled by this one, and every copy of the
     // buttons for this action agrees about what is happening.
@@ -489,7 +489,7 @@ export function App(): React.ReactElement {
     const ask = approvals.find((a) => a.id === id);
     const what = ask?.title ?? ask?.summary ?? "the ask";
     try {
-      const res = await (approved ? api.approve(id, remember, code) : api.deny(id));
+      const res = await (approved ? api.approve(id, remember, code, keyed) : api.deny(id));
       // Refused (decided elsewhere first, lapsed, held by the kill switch): said as it stands now, never as done.
       if (!res.ok) {
         const now = await api.approval(id).catch(() => undefined);
@@ -1581,7 +1581,7 @@ export function App(): React.ReactElement {
         {...(route.id !== undefined ? { highlight: route.id } : {})}
         {...(route.view ? { view: route.view } : {})}
         deciding={deciding}
-        onDecide={(id, approved, remember, code) => void decide(id, approved, remember, code)}
+        onDecide={(id, approved, remember, code, keyed) => void decide(id, approved, remember, code, keyed)}
         onOpenChat={(id) => go({ name: "chats", id })}
         onOpenBrowser={() => {
           browserDismissed.current = false;
