@@ -67,6 +67,8 @@ export interface MemoryClaimsProps {
 
 /** The most claims read at once: the host's ceiling for this page. */
 const READ_MOST = 5000;
+/** How far the pointer moves from its press before the verbs under it come back after a forget. */
+const SETTLE_PX = 4;
 /** How often the page looks whether memory changed while it is in view. */
 const CHECK_MS = 10_000;
 /** Rows a subject shows before "Show more": a few at rest, more under a filter, never thousands at once. */
@@ -316,14 +318,24 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   };
   /** The row verbs held back after a forget by the pointer, until it moves. */
   const [settling, setSettling] = useState(false);
+  /** Where the pointer last pressed in the list: the place it has to move away from. */
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const box = list.current;
+    const down = (e: PointerEvent): void => {
+      pressedAt.current = { x: e.clientX, y: e.clientY };
+    };
+    box?.addEventListener("pointerdown", down);
+    return () => box?.removeEventListener("pointerdown", down);
+  }, []);
+  // Held back until the pointer really moves: the browser's own moves as rows slide under a still pointer do not count.
   useEffect(() => {
     if (!settling) return;
     const box = list.current;
     const go = (): void => setSettling(false);
-    // The first move is the press's own settle; the next is the pointer going somewhere.
-    let moves = 0;
-    const move = (): void => {
-      if (++moves > 1) go();
+    const move = (e: PointerEvent): void => {
+      const from = pressedAt.current;
+      if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > SETTLE_PX) go();
     };
     box?.addEventListener("pointermove", move);
     box?.addEventListener("pointerleave", go);

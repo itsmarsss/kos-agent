@@ -194,14 +194,19 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     await until(`!document.querySelector(".list-pane")`, "the pane shut");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.textContent ?? ""`)).toContain("Butter and milk");
     // Forgotten by the pointer, the row sliding into its place keeps its verbs back until the pointer moves on.
-    const row = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Rye flour")}.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+    const row = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Butter and milk")}.getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y, button: "none", buttons: 0 });
-    await until(`getComputedStyle(${rowOf("Rye flour")}.querySelector(".list-row-acts")).visibility === "visible"`, "the row's verbs under the pointer");
-    const bin = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Rye flour")}.querySelector('button[aria-label^="Forget"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await until(`getComputedStyle(${rowOf("Butter and milk")}.querySelector(".list-row-acts")).visibility === "visible"`, "the row's verbs under the pointer");
+    const bin = await value<{ x: number; y: number }>(`(() => { const r = ${rowOf("Butter and milk")}.querySelector('button[aria-label^="Forget"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: bin.x, y: bin.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
-    await until(`!${rowOf("Rye flour")} && document.querySelector(".mem-rows").classList.contains("is-settling")`, "the forget, its row's place settling");
-    const under = await value<string>(`(() => { const el = document.elementFromPoint(${bin.x}, ${bin.y}); const acts = el?.closest(".list-row")?.querySelector(".list-row-acts"); return acts ? getComputedStyle(acts).visibility : "none"; })()`);
-    expect(under).not.toBe("visible");
+    // The row that slid up under the still pointer: it is a claim's row, and its verbs stay hidden, so a second press never forgets it.
+    const under = `(() => { const r = document.elementFromPoint(${bin.x}, ${bin.y})?.closest(".list-row"); return r ? r.textContent.slice(0, 20) + "|" + getComputedStyle(r.querySelector(".list-row-acts")).visibility : "none"; })()`;
+    await until(`!${rowOf("Butter and milk")} && ${under}.startsWith("Open 8 to 3")`, "the next row under the pointer");
+    expect(await value<string>(under)).toMatch(/\|hidden$/);
+    // Moved on, they come back.
+    await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: bin.x - 30, y: bin.y, button: "none", buttons: 0 });
+    await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: bin.x, y: bin.y, button: "none", buttons: 0 });
+    await until(`${under}.endsWith("|visible")`, "the verbs back once the pointer moved");
   }, 60_000);
 
   it("between widths, never lays the subject over a chip, and draws the bulk bar on a solid surface", async () => {
