@@ -106,9 +106,21 @@ interface Row {
   last_used_at: number | null;
   use_count: number;
   forgotten_at: number | null;
+  forgotten_hold: number | null;
 }
 
 export const GLOBAL_SCOPE = "global";
+
+/** A rename refused: no claim under the old name, or one under the new name already. */
+export class RenameError extends Error {
+  constructor(
+    message: string,
+    readonly reason: "missing" | "taken",
+  ) {
+    super(message);
+    this.name = "RenameError";
+  }
+}
 
 /** How long a forget asked with `hold` waits for its Undo before it is for good. */
 export const FORGET_HOLD_MS = 2 * 60_000;
@@ -305,19 +317,25 @@ export class FactsStore {
   }
 
   /**
-   * A forget held for its Undo (`hold`): the column it is marked by, and the
-   * one current claim per key and scope counting only claims not held, so the
-   * key can be said again while the forget waits. Safe to run on every open.
+   * A forget held for its Undo (`hold`): the columns it is marked by (when,
+   * and which hold, so an Undo takes back that hold and no other), the index
+   * the sweep finds them by, and the one current claim per key and scope
+   * counting only claims not held, so the key can be said again while the
+   * forget waits. Checked and changed in one immediate transaction, so two
+   * processes opening the workspace at once cannot both alter it; safe to
+   * run on every open.
    */
   private ensureHold(): void {
-    const columns = new Set((this.db.prepare(`PRAGMA table_info(memory_claims)`).all() as { name: string }[]).map((c) => c.name));
-    if (!columns.has("forgotten_at")) this.db.exec(`ALTER TABLE memory_claims ADD COLUMN forgotten_at INTEGER`);
-    const index = this.db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'memory_claims_current'`).get() as { sql: string } | undefined;
-    if (index?.sql.includes("forgotten_at")) return;
     this.db.transaction(() => {
+      const columns = new Set((this.db.prepare(`PRAGMA table_info(memory_claims)`).all() as { name: string }[]).map((c) => c.name));
+      if (!columns.has("forgotten_at")) this.db.exec(`ALTER TABLE memory_claims ADD COLUMN forgotten_at INTEGER`);
+      if (!columns.has("forgotten_hold")) this.db.exec(`ALTER TABLE memory_claims ADD COLUMN forgotten_hold INTEGER`);
+      this.db.exec(`CREATE INDEX IF NOT EXISTS memory_claims_held ON memory_claims (forgotten_at) WHERE forgotten_at IS NOT NULL`);
+      const index = this.db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'memory_claims_current'`).get() as { sql: string } | undefined;
+      if (index?.sql.includes("forgotten_at")) return;
       this.db.exec(`DROP INDEX IF EXISTS memory_claims_current`);
       this.db.exec(`CREATE UNIQUE INDEX memory_claims_current ON memory_claims (user_id, scope, key) WHERE superseded_at IS NULL AND forgotten_at IS NULL`);
-    })();
+    }).immediate();
   }
 
   /** An older workspace's memory_facts become the first claims, once. The old table stays. */
@@ -701,70 +719,127 @@ export class FactsStore {
       ? this.db.prepare(`SELECT id FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ?`).all(userId, key, scope)
       : this.db.prepare(`SELECT id FROM memory_claims WHERE user_id = ? AND key = ?`).all(userId, key)) as { id: number }[];
     if (rows.length === 0) return { removed: false, evidence: [] };
-    return { removed: true, evidence: this.purge(userId, key, rows.map((r) => r.id)) };
+    return { removed: true, evidence: this.db.transaction(() => this.purge(userId, key, rows.map((r) => r.id), this.now()))() };
   }
 
-  /** Claims gone for good, by id, under one key: their evidence links and revisions with them, a tombstone per scope. Returns the log events they cited. */
-  private purge(userId: string, key: string, ids: readonly number[]): number[] {
+  /**
+   * Claims gone for good, by id, under one key: their evidence links and
+   * revisions with them, a tombstone per scope dated `at`. Returns the log
+   * events they cited. The caller's transaction holds it.
+   */
+  private purge(userId: string, key: string, ids: readonly number[], at: number): number[] {
     const marks = ids.map(() => "?").join(",");
-    const evidence = (this.db.prepare(`SELECT DISTINCT event_id FROM memory_evidence WHERE claim_id IN (${marks})`).all(...ids) as { event_id: number }[]).map((r) => r.event_id);
+    const evidence = this.evidenceOf(ids);
     const scopes = (this.db.prepare(`SELECT DISTINCT scope FROM memory_claims WHERE id IN (${marks})`).all(...ids) as { scope: string }[]).map((r) => r.scope);
     const tombstone = this.db.prepare(`INSERT OR REPLACE INTO memory_forgotten (user_id, key_hash, at) VALUES (?, ?, ?)`);
-    const at = this.now();
-    this.db.transaction(() => {
-      // A tombstone, so nothing read later from before the forget brings the key back.
-      for (const s of scopes) tombstone.run(userId, forgottenHash(userId, key, s), at);
-      this.db.prepare(`DELETE FROM memory_evidence WHERE claim_id IN (${marks})`).run(...ids);
-      this.db.prepare(`DELETE FROM memory_revisions WHERE claim_id IN (${marks})`).run(...ids);
-      this.db.prepare(`DELETE FROM memory_claims WHERE id IN (${marks})`).run(...ids);
-    })();
+    // A tombstone, so nothing read later from before the forget brings the key back.
+    for (const s of scopes) tombstone.run(userId, forgottenHash(userId, key, s), at);
+    this.db.prepare(`DELETE FROM memory_evidence WHERE claim_id IN (${marks})`).run(...ids);
+    this.db.prepare(`DELETE FROM memory_revisions WHERE claim_id IN (${marks})`).run(...ids);
+    this.db.prepare(`DELETE FROM memory_claims WHERE id IN (${marks})`).run(...ids);
     return evidence;
+  }
+
+  /** The log events claims were drawn from. */
+  private evidenceOf(ids: readonly number[]): number[] {
+    if (ids.length === 0) return [];
+    const marks = ids.map(() => "?").join(",");
+    return (this.db.prepare(`SELECT DISTINCT event_id FROM memory_evidence WHERE claim_id IN (${marks})`).all(...ids) as { event_id: number }[]).map((r) => r.event_id);
   }
 
   /**
    * Forget, held for its Undo: every claim ever made under the key, in the
-   * scope given or all of them, is marked at once, and from that moment no
-   * read offers it (recall, standing, pins, tags, trace, callers, devices).
-   * `restore` takes the mark off within the hold; `sweep` forgets it for good
-   * after. Returns how many claims were marked.
+   * scope given or all of them, is marked at once as one hold, and from that
+   * moment no read offers it (recall, standing, pins, tags, trace, callers,
+   * devices). `withhold` is told, in the same transaction, the log events
+   * they were drawn from and the hold, for the log to keep them out of
+   * recall and extraction too. `restore` takes this hold back; `sweep`
+   * forgets it for good once the hold is over.
    */
-  hold(userId: string, key: string, scope?: ClaimScope): number {
-    const at = this.now();
-    const info = scope
-      ? this.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NULL`).run(at, userId, key, scope)
-      : this.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE user_id = ? AND key = ? AND forgotten_at IS NULL`).run(at, userId, key);
-    return info.changes;
+  hold(userId: string, key: string, scope: ClaimScope | undefined, withhold?: (events: number[], hold: number) => void): { held: number; hold: number } {
+    return this.db.transaction(() => {
+      const rows = (scope
+        ? this.db.prepare(`SELECT id FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NULL`).all(userId, key, scope)
+        : this.db.prepare(`SELECT id FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NULL`).all(userId, key)) as { id: number }[];
+      const hold = (this.db.prepare(`SELECT coalesce(max(forgotten_hold), 0) + 1 AS n FROM memory_claims`).get() as { n: number }).n;
+      if (rows.length === 0) return { held: 0, hold };
+      const ids = rows.map((r) => r.id);
+      const mark = this.db.prepare(`UPDATE memory_claims SET forgotten_at = ?, forgotten_hold = ? WHERE id = ?`);
+      const at = this.now();
+      for (const id of ids) mark.run(at, hold, id);
+      withhold?.(this.evidenceOf(ids), hold);
+      return { held: ids.length, hold };
+    })();
   }
 
   /**
-   * Take a held forget back. A scope where the key was said again meanwhile
-   * keeps the new claim: the held one stays held, for the sweep, and its
-   * scope is named in `kept`.
+   * Take one hold back, its claims exactly. A scope where the key was said
+   * again meanwhile keeps the new claim: that hold's claims there stay held,
+   * for the sweep, and the scope is named in `kept`. `release` is told the
+   * log events of the claims brought back, in the same transaction.
    */
-  restore(userId: string, key: string, scope?: ClaimScope): { restored: number; kept: ClaimScope[] } {
-    const held = (scope
-      ? this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NOT NULL`).all(userId, key, scope)
-      : this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NOT NULL`).all(userId, key)) as Row[];
-    const kept = [...new Set(held.filter((r) => r.superseded_at === null && this.current(userId, key, r.scope)).map((r) => r.scope))];
-    const back = held.filter((r) => !kept.includes(r.scope));
-    const clear = this.db.prepare(`UPDATE memory_claims SET forgotten_at = NULL WHERE id = ?`);
-    this.db.transaction(() => {
+  restore(userId: string, hold: number, release?: (events: number[], hold: number) => void): { restored: number; kept: ClaimScope[] } {
+    return this.db.transaction(() => {
+      const held = this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND forgotten_hold = ? AND forgotten_at IS NOT NULL`).all(userId, hold) as Row[];
+      const kept = [...new Set(held.filter((r) => r.superseded_at === null && this.current(userId, r.key, r.scope)).map((r) => r.scope))];
+      const back = held.filter((r) => !kept.includes(r.scope));
+      const clear = this.db.prepare(`UPDATE memory_claims SET forgotten_at = NULL, forgotten_hold = NULL WHERE id = ?`);
       for (const r of back) clear.run(r.id);
+      release?.(this.evidenceOf(back.map((r) => r.id)), hold);
+      return { restored: back.length, kept };
     })();
-    return { restored: back.length, kept };
   }
 
-  /** Held forgets older than `before`, forgotten for good. Returns the log events they cited, for the log to redact. */
-  sweep(before: number): number[] {
-    const rows = this.db.prepare(`SELECT id, user_id, key FROM memory_claims WHERE forgotten_at IS NOT NULL AND forgotten_at <= ?`).all(before) as { id: number; user_id: string; key: string }[];
-    const byKey = new Map<string, { userId: string; key: string; ids: number[] }>();
+  /**
+   * Held forgets older than `before`, forgotten for good, each key at once:
+   * `redact` is given the log events they cited inside the same transaction,
+   * so a crash leaves both the claims and the log as they were, for the next
+   * sweep, never the claims gone and their words still in the log. Returns
+   * those events.
+   */
+  sweep(before: number, redact?: (events: number[]) => void): number[] {
+    const rows = this.db.prepare(`SELECT id, user_id, key, forgotten_at FROM memory_claims WHERE forgotten_at IS NOT NULL AND forgotten_at <= ?`).all(before) as { id: number; user_id: string; key: string; forgotten_at: number }[];
+    const byKey = new Map<string, { userId: string; key: string; ids: number[]; at: number }>();
     for (const r of rows) {
       const k = `${r.user_id}\u0000${r.key}`;
-      const group = byKey.get(k) ?? { userId: r.user_id, key: r.key, ids: [] };
+      const group = byKey.get(k) ?? { userId: r.user_id, key: r.key, ids: [], at: r.forgotten_at };
       group.ids.push(r.id);
+      group.at = Math.max(group.at, r.forgotten_at);
       byKey.set(k, group);
     }
-    return [...byKey.values()].flatMap((g) => this.purge(g.userId, g.key, g.ids));
+    return [...byKey.values()].flatMap((g) =>
+      this.db.transaction(() => {
+        const evidence = this.purge(g.userId, g.key, g.ids, g.at);
+        if (evidence.length) redact?.(evidence);
+        return evidence;
+      })(),
+    );
+  }
+
+  /**
+   * A claim under a new name, in one transaction: the new key keeps its
+   * words, kind, source, trust, tags, pin, use and evidence, so a claim from
+   * outside stays from outside; the old one is closed as replaced, never
+   * deleted, nothing redacted. Refused when the new name already holds a
+   * claim in that scope. Undo is the rename back.
+   */
+  rename(userId: string, from: string, to: string, scope?: ClaimScope): Fact {
+    return this.db.transaction((): Fact => {
+      const was = scope ? this.current(userId, from, scope) : this.get(userId, from);
+      if (!was) throw new RenameError(`nothing is remembered as ${from}`, "missing");
+      if (this.current(userId, to, was.scope)) throw new RenameError(`${to} already holds a claim there; forget or rename that one first`, "taken");
+      const at = this.now();
+      this.db.prepare(`UPDATE memory_claims SET superseded_at = ? WHERE id = ?`).run(at, was.id);
+      const info = this.db.prepare(
+        `INSERT INTO memory_claims (user_id, key, value, kind, scope, source, tags, pinned, trust, confidence, created_at, updated_at, last_used_at, use_count)
+         SELECT user_id, ?, value, kind, scope, source, tags, pinned, trust, confidence, created_at, ?, last_used_at, use_count FROM memory_claims WHERE id = ?`,
+      ).run(to, at, was.id);
+      const id = Number(info.lastInsertRowid);
+      this.db.prepare(`INSERT OR IGNORE INTO memory_evidence (claim_id, event_id) SELECT ?, event_id FROM memory_evidence WHERE claim_id = ?`).run(id, was.id);
+      this.revise(was.id, "renamed_to", null, to, at);
+      this.revise(id, "renamed_from", null, from, at);
+      return this.byId(id)!;
+    })();
   }
 
   /** How many current claims there are: the Memory page says so when it reads fewer. */

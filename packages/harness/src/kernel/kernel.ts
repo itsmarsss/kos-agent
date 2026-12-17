@@ -5630,24 +5630,17 @@ export class Kernel {
     void this.restartHost().catch((err: unknown) => console.error(`[host] restart failed: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  /**
-   * Asks nobody answered lapse, so the inbox holds today's decisions and
-   * the chat that asked knows nothing was done. Said in the chat as a line
-   * of its own rather than a turn: nobody asked for one, and the news is
-   * one sentence. A chat mid-turn gets the live note only, since its
-   * transcript is being written.
-   */
-  /** Forget turn journals older than the owner's undo window, at most hourly. */
   /** Held forgets past their hold, forgotten for good, and the log lines they cited redacted, as a forget the owner asked for is. */
   sweepForgotten(now = Date.now()): void {
     try {
-      const evidence = this.facts.sweep(now - FORGET_HOLD_MS);
-      if (evidence.length) this.events.redact(evidence);
+      // The log is redacted inside each claim's purge: a crash between them cannot leave the words behind.
+      this.facts.sweep(now - FORGET_HOLD_MS, (evidence) => this.events.redact(evidence));
     } catch (err) {
       console.warn("[kernel] could not sweep held forgets:", err instanceof Error ? err.message : String(err));
     }
   }
 
+  /** Forget turn journals older than the owner's undo window, at most hourly. */
   sweepUndo(now = Date.now()): void {
     if (now - this.undoSweptAt < UNDO_SWEEP_MS) return;
     this.undoSweptAt = now;
@@ -5658,6 +5651,13 @@ export class Kernel {
     }
   }
 
+  /**
+   * Asks nobody answered lapse, so the inbox holds today's decisions and
+   * the chat that asked knows nothing was done. Said in the chat as a line
+   * of its own rather than a turn: nobody asked for one, and the news is
+   * one sentence. A chat mid-turn gets the live note only, since its
+   * transcript is being written.
+   */
   sweepExpiredApprovals(): PendingAction[] {
     const hours = this.behaviour().approvalExpiryHours;
     const lapsed = this.approvals.expire(hours * 3_600_000);

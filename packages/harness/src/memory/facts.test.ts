@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
-import { FactsStore, FORGET_HOLD_MS, stem } from "./facts.js";
+import { FactsStore, FORGET_HOLD_MS, RenameError, stem } from "./facts.js";
 
 describe("FactsStore", () => {
   let root: string;
@@ -31,9 +31,12 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "city", value: "Toronto.", kind: "fact" });
     };
 
-    it("takes the claims out of every read at once, in the scope named", () => {
+    it("takes the claims out of every read at once, in the scope named, and hands their log lines to withhold with the hold", () => {
       seed();
-      expect(facts.hold("u1", "hours", "global")).toBe(1);
+      const withheld: [number[], number][] = [];
+      const { held, hold } = facts.hold("u1", "hours", "global", (events, id) => withheld.push([events, id]));
+      expect(held).toBe(1);
+      expect(withheld).toEqual([[[7], hold]]);
       expect(facts.get("u1", "hours", "global")).toBeUndefined();
       expect(facts.get("u1", "hours")!.scope).toBe("project:bakery");
       expect(facts.all("u1").map((f) => f.key).sort()).toEqual(["city", "hours"]);
@@ -48,40 +51,63 @@ describe("FactsStore", () => {
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
     });
 
-    it("comes back whole on restore within the hold, unless the key was said again in its scope", () => {
+    it("brings back exactly the hold undone, its log lines released, and never a second current claim", () => {
       seed();
-      facts.hold("u1", "hours");
-      expect(facts.restore("u1", "hours")).toEqual({ restored: 2, kept: [] });
+      const { hold } = facts.hold("u1", "hours", undefined);
+      const released: number[][] = [];
+      expect(facts.restore("u1", hold, (events) => released.push(events))).toEqual({ restored: 2, kept: [] });
+      expect(released[0]!.sort()).toEqual([7, 8]);
       expect(facts.get("u1", "hours", "global")).toMatchObject({ value: "Open 8 to 2.", pinned: true, tags: ["bakery"] });
       expect(facts.get("u1", "hours", "project:bakery")!.trust).toBe("agent");
-      facts.hold("u1", "hours", "global");
+      // Forget the first, say it again, forget the second: Undo brings back the second alone.
+      const first = facts.hold("u1", "hours", "global").hold;
+      clock += 10;
       facts.upsert("u1", { key: "hours", value: "Open 9 to 2.", kind: "fact" });
-      expect(facts.restore("u1", "hours", "global")).toEqual({ restored: 0, kept: ["global"] });
+      const second = facts.hold("u1", "hours", "global").hold;
+      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [] });
+      expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
+      // The first, undone now, would be a second current claim: it stays held, for the sweep.
+      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
     });
 
-    it("is forgotten for good by the sweep once the hold is over, its evidence handed back to redact, and not before", () => {
+    it("is forgotten for good by the sweep once the hold is over, its log redacted in the same transaction, and not before", () => {
       seed();
-      facts.hold("u1", "hours", "project:bakery");
+      const { hold } = facts.hold("u1", "hours", "project:bakery");
       clock += FORGET_HOLD_MS - 1;
       expect(facts.sweep(clock - FORGET_HOLD_MS)).toEqual([]);
-      expect(facts.restore("u1", "hours", "project:bakery").restored).toBe(1);
-      facts.hold("u1", "hours", "project:bakery");
+      expect(facts.restore("u1", hold).restored).toBe(1);
+      const again = facts.hold("u1", "hours", "project:bakery");
+      const heldAt = clock;
       clock += FORGET_HOLD_MS;
-      expect(facts.sweep(clock - FORGET_HOLD_MS)).toEqual([8]);
-      expect(facts.restore("u1", "hours", "project:bakery")).toEqual({ restored: 0, kept: [] });
+      const redacted: number[][] = [];
+      expect(facts.sweep(clock - FORGET_HOLD_MS, (events) => redacted.push(events))).toEqual([8]);
+      expect(redacted).toEqual([[8]]);
+      expect(facts.restore("u1", again.hold)).toEqual({ restored: 0, kept: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 8 to 2.");
-      expect(facts.lastChange("u1", "hours", "project:bakery")).toBe(clock);
+      // The tombstone is dated when the owner forgot, not when the sweep came by.
+      expect(facts.lastChange("u1", "hours", "project:bakery")).toBe(heldAt);
     });
 
-    it("adds its column and index to a workspace from before, once, however often it opens", () => {
+    it("leaves the claims held and the log as it was when redacting fails, for the next sweep", () => {
+      seed();
+      facts.hold("u1", "hours", "global");
+      clock += FORGET_HOLD_MS;
+      expect(() => facts.sweep(clock - FORGET_HOLD_MS, () => { throw new Error("disk full"); })).toThrow("disk full");
+      expect(ws.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'hours' AND forgotten_at IS NOT NULL`).get()).toEqual({ n: 1 });
+      expect(ws.db.prepare(`SELECT count(*) AS n FROM memory_evidence WHERE event_id = 7`).get()).toEqual({ n: 1 });
+      expect(facts.sweep(clock - FORGET_HOLD_MS, () => undefined)).toEqual([7]);
+    });
+
+    it("adds its columns and indexes to a workspace from before, once, however often it opens", () => {
       seed();
       ws.db.exec(`DROP INDEX memory_claims_current; CREATE UNIQUE INDEX memory_claims_current ON memory_claims (user_id, scope, key) WHERE superseded_at IS NULL`);
       const again = new FactsStore(ws.db, () => clock);
       new FactsStore(ws.db, () => clock);
       const index = ws.db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'memory_claims_current'`).get() as { sql: string };
       expect(index.sql).toContain("forgotten_at IS NULL");
-      again.hold("u1", "city");
+      expect(ws.db.prepare(`SELECT name FROM sqlite_master WHERE name = 'memory_claims_held'`).get()).toBeTruthy();
+      again.hold("u1", "city", undefined);
       again.upsert("u1", { key: "city", value: "Montreal.", kind: "fact" });
       expect(again.get("u1", "city")!.value).toBe("Montreal.");
     });
@@ -90,6 +116,29 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "resume", value: "Ops roles.", kind: "fact", trust: "external" }, "caller:resume-ops");
       const tagged = facts.setTags("u1", "resume", ["career", " ", "career"])!;
       expect(tagged).toMatchObject({ tags: ["career"], source: "caller:resume-ops", trust: "external", value: "Ops roles." });
+    });
+  });
+
+  describe("a rename", () => {
+    it("moves the claim whole in its scope, keeps the old one in history, and undoes as the rename back", () => {
+      facts.upsert("u1", { key: "resume", value: "Ops roles.", kind: "fact", trust: "external", tags: ["career"], pinned: false, evidence: [5] }, "caller:resume-ops");
+      const moved = facts.rename("u1", "resume", "career.target");
+      expect(moved).toMatchObject({ key: "career.target", value: "Ops roles.", source: "caller:resume-ops", trust: "external", tags: ["career"], scope: "global" });
+      expect(facts.get("u1", "resume")).toBeUndefined();
+      expect(facts.history("u1", "resume")).toHaveLength(1);
+      expect(facts.trace(moved.id)!.evidence).toEqual([5]);
+      const back = facts.rename("u1", "career.target", "resume");
+      expect(back).toMatchObject({ key: "resume", trust: "external", source: "caller:resume-ops" });
+      expect(facts.get("u1", "career.target")).toBeUndefined();
+    });
+
+    it("refuses a name that already holds a claim in that scope, and a name with none", () => {
+      facts.upsert("u1", { key: "a", value: "one", kind: "fact" });
+      facts.upsert("u1", { key: "b", value: "two", kind: "fact" });
+      expect(() => facts.rename("u1", "a", "b")).toThrow(RenameError);
+      expect(facts.get("u1", "a")!.value).toBe("one");
+      expect(facts.get("u1", "b")!.value).toBe("two");
+      expect(() => facts.rename("u1", "nope", "c")).toThrow(/nothing is remembered as nope/);
     });
   });
 

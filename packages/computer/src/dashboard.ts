@@ -58,10 +58,10 @@ const CALENDAR_EVENT: Record<string, BodyKey> = {
 };
 const CALENDAR_TARGET: Record<string, BodyKey> = { scope: "string?", occurrence: "string?" };
 
-/** Every route a phone may ask, and nothing else: reads, and the actions a phone's pages offer. */
 /** The most claims a phone reads at once. */
 const DEVICE_MEMORY_MOST = 1000;
 
+/** Every route a phone may ask, and nothing else: reads, and the actions a phone's pages offer. */
 const ROUTES: readonly Route[] = [
   read("/api/home"),
   read("/api/inbox"),

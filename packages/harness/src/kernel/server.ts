@@ -72,7 +72,7 @@ import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
 import { mayRead } from "../memory/callers.js";
-import { FORGET_HOLD_MS, GLOBAL_SCOPE, callerScope, type Fact } from "../memory/facts.js";
+import { FORGET_HOLD_MS, GLOBAL_SCOPE, RenameError, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
 import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
@@ -3472,9 +3472,10 @@ export async function handleApiRequest(
     const key = typeof body.key === "string" ? body.key : "";
     if (!key) return { status: 400, body: { error: "key required" } };
     // Held for its Undo: out of every read at once, forgotten for good by the sweep once the hold is over.
+    // Its log lines are set aside with it, so the words reach neither recall nor the extractor meanwhile.
     if (body.hold === true) {
-      const held = kernel.facts.hold(kernel.profile.ownerId, key, scopeOf(body));
-      return ok({ key, removed: held > 0, until: Date.now() + FORGET_HOLD_MS });
+      const { held, hold } = kernel.facts.hold(kernel.profile.ownerId, key, scopeOf(body), (events, id) => kernel.events.withhold(events, id));
+      return ok({ key, removed: held > 0, hold, until: Date.now() + FORGET_HOLD_MS });
     }
     // A scope forgets the claim there; none forgets the key everywhere, as it always has.
     const gone = kernel.facts.delete(kernel.profile.ownerId, key, scopeOf(body));
@@ -3482,20 +3483,34 @@ export async function handleApiRequest(
     return ok({ key, removed: gone.removed, redactedEvents: gone.evidence.length });
   }
 
-  /** A held forget taken back within its hold; a scope where the key was said again since keeps the new claim. */
+  /** One held forget taken back within its hold, by the hold its forget answered; a scope where the key was said again since keeps the new claim. */
   if (method === "POST" && path === "/api/memory/restore") {
-    const key = typeof body.key === "string" ? body.key : "";
-    if (!key) return { status: 400, body: { error: "key required" } };
-    const back = kernel.facts.restore(kernel.profile.ownerId, key, scopeOf(body));
-    if (back.restored === 0 && back.kept.length === 0) return { status: 404, body: { error: "nothing held under that name: it may be forgotten for good already" } };
-    return ok({ key, ...back });
+    const hold = typeof body.hold === "number" && Number.isSafeInteger(body.hold) ? body.hold : 0;
+    if (hold <= 0) return { status: 400, body: { error: "hold required" } };
+    const back = kernel.facts.restore(kernel.profile.ownerId, hold, (events, id) => kernel.events.release(events, id));
+    if (back.restored === 0 && back.kept.length === 0) return { status: 404, body: { error: "It was already forgotten for good" } };
+    return ok({ hold, ...back });
+  }
+
+  /** A claim under a new name, everything else kept; refused onto a name that already holds one there. Undo is the rename back. */
+  if (method === "POST" && path === "/api/memory/rename") {
+    const from = typeof body.from === "string" ? body.from.trim() : "";
+    const to = typeof body.to === "string" ? body.to.trim() : "";
+    if (!from || !to || from === to) return { status: 400, body: { error: "from and to required, and different" } };
+    try {
+      return ok(kernel.facts.rename(kernel.profile.ownerId, from, to, scopeOf(body)));
+    } catch (err) {
+      if (err instanceof RenameError) return { status: err.reason === "taken" ? 409 : 404, body: { error: err.message } };
+      throw err;
+    }
   }
 
   /** A claim's tags alone: its words, source and trust stay as they are. */
   if (method === "POST" && path === "/api/memory/tags") {
     const key = typeof body.key === "string" ? body.key : "";
     if (!key || !Array.isArray(body.tags)) return { status: 400, body: { error: "key and tags required" } };
-    const tags = (body.tags as unknown[]).filter((t): t is string => typeof t === "string");
+    const tags = tagsOf(body.tags);
+    if (typeof tags === "string") return { status: 400, body: { error: tags } };
     const updated = kernel.facts.setTags(kernel.profile.ownerId, key, tags, scopeOf(body));
     if (!updated) return { status: 404, body: { error: "not found" } };
     return ok(updated);
@@ -4034,6 +4049,18 @@ function queryParams(url?: string): URLSearchParams {
 
 function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
+}
+
+/** The most tags a claim takes, and the longest one. */
+const TAGS_MOST = 20;
+const TAG_LONGEST = 64;
+
+/** Tags as given, each a short word or phrase; why not, when they are not. */
+function tagsOf(raw: unknown[]): string[] | string {
+  const tags = [...new Set(raw.filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter(Boolean))];
+  if (tags.length > TAGS_MOST) return `at most ${TAGS_MOST} tags`;
+  const bad = tags.find((t) => t.length > TAG_LONGEST || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(t));
+  return bad === undefined ? tags : `a tag is letters, numbers, spaces, dots, dashes and underscores, at most ${TAG_LONGEST} long`;
 }
 
 /** The most claims the Memory page reads in one go. */

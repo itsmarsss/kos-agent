@@ -2362,32 +2362,63 @@ describe("handleApiRequest", () => {
     expect(kernel.facts.get("owner", "hours")).toBeUndefined();
   });
 
-  it("holds a forget for its Undo: out of the owner's list, a caller's reads and recall at once, back on restore", async () => {
-    kernel.facts.upsert("owner", { key: "resume_target", value: "staff roles", kind: "fact", tags: ["career"] });
+  it("holds a forget for its Undo: out of the owner's list, a caller's reads, recall and the extractor at once, back on restore", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "I am aiming at staff roles now.", caller: "kos" });
+    kernel.facts.upsert("owner", { key: "resume_target", value: "staff roles", kind: "fact", tags: ["career"], evidence: [said] });
     const { token } = kernel.callers.create("resume-ops", { readTags: ["career"] });
     const asCaller = (sub: string) => handleApiRequest(kernel, { method: "GET", path: `/api/caller/${sub.split("?")[0]}`, url: `/api/caller/${sub}`, headers: { authorization: `Bearer ${token}` } }, { token: "dash" });
     const held = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "resume_target", hold: true } });
-    expect(held.body).toMatchObject({ key: "resume_target", removed: true });
+    expect(held.body).toMatchObject({ key: "resume_target", removed: true, hold: expect.any(Number) });
+    const { hold } = held.body as { hold: number };
+    // Its log line is out of recall and the extractor's feed while it is held.
+    expect(kernel.events.search({ userId: "owner", query: "aiming staff roles" })).toEqual([]);
+    expect(kernel.events.since("owner", 0).map((e) => e.id)).not.toContain(said);
     const list = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=50" });
     expect(list.body).toMatchObject({ facts: [], total: 0 });
     expect((await asCaller("memory/trace?key=resume_target")).status).toBe(404);
     expect(((await asCaller("memory")).body as { claims: unknown[] }).claims).toEqual([]);
     expect(kernel.facts.search("owner", "resume target staff roles")).toEqual([]);
-    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { key: "resume_target" } });
+    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
     expect(back.body).toMatchObject({ restored: 1, kept: [] });
     expect((await asCaller("memory/trace?key=resume_target")).status).toBe(200);
-    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { key: "resume_target" } })).status).toBe(404);
+    expect(kernel.events.search({ userId: "owner", query: "aiming staff roles" }).map((e) => e.id)).toEqual([said]);
+    const again = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
+    expect(again).toMatchObject({ status: 404, body: { error: "It was already forgotten for good" } });
   });
 
   it("sweeps a forget whose hold ran out while KOS was down as it boots, and redacts what it cited", async () => {
     const said = kernel.events.append({ userId: "owner", role: "owner", text: "My dentist is Dr Lee.", caller: "kos" });
     kernel.facts.upsert("owner", { key: "dentist", value: "Dr Lee", kind: "fact", evidence: [said] });
-    kernel.facts.hold("owner", "dentist");
+    kernel.facts.hold("owner", "dentist", undefined, (events, id) => kernel.events.withhold(events, id));
     kernel.workspace.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE key = 'dentist'`).run(Date.now() - FORGET_HOLD_MS - 1);
     kernel.close();
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
     expect(kernel.workspace.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'dentist'`).get()).toEqual({ n: 0 });
     expect(kernel.events.get(said)!.text).toBe("[forgotten]");
+  });
+
+  it("renames a claim in one move, refusing a name already held, and keeps a claim from outside from outside", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "Target ops roles.", caller: "resume-ops", trust: "external" });
+    kernel.facts.upsert("owner", { key: "resume", value: "Ops roles", kind: "fact", trust: "external", evidence: [said] }, "caller:resume-ops");
+    kernel.facts.upsert("owner", { key: "taken", value: "Something else", kind: "fact" });
+    const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "taken" } });
+    expect(refused.status).toBe(409);
+    const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "career.target", scope: "global" } });
+    expect(moved.body).toMatchObject({ key: "career.target", source: "caller:resume-ops", trust: "external" });
+    // Nothing forgotten, nothing redacted: the owner's log keeps its words.
+    expect(kernel.events.get(said)!.text).toBe("Target ops roles.");
+    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "career.target", to: "resume" } });
+    expect(back.body).toMatchObject({ key: "resume", trust: "external" });
+    expect(kernel.facts.get("owner", "career.target")).toBeUndefined();
+  });
+
+  it("takes tags of a sane length and count", async () => {
+    kernel.facts.upsert("owner", { key: "k", value: "v", kind: "fact" });
+    const tag = (tags: unknown[]) => handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "k", tags } });
+    expect((await tag(["x".repeat(65)])).status).toBe(400);
+    expect((await tag(Array.from({ length: 21 }, (_, i) => `t${i}`))).status).toBe(400);
+    expect((await tag(["<b>"])).status).toBe(400);
+    expect((await tag(["home reno", "café"])).body).toMatchObject({ tags: ["home reno", "café"] });
   });
 
   it("tags a claim from outside without taking it for the owner's", async () => {
