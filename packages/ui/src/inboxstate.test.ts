@@ -48,6 +48,8 @@ describe("the one state a row, its pane and the page say", () => {
     expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49m left" });
     expect(waitChip(soon!, new Set([1]), NOW)).toEqual({ tone: "working", word: "Deciding" });
     expect(waitChip(later!, new Set(), NOW)).toBeNull();
+    // Past its time it reads Lapsed at once, before the sweep says so.
+    expect(waitChip(soon!, new Set(), NOW + 50 * 60_000)).toEqual({ tone: "off", word: "Lapsed" });
   });
 
   it("says a failure failed, or that KOS is on it", () => {
