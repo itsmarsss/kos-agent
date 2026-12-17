@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { fitInside, place } from "./popover.js";
+import { fitInside, nudgeInside, panelMargin, place } from "./popover.js";
 
 /**
  * Where the menu goes.
@@ -112,3 +112,38 @@ describe("fitting a rendered panel", () => {
     expect(el.style.left).toBe("8px");
   });
 });
+
+/**
+ * A menu that animates in: moved by `translate` (the motion library writes
+ * `left` back), measured by its laid-out width rather than the smaller one
+ * it is drawn at while it scales up, and kept a phone's gutter from the edge.
+ */
+describe("nudging an animating panel inside the window", () => {
+  function panel(left: number, drawn: number, laidOut: number): HTMLElement {
+    return { style: {} as CSSStyleDeclaration, offsetWidth: laidOut, getBoundingClientRect: () => ({ left, right: left + drawn, width: drawn }) as DOMRect } as unknown as HTMLElement;
+  }
+
+  it("moves it by its laid-out width, by translate, to the margin it is given", () => {
+    vi.stubGlobal("window", { innerWidth: 390, innerHeight: 844 });
+    // Drawn 268 wide while it scales up, 275 laid out: 122 + 275 is 7 past 390, 17 past the gutter.
+    const el = panel(122, 268, 275);
+    nudgeInside(el, 10);
+    expect(el.style.translate).toBe("-17px 0");
+    expect(el.style.left).toBe(undefined);
+  });
+
+  it("leaves one that fits, and clears an old nudge", () => {
+    vi.stubGlobal("window", { innerWidth: 390, innerHeight: 844 });
+    const el = panel(20, 200, 200);
+    el.style.translate = "-5px 0";
+    nudgeInside(el, 10);
+    expect(el.style.translate).toBe("");
+  });
+
+  it("takes the page's gutter on a phone, the desk's 8 elsewhere", () => {
+    const at = (phone: boolean): Window => ({ matchMedia: () => ({ matches: phone }), document: { documentElement: {} }, getComputedStyle: () => ({ getPropertyValue: () => " 0.625rem", fontSize: "16px" }) }) as unknown as Window;
+    expect(panelMargin(at(true))).toBe(10);
+    expect(panelMargin(at(false))).toBe(8);
+  });
+});
+

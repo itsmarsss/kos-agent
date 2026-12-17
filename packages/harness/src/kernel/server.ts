@@ -1191,7 +1191,9 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/models") {
     try {
-      return ok({ models: await kernel.availableModels() });
+      // The ids, as ever, and the names for people the provider gave, by id.
+      const listed = await kernel.availableModels();
+      return ok({ models: listed.map((m) => m.id), names: Object.fromEntries(listed.flatMap((m) => (m.name ? [[m.id, m.name]] : []))) });
     } catch (err) {
       return {
         status: 502,

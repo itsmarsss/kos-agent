@@ -30,10 +30,15 @@ const PROVIDER_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
 type ModelsRead = Awaited<ReturnType<typeof api.modelSettings>>;
 
 /** A task's setting in a few words: what is set, else what is in force. */
-function taskWords(set: TaskModelSetting | undefined, route: { provider: string; model: string } | undefined, screen: boolean): string {
-  if (set?.model || set?.provider) return [set.provider ? providerWord(set.provider) : undefined, set.model].filter(Boolean).join(" · ");
+function taskWords(set: TaskModelSetting | undefined, route: { provider: string; model: string } | undefined, screen: boolean, names: Record<string, string> = {}): string {
+  if (set?.model || set?.provider) return [set.provider ? providerWord(set.provider) : undefined, set.model ? (names[set.model] ?? set.model) : undefined].filter(Boolean).join(" · ");
   if (screen && !route) return "Same as main";
-  return route ? `${providerWord(route.provider)} · ${route.model}` : "The provider's usual";
+  return route ? `${providerWord(route.provider)} · ${names[route.model] ?? route.model}` : "The provider's usual";
+}
+
+/** The model id a task's words name, for their tooltip, where a name stands for it. */
+function taskModel(set: TaskModelSetting | undefined, route: { provider: string; model: string } | undefined): string | undefined {
+  return set?.model || route?.model || undefined;
 }
 
 export function ModelsTab(): ReactElement {
@@ -41,12 +46,17 @@ export function ModelsTab(): ReactElement {
   const [read, setRead] = useState<ModelsRead | null>(null);
   const [engineList, setEngineList] = useState<EngineChoice | null>(null);
   const [models, setModels] = useState<string[]>([]);
+  /** The provider's names for people, by id, as the composer's chip shows them. */
+  const [names, setNames] = useState<Record<string, string>>({});
   const [month, setMonth] = useState<number | null>(null);
   const [editing, setEditing] = useState<TaskKey | null>(null);
   useEffect(() => {
     void api.modelSettings().then(setRead, (err: unknown) => toast.error(err));
     // A provider that cannot list its models leaves the field typeable.
-    void api.availableModels().then((r) => setModels(r.models), () => undefined);
+    void api.availableModels().then((r) => {
+      setModels(r.models);
+      setNames(r.names ?? {});
+    }, () => undefined);
     // The engine's own list: the chat default picks from it, and so does a build, which always runs on it.
     void api.buildModels().then((r) => setEngineList("models" in r ? r : null), () => undefined);
     void api.spend(30).then((r) => setMonth(r.models.reduce((sum, m) => sum + (m.cost ?? 0), 0)), () => undefined);
@@ -159,7 +169,9 @@ export function ModelsTab(): ReactElement {
       <SettingsCard title="Models by task" sub="Used from the next message. Edit sets the provider, model, thinking and token limit.">
         {TASKS.map((t) => (
           <SettingRow key={t.key} label={t.label} description={sdk && t.key === "reasoning" ? `On ${engineName}, chats use the engine's model above; this runs schedules.` : t.hint} pills={read?.saved[t.key]?.model || read?.saved[t.key]?.provider ? <Pill tone="accent">Changed</Pill> : undefined} wide>
-            <span className="setting-value">{taskWords(tasks.value[t.key], read?.routes?.[t.key], t.key === "screen")}</span>
+            <span className="setting-value" title={taskModel(tasks.value[t.key], read?.routes?.[t.key])}>
+              {taskWords(tasks.value[t.key], read?.routes?.[t.key], t.key === "screen", names)}
+            </span>
             <button type="button" className="btn btn--sm" disabled={!read} onClick={() => setEditing(t.key)}>
               Edit
             </button>
@@ -195,6 +207,7 @@ export function ModelsTab(): ReactElement {
           providers={read.providers ?? []}
           efforts={read.efforts}
           models={models}
+          names={names}
           onClose={() => setEditing(null)}
           onSave={(next) => {
             const all = { ...tasks.value, [editing]: next };

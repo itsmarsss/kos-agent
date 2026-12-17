@@ -88,7 +88,15 @@ export function pickLabel(choice: Pick<EngineChoice, "models" | "standard">, mod
   return choice.standard?.description?.split(" · ")[0]?.trim() || "Engine default";
 }
 
-/** A model's name without what it adds after: "Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)" is "Sonnet 5". Where a chip has little room. */
+/**
+ * A model's name without what it adds, where a chip has little room: after
+ * a name, its notes ("Opus 5 with 1M context" is "Opus 5", "Sonnet 5 (new)"
+ * is "Sonnet 5"); after an id, its date stamp ("gpt-4o-2024-08-06" is
+ * "gpt-4o"). Nothing else: an id's words are its maker's to choose, and what
+ * is still too long is cut at its end by the chip.
+ */
 export function briefModel(label: string): string {
-  return label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
+  const named = label.replace(/\s*\(.*\)\s*$/, "").replace(/\s+(?:with|·|-)\s.*$/i, "").trim() || label;
+  if (/\s/.test(named)) return named;
+  return named.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "");
 }

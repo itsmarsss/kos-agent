@@ -78,6 +78,9 @@ export function watchKeyboard(win: Window = window): () => void {
 /** The width under which the shell is a phone's: a bar at the top and the nav a drawer (styles.css, 860px). */
 export const PHONE = "(max-width: 860px)";
 
+/** The width under which the page takes a phone's density (the tokens in styles.css's 640px block): its gutter, its composer row. */
+export const PHONE_DENSITY = "(max-width: 640px)";
+
 /**
  * Open the menu drawer when a finger swipes in from the window's left edge,
  * on a phone's frame only. `onOpen` is called once per swipe.
