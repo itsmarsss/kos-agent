@@ -115,15 +115,25 @@ export const GLOBAL_SCOPE = "global";
 export const KEY_LONGEST = 60;
 
 /**
- * A claim's key as KOS keeps it, one way for every writer (the model's
- * tools, the extractor, the confirmer, memory pages, the dashboard), so a
- * name the owner gives is the name "forget it" in a chat finds: lower case,
- * letters and numbers of any script, anything between them one underscore,
- * at most 60 long. Undefined when no letter or number is left.
+ * A claim's key as KOS keeps it, one way for every writer: the model's
+ * tools, the extractor, the confirmer, memory pages, outside apps and the
+ * dashboard, so a name the owner gives is the name "forget it" in a chat
+ * finds. It is the rule KOS has always kept keys by, unchanged for every
+ * name it ever gave a key for: lower case, each run of anything but a-z and
+ * 0-9 one underscore, none at either end, cut at 60. Only a name with no
+ * ASCII letter or digit at all (which that rule left with no key: "住所")
+ * is kept by its own letters and numbers, of any script, NFC-normalised,
+ * an accent kept with its letter, the same way otherwise. Undefined when
+ * nothing is left.
  */
 export function normalizeKey(raw: string): string | undefined {
-  const key = [...raw.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")].slice(0, KEY_LONGEST).join("").replace(/_+$/, "");
-  return key || undefined;
+  // A key that rule cut at 60 can end in an underscore: given back, it is itself, so a stored key always finds itself.
+  const given = raw.trim();
+  if (/^[a-z0-9][a-z0-9_]{59}$/.test(given)) return given;
+  const ascii = raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, KEY_LONGEST);
+  if (ascii) return ascii;
+  const any = [...raw.trim().normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "")].slice(0, KEY_LONGEST).join("");
+  return any || undefined;
 }
 
 /** The most tags a claim carries, and the longest one. */

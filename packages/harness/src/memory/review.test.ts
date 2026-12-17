@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
 import { FactsStore } from "./facts.js";
-import { CLAIM_LINE, PageLog, importPage, listPages, readPage, writePage } from "./pages.js";
+import { claimLine, PageLog, importPage, listPages, readPage, writePage } from "./pages.js";
 import { ReviewQueue } from "./review.js";
 
 describe("the review queue", () => {
@@ -73,7 +73,11 @@ describe("the review queue", () => {
     // Reading again changes nothing.
     expect(importPage(ws, facts, log, "owner", "profile", "agent")).toMatchObject({ imported: [], unchanged: 2 });
     expect(() => importPage(ws, facts, log, "owner", "nothing", "agent")).toThrow(/no page/);
-    expect(CLAIM_LINE.test("- Favorite tea: oolong")).toBe(false);
+    // A claim line names a key exactly as KOS keeps keys, in any script; anything else is prose.
+    expect(claimLine("- Favorite tea: oolong")).toBeUndefined();
+    expect(claimLine("- favorite_tea: oolong")).toEqual({ key: "favorite_tea", value: "oolong" });
+    expect(claimLine("* 住所: Toronto")).toEqual({ key: "住所", value: "Toronto" });
+    expect(claimLine("- favorite_tea_: oolong")).toBeUndefined();
   });
 
   it("makes the owner's word, on their own import, only of the lines their edit changed", () => {

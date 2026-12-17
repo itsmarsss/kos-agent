@@ -7,16 +7,34 @@ import { Workspace } from "../store/workspace.js";
 import { FactsStore, FORGET_HOLD_MS, normalizeKey, RenameError, stem } from "./facts.js";
 
 describe("a key as every writer keeps it", () => {
-  it("is lower case, any script's letters and numbers kept, the rest one underscore, at most 60", () => {
-    expect(["  Home City ", "Bakery.Hours", "住所", "Café au lait", "a--b..c", "!!!", "x".repeat(70)].map(normalizeKey)).toEqual([
+  /** The rule keys were always kept by, to hold the new one to it. */
+  const old = (raw: string): string => raw.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60);
+
+  it("is the old rule, unchanged, for every name it gave a key for", () => {
+    const names = [
       "home_city",
-      "bakery_hours",
-      "住所",
+      "owner.timezone",
+      "bakery-hours",
+      "Home City",
+      "HomeCity",
       "café_au_lait",
-      "a_b_c",
-      undefined,
-      "x".repeat(60),
-    ]);
+      "résumé target",
+      "İstanbul",
+      "12345",
+      "x".repeat(70),
+      "the_owners_preferred_coffee_order_at_the_bakery_on_weekends_and_holidays",
+      "aaaaaaaaa_bbbbbbbbb_ccccccccc_ddddddddd_eeeeeeeee_fffffffff_ggggg",
+    ];
+    for (const n of names) expect([n, normalizeKey(n)]).toEqual([n, old(n)]);
+    // A key cut at 60 just after an underscore keeps it, as it always did, and is its own key.
+    const cut = normalizeKey("aaaaaaaaa_bbbbbbbbb_ccccccccc_ddddddddd_eeeeeeeee_fffffffff_ggggg")!;
+    expect(cut.endsWith("_")).toBe(true);
+    expect(normalizeKey(cut)).toBe(cut);
+  });
+
+  it("keeps a name with no ASCII letter or digit by its own letters, any script, accents with their letters", () => {
+    expect(["住所", "コーヒー", "हिन्दी", "  𠀀𠀁 ", "!!!"].map(normalizeKey)).toEqual(["住所", "コーヒー", "हिन्दी", "𠀀𠀁", undefined]);
+    for (const k of ["住所", "コーヒー", "हिन्दी"]) expect(normalizeKey(k)).toBe(k);
   });
 });
 
