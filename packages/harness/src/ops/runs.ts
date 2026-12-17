@@ -89,9 +89,10 @@ function toRecord(row: Row): RunRecord {
  */
 export function ensureRunsSchema(db: Db): void {
   db.exec(SCHEMA);
-  const columns = db.prepare(`PRAGMA table_info(runs_log)`).all() as { name: string }[];
-  if (!columns.some((c) => c.name === "parent_id")) {
-    db.transaction(() => {
+  // The check and the change in one IMMEDIATE transaction: two processes opening one workspace cannot both add the column.
+  db.transaction(() => {
+    const columns = db.prepare(`PRAGMA table_info(runs_log)`).all() as { name: string }[];
+    if (!columns.some((c) => c.name === "parent_id")) {
       db.exec(`ALTER TABLE runs_log ADD COLUMN parent_id INTEGER`);
       // Before parents were kept, a schedule's or a heartbeat's turn ran in its own thread inside its run: nested once, under the
       // nearest run of its job (or beat) before it, when that run was still going as the turn started.
@@ -107,8 +108,8 @@ export function ensureRunsSchema(db: Db): void {
              AND o.started_at <= runs_log.started_at AND o.finished_at >= runs_log.started_at)
          WHERE kind = 'chat' AND (ref GLOB 'cron:*' OR ref GLOB 'heartbeat:*')`,
       );
-    })();
-  }
+    }
+  }).immediate();
   db.exec(`CREATE INDEX IF NOT EXISTS runs_log_parent ON runs_log (parent_id) WHERE parent_id IS NOT NULL`);
 }
 

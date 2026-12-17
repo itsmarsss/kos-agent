@@ -1,12 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ranIn } from "../kernel/caller.js";
-import { Workspace } from "../store/workspace.js";
-import { AuditLog } from "./audit.js";
-import { RunsLog } from "./runs.js";
+import { DB_FILENAME, Workspace } from "../store/workspace.js";
+import { AuditLog, ensureAuditSchema } from "./audit.js";
+import { ensureRunsSchema, RunsLog } from "./runs.js";
 import { runSteps, STEP_ERROR_MAX, timeline } from "./timeline.js";
 
 /** The two tables as a build from before run ids made them. */
@@ -56,6 +57,24 @@ describe("run ids on the audit and parents on runs", () => {
 
     expect(ws.db.prepare(`SELECT run_id FROM audit_log ORDER BY id`).pluck().all()).toEqual([2, null, null]);
     expect(ws.db.prepare(`SELECT parent_id FROM runs_log ORDER BY id`).pluck().all()).toEqual([null, 1, null, null, null, 5]);
+  });
+
+  it("adds each column once when two processes open the same older workspace", () => {
+    ws.db.exec(OLD_AUDIT);
+    ws.db.exec(OLD_RUNS);
+    const other = new Database(join(root, DB_FILENAME));
+    other.pragma("busy_timeout = 5000");
+    try {
+      // The second sees the first's columns inside its own transaction, rather than adding them again.
+      for (const db of [ws.db, other, ws.db]) {
+        ensureAuditSchema(db);
+        ensureRunsSchema(db);
+      }
+      expect(columnsOf(ws, "audit_log").filter((c) => c === "run_id")).toHaveLength(1);
+      expect(columnsOf(ws, "runs_log").filter((c) => c === "parent_id")).toHaveLength(1);
+    } finally {
+      other.close();
+    }
   });
 
   it("runs again without change, and an older build's rows go in and read back with no run", () => {
