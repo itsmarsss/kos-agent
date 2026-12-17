@@ -375,6 +375,13 @@ describe("an ask past its time", () => {
     expect(log.some((l) => l.startsWith("approve:") || l.startsWith("run:"))).toBe(false);
   });
 
+  it("tells the chat it lapsed, as the sweep would", async () => {
+    const told: number[] = [];
+    const { d } = deps(pending(), false, { ...late, onLapsed: (a) => told.push(a.id) });
+    await new Decisions(d).approve(5, undefined, { surface: "dashboard" });
+    expect(told).toEqual([5]);
+  });
+
   it("is refused a no as well, and lapses rather than read as denied", async () => {
     const { d, log } = deps(pending(), false, late);
     const r = await new Decisions(d).deny(5, undefined, { surface: "dashboard" });

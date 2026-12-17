@@ -132,8 +132,9 @@ export interface DecidedHow {
  * answer gives up after the approval window; an ask nothing waits on (a
  * schedule's, a build's) stays in the inbox for its hours.
  */
-export function approvalExpiry(action: Pick<PendingAction, "requestedAt" | "waits">, windows: { approvalMinutes: number; approvalExpiryHours: number }): number {
-  return action.requestedAt + (action.waits ? windows.approvalMinutes * 60_000 : windows.approvalExpiryHours * 3_600_000);
+export function approvalExpiry(action: Pick<PendingAction, "requestedAt" | "waits">, windows: { approvalMinutes: number; approvalExpiryHours: number }, awaited = true): number {
+  // A turn that held for the answer and has since stopped no longer gives up on it: the ask keeps the inbox's hours.
+  return action.requestedAt + (action.waits && awaited ? windows.approvalMinutes * 60_000 : windows.approvalExpiryHours * 3_600_000);
 }
 
 const SCHEMA = `

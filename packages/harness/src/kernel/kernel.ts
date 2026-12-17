@@ -138,7 +138,7 @@ import { applyModelSettings, MODEL_SETTINGS_KEY, parseModelSettings, type ModelS
 import { SettingsStore } from "../store/settings.js";
 import { ModuleLoader, type KosModule, type LoadReport } from "../modules/loader.js";
 import { AuditLog } from "../ops/audit.js";
-import { ApprovalQueue, keepOnRecord, type PendingAction } from "../ops/approvals.js";
+import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction } from "../ops/approvals.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
 import { HealthMonitor } from "../ops/health.js";
@@ -1030,7 +1030,8 @@ export class Kernel {
       guestTables: () => this.guestTablePrefixes(),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
-      lapsesAt: (action) => action.requestedAt + this.behaviour().approvalExpiryHours * 3_600_000,
+      lapsesAt: (action) => approvalExpiry(action, this.behaviour(), args.approvals.isAwaited(action.id)),
+      onLapsed: (action) => this.noteLapsed(action),
       codes: args.secrets.codes,
     });
     this.caretaker = new Caretaker({
@@ -5643,14 +5644,17 @@ export class Kernel {
   }
 
   sweepExpiredApprovals(): PendingAction[] {
-    const hours = this.behaviour().approvalExpiryHours;
-    const lapsed = this.approvals.expire(hours * 3_600_000);
-    for (const action of lapsed) {
-      const id = action.conversationId;
-      if (!id) continue;
-      this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${hours} hour${hours === 1 ? "" : "s"}, so nothing was done. Ask again if it is still wanted.`);
-    }
+    const lapsed = this.approvals.expire(this.behaviour().approvalExpiryHours * 3_600_000);
+    for (const action of lapsed) this.noteLapsed(action);
     return lapsed;
+  }
+
+  /** Tell the chat that asked that its ask lapsed, as the sweep or a late decision lapsed it: nothing was done. */
+  private noteLapsed(action: PendingAction): void {
+    const id = action.conversationId;
+    if (!id) return;
+    const hours = this.behaviour().approvalExpiryHours;
+    this.noteIn(id, `@approval:${action.id} (${summarizeAction(action.tool, action.args, (kind, id) => this.labelFor(kind, id), this.actionHome(id))}) lapsed: nobody decided within ${hours} hour${hours === 1 ? "" : "s"}, so nothing was done. Ask again if it is still wanted.`);
   }
 
   /** How KOS runs its Chrome, as Settings > Browser has it. */

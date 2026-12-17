@@ -151,6 +151,8 @@ export interface DecisionsDeps {
   halted?: () => boolean;
   /** When an ask lapses, as every card counts down to it: a decision that comes after is refused and the ask lapses then. */
   lapsesAt?: (action: PendingAction) => number;
+  /** An ask lapsed by a late decision: its chat is told, as the sweep tells it. */
+  onLapsed?: (action: PendingAction) => void;
   now?: () => number;
   secrets: SecretsRegistry;
   queue: { enqueue: <T>(work: () => Promise<T>, lane: string) => Promise<T> };
@@ -280,7 +282,8 @@ export class Decisions {
   private lapsedNow(action: PendingAction): DecisionResult | undefined {
     const d = this.deps;
     if (!d.lapsesAt || (d.now?.() ?? Date.now()) < d.lapsesAt(action)) return undefined;
-    d.approvals.lapse(action.id, "timeout");
+    const lapsed = d.approvals.lapse(action.id, "timeout");
+    if (lapsed) d.onLapsed?.(lapsed);
     return { ok: false, lapsed: true, message: `#${action.id} lapsed: nobody decided in time, so nothing was done. Ask KOS again if it is still wanted.` };
   }
 

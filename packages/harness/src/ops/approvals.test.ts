@@ -165,6 +165,8 @@ describe("ApprovalQueue", () => {
     expect(queue.get(held.id)?.waits).toBe(true);
     expect(approvalExpiry(queue.get(held.id)!, windows)).toBe(held.requestedAt + 30 * 60_000);
     expect(approvalExpiry(queue.get(queued.id)!, windows)).toBe(queued.requestedAt + 24 * 3_600_000);
+    // Its turn stopped holding for the answer: the ask keeps the inbox's hours.
+    expect(approvalExpiry(queue.get(held.id)!, windows, false)).toBe(held.requestedAt + 24 * 3_600_000);
   });
 
   it("keeps what was decided, newest first", () => {

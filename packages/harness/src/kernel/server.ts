@@ -11,7 +11,7 @@ import { parseHomeLayout,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { askLabel, askView, checkName, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
-import type { PendingAction } from "../ops/approvals.js";
+import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
 
@@ -425,7 +425,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
     asker: kernel.askerOf(a.conversationId)?.name,
     barred,
     label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret, barred }),
-    expiresAt: a.requestedAt + kernel.behaviour().approvalExpiryHours * 3_600_000,
+    expiresAt: approvalExpiry(a, kernel.behaviour(), kernel.approvals.isAwaited(a.id)),
     summary: summarizeAction(a.tool, a.args, names, where, HOST_KEYS, a.targets ?? undefined),
     ...(mechanics ? { mechanics } : {}),
     ...view,
