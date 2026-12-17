@@ -311,10 +311,11 @@ export class Caretaker {
         // The question goes in with the apology. A turn that failed before
         // it was recorded left a chat holding only "I could not finish",
         // and asked what it was for, KOS could not say.
+        // Every fix message with its quoted error, a repeat in the same chat too: unless the turn kept this one before it failed.
         const history = this.deps.sessions.get(conversation.id);
-        const asked: ModelMessage[] = history.some((m) => m.role === "user")
-          ? history
-          : [...history, { role: "user", content: [{ type: "text", text: prompt }, { type: "text", text: quoteText(quote), quote }], origin: { via: "fix", from: FIX_FROM } }];
+        const last = [...history].reverse().find((m) => m.role === "user");
+        const kept = last?.content.some((b) => b.type === "text" && b.text === prompt) === true;
+        const asked: ModelMessage[] = kept ? history : [...history, { role: "user", content: [{ type: "text", text: prompt }, { type: "text", text: quoteText(quote), quote }], origin: { via: "fix", from: FIX_FROM } }];
         this.deps.sessions.record(conversation.id, [...asked, { role: "assistant", content: [{ type: "text", text }] }]);
         this.deps.conversations.touch(conversation.id);
       });
