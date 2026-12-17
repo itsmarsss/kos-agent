@@ -2474,7 +2474,9 @@ describe("handleApiRequest", () => {
     expect((await asCaller("GET", "memory/trace?key=Reading%20List")).status).toBe(200);
     // A claim it kept under its own spelling before is still its own.
     kernel.facts.upsert("owner", { key: "Old Name", value: "kept", kind: "fact", scope: "caller:notes-app", trust: "external" }, "caller:notes-app");
-    expect((await asCaller("GET", "memory/trace?key=Old%20Name")).status).toBe(200);
+    // A global claim under the normalised name it may not read does not hide its own.
+    kernel.facts.upsert("owner", { key: "old_name", value: "owner's own", kind: "fact", tags: ["health"] });
+    expect((await asCaller("GET", "memory/trace?key=Old%20Name")).body).toMatchObject({ claim: { value: "kept" } });
     expect((await asCaller("POST", "memory/delete", { key: "Old Name" })).body).toMatchObject({ key: "Old Name", removed: true });
     // A bad tag is refused, as on the owner's own route.
     expect((await asCaller("POST", "memory", { key: "x", value: "y", tags: ["<b>"] })).status).toBe(400);

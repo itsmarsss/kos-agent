@@ -758,10 +758,10 @@ export async function handleApiRequest(
     }
     if (method === "GET" && sub === "memory/trace") {
       const names = namesOf(queryParams(req.url).get("key") ?? "");
-      const found = names.map((k) => kernel.facts.get(owner, k, mine) ?? kernel.facts.get(owner, k, GLOBAL_SCOPE)).find((c) => c !== undefined);
-      const key = found?.key ?? names[0] ?? "";
-      const claim = found;
-      if (!claim || !visible(claim)) return { status: 404, body: { error: "not known to you" } };
+      // Its own scope under either spelling first, then global as far as the grant reads: one it may not read never hides one of its own.
+      const claim = [...names.map((k) => kernel.facts.get(owner, k, mine)), ...names.map((k) => kernel.facts.get(owner, k, GLOBAL_SCOPE))].find((c): c is Fact => c !== undefined && visible(c));
+      if (!claim) return { status: 404, body: { error: "not known to you" } };
+      const key = claim.key;
       const trace = kernel.facts.trace(claim.id)!;
       return ok({ key, claim, before: trace.before.filter(visible), revisions: trace.revisions });
     }
