@@ -130,7 +130,7 @@ export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft,
                 onChange={(v) => onDraft({ ...draft, kind: v === "preference" ? "preference" : "fact" })}
               />
             </Field>
-            <Field label="Tags" hint="Comma separated; the first is its subject.">
+            <Field label="Tags" hint="Comma separated; the first is its subject. An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this.">
               <input className="kos-input" value={draft.tags} onChange={(e) => onDraft({ ...draft, tags: e.target.value })} />
             </Field>
           </div>

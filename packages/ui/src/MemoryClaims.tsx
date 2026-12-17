@@ -34,7 +34,7 @@ import { capWords } from "./blobstate.js";
 import { claimId, claimShown, fromWords, groupBySubject, lineOf, placeWords, splitTags, subjectOf, trustOf, usedWords, type ClaimFilter, type Subject } from "./claims.js";
 import { useCreateParam, useHashParam } from "./hashparams.js";
 import { DecisionBlock, SettledAndChanges } from "./memorydecide.js";
-import { renameUndo, useForget } from "./memoryforget.js";
+import { useForget } from "./memoryforget.js";
 import { ClaimPane, leadOf, type PaneDraft } from "./memorypane.js";
 import { NewClaim } from "./NewClaim.js";
 import { hrefFor } from "./routes.js";
@@ -303,9 +303,9 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   };
 
   /**
-   * The pane's form: a changed name is a new claim, written first, then the
-   * old name's forget held, so a failure loses nothing and Undo puts the old
-   * name back.
+   * The pane's form: a changed name moves the claim (nothing forgotten, its
+   * provenance kept; refused onto a name already in use), then any change to
+   * its words, kind or tags is saved under the new name. Undo moves it back.
    */
   const savePane = async (f: FactRow, draft: PaneDraft): Promise<void> => {
     const key = draft.key.trim();
@@ -313,20 +313,33 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     if (!key || !value) return;
     setBusy(true);
     try {
-      const saved = await api.saveMemory(key, value, draft.kind, splitTags(draft.tags), f.scope);
       const renamed = key !== f.key;
-      if (renamed) await api.holdForget(f.key, f.scope);
+      // A new name is the claim moved whole (its source, trust and evidence kept), then the rest saved under it.
+      const moved = renamed ? await api.renameMemory(f.key, key, f.scope) : f;
+      const tags = splitTags(draft.tags);
+      const same = value === moved.value && draft.kind === (moved.kind === "preference" ? "preference" : "fact") && tags.join("\u0000") === (moved.tags ?? []).join("\u0000");
+      const saved = same ? moved : await api.saveMemory(key, value, draft.kind, tags, f.scope);
       setPaneEdit(null);
       await reload();
       setShown(claimId(saved));
       setCurrent(claimId(saved));
-      if (renamed) toast.success(`Renamed ${capWords(f.key, 40)} to ${capWords(key, 40)}`, { action: { label: "Undo", run: () => void renameUndo(f, saved, reload) } });
+      if (renamed) toast.success(`Renamed ${capWords(f.key, 40)} to ${capWords(key, 40)}`, { action: { label: "Undo", run: () => void renameBack(key, f.key, f.scope) } });
       else toast.success(`Saved “${lineOf(value, 60)}”`);
     } catch (err) {
       toast.error(err);
     } finally {
       setBusy(false);
     }
+  };
+
+  /** A rename undone: the claim moved back under its old name. */
+  const renameBack = async (from: string, to: string, scope: string | undefined): Promise<void> => {
+    try {
+      await api.renameMemory(from, to, scope);
+    } catch (err) {
+      toast.error(err);
+    }
+    await reload();
   };
 
   const startInline = (id: string): void => {
@@ -710,7 +723,7 @@ function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) 
   const [word, setWord] = useState("");
   if (!open) {
     return (
-      <button type="button" className="btn btn--sm" disabled={disabled} onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn--sm" disabled={disabled} title="An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this." onClick={() => setOpen(true)}>
         Tag
       </button>
     );
@@ -727,6 +740,7 @@ function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) 
       <input
         className="kos-input"
         aria-label="Tag"
+        aria-description="An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this."
         placeholder="Tag"
         autoFocus
         value={word}

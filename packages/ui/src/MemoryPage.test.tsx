@@ -150,11 +150,11 @@ describe("the Memory page", () => {
   it("forgets at once in its scope, KOS holding it for the toast's Undo, which brings it back", async () => {
     const hold = vi.spyOn(api, "holdForget").mockImplementation(async (k) => {
       facts = facts.filter((f) => f.key !== k);
-      return { key: k, removed: true, until: now + 120_000 };
+      return { key: k, removed: true, hold: 31, until: now + 120_000 };
     });
-    const restore = vi.spyOn(api, "restoreMemory").mockImplementation(async (k) => {
+    const restore = vi.spyOn(api, "restoreMemory").mockImplementation(async (hold) => {
       facts = FACTS.map((f) => ({ ...f }));
-      return { key: k, restored: 1, kept: [] };
+      return { hold, restored: 1, kept: [] };
     });
     await page();
     act(() => mainOf("Open 8 to 3").focus());
@@ -164,7 +164,17 @@ describe("the Memory page", () => {
     expect(await screen.findByText("Forgot “Open 8 to 3 on weekends in December.”")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(rowOf("Open 8 to 3")).toBeDefined());
-    expect(restore).toHaveBeenCalledWith("bakery.hours.weekend", "project:bakery");
+    // Undo takes back exactly the hold that forget answered.
+    expect(restore).toHaveBeenCalledWith(31);
+  });
+
+  it("says an Undo after the hold is over that it was already forgotten for good", async () => {
+    vi.spyOn(api, "holdForget").mockResolvedValue({ key: "k", removed: true, hold: 4, until: now });
+    vi.spyOn(api, "restoreMemory").mockRejectedValue(new Error("It was already forgotten for good"));
+    await page();
+    fireEvent.click(within(rowOf("Open 8 to 3")!).getByRole("button", { name: /^Forget/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("It was already forgotten for good")).toBeTruthy();
   });
 
   it("brings a claim back when KOS refuses to forget it, and says why", async () => {
@@ -252,6 +262,23 @@ describe("the Memory page", () => {
     await act(async () => key("Escape"));
     expect(screen.queryByRole("complementary")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(mainOf("operations roles")));
+  });
+
+  it("renames a claim from its pane by moving it, never forgetting it, and Undo moves it back", async () => {
+    const rename = vi.spyOn(api, "renameMemory").mockImplementation(async (from, to, scope) => fact({ id: 30, key: to, value: "Open 8 to 3 on weekends in December.", scope: scope ?? "global", trust: "agent", tags: ["bakery"] }));
+    const hold = vi.spyOn(api, "holdForget");
+    const save = vi.spyOn(api, "saveMemory");
+    await page();
+    act(() => mainOf("Open 8 to 3").focus());
+    await act(async () => key("Enter"));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit the claim, its name, kind and tags" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /^Name/ }), { target: { value: "bakery.hours.december" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(rename).toHaveBeenCalledWith("bakery.hours.weekend", "bakery.hours.december", "project:bakery"));
+    expect(hold).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(rename).toHaveBeenLastCalledWith("bakery.hours.december", "bakery.hours.weekend", "project:bakery"));
   });
 
   it("makes a claim from the bar's New claim", async () => {

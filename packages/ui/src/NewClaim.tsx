@@ -59,7 +59,7 @@ export function NewClaim({ open, onClose, onMade }: { open: boolean; onClose: ()
         <Field label="What to remember" required hint="A fact, or a standing rule such as “never message me after 10pm”. Pin it afterwards to have every chat read it.">
           <input className="kos-input" value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
         </Field>
-        <Field label="Tags" hint="Comma separated; the first is its subject.">
+        <Field label="Tags" hint="Comma separated; the first is its subject. An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this.">
           <input className="kos-input" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
         </Field>
       </form>

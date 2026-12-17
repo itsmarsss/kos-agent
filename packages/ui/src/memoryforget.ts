@@ -11,9 +11,10 @@ import { claimId, lineOf } from "./claims.js";
  * Forget, with Undo.
  *
  * KOS holds a forget for two minutes (`hold` on /api/memory/delete): the
- * claims leave every read at once, recall included, and its sweep forgets
- * them for good once the hold is over, so closing the tab loses nothing.
- * The toast's Undo restores them within the hold. The rows leave the list
+ * claims and the log lines they came from leave every read at once, recall
+ * and extraction included, and its sweep forgets them for good once the
+ * hold is over, so closing the tab loses nothing. The toast's Undo takes
+ * back exactly that hold. The rows leave the list
  * as the forget is asked; one KOS refused comes back, said in a toast.
  */
 export interface Forget {
@@ -42,12 +43,13 @@ async function each<T>(claims: readonly FactRow[], work: (f: FactRow) => Promise
   return { done, answers, failed: results.filter((r): r is PromiseRejectedResult => r.status === "rejected") };
 }
 
-/** Undo: the held forgets restored; a claim said again since keeps the new one, and the toast says so. */
-async function restore(claims: readonly FactRow[], reload: () => Promise<void>): Promise<void> {
-  const { answers, failed } = await each(claims, (f) => api.restoreMemory(f.key, f.scope));
+/** Undo: those holds taken back; a claim said again since keeps the new one, and a hold already over says so. */
+async function restore(holds: readonly number[], reload: () => Promise<void>): Promise<void> {
+  const results = await Promise.allSettled(holds.map((h) => api.restoreMemory(h)));
   await reload().catch(() => undefined);
-  if (failed.length > 0) toast.error(`Could not bring back ${failed.length === claims.length ? words(claims) : `${failed.length} of ${claims.length}`}`, { description: reasonOf(failed[0]!) });
-  else if (answers.some((a) => a.kept.length > 0)) toast.warning("Brought back, but said again since: the newer claim stays");
+  const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed.length > 0) toast.error(failed.length === holds.length ? "Could not bring it back" : `Could not bring back ${failed.length} of ${holds.length}`, { description: reasonOf(failed[0]!) });
+  else if (results.some((r) => r.status === "fulfilled" && r.value.kept.length > 0)) toast.warning("Brought back, but said again since: the newer claim stays");
 }
 
 export function useForget(reload: () => Promise<void>): Forget {
@@ -57,14 +59,14 @@ export function useForget(reload: () => Promise<void>): Forget {
       if (claims.length === 0) return;
       const ids = claims.map(claimId);
       setLeaving((was) => new Set([...was, ...ids]));
-      void each(claims, (f) => api.holdForget(f.key, f.scope)).then(async ({ done, failed }) => {
+      void each(claims, (f) => api.holdForget(f.key, f.scope)).then(async ({ done, answers, failed }) => {
         await reload().catch(() => undefined);
         setLeaving((was) => new Set([...was].filter((id) => !ids.includes(id))));
         if (done.length === 0) {
           toast.error(`Could not forget ${words(claims)}`, { description: reasonOf(failed[0]!) });
           return;
         }
-        const undo = { action: { label: "Undo", run: () => void restore(done, reload) } };
+        const undo = { action: { label: "Undo", run: () => void restore(answers.map((a) => a.hold), reload) } };
         if (failed.length === 0) toast.success(`Forgot ${words(done)}`, undo);
         else toast.warning(`Forgot ${done.length} of ${claims.length}; ${failed.length} failed`, { ...undo, description: reasonOf(failed[0]!) });
       });
@@ -72,16 +74,4 @@ export function useForget(reload: () => Promise<void>): Forget {
     [reload],
   );
   return { leaving, forget };
-}
-
-/**
- * A name changed in the pane: the claim under the new name is written first,
- * then the old name's forget held, so Undo puts the old name back and holds
- * the new one's.
- */
-export async function renameUndo(was: FactRow, now: FactRow, reload: () => Promise<void>): Promise<void> {
-  const back = await Promise.allSettled([api.restoreMemory(was.key, was.scope), api.holdForget(now.key, now.scope)]);
-  await reload().catch(() => undefined);
-  const failed = back.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-  if (failed.length > 0) toast.error(`Could not put the name back to ${was.key}`, { description: reasonOf(failed[0]!) });
 }

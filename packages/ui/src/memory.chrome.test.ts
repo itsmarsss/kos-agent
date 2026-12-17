@@ -46,11 +46,12 @@ window.fetch = async (path, init) => {
   if (url === "/api/memory/delete") {
     const { key } = JSON.parse(init.body);
     facts = facts.filter((f) => f.key !== key);
-    return json({ key, removed: true, until: now + 120000 });
+    window.held = key;
+    return json({ key, removed: true, hold: 1, until: now + 120000 });
   }
   if (url === "/api/memory/restore") {
-    facts = all.filter((f) => facts.includes(f) || f.key === JSON.parse(init.body).key);
-    return json({ key: JSON.parse(init.body).key, restored: 1, kept: [] });
+    facts = all.filter((f) => facts.includes(f) || f.key === window.held);
+    return json({ hold: JSON.parse(init.body).hold, restored: 1, kept: [] });
   }
   if (url.startsWith("/api/memory/review")) return json({ pending: [], recent: [], pages: [], edited: [] });
   if (url.startsWith("/api/memory/trace")) return json({ key: "k", claim: null, evidence: [], before: [], revisions: [] });
