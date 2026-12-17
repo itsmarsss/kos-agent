@@ -224,6 +224,25 @@ describe("History", () => {
     await waitFor(() => expect(pages).toHaveBeenLastCalledWith({ filter: "chats", q: "portal" }));
   });
 
+  it("says how far a search read when it stopped short, offers older, and does not search again as it polls", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { pages } = setup({}, async (ask) => (ask?.q ? { runs: [], before: 7, loose: [], looseFrom: 0, scanned: 2000, stopped: true } : page));
+      await screen.findByRole("list", { name: "Today" });
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "rye" } });
+      expect(await screen.findByText(/Searched the newest 2,000 runs/)).toBeTruthy();
+      const asked = pages.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(11_000);
+      });
+      expect(pages.mock.calls.length).toBe(asked);
+      fireEvent.click(screen.getByRole("button", { name: "Search older" }));
+      await waitFor(() => expect(pages).toHaveBeenLastCalledWith({ q: "rye", before: 7 }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("counts today's runs in the bar and each day's head alike, the rows outside a run beside them", async () => {
     const dayStart = new Date(now).setHours(0, 0, 0, 0);
     setup({}, async () => ({ ...page, loose: [{ at: dayStart, origin: "kos", n: 1, failed: 0, last: now - 1000 }] }));

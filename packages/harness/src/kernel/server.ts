@@ -65,7 +65,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
-import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, timeline, TIMELINE_PAGE, timelineRuns, type RunTest } from "../ops/timeline.js";
+import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -1790,6 +1790,8 @@ export async function handleApiRequest(
         ...(Number.isInteger(before) && before > 0 ? { before } : {}),
         ...(q.get("loose_from") !== null && Number.isInteger(looseFrom) && looseFrom >= 0 ? { looseFrom } : {}),
         ...(keep ? { keep } : {}),
+        // Words read steps: a smaller page of the log for each, quickly; filters alone read on as far as they need.
+        ...(words.trim() ? { scanMax: SEARCH_SCAN_MAX, budgetMs: SEARCH_BUDGET_MS } : {}),
         limit: clampLimit(q.get("limit"), TIMELINE_PAGE),
       }),
     );

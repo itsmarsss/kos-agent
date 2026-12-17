@@ -310,8 +310,14 @@ describe("timeline", () => {
     // Words a run's steps hold, read only when the test asks for them.
     const id = runs.start("chat", "c-steps");
     step(id, "browser.act");
-    const found = timeline(ws.db, { keep: (_r, _i, steps) => steps().some((w) => w.includes("Work in a page")) });
+    const found = timeline(ws.db, { keep: (_r, _i, steps) => steps().some((w) => w.includes("Work in a page") && w.includes("notes/browser.act.md")) });
     expect(found.runs.map((r) => r.id)).toEqual([id]);
+    // A search reads at most so many runs a page, and says it stopped short with more to read.
+    const capped = timeline(ws.db, { keep: () => false, scanMax: 300 });
+    expect(capped).toMatchObject({ runs: [], scanned: 300, stopped: true });
+    expect(capped.before).not.toBeNull();
+    const next = timeline(ws.db, { keep: () => false, scanMax: 300, before: capped.before! });
+    expect(next.scanned).toBe(300);
   });
 
   it("reads runs again by id, as the timeline has them", () => {

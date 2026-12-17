@@ -118,7 +118,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   const [project, setProject] = useState("");
   const [query, setQuery] = useState("");
   const words = useSettled(query, SEARCH_SETTLE_MS);
-  const { runs, loose, settled, more, older, error, loadOlder, reload, include } = useTimeline({ filter, project, query: words });
+  const { runs, loose, settled, searched, more, older, error, loadOlder, reload, include } = useTimeline({ filter, project, query: words });
   const steps = useSteps();
   /** The row in the pane, by its id. */
   const [shown, setShown] = useState<string | null>(openRun !== undefined ? String(openRun) : null);
@@ -341,14 +341,26 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
               </RowGroup>
             );
           })}
-          {runs !== null && settled && rows.length > 0 &&
+          {runs !== null && settled && searched !== undefined && more ? (
+            // A search reads so far a page: said, so a match older than that is a press away, never out of reach.
+            <p className="runs-end">
+              {`Searched the newest ${searched.toLocaleString()} runs · `}
+              <button type="button" className="btn btn--sm btn--ghost runs-fix" aria-disabled={older} onClick={() => !older && loadOlder()}>
+                {older ? "Searching…" : "Search older"}
+              </button>
+            </p>
+          ) : (
+            runs !== null &&
+            settled &&
+            rows.length > 0 &&
             (more ? (
               <button type="button" className="btn runs-older" aria-disabled={older} onClick={() => !older && loadOlder()}>
                 {older ? "Reading older runs…" : "Show older runs"}
               </button>
             ) : (
               <p className="runs-end">That's all</p>
-            ))}
+            ))
+          )}
         </div>
       </ListLayout>
     </div>

@@ -861,6 +861,10 @@ export interface TimelinePage {
   loose: LooseBucket[];
   /** Where that stretch starts: the next page's calls outside a run are below it. */
   looseFrom: number;
+  /** How many runs a filtered page read for what it holds. */
+  scanned?: number;
+  /** It stopped short of a page with more of the log left: older ones are a press away. */
+  stopped?: true;
 }
 
 /** Who started a call that is no run's step: the owner on the dashboard, a yes to an ask carried out, or KOS on its own. */
