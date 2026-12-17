@@ -372,6 +372,37 @@ describe("the Memory page", () => {
     expect(await screen.findByRole("button", { name: "Undo the rename" })).toBeTruthy();
   });
 
+  it("keeps the row being edited when memory forgets it meanwhile, and says so", async () => {
+    await page();
+    act(() => mainOf("Open 8 to 3").focus());
+    await act(async () => key("e"));
+    fireEvent.change(screen.getByRole("textbox", { name: "The claim" }), { target: { value: "Open 8 to 4." } });
+    facts = facts.filter((f) => f.id !== 2);
+    vi.mocked(api.memoryStamp).mockResolvedValue({ stamp: "9" });
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(await screen.findByText(/This was forgotten or changed elsewhere/)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "The claim" }) as HTMLTextAreaElement).value).toBe("Open 8 to 4.");
+  });
+
+  it("says an Undo that found a newer claim did not bring the old one back", async () => {
+    vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 5, key: "zeta", scope: "global", value: "A1", until: now + 90_000 }] });
+    vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 5, restored: 0, kept: ["global"] });
+    await page();
+    fireEvent.click(within(screen.getByRole("region", { name: "Recently forgotten" })).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Did not bring back “A1”: it was said again since, and the newer claim stays")).toBeTruthy();
+  });
+
+  it("puts its failures away when the page is left", async () => {
+    vi.spyOn(api, "holdForget").mockRejectedValue(new Error("the store is busy"));
+    const { unmount } = render(<MemoryPage onChanged={() => undefined} />);
+    render(<ToastHost />);
+    await screen.findByText("Toronto, Eastern time.");
+    fireEvent.click(within(rowOf("Open 8 to 3")!).getByRole("button", { name: /^Forget/ }));
+    expect(await screen.findByText(/Could not forget/)).toBeTruthy();
+    unmount();
+    await waitFor(() => expect(screen.queryByText(/Could not forget/)).toBeNull());
+  });
+
   it("makes a claim from the bar's New claim", async () => {
     await page();
     fireEvent.click(within(document.querySelector(".page-bar") as HTMLElement).getByRole("button", { name: "New claim" }));

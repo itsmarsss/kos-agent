@@ -204,6 +204,24 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(under).not.toBe("visible");
   });
 
+  it("between widths, never lays the subject over a chip, and draws the bulk bar on a solid surface", async () => {
+    for (const width of [900, 1000, 1100, 1280]) {
+      await open(width, 800);
+      const overlap = await value<boolean>(`(() => {
+        const sel = document.querySelector(".list-filter-bar .mem-subject").getBoundingClientRect();
+        return [...document.querySelectorAll(".list-filter-bar .chips button")].some((b) => { const r = b.getBoundingClientRect(); return r.left < sel.right && r.right > sel.left && r.top < sel.bottom && r.bottom > sel.top; });
+      })()`);
+      expect([width, overlap]).toEqual([width, false]);
+      const clipped = await value<boolean>(`(() => { const c = document.querySelector(".list-filter-bar .chips"); return c.scrollWidth > c.clientWidth + 1; })()`);
+      expect([width, clipped]).toEqual([width, false]);
+    }
+    await key("j");
+    await key("x");
+    await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+    expect(await value<string>(`getComputedStyle(document.querySelector(".list-bulk")).backgroundImage`)).toContain("gradient");
+    await key("Escape");
+  });
+
   it("on a phone, keeps 60 px rows and the sub-pages inside the window, and opens a claim as the page, whole, Pin and Forget at the thumb", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);

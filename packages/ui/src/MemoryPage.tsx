@@ -28,6 +28,7 @@ import { useBackCloses } from "./backcloses.js";
 import { lineOf, speaker } from "./claims.js";
 import { useHashParam } from "./hashparams.js";
 import { MemoryClaims } from "./MemoryClaims.js";
+import { clearFailures } from "./memoryforget.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 
@@ -59,6 +60,8 @@ const SETTINGS = hrefFor({ name: "settings", section: "memory" });
 
 export function MemoryPage({ conversations = [], projectNames, onChanged }: { conversations?: Conversation[]; projectNames?: ReadonlyMap<string, string>; onChanged: () => void }): ReactElement {
   const titles = useMemo(() => new Map(conversations.map((c) => [c.id, c.title])), [conversations]);
+  // A failure said here is about this page: it goes when the page does.
+  useEffect(() => clearFailures, []);
   const [asked] = useHashParam("tab");
   const [sub, setSub] = useState<SubPage>(() => {
     const at = subPageOf(asked);

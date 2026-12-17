@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import { toast } from "@kos/kit";
+import { toast, type ToastOptions } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
 import { api, type FactRow } from "./api.js";
@@ -21,6 +21,20 @@ export interface Forget {
   /** The claims on their way out, by id, while the forget is asked: the list leaves them out. */
   leaving: ReadonlySet<string>;
   forget: (claims: readonly FactRow[]) => void;
+}
+
+/** Error toasts this page raised: put away when it is left, so a failure is never said over another page. */
+const raised = new Set<number>();
+
+/** Say a failure, as `toast.error` does, kept to be put away with the page. */
+export function fail(what: unknown, options?: ToastOptions): void {
+  raised.add(toast.error(what, options).id);
+}
+
+/** The page is left: its failures go with it. */
+export function clearFailures(): void {
+  for (const id of raised) toast.dismiss(id);
+  raised.clear();
 }
 
 /** Why a promise was turned down, in words. */
@@ -52,10 +66,15 @@ export async function restore(holds: readonly number[], what: string, reload: ()
   const results = await Promise.allSettled(holds.map((h) => api.restoreMemory(h)));
   await reload().catch(() => undefined);
   const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-  if (failed.length === holds.length) toast.error(`Could not bring back ${what}`, { description: reasonOf(failed[0]!) });
+  if (failed.length === holds.length) fail(`Could not bring back ${what}`, { description: reasonOf(failed[0]!) });
   else if (failed.length > 0) toast.warning(`Brought back ${holds.length - failed.length} of ${holds.length}`, { description: reasonOf(failed[0]!) });
-  else if (results.some((r) => r.status === "fulfilled" && r.value.kept.length > 0)) toast.warning(`Brought back ${what}, but it was said again since: the newer claim stays`);
-  else toast.success(`Brought back ${what}`);
+  else {
+    const answers = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    const back = answers.reduce((n, a) => n + a.restored, 0);
+    if (back === 0) toast.warning(`Did not bring back ${what}: it was said again since, and the newer claim stays`);
+    else if (answers.some((a) => a.kept.length > 0)) toast.warning(`Brought back ${what}, but where it was said again since, the newer claim stays`);
+    else toast.success(`Brought back ${what}`);
+  }
 }
 
 export function useForget(reload: () => Promise<void>): Forget {
@@ -72,7 +91,7 @@ export function useForget(reload: () => Promise<void>): Forget {
         const done = asked.filter((_, i) => answers[i]!.removed);
         const holds = answers.filter((a) => a.removed).map((a) => a.hold);
         if (done.length === 0) {
-          if (failed.length > 0) toast.error(`Could not forget ${words(claims)}`, { description: reasonOf(failed[0]!) });
+          if (failed.length > 0) fail(`Could not forget ${words(claims)}`, { description: reasonOf(failed[0]!) });
           else toast.info(claims.length === 1 ? "It was already forgotten" : "They were already forgotten");
           return;
         }

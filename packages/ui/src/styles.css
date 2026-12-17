@@ -5340,14 +5340,15 @@ a.health {
 /* After a forget by the pointer, the row sliding under it keeps its verbs back until the pointer moves. */
 .mem-rows.is-settling .list-row-acts { visibility: hidden !important; }
 .mem-rows.is-settling .list-row-end .list-row-time { visibility: visible !important; }
+/* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
+.mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
 /* While rows are chosen, their verbs stay in reach under the bar as the list scrolls. */
 .mem .list-bulk { position: sticky; top: 48px; z-index: 5; }
 @media (max-width: 860px) { .mem .list-bulk { top: 52px; } }
-/* Narrower than a pane beside the list, the subject goes on its own line rather than over the last chip. */
-@media (max-width: 1099px) {
-  .mem .list-filter-bar { flex-wrap: wrap; row-gap: 8px; }
-  .mem .list-filter-bar > .mem-subject { flex: none; }
-}
+/* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
+.mem .list-filter-bar { flex-wrap: wrap; row-gap: 8px; }
+.mem .list-filter-bar > .chips--scroll { flex: 0 0 auto; max-width: 100%; contain: none; }
+.mem .list-filter-bar > .mem-subject { flex: none; }
 @media (max-width: 640px) {
   /* The chips in one line that scrolls sideways, the subject under them. */
   .mem .list-filter-bar .chips--scroll { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -5362,6 +5363,7 @@ a.health {
 .mem-inline { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
 textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-height: 32px; padding: 5px 8px; resize: none; field-sizing: content; max-height: 10rem; font-size: var(--text-md); line-height: 1.4; }
 .mem-inline-hint { color: var(--faint); font-size: var(--text-sm); }
+.mem-inline-stale { color: var(--warn); }
 .mem-tag-verb { display: inline-flex; align-items: center; gap: 6px; }
 .mem-tag-verb .kos-input { width: 9rem; height: 28px; box-sizing: border-box; padding: 0 8px; }
 /* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. */

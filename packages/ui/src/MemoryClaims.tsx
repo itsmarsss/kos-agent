@@ -34,7 +34,7 @@ import { capWords } from "./blobstate.js";
 import { claimId, claimShown, fromWords, groupBySubject, lineOf, placeWords, splitTags, subjectOf, trustOf, usedWords, type ClaimFilter, type Subject } from "./claims.js";
 import { useCreateParam, useHashParam } from "./hashparams.js";
 import { DecisionBlock, SettledAndChanges } from "./memorydecide.js";
-import { restore, useForget } from "./memoryforget.js";
+import { fail, restore, useForget } from "./memoryforget.js";
 import { ClaimPane, leadOf, type PaneDraft } from "./memorypane.js";
 import { NewClaim } from "./NewClaim.js";
 import { hrefFor } from "./routes.js";
@@ -120,7 +120,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   const [shown, setShown] = useState<string | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   /** The claim being edited in its row, and the words typed. */
-  const [inline, setInline] = useState<{ id: string; value: string } | null>(null);
+  const [inline, setInline] = useState<{ id: string; value: string; fact: FactRow } | null>(null);
   /** The pane's own form: the claim's name, words, kind and tags. */
   const [paneEdit, setPaneEdit] = useState<PaneDraft | null>(null);
   const [adding, setAdding] = useState(false);
@@ -191,7 +191,12 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   }, [heldNow]);
 
   const { leaving, forget } = useForget(reload);
-  const visible = useMemo(() => (facts ?? []).filter((f) => !leaving.has(claimId(f))), [facts, leaving]);
+  /** The claim being edited in its row, gone from memory since (a chat or another tab forgot or changed it): its editor stays, and says so. */
+  const staleEdit = inline !== null && facts !== null && !facts.some((f) => claimId(f) === inline.id);
+  const visible = useMemo(() => {
+    const kept = (facts ?? []).filter((f) => !leaving.has(claimId(f)));
+    return staleEdit && inline ? [...kept, inline.fact] : kept;
+  }, [facts, leaving, staleEdit, inline]);
   const byId = useMemo(() => new Map(visible.map((f) => [claimId(f), f])), [visible]);
   const q = useMemo(() => ({ filter, tag, words: query, only }), [filter, tag, query, only]);
   const groups = useMemo(() => groupBySubject(visible.filter((f) => claimShown(f, q)), projectNames), [visible, q, projectNames]);
@@ -205,9 +210,6 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   useEffect(() => {
     if (shown !== null && facts !== null && !paneFact) setShown(null);
   }, [shown, facts, paneFact]);
-  useEffect(() => {
-    if (inline && !byId.has(inline.id)) setInline(null);
-  }, [inline, byId]);
   useEffect(() => setPaneEdit(null), [shown]);
 
   // The chips count what the words, the tag and the address leave, so a chip never offers more than it shows.
@@ -250,7 +252,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     setBusy(false);
     void reload();
     if (done.length === 0) {
-      toast.error(reasonOf(failed[0]!));
+      fail(reasonOf(failed[0]!));
       return;
     }
     const verb = on ? "Pinned" : "Unpinned";
@@ -274,7 +276,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     choice.clear();
     for (const f of which) if (!done.includes(f)) choice.toggle(claimId(f));
     if (done.length === 0) {
-      toast.error(reasonOf(failed[0]!));
+      fail(reasonOf(failed[0]!));
       return;
     }
     const undo = {
@@ -283,7 +285,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
         run: () =>
           void each(done, (f) => withTags(f, f.tags ?? [])).then(({ failed: back }) => {
             void reload();
-            if (back.length > 0) toast.error(reasonOf(back[0]!));
+            if (back.length > 0) fail(reasonOf(back[0]!));
           }),
       },
     };
@@ -348,7 +350,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
       if (shown === claimId(f)) setShown(id);
       focusRow(id);
     } catch (err) {
-      toast.error(err);
+      fail(err);
     } finally {
       setBusy(false);
     }
@@ -390,9 +392,9 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
       // Renamed and then refused the rest: the rename stands, and is one press from undone.
       if (moved) {
         const back = moved;
-        toast.error(err, { action: { label: "Undo the rename", run: () => void renameBack(back.key, f.key, f.scope) } });
+        fail(err, { action: { label: "Undo the rename", run: () => void renameBack(back.key, f.key, f.scope) } });
         await reload();
-      } else toast.error(err);
+      } else fail(err);
     } finally {
       setBusy(false);
     }
@@ -403,7 +405,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     try {
       await api.renameMemory(from, to, scope);
     } catch (err) {
-      toast.error(err);
+      fail(err);
     }
     await reload();
   };
@@ -412,7 +414,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     const f = byId.get(id);
     if (!f) return;
     setCurrent(id);
-    setInline({ id, value: f.value });
+    setInline({ id, value: f.value, fact: f });
   };
 
   useListKeys({
@@ -586,7 +588,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
         }
       >
         <div ref={list} className={`mem-rows${settling ? " is-settling" : ""}`} tabIndex={-1}>
-          {heldNow.length > 0 && <RecentlyForgotten held={heldNow} reload={reload} />}
+          {heldNow.length > 0 && <RecentlyForgotten held={heldNow} reload={reload} onUndo={() => setSettling(true)} />}
           {state === "loading" && <RowsLoading label="Claims" />}
           {state === "empty" && (
             <EmptyState title="Nothing remembered yet" action={newClaim}>
@@ -619,6 +621,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
                     chosen={choice.chosen.has(id)}
                     current={id === keyAt}
                     editing={inline?.id === id ? inline.value : null}
+                    stale={inline?.id === id && staleEdit}
                     busy={busy}
                     acts={acts}
                     onChoose={choice.toggle}
@@ -675,6 +678,8 @@ interface ClaimRowProps {
   current: boolean;
   /** The words being typed, while it is edited in place. */
   editing: string | null;
+  /** Forgotten or changed elsewhere while it was being edited. */
+  stale: boolean;
   busy: boolean;
   acts: RowActs;
   onChoose: (id: string, extend?: boolean) => void;
@@ -704,7 +709,7 @@ function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string>
   ];
 }
 
-const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, open, chosen, current, editing, busy, acts, onChoose }: ClaimRowProps): ReactElement {
+const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, open, chosen, current, editing, stale, busy, acts, onChoose }: ClaimRowProps): ReactElement {
   const lead = leadOf(f);
   const name = lineOf(f.value, 120);
   return (
@@ -716,7 +721,7 @@ const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, o
       tone={lead.tone}
       meta={metaOf(f, subject, names, titles)}
       time={f.updatedAt ? <When at={f.updatedAt} /> : ""}
-      {...(editing !== null ? { edit: <InlineEdit id={id} fact={f} value={editing} busy={busy} acts={acts} /> } : {})}
+      {...(editing !== null ? { edit: <InlineEdit id={id} fact={f} value={editing} stale={stale} busy={busy} acts={acts} /> } : {})}
       actions={
         <>
           <IconButton tone="bare" label={f.pinned ? `Unpin ${name}` : `Pin ${name}`} title={f.pinned ? "Unpin (p)" : "Pin to every conversation (p)"} disabled={busy} onClick={() => acts.pin(id)}>
@@ -741,7 +746,7 @@ const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, o
 });
 
 /** A claim's words, edited in its row: Enter saves, Escape puts them back; the line under says so, and whose it is. */
-function InlineEdit({ id, fact: f, value, busy, acts }: { id: string; fact: FactRow; value: string; busy: boolean; acts: RowActs }): ReactElement {
+function InlineEdit({ id, fact: f, value, stale, busy, acts }: { id: string; fact: FactRow; value: string; stale: boolean; busy: boolean; acts: RowActs }): ReactElement {
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) {
@@ -767,15 +772,21 @@ function InlineEdit({ id, fact: f, value, busy, acts }: { id: string; fact: Fact
           onKeyDown={onKey}
           onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
         />
-        <span className="mem-inline-hint">
-          Enter saves · Esc puts it back · {fromWords(f)}
-          {f.updatedAt ? (
-            <>
-              {" · "}
-              <When at={f.updatedAt} />
-            </>
-          ) : null}
-        </span>
+        {stale ? (
+          <span className="mem-inline-hint mem-inline-stale" role="status">
+            This was forgotten or changed elsewhere. Esc closes it; your words are still here to copy.
+          </span>
+        ) : (
+          <span className="mem-inline-hint">
+            Enter saves · Esc puts it back · {fromWords(f)}
+            {f.updatedAt ? (
+              <>
+                {" · "}
+                <When at={f.updatedAt} />
+              </>
+            ) : null}
+          </span>
+        )}
       </span>
       <button type="button" className="btn btn--sm btn--primary" disabled={busy || !value.trim()} onClick={() => acts.save(id, value)}>
         Save
@@ -833,7 +844,7 @@ function TagVerb({ disabled, onTag }: { disabled: boolean; onTag: (tag: string) 
 
 
 /** Forgets still in their hold, each with its time left and its Undo: there after a reload, gone when the hold is over. */
-function RecentlyForgotten({ held, reload }: { held: readonly HeldForget[]; reload: () => Promise<void> }): ReactElement {
+function RecentlyForgotten({ held, reload, onUndo }: { held: readonly HeldForget[]; reload: () => Promise<void>; onUndo: () => void }): ReactElement {
   // The time left counts down while it shows.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -848,7 +859,12 @@ function RecentlyForgotten({ held, reload }: { held: readonly HeldForget[]; relo
           <li key={`${h.hold}-${h.scope}`}>
             <span className="mem-held-words">“{lineOf(h.value, 80)}”</span>
             <span className="mem-held-left">{leftWords(h.until)}</span>
-            <button type="button" className="btn btn--sm btn--ghost" onClick={() => void restore([h.hold], `“${lineOf(h.value, 60)}”`, reload)}>
+            <button type="button" className="btn btn--sm btn--ghost" onClick={() => {
+                // The line under it slides up: its Undo waits for the pointer to move.
+                onUndo();
+                void restore([h.hold], `“${lineOf(h.value, 60)}”`, reload);
+              }}
+            >
               Undo
             </button>
           </li>
