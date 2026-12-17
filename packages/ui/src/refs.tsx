@@ -22,6 +22,8 @@ export function refHref(kind: string, id: string): string {
       return hrefFor({ name: "files", path: id });
     case "approval":
       return hrefFor({ name: "inbox", id: Number(id) });
+    case "run":
+      return hrefFor({ name: "history", run: Number(id) });
     case "schedule":
       return hrefFor({ name: "crons", job: id });
     case "chat":

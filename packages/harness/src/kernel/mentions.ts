@@ -29,7 +29,9 @@ export type MentionKind =
   /** A Discord channel, by name; written `#<name>`, as on Discord. */
   | "channel"
   /** An approval, by its number; opens it on the dashboard, waiting or decided. */
-  | "approval";
+  | "approval"
+  /** A run, by its number; opens it in Runs, its steps and what went wrong. */
+  | "run";
 
 export interface Mention {
   kind: MentionKind;

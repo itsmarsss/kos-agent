@@ -11,7 +11,7 @@
  */
 
 /** The kinds, in the order the autocomplete offers them. "agent" is what a blob was called first; it still reads as one. */
-export const MENTION_KINDS = ["project", "page", "file", "schedule", "chat", "site", "blob", "agent", "build", "tab", "approval"] as const;
+export const MENTION_KINDS = ["project", "page", "file", "schedule", "chat", "site", "blob", "agent", "build", "tab", "approval", "run"] as const;
 
 export type MentionKind = (typeof MENTION_KINDS)[number];
 

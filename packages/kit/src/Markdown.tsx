@@ -241,10 +241,10 @@ export function RefChip({
 export function Mention({ kind, id, plain = false }: { kind: string; id: string; plain?: boolean }): ReactElement {
   const names = useContext(Names);
   const links = useContext(RefLinks);
-  // An approval's own name is its number.
+  // An approval's own name is its number; a run's is what it is, its number only in its link.
   // One line, with no format characters: a decoded file name can hold a bidi override or a line break.
   // Drawn as written; a chip cannot look on disk, so a file really named "a%20b" reads as "a b" here (MentionedFiles finds it).
-  const label = refLabel(names?.resolve(kind, id) ?? (kind === "approval" ? `#${id}` : id));
+  const label = refLabel(names?.resolve(kind, id) ?? (kind === "approval" ? `#${id}` : kind === "run" ? "the run" : id));
   const title = `${kind === "agent" ? "blob" : kind}: ${refLabel(id)}`;
   // A blob is a face, not a mark.
   const mark = kind === "blob" || kind === "agent" ? <Face seed={id} size={12} label={plain ? "" : `${id}'s face`} /> : undefined;
