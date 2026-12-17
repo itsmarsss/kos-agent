@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentFaces, Announcer, PageBar, PageBarShell, ChatIcon, Chips, ease, faceDataUrl, IconButton, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, StatusPill, toast, ToastHost, When } from "@kos/kit";
-import { askLabel, fileRef, slugWords } from "@kos/shared";
+import { fileRef, slugWords } from "@kos/shared";
 
 import {
   type FailingJob,
@@ -61,8 +61,8 @@ import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
-import { capWords } from "./blobstate.js";
 import { decidedWords, refusedWords } from "./decidedwords.js";
+import { waitTitle } from "./inboxstate.js";
 import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
@@ -489,7 +489,7 @@ export function App(): React.ReactElement {
     // Named by what it asked, never its number: "Declined #9." named an ask by an id the owner never saw.
     const ask = approvals.find((a) => a.id === id);
     // By its name in KOS's words, as its row says it; the raw line is for its Details.
-    const what = ask ? capWords(ask.label ?? askLabel({ tool: ask.tool, args: ask.args, rule: ask.rule ?? null, secret: ask.secret ?? null, barred: ask.barred ?? null }), 80) : "the ask";
+    const what = ask ? waitTitle({ kind: "ask", key: `ask:${ask.id}`, at: ask.requestedAt, ask }) : "the ask";
     try {
       const res = await (approved ? api.approve(id, remember, code, keyed) : api.deny(id));
       // Refused (decided elsewhere first, lapsed, held by the kill switch): said as it stands now, never as done.

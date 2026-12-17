@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ASK_SETTLE_MS } from "@kos/kit";
 
 import type { InboxData, PendingAction } from "./api.js";
-import { askKey, askKeyVerdict, buttonOnly, waitChip, waitingOf, waitShown, waitTitle, type AskKeyState } from "./inboxstate.js";
+import { askKey, askKeyVerdict, buttonOnly, waitChip, waitingOf, waitSaid, waitShown, waitTitle, type AskKeyState } from "./inboxstate.js";
 
 /**
  * The Inbox's one model: the order everything waits in, the state each row
@@ -34,6 +34,13 @@ describe("what waits", () => {
     expect(all.filter((w) => waitShown(w, "ask", ""))).toHaveLength(1);
     expect(all.filter((w) => waitShown(w, "all", "weekend")).map((w) => w.key)).toEqual(["ask:1"]);
     expect(all.filter((w) => waitShown(w, "idea", "weekend"))).toHaveLength(0);
+  });
+
+  it("takes unseen and bidi characters out of an ask's name, and never leaves them raw in the model's purpose", () => {
+    const [w] = waitingOf(inbox({ approvals: [ask({ label: "Delete a/b\u200b\u202etxt.exe", args: JSON.stringify({ intent: "tidy\u2066 up\ufeff" }) })] }));
+    expect(waitTitle(w!)).toBe("Delete a/btxt.exe");
+    // The purpose never carries them raw: shown as marks where they were, or taken out.
+    expect(waitSaid(w!)).not.toMatch(/[\u2066\ufeff\u200b\u202e]/);
   });
 
   it("names an ask by the host's label, cut to a toast's line", () => {
