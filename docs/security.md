@@ -419,6 +419,9 @@ could have triggered.
 | Dec 16 | sweep audit | L | `setup.sh` ran `chmod 0700` on `/srv/kos/src`, which follows a link; the kosc alias check skipped an rc file that is a link (a dotfile manager's) silently. | A symlinked checkout is refused before anything acts on it; rc files are read as the invoking user (`sudo -n -u`), links too, so one pointing at a root-only file reveals nothing. Tested. |
 | Dec 16 | #677 | L | The page bar's Undo and Redo, the owner's own presses in the dashboard, made the doc save, and the frame gate refused it as no hand in the frame ("Not saved"). Letting any save follow an Undo would let a page script save whatever it liked in that moment. | Only a trusted press (the click's isTrusted) on the bar marks it, in the dashboard, for that artifact; the mark never goes into the frame (the frame is told only to undo). The dashboard relays the one save that follows within DONE_MS for that artifact and spends the mark; a second save, a late one, or any mark a page sends with its save is refused (ArtifactPage.test). The check is the dashboard's, as the frame gate is: the frame has no network of its own (connect-src 'none'), so every save reaches the server only through the dashboard, over the owner's session, recorded as the owner's edit; a server-side mark would guard nothing a page could reach. A page script running in that moment could still save once, the same bound as after Done. |
 | Dec 16 | #677 | M, injection | The page bar moved a chat's flags (it read text you did not write; Trust this chat again) into the title's details card, so a tainted chat looked like any other until the card was opened. | The bar shows "Read outside text" as its status chip whenever the chat is tainted (after only "Needs you" and "Working"); the chip is a button that opens the card at the flags and their actions. |
+| Dec 16 | inbox-triage re-review 3, R1 | H | The Inbox's allow-list let a key approve a shell line the turn judged Auto-safe; a keyed yes runs in the approved jail, not Auto's, so a "reading" line had the network, `.env`, `.git/config` and hooks. | a approves only a new file or folder in the chat's own folder from an untainted turn, judged again as the key is pressed; shell is the button's. Ranked: the two-call allow-list; the keyed re-check; d for anything. Tested. |
+| Dec 16 | inbox-triage re-review 3, R2 | M | The allow-list let a key approve an edit, a read and an http GET: an edit always replaces, a GET can carry data out in its address and do things. | All three are the button's; only a new file or folder is a key's. Tested. |
+| Dec 16 | inbox-triage re-review 3, R3 | M | Auto's shell list let reading programs run others or write: `rg --pre`, `rg -z`, `sort --compress-program`, `file -C`, `git --upload-pack`/`--textconv`/`-u`, and a redirect or `cp` into `.git/` (a config's fsmonitor, a hook) that git then runs; `tail -f` never ended. | Those options bar the line (`READ_OPTIONS_BEYOND`, git's own options), and any write into a `.git` folder does. Tested. |
 
 ## Connected accounts
 
@@ -883,25 +886,30 @@ are held to what a click on the card is held to, and more:
   through the card's own guard (`pressRef`: one decision per card,
   `useSteadyPress`, which also counts from the card's first render, no yes
   where none is drawn or a code is not typed). A key held down acts once.
-- **Only what the host knows is safe.** Every listed ask carries `barred`
-  from the host (`barOf`, an allow-list, joined in `kernel/server.ts`
-  `barredFor`). A key may decide an ask only when `barred` is null, and it
-  is null only for a call `KEYABLE` names, judged so by the asking turn
-  itself: a file written, edited, made or read inside the turn's own
-  folder with nothing replaced; a shell line every program of which reads
-  or builds (`risk/shellauto.ts`), judged in the turn's home; an http GET or
-  HEAD with no body. The turn's judgment (what is beyond Auto, whether it
-  reached past its folder, what the page said of a checkout) is kept on the
-  ask whatever the chat's mode (`pending_actions.assessed`), since a read
-  outside the turn misjudges path rules; the tool's rule read again at list
-  time is a second look, never the only one. Everything else is barred:
-  every step on a page, every server's tool, every tool KOS does not know
-  or whose rules cannot be read, and every ask raised before the judgment
-  was kept, each with the most specific reason that can be told
+- **a approves almost nothing; d denies anything.** Every listed ask
+  carries `barred` from the host (`barOf`, an allow-list, joined in
+  `kernel/server.ts` `barredFor`). a approves only when `barred` is null,
+  and it is null only for two calls (`KEYABLE`): a new file written
+  (`files.write`) or a new folder made (`files.mkdir`) inside the asking
+  chat's own folder (a project's or a blob's, never the workspace root),
+  with nothing at that path, from a turn that read nothing the owner did
+  not write and judged it beyond nothing (`pending_actions.assessed`, kept
+  whatever the chat's mode). Both are undone by deleting what they made
+  and reach no one. A yes from a key goes to the host marked (`keyed`) and
+  is judged again as it is given: a file that appeared since, or anything
+  else the host no longer finds safe, is refused and stays asked for its
+  button. Everything else is the button's: a shell line (a keyed line runs
+  in the approved jail, not Auto's, so it has the network, `.env`,
+  `.git/config` and hooks), an edit (it always replaces), a read or a
+  listing (they never ask), an http GET (the checkpoint against carrying
+  data out, and a GET can do things), every step on a page, every server's
+  tool, every tool KOS does not know, and every ask raised before the
+  turn's judgment was kept, each with the most specific reason it can tell
   (`secret`, `money`, `deletes`, `sends`, `permanent`, `access`, `other`,
-  `unknown`). Secrets are inside `barred` (`secret`), so a surface reading
-  `barred` alone never decides one from a key; an older host that sends no
-  `barred` gets no key at all.
+  `unknown`). d denies any ask the pane shows, barred or not, after the same
+  wait: a no is the safe direction, and a secret's request is simply
+  denied. Secrets are inside `barred` (`secret`); an older host that sends
+  no `barred` gets no yes from a key at all.
 - **Never past its time.** An ask past `expiresAt` takes no key, no press on
   its card, and the host refuses a yes or a no on it (`Decisions`,
   `lapsesAt`), lapsing it on the spot rather than running it late. A
@@ -920,15 +928,17 @@ are held to what a click on the card is held to, and more:
 
 Gaps, with defenses ranked:
 
-1. The allow-list is the guard. What it names is only as safe as the
-   rules that judge it in the turn (a shell program wrongly on the read
-   list, a path rule with a hole); each entry is in `KEYABLE` with a test.
+1. The allow-list is the guard, and it is two calls long. A new file in a
+   chat's own folder can still be a file something else reads later (a
+   script a build runs); the defenses are that it reaches no one, is
+   undone by deleting it, and is from an untainted turn.
 2. The words-and-amounts check in the dashboard (paying words, a checkout,
    an amount) is a second net: a best-effort net that misses what it does
    not name, never the line itself.
 3. The page a browser step acts on is read when the ask is raised and kept
    (`assessed.checkout`); a page that changes after that is not seen. Every
-   browser step is barred anyway, so this only sharpens the pane's line.
+   browser step is the button's anyway, so this only sharpens the pane's
+   line.
 4. Other surfaces (Discord, the phone, KOS for Mac and Chrome) do not read
    `barred` yet; they keep their own secret and private-data checks
    (`usesSecret`, `asksAlways`) and decide only by a press.

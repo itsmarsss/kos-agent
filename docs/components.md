@@ -173,7 +173,7 @@ Clear filters (`listState` says which).
 | `/` | The bar's search (the app's own key) |
 | `e` | Edit (Blobs: the blob's form) |
 | `o` | A page's verb: Blobs opens the blob's chat; the Inbox the chat behind a row |
-| `a` `d` | The Inbox: approve or deny the ask the pane shows, once it has been shown a moment; on another row they open it; only an ask the host judged safe for a key (`barred: null`, an allow-list: a file or shell line inside the chat's own folder, an http GET), never a secret, money, a delete, a send, anything permanent, a step on a page or a server's tool, and never one past its time (docs/security.md, The Inbox's keys) |
+| `a` `d` | The Inbox, on the ask the pane shows, once it has been shown a moment (on another row they open it): `a` approves only a new file or folder in the chat's own folder, from an untainted turn, judged again by the host as it is pressed; `d` denies any ask. Never one past its time (docs/security.md, The Inbox's keys) |
 
 The calendar's J and K, Memory's P and E and Files' keys are their pages'
 own; no list page shares a page with them.
