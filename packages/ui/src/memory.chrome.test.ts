@@ -51,7 +51,7 @@ window.fetch = async (path, init) => {
   }
   if (url === "/api/memory/restore") {
     facts = all.filter((f) => facts.includes(f) || f.key === window.held);
-    return json({ hold: JSON.parse(init.body).hold, restored: 1, kept: [] });
+    return json({ hold: JSON.parse(init.body).hold, restored: 1, kept: [], moved: [] });
   }
   if (url.startsWith("/api/memory/review")) return json({ pending: [], recent: [], pages: [], edited: [] });
   if (url.startsWith("/api/memory/stamp")) return json({ stamp: String(facts.length) });

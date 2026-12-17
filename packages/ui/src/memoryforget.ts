@@ -71,7 +71,9 @@ export async function restore(holds: readonly number[], what: string, reload: ()
   else {
     const answers = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
     const back = answers.reduce((n, a) => n + a.restored, 0);
-    if (back === 0) toast.warning(`Did not bring back ${what}: it was said again since, and the newer claim stays`);
+    const moved = answers.flatMap((a) => a.moved ?? []);
+    if (back === 0 && moved.length > 0) toast.warning(`Did not bring back ${what}: it was renamed since, and lives under ${moved[0]!.to}`);
+    else if (back === 0) toast.warning(`Did not bring back ${what}: it was said again since, and the newer claim stays`);
     else if (answers.some((a) => a.kept.length > 0)) toast.warning(`Brought back ${what}, but where it was said again since, the newer claim stays`);
     else toast.success(`Brought back ${what}`);
   }

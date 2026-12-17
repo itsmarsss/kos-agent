@@ -148,7 +148,7 @@ describe("the Memory page", () => {
     expect((again as HTMLTextAreaElement).value).toBe("Open 8 to 3 on weekends in December.");
     fireEvent.change(again, { target: { value: "Open 8 to 3 on December weekends." } });
     await act(async () => key("Enter", {}, again));
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 3 on December weekends.", "fact", ["bakery"], "project:bakery", 2);
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 3 on December weekends.", "fact", undefined, "project:bakery", 2);
   });
 
   it("forgets at once in its scope, KOS holding it for the toast's Undo, which brings it back", async () => {
@@ -158,7 +158,7 @@ describe("the Memory page", () => {
     });
     const restore = vi.spyOn(api, "restoreMemory").mockImplementation(async (hold) => {
       facts = FACTS.map((f) => ({ ...f }));
-      return { hold, restored: 1, kept: [] };
+      return { hold, restored: 1, kept: [], moved: [] };
     });
     await page();
     act(() => mainOf("Open 8 to 3").focus());
@@ -214,7 +214,7 @@ describe("the Memory page", () => {
   });
 
   it("tags the chosen claims in their own scopes, and Undo takes the tag off just those", async () => {
-    const save = vi.spyOn(api, "tagMemory").mockImplementation(async (k, tags, scope) => fact({ key: k, tags, scope: scope ?? "global" }));
+    const save = vi.spyOn(api, "metaMemory").mockImplementation(async (k, change, scope) => fact({ key: k, tags: change.tags ?? [], scope: scope ?? "global" }));
     const restate = vi.spyOn(api, "saveMemory");
     await page();
     fireEvent.click(within(rowOf("Butter and milk")!).getByRole("checkbox"));
@@ -226,14 +226,14 @@ describe("the Memory page", () => {
     key("j", {}, field);
     key("Enter", {}, field);
     expect(await screen.findByText("Tagged 2 claims with “seasonal”")).toBeTruthy();
-    expect(save).toHaveBeenCalledWith("bakery.suppliers.dairy", ["bakery", "suppliers", "seasonal"], "global");
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", ["bakery", "seasonal"], "project:bakery");
+    expect(save).toHaveBeenCalledWith("bakery.suppliers.dairy", { tags: ["bakery", "suppliers", "seasonal"] }, "global");
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", { tags: ["bakery", "seasonal"] }, "project:bakery");
     // A tag is the tags alone, never a restatement that would make the claim the owner's.
     expect(restate).not.toHaveBeenCalled();
     save.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", ["bakery"], "project:bakery");
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", { tags: ["bakery"] }, "project:bakery");
   });
 
   it("chooses every row with Cmd+A from the list, never from the search box", async () => {
@@ -287,7 +287,7 @@ describe("the Memory page", () => {
 
   it("offers the Undo of a forget still in its hold after a reload, and says it was brought back", async () => {
     vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 12, key: "bakery.rye", scope: "global", value: "Rye flour is delivered on Mondays.", until: now + 90_000 }] });
-    const restore = vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 12, restored: 1, kept: [] });
+    const restore = vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 12, restored: 1, kept: [], moved: [] });
     await page();
     const line = screen.getByRole("region", { name: "Recently forgotten" });
     expect(line.textContent).toContain("“Rye flour is delivered on Mondays.”");
@@ -316,7 +316,7 @@ describe("the Memory page", () => {
     const field = screen.getByRole("textbox", { name: "The claim" });
     fireEvent.change(field, { target: { value: "Open 8 to 4." } });
     await act(async () => key("Enter", {}, field));
-    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 4.", "fact", ["bakery"], "project:bakery", 2);
+    expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 4.", "fact", undefined, "project:bakery", 2);
     expect(await screen.findByText("This was forgotten or changed elsewhere; reload")).toBeTruthy();
   });
 
@@ -327,9 +327,9 @@ describe("the Memory page", () => {
     fireEvent.click(within(rowOf("Toronto")!).getByRole("checkbox"));
     fireEvent.click(within(screen.getByRole("toolbar", { name: "2 claims chosen" })).getByRole("button", { name: "Forget" }));
     expect(await screen.findByText("Forgot 1 of 2; 1 already forgotten")).toBeTruthy();
-    vi.spyOn(api, "tagMemory").mockImplementation(async (k, tags) => {
+    vi.spyOn(api, "metaMemory").mockImplementation(async (k, change) => {
       if (k === "owner.timezone") throw new Error("It was already forgotten, or renamed elsewhere");
-      return fact({ key: k, tags });
+      return fact({ key: k, tags: change.tags ?? [] });
     });
     await waitFor(() => expect(rowOf("Toronto")).toBeDefined());
     fireEvent.click(within(rowOf("Open 8 to 3")!).getByRole("checkbox"));
@@ -345,8 +345,7 @@ describe("the Memory page", () => {
   });
 
   it("changes only the tags or the kind from the pane without restating the claim, so one from outside stays from outside", async () => {
-    const tag = vi.spyOn(api, "tagMemory").mockImplementation(async (k, tags) => fact({ id: 4, key: k, tags, trust: "external", value: "<b>Aim</b> at operations roles" }));
-    const kind = vi.spyOn(api, "kindMemory").mockImplementation(async (k, kd) => fact({ id: 4, key: k, kind: kd, trust: "external", value: "<b>Aim</b> at operations roles" }));
+    const meta = vi.spyOn(api, "metaMemory").mockImplementation(async (k, change) => fact({ id: 4, key: k, tags: change.tags ?? [], kind: change.kind ?? "fact", trust: "external", value: "<b>Aim</b> at operations roles" }));
     const save = vi.spyOn(api, "saveMemory");
     await page();
     act(() => mainOf("operations roles").focus());
@@ -354,8 +353,7 @@ describe("the Memory page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit the claim, its name, kind and tags" }));
     fireEvent.change(screen.getByRole("textbox", { name: /^Tags/ }), { target: { value: "career, jobs" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(tag).toHaveBeenCalledWith("career.target", ["career", "jobs"], "global"));
-    expect(kind).not.toHaveBeenCalled();
+    await waitFor(() => expect(meta).toHaveBeenCalledWith("career.target", { tags: ["career", "jobs"] }, "global"));
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -386,10 +384,18 @@ describe("the Memory page", () => {
 
   it("says an Undo that found a newer claim did not bring the old one back", async () => {
     vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 5, key: "zeta", scope: "global", value: "A1", until: now + 90_000 }] });
-    vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 5, restored: 0, kept: ["global"] });
+    vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 5, restored: 0, kept: ["global"], moved: [] });
     await page();
     fireEvent.click(within(screen.getByRole("region", { name: "Recently forgotten" })).getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("Did not bring back “A1”: it was said again since, and the newer claim stays")).toBeTruthy();
+  });
+
+  it("says an Undo whose claim was renamed since where it lives now", async () => {
+    vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 6, key: "x", scope: "global", value: "old", until: now + 90_000 }] });
+    vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 6, restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }] });
+    await page();
+    fireEvent.click(within(screen.getByRole("region", { name: "Recently forgotten" })).getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Did not bring back “old”: it was renamed since, and lives under y")).toBeTruthy();
   });
 
   it("puts its failures away when the page is left", async () => {

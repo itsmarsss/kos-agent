@@ -262,7 +262,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   };
 
   /** A tag change writes the tags alone: a claim from outside stays from outside, never made the owner's by a tag. */
-  const withTags = (f: FactRow, tags: string[]): Promise<FactRow> => api.tagMemory(f.key, tags, f.scope);
+  const withTags = (f: FactRow, tags: string[]): Promise<FactRow> => api.metaMemory(f.key, { tags }, f.scope);
 
   /** Give claims a tag, each on its own; Undo takes it off exactly those it went on. */
   const addTag = async (claims: readonly FactRow[], word: string): Promise<void> => {
@@ -341,7 +341,8 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     }
     setBusy(true);
     try {
-      const saved = await api.saveMemory(f.key, words, f.kind === "preference" ? "preference" : "fact", f.tags ?? [], f.scope, f.id);
+      // Its tags are not sent: unchanged, they stay as they are, whatever rules they were written under.
+      const saved = await api.saveMemory(f.key, words, f.kind === "preference" ? "preference" : "fact", undefined, f.scope, f.id);
       setInline(null);
       await reload();
       // A new value is a new claim, under a new id: the keys and the pane follow it.
@@ -373,14 +374,14 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
       const now = moved ?? f;
       const tags = splitTags(draft.tags);
       const kind = now.kind === "preference" ? "preference" : "fact";
+      const tagsChanged = tags.join("\u0000") !== (now.tags ?? []).join("\u0000");
       let saved = now;
       if (value !== now.value) {
-        // New words are the owner's own: written as theirs, with the kind and tags as the form has them.
-        saved = await api.saveMemory(now.key, value, draft.kind, tags, f.scope, now.id);
-      } else {
-        // The same words: a kind or tags changed alone, the claim's source and trust kept.
-        if (draft.kind !== kind) saved = await api.kindMemory(now.key, draft.kind, f.scope);
-        if (tags.join("\u0000") !== (now.tags ?? []).join("\u0000")) saved = await api.tagMemory(now.key, tags, f.scope);
+        // New words are the owner's own: written as theirs, with the kind, and the tags only when they were changed.
+        saved = await api.saveMemory(now.key, value, draft.kind, tagsChanged ? tags : undefined, f.scope, now.id);
+      } else if (draft.kind !== kind || tagsChanged) {
+        // The same words: a kind or tags changed, in one write, the claim's source and trust kept.
+        saved = await api.metaMemory(now.key, { ...(tagsChanged ? { tags } : {}), ...(draft.kind !== kind ? { kind: draft.kind } : {}) }, f.scope);
       }
       setPaneEdit(null);
       await reload();
