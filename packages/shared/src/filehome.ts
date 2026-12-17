@@ -125,9 +125,9 @@ function areaOf(path: string): string {
   return path.includes("/") ? top : "the workspace root";
 }
 
-/** "this project" or "this helper's folder", for a home that is not the root. */
+/** "this project" or "this blob's folder", for a home that is not the root. */
 export function homeWords(home: FileHome): string {
-  return lower(home.folder).startsWith("blobs/") ? "this helper's folder" : "this project";
+  return lower(home.folder).startsWith("blobs/") ? "this blob's folder" : "this project";
 }
 
 /**
