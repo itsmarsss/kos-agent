@@ -1,9 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { launchHeadless, type Headless } from "../../../scripts/lib/headless.mjs";
 
 /**
  * The Ask bar, Select and the notes panel in a real Chrome: the dashboard's
@@ -78,8 +78,7 @@ createRoot(document.getElementById("root")).render(h(LazyMotion, { features: dom
 
 describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
   let host: Server;
-  let chrome: ChildProcess;
-  let profile = "";
+  let chrome: Headless | undefined;
   let base = "";
   let ws: WebSocket;
   let n = 0;
@@ -160,15 +159,9 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    profile = mkdtempSync(join(tmpdir(), "kos-askbar-chrome-"));
-    const port = 9800 + Math.floor(Math.random() * 150);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=1280,900", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore" });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
-    }
-    ws = new WebSocket(version!.webSocketDebuggerUrl);
+    // The shared launcher: Chrome in a group of its own, and on close the browser quits (killed after a grace), its exit awaited, then its profile deleted.
+    chrome = await launchHeadless({ binary: CHROME!, prefix: "kos-askbar-chrome-", args: ["--window-size=1280,900"] });
+    ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { id?: number; method?: string; params?: { sessionId?: string; targetInfo?: { type?: string } } };
@@ -193,9 +186,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
+    await chrome?.close();
     host?.close();
-    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   for (const [name, width, height, mobile] of [["at a desk", 1280, 900, false], ["on a phone", 390, 844, true]] as const) {
