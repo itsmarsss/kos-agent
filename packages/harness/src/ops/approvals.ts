@@ -49,6 +49,8 @@ export interface EnqueueInput {
   heldByTaint?: boolean;
   /** The elements a browser call's refs point at, as the turn's looks named them, for its card. */
   targets?: AskTargets;
+  /** The run whose call asked: an approved execution later is a step of it. */
+  runId?: number;
   /** How the asking turn judged the call, whatever the chat's mode: kept so a surface reads it as the turn did. */
   assessed?: AskAssessed;
 }
@@ -117,6 +119,10 @@ export interface PendingAction {
   heldByTaint: boolean;
   /** The elements a browser call's refs point at, as the turn's looks named them; null when it names none, and for a row from before. */
   targets: AskTargets | null;
+  /** The run whose call asked; null for an ask outside a run, and for a row from before this was kept. */
+  runId: number | null;
+  /** The approved ask this one asks again (from Runs, after it failed); null for every other. */
+  againOf: number | null;
   /** The asking turn's judgment, as raised; null for an ask raised before it was kept, or outside a turn. */
   assessed: AskAssessed | null;
 }
@@ -183,11 +189,16 @@ interface Row {
   taint: string | null;
   held_by_taint: number;
   targets: string | null;
+  run_id?: number | null;
+  again_of?: number | null;
   assessed: string | null;
 }
 
+/** The columns added since the table was first made, in the order they came. */
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed"] as const;
+
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, assessed`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -236,6 +247,8 @@ function toAction(row: Row): PendingAction {
     taint: taintOf(row.taint),
     heldByTaint: row.held_by_taint === 1,
     targets: targetsOf(row.targets),
+    runId: row.run_id ?? null,
+    againOf: row.again_of ?? null,
     assessed: assessedOf(row.assessed),
   };
 }
@@ -317,72 +330,84 @@ export class ApprovalQueue {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
-    // Added in place so a workspace with queued actions keeps them.
-    const columns = this.db
-      .prepare(`PRAGMA table_info(pending_actions)`)
-      .all() as { name: string }[];
-    if (!columns.some((c) => c.name === "conversation_id")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN conversation_id TEXT`);
-    }
-    if (!columns.some((c) => c.name === "rule")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN rule TEXT`);
-    }
-    if (!columns.some((c) => c.name === "picture")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN picture TEXT`);
-    }
-    if (!columns.some((c) => c.name === "why")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN why TEXT`);
-    }
-    // A row from before is nobody's turn in particular: neither the owner's nor attended.
-    if (!columns.some((c) => c.name === "owner")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN owner INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "attended")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN attended INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "guest")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN guest TEXT`);
-    }
-    if (!columns.some((c) => c.name === "waits")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN waits INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "yours")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN yours INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "reached")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN reached INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "beyond_auto")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN beyond_auto INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "secret")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN secret TEXT`);
-    }
-    // Where each decision came from; a row from before reads as unknown.
-    if (!columns.some((c) => c.name === "decided_via")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN decided_via TEXT`);
-    }
-    if (!columns.some((c) => c.name === "decided_device")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN decided_device TEXT`);
-    }
-    if (!columns.some((c) => c.name === "detached_at")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN detached_at INTEGER`);
-    }
-    if (!columns.some((c) => c.name === "job")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN job INTEGER`);
-    }
-    if (!columns.some((c) => c.name === "taint")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN taint TEXT`);
-    }
-    if (!columns.some((c) => c.name === "held_by_taint")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN held_by_taint INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!columns.some((c) => c.name === "targets")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN targets TEXT`);
-    }
-    if (!columns.some((c) => c.name === "assessed")) {
-      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN assessed TEXT`);
-    }
+    // Added in place so a workspace with queued actions keeps them; the check and the change in one IMMEDIATE transaction,
+    // so two processes opening one workspace cannot both add a column.
+    const have = (): Set<string> => new Set((this.db.prepare(`PRAGMA table_info(pending_actions)`).all() as { name: string }[]).map((c) => c.name));
+    const present = have();
+    // Read first, so an open that needs nothing takes no write lock.
+    if (!APPROVAL_COLUMNS.every((c) => present.has(c))) this.db.transaction(() => {
+      const columns = have();
+      if (!columns.has("conversation_id")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN conversation_id TEXT`);
+      }
+      if (!columns.has("rule")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN rule TEXT`);
+      }
+      if (!columns.has("picture")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN picture TEXT`);
+      }
+      if (!columns.has("why")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN why TEXT`);
+      }
+      // A row from before is nobody's turn in particular: neither the owner's nor attended.
+      if (!columns.has("owner")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN owner INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("attended")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN attended INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("guest")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN guest TEXT`);
+      }
+      if (!columns.has("waits")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN waits INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("yours")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN yours INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("reached")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN reached INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("beyond_auto")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN beyond_auto INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("secret")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN secret TEXT`);
+      }
+      // Where each decision came from; a row from before reads as unknown.
+      if (!columns.has("decided_via")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN decided_via TEXT`);
+      }
+      if (!columns.has("decided_device")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN decided_device TEXT`);
+      }
+      if (!columns.has("detached_at")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN detached_at INTEGER`);
+      }
+      if (!columns.has("job")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN job INTEGER`);
+      }
+      if (!columns.has("taint")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN taint TEXT`);
+      }
+      if (!columns.has("held_by_taint")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN held_by_taint INTEGER NOT NULL DEFAULT 0`);
+      }
+      if (!columns.has("targets")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN targets TEXT`);
+      }
+      // The run whose call asked, so the approved execution is a step of that run.
+      if (!columns.has("run_id")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN run_id INTEGER`);
+      }
+      // The approved ask a copy asks again, so one is never asked twice at once.
+      if (!columns.has("again_of")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN again_of INTEGER`);
+      }
+      if (!columns.has("assessed")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN assessed TEXT`);
+      }
+    }).immediate();
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
     this.db.exec(`CREATE INDEX IF NOT EXISTS pending_actions_status_decided ON pending_actions (status, decided_at, id)`);
@@ -400,8 +425,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, assessed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -426,6 +451,7 @@ export class ApprovalQueue {
         input.taint?.length ? (this.secrets ? this.secrets.redact(JSON.stringify(input.taint)) : JSON.stringify(input.taint)) : null,
         input.heldByTaint === true ? 1 : 0,
         input.targets ? (this.secrets ? this.secrets.redact(JSON.stringify(input.targets)) : JSON.stringify(input.targets)) : null,
+        input.runId ?? null,
         input.assessed ? JSON.stringify(input.assessed) : null,
       );
     return this.get(Number(info.lastInsertRowid))!;
@@ -447,6 +473,52 @@ export class ApprovalQueue {
       .prepare(`SELECT ${LIST_COLUMNS} FROM pending_actions WHERE id = ?`)
       .get(id) as Row | undefined;
     return row ? toAction(row) : undefined;
+  }
+
+  /**
+   * An approved ask, asked again: a copy waiting on the owner as it was
+   * asked, its run, its chat, its taint and what barred it carried over, and
+   * its fate with them: one a turn held for is marked as having no turn now.
+   * Never run until it is said yes to again. Whether it may be asked again
+   * (askAgainRefusal) is the caller's to judge first.
+   */
+  again(id: number): PendingAction | undefined {
+    const was = this.get(id);
+    if (!was) return undefined;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed`;
+    const info = this.db
+      .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
+      .run(this.now(), this.now(), id);
+    return this.get(Number(info.lastInsertRowid));
+  }
+
+  /** The copy of an ask that is waiting on the owner or was said yes to: while one is, the ask is not asked again. */
+  copyOf(id: number): PendingAction | undefined {
+    const row = this.db.prepare(`SELECT ${LIST_COLUMNS} FROM pending_actions WHERE again_of = ? AND status IN ('pending', 'approved') ORDER BY id DESC LIMIT 1`).get(id) as Row | undefined;
+    return row ? toAction(row) : undefined;
+  }
+
+  /**
+   * For these asks, in one read: which are still on record, and the copy
+   * each was asked again as (waiting or said yes to), by the ask's id.
+   */
+  copiesAndKept(ids: readonly number[]): { kept: Set<number>; copies: Map<number, number> } {
+    const list = JSON.stringify([...new Set(ids)]);
+    const kept = new Set(this.db.prepare(`SELECT id FROM pending_actions WHERE id IN (SELECT value FROM json_each(?))`).pluck().all(list) as number[]);
+    const rows = this.db.prepare(`SELECT again_of AS of, MAX(id) AS copy FROM pending_actions WHERE again_of IN (SELECT value FROM json_each(?)) AND status IN ('pending', 'approved') GROUP BY again_of`).all(list) as { of: number; copy: number }[];
+    return { kept, copies: new Map(rows.map((r) => [r.of, r.copy])) };
+  }
+
+  /** When an ask was first asked: its own time, or for a copy asked again, the time of the ask it copies, however many back. */
+  firstAskedAt(id: number): number | undefined {
+    let at: PendingAction | undefined = this.get(id);
+    for (const seen = new Set<number>(); at?.againOf != null && !seen.has(at.id); ) {
+      seen.add(at.id);
+      const was = this.get(at.againOf);
+      if (!was) break;
+      at = was;
+    }
+    return at?.requestedAt;
   }
 
   /**

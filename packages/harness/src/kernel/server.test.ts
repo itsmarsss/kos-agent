@@ -215,6 +215,19 @@ describe("handleApiRequest", () => {
     expect(kernel.approvals.get(tainted.id)?.status).toBe("pending");
   });
 
+  it("never lets a key decide a copy asked again from Runs: its button does", async () => {
+    const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Again", type: "tracker" }).slug);
+    const first = kernel.approvals.enqueue({ tool: "files.write", args: { path: "plans/again.md", content: "x" }, riskTier: "risky", conversationId: garden.id, assessed: { beyond: null, reached: false, checkout: null } });
+    kernel.approvals.approve(first.id, "owner", { via: "dashboard" });
+    const copy = kernel.approvals.again(first.id)!;
+    const list = await handleApiRequest(kernel, { method: "GET", path: "/api/inbox" });
+    const listed = (list.body as { approvals: { id: number; barred: { reason: string } | null }[] }).approvals.find((a) => a.id === copy.id);
+    expect(listed?.barred?.reason).toBe("was asked again from Runs, so its button decides");
+    const keyed = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: copy.id, keyed: true } });
+    expect(keyed.body).toMatchObject({ ok: false });
+    expect(kernel.approvals.get(copy.id)?.status).toBe("pending");
+  });
+
   it("hands a key's yes to the turn waiting on it as create-only, and the mark is spent by that turn", async () => {
     const garden = kernel.ensureProjectConversation(kernel.manifest.createProject({ name: "Sketches", type: "tracker" }).slug);
     const asked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "ideas/new.md", content: "x" }, riskTier: "risky", conversationId: garden.id, waits: true, assessed: { beyond: null, reached: false, checkout: null } });
@@ -931,10 +944,10 @@ describe("handleApiRequest", () => {
     expect(kernel.sessions.get("primary:owner")).toEqual([]);
   });
 
-  it("exposes projects, crons, activity, failed", async () => {
+  it("exposes projects, crons, runs", async () => {
     kernel.manifest.createProject({ name: "Budget", type: "budget" });
     kernel.crons.create({ name: "j", schedule: "0 0 1 1 *", type: "actions" });
-    for (const p of ["/api/projects", "/api/crons", "/api/activity", "/api/failed"]) {
+    for (const p of ["/api/projects", "/api/crons", "/api/runs/timeline"]) {
       const res = await handleApiRequest(kernel, { method: "GET", path: p });
       expect(res.status).toBe(200);
     }
@@ -975,58 +988,6 @@ describe("handleApiRequest", () => {
     expect(other).toBe(404);
   });
 
-  it("does not send run rows nobody asked for with the activity log", async () => {
-    /*
-     * /api/activity answered with both tool calls and runs, and the dashboard
-     * -- its only caller -- read the tools and dropped the runs, having
-     * already fetched them from /api/runs. Every poll therefore ran the runs
-     * query twice and serialized one copy for nothing.
-     */
-    const res = await handleApiRequest(kernel, {
-      method: "GET",
-      path: "/api/activity",
-    });
-    expect(res.status).toBe(200);
-    expect(res.body).toHaveProperty("tools");
-    expect(res.body).not.toHaveProperty("runs");
-  });
-
-  it("leaves out results the activity list never shows", async () => {
-    /*
-     * A tool result is most of this response -- 183KB of 324KB on a real
-     * workspace -- and the list renders a summary from args, never the
-     * result. A failure keeps its text, because the fix flow reads it
-     * straight off the row.
-     */
-    kernel.audit.record({
-      tool: "sql",
-      args: { query: "SELECT 1" },
-      result: "x".repeat(5000),
-      isError: false,
-      riskTier: "safe",
-      userId: "owner",
-    });
-    kernel.audit.record({
-      tool: "notify",
-      args: {},
-      result: "the surface refused it",
-      isError: true,
-      riskTier: "safe",
-      userId: "owner",
-    });
-
-    const res = await handleApiRequest(kernel, {
-      method: "GET",
-      path: "/api/activity",
-    });
-    const tools = (res.body as { tools: { tool: string; result: string }[] })
-      .tools;
-    expect(tools.find((t) => t.tool === "sql")?.result).toBe("");
-    expect(tools.find((t) => t.tool === "notify")?.result).toBe(
-      "the surface refused it",
-    );
-  });
-
   it("serves one call in full for a reader who opened it", async () => {
     kernel.audit.record({
       tool: "sql",
@@ -1036,11 +997,7 @@ describe("handleApiRequest", () => {
       riskTier: "safe",
       userId: "owner",
     });
-    const listed = await handleApiRequest(kernel, {
-      method: "GET",
-      path: "/api/activity",
-    });
-    const id = (listed.body as { tools: { id: number }[] }).tools[0]!.id;
+    const id = kernel.audit.recent(1)[0]!.id;
 
     const one = await handleApiRequest(kernel, {
       method: "GET",
@@ -1056,6 +1013,69 @@ describe("handleApiRequest", () => {
       url: "/api/activity/call?id=999999",
     });
     expect(missing.status).toBe(404);
+  });
+
+  it("pages runs with their calls outside a run, reads runs again by id, and answers a bad ask for steps plainly", async () => {
+    const get = (url: string) => handleApiRequest(kernel, { method: "GET", path: url.split("?")[0]!, url });
+    const run = kernel.runs.start("chat", "c-runs");
+    kernel.audit.record({ tool: "files.read", args: {}, result: "ok", isError: false, runId: run });
+    kernel.audit.record({ tool: "files.reveal", args: {}, result: "shown", isError: false, userId: "owner" });
+    for (let i = 0; i < 3; i += 1) kernel.runs.finish(kernel.runs.start("chat", `c-more-${i}`), "ok");
+
+    const page = (await get("/api/runs/timeline?limit=2")).body as { runs: { id: number }[]; before: number | null };
+    expect(page.runs).toHaveLength(2);
+    expect(page.before).not.toBeNull();
+    // A limit under one is one.
+    const one = (await get(`/api/runs/timeline?before=${run + 1}&limit=0`)).body as { runs: { id: number; steps: number }[] };
+    expect(one.runs).toEqual([expect.objectContaining({ id: run, steps: 1 })]);
+    // Every page with no older one below it holds the calls outside a run back to the start.
+    const all = (await get("/api/runs/timeline?limit=200")).body as { before: number | null; loose: { origin: string }[] };
+    expect(all.before).toBeNull();
+    expect(all.loose.map((b) => b.origin)).toContain("you");
+    expect(((await get(`/api/runs/timeline?ids=${run},x,-3`)).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([run]);
+
+    // Kept by a filter and by words in a step, as the page reads them.
+    const failing = kernel.runs.start("chat", "c-fail");
+    kernel.runs.finish(failing, "error", "boom");
+    expect(((await get("/api/runs/timeline?filter=failed")).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([failing]);
+    expect(((await get("/api/runs/timeline?q=read%20a%20file")).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([run]);
+    expect((await get("/api/runs/steps")).status).toBe(400);
+    expect((await get("/api/runs/steps?id=999999")).status).toBe(404);
+    expect(((await get(`/api/runs/steps?id=${run}`)).body as { total: number }).total).toBe(1);
+    expect((await get("/api/runs/loose?from=0&to=10&origin=someone")).status).toBe(400);
+    const again = (id: unknown) => handleApiRequest(kernel, { method: "POST", path: "/api/approvals/again", body: { id } });
+    expect((await again("x")).status).toBe(400);
+    expect((await again(999_999)).status).toBe(404);
+    // An approved ask whose run failed is asked again once; one that worked is not.
+    const failedAsk = kernel.approvals.enqueue({ tool: "files.write", args: { path: "x.md" }, riskTier: "risky" });
+    kernel.approvals.approve(failedAsk.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "disk full", isError: true, approvalId: failedAsk.id });
+    const asked = await again(failedAsk.id);
+    expect(asked.status).toBe(200);
+    expect((asked.body as { detached?: string }).detached).toMatch(/^Asked again from Runs; first asked /);
+    const twice = await again(failedAsk.id);
+    expect([twice.status, (twice.body as { error: string }).error]).toEqual([409, "It is already waiting for your yes in the Inbox."]);
+    // The copy said yes to and run without failing: Try again on the first is refused, or the action would run twice.
+    const copy = kernel.approvals.copyOf(failedAsk.id)!;
+    kernel.approvals.approve(copy.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "ok", isError: false, approvalId: copy.id });
+    const afterCopy = await again(failedAsk.id);
+    expect([afterCopy.status, (afterCopy.body as { error: string }).error]).toEqual([409, "It was asked again and you said yes to the copy; try again from that copy."]);
+    // Its step says so, so Runs offers no second Try again.
+    const steps = (await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=approval`)).body as { steps: { approvalId?: number; askedAgain?: boolean }[] };
+    expect(steps.steps.find((s) => s.approvalId === failedAsk.id)?.askedAgain).toBe(copy.id);
+    // An ask no longer on record: its step says so, and Try again on it says why in words.
+    kernel.audit.record({ tool: "files.write", args: {}, result: "disk full", isError: true, approvalId: 888_888 });
+    const after = (await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=approval`)).body as { steps: { approvalId?: number; askGone?: boolean }[] };
+    expect(after.steps.find((s) => s.approvalId === 888_888)?.askGone).toBe(true);
+    expect(((await again(888_888)).body as { error: string }).error).toBe("That ask is gone; nothing to ask again.");
+    const worked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "y.md" }, riskTier: "risky" });
+    kernel.approvals.approve(worked.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "ok", isError: false, approvalId: worked.id });
+    expect((await again(worked.id)).status).toBe(409);
+    expect((await get("/api/runs/loose?from=10&to=10&origin=you")).status).toBe(400);
+    expect((await get(`/api/runs/loose?from=0&to=${32 * 86_400_000}&origin=you`)).status).toBe(400);
+    expect(((await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=you`)).body as { steps: { title: string }[] }).steps.map((s) => s.title)).toEqual(["Show a file in Finder"]);
   });
 
   it("lists skills and lets the owner switch one off and on", async () => {
@@ -1520,7 +1540,7 @@ describe("handleApiRequest", () => {
 
   describe("token auth", () => {
     it("applies a configured token to reads as well as writes", async () => {
-      for (const path of ["/api/memory", "/api/projects", "/api/activity"]) {
+      for (const path of ["/api/memory", "/api/projects", "/api/runs/timeline"]) {
         const denied = await handleApiRequest(
           kernel,
           { method: "GET", path },

@@ -123,8 +123,13 @@ describe("a turn on the SDK engine", () => {
     const fired = await kernel.fireCron(job.id);
     expect(prompt).toContain(QUIET_ENDING_NOTE);
     expect(fired.ok).toBe(true);
-    expect(kernel.runs.recent(10).find((r) => r.kind === "cron")).toMatchObject({ status: "ok", error: null });
+    const cronRun = kernel.runs.recent(10).find((r) => r.kind === "cron");
+    expect(cronRun).toMatchObject({ status: "ok", error: null });
     expect(kernel.health.report().ok).toBe(true);
+    // Its turn nests under the run, and the step under the turn.
+    const chatRun = kernel.runs.recent(10).find((r) => r.kind === "chat");
+    expect(chatRun?.parentId).toBe(cronRun?.id);
+    expect(kernel.audit.recent(10).find((r) => r.tool === "notify")?.runId).toBe(chatRun?.id);
     // An owner's own turn is not told.
     await turn("hello");
     expect(prompt).not.toContain(QUIET_ENDING_NOTE);

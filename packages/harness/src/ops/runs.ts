@@ -18,6 +18,8 @@ export interface RunRecord {
   startedAt: number;
   finishedAt: number | null;
   durationMs: number | null;
+  /** The run this one ran inside: a schedule's run holds the turn it started. Null for a run of its own. */
+  parentId: number | null;
 }
 
 const SCHEMA = `
@@ -33,6 +35,7 @@ CREATE TABLE IF NOT EXISTS runs_log (
 );
 CREATE INDEX IF NOT EXISTS runs_log_kind_started ON runs_log (kind, started_at);
 CREATE INDEX IF NOT EXISTS runs_log_kind_ref ON runs_log (kind, ref, id);
+CREATE INDEX IF NOT EXISTS runs_log_kind_ref_started ON runs_log (kind, ref, started_at);
 `;
 
 /** A tally's bucket: fifteen minutes, so every zone's days (offsets of whole quarter hours) are whole buckets. */
@@ -63,6 +66,7 @@ interface Row {
   started_at: number;
   finished_at: number | null;
   duration_ms: number | null;
+  parent_id?: number | null;
 }
 
 function toRecord(row: Row): RunRecord {
@@ -75,7 +79,42 @@ function toRecord(row: Row): RunRecord {
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     durationMs: row.duration_ms,
+    parentId: row.parent_id ?? null,
   };
+}
+
+/**
+ * The runs table as this code reads it: made when missing, and an older one
+ * given the parent column in place. Forward only and safe to run again; an
+ * older build reads and writes the table as it did, its runs parentless.
+ */
+export function ensureRunsSchema(db: Db): void {
+  db.exec(SCHEMA);
+  // Read first, so an open that needs nothing takes no write lock; when the column is missing, the check again and the change
+  // in one IMMEDIATE transaction, so two processes opening one workspace cannot both add it.
+  const hasParent = (): boolean => (db.prepare(`PRAGMA table_info(runs_log)`).all() as { name: string }[]).some((c) => c.name === "parent_id");
+  if (!hasParent()) db.transaction(() => {
+    if (!hasParent()) {
+      db.exec(`ALTER TABLE runs_log ADD COLUMN parent_id INTEGER`);
+      // Before parents were kept, a schedule's or a heartbeat's turn ran in its own thread inside its run: nested once, under the
+      // nearest run of its job (or beat) before it, when that run was still going as the turn started. Only the first turn in the
+      // thread after that run began, the one it started: the owner answering in the thread while it waited is a run of its own, as live.
+      db.exec(
+        `UPDATE runs_log SET parent_id = (
+           SELECT o.id FROM runs_log o
+           WHERE o.id = (
+               SELECT n.id FROM runs_log n
+               WHERE n.kind = CASE WHEN runs_log.ref GLOB 'cron:*' THEN 'cron' ELSE 'heartbeat' END
+                 AND n.ref = CASE WHEN runs_log.ref GLOB 'cron:*' THEN substr(runs_log.ref, 6) ELSE runs_log.ref END
+                 AND n.id < runs_log.id
+               ORDER BY n.id DESC LIMIT 1)
+             AND o.started_at <= runs_log.started_at AND o.finished_at >= runs_log.started_at
+             AND NOT EXISTS (SELECT 1 FROM runs_log x WHERE x.kind = 'chat' AND x.ref = runs_log.ref AND x.id > o.id AND x.id < runs_log.id))
+         WHERE kind = 'chat' AND (ref GLOB 'cron:*' OR ref GLOB 'heartbeat:*')`,
+      );
+    }
+  }).immediate();
+  db.exec(`CREATE INDEX IF NOT EXISTS runs_log_parent ON runs_log (parent_id) WHERE parent_id IS NOT NULL`);
 }
 
 /**
@@ -88,15 +127,16 @@ export class RunsLog {
     private readonly db: Db,
     private readonly now: () => number = Date.now,
   ) {
-    this.db.exec(SCHEMA);
+    ensureRunsSchema(this.db);
   }
 
-  start(kind: string, ref: string | null = null): number {
+  /** Open a run; `parent` is the run it runs inside, when it does. */
+  start(kind: string, ref: string | null = null, parent: number | null = null): number {
     const info = this.db
       .prepare(
-        `INSERT INTO runs_log (kind, ref, status, started_at) VALUES (?, ?, 'running', ?)`,
+        `INSERT INTO runs_log (kind, ref, status, started_at, parent_id) VALUES (?, ?, 'running', ?, ?)`,
       )
-      .run(kind, ref, this.now());
+      .run(kind, ref, this.now(), parent);
     return Number(info.lastInsertRowid);
   }
 

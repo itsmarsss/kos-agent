@@ -423,3 +423,10 @@ describe("a code block", () => {
     expect(screen.getByRole("button", { name: "Copy the code" })).toBeTruthy();
   });
 });
+
+describe("a run's reference", () => {
+  it("reads as its name where the page knows it, else Run and its number, never a bare id", () => {
+    const { container } = render(<Markdown text={"What: the job, @run:416"} />);
+    expect(container.textContent).toContain("Run #416");
+  });
+});

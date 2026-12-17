@@ -231,6 +231,8 @@ export interface BarFacts {
   tainted?: boolean;
   /** Where a file call lands, for the calls a key may decide. */
   place?: BarPlace;
+  /** A copy asked again from Runs: a deliberate one-off, so only its button decides it. */
+  again?: boolean;
 }
 
 /** Bars named for tools whose risk the rules above do not word, so the pane can say what kind of thing it is. */
@@ -276,6 +278,7 @@ function newInHome(f: BarFacts): boolean {
  */
 export function barOf(tool: string, input: Record<string, unknown>, facts: BarFacts = {}): AskBar | null {
   const { judged, beyond, asked } = facts;
+  if (facts.again) return { reason: "was asked again from Runs, so its button decides", category: "other" };
   if (facts.secret || usesSecret(tool, input)) return { reason: "places a secret or shows your private data", category: "secret" };
   const checkout = looksLikeCheckout(addressesIn(input), undefined) || judged?.checkout;
   if (checkout) return { reason: checkout, category: "money" };

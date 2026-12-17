@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
-import { Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
+import { askAgainRefusal, Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
-  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, assessed: null, ...over };
+  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, againOf: null, assessed: null, ...over };
 }
 
 function deps(action: PendingAction | undefined, awaited: boolean, over: Partial<DecisionsDeps> = {}) {
@@ -26,6 +26,36 @@ function deps(action: PendingAction | undefined, awaited: boolean, over: Partial
   };
   return { d, log };
 }
+
+describe("asking an approved ask again", () => {
+  it("only for one whose run failed, never a secret's, never one that would lapse with nobody waiting, never while a copy waits or was said yes to", () => {
+    const yes = pending({ status: "approved", waits: false });
+    expect(askAgainRefusal(yes, undefined, "failed", undefined)).toBeNull();
+    expect(askAgainRefusal(pending({ status: "denied" }), undefined, "failed", undefined)).toMatch(/said yes to/);
+    expect(askAgainRefusal(yes, undefined, "ok", undefined)).toMatch(/did not fail/);
+    expect(askAgainRefusal(yes, undefined, undefined, undefined)).toMatch(/did not fail/);
+    expect(askAgainRefusal(pending({ status: "approved", tool: "secrets.fill" }), undefined, "failed", undefined)).toMatch(/secret/);
+    // A secret placed by reference in its arguments is a secret's ask too.
+    expect(askAgainRefusal(pending({ status: "approved", tool: "browser.act", args: JSON.stringify({ text: "{{secret:visa}}" }) }), undefined, "failed", undefined)).toMatch(/secret/);
+    // A turn held for it, and its tool runs only for a turn: its fate with nobody waiting is to lapse, and that carries over.
+    expect(askAgainRefusal(pending({ status: "approved", waits: true }), undefined, "failed", undefined)).toMatch(/chat has moved on/);
+    expect(askAgainRefusal(pending({ status: "approved", waits: true }), "runs", "failed", undefined)).toBeNull();
+    expect(askAgainRefusal(yes, undefined, "failed", { status: "pending" })).toMatch(/already waiting/);
+    // A copy said yes to, whatever came of it: the first is not asked again, or it would run twice.
+    expect(askAgainRefusal(yes, undefined, "failed", { status: "approved" })).toMatch(/try again from that copy/);
+  });
+});
+
+describe("an approved step's run", () => {
+  it("is the run that asked, however long after it the yes came, and none for an ask outside a run", async () => {
+    const runs: (number | undefined)[] = [];
+    for (const runId of [41, null]) {
+      const { d } = deps(pending({ runId }), false, { audit: { record: (e) => void runs.push(e.runId) } });
+      await new Decisions(d).approve(5, "owner", { surface: "dashboard" });
+    }
+    expect(runs).toEqual([41, undefined]);
+  });
+});
 
 describe("remembering", () => {
   it("keeps only the rule the ask named when it was queued, the one every card offered", async () => {
@@ -359,6 +389,19 @@ describe("the consent a yes gives a job", () => {
     const kept: unknown[] = [];
     const always = deps(asked, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
     await new Decisions(always.d).approve(5, "owner", { remember: true, surface: "dashboard" });
+    expect(kept).toEqual([rule]);
+  });
+
+  it("judges a copy asked again by when it was first asked, so its Always never attaches to a newer job that reused the id", async () => {
+    const copy = ask({ args: JSON.stringify({ url: "https://api.example/x" }), againOf: 4 });
+    const kept: unknown[] = [];
+    const firstBeforeJob = deps(copy, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
+    firstBeforeJob.d.approvals.firstAskedAt = () => 50;
+    await new Decisions(firstBeforeJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
+    expect(kept).toEqual([]);
+    const firstAfterJob = deps(copy, true, { jobMadeAt: made, permissions: { add: (r) => void kept.push(r) } });
+    firstAfterJob.d.approvals.firstAskedAt = () => 150;
+    await new Decisions(firstAfterJob.d).approve(5, "owner", { remember: true, surface: "dashboard" });
     expect(kept).toEqual([rule]);
   });
 });

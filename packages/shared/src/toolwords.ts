@@ -157,6 +157,24 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "discord.messages": "Read Discord messages",
   "discord.channels": "List Discord channels",
   "shop.pay": "Pay",
+  // What the dashboard and KOS itself do outside any turn, as they show under Outside a run.
+  "artifact.export": "Export an artifact",
+  "files.reveal": "Show a file in Finder",
+  "page.write": "Write to a page",
+  "page.delete": "Delete from a page",
+  "calendar.add": "Add an event",
+  "calendar.update": "Change an event",
+  "calendar.remove": "Remove an event",
+  "calendar.task_due": "Set a task's due date",
+  "calendar.settings": "Change calendar settings",
+  "browser.grant_add": "Add a site to a browsing grant",
+  "browser.grant_end": "End a browsing grant",
+  "cron.clear_post_marks": "Clear a schedule's post marks",
+  "permissions.migrate": "Update a saved yes",
+  "permissions.grandfather": "Keep a schedule's yes as a rule",
+  "undo.turn": "Undo a turn",
+  "kos.pin": "Pin a skill as it was",
+  "notify.trusted_post": "Post a fixed message",
 };
 
 /** A family's words, for a tool of it the table does not name. */
@@ -180,6 +198,9 @@ const FAMILY_WORDS: Readonly<Record<string, string>> = {
   discord: "Work in Discord",
   search: "Search",
   modules: "Work with modules",
+  calendar: "Work with the calendar",
+  connections: "Change a connected account",
+  permissions: "Change a saved yes",
 };
 
 /**

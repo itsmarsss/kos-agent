@@ -5,6 +5,7 @@ import type { CronJob } from "../cron/types.js";
 import { unreadableNote } from "../ops/backup.js";
 import type { RunRecord, RunStatus } from "../ops/runs.js";
 import { UNREACHABLE_REASON } from "../models/unreachable.js";
+import { ranIn } from "./caller.js";
 import { cronSessionId } from "./session.js";
 
 /**
@@ -168,7 +169,8 @@ export class CronService {
         this.deps.report(key, job.name, short === null, short);
         return { ran: true, type: "actions", results: [] };
       }
-      const result = await this.deps.run(job);
+      // The turn or the steps it runs are this run's: kept on each, so they nest under it.
+      const result = await ranIn.run(runId, () => this.deps.run(job));
       if (result.ran && result.type === "self_prompt" && result.later) {
         /*
          * Its turn is waiting on the owner, and its run with it.

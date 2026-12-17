@@ -22,7 +22,7 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, attendance, caller, guested, onGrant, onSite, origin, ownership, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, attendance, caller, guested, onGrant, onSite, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -62,6 +62,8 @@ export interface GuardedToolsDeps {
   conversationId?: string;
   /** The turn making the call, so what one turn may reach stays that turn's. */
   turnId?: string;
+  /** The run the calls are steps of, kept on each call's audit row; see `ranIn`. */
+  runId?: number;
   /** False when the owner did not start this turn (a schedule, a guest); see `attendance`. */
   attended?: boolean;
   /** True for the owner's own turn alone; see `ownership`. */
@@ -565,7 +567,8 @@ export class GuardedTools implements ToolBox {
     const { signal } = this.deps;
     if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
     const started = { ran: false };
-    const calling = this.call(name, input, started);
+    const { runId } = this.deps;
+    const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);
     /*
      * A stop answers now rather than when the call ends.
      *
@@ -934,6 +937,8 @@ export class GuardedTools implements ToolBox {
         ...(taint.tainted ? { taint: taint.sources } : {}),
         ...(heldByTaint ? { heldByTaint: true } : {}),
         ...(targets ? { targets } : {}),
+        // The run asking, while it is going: its execution on a later yes is a step of it.
+        ...(audit.callingRun() !== null ? { runId: audit.callingRun()! } : {}),
         owner,
         attended,
         ...(guest ? { guest } : {}),

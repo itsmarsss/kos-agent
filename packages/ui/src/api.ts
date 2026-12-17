@@ -848,6 +848,64 @@ export interface RunRecord {
   ref?: string | null;
   finishedAt?: number | null;
   durationMs?: number | null;
+  /** The run it ran inside (a schedule's run holds its turn); absent from an older host. */
+  parentId?: number | null;
+}
+
+/** A run on its own, with the runs it held and its steps counted across them. */
+export interface TimelineRun extends RunRecord {
+  inner: RunRecord[];
+  steps: number;
+  failedSteps: number;
+}
+
+export interface TimelinePage {
+  runs: TimelineRun[];
+  /** Where the next page starts; null once there are no more. */
+  before: number | null;
+  /** The calls no run holds over the page's stretch of time. */
+  loose: LooseBucket[];
+  /** Where that stretch starts: the next page's calls outside a run are below it. */
+  looseFrom: number;
+  /** How many runs a filtered page read for what it holds. */
+  scanned?: number;
+  /** It stopped short of a page with more of the log left: older ones are a press away. */
+  stopped?: true;
+  /** A search read some runs without all their steps: a match there may be missed. */
+  stepsCut?: true;
+}
+
+/** Who started a call that is no run's step: the owner on the dashboard, a yes to an ask carried out, or KOS on its own. */
+export type LooseOrigin = "you" | "approval" | "kos";
+
+/** Calls outside any run in one quarter hour, by who started them. */
+export interface LooseBucket {
+  at: number;
+  origin: LooseOrigin;
+  n: number;
+  failed: number;
+  /** When the last of them was made. */
+  last: number;
+}
+
+/** One step as a list says it: what it did and to what, in words; its arguments are the call's own. */
+export interface TimelineStep {
+  id: number;
+  runId: number | null;
+  title: string;
+  detail?: string;
+  isError: boolean;
+  /** What went wrong, cut to a line's worth. */
+  error?: string;
+  /** The ask whose yes ran it, when one did. */
+  approvalId?: number;
+  /** The chat it was made in, when it was. */
+  conversationId?: string;
+  /** The copy the ask whose yes ran it was asked again as: waiting, or said yes to. */
+  askedAgain?: number;
+  /** The ask whose yes ran it is no longer on record: nothing to ask again. */
+  askGone?: true;
+  createdAt: number;
 }
 
 export interface AuditRecord {
@@ -2095,17 +2153,33 @@ export const api = {
     post<{ text: string; to: string }>("/api/crons/template/preview", { id, ...(template ? { template } : {}) }),
   forgetCronPermissions: (id: number) =>
     post<{ id: number; cleared: number }>("/api/crons/forget-permissions", { id }),
-  failed: (limit = 100) => get<RunRecord[]>(`/api/failed?limit=${limit}`),
-  runs: (limit = 100, failedOnly = false) =>
-    get<RunRecord[]>(
-      `/api/runs?limit=${limit}${failedOnly ? "&failed=1" : ""}`,
-    ),
-  activity: (limit = 100) =>
-    get<{ tools: AuditRecord[] }>(`/api/activity?limit=${limit}`),
   /** One call with its result, which the list leaves out. */
   call: (id: number) => get<AuditRecord>(`/api/activity/call?id=${id}`),
   /** One run, by its id. */
   run: (id: number) => get<RunRecord[]>(`/api/runs?id=${id}`).then((r) => r[0]),
+  /**
+   * Runs on their own, newest first, a page at a time from `before`, kept by a
+   * filter, a project and words when given; `looseFrom` holds the calls
+   * outside a run to above an older page already read.
+   */
+  timeline: (ask: { before?: number; looseFrom?: number; filter?: string; project?: string; q?: string } = {}) => {
+    const q = new URLSearchParams({
+      ...(ask.before ? { before: String(ask.before) } : {}),
+      ...(ask.looseFrom !== undefined ? { loose_from: String(ask.looseFrom) } : {}),
+      ...(ask.filter ? { filter: ask.filter } : {}),
+      ...(ask.project ? { project: ask.project } : {}),
+      ...(ask.q ? { q: ask.q } : {}),
+    }).toString();
+    return get<TimelinePage>(`/api/runs/timeline${q ? `?${q}` : ""}`);
+  },
+  /** An approved ask whose run failed, asked again: back in the Inbox, run only on a new yes. */
+  approvalAgain: (id: number) => post<PendingAction>("/api/approvals/again", { id }),
+  /** These runs again, as the timeline has them: the ones still going on a page read earlier. */
+  timelineRuns: (ids: readonly number[]) => get<{ runs: TimelineRun[] }>(`/api/runs/timeline?ids=${ids.join(",")}`).then((r) => r.runs),
+  /** The calls outside any run one origin started in [from, to), oldest first, with how many in all. */
+  looseSteps: (from: number, to: number, origin: LooseOrigin) => get<{ steps: TimelineStep[]; total: number }>(`/api/runs/loose?${new URLSearchParams({ from: String(from), to: String(to), origin })}`),
+  /** One run's steps and its inner runs', oldest first, with how many there are in all. */
+  runSteps: (id: number) => get<{ run: RunRecord; steps: TimelineStep[]; total: number }>(`/api/runs/steps?id=${id}`),
   /** Search everything, or only `kinds`; answered by the host's deadline with what its sources found by then. */
   search: (q: string, kinds: readonly SearchKind[] = [], signal?: AbortSignal) =>
     get<SearchResults>(`/api/search?${new URLSearchParams({ q, ...(kinds.length ? { kinds: kinds.join(",") } : {}) })}`, signal),

@@ -18,7 +18,7 @@ import { ConfirmButton } from "./kit.js";
 import { markInk } from "./ProjectMark.js";
 import { hrefFor } from "./routes.js";
 import { Select } from "./Select.js";
-import { runKind } from "./HistoryPage.js";
+import { runKind } from "./runview.js";
 import { runChat } from "./runchat.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";

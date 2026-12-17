@@ -3,7 +3,7 @@ import { keptSources, type TaintSource } from "@kos/shared";
 import { OLD_FIX_OPENING } from "../kernel/caretaker.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
 import { RESUME_HEAD } from "../kernel/decisions.js";
-import { GO_AHEAD, OWNER_IN_ROOM, QUOTE_HEAD, SCHEDULE_FIRED } from "../kernel/origin.js";
+import { GO_AHEAD, LOG_QUOTE_HEAD, OWNER_IN_ROOM, QUOTE_HEAD, SCHEDULE_FIRED } from "../kernel/origin.js";
 import { OWNER_PRESS } from "../kernel/press.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
 import { hostOf } from "../risk/rules.js";
@@ -49,7 +49,7 @@ function ownWords(content: readonly ContentBlock[]): string {
     .flatMap((b) => {
       if (b.type !== "text" || b.guestContext) return [];
       if (!b.quote) return [b.text];
-      return b.text.startsWith(QUOTE_HEAD) ? [] : [b.text.replace(b.quote.text, "")];
+      return b.text.startsWith(QUOTE_HEAD) || b.text.startsWith(LOG_QUOTE_HEAD) ? [] : [b.text.replace(b.quote.text, "")];
     })
     .join("\n")
     .trim();

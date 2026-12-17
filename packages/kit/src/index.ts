@@ -42,7 +42,7 @@ export { Countdown, QuoteLine, quoteSource, Card, Chips, Collapse, Count, type C
 export { EmptyState, listState, noMatchWords, type EmptyStateProps, type ListState } from "./EmptyState.js";
 export { When } from "./When.js";
 export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
-export { GroupHead, NotFound, PaneHead, SearchField, TableGroup, TableHead, type Column } from "./PageParts.js";
+export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
 export { Crumbs, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
@@ -60,7 +60,7 @@ export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, ScopePill, SCOPE_WORDS, SettingRow, SettingsCard, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
-export { BulkBar, FilterBar, Row, RowGroup, RowsLoading, useChoice, type Choice, type ListChoice, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
+export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice, type Choice, type ListChoice, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
 export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
 export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";

@@ -55,6 +55,10 @@ describe("parseRoute", () => {
     expect(parseRoute("#/runs")).toEqual({ name: "history" });
     expect(parseRoute("#/tools")).toEqual({ name: "history" });
     expect(parseRoute("#/history")).toEqual({ name: "history" });
+    // A run linked from a chat opens in the pane.
+    expect(parseRoute("#/history?run=416")).toEqual({ name: "history", run: 416 });
+    expect(parseRoute("#/history?run=x")).toEqual({ name: "history" });
+    expect(hrefFor({ name: "history", run: 416 })).toBe("#/history?run=416");
   });
 
   it("opens a blob's work for a project on the blob's page, and back again", () => {

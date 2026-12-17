@@ -14,7 +14,7 @@ describe("the feed", () => {
     f.google.answer = () => googlePage([googleLine("Standup", "2026-12-04T00:00:00-05:00", "2026-12-04T00:15:00-05:00", "g1")]);
     f.jobs.push({ id: 7, name: "Daily digest", schedule: "0 8 * * *", type: "self_prompt", query: null, condition: null, actions: null, prompt: "x", projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
     f.upcoming.set(7, [Date.parse("2026-12-04T13:00:00Z"), Date.parse("2026-12-11T13:00:00Z")]);
-    f.runs.push({ id: 3, kind: "cron", ref: "7", status: "error", error: "the model was unreachable", startedAt: Date.parse("2026-12-03T13:00:00Z"), finishedAt: Date.parse("2026-12-03T13:01:00Z"), durationMs: 60_000 });
+    f.runs.push({ id: 3, kind: "cron", ref: "7", status: "error", error: "the model was unreachable", startedAt: Date.parse("2026-12-03T13:00:00Z"), finishedAt: Date.parse("2026-12-03T13:01:00Z"), durationMs: 60_000, parentId: null });
     const feed = await f.calendar.read({ range: week, accounts: true });
     expect(feed.items.map((i) => `${i.source}:${i.title}`)).toEqual(["cron:Daily digest", "local:Dinner", "local:Day off", "google:Standup", "cron:Daily digest"]);
     expect(feed.items[0]).toMatchObject({ kind: "run", state: "error", error: "the model was unreachable", runId: 3, jobId: 7, end: "2026-12-03T13:01:00Z" });
@@ -29,7 +29,7 @@ describe("the feed", () => {
     f.jobs.push({ ...job, id: 7, name: "blob.watch", projectSlug: null, agent: "watch" }, { ...job, id: 8, name: "Digest", projectSlug: "school", agent: null });
     f.upcoming.set(7, [Date.parse("2026-12-04T13:00:00Z")]);
     f.upcoming.set(8, [Date.parse("2026-12-04T13:00:00Z")]);
-    f.runs.push({ id: 3, kind: "cron", ref: "7", status: "error", error: "x", startedAt: Date.parse("2026-12-03T13:00:00Z"), finishedAt: Date.parse("2026-12-03T13:01:00Z"), durationMs: 60_000 });
+    f.runs.push({ id: 3, kind: "cron", ref: "7", status: "error", error: "x", startedAt: Date.parse("2026-12-03T13:00:00Z"), finishedAt: Date.parse("2026-12-03T13:01:00Z"), durationMs: 60_000, parentId: null });
     for (const by of ["owner", "kos", "orchestrator:owner", "agent:watch", "project:school", "cron:7", "cron:8", "cron:99", "discord:thread:1"]) f.calendar.create({ title: by, start: "2026-12-05T19:00" }, { by, trust: "owner" });
     const feed = await f.calendar.read({ range: week, accounts: true });
     const work = (i: (typeof feed.items)[number]): unknown => ({ blob: i.blob, project: i.project, chat: i.chat });
@@ -85,12 +85,12 @@ describe("the feed", () => {
     // From 00:07 to 09:07 in Toronto on Dec 3 it ran ten times, the fifth failed; from 10:07 it fires each hour.
     for (let h = 0; h < 10; h += 1) {
       const at = Date.parse("2026-12-03T05:07:00Z") + h * 3_600_000;
-      f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: h === 4 ? "error" : "ok", error: h === 4 ? "boom\nsecond line" : null, startedAt: at, finishedAt: at + 20_000, durationMs: 20_000 });
+      f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: h === 4 ? "error" : "ok", error: h === 4 ? "boom\nsecond line" : null, startedAt: at, finishedAt: at + 20_000, durationMs: 20_000, parentId: null });
     }
     f.upcoming.set(5, Array.from({ length: 400 }, (_, i) => Date.parse("2026-12-03T15:07:00Z") + i * 3_600_000));
     // Two runs on Dec 2 are not busy: listed as they are.
-    f.runs.push({ id: 90, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-02T14:07:00Z"), finishedAt: null, durationMs: null });
-    f.runs.push({ id: 91, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-02T15:07:00Z"), finishedAt: null, durationMs: null });
+    f.runs.push({ id: 90, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-02T14:07:00Z"), finishedAt: null, durationMs: null, parentId: null });
+    f.runs.push({ id: 91, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-02T15:07:00Z"), finishedAt: null, durationMs: null, parentId: null });
     const feed = await f.calendar.read({ range: { from: Date.parse("2026-12-02T05:00:00Z"), to: Date.parse("2026-12-05T05:00:00Z") }, sources: ["cron"], accounts: true });
     expect(feed.items.map((i) => i.id)).toEqual(["cron:run/90", "cron:run/91", "cron:day/5@2026-12-03", "cron:run/104", "cron:day/5@2026-12-04"]);
     expect(feed.items[2]).toMatchObject({ allDay: true, date: "2026-12-03", endDate: "2026-12-04", start: "2026-12-03T05:00:00Z", jobId: 5, state: "error", nextRun: "2026-12-03T15:07:00Z", tally: { total: 24, states: { ok: 9, error: 1, scheduled: 14 } } });
@@ -101,7 +101,7 @@ describe("the feed", () => {
   it("counts a busy day whole whatever hour a read starts at, so Home and the page fold it the same", async () => {
     const f = calendarFixture();
     f.jobs.push({ id: 5, name: "Hourly scan", schedule: "7 * * * *", type: "self_prompt", query: null, condition: null, actions: null, prompt: "x", projectSlug: null, task: "reasoning", agent: null, toolAllow: null, enabled: true, createdAt: 0, updatedAt: 0 });
-    for (let h = 0; h < 10; h += 1) f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-03T05:07:00Z") + h * 3_600_000, finishedAt: null, durationMs: null });
+    for (let h = 0; h < 10; h += 1) f.runs.push({ id: 100 + h, kind: "cron", ref: "5", status: "ok", error: null, startedAt: Date.parse("2026-12-03T05:07:00Z") + h * 3_600_000, finishedAt: null, durationMs: null, parentId: null });
     f.upcoming.set(5, Array.from({ length: 200 }, (_, i) => Date.parse("2026-12-03T15:07:00Z") + i * 3_600_000));
     const page = await f.calendar.read({ range: { from: Date.parse("2026-12-03T05:00:00Z"), to: Date.parse("2026-12-04T05:00:00Z") }, sources: ["cron"], accounts: true });
     const home = await f.calendar.read({ range: { from: f.clock.now, to: f.clock.now + 3_600_000 }, sources: ["cron"], accounts: true });

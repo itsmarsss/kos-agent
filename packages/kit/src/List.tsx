@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { CloseIcon } from "./icons.js";
+import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
 
@@ -54,7 +54,19 @@ export interface RowProps {
   onChoose?: (id: string, extend: boolean) => void;
   /** Edited in place: this form takes the words' and the trail's place, the lead kept. */
   edit?: ReactNode;
+  /** Rows it holds (a run's steps), folded under it: the chevron at its end opens them in the RowFold `controls` names. */
+  fold?: RowFoldControl;
   className?: string;
+}
+
+/** A row's fold: whether it is open, the RowFold it opens, what the chevron says, and the press. */
+export interface RowFoldControl {
+  open: boolean;
+  /** The RowFold's id. */
+  controls: string;
+  /** The chevron's name: "Show the 6 steps". */
+  label: string;
+  onToggle: (id: string) => void;
 }
 
 export function Row(props: RowProps): ReactElement {
@@ -135,6 +147,19 @@ export function Row(props: RowProps): ReactElement {
               {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
             </span>
           )}
+          {props.fold && (
+            <button
+              type="button"
+              className={`list-row-fold-btn${props.fold.open ? " is-open" : ""}`}
+              aria-expanded={props.fold.open}
+              aria-controls={props.fold.controls}
+              aria-label={props.fold.label}
+              tabIndex={props.current === false ? -1 : 0}
+              onClick={() => props.fold?.onToggle(id)}
+            >
+              <ChevronDown size={14} title="" />
+            </button>
+          )}
         </span>
       )}
     </li>
@@ -158,6 +183,21 @@ export function RowGroup({ title, count, action, label, bare = false, children }
       <GroupHead title={title} {...(count !== undefined ? { count } : {})} {...(action ? { action } : {})} />
       {list}
     </section>
+  );
+}
+
+/**
+ * What a row holds, under it while it is unfolded: its own small rows
+ * (compact, words rather than buttons unless they open something), set in
+ * to the row's title. The row's `fold` names this by `id`.
+ */
+export function RowFold({ id, label, children }: { id: string; label: string; children: ReactNode }): ReactElement {
+  return (
+    <li className="list-row-fold" id={id}>
+      <ul className="list-rows list-rows--bare list-rows--fold" aria-label={label}>
+        {children}
+      </ul>
+    </li>
   );
 }
 

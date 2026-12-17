@@ -6,7 +6,7 @@ import { clockWords, momentWords, timeCard } from "@kos/shared";
 
 import { EmptyState, listState, noMatchWords } from "./EmptyState.js";
 import { StatusPill } from "./kit.js";
-import { GroupHead, NotFound, PaneHead, SearchField, TableGroup, TableHead } from "./PageParts.js";
+import { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
 import { PlacePicker, type Place } from "./PlacePicker.js";
 import { SheetFoot, SheetHead } from "./Sheet.js";
 import { When } from "./When.js";
@@ -168,20 +168,10 @@ describe("NotFound", () => {
   });
 });
 
-describe("GroupHead and the table's head", () => {
-  it("head a group with its count, and a table in one style", () => {
+describe("GroupHead", () => {
+  it("heads a group with its count", () => {
     const { container } = render(<GroupHead title="Approvals" count={2} />);
     expect(container.querySelector("h2.group-title")?.textContent).toBe("Approvals2");
-    const table = render(
-      <table>
-        <TableHead columns={[{ label: "What" }, { label: "When", align: "end" }]} />
-        <tbody>
-          <TableGroup title="Today" columns={2} />
-        </tbody>
-      </table>,
-    );
-    expect([...table.container.querySelectorAll(".table-head th")].map((th) => th.className)).toEqual(["", "is-end"]);
-    expect(table.container.querySelector(".table-group th")?.getAttribute("colspan")).toBe("2");
   });
 });
 

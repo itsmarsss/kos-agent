@@ -50,6 +50,33 @@ export function orphanFate(action: Pick<PendingAction, "tool" | "waits">, detach
 }
 
 /**
+ * Why an approved ask may not be asked again from Runs, in words; null when
+ * it may. Only one whose run on the yes failed, never a secret's (filled in
+ * its chat), never one that would lapse with no turn holding it (its fate
+ * carries over to the copy), and never while a copy already waits.
+ */
+export function askAgainRefusal(action: Pick<PendingAction, "tool" | "args" | "waits" | "status" | "secret">, detached: ToolRisk["detached"], ran: "failed" | "ok" | undefined, copy: Pick<PendingAction, "status"> | undefined): string | null {
+  if (action.status !== "approved") return "Only an ask you said yes to can be asked again.";
+  if (action.tool.startsWith(SECRETS_PREFIX) || action.secret || usesSecret(action.tool, argsOf(action.args))) return "An ask that places a secret is asked again from its chat, where it is filled in.";
+  if (ran !== "failed") return "It did not fail, so there is nothing to try again.";
+  if (orphanFate(action, detached) === "lapses") return "It runs only for a chat waiting on it, and that chat has moved on: ask again from the chat.";
+  // A copy waiting, or one said yes to (whatever came of it): asking the first again would run it twice.
+  if (copy?.status === "pending") return "It is already waiting for your yes in the Inbox.";
+  if (copy) return "It was asked again and you said yes to the copy; try again from that copy.";
+  return null;
+}
+
+/** An ask's arguments as stored, as an object; none when they do not read as one. */
+function argsOf(args: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(args) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Why a pending ask would run with no turn waiting on it, for its card's
  * warning: its chat stopped and it was kept to run detached, or nothing
  * ever waited (a schedule's). None for a build's, which its build waits on,
@@ -120,6 +147,8 @@ export interface DecisionsDeps {
   ownerId: string;
   approvals: {
     get: (id: number) => PendingAction | undefined;
+    /** When an ask was first asked, for a copy asked again: its first ask's time. */
+    firstAskedAt?: (id: number) => number | undefined;
     isAwaited: (id: number) => boolean;
     approve: (id: number, by: string, how: DecidedHow) => unknown;
     deny: (id: number, by: string, how: DecidedHow) => PendingAction | undefined;
@@ -136,7 +165,7 @@ export interface DecisionsDeps {
   jobMadeAt?: (id: number) => number | undefined;
   /** Where the asking chat's file paths land, for the line that tells it the outcome. */
   homeOf?: (conversationId: string | null) => Pick<PermissionContext, "home" | "root">;
-  audit: { record: (entry: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; riskTier: "risky"; userId: string; decidedVia: DecidedVia; approvalId: number; conversationId?: string }) => unknown };
+  audit: { record: (entry: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; riskTier: "risky"; userId: string; decidedVia: DecidedVia; approvalId: number; conversationId?: string; runId?: number }) => unknown };
   registry: {
     execute: (tool: string, input: Record<string, unknown>) => Promise<{ content: string; isError: boolean }>;
     secretSlots: (tool: string) => SecretSlots | undefined;
@@ -342,7 +371,9 @@ export class Decisions {
     // those is asked about. A secrets tool keeps its own yes (a grant on
     // the site), where the secret's policy offered one.
     // A scheduled run's Always is kept for its job alone, while that job is the one that asked.
-    const keep = action.rule?.job === undefined ? action.rule : jobConsent(action, stored, d.jobMadeAt);
+    // A copy asked again is judged by when it was first asked: its Always never attaches to a newer job that reused the id.
+    const asked = action.againOf !== null ? (d.approvals.firstAskedAt?.(action.id) ?? action.requestedAt) : action.requestedAt;
+    const keep = action.rule?.job === undefined ? action.rule : jobConsent({ ...action, requestedAt: asked }, stored, d.jobMadeAt);
     const kept = options.remember === true && (placing ? d.registry.keeps?.(action.tool, stored) === true : keep !== null && keep !== undefined && !action.reached);
     if (kept && !placing) d.permissions.add(keep!);
     // Asked to remember one that keeps nothing: said so, rather than taken as kept.
@@ -355,7 +386,7 @@ export class Decisions {
     const by = decidedBy ?? d.ownerId;
     if (action.tool.startsWith(BUILD_ACTION_PREFIX)) {
       const wanted = action.tool.slice(BUILD_ACTION_PREFIX.length);
-      d.audit.record({ tool: action.tool, args: stored, result: `approved; the build runs ${wanted} itself`, isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}) });
+      d.audit.record({ tool: action.tool, args: stored, result: `approved; the build runs ${wanted} itself`, isError: false, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
       return done({ ok: true, message: `Approved. The build continues with ${wanted}.` });
     }
 
@@ -391,7 +422,8 @@ export class Decisions {
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
-      d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}) });
+      // A step of the run that asked, however long after it the yes came.
+      d.audit.record({ tool: action.tool, args: kept.args, result: kept.result, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}), ...(action.runId !== null ? { runId: action.runId } : {}) });
       if (!r.isError) d.onToolRan(action.tool);
       return r;
     }, action.conversationId ?? SHARED_LANE);

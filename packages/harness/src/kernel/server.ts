@@ -10,7 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type WidgetOutline } from "@kos/shared";
+import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
@@ -66,6 +66,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
+import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -407,6 +408,7 @@ function barredFor(kernel: Kernel, a: PendingAction): AskBar | null {
     secret: a.secret !== null,
     tainted: a.heldByTaint || (a.taint?.length ?? 0) > 0,
     ...(place ? { place } : {}),
+    ...(a.againOf !== null ? { again: true } : {}),
   };
   if (!kernel.registry.has(a.tool)) return barOf(a.tool, input, facts) ?? { reason: "a tool KOS does not know now", category: "unknown" };
   let beyond: string | undefined;
@@ -446,7 +448,8 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const { secret, ...action } = a;
   const detached = detachedAs(a, kernel.registry.detached(a.tool));
   const barred = barredFor(kernel, a);
-  const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
+  const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
+  const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
@@ -1244,6 +1247,15 @@ export async function handleApiRequest(
     return ok(a.status === "pending" ? pendingView(kernel, a) : decidedView(kernel, a));
   }
 
+  if (method === "POST" && path === "/api/approvals/again") {
+    // An approved ask whose run failed, asked again: back in the Inbox, waiting on the owner's yes, never run without it.
+    const id = typeof body.id === "number" ? body.id : NaN;
+    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    const asked = kernel.askAgain(id);
+    if (!asked) return { status: 404, body: { error: "That ask is gone; nothing to ask again." } };
+    return "refused" in asked ? { status: 409, body: { error: asked.refused } } : ok(pendingView(kernel, asked.action));
+  }
+
   if (method === "GET" && path === "/api/approvals") {
     // With the ids named, so the inbox says #leetcode where the arguments say an id.
     return ok(kernel.approvals.pending().map((a) => pendingView(kernel, a)));
@@ -1270,27 +1282,6 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/projects") {
     // With how many tables each made, so the list can say what each holds without a detail per card.
     return ok(kernel.manifest.list().map((p) => ({ ...p, tableCount: registeredTables(kernel.workspace.db, p.slug).size })));
-  }
-
-  if (method === "GET" && path === "/api/activity") {
-    /*
-     * Tool calls only. This also returned the same run rows as /api/runs,
-     * which the dashboard fetches separately -- so every poll ran the runs
-     * query twice and serialized a copy the only caller dropped on arrival.
-     */
-    const limit = clampLimit(queryParams(req.url).get("limit"), 100);
-    /*
-     * Without the output of calls that worked.
-     *
-     * A tool result is the bulk of this list -- 183KB of a 324KB response on
-     * a real workspace -- and the list never shows one. Only a failure needs
-     * its text here, to seed the fix without a second request; the rest is
-     * fetched when a reader actually opens a call.
-     */
-    const tools = kernel.audit.recent(limit).map((t) =>
-      t.isError ? t : { ...t, result: "" },
-    );
-    return ok({ tools });
   }
 
   if (method === "GET" && path === "/api/activity/call") {
@@ -1849,10 +1840,53 @@ export async function handleApiRequest(
     );
   }
 
-  if (method === "GET" && path === "/api/failed") {
-    const limit = clampLimit(queryParams(req.url).get("limit"), 100);
-    return ok(kernel.runs.failures(limit));
+  if (method === "GET" && path === "/api/runs/timeline") {
+    // Runs on their own, a page at a time, each with the runs it held and its steps counted, and the calls no run holds over
+    // the same stretch; or with `ids`, those runs again (the ones still going on a page read earlier). Steps are read when opened.
+    const q = queryParams(req.url);
+    const ids = q.get("ids");
+    if (ids !== null) {
+      const wanted = ids.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, TIMELINE_PAGE);
+      return ok({ runs: timelineRuns(kernel.workspace.db, wanted) });
+    }
+    const before = Number(q.get("before"));
+    const looseFrom = Number(q.get("loose_from"));
+    const filter = q.get("filter") ?? "all";
+    const project = q.get("project") ?? "";
+    const words = (q.get("q") ?? "").slice(0, 200);
+    const keep = filter !== "all" || project || words.trim() ? runKeeper(kernel, isRunFilter(filter) ? filter : "all", project, words) : undefined;
+    return ok(
+      timeline(kernel.workspace.db, {
+        ...(Number.isInteger(before) && before > 0 ? { before } : {}),
+        ...(q.get("loose_from") !== null && Number.isInteger(looseFrom) && looseFrom >= 0 ? { looseFrom } : {}),
+        ...(keep ? { keep } : {}),
+        // Words read steps: a smaller page of the log for each, quickly; filters alone read on as far as they need.
+        ...(words.trim() ? { scanMax: SEARCH_SCAN_MAX, budgetMs: SEARCH_BUDGET_MS } : {}),
+        limit: clampLimit(q.get("limit"), TIMELINE_PAGE),
+      }),
+    );
   }
+
+  if (method === "GET" && path === "/api/runs/steps") {
+    // Number(null) is 0, an integer: an absent id is asked for, not looked up.
+    const id = Number(queryParams(req.url).get("id") ?? NaN);
+    if (!Number.isInteger(id) || id < 1) return { status: 400, body: { error: "id required" } };
+    const found = runSteps(kernel.workspace.db, id);
+    return found ? ok({ ...found, steps: withAskedAgain(kernel, found.steps) }) : { status: 404, body: { error: "no such run" } };
+  }
+
+  if (method === "GET" && path === "/api/runs/loose") {
+    // The calls outside any run one origin started in [from, to): a day's row on the timeline, opened.
+    const q = queryParams(req.url);
+    const from = Number(q.get("from"));
+    const to = Number(q.get("to"));
+    const origin = q.get("origin");
+    if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || !isLooseOrigin(origin)) return { status: 400, body: { error: "from, to and origin (you, approval, kos) required" } };
+    if (to - from > LOOSE_SPAN_MS) return { status: 400, body: { error: "at most 31 days at once" } };
+    const found = looseSteps(kernel.workspace.db, { from, to, origin });
+    return ok({ ...found, steps: withAskedAgain(kernel, found.steps) });
+  }
+
 
   if (method === "POST" && path === "/api/projects/status") {
     const slug = typeof body.slug === "string" ? body.slug : "";
@@ -4349,6 +4383,43 @@ export const MEMORY_LIST_MAX = 5000;
 /** The claim's scope a memory change names, when it names one. */
 function scopeOf(body: Record<string, unknown>): string | undefined {
   return typeof body.scope === "string" && body.scope.trim() ? body.scope.trim() : undefined;
+}
+
+/**
+ * A step an approved ask ran, marked with the copy it was asked again as (waiting or said yes to), so Runs offers no second
+ * Try again and links the copy; or as gone, its ask no longer on record, so there is nothing to ask again. One read for all.
+ */
+function withAskedAgain(kernel: Kernel, steps: readonly TimelineStep[]): TimelineStep[] {
+  const asks = steps.flatMap((s) => (s.approvalId !== undefined ? [s.approvalId] : []));
+  if (asks.length === 0) return [...steps];
+  const { kept, copies } = kernel.approvals.copiesAndKept(asks);
+  return steps.map((s) => {
+    if (s.approvalId === undefined) return s;
+    if (!kept.has(s.approvalId)) return { ...s, askGone: true as const };
+    const copy = copies.get(s.approvalId);
+    return copy !== undefined ? { ...s, askedAgain: copy } : s;
+  });
+}
+
+const RUN_FILTERS: readonly RunFilter[] = ["all", "chats", "schedules", "blobs", "failed"];
+const isRunFilter = (v: string): v is RunFilter => RUN_FILTERS.includes(v as RunFilter);
+
+/** Which runs History keeps for a filter, a project and words: read as the dashboard reads them (placeRun), so the two agree. */
+function runKeeper(kernel: Kernel, filter: RunFilter, project: string, words: string): RunTest {
+  const jobs = new Map(kernel.crons.list().map((j) => [String(j.id), { name: j.name, projectSlug: j.projectSlug ?? null }]));
+  const find = {
+    job: (id: string) => jobs.get(id),
+    chat: (id: string) => {
+      const c = kernel.conversations.get(id);
+      return c ? { title: c.title, projectSlug: c.projectSlug, role: blobOf(c, kernel.standing), ...(id.startsWith("orchestrator:") ? { kind: "orchestrator" } : {}) } : undefined;
+    },
+    projectName: (slug: string) => kernel.manifest.get(slug)?.name,
+  };
+  return (run, inner, steps) => {
+    const place = placeRun({ ...run, inner }, find);
+    if (!runPasses(place, run.status, filter, project)) return false;
+    return runHasWords(place, run, place.projectSlug ? find.projectName(place.projectSlug) : undefined, words, words.trim() ? steps() : []);
+  };
 }
 
 function clampLimit(raw: string | null, fallback: number): number {

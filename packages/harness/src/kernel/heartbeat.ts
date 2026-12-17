@@ -19,6 +19,7 @@
  */
 
 import type { KosModule } from "../modules/loader.js";
+import { ranIn } from "./caller.js";
 
 /** The conversation heartbeats run in, so they never crowd a real chat. */
 export const HEARTBEAT_SESSION = "heartbeat:owner";
@@ -91,7 +92,7 @@ export function heartbeatBeat(deps: BeatDeps): () => Promise<void> {
       const runId = deps.runs.start("heartbeat", HEARTBEAT_SESSION);
       try {
         deps.conversationFor("heartbeat", deps.ownerId);
-        await deps.runTurn(HEARTBEAT_PROMPT, deps.ownerId, HEARTBEAT_SESSION, { origin: "system" });
+        await ranIn.run(runId, () => deps.runTurn(HEARTBEAT_PROMPT, deps.ownerId, HEARTBEAT_SESSION, { origin: "system" }));
         deps.runs.finish(runId, "ok");
       } catch (err) {
         deps.runs.finish(runId, "error", err instanceof Error ? err.message : String(err));
