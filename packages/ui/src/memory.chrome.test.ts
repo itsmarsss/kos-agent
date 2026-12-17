@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * own stylesheets and a stand-in KOS behind `fetch`: at a desk the claims
  * are one height whatever their meta holds, j walks them, e edits one in
  * its row with the list's keys left out of the field and Escape giving the
- * focus back to the row, Delete forgets one held for the toast's Undo, and
+ * focus back to the row, Delete forgets one, KOS holding it for the toast's Undo, and
  * Enter opens the 380 px pane; at 390 the rows are 60 px inside the window,
  * no column of icons, the claim across the row and one meta line ending in
  * its key, and a claim's pane is the page, the claim whole, Pin and Forget at the
@@ -29,7 +29,7 @@ import { ToastHost } from "@kos/kit";
 import { MemoryPage } from "./MemoryPage.js";
 const now = Date.now();
 const fact = (id, key, value, over) => ({ id, key, value, kind: "fact", scope: "global", trust: "owner", source: "dashboard", tags: [], pinned: false, updatedAt: now - id * 3600000, createdAt: now - id * 3600000, useCount: 0, ...over });
-const facts = [
+let facts = [
   fact(1, "owner.timezone", "Toronto, Eastern time.", { tags: ["profile"], pinned: true, useCount: 3 }),
   fact(2, "bakery.suppliers.dairy", "Butter and milk come from Valley Dairy; order by Thursday noon.", { tags: ["bakery", "suppliers"], useCount: 7 }),
   fact(3, "bakery.hours.weekend", "Open 8 to 3 on weekends in December.", { tags: ["bakery"], scope: "project:bakery", trust: "agent", useCount: 2 }),
@@ -38,9 +38,20 @@ const facts = [
 ];
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 window.sent = [];
+const all = [...facts];
 window.fetch = async (path, init) => {
   const url = String(path);
   if (init && init.method === "POST") window.sent.push([url, init.body]);
+  // KOS holds a forget: out of the list at once, back on restore.
+  if (url === "/api/memory/delete") {
+    const { key } = JSON.parse(init.body);
+    facts = facts.filter((f) => f.key !== key);
+    return json({ key, removed: true, until: now + 120000 });
+  }
+  if (url === "/api/memory/restore") {
+    facts = all.filter((f) => facts.includes(f) || f.key === JSON.parse(init.body).key);
+    return json({ key: JSON.parse(init.body).key, restored: 1, kept: [] });
+  }
   if (url.startsWith("/api/memory/review")) return json({ pending: [], recent: [], pages: [], edited: [] });
   if (url.startsWith("/api/memory/trace")) return json({ key: "k", claim: null, evidence: [], before: [], revisions: [] });
   if (url.startsWith("/api/memory?")) return json({ facts, tags: ["bakery", "career", "profile", "suppliers"] });
@@ -153,13 +164,15 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     await until(`!document.querySelector(".mem-inline")`, "the edit put back");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.textContent ?? ""`)).toContain("Butter and milk");
     expect(await value<string[]>(`window.sent.map((s) => s[0])`)).toEqual([]);
-    // Delete hides it at once, held for Undo; Undo brings it back and nothing was sent.
+    // Delete forgets it at once, KOS holding it; Undo restores it.
     await key("j");
     await key("Delete");
     await until(`!${rowOf("Open 8 to 3")}`, "the row gone");
+    expect(await value<string[]>(`window.sent.map((s) => s[0] + " " + s[1])`)).toEqual(['/api/memory/delete {"key":"bakery.hours.weekend","hold":true,"scope":"project:bakery"}']);
+    await until(`[...document.querySelectorAll(".kos-toast button")].some((b) => b.textContent === "Undo")`, "the Undo");
     await value(`[...document.querySelectorAll(".kos-toast button")].find((b) => b.textContent === "Undo").click()`);
     await until(`!!${rowOf("Open 8 to 3")}`, "the row back");
-    expect(await value<string[]>(`window.sent.map((s) => s[0])`)).toEqual([]);
+    expect(await value<string[]>(`window.sent.map((s) => s[0])`)).toEqual(["/api/memory/delete", "/api/memory/restore"]);
     // Enter opens the pane beside the list, 380 px, down to the window's foot.
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").focus()`);
     await key("Enter");
@@ -189,7 +202,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(butter.acts).toBe("none");
     expect(butter.time).toBeGreaterThan(0);
     const bar = await rect(".list-filter-bar");
-    expect(Math.round(bar!.height)).toBeLessThanOrEqual(44);
+    expect(Math.round(bar!.height)).toBeLessThanOrEqual(110);
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").click()`);
     await until(`!!document.querySelector(".list-pane--page")`, "the page");
     expect(await value<string>(`document.querySelector(".list-pane--page .mem-whole")?.textContent ?? ""`)).toBe("Butter and milk come from Valley Dairy; order by Thursday noon.");

@@ -2375,7 +2375,7 @@ export const api = {
   deleteConversation: (id: string) =>
     post<{ id: string; removed: boolean }>("/api/conversations/delete", { id }),
   memory: (limit = 200) =>
-    get<{ facts: FactRow[]; tags: string[] }>(`/api/memory?limit=${limit}`),
+    get<{ facts: FactRow[]; tags: string[]; total?: number }>(`/api/memory?limit=${limit}`),
   /** Where a claim came from, what it replaced, and what was done to it. */
   memoryTrace: (key: string, scope?: string) =>
     get<MemoryTrace>(`/api/memory/trace?key=${encodeURIComponent(key)}${scope ? `&scope=${encodeURIComponent(scope)}` : ""}`),
@@ -2409,9 +2409,15 @@ export const api = {
       ...(tags ? { tags } : {}),
       ...(scope ? { scope } : {}),
     }),
-  /** Forget a claim for good: in its scope when given, else every claim under the key. */
+  /** Forget a claim for good at once: in its scope when given, else every claim under the key. */
   deleteMemory: (key: string, scope?: string) =>
     post<{ key: string; removed: boolean }>("/api/memory/delete", { key, ...(scope ? { scope } : {}) }),
+  /** Forget a claim, held by KOS for its Undo: out of every read at once, for good once the hold is over. */
+  holdForget: (key: string, scope?: string) =>
+    post<{ key: string; removed: boolean; until: number }>("/api/memory/delete", { key, hold: true, ...(scope ? { scope } : {}) }),
+  /** A held forget taken back; a scope where the key was said again since keeps the new claim (`kept`). */
+  restoreMemory: (key: string, scope?: string) =>
+    post<{ key: string; restored: number; kept: string[] }>("/api/memory/restore", { key, ...(scope ? { scope } : {}) }),
   /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card. */
   approve: (id: number, remember = false, code?: string) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {

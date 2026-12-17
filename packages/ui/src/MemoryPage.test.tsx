@@ -9,7 +9,7 @@ import { MemoryPage, notesEmptyWords, subPageOf } from "./MemoryPage.js";
 /**
  * The Memory page on the list kit: claims by subject under the questions
  * memory left, a row edited in place without the list's keys firing, a
- * forget held for its Undo, partial bulk results said with Undo for just
+ * forget KOS holds for its Undo, partial bulk results said with Undo for just
  * what changed, a pane that says whose word a claim is and where it came
  * from, and the claims drawn as text.
  */
@@ -147,21 +147,38 @@ describe("the Memory page", () => {
     expect(save).toHaveBeenCalledWith("bakery.hours.weekend", "Open 8 to 3 on December weekends.", "fact", ["bakery"], "project:bakery");
   });
 
-  it("holds a forget for its Undo: Undo keeps it and nothing is sent; put away, it is forgotten in its scope", async () => {
-    const forget = vi.spyOn(api, "deleteMemory").mockResolvedValue({ key: "k", removed: true });
+  it("forgets at once in its scope, KOS holding it for the toast's Undo, which brings it back", async () => {
+    const hold = vi.spyOn(api, "holdForget").mockImplementation(async (k) => {
+      facts = facts.filter((f) => f.key !== k);
+      return { key: k, removed: true, until: now + 120_000 };
+    });
+    const restore = vi.spyOn(api, "restoreMemory").mockImplementation(async (k) => {
+      facts = FACTS.map((f) => ({ ...f }));
+      return { key: k, restored: 1, kept: [] };
+    });
     await page();
     act(() => mainOf("Open 8 to 3").focus());
     await act(async () => key("Delete"));
     expect(rowOf("Open 8 to 3")).toBeUndefined();
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(rowOf("Open 8 to 3")).toBeDefined();
-    expect(forget).not.toHaveBeenCalled();
+    expect(hold).toHaveBeenCalledWith("bakery.hours.weekend", "project:bakery");
+    expect(await screen.findByText("Forgot “Open 8 to 3 on weekends in December.”")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(rowOf("Open 8 to 3")).toBeDefined());
+    expect(restore).toHaveBeenCalledWith("bakery.hours.weekend", "project:bakery");
+  });
+
+  it("brings a claim back when KOS refuses to forget it, and says why", async () => {
+    vi.spyOn(api, "holdForget").mockRejectedValue(new Error("the store is busy"));
+    await page();
     fireEvent.click(within(rowOf("Open 8 to 3")!).getByRole("button", { name: /^Forget/ }));
-    expect(rowOf("Open 8 to 3")).toBeUndefined();
-    expect(screen.getByText("Forgot “Open 8 to 3 on weekends in December.”")).toBeTruthy();
-    facts = facts.filter((f) => f.id !== 2);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(forget).toHaveBeenCalledWith("bakery.hours.weekend", "project:bakery"));
+    expect(await screen.findByText("Could not forget “Open 8 to 3 on weekends in December.”")).toBeTruthy();
+    expect(rowOf("Open 8 to 3")).toBeDefined();
+  });
+
+  it("says when it shows only the newest of more claims than it reads", async () => {
+    vi.spyOn(api, "memory").mockImplementation(async () => ({ facts: facts.map((f) => ({ ...f })), tags: [], total: 7200 }));
+    await page();
+    expect(screen.getByText("Showing the newest 4 of 7,200")).toBeTruthy();
   });
 
   it("says a partial bulk pin as it went, with Undo for only the one that changed", async () => {

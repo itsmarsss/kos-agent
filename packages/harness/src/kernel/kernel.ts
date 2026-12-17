@@ -32,6 +32,8 @@ const BROWSER_STRICT = ["browser.eval", "browser.handoff"];
 /** A tab nobody has used this long is closed; checked this often. */
 const IDLE_TAB_MS = 20 * 60_000;
 const IDLE_SWEEP_MS = 5 * 60_000;
+/** How often held forgets are looked at: well inside their two-minute hold. */
+const FORGET_SWEEP_MS = 30_000;
 /** How often the undo journal is swept for turns past the owner's window. */
 const UNDO_SWEEP_MS = 60 * 60_000;
 /** How often a wanted restart checks whether the host has gone idle. */
@@ -104,7 +106,7 @@ import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
 import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
-import { GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
+import { FORGET_HOLD_MS, GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
 import { MATCHED_LIMIT, STANDING_LIMIT, withStanding } from "../memory/retriever.js";
 import { SCREEN_SUGGESTION, type Route, type Task } from "../models/router.js";
 import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
@@ -795,6 +797,7 @@ export class Kernel {
   private restartWanted: { since: number } | null = null;
   private restartPoll: ReturnType<typeof setInterval> | null = null;
   private expirySweep: ReturnType<typeof setInterval> | null = null;
+  private forgetSweep: ReturnType<typeof setInterval> | null = null;
 
   /** Called by bootKernel, which assembles the args; not meant for anyone else. */
   constructor(args: {
@@ -987,6 +990,10 @@ export class Kernel {
     this.supervisor = args.supervisor;
     this.loader = args.loader;
     this.events = args.events;
+    // Forgets held for their Undo: any whose hold ran out while KOS was down go at once, the rest as theirs do.
+    this.sweepForgotten();
+    this.forgetSweep = setInterval(() => this.sweepForgotten(), FORGET_SWEEP_MS);
+    this.forgetSweep.unref?.();
     this.mcp = args.mcp;
     this.connections = args.connections;
     this.calendar = args.calendar;
@@ -5631,6 +5638,16 @@ export class Kernel {
    * transcript is being written.
    */
   /** Forget turn journals older than the owner's undo window, at most hourly. */
+  /** Held forgets past their hold, forgotten for good, and the log lines they cited redacted, as a forget the owner asked for is. */
+  sweepForgotten(now = Date.now()): void {
+    try {
+      const evidence = this.facts.sweep(now - FORGET_HOLD_MS);
+      if (evidence.length) this.events.redact(evidence);
+    } catch (err) {
+      console.warn("[kernel] could not sweep held forgets:", err instanceof Error ? err.message : String(err));
+    }
+  }
+
   sweepUndo(now = Date.now()): void {
     if (now - this.undoSweptAt < UNDO_SWEEP_MS) return;
     this.undoSweptAt = now;
@@ -6895,6 +6912,8 @@ export class Kernel {
     if (this.idleSweep) clearInterval(this.idleSweep);
     if (this.expirySweep) clearInterval(this.expirySweep);
     this.expirySweep = null;
+    if (this.forgetSweep) clearInterval(this.forgetSweep);
+    this.forgetSweep = null;
     this.idleSweep = null;
     this.cancelRestart();
     this.browser.close();

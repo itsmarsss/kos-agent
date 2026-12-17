@@ -16,6 +16,7 @@ import { caller } from "./caller.js";
 
 import { readZip } from "../files/zip.js";
 import { crossSiteWrite, handleApiRequest, MEMORY_LIST_MAX, mentionsOf, withFrames } from "./server.js";
+import { FORGET_HOLD_MS } from "../memory/facts.js";
 
 const stub: Inference = {
   async generate() {
@@ -2359,6 +2360,34 @@ describe("handleApiRequest", () => {
     expect(kernel.facts.get("owner", "hours", "global")!.value).toBe("8 to 2");
     await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "hours" } });
     expect(kernel.facts.get("owner", "hours")).toBeUndefined();
+  });
+
+  it("holds a forget for its Undo: out of the owner's list, a caller's reads and recall at once, back on restore", async () => {
+    kernel.facts.upsert("owner", { key: "resume_target", value: "staff roles", kind: "fact", tags: ["career"] });
+    const { token } = kernel.callers.create("resume-ops", { readTags: ["career"] });
+    const asCaller = (sub: string) => handleApiRequest(kernel, { method: "GET", path: `/api/caller/${sub.split("?")[0]}`, url: `/api/caller/${sub}`, headers: { authorization: `Bearer ${token}` } }, { token: "dash" });
+    const held = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "resume_target", hold: true } });
+    expect(held.body).toMatchObject({ key: "resume_target", removed: true });
+    const list = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", url: "/api/memory?limit=50" });
+    expect(list.body).toMatchObject({ facts: [], total: 0 });
+    expect((await asCaller("memory/trace?key=resume_target")).status).toBe(404);
+    expect(((await asCaller("memory")).body as { claims: unknown[] }).claims).toEqual([]);
+    expect(kernel.facts.search("owner", "resume target staff roles")).toEqual([]);
+    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { key: "resume_target" } });
+    expect(back.body).toMatchObject({ restored: 1, kept: [] });
+    expect((await asCaller("memory/trace?key=resume_target")).status).toBe(200);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { key: "resume_target" } })).status).toBe(404);
+  });
+
+  it("sweeps a forget whose hold ran out while KOS was down as it boots, and redacts what it cited", async () => {
+    const said = kernel.events.append({ userId: "owner", role: "owner", text: "My dentist is Dr Lee.", caller: "kos" });
+    kernel.facts.upsert("owner", { key: "dentist", value: "Dr Lee", kind: "fact", evidence: [said] });
+    kernel.facts.hold("owner", "dentist");
+    kernel.workspace.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE key = 'dentist'`).run(Date.now() - FORGET_HOLD_MS - 1);
+    kernel.close();
+    kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+    expect(kernel.workspace.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE key = 'dentist'`).get()).toEqual({ n: 0 });
+    expect(kernel.events.get(said)!.text).toBe("[forgotten]");
   });
 
   it("reads past the usual 500 claims for the Memory page, to its own ceiling", async () => {

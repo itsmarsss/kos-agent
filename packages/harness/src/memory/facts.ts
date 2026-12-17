@@ -65,7 +65,6 @@ CREATE TABLE IF NOT EXISTS memory_claims (
   last_used_at INTEGER,
   use_count INTEGER NOT NULL DEFAULT 0
 );
-CREATE UNIQUE INDEX IF NOT EXISTS memory_claims_current ON memory_claims (user_id, scope, key) WHERE superseded_at IS NULL;
 CREATE INDEX IF NOT EXISTS memory_claims_key ON memory_claims (user_id, key);
 CREATE TABLE IF NOT EXISTS memory_evidence (
   claim_id INTEGER NOT NULL,
@@ -106,9 +105,13 @@ interface Row {
   supersedes: number | null;
   last_used_at: number | null;
   use_count: number;
+  forgotten_at: number | null;
 }
 
 export const GLOBAL_SCOPE = "global";
+
+/** How long a forget asked with `hold` waits for its Undo before it is for good. */
+export const FORGET_HOLD_MS = 2 * 60_000;
 
 /** A forgotten key as its tombstone keeps it: a hash, so what was forgotten is not kept to say it was. */
 function forgottenHash(userId: string, key: string, scope: ClaimScope): string {
@@ -297,7 +300,24 @@ export class FactsStore {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    this.ensureHold();
     this.migrateFacts();
+  }
+
+  /**
+   * A forget held for its Undo (`hold`): the column it is marked by, and the
+   * one current claim per key and scope counting only claims not held, so the
+   * key can be said again while the forget waits. Safe to run on every open.
+   */
+  private ensureHold(): void {
+    const columns = new Set((this.db.prepare(`PRAGMA table_info(memory_claims)`).all() as { name: string }[]).map((c) => c.name));
+    if (!columns.has("forgotten_at")) this.db.exec(`ALTER TABLE memory_claims ADD COLUMN forgotten_at INTEGER`);
+    const index = this.db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'memory_claims_current'`).get() as { sql: string } | undefined;
+    if (index?.sql.includes("forgotten_at")) return;
+    this.db.transaction(() => {
+      this.db.exec(`DROP INDEX IF EXISTS memory_claims_current`);
+      this.db.exec(`CREATE UNIQUE INDEX memory_claims_current ON memory_claims (user_id, scope, key) WHERE superseded_at IS NULL AND forgotten_at IS NULL`);
+    })();
   }
 
   /** An older workspace's memory_facts become the first claims, once. The old table stays. */
@@ -372,7 +392,7 @@ export class FactsStore {
 
   private current(userId: string, key: string, scope: ClaimScope): Fact | undefined {
     const row = this.db.prepare(
-      `SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND superseded_at IS NULL`,
+      `SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND superseded_at IS NULL AND forgotten_at IS NULL`,
     ).get(userId, key, scope) as Row | undefined;
     return row ? toFact(row) : undefined;
   }
@@ -381,25 +401,26 @@ export class FactsStore {
   get(userId: string, key: string, scope?: ClaimScope): Fact | undefined {
     if (scope) return this.current(userId, key, scope);
     const row = this.db.prepare(
-      `SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND superseded_at IS NULL
+      `SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND superseded_at IS NULL AND forgotten_at IS NULL
        ORDER BY CASE WHEN scope = 'global' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1`,
     ).get(userId, key) as Row | undefined;
     return row ? toFact(row) : undefined;
   }
 
   /**
-   * Every current claim, newest first, in the scopes given or all of them.
+   * Every current claim, newest first, in the scopes given or all of them,
+   * the newest `limit` when one is given (-1, the default, is no limit).
    * No list is every scope; an empty list is none: a guest with no project
    * reads nothing of the owner's.
    */
-  all(userId: string, scopes?: ClaimScope[]): Fact[] {
+  all(userId: string, scopes?: ClaimScope[], limit = -1): Fact[] {
     if (scopes?.length === 0) return [];
     const rows = scopes
       ? (this.db.prepare(
-          `SELECT * FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND scope IN (${scopes.map(() => "?").join(",")})
-           ORDER BY updated_at DESC`,
-        ).all(userId, ...scopes) as Row[])
-      : (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL ORDER BY updated_at DESC`).all(userId) as Row[]);
+          `SELECT * FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND forgotten_at IS NULL AND scope IN (${scopes.map(() => "?").join(",")})
+           ORDER BY updated_at DESC LIMIT ?`,
+        ).all(userId, ...scopes, limit) as Row[])
+      : (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND forgotten_at IS NULL ORDER BY updated_at DESC LIMIT ?`).all(userId, limit) as Row[]);
     return rows.map(toFact);
   }
 
@@ -461,7 +482,7 @@ export class FactsStore {
 
   /** Every claim ever made under a key, any scope, oldest first. */
   history(userId: string, key: string): Fact[] {
-    return (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? ORDER BY created_at, id`).all(userId, key) as Row[]).map(toFact);
+    return (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NULL ORDER BY created_at, id`).all(userId, key) as Row[]).map(toFact);
   }
 
   /** Where a claim came from and what it replaced. */
@@ -555,7 +576,7 @@ export class FactsStore {
     const rows = this.db.prepare(
       `SELECT r.id, r.action, r.actor, r.at, r.detail, c.key, c.scope, c.value FROM memory_revisions r
        JOIN memory_claims c ON c.id = r.claim_id
-       WHERE c.user_id = ? AND r.action IN ('supersede', 'merge', 'archive')
+       WHERE c.user_id = ? AND c.forgotten_at IS NULL AND r.action IN ('supersede', 'merge', 'archive')
        ORDER BY r.id DESC LIMIT ?`,
     ).all(userId, limit) as { id: number; action: MemoryChange["action"]; actor: string | null; at: number; detail: string | null; key: string; scope: string; value: string }[];
     return rows.map((r) => ({
@@ -666,7 +687,11 @@ export class FactsStore {
       ? this.db.prepare(`SELECT id FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ?`).all(userId, key, scope)
       : this.db.prepare(`SELECT id FROM memory_claims WHERE user_id = ? AND key = ?`).all(userId, key)) as { id: number }[];
     if (rows.length === 0) return { removed: false, evidence: [] };
-    const ids = rows.map((r) => r.id);
+    return { removed: true, evidence: this.purge(userId, key, rows.map((r) => r.id)) };
+  }
+
+  /** Claims gone for good, by id, under one key: their evidence links and revisions with them, a tombstone per scope. Returns the log events they cited. */
+  private purge(userId: string, key: string, ids: readonly number[]): number[] {
     const marks = ids.map(() => "?").join(",");
     const evidence = (this.db.prepare(`SELECT DISTINCT event_id FROM memory_evidence WHERE claim_id IN (${marks})`).all(...ids) as { event_id: number }[]).map((r) => r.event_id);
     const scopes = (this.db.prepare(`SELECT DISTINCT scope FROM memory_claims WHERE id IN (${marks})`).all(...ids) as { scope: string }[]).map((r) => r.scope);
@@ -679,6 +704,57 @@ export class FactsStore {
       this.db.prepare(`DELETE FROM memory_revisions WHERE claim_id IN (${marks})`).run(...ids);
       this.db.prepare(`DELETE FROM memory_claims WHERE id IN (${marks})`).run(...ids);
     })();
-    return { removed: true, evidence };
+    return evidence;
+  }
+
+  /**
+   * Forget, held for its Undo: every claim ever made under the key, in the
+   * scope given or all of them, is marked at once, and from that moment no
+   * read offers it (recall, standing, pins, tags, trace, callers, devices).
+   * `restore` takes the mark off within the hold; `sweep` forgets it for good
+   * after. Returns how many claims were marked.
+   */
+  hold(userId: string, key: string, scope?: ClaimScope): number {
+    const at = this.now();
+    const info = scope
+      ? this.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NULL`).run(at, userId, key, scope)
+      : this.db.prepare(`UPDATE memory_claims SET forgotten_at = ? WHERE user_id = ? AND key = ? AND forgotten_at IS NULL`).run(at, userId, key);
+    return info.changes;
+  }
+
+  /**
+   * Take a held forget back. A scope where the key was said again meanwhile
+   * keeps the new claim: the held one stays held, for the sweep, and its
+   * scope is named in `kept`.
+   */
+  restore(userId: string, key: string, scope?: ClaimScope): { restored: number; kept: ClaimScope[] } {
+    const held = (scope
+      ? this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND forgotten_at IS NOT NULL`).all(userId, key, scope)
+      : this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NOT NULL`).all(userId, key)) as Row[];
+    const kept = [...new Set(held.filter((r) => r.superseded_at === null && this.current(userId, key, r.scope)).map((r) => r.scope))];
+    const back = held.filter((r) => !kept.includes(r.scope));
+    const clear = this.db.prepare(`UPDATE memory_claims SET forgotten_at = NULL WHERE id = ?`);
+    this.db.transaction(() => {
+      for (const r of back) clear.run(r.id);
+    })();
+    return { restored: back.length, kept };
+  }
+
+  /** Held forgets older than `before`, forgotten for good. Returns the log events they cited, for the log to redact. */
+  sweep(before: number): number[] {
+    const rows = this.db.prepare(`SELECT id, user_id, key FROM memory_claims WHERE forgotten_at IS NOT NULL AND forgotten_at <= ?`).all(before) as { id: number; user_id: string; key: string }[];
+    const byKey = new Map<string, { userId: string; key: string; ids: number[] }>();
+    for (const r of rows) {
+      const k = `${r.user_id}\u0000${r.key}`;
+      const group = byKey.get(k) ?? { userId: r.user_id, key: r.key, ids: [] };
+      group.ids.push(r.id);
+      byKey.set(k, group);
+    }
+    return [...byKey.values()].flatMap((g) => this.purge(g.userId, g.key, g.ids));
+  }
+
+  /** How many current claims there are: the Memory page says so when it reads fewer. */
+  count(userId: string): number {
+    return (this.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND forgotten_at IS NULL`).get(userId) as { n: number }).n;
   }
 }

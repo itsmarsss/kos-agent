@@ -72,7 +72,7 @@ import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
 import { mayRead } from "../memory/callers.js";
-import { GLOBAL_SCOPE, callerScope, type Fact } from "../memory/facts.js";
+import { FORGET_HOLD_MS, GLOBAL_SCOPE, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
 import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
@@ -3421,8 +3421,10 @@ export async function handleApiRequest(
     const raw = Number(queryParams(req.url).get("limit"));
     const limit = Number.isFinite(raw) && raw >= 1 ? Math.min(MEMORY_LIST_MAX, Math.floor(raw)) : 200;
     return ok({
-      facts: kernel.facts.all(kernel.profile.ownerId).slice(0, limit),
+      facts: kernel.facts.all(kernel.profile.ownerId, undefined, limit),
       tags: kernel.facts.tags(kernel.profile.ownerId),
+      // How many there are in all, so a page that reads fewer says so.
+      total: kernel.facts.count(kernel.profile.ownerId),
     });
   }
 
@@ -3469,10 +3471,24 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/memory/delete") {
     const key = typeof body.key === "string" ? body.key : "";
     if (!key) return { status: 400, body: { error: "key required" } };
+    // Held for its Undo: out of every read at once, forgotten for good by the sweep once the hold is over.
+    if (body.hold === true) {
+      const held = kernel.facts.hold(kernel.profile.ownerId, key, scopeOf(body));
+      return ok({ key, removed: held > 0, until: Date.now() + FORGET_HOLD_MS });
+    }
     // A scope forgets the claim there; none forgets the key everywhere, as it always has.
     const gone = kernel.facts.delete(kernel.profile.ownerId, key, scopeOf(body));
     if (gone.evidence.length) kernel.events.redact(gone.evidence);
     return ok({ key, removed: gone.removed, redactedEvents: gone.evidence.length });
+  }
+
+  /** A held forget taken back within its hold; a scope where the key was said again since keeps the new claim. */
+  if (method === "POST" && path === "/api/memory/restore") {
+    const key = typeof body.key === "string" ? body.key : "";
+    if (!key) return { status: 400, body: { error: "key required" } };
+    const back = kernel.facts.restore(kernel.profile.ownerId, key, scopeOf(body));
+    if (back.restored === 0 && back.kept.length === 0) return { status: 404, body: { error: "nothing held under that name: it may be forgotten for good already" } };
+    return ok({ key, ...back });
   }
 
   /** What the extractor has not read yet, and whether it is on. */

@@ -34,7 +34,7 @@ import { capWords } from "./blobstate.js";
 import { claimId, claimShown, fromWords, groupBySubject, lineOf, placeWords, splitTags, subjectOf, trustOf, usedWords, type ClaimFilter, type Subject } from "./claims.js";
 import { useCreateParam, useHashParam } from "./hashparams.js";
 import { DecisionBlock, SettledAndChanges } from "./memorydecide.js";
-import { useHeldForget } from "./memoryforget.js";
+import { renameUndo, useForget } from "./memoryforget.js";
 import { ClaimPane, leadOf, type PaneDraft } from "./memorypane.js";
 import { NewClaim } from "./NewClaim.js";
 import { hrefFor } from "./routes.js";
@@ -47,10 +47,10 @@ import { Select } from "./Select.js";
  * then a group per subject, its pinned claims first, a row each: the claim,
  * who said it, whether it is the owner's own word, how often it is used. A
  * row opens its pane (where it applies, its trust, where it came from, what
- * it said before); e edits it in place; p pins it; Delete forgets it, held
- * for the toast's Undo. Chosen rows are pinned, tagged or forgotten at once.
- * One state for row, pane and page: the claims as last read, less those
- * held on their way out.
+ * it said before); e edits it in place; p pins it; Delete forgets it, KOS
+ * holding the forget for the toast's Undo. Chosen rows are pinned, tagged or
+ * forgotten at once. One state for row, pane and page: the claims as last
+ * read, less those on their way out.
  */
 
 export interface MemoryClaimsProps {
@@ -67,6 +67,8 @@ export interface MemoryClaimsProps {
 
 /** The most claims read at once: the host's ceiling for this page. */
 const READ_MOST = 5000;
+/** How old the claims may be when the window comes back before they are read again. */
+const STALE_MS = 30_000;
 /** Rows a subject shows before "Show more": a few at rest, more under a filter, never thousands at once. */
 const FIRST = 8;
 const FIRST_FILTERED = 20;
@@ -96,10 +98,12 @@ async function each(claims: readonly FactRow[], work: (f: FactRow) => Promise<un
 }
 
 /** The last claims read, kept across mounts: coming back to Memory shows them while the fetch refreshes them. */
-let remembered: { facts: FactRow[]; tags: string[] } | null = null;
+let remembered: { facts: FactRow[]; tags: string[]; total: number } | null = null;
 
 export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: MemoryClaimsProps): ReactElement {
   const [facts, setFacts] = useState<FactRow[] | null>(remembered?.facts ?? null);
+  /** How many claims there are in all: more than were read, and the page says it shows the newest. */
+  const [total, setTotal] = useState(remembered?.total ?? 0);
   const [tags, setTags] = useState<string[]>(remembered?.tags ?? []);
   const [pending, setPending] = useState<ReviewItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -128,12 +132,16 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   const mode = usePaneMode();
   useCreateParam(() => setAdding(true));
 
+  /** When the claims were last read: coming back to the window reads them again only once that is a while ago. */
+  const read = useRef(0);
   const load = useCallback(async (): Promise<void> => {
     try {
       const r = await api.memory(READ_MOST);
-      remembered = { facts: r.facts, tags: r.tags };
+      read.current = Date.now();
+      remembered = { facts: r.facts, tags: r.tags, total: r.total ?? r.facts.length };
       setFacts(r.facts);
       setTags(r.tags);
+      setTotal(r.total ?? r.facts.length);
       setError(null);
     } catch (err) {
       setError(errorWords(err instanceof Error ? err.message : String(err)));
@@ -147,19 +155,19 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     await Promise.all([load(), loadReview()]);
     onChanged();
   }, [load, loadReview, onChanged]);
-  // Read on arrival and whenever the window comes back: a chat may have taught KOS something meanwhile.
+  // Read on arrival, and when the window comes back after a while: a chat may have taught KOS something meanwhile.
   useEffect(() => {
     void load();
     void loadReview();
     const again = (): void => {
-      if (document.visibilityState !== "hidden") void load();
+      if (document.visibilityState !== "hidden" && Date.now() - read.current > STALE_MS) void load();
     };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [load, loadReview]);
 
-  const { held, forget } = useHeldForget(reload);
-  const visible = useMemo(() => (facts ?? []).filter((f) => !held.has(claimId(f))), [facts, held]);
+  const { leaving, forget } = useForget(reload);
+  const visible = useMemo(() => (facts ?? []).filter((f) => !leaving.has(claimId(f))), [facts, leaving]);
   const byId = useMemo(() => new Map(visible.map((f) => [claimId(f), f])), [visible]);
   const q = useMemo(() => ({ filter, tag, words: query, only }), [filter, tag, query, only]);
   const groups = useMemo(() => groupBySubject(visible.filter((f) => claimShown(f, q)), projectNames), [visible, q, projectNames]);
@@ -294,7 +302,11 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     }
   };
 
-  /** The pane's form: a changed name is a new claim, written first, then the old one forgotten, so a failure loses nothing. */
+  /**
+   * The pane's form: a changed name is a new claim, written first, then the
+   * old name's forget held, so a failure loses nothing and Undo puts the old
+   * name back.
+   */
   const savePane = async (f: FactRow, draft: PaneDraft): Promise<void> => {
     const key = draft.key.trim();
     const value = draft.value.trim();
@@ -302,12 +314,14 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     setBusy(true);
     try {
       const saved = await api.saveMemory(key, value, draft.kind, splitTags(draft.tags), f.scope);
-      if (key !== f.key) await api.deleteMemory(f.key, f.scope);
+      const renamed = key !== f.key;
+      if (renamed) await api.holdForget(f.key, f.scope);
       setPaneEdit(null);
       await reload();
       setShown(claimId(saved));
       setCurrent(claimId(saved));
-      toast.success(`Saved “${lineOf(value, 60)}”`);
+      if (renamed) toast.success(`Renamed ${capWords(f.key, 40)} to ${capWords(key, 40)}`, { action: { label: "Undo", run: () => void renameUndo(f, saved, reload) } });
+      else toast.success(`Saved “${lineOf(value, 60)}”`);
     } catch (err) {
       toast.error(err);
     } finally {
@@ -417,7 +431,8 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     ["preference", <>Preferences <Count n={counts.preference} /></>, "How you want things done"],
     ["decide", <>To decide <Count n={pending.length} /></>, "What KOS could not settle alone"],
   ];
-  const subjectSelect = tags.length > 0 && (
+  // On a phone the chips and the sub-pages are the row: a subject is a tag in a claim's page, one press away, and the select shows once one is chosen.
+  const subjectSelect = tags.length > 0 && (mode !== "page" || tag !== null) && (
     <Select
       className="mem-subject"
       label="Subject"
@@ -431,8 +446,11 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     <Tag title="The claims a turn was given from memory" remove={{ label: "Show every claim", onRemove: clear }}>
       Recalled for a turn
     </Tag>
+  ) : total > (facts?.length ?? 0) ? (
+    // More than one read holds: said wherever the bar is, so a missing claim is never a mystery.
+    `Showing the newest ${(facts?.length ?? 0).toLocaleString("en")} of ${total.toLocaleString("en")}`
   ) : mode === "beside" && filter !== "decide" ? (
-    `${shownCount.toLocaleString("en")} ${shownCount === 1 ? "claim" : "claims"}${facts?.length === READ_MOST ? ", the newest" : ""}`
+    `${shownCount.toLocaleString("en")} ${shownCount === 1 ? "claim" : "claims"}`
   ) : undefined;
 
   const chosen = visible.filter((f) => choice.chosen.has(claimId(f)));

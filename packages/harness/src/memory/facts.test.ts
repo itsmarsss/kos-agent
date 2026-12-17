@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
-import { FactsStore, stem } from "./facts.js";
+import { FactsStore, FORGET_HOLD_MS, stem } from "./facts.js";
 
 describe("FactsStore", () => {
   let root: string;
@@ -22,6 +22,70 @@ describe("FactsStore", () => {
   afterEach(() => {
     ws.close();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  describe("a forget held for its Undo", () => {
+    const seed = (): void => {
+      facts.upsert("u1", { key: "hours", value: "Open 8 to 2.", kind: "fact", tags: ["bakery"], pinned: true, evidence: [7] });
+      facts.upsert("u1", { key: "hours", value: "Open 8 to 3 in December.", kind: "fact", scope: "project:bakery", trust: "agent", evidence: [8] });
+      facts.upsert("u1", { key: "city", value: "Toronto.", kind: "fact" });
+    };
+
+    it("takes the claims out of every read at once, in the scope named", () => {
+      seed();
+      expect(facts.hold("u1", "hours", "global")).toBe(1);
+      expect(facts.get("u1", "hours", "global")).toBeUndefined();
+      expect(facts.get("u1", "hours")!.scope).toBe("project:bakery");
+      expect(facts.all("u1").map((f) => f.key).sort()).toEqual(["city", "hours"]);
+      expect(facts.pinned("u1")).toEqual([]);
+      expect(facts.standing("u1", ["global"]).map((f) => f.key)).not.toContain("hours");
+      expect(facts.search("u1", "open hours", 10, { scopes: ["global"] })).toEqual([]);
+      expect(facts.tags("u1")).toEqual([]);
+      expect(facts.history("u1", "hours").map((f) => f.scope)).toEqual(["project:bakery"]);
+      expect(facts.count("u1")).toBe(2);
+      // Held, the key can be said again in its scope.
+      facts.upsert("u1", { key: "hours", value: "Open 9 to 2.", kind: "fact" });
+      expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
+    });
+
+    it("comes back whole on restore within the hold, unless the key was said again in its scope", () => {
+      seed();
+      facts.hold("u1", "hours");
+      expect(facts.restore("u1", "hours")).toEqual({ restored: 2, kept: [] });
+      expect(facts.get("u1", "hours", "global")).toMatchObject({ value: "Open 8 to 2.", pinned: true, tags: ["bakery"] });
+      expect(facts.get("u1", "hours", "project:bakery")!.trust).toBe("agent");
+      facts.hold("u1", "hours", "global");
+      facts.upsert("u1", { key: "hours", value: "Open 9 to 2.", kind: "fact" });
+      expect(facts.restore("u1", "hours", "global")).toEqual({ restored: 0, kept: ["global"] });
+      expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
+    });
+
+    it("is forgotten for good by the sweep once the hold is over, its evidence handed back to redact, and not before", () => {
+      seed();
+      facts.hold("u1", "hours", "project:bakery");
+      clock += FORGET_HOLD_MS - 1;
+      expect(facts.sweep(clock - FORGET_HOLD_MS)).toEqual([]);
+      expect(facts.restore("u1", "hours", "project:bakery").restored).toBe(1);
+      facts.hold("u1", "hours", "project:bakery");
+      clock += FORGET_HOLD_MS;
+      expect(facts.sweep(clock - FORGET_HOLD_MS)).toEqual([8]);
+      expect(facts.restore("u1", "hours", "project:bakery")).toEqual({ restored: 0, kept: [] });
+      expect(facts.get("u1", "hours", "global")!.value).toBe("Open 8 to 2.");
+      expect(facts.lastChange("u1", "hours", "project:bakery")).toBe(clock);
+    });
+
+    it("adds its column and index to a workspace from before, once, however often it opens", () => {
+      seed();
+      ws.db.exec(`DROP INDEX memory_claims_current; CREATE UNIQUE INDEX memory_claims_current ON memory_claims (user_id, scope, key) WHERE superseded_at IS NULL`);
+      const again = new FactsStore(ws.db, () => clock);
+      new FactsStore(ws.db, () => clock);
+      const index = ws.db.prepare(`SELECT sql FROM sqlite_master WHERE name = 'memory_claims_current'`).get() as { sql: string };
+      expect(index.sql).toContain("forgotten_at IS NULL");
+      again.hold("u1", "city");
+      again.upsert("u1", { key: "city", value: "Montreal.", kind: "fact" });
+      expect(again.get("u1", "city")!.value).toBe("Montreal.");
+    });
+
   });
 
   it("keeps the owner's standing preferences in every turn, matched or not, and pinned entries before them", () => {
