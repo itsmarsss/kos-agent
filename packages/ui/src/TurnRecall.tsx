@@ -158,10 +158,12 @@ function memoryHref(recalled: Recall): string {
   return recalled.facts.length === 0 ? `${base}?tab=log` : `${base}?tab=claims&ids=${recalled.facts.map((f) => f.id).join(",")}`;
 }
 
-export function TurnRecall({ recalled, kept }: {
+export function TurnRecall({ recalled, kept, meter }: {
   recalled: Recall;
   /** How full the chat's memory is, in words: said in the panel, for a composer too narrow for the meter (styles.css). */
   kept?: string | undefined;
+  /** The chat's memory nearly full or full: a dot on the chip where the meter has no room (styles.css), and in its name. */
+  meter?: "high" | "full" | undefined;
 }): ReactElement | null {
   // Open for the recall it was opened on: the next turn's, or none, shuts it.
   const [openAt, setOpenAt] = useState<number | null>(null);
@@ -178,13 +180,17 @@ export function TurnRecall({ recalled, kept }: {
 
   const facts = recalled.facts.length;
   const moments = recalled.events.length;
+  const meterWords = meter === "full" ? "chat memory full" : meter === "high" ? "chat memory nearly full" : "";
+  const dot = meter ? <span className="recall-meter" data-meter={meter} aria-hidden="true" /> : null;
   if (facts === 0 && moments === 0) {
     return (
-      <span className="recall recall--none" title="Nothing in memory matched the last message.">
+      <span className="recall recall--none" title={`Nothing in memory matched the last message.${meterWords ? ` The ${meterWords}.` : ""}`}>
         <MemoryGlyph />
         <span className="sr-only">Memory: </span>
         <span className="recall-words">nothing matched</span>
         <span className="recall-count" aria-hidden="true">0</span>
+        {meterWords && <span className="sr-only">, {meterWords}</span>}
+        {dot}
       </span>
     );
   }
@@ -200,12 +206,13 @@ export function TurnRecall({ recalled, kept }: {
         aria-haspopup="dialog"
         onClick={() => (open ? close() : setOpenAt(recalled.at))}
         title={`What KOS remembered for your last message: ${counts}. Press to see them.`}
-        aria-label={`Memory: ${counts}`}
+        aria-label={`Memory: ${counts}${meterWords ? `, ${meterWords}` : ""}`}
       >
         <MemoryGlyph />
         {/* In a narrow composer the chip is its glyph and the total (styles.css); the counts stay in its name and title. */}
         <span className="recall-words">{counts}</span>
         <span className="recall-count" aria-hidden="true">{facts + moments}</span>
+        {dot}
       </button>
       {open && createPortal(<RecallPanel recalled={recalled} counts={counts} kept={kept} anchor={chip} wrap={wrap} pop={pop} onClose={close} onLeave={leave} />, document.body)}
     </div>

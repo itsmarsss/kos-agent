@@ -75,7 +75,7 @@ export function ContextMeter({
   const over = byChars > 1 || byExchanges > 1;
   const level = fraction > 0.85 ? " is-high" : "";
   const kept = `Chat memory ${over ? "full" : `${Math.round(fraction * 100)}% used`} · ${Math.min(exchanges, maxExchanges)} of ${maxExchanges} messages`;
-  const recall = use.recalled ? <TurnRecall recalled={use.recalled} kept={kept} /> : null;
+  const recall = use.recalled ? <TurnRecall recalled={use.recalled} kept={kept} meter={over ? "full" : level ? "high" : undefined} /> : null;
 
   const window = use.window;
   const windowPart =

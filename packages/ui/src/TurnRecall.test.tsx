@@ -69,6 +69,15 @@ describe("what the last turn was given from memory", () => {
     expect(within(dialog).getByRole("link", { name: "Open in Memory" }).getAttribute("href")).toBe("#/memory?tab=claims&ids=1,2,3,4");
   });
 
+  it("carries a full chat memory on its chip, where a narrow composer has no room for the meter", () => {
+    render(<TurnRecall recalled={school} kept="Chat memory full · 40 of 40 messages" meter="full" />);
+    const chip = screen.getByRole("button", { name: /^Memory:/ });
+    expect(chip.getAttribute("aria-label")).toBe("Memory: 4 things it knows · 1 past note, chat memory full");
+    expect(chip.querySelector('.recall-meter[data-meter="full"]')).not.toBeNull();
+    fireEvent.click(chip);
+    expect(within(screen.getByRole("dialog")).getByText("Chat memory full · 40 of 40 messages")).toBeTruthy();
+  });
+
   it("groups pinned first, then the project, everywhere and the moments", () => {
     expect(groupRecall(school).map((g) => [g.label, g.items.length])).toEqual([
       ["Pinned", 1],

@@ -2881,6 +2881,7 @@ li:hover .chats-more,
 @container (max-width: 30rem) {
   .composer-box .sheet-composer-bar { gap: 0.25rem; }
   .sheet-composer-bar > .ctx:has(+ .recall) { display: none; }
+  .sheet-composer-bar .recall-meter { display: inline-block; }
   .sheet-composer-bar > :is(.mode-chip, .recall) { flex: none; }
   .sheet-composer-bar > .composer-spacer { display: none; }
   .sheet-composer-bar .mode-chip[data-mode="ask"] .mode-chip-more { display: none; }
@@ -5607,6 +5608,9 @@ a.health {
 .recall-sub .chip-ref { max-width: 100%; }
 .recall-sub .chip-label { overflow-wrap: anywhere; }
 .recall-kept { margin: 0; color: var(--faint); font-size: var(--text-sm); }
+/* The meter's state on the memory chip, shown only where the meter itself has no room (the composer's container query). */
+.recall-meter { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.recall-meter[data-meter="full"] { background: var(--warn); }
 .recall-open { margin-left: auto; color: var(--accent); font-size: var(--text-sm); text-decoration: none; }
 .recall-open:hover { text-decoration: underline; }
 .recall-find { flex: none; max-width: none; height: 1.9rem; }
