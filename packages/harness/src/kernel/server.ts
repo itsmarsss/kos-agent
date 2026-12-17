@@ -3441,6 +3441,16 @@ export async function handleApiRequest(
     return ok(updated);
   }
 
+  /** Whether memory changed since a page last read it: a mark it compares, read often and cheaply. */
+  if (method === "GET" && path === "/api/memory/stamp") {
+    return ok({ stamp: kernel.facts.stamp(kernel.profile.ownerId) });
+  }
+
+  /** The forgets still in their hold, so a page opened again can offer their Undo. */
+  if (method === "GET" && path === "/api/memory/held") {
+    return ok({ held: kernel.facts.holds(kernel.profile.ownerId, Date.now() - FORGET_HOLD_MS, FORGET_HOLD_MS) });
+  }
+
   if (method === "POST" && path === "/api/memory") {
     const key = typeof body.key === "string" ? body.key.trim() : "";
     const value = typeof body.value === "string" ? body.value : "";
@@ -3452,6 +3462,10 @@ export async function handleApiRequest(
       ? (body.tags as unknown[]).filter((t): t is string => typeof t === "string")
       : undefined;
     const scope = scopeOf(body) ?? "global";
+    // An edit says which claim it began from: one forgotten or changed elsewhere since is not written back over.
+    if (typeof body.was === "number" && kernel.facts.get(kernel.profile.ownerId, key, scope)?.id !== body.was) {
+      return { status: 409, body: { error: "This was forgotten or changed elsewhere; reload" } };
+    }
     return ok(
       kernel.facts.upsert(
         kernel.profile.ownerId,
@@ -3512,7 +3526,7 @@ export async function handleApiRequest(
     const tags = tagsOf(body.tags);
     if (typeof tags === "string") return { status: 400, body: { error: tags } };
     const updated = kernel.facts.setTags(kernel.profile.ownerId, key, tags, scopeOf(body));
-    if (!updated) return { status: 404, body: { error: "not found" } };
+    if (!updated) return { status: 404, body: { error: "It was already forgotten, or renamed elsewhere" } };
     return ok(updated);
   }
 

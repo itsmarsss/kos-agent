@@ -2412,6 +2412,19 @@ describe("handleApiRequest", () => {
     expect(kernel.facts.get("owner", "career.target")).toBeUndefined();
   });
 
+  it("lists the forgets still in their hold, moves its stamp on any change, and refuses an edit begun from a claim changed since", async () => {
+    const get = async (path: string) => (await handleApiRequest(kernel, { method: "GET", path })).body as Record<string, unknown>;
+    const made = kernel.facts.upsert("owner", { key: "city", value: "Toronto", kind: "fact" });
+    const before = (await get("/api/memory/stamp")).stamp;
+    const held = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/delete", body: { key: "city", hold: true } });
+    expect((await get("/api/memory/stamp")).stamp).not.toBe(before);
+    expect((await get("/api/memory/held")).held).toEqual([{ hold: (held.body as { hold: number }).hold, key: "city", scope: "global", value: "Toronto", until: expect.any(Number) }]);
+    kernel.facts.upsert("owner", { key: "city", value: "Montreal", kind: "fact" });
+    const stale = await handleApiRequest(kernel, { method: "POST", path: "/api/memory", body: { key: "city", value: "Ottawa", was: made.id } });
+    expect(stale).toMatchObject({ status: 409, body: { error: "This was forgotten or changed elsewhere; reload" } });
+    expect(kernel.facts.get("owner", "city")!.value).toBe("Montreal");
+  });
+
   it("takes tags of a sane length and count", async () => {
     kernel.facts.upsert("owner", { key: "k", value: "v", kind: "fact" });
     const tag = (tags: unknown[]) => handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "k", tags } });

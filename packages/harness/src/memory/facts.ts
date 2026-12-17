@@ -842,6 +842,40 @@ export class FactsStore {
     })();
   }
 
+  /**
+   * The forgets still in their hold, newest first: each hold's key, its
+   * place, the words it held and when the hold is over, so a page opened
+   * again can offer their Undo.
+   */
+  holds(userId: string, since: number, length: number): { hold: number; key: string; scope: ClaimScope; value: string; until: number }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT forgotten_hold AS hold, key, scope, value, forgotten_at AS at FROM memory_claims
+         WHERE user_id = ? AND forgotten_at > ? AND superseded_at IS NULL AND forgotten_hold IS NOT NULL ORDER BY forgotten_at DESC, id DESC`,
+      )
+      .all(userId, since) as { hold: number; key: string; scope: string; value: string; at: number }[];
+    return rows.map((r) => ({ hold: r.hold, key: r.key, scope: r.scope, value: r.value, until: r.at + length }));
+  }
+
+  /**
+   * A mark that moves whenever anything a page shows of memory changes: a
+   * claim written, restated, pinned, tagged, held, renamed or forgotten. A
+   * page asks for it often and reads the claims again only when it moved.
+   */
+  stamp(userId: string): string {
+    const row = this.db
+      .prepare(
+        `SELECT count(*) AS n, max(max(updated_at, coalesce(superseded_at, 0), coalesce(forgotten_at, 0))) AS at,
+           coalesce(max(id), 0) AS last, coalesce(sum(forgotten_hold), 0) AS holds, count(forgotten_at) AS held,
+           (SELECT coalesce(max(r.id), 0) FROM memory_revisions r) AS rev,
+           (SELECT count(*) FROM memory_forgotten WHERE user_id = ?) AS gone
+         FROM memory_claims WHERE user_id = ?`,
+      )
+      .get(userId, userId) as { n: number; at: number | null; last: number; holds: number; held: number; rev: number; gone: number };
+    // Each part moves with one kind of change, so two in the same millisecond still move it.
+    return [row.n, row.at ?? 0, row.last, row.holds, row.held, row.rev, row.gone].join(".");
+  }
+
   /** How many current claims there are: the Memory page says so when it reads fewer. */
   count(userId: string): number {
     return (this.db.prepare(`SELECT count(*) AS n FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND forgotten_at IS NULL`).get(userId) as { n: number }).n;
