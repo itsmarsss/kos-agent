@@ -281,8 +281,8 @@ dashboard's `touch.css`, loaded after its sheet; the sizes are `TOUCH` in
 fingertip does not scale with the density setting.
 
 - **Targets.** Nothing to press is under 44 square. Both button heights
-  (`--control-h`, `--control-h-sm`) become `--tap`; an icon button is a 44
-  circle; a row, a tab, a chip, a menu row and an option are at least 44
+  (`--control-h`, `--control-h-sm`) become `--tap` (on a phone, a 44 box
+  round a smaller drawing: below); an icon button is a 44 circle; a row, a tab, a chip, a menu row and an option are at least 44
   high. A mark that would break its line grown keeps its look: a switch, a
   disclosure chevron and a link in a line are a 44 box themselves, drawn as
   before inside it (a clear border or padding, taken back by as much
@@ -291,6 +291,16 @@ fingertip does not scale with the density setting.
   tile's corner, its 44 box over a corner of the picture, not half of it.
   A tap flashes nothing of the engine's own (`--tap-highlight`); the press
   is the answer.
+- **A finger's box, not a finger's pill.** On a phone (under 640 px) a
+  44 target is not drawn 44: a button is drawn 36 and a chip, the
+  composer's model, mode and memory and its Send 32, each with a 44 box
+  round it that nothing draws (`::after` in `touch.css`); a bare icon has
+  no pill at all, and the composer's sit 8 apart so no box reaches into
+  the next. Something that clips its words (a model's name) lets the box
+  out and cuts the words inside; a strip that scrolls sideways makes room
+  for the boxes and takes it back by as much margin. Fields and rows keep
+  their 44. A choice of a few in a menu (how long Auto lasts) is one
+  segmented control on one line.
 - **Fields.** Every field's words are at least 16, or iOS zooms the page in
   on focus and leaves it there. The one `!important` in the sheets.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
