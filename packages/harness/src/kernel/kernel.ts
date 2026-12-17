@@ -4245,7 +4245,6 @@ export class Kernel {
     return fork;
   }
 
-  /** What this chat's history holds that the owner did not write: its turns start tainted with it. */
   /**
    * An approved ask whose run failed, asked again from Runs: a copy waiting
    * on the owner, raised as any ask is (the dashboard, devices, Discord,
@@ -4262,6 +4261,7 @@ export class Kernel {
     return { action };
   }
 
+  /** What this chat's history holds that the owner did not write: its turns start tainted with it. */
   chatTaint(conversationId: string): TaintSource[] {
     return this.chatTaints.of(conversationId);
   }
