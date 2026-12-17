@@ -51,6 +51,21 @@ export interface EnqueueInput {
   targets?: AskTargets;
   /** The run whose call asked: an approved execution later is a step of it. */
   runId?: number;
+  /** How the asking turn judged the call, whatever the chat's mode: kept so a surface reads it as the turn did. */
+  assessed?: AskAssessed;
+}
+
+/**
+ * The asking turn's judgment of a call, kept on its ask whatever the chat's
+ * mode: why its rules put it beyond Auto (null for nothing), whether it
+ * reached past the turn's own folder, and what the page said of a checkout
+ * (null when not read or not one). Path rules read the turn's own home, which
+ * a later read outside the turn cannot.
+ */
+export interface AskAssessed {
+  beyond: string | null;
+  reached: boolean;
+  checkout: string | null;
 }
 
 export interface PendingAction {
@@ -108,6 +123,8 @@ export interface PendingAction {
   runId: number | null;
   /** The approved ask this one asks again (from Runs, after it failed); null for every other. */
   againOf: number | null;
+  /** The asking turn's judgment, as raised; null for an ask raised before it was kept, or outside a turn. */
+  assessed: AskAssessed | null;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -121,8 +138,9 @@ export interface DecidedHow {
  * answer gives up after the approval window; an ask nothing waits on (a
  * schedule's, a build's) stays in the inbox for its hours.
  */
-export function approvalExpiry(action: Pick<PendingAction, "requestedAt" | "waits">, windows: { approvalMinutes: number; approvalExpiryHours: number }): number {
-  return action.requestedAt + (action.waits ? windows.approvalMinutes * 60_000 : windows.approvalExpiryHours * 3_600_000);
+export function approvalExpiry(action: Pick<PendingAction, "requestedAt" | "waits">, windows: { approvalMinutes: number; approvalExpiryHours: number }, awaited = true): number {
+  // A turn that held for the answer and has since stopped no longer gives up on it: the ask keeps the inbox's hours.
+  return action.requestedAt + (action.waits && awaited ? windows.approvalMinutes * 60_000 : windows.approvalExpiryHours * 3_600_000);
 }
 
 const SCHEMA = `
@@ -173,13 +191,14 @@ interface Row {
   targets: string | null;
   run_id?: number | null;
   again_of?: number | null;
+  assessed: string | null;
 }
 
 /** The columns added since the table was first made, in the order they came. */
-const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of"] as const;
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of", "assessed"] as const;
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of, assessed`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -230,7 +249,23 @@ function toAction(row: Row): PendingAction {
     targets: targetsOf(row.targets),
     runId: row.run_id ?? null,
     againOf: row.again_of ?? null,
+    assessed: assessedOf(row.assessed),
   };
+}
+
+/** A stored judgment, read back: of its shape, or none. */
+function assessedOf(stored: string | null): AskAssessed | null {
+  if (!stored) return null;
+  try {
+    const v = JSON.parse(stored) as Partial<AskAssessed>;
+    if (!v || typeof v !== "object" || typeof v.reached !== "boolean") return null;
+    // Anything but a reason or a plain null is not a judgment that found nothing: read as one that could not be read.
+    const beyond = v.beyond === null ? null : typeof v.beyond === "string" ? v.beyond : "its judgment could not be read";
+    const checkout = v.checkout === null || v.checkout === undefined ? null : typeof v.checkout === "string" ? v.checkout : "its page could not be read";
+    return { beyond, reached: v.reached, checkout };
+  } catch {
+    return null;
+  }
 }
 
 /** Stored targets, read back: those of their shape, none when none are left. */
@@ -251,14 +286,17 @@ function targetsOf(stored: string | null): AskTargets | null {
   }
 }
 
-/** A stored taint, read back: none when there was none or it no longer parses. */
+/** What a stored taint reads as when it cannot be read back: still a taint, never none. */
+const UNREADABLE_TAINT: readonly TaintSource[] = Object.freeze([Object.freeze({ kind: "stored", where: "a record of what it read that KOS could not read back" })]);
+
+/** A stored taint read back; no taint only when none was stored, and one kept but unreadable (or of kinds no longer known) is still one. */
 function taintOf(stored: string | null): TaintSource[] | null {
   if (!stored) return null;
   try {
     const sources = readSources(JSON.parse(stored));
-    return sources.length ? sources : null;
+    return sources.length ? sources : [...UNREADABLE_TAINT];
   } catch {
-    return null;
+    return [...UNREADABLE_TAINT];
   }
 }
 
@@ -366,6 +404,9 @@ export class ApprovalQueue {
       if (!columns.has("again_of")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN again_of INTEGER`);
       }
+      if (!columns.has("assessed")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN assessed TEXT`);
+      }
     }).immediate();
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
@@ -384,8 +425,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -411,6 +452,7 @@ export class ApprovalQueue {
         input.heldByTaint === true ? 1 : 0,
         input.targets ? (this.secrets ? this.secrets.redact(JSON.stringify(input.targets)) : JSON.stringify(input.targets)) : null,
         input.runId ?? null,
+        input.assessed ? JSON.stringify(input.assessed) : null,
       );
     return this.get(Number(info.lastInsertRowid))!;
   }
@@ -443,7 +485,7 @@ export class ApprovalQueue {
   again(id: number): PendingAction | undefined {
     const was = this.get(id);
     if (!was) return undefined;
-    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id`;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed`;
     const info = this.db
       .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
       .run(this.now(), this.now(), id);
@@ -588,6 +630,18 @@ export class ApprovalQueue {
   /** A decided action's arguments, as its tool keeps them on the record: less than its card showed. */
   restate(id: number, args: Record<string, unknown>): void {
     this.db.prepare(`UPDATE pending_actions SET args = ? WHERE id = ? AND status != 'pending'`).run(this.secrets ? this.secrets.redact(JSON.stringify(args)) : JSON.stringify(args), id);
+  }
+
+  /** Asks approved to create only (a key's yes to a new file): their write refuses a file that is there. In memory: the run follows at once. */
+  private readonly createOnlyIds = new Set<number>();
+
+  markCreateOnly(id: number): void {
+    this.createOnlyIds.add(id);
+  }
+
+  /** Whether this ask's yes may only create, spent as it is read. */
+  takeCreateOnly(id: number): boolean {
+    return this.createOnlyIds.delete(id);
   }
 
   /** Whether a turn is currently suspended on this action. */

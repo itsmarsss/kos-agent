@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addressesIn, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep } from "./beyondauto.js";
+import { addressesIn, barCategoryOf, barOf, checkoutVerdict, PAY_BUTTON, PAY_FRAMES, beyondAutoByName, beyondAutoRule, destructiveCommand, looksLikeCheckout, mcpBrowserStep } from "./beyondauto.js";
 
 describe("beyondAutoByName", () => {
   it("names a tool that spends money, deletes or cancels", () => {
@@ -122,5 +122,68 @@ describe("checkoutVerdict", () => {
     expect(checkoutVerdict(["https://a.example/checkout"], undefined, false)).toMatch(/checkout/);
     expect(checkoutVerdict([], { text: "Pay now", cardField: false, payButton: true }, true)).toMatch(/reads like a checkout/);
     expect(checkoutVerdict([], { text: "Pay now", cardField: false }, true)).toBe(false);
+  });
+});
+
+const CONTAINED_BEYOND = "nothing narrower than the container holds the network";
+/** The turn judged a call and found nothing beyond its rules, inside its own folder. */
+const clean = { judged: { beyond: null, reached: false, checkout: null } };
+/** A path inside the asking chat's own folder with nothing there yet. */
+const fresh = { ...clean, place: { inHome: true, exists: false } };
+
+describe("barOf, an allow-list", () => {
+  it("lets a key approve only a new file or folder in the chat's own folder, from an untainted turn that judged it", () => {
+    expect(barOf("files.write", { path: "notes/plan.md" }, fresh)).toBeNull();
+    expect(barOf("files.mkdir", { path: "notes/old" }, fresh)).toBeNull();
+  });
+
+  it("bars it when something is there, outside the chat's folder, after reading outside text, or never judged", () => {
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...clean, place: { inHome: true, exists: true } })).toEqual({ reason: "replaces a file that is there", category: "deletes" });
+    expect(barOf("files.write", { path: "../x" }, { ...clean, place: { inHome: false, exists: false } })?.category).toBe("other");
+    expect(barOf("files.write", { path: "notes/plan.md" }, { ...fresh, tainted: true })?.reason).toMatch(/reading what you did not write/);
+    expect(barOf("files.write", { path: "notes/plan.md" }, { place: { inHome: true, exists: false } })?.category).toBe("unknown");
+    expect(barOf("files.write", { path: "notes/plan.md" }, clean)?.category).toBe("unknown");
+    expect(barOf("files.mv", { from: "a", to: "b" }, { judged: { beyond: "replaces a file that is there", reached: false, checkout: null } })?.category).toBe("deletes");
+    expect(barOf("files.write", { path: "x" }, { judged: { beyond: null, reached: true, checkout: null }, place: { inHome: true, exists: false } })?.category).toBe("other");
+  });
+
+  it("leaves to the button a shell line, an edit, a read and a fetch, however clean", () => {
+    for (const [tool, input] of [["shell.run", { command: "ls" }], ["files.edit", { path: "a.md" }], ["files.read", { path: "a.md" }], ["files.ls", { path: "." }], ["http.fetch", { url: "https://example.com/" }]] as const) {
+      expect(barOf(tool, input, fresh), tool).not.toBeNull();
+    }
+  });
+
+  it("bars every step on a page, every server's tool, and what it does not name", () => {
+    expect(barOf("browser.act", { actions: [{ click: "e12" }] }, clean)?.category).toBe("other");
+    expect(barOf("browser.eval", { code: "x" }, clean)?.category).toBe("other");
+    expect(barOf("mcp.agent-browser.agent_browser_click", { ref: "e3" }, clean)?.category).toBe("other");
+    expect(barOf("mcp.github.create_issue", {}, clean)).toEqual({ reason: "a tool KOS did not write", category: "unknown" });
+    expect(barOf("memory.forget", { id: 1 }, clean)?.category).toBe("unknown");
+    expect(barOf("skills.run", { name: "x" }, clean)?.category).toBe("permanent");
+  });
+
+  it("says what kind of thing it bars where it can tell", () => {
+    expect(barOf("secrets.fill", {}, clean)?.category).toBe("secret");
+    expect(barOf("browser.act", { actions: [{ click: "e4" }] }, { judged: { beyond: null, reached: false, checkout: "acts on a page with a card field" } })).toEqual({ reason: "acts on a page with a card field", category: "money" });
+    expect(barOf("browser.act", { open: "https://portal.example.com/checkout" })?.category).toBe("money");
+    expect(barOf("mcp.stripe.create_invoice", {})?.category).toBe("unknown");
+    expect(barOf("mcp.shop.buy_now", {})?.category).toBe("money");
+    expect(barOf("mcp.github.merge_pull_request", {})?.category).toBe("unknown");
+    expect(barOf("files.rm", { path: "a.txt" }, clean)?.category).toBe("deletes");
+    expect(barOf("mcp.mail.send_email", {})?.category).toBe("sends");
+    expect(barOf("http.fetch", { url: "https://api.stripe.com/v1/charges", method: "POST", body: "{}" })?.category).toBe("sends");
+    expect(barOf("http.fetch", { url: "https://api.x.com/items/1", method: "DELETE" })?.category).toBe("deletes");
+    expect(barOf("http.fetch", { url: "https://x.com/", body: "data" })?.category).toBe("sends");
+    expect(barOf("systems.migrate", { sql: "DROP TABLE x" }, clean)?.category).toBe("deletes");
+    expect(barOf("discord.make", { name: "x" }, clean)?.category).toBe("access");
+    expect(barOf("discord.bind", { channel: "general" }, clean)?.category).toBe("access");
+    expect(barOf("cron.schedule", {})).toEqual({ reason: "schedules work that runs later without you", category: "permanent" });
+    expect(barOf("python.run", {}, { ...clean, beyond: CONTAINED_BEYOND })?.category).toBe("other");
+    expect(barOf("files.read", {}, { ...clean, asked: "asked though the chat is in Auto: acts on a page with a card field" })?.category).toBe("money");
+    expect(barOf("http.fetch", { url: "https://x.com/?d=private" }, fresh)?.category).toBe("unknown");
+  });
+
+  it("names a reason's kind by its words", () => {
+    expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "other"]);
   });
 });

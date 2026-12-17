@@ -316,6 +316,22 @@ describe("GuardedTools", () => {
       expect((await tools.execute("browser.act", { actions: [{ click: "@next" }] })).content).toBe(`${AUTO_PREFIX}\ndone`);
     });
 
+    it("keeps the turn's own judgment on the ask whatever the chat's mode: what is beyond, where it reached, the page", async () => {
+      registry.register({ name: "shop.pay", description: "p", inputSchema: { type: "object" } }, () => "paid", { floor: "risky", beyondAuto: () => "spends money" });
+      risky("browser.act", "files.read");
+      const ask = auto({ chatMode: () => ({ mode: "ask" }), beyondAutoNow: async () => "acts on a page with a card field" });
+      await ask.execute("shop.pay", {});
+      await ask.execute("browser.act", { actions: [{ click: "@e4" }] });
+      await ask.execute("files.read", { path: "x" });
+      expect(approvals.pending().map((a) => a.assessed)).toEqual([
+        { beyond: "spends money", reached: false, checkout: null },
+        { beyond: null, reached: false, checkout: "acts on a page with a card field" },
+        { beyond: null, reached: false, checkout: null },
+      ]);
+      // Asked in Ask mode: nothing says Auto held it, and the judgment is kept all the same.
+      expect(approvals.pending().every((a) => !a.beyondAuto)).toBe(true);
+    });
+
     it("asks when the check for a checkout fails, rather than reading the failure as no checkout", async () => {
       risky("browser.act");
       const tools = auto({ beyondAutoNow: async () => { throw new Error("page gone"); } });
@@ -613,6 +629,43 @@ describe("GuardedTools", () => {
     // The real result, said to be approved: the model reports it rather than waiting on it.
     expect(res.content).toBe("The owner approved this, and it ran:\nran");
     expect(res.isError).toBeFalsy();
+  });
+
+  it("holds no burst from a key's yes: the next write in that folder asks again, where a plain yes would let it through", async () => {
+    registry.register({ name: "files.write", description: "w", inputSchema: { type: "object" } }, () => "wrote", RISKY);
+    const permissions = new PermissionStore(ws.db);
+    const tools = (): GuardedTools => guarded({ conversationId: "c1", permissions });
+    const decide = async (path: string, keyed: boolean): Promise<void> => {
+      const call = tools().execute("files.write", { path, content: "x" });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      const id = approvals.pending()[0]!.id;
+      if (keyed) approvals.markCreateOnly(id);
+      approvals.approve(id, "owner", { via: "dashboard" });
+      await call;
+    };
+    await decide("notes/new.md", true);
+    const next = tools().execute("files.write", { path: "notes/plan.md", content: "over" });
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    approvals.deny(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+    await next;
+    // A plain yes holds its burst, so the difference is the key's.
+    await decide("notes/other.md", false);
+    expect((await guarded({ conversationId: "c1", permissions, waitForApproval: false }).execute("files.write", { path: "notes/plan.md", content: "over" })).content).not.toMatch(/Queued for approval/);
+  });
+
+  it("runs a key's yes to a new file as create-only, for the turn that held for it", async () => {
+    let given: Record<string, unknown> | undefined;
+    registry.register({ name: "files.write", description: "w", inputSchema: { type: "object" } }, (input) => {
+      given = input;
+      return "wrote";
+    }, RISKY);
+    const call = guarded().execute("files.write", { path: "notes/new.md", content: "x" });
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    const id = approvals.pending()[0]!.id;
+    approvals.markCreateOnly(id);
+    approvals.approve(id, "owner", { via: "dashboard" });
+    await call;
+    expect(given).toMatchObject({ path: "notes/new.md", createOnly: true });
   });
 
   it("does not run it when the owner says no", async () => {

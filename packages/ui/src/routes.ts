@@ -4,7 +4,7 @@ import { settingsPlace } from "./settingsindex.js";
 
 export type Route =
   | { name: "home" }
-  | { name: "inbox"; id?: number }
+  | { name: "inbox"; id?: number; view?: "decided" }
   /** Everything dated: KOS's events, Google's, schedules' runs, tasks due. Its view and day are the address's query. */
   | { name: "calendar" }
   | { name: "projects" }
@@ -71,6 +71,7 @@ export function parseRoute(hash: string): Route {
   if (path === "/" || path === "") return { name: "chats" };
   if (path === "/home" || path === "/overview") return { name: "home" };
   if (path === "/inbox") return { name: "inbox" };
+  if (path === "/inbox/decided") return { name: "inbox", view: "decided" };
   // An approval by its number, waiting or decided, so a chat can link to it.
   const approval = path.match(/^\/inbox\/(\d+)$/);
   if (approval?.[1]) return { name: "inbox", id: Number(approval[1]) };
@@ -166,7 +167,7 @@ export function hrefFor(route: Route): string {
     case "crons":
       return route.job ? `#/schedule/${encodeURIComponent(route.job)}` : "#/schedule";
     case "inbox":
-      return route.id !== undefined ? `#/inbox/${route.id}` : "#/inbox";
+      return route.id !== undefined ? `#/inbox/${route.id}` : route.view === "decided" ? "#/inbox/decided" : "#/inbox";
     case "history":
       return route.run !== undefined ? `#/history?run=${route.run}` : "#/history";
     case "settings":

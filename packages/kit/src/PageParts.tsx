@@ -114,30 +114,6 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
   );
 }
 
-/** One column of a list's head: its words, and which side its figures sit. */
-export interface Column {
-  label: ReactNode;
-  align?: "start" | "end";
-  /** A CSS width, for a column that should not grow: "6rem". */
-  width?: string;
-}
-
-/**
- * A head over a list drawn as rows (the Inbox's Decided): the columns' names
- * in the one style (small, quiet, in capitals), each as wide as its column.
- */
-export function ListHead({ columns, className }: { columns: readonly Column[]; className?: string }): ReactElement {
-  return (
-    <div className={`table-head table-head--list${className ? ` ${className}` : ""}`} aria-hidden="true">
-      {columns.map((c, i) => (
-        <span key={i} className={`table-head-cell${c.align === "end" ? " is-end" : ""}`} style={c.width ? { flex: `none`, width: c.width } : { flex: 1, minWidth: 0 }}>
-          {c.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 /**
  * The head of a pane beside a chat, a project's or a blob's alike: its mark
  * (a project's tile, a blob's face), its name over its kind, its state at the

@@ -229,4 +229,58 @@ describe("which shell lines a chat's Auto runs", () => {
     expect(callsOf("a 'b c' \"d\\\"e\" f\\ g | h && i;j")).toEqual([["a", "b c", 'd"e', "f g"], ["h"], ["i"], ["j"]]);
     expect(callsOf("make 2>&1")).toEqual([["make", "2>&1"]]);
   });
+
+  it("bars a reading program's options that run another program, write, or never end", () => {
+    for (const line of [
+      "rg --pre sh foo .",
+      "rg --pre=./x foo",
+      "rg --pre-glob '*.pdf' --pre sh foo",
+      "rg -z foo",
+      "sort --compress-program=sh big.txt",
+      "sort --compress-program sh big.txt",
+      "file -C -m mymagic",
+      "tail -f log.txt",
+      "tail --follow=name log.txt",
+      "git --upload-pack=sh ls-files",
+      "git log --textconv",
+      "find . -newer x -exec sh {} ;",
+      "sort --compress=sh big.txt",
+      "sort --compress-prog=sh big.txt",
+      "file --comp -m mymagic",
+      "file -z a.gz",
+      "file -Z a.gz",
+      "tail --foll log.txt",
+      "tail -5f log.txt",
+      "tail -10F log.txt",
+      "rg --pre-g '*.pdf' foo",
+      "sort --co=sh big.txt",
+      "tail --f log.txt",
+      "tail --fo log.txt",
+      "tail -fn5 log.txt",
+      "tail -5lf log.txt",
+      "tail -5cf log.txt",
+      "tail -5bf log.txt",
+      "rg -zA2 foo",
+      "git diff --ext",
+      "git log --textc",
+    ]) {
+      expect(beyond(line), line).not.toBe(false);
+    }
+  });
+
+  it("bars a line that writes into git's own folder, where config and hooks run next", () => {
+    for (const line of ["printf '[core]\\n\\tfsmonitor = sh\\n' >> .git/config", "cp scratch/h .git/hooks/pre-commit", "echo x > sub/.git/hooks/post-commit", "echo x > .GIT/config", "cp -t .Git/hooks scratch/h", "mv --target-directory=.git/hooks scratch/h", "cp -vt .git/hooks scratch/h", "cp --target=.git/hooks scratch/h", "mv --targ .git/hooks scratch/h", "cp -Sxt scratch/h .git/hooks/pre-commit", "mv -Sxt scratch/h .git/hooks/pre-commit"]) {
+      expect(beyond(line), line).toMatch(/git's own folder/);
+    }
+    expect(beyond("find . -newer x -print")).toBe(false);
+    expect(beyond("rg -n foo src")).toBe(false);
+    expect(beyond("tail -n 20 log.txt")).toBe(false);
+    expect(beyond("git add -u")).toBe(false);
+    // git and cargo read long options whole: --text is not --textconv, and --target is cargo's own.
+    expect(beyond("git diff --text")).toBe(false);
+    expect(beyond("git log --text -3")).toBe(false);
+    expect(beyond("cargo build --target x86_64-unknown-linux-gnu")).toBe(false);
+    expect(beyond("git --git-dir=/x status")).not.toBe(false);
+    expect(beyond("sort -o out.txt in.txt")).toBe(false);
+  });
 });

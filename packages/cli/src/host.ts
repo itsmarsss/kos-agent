@@ -595,7 +595,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       tool: action.tool,
       args: action.args,
       reason: action.reason,
-      expiresAt: approvalExpiry(action, kernel.behaviour()),
+      expiresAt: approvalExpiry(action, kernel.behaviour(), kernel.approvals.isAwaited(action.id)),
       // The card names what the ids are: #leetcode, not 1234567890123456789.
       names: (kind: string, id: string) => kernel.labelFor(kind, id),
       where: kernel.actionHome(action.conversationId),

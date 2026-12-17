@@ -81,6 +81,24 @@ describe("ApprovalQueue", () => {
     expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" }).runId).toBeNull();
   });
 
+  it("keeps the asking turn's judgment of a call whatever the chat's mode, and reads a row from before as unjudged", () => {
+    const judged = queue.enqueue({ tool: "files.mv", args: { from: "a.md", to: "menus/weekend.md" }, riskTier: "risky", assessed: { beyond: "replaces a file that is there", reached: false, checkout: null } });
+    expect(queue.get(judged.id)?.assessed).toEqual({ beyond: "replaces a file that is there", reached: false, checkout: null });
+    expect(queue.enqueue({ tool: "shell.run", args: { command: "ls" }, riskTier: "risky" }).assessed).toBeNull();
+    ws.db.exec(`DROP TABLE pending_actions`);
+    ws.db.exec(`CREATE TABLE pending_actions (id INTEGER PRIMARY KEY, tool TEXT NOT NULL, args TEXT NOT NULL, risk_tier TEXT NOT NULL, reason TEXT, status TEXT NOT NULL DEFAULT 'pending', user_id TEXT, conversation_id TEXT, requested_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT)`);
+    ws.db.exec(`INSERT INTO pending_actions (tool, args, risk_tier, requested_at) VALUES ('shell.run', '{}', 'risky', 1)`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.assessed).toBeNull();
+    // A judgment stored in a shape it never has is read as one that could not be read, never as one that found nothing.
+    ws.db.exec(`UPDATE pending_actions SET assessed = '{"beyond":7,"reached":false,"checkout":null}'`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.assessed).toEqual({ beyond: "its judgment could not be read", reached: false, checkout: null });
+    // A taint kept but unreadable, or of kinds no longer known, is still a taint.
+    ws.db.exec(`UPDATE pending_actions SET taint = 'not json'`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.taint?.length).toBe(1);
+    ws.db.exec(`UPDATE pending_actions SET taint = '[{"kind":"gone-kind"}]'`);
+    expect(new ApprovalQueue(ws.db).pending()[0]?.taint?.length).toBe(1);
+  });
+
   it("keeps who the asking turn was, and reads a row from before as nobody's", () => {
     const mine = queue.enqueue({ tool: "files.rm", args: { path: "x" }, riskTier: "risky", owner: true, attended: true });
     const theirs = queue.enqueue({ tool: "files.rm", args: { path: "y" }, riskTier: "risky", attended: true });
@@ -180,6 +198,8 @@ describe("ApprovalQueue", () => {
     expect(queue.get(held.id)?.waits).toBe(true);
     expect(approvalExpiry(queue.get(held.id)!, windows)).toBe(held.requestedAt + 30 * 60_000);
     expect(approvalExpiry(queue.get(queued.id)!, windows)).toBe(queued.requestedAt + 24 * 3_600_000);
+    // Its turn stopped holding for the answer: the ask keeps the inbox's hours.
+    expect(approvalExpiry(queue.get(held.id)!, windows, false)).toBe(held.requestedAt + 24 * 3_600_000);
   });
 
   it("keeps what was decided, newest first", () => {

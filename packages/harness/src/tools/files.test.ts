@@ -65,6 +65,14 @@ describe("filesModule", () => {
     expect((await registry.execute("files.write", { path: "sites/mcp.json", content: "{}" })).isError).toBe(false);
   });
 
+  it("writes create-only when told, refusing a file that is there and leaving it as it was", async () => {
+    expect((await registry.execute("files.write", { path: "notes/fresh.md", content: "new", createOnly: true })).isError).toBe(false);
+    const again = await registry.execute("files.write", { path: "notes/fresh.md", content: "other", createOnly: true });
+    expect(again.isError).toBe(true);
+    expect(again.content).toMatch(/is there now/);
+    expect(readFileSync(join(root, "notes/fresh.md"), "utf8")).toBe("new");
+  });
+
   it("never reads KOS's database, its journals, settings or locks, however they are spelled", async () => {
     ws.db.exec("CREATE TABLE secret_rows (v TEXT)");
     ws.db.prepare("INSERT INTO secret_rows (v) VALUES (?)").run("trust-table-row");

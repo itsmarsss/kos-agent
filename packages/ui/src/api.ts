@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -172,6 +172,10 @@ export interface PendingAction {
   targets?: AskTargets | null;
   /** Only what the asking turn read kept Auto or a saved yes from covering it: no saved yes is offered. */
   heldByTaint?: boolean;
+  /** Why only its button decides it, by the host's rules whatever the chat's mode; null when nothing bars it; absent from an older host. */
+  barred?: AskBar | null;
+  /** Its name in a list, in KOS's words (askLabel); absent from an older host. */
+  label?: string;
 }
 
 export interface Project {
@@ -2511,12 +2515,13 @@ export const api = {
     }),
   deleteMemory: (key: string) =>
     post<{ key: string; removed: boolean }>("/api/memory/delete", { key }),
-  /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card. */
-  approve: (id: number, remember = false, code?: string) =>
+  /** Approve; with remember, the same shape stops asking; with code, the one-time code typed on the card; `keyed` when a key gave the yes, which the host judges again. */
+  approve: (id: number, remember = false, code?: string, keyed = false) =>
     post<{ ok: boolean; message: string; reply?: string; remembered?: boolean; resumed?: false; resumeError?: string }>("/api/approve", {
       id,
       ...(remember ? { remember: true } : {}),
       ...(code !== undefined ? { code } : {}),
+      ...(keyed ? { keyed: true } : {}),
     }),
   callers: () => get<{ callers: CallerInfo[] }>("/api/callers"),
   createCaller: (name: string, readTags: string[], writeGlobal: boolean) =>

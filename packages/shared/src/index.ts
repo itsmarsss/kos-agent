@@ -123,12 +123,15 @@ export {
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
   DETACHED_WORDS,
+  type AskBar,
+  type AskBarCategory,
   type AskDetached,
   type AskInput,
   type AskPlace,
   type AskRule,
   type AskView,
 } from "./ask.js";
+export { askLabel, clean as unseenOut, type AskLabelInput } from "./asklabel.js";
 
 export {
   CHAT_COMMANDS,

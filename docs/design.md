@@ -230,9 +230,9 @@ and the dashboard's `styles.css` draw the same things.
 - **Search.** One box (`SearchField`): the glass at its start, an × once it
   has words, "Search <what>" as its placeholder, in the page head's search
   slot on a list page, in the bar on Files.
-- **Group and column heads.** A group of rows is headed at the title's size,
-  600, with its count (`GroupHead`); a list's columns are named small, 600,
-  in capitals, `faint` (`ListHead`), the Files list's too.
+- **Group heads.** A group of rows is headed at the title's size, 600, with
+  its count (`GroupHead`); the Files list's column names are small, 600, in
+  capitals, `faint`.
 - **Link.** Words in the accent, underlined under the pointer (`.link`); a
   name in a row of facts may be `.link--quiet`, `muted` until the pointer is
   on it. A time is words, never a link. KOS's prose keeps its underline (Chat).

@@ -9,6 +9,9 @@ describe("an approval's own address", () => {
     expect(parseRoute("#/inbox")).toEqual({ name: "inbox" });
     expect(hrefFor({ name: "inbox", id: 290 })).toBe("#/inbox/290");
     expect(hrefFor({ name: "inbox" })).toBe("#/inbox");
+    // What was decided is the Inbox's other sub-page, at an address of its own.
+    expect(parseRoute("#/inbox/decided")).toEqual({ name: "inbox", view: "decided" });
+    expect(hrefFor({ name: "inbox", view: "decided" })).toBe("#/inbox/decided");
   });
 });
 

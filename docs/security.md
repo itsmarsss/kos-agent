@@ -430,6 +430,10 @@ could have triggered.
 | Dec 16 | artifact ask re-audit, M1 | M, injection | Forking a waiting message ran the copy untainted: the fork took only whose words they were and the attachments, so a parked ask lost its taint, and a fork of any waiting message from a tainted chat ran with outside text in its copied history and no taint. | A fork copies the chat's taint as every fork does, and runs with the words' own (an ask's artifact, a context's, a quote's); a comment's leave to reply stays with the comment's own turn and never goes with a copy. Tested. |
 | Dec 16 | artifact ask re-audit, L3/L4 | L | `pending_messages` holds whose words they were, their taint and a comment's leave to reply, and is replayed after a restart, yet sql could write it; a replayed comment turn took no one-at-a-time place. | It is a trust table: no sql writes it. A replayed comment turn takes the comment's place again and lets it and its leave go when it has really ended. Tested. |
 | Dec 16 | artifact ask re-audit, L5/L6 | L | An owner reply that filled a thread still started a KOS turn whose reply could not be kept; one ask's two versions read as two changes, the earlier's Undo lost. | A reply that fills a thread starts nothing and says so. One ask's changes are one notice, its Undo back to before the ask; KOS's reply names the version its own change in that turn made, never a later restore, and says when that version was undone. Tested. |
+| Dec 16 | inbox-triage re-review 3, R1 | H | The Inbox's allow-list let a key approve a shell line the turn judged Auto-safe; a keyed yes runs in the approved jail, not Auto's, so a "reading" line had the network, `.env`, `.git/config` and hooks. | a approves only a new file or folder in the chat's own folder from an untainted turn, judged again as the key is pressed and written create-only (`wx`), so a file there by then is refused. Ranked: the two-call allow-list; the keyed re-check; the create-only write. Tested. |
+| Dec 16 | inbox-triage re-review 3, R2 | M | The allow-list let a key approve an edit, a read and an http GET: an edit always replaces, a GET can carry data out in its address and do things. | All three are the button's; only a new file or folder is a key's. Tested. |
+| Dec 16 | inbox-triage re-review 3, R3 | M | Auto's shell list let reading programs run others or write: `rg --pre`, `rg -z`, `sort --compress-program`, `file -C`/`-z`, `git --upload-pack`/`--textconv`/`--ext-diff`, and a redirect or `cp`/`mv` (also `-t`, `--target-directory`) into `.git/` (any case) that git then runs; `tail -f` never ended; a long option cut to a prefix (`--co=`, `--f`) or a short one in a cluster (`-fn5`, `-5lf`, `-zA2`, `-vt dir`) slipped by. | The guard is Auto's jail (no network, KOS's own files out of reach); `shellauto` is a second net that bars those options by any prefix of their long names and anywhere in a short cluster's letters, and any write into a `.git` folder. git's `-u` needs no rule of its own: the commands it means upload-pack to reach the network and are refused already. Tested. |
+| Dec 16 | inbox-triage review 4, L4 | L, accepted | A key's yes is judged on the ask's stored arguments, which are redacted of secrets, while the waiting turn runs the call with its own in-memory input; the two could differ only if a secret's value was the path. | Accepted: contrived, and a file or folder made is inside the chat's own folder and create-only. |
 | Dec 16 | runs-timeline re-audit, M1 | M | Runs' Try again on a failed approval (`POST /api/approvals/again`) copied the ask without its fate: a copy of an ask a turn had held would run on a yes with no turn waiting, where the original would have lapsed. | The copy keeps the original's fate, taint and bar, marked as having no turn; refused (409, with why) unless the original was approved and its run failed, for a secret's ask, when its fate with nobody waiting is to lapse, and while a copy already waits. Its card says it was asked again and when it was first asked. Tested. |
 | Dec 16 | runs-timeline audit | M, injection | Fix in a chat put a run's recorded error, which is a tool's output or a page's words, inside the fix turn's own prompt, so the turn read untrusted text as KOS's words and was not tainted by it. | The error is kept in the chat as a quote from KOS's log, shown to the owner and marked (its own head, never the owner's or KOS's words), and the chat is tainted (`log`) before the turn starts, so a turn that fails early leaves the error and the mark too. The caller's name and kind are one plain line and a known word. Tested in the caretaker (both paths) and end to end. |
 
@@ -876,6 +880,83 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | What a push carries | A title (60), one line (180) and a dashboard hash route: scrubbed of every secret value, chat markup and bidi controls taken out, encrypted end to end (RFC 8291); titled by who wrote it, and never KOS for words a turn wrote after reading outside text; never an ask's arguments, steps or page content. Outside text (an invite's title in a reminder, a blob's report) can be in that line, as plain text the OS draws as text: no markup, no link, nothing fetched. A route that is not a dashboard hash route opens the dashboard. |
 | The service worker's scope and cache | Scope `/`, registered only from the built dashboard over a secure origin, never in a frame. It caches the build's fingerprinted files, icons and offline page, one version at a time; never `/api`, the live socket, files, artifacts, another origin, or the page itself, which carries the write key and is `no-store`; a missing built file is a 404, and nothing served as HTML or `no-store` is kept. Held to it by a unit test of its routing and handlers and by a Chrome test reading every cache. |
 | Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. A subscription made from a remembered session goes when the session is revoked. |
+
+## The Inbox's keys
+
+The Inbox decides asks from the keyboard (`InboxPage.tsx`, the rule in
+`inboxstate.ts`, `askKeyVerdict`). An approval is load-bearing, so the keys
+are held to what a click on the card is held to, and more:
+
+- **Only the ask the pane shows.** a and d act on the ask open in the pane,
+  and only while the keys are on that same row; the press names the ask it
+  decides, and the pane refuses one that is not its own. On any other row
+  they open it and decide nothing. With no ask open they do nothing. A row
+  filtered out of the list takes its pane with it.
+- **Only once it has been read.** A key counts once the pane has shown that
+  ask, saying the same thing, for `ASK_SETTLE_MS`, stamped as the pane
+  commits (a layout effect, so a key landing before the page's passive
+  effects finds the new ask just shown). Coming back to the list from a
+  field, or filtering it again, starts the wait over. The press then goes
+  through the card's own guard (`pressRef`: one decision per card,
+  `useSteadyPress`, which also counts from the card's first render, no yes
+  where none is drawn or a code is not typed). A key held down acts once.
+- **a approves almost nothing; d denies anything.** Every listed ask
+  carries `barred` from the host (`barOf`, an allow-list, joined in
+  `kernel/server.ts` `barredFor`). a approves only when `barred` is null,
+  and it is null only for two calls (`KEYABLE`): a new file written
+  (`files.write`) or a new folder made (`files.mkdir`) inside the asking
+  chat's own folder (a project's or a blob's, never the workspace root),
+  with nothing at that path, from a turn that read nothing the owner did
+  not write and judged it beyond nothing (`pending_actions.assessed`, kept
+  whatever the chat's mode). Both are undone by deleting what they made
+  and reach no one. A yes from a key goes to the host marked (`keyed`) and
+  is judged again as it is given: a file that appeared since, or anything
+  else the host no longer finds safe, is refused and stays asked for its
+  button; the write itself is create-only (`wx`), so one that appears even
+  later is refused by the write. Everything else is the button's: a shell line (a keyed line runs
+  in the approved jail, not Auto's, so it has the network, `.env`,
+  `.git/config` and hooks), an edit (it always replaces), a read or a
+  listing (they never ask), an http GET (the checkpoint against carrying
+  data out, and a GET can do things), every step on a page, every server's
+  tool, every tool KOS does not know, and every ask raised before the
+  turn's judgment was kept, each with the most specific reason it can tell
+  (`secret`, `money`, `deletes`, `sends`, `permanent`, `access`, `other`,
+  `unknown`). d denies any ask the pane shows, barred or not, after the same
+  wait: a no is the safe direction, and a secret's request is simply
+  denied. Secrets are inside `barred` (`secret`); an older host that sends
+  no `barred` gets no yes from a key at all.
+- **Never past its time.** An ask past `expiresAt` takes no key, no press on
+  its card, and the host refuses a yes or a no on it (`Decisions`,
+  `lapsesAt`), lapsing it on the spot rather than running it late. A
+  refused decision is said as the ask stands ("Denied on Discord", "Lapsed:
+  …"), never as done.
+- **Not while typing.** No key in a field, an editable element, during IME
+  composition, with a modifier, or while a sheet or dialog is open.
+- **A pressed Deny on a row** is steady-guarded like a card's buttons. Bulk
+  is Deny only, behind a confirm, each ask on its own, with how many failed
+  said and those left chosen; nothing is approved in bulk.
+- **Names are KOS's.** A row and the pane's head name an ask by `askLabel`
+  (the host's `label`): a verb and its object from the tool and its
+  arguments. The model's purpose is shown only as what KOS says, so a
+  purpose that lies cannot rename the act. Titles, reasons, errors and
+  suggestions are drawn as text.
+
+Gaps, with defenses ranked:
+
+1. The allow-list is the guard, and it is two calls long. A new file in a
+   chat's own folder can still be a file something else reads later (a
+   script a build runs); the defenses are that it reaches no one, is
+   undone by deleting it, and is from an untainted turn.
+2. The words-and-amounts check in the dashboard (paying words, a checkout,
+   an amount) is a second net: a best-effort net that misses what it does
+   not name, never the line itself.
+3. The page a browser step acts on is read when the ask is raised and kept
+   (`assessed.checkout`); a page that changes after that is not seen. Every
+   browser step is the button's anyway, so this only sharpens the pane's
+   line.
+4. Other surfaces (Discord, the phone, KOS for Mac and Chrome) do not read
+   `barred` yet; they keep their own secret and private-data checks
+   (`usesSecret`, `asksAlways`) and decide only by a press.
 
 ## Prompt injection
 

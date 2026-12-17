@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { askView } from "@kos/shared";
 
-import { ASK_SETTLE_MS, AskCard, Breakable } from "./AskCard.js";
+import { createRef } from "react";
+
+import { ASK_SETTLE_MS, AskCard, Breakable, type AskPress } from "./AskCard.js";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -216,6 +218,106 @@ describe("the approval card", () => {
     settle();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onDecide).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("a card in a surface's own frame", () => {
+  it("leaves who asks and the countdown to the surface's head, and keeps its title", () => {
+    const { container } = card(vi.fn(), { headless: true, expiresAt: Date.now() + 60_000 });
+    expect(container.querySelector(".kos-ask-who")).toBeNull();
+    expect(container.querySelector(".countdown")).toBeNull();
+    expect(container.querySelector(".kos-ask-title")).not.toBeNull();
+    expect(container.querySelector(".kos-ask-steps")).not.toBeNull();
+  });
+
+  it("leaves the title to a head that says it already, and still draws a fixed post whole", () => {
+    const { container, unmount } = card(vi.fn(), { untitled: true });
+    expect(container.querySelector(".kos-ask-title")).toBeNull();
+    unmount();
+    const posted = card(vi.fn(), { untitled: true, view: { ...view, post: "Open 8 to 2 this weekend." } });
+    expect(posted.container.querySelector(".kos-ask-title")?.textContent).toBe("Fixed post");
+    expect(posted.container.querySelector(".kos-ask-post")?.textContent).toBe("Open 8 to 2 this weekend.");
+  });
+});
+
+describe("a press from the surface's keys", () => {
+  it("decides as the buttons do, and only once the card has sat still", () => {
+    const pressRef = createRef<AskPress>();
+    const { onDecide } = card(vi.fn(), { pressRef });
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
+    settle();
+    act(() => pressRef.current!.press(false));
+    expect(onDecide).toHaveBeenCalledWith(false);
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).toHaveBeenCalledOnce();
+  });
+
+  it("gives no yes where the card draws none, or while its code is not typed", () => {
+    const pressRef = createRef<AskPress>();
+    const onDecide = vi.fn();
+    const { unmount } = render(<AskCard view={{ ...view, tooLong: true }} tool="browser.act" onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    act(() => pressRef.current!.press(true));
+    unmount();
+    const code = askView({ tool: "secrets.fill", args: {}, secret: { handle: "otp", label: "Code", kind: "code", fields: [], frameOrigins: [], surface: "kos-browser", warnings: [], remember: [], code: true } as never });
+    render(<AskCard view={code} tool="secrets.fill" onDecide={onDecide} pressRef={pressRef} />);
+    settle();
+    act(() => pressRef.current!.press(true));
+    expect(onDecide).not.toHaveBeenCalled();
+  });
+});
+
+describe("a press as the card commits", () => {
+  it("is not a decision before the card's effects have run, on arriving or on saying something else", async () => {
+    const { useLayoutEffect, useRef } = await import("react");
+    const { useSteadyPress } = await import("./useSteadyPress.js");
+    const seen: boolean[] = [];
+    function Probe({ say }: { say: string }) {
+      const box = useRef<HTMLDivElement>(null);
+      const steady = useSteadyPress(box, ASK_SETTLE_MS, say);
+      seen.push(steady());
+      useLayoutEffect(() => {
+        seen.push(steady());
+      });
+      return <div ref={box}>{say}</div>;
+    }
+    const { rerender } = render(<Probe say="one" />);
+    expect(seen).toEqual([false, false]);
+    settle();
+    seen.length = 0;
+    rerender(<Probe say="two" />);
+    // During the render it still says the old thing, which had sat still; by the layout phase the new words count from now.
+    expect(seen).toEqual([true, false]);
+  });
+});
+
+describe("a card past its time", () => {
+  it("decides nothing, by a click or a key, and says it lapsed", () => {
+    const pressRef = createRef<AskPress>();
+    const { onDecide } = card(vi.fn(), { expiresAt: Date.now() + ASK_SETTLE_MS, pressRef });
+    settle();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    act(() => pressRef.current!.press(false));
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toMatch(/lapsed/);
+  });
+});
+
+describe("a card that lapses while it is shown", () => {
+  it("says Lapsed where its yes was and takes no press, nothing moving", () => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const onDecide = vi.fn();
+    render(<AskCard view={view} tool="browser.act" onDecide={onDecide} expiresAt={Date.now() + 1000} />);
+    const yes = screen.getByRole("button", { name: "Approve" });
+    act(() => {
+      vi.advanceTimersByTime(1001);
+    });
+    expect(yes.textContent).toBe("Lapsed");
+    expect((yes as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Deny" }) as HTMLButtonElement).disabled).toBe(true);
+    vi.useRealTimers();
   });
 });
 

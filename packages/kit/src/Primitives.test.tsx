@@ -6,7 +6,7 @@ import { clockWords, momentWords, timeCard } from "@kos/shared";
 
 import { EmptyState, listState, noMatchWords } from "./EmptyState.js";
 import { StatusPill } from "./kit.js";
-import { GroupHead, ListHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
+import { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
 import { PlacePicker, type Place } from "./PlacePicker.js";
 import { SheetFoot, SheetHead } from "./Sheet.js";
 import { When } from "./When.js";
@@ -168,12 +168,10 @@ describe("NotFound", () => {
   });
 });
 
-describe("GroupHead and a list's head", () => {
-  it("head a group with its count, and a list's columns in one style", () => {
+describe("GroupHead", () => {
+  it("heads a group with its count", () => {
     const { container } = render(<GroupHead title="Approvals" count={2} />);
     expect(container.querySelector("h2.group-title")?.textContent).toBe("Approvals2");
-    const list = render(<ListHead columns={[{ label: "Outcome", width: "5rem" }, { label: "What" }]} />);
-    expect([...list.container.querySelectorAll(".table-head-cell")].map((c) => c.textContent)).toEqual(["Outcome", "What"]);
   });
 });
 

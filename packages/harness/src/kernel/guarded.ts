@@ -9,7 +9,7 @@ import { defang, type HeardWords } from "../models/heard.js";
 import type { AuditLog } from "../ops/audit.js";
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
-import { withBeyondAuto } from "../risk/beyondauto.js";
+import { mcpBrowserStep, withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
 import { GRANT_COUNTED, grantAllows, grantChooses, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
 import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
@@ -910,9 +910,15 @@ export class GuardedTools implements ToolBox {
       // A grant's card carries no line of the model's beside the owner's choice: its purpose is the model's words, said as such.
       const why = name === BROWSE_GRANT_TOOL ? undefined : this.deps.whyFor?.(conversationId)?.trim();
       const placing = registry.secretAsk(name, input);
+      // The turn's own judgment, kept on the ask whatever the chat's mode: its path rules read the turn's home, and a
+      // browser step's page is read now, which a surface listing the ask later cannot do. A page not read is said so.
+      const pageSays =
+        heldBack ?? pays ?? (name.startsWith("browser.") || mcpBrowserStep(name) ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined);
+      const assessed = { beyond: assessment.beyondAuto ?? null, reached: assessment.reached === true, checkout: pageSays ?? null };
       // The picture takes a moment; a stop in it leaves nobody to show a card to.
       if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
       const action = approvals.enqueue({
+        assessed,
         tool: name,
         args: input,
         riskTier: "risky",
@@ -991,16 +997,20 @@ export class GuardedTools implements ToolBox {
         return { content: undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input)), isError: false };
       }
 
+      // A key's yes creates only: the write refuses a file that has appeared since, and it holds no burst.
+      const createOnly = approvals.takeCreateOnly(action.id);
       // The owner's yes holds for the same step in this chat a short while: a burst of one kind of work asks once.
       // Not in a run nobody started (a schedule's): there Approve is for this run alone, and Always is the job's.
-      if (attended && conversationId && mayLearn && !assessment.reached && !bar) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
+      // Nor for a key's yes: it was given for one new file, never for writes over the folder's others.
+      if (attended && conversationId && mayLearn && !assessment.reached && !bar && !createOnly) this.deps.permissions?.holdBurst?.(conversationId, name, input, context);
       // The owner's yes to a step off the grant's sites adds them to it.
       if (adds) (this.deps.grantAdded ?? ((id, hosts) => this.deps.browseGrants?.addSites(id, hosts)))(adds.id, adds.sites);
       const unready = await readyNow();
       if (unready) return unready;
       const decided = approvals.get(action.id);
       this.spendGrant(name, input);
-      const approvedRun = await run(name, input, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
+      const approvedInput = createOnly ? { ...input, createOnly: true } : input;
+      const approvedRun = await run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
       audit.record({
         tool: name,
         ...audited(approvedRun),
