@@ -6603,6 +6603,22 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .runs-error.is-skipped { border-left-color: var(--line-strong); background: var(--bg); }
 .runs-older { align-self: center; }
 .runs-loose-why { margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
+.runs-group-note { color: var(--faint); font-size: var(--text-sm); }
+.runs-end { align-self: center; margin: 0; color: var(--faint); font-size: var(--text-sm); }
+.runs-fix { color: var(--accent); }
+.runs-new { gap: 4px; }
+.runs-ask-again { display: flex; flex-direction: column; gap: 6px; }
+.runs-ask-again + .runs-ask-again { padding-top: 10px; border-top: 1px solid var(--line); }
+.runs-ask-again-what { margin: 0; color: var(--text); font-size: var(--text-base); }
+.runs-ask-again-what .runs-step-detail { margin-left: 6px; }
+.runs-ask-again-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The pane's steps: separators across the whole width, no rounded ends; a step's words wrap rather than cut. */
+.runs-steps .list-rows--bare > .list-row { border-radius: 0; }
+.runs-steps .list-row-title { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+.runs-steps .list-row-title:has(> .runs-step-detail) > .list-row-title-text { max-width: none; }
+.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+/* Busy but still where the focus is: aria-disabled keeps the button focusable, unlike disabled. */
+.btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 /* A step's words before what it was done to: the target gives way first. */
 .list-row-title:has(> .runs-step-detail) > .list-row-title-text { flex: none; max-width: 70%; }
 /* The pane's steps keep one lead column, a failed one's two lines too. */

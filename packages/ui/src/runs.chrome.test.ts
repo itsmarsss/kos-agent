@@ -56,7 +56,7 @@ const conversations = [
 ];
 const projects = [{ slug: "bakery", name: "Bakery", colour: null }, { slug: "school", name: "School", colour: null }];
 window.fixed = [];
-const props = { crons, conversations, projects, onOpenStep: () => {}, onOpenChat: () => {}, onOpenSchedule: () => {}, onFix: async (d) => { window.fixed.push(d.label); }, onRunAgain: async () => {} };
+const props = { crons, conversations, projects, onOpenStep: () => {}, onOpenChat: () => {}, onOpenSchedule: () => {}, onFix: async (d) => { window.fixed.push(d.label); }, onRunAgain: async () => {}, onAskAgain: async () => {} };
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(HistoryPage, props)));
 `;
 
@@ -165,6 +165,11 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     const stepTime = await value<number>(`Math.round(document.querySelector("#steps-1 .list-row-time").getBoundingClientRect().right)`);
     expect(Math.abs(stepTime - times[0]!)).toBeLessThanOrEqual(2);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(1280);
+    // A row with nothing to show under the pointer keeps its time there.
+    const loose = (await rect('[data-row-id^="loose:"] .list-row-main'))!;
+    await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: loose.left + 20, y: loose.top + loose.height / 2, button: "none", buttons: 0 });
+    await pause(150);
+    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id^="loose:"] .list-row-time')).visibility`)).toBe("visible");
     // Space on the run folds them again.
     await key("j");
     expect(await value<string>(`document.activeElement.closest(".list-row")?.dataset.rowId`)).toBe("1");
@@ -205,6 +210,9 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     const pages = await value<{ top: number; width: number }[]>(`[...document.querySelectorAll(".list-pages .list-page")].map((a) => ({ top: Math.round(a.getBoundingClientRect().top), width: a.getBoundingClientRect().width }))`);
     expect(pages).toHaveLength(3);
     expect(new Set(pages.map((p) => p.top)).size).toBe(1);
+    // The filters under them stay one row.
+    const chips = await value<number[]>(`[...document.querySelectorAll(".list-filter-bar .chips button")].map((b) => Math.round(b.getBoundingClientRect().top))`);
+    expect(new Set(chips).size).toBe(1);
     expect(await value<boolean>(`getComputedStyle(document.querySelector(".runs-project")).display === "none"`)).toBe(true);
     await key("j");
     await key("j");
@@ -215,8 +223,10 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent)`)).toEqual(["Fix in a chat", "Run again"]);
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar .status-chip-word")?.textContent ?? ""`)).toBe("Failed");
     await until(`document.querySelectorAll(".runs-steps .list-row").length === 3`, "the steps on the page");
-    const stepHeights = await value<number[]>(`[...document.querySelectorAll(".runs-steps .list-row--compact")].map((r) => Math.round(r.getBoundingClientRect().height))`);
-    expect(Math.max(...stepHeights)).toBeLessThanOrEqual(34);
+    // A step's words wrap in the pane rather than being cut, and stay inside it.
+    const cut = await value<boolean[]>(`[...document.querySelectorAll(".runs-steps .runs-step-detail")].map((d) => d.scrollWidth > d.clientWidth + 1 || d.getBoundingClientRect().right > 390)`);
+    expect(cut.length).toBeGreaterThan(0);
+    expect(cut.every((c) => !c)).toBe(true);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Runs"]').click()`);
     await until(`document.querySelectorAll(${JSON.stringify(ROWS)}).length === 6`, "the list again");
   });

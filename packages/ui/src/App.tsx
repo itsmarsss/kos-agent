@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentFaces, Announcer, PageBar, PageBarShell, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, toast, ToastHost } from "@kos/kit";
-import { fileRef, slugWords } from "@kos/shared";
+import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
   type FailingJob,
@@ -520,7 +520,7 @@ export function App(): React.ReactElement {
         // "It fired" is not "it worked". A job whose every action errored
         // fires perfectly well, and calling that a success is how someone
         // checks a broken job and walks away satisfied.
-        toast.error(`${name} failed: ${result.error ?? "unknown error"}`);
+        toast.error(`${name} failed`, { description: errorWords(result.error ?? "it said nothing of why") });
       }
     } catch (err) {
       toast.error(err);
@@ -1338,6 +1338,16 @@ export function App(): React.ReactElement {
         onOpenSchedule={(job) => setEditingCron({ job })}
         onFix={beginFix}
         onRunAgain={(job) => runCronNow(job.id, jobTitle(job.name))}
+        onAskAgain={(id) =>
+          api
+            .approvalAgain(id)
+            .then(() => {
+              toast.success("Asked again", { description: "It waits for your yes in the Inbox." });
+              return refresh();
+            })
+            .catch((err: unknown) => void toast.error(err))
+        }
+        {...(route.run !== undefined ? { openRun: route.run } : {})}
       />,
     );
   }

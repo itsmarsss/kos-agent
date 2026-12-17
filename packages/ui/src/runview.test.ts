@@ -1,7 +1,8 @@
+import { NO_PROJECT } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import type { Conversation, CronJob, Project, RunRecord, TimelineRun } from "./api.js";
-import { byDay, dayLabel, errorLine, failStreak, runContext, runKind, runShown, stepsWords, viewOfRun } from "./runview.js";
+import { byDay, dayLabel, errorLine, failStreak, momentInLine, runContext, runKind, runShown, stepsWords, viewOfRun } from "./runview.js";
 
 const DAY = 86_400_000;
 const at = Date.now();
@@ -28,7 +29,7 @@ describe("a run's view", () => {
     const inner: RunRecord = { id: 2, kind: "chat", ref: "cron:9", status: "error", error: null, startedAt: at };
     expect(view({ kind: "cron", ref: "9", inner: [inner] })).toMatchObject({ kind: "schedule", name: "Invoice check", project: { slug: "bakery" }, chat: "cron:9", job: { id: 9 } });
     expect(view({ kind: "cron", ref: "6" })).toMatchObject({ kind: "blob", name: "Recap", chat: "agent:recap", face: { seed: "recap", look: { hue: 40 } } });
-    expect(view({ kind: "cron", ref: "2" })).toMatchObject({ kind: "upkeep", name: "Memory: Read" });
+    expect(view({ kind: "cron", ref: "2" })).toMatchObject({ kind: "upkeep", name: "Read chats for memory" });
     expect(view({ ref: "agent:recap" })).toMatchObject({ kind: "blob", name: "Recap" });
     expect(view({ ref: "orchestrator:owner" }).name).toBe("KOS");
     expect(view({ kind: "memory.extract", ref: null })).toMatchObject({ kind: "upkeep", name: "Read the turn for memory" });
@@ -52,17 +53,22 @@ describe("a run's view", () => {
 
 describe("which runs show", () => {
   const all = [view({}), view({ id: 2, kind: "cron", ref: "9", status: "error", error: "The portal asked for a sign-in" }), view({ id: 3, kind: "cron", ref: "6" }), view({ id: 4, kind: "memory.extract", ref: null })];
-  const ids = (filter: Parameters<typeof runShown>[1], project = "", query = "") => all.filter((v) => runShown(v, filter, project, query)).map((v) => v.run.id);
+  const ids = (filter: Parameters<typeof runShown>[1], project = "") => all.filter((v) => runShown(v, filter, project)).map((v) => v.run.id);
 
-  it("by kind, by failure, by project and by words in its name or error", () => {
+  it("by kind, by failure, and by project or by none, as the host keeps them", () => {
     expect(ids("all")).toEqual([1, 2, 3, 4]);
     expect(ids("chats")).toEqual([1]);
     expect(ids("schedules")).toEqual([2]);
     expect(ids("blobs")).toEqual([3]);
     expect(ids("failed")).toEqual([2]);
     expect(ids("all", "bakery")).toEqual([1, 2]);
-    expect(ids("all", "", "sign-in")).toEqual([2]);
-    expect(ids("all", "", "upkeep")).toEqual([4]);
+    expect(ids("all", NO_PROJECT)).toEqual([3, 4]);
+  });
+
+  it("knows a fix chat's own run, so it is never fixed again", () => {
+    const fixChat = runContext([], [{ id: "f1", title: "Fix: Invoice check", projectSlug: "maintenance", kind: "chat" } as Conversation], projects);
+    expect(viewOfRun(run({ ref: "f1" }), fixChat).fix).toBe(true);
+    expect(view({}).fix).toBe(false);
   });
 });
 
@@ -98,11 +104,21 @@ describe("words", () => {
     expect(stepsWords(6, 1)).toBe("6 steps, 1 failed");
   });
 
-  it("says a schedule failing runs in a row, only from two", () => {
-    const failing = (n: number) => ({ lastRuns: [...Array.from({ length: n }, (_, i) => ({ id: i, kind: "cron", status: "error", error: "x", startedAt: at - i * DAY })), { id: 9, kind: "cron", status: "ok", error: null, startedAt: at - 9 * DAY }] }) as unknown as CronJob;
-    expect(failStreak(failing(1))).toBeNull();
-    expect(failStreak(failing(2), at)).toMatch(/^2 runs in a row, since /);
-    expect(failStreak(undefined)).toBeNull();
+  it("says a failure's place in a run of failures of the same error, on the latest alone, a different error breaking it", () => {
+    const r = (id: number, status: string, error: string | null) => ({ id, kind: "cron", status, error, startedAt: at - id * DAY });
+    const job = { lastRuns: [r(1, "error", "sign-in"), r(2, "error", "sign-in"), r(3, "error", "sign-in"), r(4, "error", "disk full"), r(5, "ok", null)] } as unknown as CronJob;
+    expect(failStreak(r(1, "error", "sign-in"), job)).toBe("3rd failure in a row");
+    // An earlier one of the same run of failures says nothing: the latest carries it.
+    expect(failStreak(r(2, "error", "sign-in"), job)).toBeNull();
+    // A different error before them starts its own.
+    expect(failStreak(r(4, "error", "disk full"), job)).toBeNull();
+    expect(failStreak(r(9, "error", "x"), job)).toBeNull();
+    expect(failStreak(r(1, "error", "sign-in"), undefined)).toBeNull();
+  });
+
+  it("says a moment inside a line as every Runs list does", () => {
+    const noon = new Date(2026, 8, 2, 12, 0, 0).getTime();
+    expect(momentInLine(noon - DAY, noon)).toMatch(/^yesterday /);
   });
 
   it("reads an error the way the owner reads one, and cuts it", () => {

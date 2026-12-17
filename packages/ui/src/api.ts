@@ -885,6 +885,10 @@ export interface TimelineStep {
   isError: boolean;
   /** What went wrong, cut to a line's worth. */
   error?: string;
+  /** The ask whose yes ran it, when one did. */
+  approvalId?: number;
+  /** The chat it was made in, when it was. */
+  conversationId?: string;
   createdAt: number;
 }
 
@@ -2049,11 +2053,23 @@ export const api = {
   call: (id: number) => get<AuditRecord>(`/api/activity/call?id=${id}`),
   /** One run, by its id. */
   run: (id: number) => get<RunRecord[]>(`/api/runs?id=${id}`).then((r) => r[0]),
-  /** Runs on their own, newest first, a page at a time from `before`; `looseFrom` holds the calls outside a run to above an older page already read. */
-  timeline: (before?: number, looseFrom?: number) => {
-    const q = new URLSearchParams({ ...(before ? { before: String(before) } : {}), ...(looseFrom !== undefined ? { loose_from: String(looseFrom) } : {}) }).toString();
+  /**
+   * Runs on their own, newest first, a page at a time from `before`, kept by a
+   * filter, a project and words when given; `looseFrom` holds the calls
+   * outside a run to above an older page already read.
+   */
+  timeline: (ask: { before?: number; looseFrom?: number; filter?: string; project?: string; q?: string } = {}) => {
+    const q = new URLSearchParams({
+      ...(ask.before ? { before: String(ask.before) } : {}),
+      ...(ask.looseFrom !== undefined ? { loose_from: String(ask.looseFrom) } : {}),
+      ...(ask.filter ? { filter: ask.filter } : {}),
+      ...(ask.project ? { project: ask.project } : {}),
+      ...(ask.q ? { q: ask.q } : {}),
+    }).toString();
     return get<TimelinePage>(`/api/runs/timeline${q ? `?${q}` : ""}`);
   },
+  /** An approved ask whose run failed, asked again: back in the Inbox, run only on a new yes. */
+  approvalAgain: (id: number) => post<PendingAction>("/api/approvals/again", { id }),
   /** These runs again, as the timeline has them: the ones still going on a page read earlier. */
   timelineRuns: (ids: readonly number[]) => get<{ runs: TimelineRun[] }>(`/api/runs/timeline?ids=${ids.join(",")}`).then((r) => r.runs),
   /** The calls outside any run one origin started in [from, to), oldest first, with how many in all. */

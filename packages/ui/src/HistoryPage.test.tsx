@@ -39,7 +39,9 @@ const page: TimelinePage = {
   looseFrom: 0,
 };
 
-function setup(over: Partial<HistoryPageProps> = {}, timeline: (before?: number) => Promise<TimelinePage> = async () => page) {
+type Ask = Parameters<typeof api.timeline>[0];
+
+function setup(over: Partial<HistoryPageProps> = {}, timeline: (ask?: Ask) => Promise<TimelinePage> = async () => page) {
   const props: HistoryPageProps = {
     crons,
     conversations,
@@ -49,6 +51,7 @@ function setup(over: Partial<HistoryPageProps> = {}, timeline: (before?: number)
     onOpenSchedule: vi.fn(),
     onFix: vi.fn(async () => undefined),
     onRunAgain: vi.fn(async () => undefined),
+    onAskAgain: vi.fn(async () => undefined),
     ...over,
   };
   const pages = vi.spyOn(api, "timeline").mockImplementation(timeline);
@@ -114,7 +117,7 @@ describe("History", () => {
     fireEvent.click(buttons[0]!);
     expect(props.onFix).toHaveBeenCalledWith({ label: "Invoice check", error: ERROR, what: "scheduled job", ref: "run #5" });
     // One at a time: the pane waits for the fix to start before it runs anything again.
-    await waitFor(() => expect((buttons[1] as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(buttons[1]!.getAttribute("aria-disabled")).toBe("false"));
     fireEvent.click(buttons[1]!);
     expect(props.onRunAgain).toHaveBeenCalledWith(crons[0]);
   });
@@ -140,18 +143,19 @@ describe("History", () => {
 
   it("filters by kind and failure with counts, and reads older runs a page at a time", async () => {
     const older: TimelinePage = { runs: [run({ id: 0, ref: "c1", startedAt: now - 9 * 86_400_000 })], before: null, loose: [], looseFrom: 0 };
-    const { pages } = setup({}, async (before) => (before === undefined ? { ...page, before: 1 } : older));
+    const { pages } = setup({}, async (ask) => (ask?.before === undefined ? { ...page, before: 1 } : older));
     await screen.findByRole("list", { name: "Today" });
     const show = screen.getByRole("group", { name: "Show" });
     fireEvent.click(within(show).getByRole("button", { name: /^Failed/ }));
-    expect(within(show).getByRole("button", { name: /^Failed/ }).textContent).toBe("Failed 1");
+    await waitFor(() => expect(within(show).getByRole("button", { name: /^Failed/ }).textContent).toBe("Failed 1"));
     expect(screen.getAllByRole("button", { name: /, Failed/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /^Weekend menu, / })).toBeNull();
     fireEvent.click(within(show).getByRole("button", { name: /^All/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Show older runs" }));
-    await waitFor(() => expect(pages).toHaveBeenCalledWith(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Show older runs" }));
+    await waitFor(() => expect(pages).toHaveBeenCalledWith({ before: 1 }));
     await waitFor(() => expect(screen.getAllByRole("button", { name: /^Weekend menu, / })).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
+    expect(screen.getByText("That's all")).toBeTruthy();
   });
 
   it("lists what ran outside any run as a row a day and origin, folded open and opened like a run, and only where it belongs", async () => {
@@ -187,7 +191,7 @@ describe("History", () => {
     try {
       const going = run({ id: -1, status: "running", startedAt: now - 9 * 86_400_000, steps: 1 });
       const older: TimelinePage = { runs: [going], before: null, loose: [], looseFrom: 0 };
-      const { pages } = setup({}, async (before) => (before === undefined ? { ...page, before: 1 } : older));
+      const { pages } = setup({}, async (ask) => (ask?.before === undefined ? { ...page, before: 1 } : older));
       const again = vi.spyOn(api, "timelineRuns").mockResolvedValue([{ ...going, status: "ok" }]);
       await screen.findByRole("list", { name: "Today" });
       fireEvent.click(screen.getByRole("button", { name: "7 steps of Weekend menu" }));
@@ -206,6 +210,103 @@ describe("History", () => {
       expect(screen.getByRole("list", { name: "Steps of Weekend menu" })).toBeTruthy();
       expect(document.querySelector(".list-pane .runs-error")).not.toBeNull();
       expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^Invoice check, Failed/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks the host for the filter, the project and the words, so each older page adds matches", async () => {
+    const { pages } = setup();
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: "Chats" }));
+    await waitFor(() => expect(pages).toHaveBeenLastCalledWith({ filter: "chats" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "portal" } });
+    await waitFor(() => expect(pages).toHaveBeenLastCalledWith({ filter: "chats", q: "portal" }));
+  });
+
+  it("counts today's runs in the bar and each day's head alike, the rows outside a run beside them", async () => {
+    const dayStart = new Date(now).setHours(0, 0, 0, 0);
+    setup({}, async () => ({ ...page, loose: [{ at: dayStart, origin: "kos", n: 1, failed: 0, last: now - 1000 }] }));
+    const today = await screen.findByRole("list", { name: "Today" });
+    const head = today.closest("section")!.querySelector(".group-head")!;
+    expect(head.textContent).toContain("2");
+    expect(head.textContent).toContain("1 outside a run");
+    expect(screen.getByText("2 runs today")).toBeTruthy();
+  });
+
+  it("shows an approval carried out that failed as Failed, and asks it again or opens its chat", async () => {
+    const dayStart = new Date(now).setHours(0, 0, 0, 0);
+    const { props } = setup({}, async () => ({ ...page, loose: [{ at: dayStart, origin: "approval", n: 1, failed: 1, last: now - 1000 }] }));
+    vi.spyOn(api, "looseSteps").mockResolvedValue({ steps: [step(91, { title: "Run a command", detail: "rm -rf build", isError: true, error: "No such file", approvalId: 31, conversationId: "c1" })], total: 1 });
+    await screen.findByRole("list", { name: "Today" });
+    expect(within(rowOf("An approval, carried out")).getByText("Failed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^An approval, carried out, outside a run/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(props.onAskAgain).toHaveBeenCalledWith(31);
+    fireEvent.click(screen.getByRole("button", { name: "Open the chat it came from" }));
+    expect(props.onOpenChat).toHaveBeenCalledWith("c1");
+  });
+
+  it("shuts the pane when a filter takes its row away", async () => {
+    setup();
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: /^Weekend menu, / }));
+    expect(document.querySelector(".list-pane")).not.toBeNull();
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: /^Failed/ }));
+    await waitFor(() => expect(document.querySelector(".list-pane")).toBeNull());
+  });
+
+  it("tries a run the model's route failed again, and opens a fix chat's own failure in its chat rather than fixing a fix", async () => {
+    const busy = run({ id: 7, kind: "cron", ref: "9", status: "error", error: "Error: 529 overloaded_error" });
+    const fixRun = run({ id: 8, ref: "fix1", status: "error", error: "boom" });
+    const fixChat = { id: "fix1", title: "Fix: Invoice check", projectSlug: "maintenance", kind: "chat" } as Conversation;
+    const { props } = setup({ conversations: [...conversations, fixChat] }, async () => ({ ...page, runs: [fixRun, busy] }));
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Invoice check, Failed/ })[0]!);
+    let acts = within(document.querySelector(".list-pane-acts") as HTMLElement).getAllByRole("button").map((b) => b.textContent);
+    expect(acts[0]).toBe("Try again");
+    expect(acts).not.toContain("Fix in a chat");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(props.onRunAgain).toHaveBeenCalledWith(crons[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^Fix: Invoice check, Failed/ }));
+    acts = within(document.querySelector(".list-pane-acts") as HTMLElement).getAllByRole("button").map((b) => b.textContent);
+    expect(acts).toEqual(["Open its chat"]);
+  });
+
+  it("opens a run linked to, reading it on its own when no page holds it", async () => {
+    vi.spyOn(api, "timelineRuns").mockResolvedValue([run({ id: 99, ref: "c1", startedAt: now - 40 * 86_400_000 })]);
+    setup({ openRun: 99 });
+    await waitFor(() => expect(document.querySelector(".list-pane .pane-head")?.textContent).toContain("Weekend menu"));
+    expect(api.timelineRuns).toHaveBeenCalledWith([99]);
+  });
+
+  it("drops a poll answered after an older page was read, so the older page stays and its rows are counted once", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const dayAgo = new Date(now - 9 * 86_400_000).setHours(0, 0, 0, 0);
+      const older: TimelinePage = { runs: [run({ id: 0, ref: "c1", startedAt: now - 9 * 86_400_000 })], before: null, loose: [{ at: dayAgo, origin: "you", n: 3, failed: 0, last: dayAgo + 1000 }], looseFrom: 0 };
+      let held: ((p: TimelinePage) => void) | undefined;
+      let calls = 0;
+      setup({}, (ask) => {
+        calls += 1;
+        if (ask?.before !== undefined) return Promise.resolve(older);
+        // The second first page is slow: it is answered only after the older page was read.
+        if (calls === 2) return new Promise((resolve) => (held = resolve));
+        return Promise.resolve({ ...page, before: 1 });
+      });
+      await screen.findByRole("list", { name: "Today" });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Show older runs" }));
+      await waitFor(() => expect(screen.getAllByRole("button", { name: /^Weekend menu, / })).toHaveLength(2));
+      await act(async () => {
+        held?.({ ...page, before: 1 });
+        await Promise.resolve();
+      });
+      expect(screen.getAllByRole("button", { name: /^Weekend menu, / })).toHaveLength(2);
+      expect(screen.getByText("That's all")).toBeTruthy();
+      expect(rowOf("You, from the dashboard").textContent).toContain("3 steps");
     } finally {
       vi.useRealTimers();
     }

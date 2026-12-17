@@ -1,8 +1,7 @@
-import { errorWords, kindWord, STATE_WORDS, stateOfRun, type State } from "@kos/shared";
+import { errorWords, kindWord, momentWords, NO_PROJECT, placeRun, RUN_KIND_WORDS, runPasses, stateOfRun, type RunFilter, type RunKind, type State } from "@kos/shared";
 
-import type { Conversation, CronJob, FaceLook, LooseBucket, LooseOrigin, Project, TimelineRun } from "./api.js";
+import type { Conversation, CronJob, FaceLook, LooseBucket, LooseOrigin, Project, RunRecord, TimelineRun } from "./api.js";
 import { capWords } from "./blobstate.js";
-import { jobTitle } from "./schedulewords.js";
 
 /**
  * A run as every place on the Runs pages reads it: what kind of work it was
@@ -11,7 +10,7 @@ import { jobTitle } from "./schedulewords.js";
  * page's counts all read this one view, so they never disagree.
  */
 
-export type RunKind = "chat" | "schedule" | "blob" | "upkeep";
+export type { RunFilter, RunKind };
 
 export interface RunView {
   run: TimelineRun;
@@ -24,6 +23,8 @@ export interface RunView {
   job: CronJob | undefined;
   /** The chat its words are in, while it is still there. */
   chat: string | undefined;
+  /** A fix chat's own run: fixing it again would be a fix of a fix, so the pane offers its chat. */
+  fix: boolean;
   /** A blob's face, by its name. */
   face: { seed: string; look: FaceLook } | undefined;
 }
@@ -43,15 +44,6 @@ export function runContext(crons: readonly CronJob[], chats: readonly Conversati
   };
 }
 
-/** KOS's own work after a turn and on its own, in words. */
-const UPKEEP_WORDS: Readonly<Record<string, string>> = {
-  heartbeat: "Looked around",
-  "memory.events": "Logged the turn",
-  "memory.facts": "Noted claims from the turn",
-  "memory.extract": "Read the turn for memory",
-  "memory.backfill": "Read older chats for memory",
-};
-
 /** A run's kind as a word, for the Inspector and the home page: a chat's reply, a schedule's run, KOS's own work on memory. */
 export function runKind(kind: string): string {
   if (kind === "chat") return "Chat";
@@ -60,72 +52,32 @@ export function runKind(kind: string): string {
   return kindWord(kind);
 }
 
-/** The kind as a row's meta says it. */
-export const KIND_WORDS: Record<RunKind, string> = {
-  chat: "Chat reply",
-  schedule: "Schedule",
-  blob: "Blob",
-  upkeep: "KOS's upkeep",
-};
-
-const blobName = (c: Conversation | undefined): string | undefined => c?.role ?? c?.blob ?? undefined;
+/** The kind as a row's meta says it: the host's words, so a filter there and a row here agree. */
+export const KIND_WORDS = RUN_KIND_WORDS;
 
 export function viewOfRun(run: TimelineRun, ctx: RunContext): RunView {
-  const state = stateOfRun(run.status);
-  // The chat its words are in: its own, or for a schedule's run the turn it held.
-  const chatOf = (id: string | null | undefined): string | undefined => (id && ctx.chats.has(id) ? id : undefined);
-  if (run.kind === "cron") {
-    const job = run.ref ? ctx.crons.get(run.ref) : undefined;
-    const chat = chatOf(run.inner.find((r) => r.kind === "chat")?.ref) ?? chatOf(job?.conversationId);
-    const blob = job?.name.startsWith("blob.") ? job.name.slice(5) : undefined;
-    const kind: RunKind = job?.name.startsWith("kos.") ? "upkeep" : blob ? "blob" : "schedule";
-    const thread = chat ? ctx.chats.get(chat) : undefined;
-    return {
-      run,
-      kind,
-      name: job ? jobTitle(job.name) : "A schedule since removed",
-      state,
-      project: job?.projectSlug ? ctx.projects.get(job.projectSlug) : undefined,
-      job,
-      chat,
-      face: blob ? { seed: blob, look: thread?.face ?? {} } : undefined,
-    };
-  }
-  if (run.kind === "chat") {
-    const conv = run.ref ? ctx.chats.get(run.ref) : undefined;
-    const job = run.ref?.startsWith("cron:") ? ctx.crons.get(run.ref.slice(5)) : undefined;
-    const slug = conv?.projectSlug ?? (run.ref?.startsWith("project:") ? run.ref.slice(8) : undefined);
-    const project = slug ? ctx.projects.get(slug) : undefined;
-    const blob = blobName(conv);
-    const kind: RunKind = run.ref?.startsWith("heartbeat:") ? "upkeep" : blob ? "blob" : job ? "schedule" : "chat";
-    const name = job
-      ? jobTitle(job.name)
-      : kind === "upkeep"
-        ? UPKEEP_WORDS.heartbeat!
-        : conv
-          ? conv.kind === "orchestrator"
-            ? "KOS"
-            : conv.title || "Untitled chat"
-          : run.ref?.startsWith("project:")
-            ? (project?.name ?? "A project's chat")
-            : "An archived or deleted chat";
-    return { run, kind, name, state, project, job, chat: chatOf(run.ref), face: blob ? { seed: blob, look: conv?.face ?? {} } : undefined };
-  }
-  return { run, kind: "upkeep", name: UPKEEP_WORDS[run.kind] ?? kindWord(run.kind), state, project: undefined, job: undefined, chat: undefined, face: undefined };
+  const place = placeRun(run, { job: (id) => ctx.crons.get(id), chat: (id) => ctx.chats.get(id), projectName: (slug) => ctx.projects.get(slug)?.name });
+  const chat = place.chat;
+  return {
+    run,
+    kind: place.kind,
+    name: place.name,
+    state: stateOfRun(run.status),
+    project: place.projectSlug ? ctx.projects.get(place.projectSlug) : undefined,
+    job: place.job,
+    chat: chat?.id,
+    fix: chat !== undefined && chat.is.projectSlug === "maintenance" && chat.is.title.startsWith("Fix: "),
+    face: place.blob ? { seed: place.blob, look: chat?.is.face ?? {} } : undefined,
+  };
 }
 
-export type RunFilter = "all" | "chats" | "schedules" | "blobs" | "failed";
-
-/** Whether a run passes a filter, a project ("" for any) and the words searched for. */
-export function runShown(v: RunView, filter: RunFilter, project: string, query: string): boolean {
-  if (project && v.project?.slug !== project) return false;
-  if (filter === "chats" && v.kind !== "chat") return false;
-  if (filter === "schedules" && v.kind !== "schedule") return false;
-  if (filter === "blobs" && v.kind !== "blob") return false;
-  if (filter === "failed" && v.state !== "failed") return false;
-  const words = query.trim().toLowerCase();
-  if (!words) return true;
-  return [v.name, KIND_WORDS[v.kind], v.project?.name ?? "", v.run.error ? errorWords(v.run.error) : "", STATE_WORDS[v.state].word].join(" ").toLowerCase().includes(words);
+/**
+ * Whether a run passes a filter and a project ("" any, NO_PROJECT none). The
+ * words searched for are the host's to match (a run's steps too), so the
+ * runs it sends are the ones that match.
+ */
+export function runShown(v: RunView, filter: RunFilter, project: string): boolean {
+  return runPasses({ kind: v.kind, projectSlug: v.project?.slug }, v.run.status, filter, project);
 }
 
 const DAY = 86_400_000;
@@ -200,9 +152,16 @@ export function looseViews(buckets: readonly LooseBucket[]): LooseView[] {
   return [...by.values()];
 }
 
-/** Whether a day's calls outside a run pass a filter, a project and the words: they are no chat's, schedule's or project's. */
+/** Why these calls are no run's, in plain words. */
+export const LOOSE_WHY: Record<LooseOrigin, string> = {
+  you: "Things you did yourself on the dashboard.",
+  approval: "Things you approved that ran after the chat that asked had finished.",
+  kos: "Things KOS did on its own, outside any chat or schedule.",
+};
+
+/** Whether a day's calls outside a run pass a filter, a project and the words: they are no chat's, schedule's or project's, so in no project. */
 export function looseShown(v: LooseView, filter: RunFilter, project: string, query: string): boolean {
-  if (project || (filter !== "all" && filter !== "failed")) return false;
+  if ((project && project !== NO_PROJECT) || (filter !== "all" && filter !== "failed")) return false;
   if (filter === "failed" && v.failed === 0) return false;
   const words = query.trim().toLowerCase();
   return !words || `${LOOSE_WORDS[v.origin]} outside a run`.toLowerCase().includes(words);
@@ -222,12 +181,29 @@ export function failingRuns(job: CronJob | undefined): number {
   return n;
 }
 
-/** A schedule failing runs in a row, and since when: "2 runs in a row, since yesterday". */
-export function failStreak(job: CronJob | undefined, now: number = Date.now()): string | null {
-  const n = failingRuns(job);
-  if (n < 2) return null;
-  const day = dayLabel(job!.lastRuns![n - 1]!.startedAt, now);
-  return `${n} runs in a row, since ${day === "Today" || day === "Yesterday" ? day.toLowerCase() : day}`;
+const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+
+/**
+ * A failed run's place among its schedule's failures: "3rd failure in a row"
+ * on the latest of a run of failures with the same error (a Run now counts),
+ * nothing on the ones before it, and none once the error changed.
+ */
+export function failStreak(run: Pick<RunRecord, "id" | "status" | "error">, job: CronJob | undefined): string | null {
+  const runs = job?.lastRuns ?? [];
+  const at = runs.findIndex((r) => r.id === run.id);
+  if (at < 0 || stateOfRun(run.status) !== "failed") return null;
+  const why = errorWords(run.error ?? "");
+  const same = (r: RunRecord | undefined): boolean => r !== undefined && stateOfRun(r.status) === "failed" && errorWords(r.error ?? "") === why;
+  if (same(runs[at - 1])) return null;
+  let n = 1;
+  while (same(runs[at + n])) n += 1;
+  return n < 2 ? null : `${ordinal(n)} failure in a row`;
+}
+
+/** A moment inside a line of words, as every Runs list says one: "yesterday 6:00 PM", "Tue 8:00 AM", "8:00 AM". */
+export function momentInLine(at: number, now: number = Date.now()): string {
+  const words = momentWords(at, now);
+  return /^(Today|Yesterday|Tomorrow)\b/.test(words) ? words[0]!.toLowerCase() + words.slice(1) : words;
 }
 
 /** What went wrong, as words a list carries: the error read the way the owner reads one, and cut. */
