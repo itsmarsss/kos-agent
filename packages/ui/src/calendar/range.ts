@@ -101,8 +101,15 @@ export function shortTitleOf(view: CalView, anchor: Day, narrow = false): string
     case "month":
       return fmt("short-month", { month: "short", year: "numeric" }).format(dateOf(anchor));
     case "week":
-    case "agenda":
-      return fmt("short-span", { day: "numeric", month: "short" }).formatRange(dateOf(range.from), dateOf(addDays(range.to, -1)));
+    case "agenda": {
+      const last = addDays(range.to, -1);
+      // Across a new year a range puts both years back in ("Dec 16, 2026 – Jan 14, 2027"), past a phone's bar: the two days alone.
+      if (range.from.slice(0, 4) !== last.slice(0, 4)) {
+        const short = fmt("short-day", { day: "numeric", month: "short" });
+        return `${short.format(dateOf(range.from))} – ${short.format(dateOf(last))}`;
+      }
+      return fmt("short-span", { day: "numeric", month: "short" }).formatRange(dateOf(range.from), dateOf(last));
+    }
   }
 }
 
