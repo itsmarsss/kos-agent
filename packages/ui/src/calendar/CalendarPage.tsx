@@ -414,7 +414,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         }}
         menu={[
           // A phone's bar has room for the span or Today, not both: Today joins the menu there.
-          { label: "Today", act: () => go(view, today), narrow: true },
+          { label: "Today", act: () => go(view, today), narrow: true, disabled: at === today && anchor === null },
           ...VIEWS.map((v, i) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: true, divided: i === 0 })),
           { label: "New event", act: () => create(newAt()), narrow: true, divided: true },
         ]}

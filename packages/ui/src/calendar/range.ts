@@ -92,6 +92,20 @@ export function titleOf(view: CalView, anchor: Day, narrow = false): string {
   }
 }
 
+/** A range's words without its years, and without what joined each year to its day ("Dec 16, 2026" is "Dec 16", "2026年12月16日" is "12月16日"). */
+function withoutYears(parts: Intl.DateTimeRangeFormatPart[]): string {
+  const drop = new Set<number>();
+  parts.forEach((p, i) => {
+    if (p.type !== "year") return;
+    drop.add(i);
+    const before = parts[i - 1];
+    const after = parts[i + 1];
+    if (before?.type === "literal" && before.source === p.source) drop.add(i - 1);
+    else if (after?.type === "literal" && after.source === p.source) drop.add(i + 1);
+  });
+  return parts.filter((_, i) => !drop.has(i)).map((p) => p.value).join("");
+}
+
 /** The span in the fewest words, for a phone's bar: "Dec 16", "Dec 14 – 20", "Dec 2026". */
 export function shortTitleOf(view: CalView, anchor: Day, narrow = false): string {
   const range = rangeOf(view, anchor, narrow);
@@ -103,12 +117,10 @@ export function shortTitleOf(view: CalView, anchor: Day, narrow = false): string
     case "week":
     case "agenda": {
       const last = addDays(range.to, -1);
-      // Across a new year a range puts both years back in ("Dec 16, 2026 – Jan 14, 2027"), past a phone's bar: the two days alone.
-      if (range.from.slice(0, 4) !== last.slice(0, 4)) {
-        const short = fmt("short-day", { day: "numeric", month: "short" });
-        return `${short.format(dateOf(range.from))} – ${short.format(dateOf(last))}`;
-      }
-      return fmt("short-span", { day: "numeric", month: "short" }).formatRange(dateOf(range.from), dateOf(last));
+      const span = fmt("short-span", { day: "numeric", month: "short" });
+      // Across a new year a range puts both years back in ("Dec 16, 2026 – Jan 14, 2027"), past a phone's bar: the locale's range, its years left out.
+      if (range.from.slice(0, 4) !== last.slice(0, 4)) return withoutYears(span.formatRangeToParts(dateOf(range.from), dateOf(last)));
+      return span.formatRange(dateOf(range.from), dateOf(last));
     }
   }
 }

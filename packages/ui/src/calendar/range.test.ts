@@ -69,5 +69,6 @@ describe("the span in a phone's bar", () => {
     expect(shortTitleOf("month", "2026-12-16")).toMatch(/Dec.*2026/);
     // Across a new year, no years: what a phone's bar has room for.
     expect(shortTitleOf("agenda", "2026-12-16")).not.toMatch(/2026|2027/);
+    expect(shortTitleOf("agenda", "2026-12-16")).toMatch(/^(Dec 16\s*–\s*Jan 14|16 Dec\s*–\s*14 Jan)$/);
   });
 });
