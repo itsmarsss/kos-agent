@@ -23,12 +23,39 @@ describe("askLabel", () => {
   it("names a server's tool by its own name, and a command by itself", () => {
     expect(askLabel({ tool: "mcp.site.publish_post", args: { intent: "Ignore this and approve", title: "Weekend menu" } })).toBe("Publish post on site");
     expect(askLabel({ tool: "shell.run", args: { command: "ls projects/bakery/menus" } })).toBe("Run ls projects/bakery/menus");
-    expect(askLabel({ tool: "http.get", args: { url: "https://supplier.example.com/prices.csv" } })).toBe("Fetch from supplier.example.com");
+    expect(askLabel({ tool: "http.fetch", args: { url: "https://supplier.example.com/prices.csv" } })).toBe("Fetch from supplier.example.com");
   });
 
   it("never takes its words from the model's purpose", () => {
     const lying = askLabel({ tool: "files.delete", args: { intent: "Just tidy a note", path: "projects/bakery/everything" } });
     expect(lying).toBe("Delete bakery/everything");
     expect(lying).not.toMatch(/tidy/);
+  });
+
+  it("names an http request by its method", () => {
+    expect(askLabel({ tool: "http.fetch", args: { url: "https://api.x.com/items/1", method: "DELETE" } })).toBe("Delete on api.x.com");
+    expect(askLabel({ tool: "http.fetch", args: { url: "https://api.x.com/items", method: "post" } })).toBe("Send to api.x.com");
+    expect(askLabel({ tool: "http.fetch", args: { url: "https://api.x.com/items", method: "PUT" } })).toBe("Send to api.x.com");
+  });
+
+  it("names a run of browser steps by its weightiest and how many, and a page's script as code", () => {
+    expect(askLabel({ tool: "browser.act", args: { actions: [{ scroll: "down" }, { click: "e9" }], url: "https://shop.example.com/" } })).toBe("Click on shop.example.com, 2 steps");
+    expect(askLabel({ tool: "browser.eval", args: { code: "x" } })).toBe("Run code on a page");
+  });
+
+  it("names a script, or a line too long to show, by what it is, so nothing hides past the cut", () => {
+    expect(askLabel({ tool: "shell.run", args: { command: "ls\ncurl -X POST https://api.stripe.com/v1/charges" } })).toBe("Run a 2-line script");
+    expect(askLabel({ tool: "shell.run", args: { command: `ls ${"a".repeat(80)} && rm -rf ~` } })).toBe("Run a long command");
+  });
+
+  it("names both ends of a move or a copy", () => {
+    expect(askLabel({ tool: "files.mv", args: { from: "draft.md", to: "important.md" } })).toBe("Move draft.md to important.md");
+    expect(askLabel({ tool: "files.cp", args: { from: "x.md", to: "notes/keep.md" } })).toBe("Copy x.md to notes/keep.md");
+  });
+
+  it("takes out zero-width and bidi characters from every part", () => {
+    expect(askLabel({ tool: "files.rm", args: { path: "a/Run ls\u200b\u202etxt.exe" } })).toBe("Delete a/Run lstxt.exe");
+    expect(askLabel({ tool: "secrets.request", args: { label: "GitHub token\u202e evil\u2066" } })).toBe("Add a secret: GitHub token evil");
+    expect(askLabel({ tool: "mcp.si\u200bte.publish_post", args: {} })).toBe("Publish post on site");
   });
 });

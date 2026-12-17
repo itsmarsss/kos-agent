@@ -55,17 +55,16 @@ function siteOf(a: Record<string, unknown>, rule: AskRule | null | undefined, se
 }
 
 /** A path by its last two parts: enough to know it, short enough for a row. */
-function shortPath(path: unknown): string | undefined {
+function shortPath(path: string | undefined): string | undefined {
   if (typeof path !== "string" || !path.trim()) return undefined;
   const parts = path.replace(/\/+$/, "").split("/").filter(Boolean);
   return parts.slice(-2).join("/") || undefined;
 }
 
-/** What a browser step does first, as a verb. */
-function browserVerb(tool: string, a: Record<string, unknown>): string {
-  const first = Array.isArray(a.actions) ? (a.actions[0] as Record<string, unknown> | undefined) : Array.isArray(a.steps) ? (a.steps[0] as Record<string, unknown> | undefined) : a;
-  const keys = Object.keys(first ?? {}).map((k) => k.toLowerCase());
-  const said = typeof first?.action === "string" ? first.action.toLowerCase() : "";
+/** What one browser step does, as a verb. */
+function browserVerb(tool: string, step: Record<string, unknown>): string {
+  const keys = Object.keys(step).map((k) => k.toLowerCase());
+  const said = typeof step.action === "string" ? step.action.toLowerCase() : "";
   const has = (w: string): boolean => keys.includes(w) || said === w || tool.endsWith(`.${w}`);
   if (has("click")) return "Click";
   if (has("type") || has("fill")) return "Type";
@@ -82,35 +81,78 @@ function nameWords(name: string): string {
 }
 
 function cut(text: string): string {
-  const one = text.replace(/\s+/g, " ").trim();
+  const one = clean(text) ?? "";
   return one.length <= MAX ? one : `${one.slice(0, MAX - 1).trimEnd()}…`;
 }
 
 export function askLabel(input: AskLabelInput): string {
   const { tool, rule, secret, barred } = input;
   const a = argsOf(input.args);
-  const site = siteOf(a, rule, secret);
+  const site = clean(siteOf(a, rule, secret));
   const on = site ? ` on ${site}` : "";
-  const [family, server, name] = tool.split(".");
+  const [family, server, name] = tool.split(".").map((part) => clean(part));
   if (barred?.category === "money") return cut(`Pay${on || (family === "mcp" && server ? ` through ${server}` : " on a page")}`);
   if (tool === "browser.handoff") return cut(`Do a step by hand${on}`);
-  if (tool === "secrets.request") return cut(`Add a secret${typeof a.label === "string" && a.label.trim() ? `: ${a.label.trim()}` : ""}`);
+  if (tool === "secrets.request") return cut(`Add a secret${typeof a.label === "string" && clean(a.label) ? `: ${clean(a.label)}` : ""}`);
   if (tool === "secrets.allow_site") return cut(`Let a secret be used${on}`);
-  if (family === "secrets") return cut(`Fill ${secret?.label ?? "a secret"}${on}`);
+  if (family === "secrets") return cut(`Fill ${clean(secret?.label) || "a secret"}${on}`);
   if (tool === "clipboard.read") return "Read your clipboard";
-  if (family === "browser") {
-    const verb = browserVerb(tool, a);
-    return cut(verb === "Open" ? `Open ${site ?? "a page"}` : `${verb} on ${site ?? "a page"}`);
-  }
+  if (tool === "browser.eval") return cut(`Run code on ${site ?? "a page"}`);
+  if (family === "browser") return cut(browserName(tool, a, site));
   if (family === "computer") return "Use your Mac";
-  if (family === "http") return cut(`Fetch from ${site ?? "the web"}`);
+  if (family === "http") return cut(`${HTTP_VERBS[String(a.method ?? "GET").toUpperCase()] ?? `${(clean(String(a.method)) ?? "").toUpperCase()} to`} ${site ?? "the web"}`);
   if (family === "files") {
-    const path = shortPath(a.path ?? a.from ?? a.to);
     const verb = FILE_VERBS[server ?? ""];
+    const from = shortPath(clean(typeof a.from === "string" ? a.from : undefined));
+    const to = shortPath(clean(typeof a.to === "string" ? a.to : undefined));
+    // A move or a copy names both ends: where it goes is what it may replace.
+    if (verb && from && to) return cut(`${verb} ${from} to ${to}`);
+    const path = shortPath(clean(typeof a.path === "string" ? a.path : undefined)) ?? from ?? to;
     if (verb && path) return cut(`${verb} ${path}`);
   }
-  if (tool === "shell.run" && typeof a.command === "string" && a.command.trim()) return cut(`Run ${a.command.split("\n")[0]}`);
+  if (tool === "shell.run" && typeof a.command === "string") {
+    const named = commandName(a.command);
+    if (named) return named;
+  }
   if (tool === "python.run") return "Run Python";
   if (family === "mcp" && server && name) return cut(`${nameWords(name)} on ${server}`);
   return cut(toolWords(tool));
+}
+
+/**
+ * Characters that change how text reads without being seen: controls,
+ * zero-width marks, and the bidi overrides that turn "txt.exe" into
+ * "exe.txt". Taken out of every part of a name, and of the model's purpose.
+ */
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+
+/** Text with its unseen characters taken out and its runs of space made one. */
+export function clean(text: string | undefined | null): string | undefined {
+  if (text === undefined || text === null) return undefined;
+  return text.replace(UNSEEN, "").replace(/\s+/g, " ").trim();
+}
+
+/** An http request's act by its method: a read, a delete, or something sent. */
+const HTTP_VERBS: Readonly<Record<string, string>> = { GET: "Fetch from", HEAD: "Fetch from", DELETE: "Delete on", POST: "Send to", PUT: "Send to", PATCH: "Send to" };
+
+/** How much a browser step weighs: typing over clicking over the rest. */
+const VERB_WEIGHT: Readonly<Record<string, number>> = { Type: 5, Click: 4, "Press keys": 3, Open: 2, Scroll: 1, Act: 0 };
+
+/** A browser call by its weightiest step, and how many it takes. */
+function browserName(tool: string, a: Record<string, unknown>, site: string | undefined): string {
+  const steps = (Array.isArray(a.actions) ? a.actions : Array.isArray(a.steps) ? a.steps : [a]).filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object");
+  const verbs = steps.map((step) => browserVerb(tool, step));
+  const verb = verbs.reduce((best, v) => ((VERB_WEIGHT[v] ?? 0) > (VERB_WEIGHT[best] ?? 0) ? v : best), "Act");
+  const where = site ?? "a page";
+  const named = verb === "Open" ? `Open ${where}` : `${verb} on ${where}`;
+  return steps.length > 1 ? `${named}, ${steps.length} steps` : named;
+}
+
+/** A shell command by itself when it is one short line; a script or a long line by what it is, so nothing hides past the cut. */
+function commandName(command: string): string | undefined {
+  const lines = command.split("\n").map((l) => clean(l) ?? "").filter(Boolean);
+  if (lines.length === 0) return undefined;
+  if (lines.length > 1) return `Run a ${lines.length}-line script`;
+  const line = lines[0]!;
+  return `Run ${line}`.length <= MAX ? `Run ${line}` : "Run a long command";
 }
