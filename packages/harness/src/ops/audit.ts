@@ -4,6 +4,7 @@ import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Db } from "../store/db.js";
 import type { RiskTier } from "../risk/tiers.js";
 import type { StepTally } from "./outcome.js";
+import { ensureRunsSchema } from "./runs.js";
 import { caller, ranIn, turn } from "../kernel/caller.js";
 
 export interface AuditEntry {
@@ -156,6 +157,19 @@ export class AuditLog {
     private readonly now: () => number = Date.now,
   ) {
     ensureAuditSchema(this.db);
+    ensureRunsSchema(this.db);
+  }
+
+  /**
+   * The run the calling work is part of, while that run is still going: a
+   * context a finished run left behind (a timer set up inside a turn) is no
+   * run's, as a turn's parent is not.
+   */
+  private callingRun(): number | null {
+    const id = ranIn.getStore();
+    if (id === undefined) return null;
+    const row = this.db.prepare(`SELECT status FROM runs_log WHERE id = ?`).get(id) as { status: string } | undefined;
+    return row?.status === "running" ? id : null;
   }
 
   private redact(text: string): string {
@@ -182,7 +196,7 @@ export class AuditLog {
         entry.approvalId ?? null,
         entry.conversationId ?? caller.getStore() ?? null,
         entry.turnId ?? turn.getStore() ?? null,
-        entry.runId ?? ranIn.getStore() ?? null,
+        entry.runId ?? this.callingRun(),
         this.now(),
       );
     return Number(info.lastInsertRowid);

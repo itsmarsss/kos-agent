@@ -8,6 +8,7 @@ import { ToolRegistry } from "../agent/registry.js";
 import { AuditLog } from "../ops/audit.js";
 import { ApprovalQueue } from "../ops/approvals.js";
 import { PermissionStore } from "../ops/permissions.js";
+import { RunsLog } from "../ops/runs.js";
 import { Taint } from "../risk/taint.js";
 import { fileMarks, tableMarks } from "./marks.js";
 import { RISKY } from "../risk/tiers.js";
@@ -52,13 +53,14 @@ describe("GuardedTools", () => {
 
   it("keeps the run on each call's audit row, a refused call's too, on either engine's path", async () => {
     registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => "ok");
-    await guarded({ conversationId: "c1", runId: 41 }).execute("probe", {});
-    await guarded({ conversationId: "c1", runId: 41, halted: () => true }).execute("probe", {});
+    const run = new RunsLog(ws.db).start("chat", "c1");
+    await guarded({ conversationId: "c1", runId: run }).execute("probe", {});
+    await guarded({ conversationId: "c1", runId: run, halted: () => true }).execute("probe", {});
     await guarded({ conversationId: "c1" }).execute("probe", {});
     expect(audit.recent().map((r) => [r.isError, r.runId])).toEqual([
       [false, null],
-      [true, 41],
-      [false, 41],
+      [true, run],
+      [false, run],
     ]);
   });
 

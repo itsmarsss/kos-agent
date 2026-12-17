@@ -94,12 +94,18 @@ describe("run ids on the audit and parents on runs", () => {
     expect(runs.recent(1)[0]).toMatchObject({ ref: "c9", parentId: null });
   });
 
-  it("keeps the run on a call: as said, else the calling work's", () => {
+  it("keeps the run on a call: as said, else the calling work's while that run is going", () => {
     const audit = new AuditLog(ws.db);
+    const runs = new RunsLog(ws.db);
+    const going = runs.start("chat", "c1");
+    const over = runs.start("chat", "c1");
+    runs.finish(over, "ok");
     const said = audit.record({ tool: "a", args: {}, result: "", isError: false, runId: 3 });
-    const within = ranIn.run(4, () => audit.record({ tool: "b", args: {}, result: "", isError: false }));
-    const none = audit.record({ tool: "c", args: {}, result: "", isError: false });
-    expect([said, within, none].map((id) => audit.get(id)?.runId)).toEqual([3, 4, null]);
+    const within = ranIn.run(going, () => audit.record({ tool: "b", args: {}, result: "", isError: false }));
+    // A context a finished run left behind is no run's.
+    const stale = ranIn.run(over, () => audit.record({ tool: "c", args: {}, result: "", isError: false }));
+    const none = audit.record({ tool: "d", args: {}, result: "", isError: false });
+    expect([said, within, stale, none].map((id) => audit.get(id)?.runId)).toEqual([3, going, null, null]);
   });
 });
 
