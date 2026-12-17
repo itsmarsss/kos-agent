@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
-import { Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
+import { askAgainRefusal, Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
-  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, ...over };
+  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, againOf: null, ...over };
 }
 
 function deps(action: PendingAction | undefined, awaited: boolean, over: Partial<DecisionsDeps> = {}) {
@@ -26,6 +26,21 @@ function deps(action: PendingAction | undefined, awaited: boolean, over: Partial
   };
   return { d, log };
 }
+
+describe("asking an approved ask again", () => {
+  it("only for one whose run failed, never a secret's, never one that would lapse with nobody waiting, never twice at once", () => {
+    const yes = pending({ status: "approved", waits: false });
+    expect(askAgainRefusal(yes, undefined, "failed", false)).toBeNull();
+    expect(askAgainRefusal(pending({ status: "denied" }), undefined, "failed", false)).toMatch(/said yes to/);
+    expect(askAgainRefusal(yes, undefined, "ok", false)).toMatch(/did not fail/);
+    expect(askAgainRefusal(yes, undefined, undefined, false)).toMatch(/did not fail/);
+    expect(askAgainRefusal(pending({ status: "approved", tool: "secrets.fill" }), undefined, "failed", false)).toMatch(/secret/);
+    // A turn held for it, and its tool runs only for a turn: its fate with nobody waiting is to lapse, and that carries over.
+    expect(askAgainRefusal(pending({ status: "approved", waits: true }), undefined, "failed", false)).toMatch(/chat has moved on/);
+    expect(askAgainRefusal(pending({ status: "approved", waits: true }), "runs", "failed", false)).toBeNull();
+    expect(askAgainRefusal(yes, undefined, "failed", true)).toMatch(/already waiting/);
+  });
+});
 
 describe("an approved step's run", () => {
   it("is the run that asked, however long after it the yes came, and none for an ask outside a run", async () => {

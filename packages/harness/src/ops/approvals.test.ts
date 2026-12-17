@@ -56,14 +56,19 @@ describe("ApprovalQueue", () => {
     expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false, runId: null });
   });
 
-  it("asks an approved ask again as a new one waiting on the owner, and nothing else", () => {
-    const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true });
-    expect(queue.again(asked.id)).toBeUndefined();
+  it("asks an approved ask again as a copy waiting on the owner, its taint, bar, run and fate carried over", () => {
+    const taint = [{ kind: "page" as const, where: "portal.example.com" }];
+    const asked = queue.enqueue({ tool: "shell", args: { command: "rm -rf build" }, riskTier: "risky", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true });
     queue.approve(asked.id, "owner", { via: "dashboard" });
+    expect(queue.pendingCopyOf(asked.id)).toBeUndefined();
     const again = queue.again(asked.id)!;
-    expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: false, decidedAt: null });
-    expect(again.id).not.toBe(asked.id);
-    expect(queue.pending().map((a) => a.id)).toEqual([again.id]);
+    expect(again).toMatchObject({ status: "pending", tool: "shell", conversationId: "c1", owner: true, attended: true, runId: 41, waits: true, taint, heldByTaint: true, againOf: asked.id, decidedAt: null });
+    // A turn held for the first; none holds the copy.
+    expect(again.detachedAt).not.toBeNull();
+    expect(queue.pendingCopyOf(asked.id)?.id).toBe(again.id);
+    const unwaited = queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" });
+    queue.approve(unwaited.id, "owner", { via: "dashboard" });
+    expect(queue.again(unwaited.id)).toMatchObject({ waits: false, detachedAt: null });
     expect(queue.again(999)).toBeUndefined();
   });
 

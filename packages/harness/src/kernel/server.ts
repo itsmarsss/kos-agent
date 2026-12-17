@@ -12,7 +12,7 @@ import { parseHomeLayout,
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { anchorOf, askView, checkName, namesKos, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import type { PendingAction } from "../ops/approvals.js";
-import { detachedAs } from "./decisions.js";
+import { askAgainRefusal, detachedAs } from "./decisions.js";
 import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
 
 import { backfillWindow, type BackfillWindow } from "../memory/backfill.js";
@@ -394,7 +394,8 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const asksAlways = usesSecret(a.tool, parsedArgs(a.args));
   const { secret, ...action } = a;
   const detached = detachedAs(a, kernel.registry.detached(a.tool));
-  const view = askView({ tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
+  const againAt = a.againOf !== null ? kernel.approvals.get(a.againOf)?.requestedAt : undefined;
+  const view = askView({ ...(againAt !== undefined ? { againAt } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
@@ -1178,8 +1179,11 @@ export async function handleApiRequest(
     // An approved ask whose run failed, asked again: back in the Inbox, waiting on the owner's yes, never run without it.
     const id = typeof body.id === "number" ? body.id : NaN;
     if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
-    const action = kernel.approvals.again(id);
-    return action ? ok(pendingView(kernel, action)) : { status: 404, body: { error: "no approved ask with that id" } };
+    const was = kernel.approvals.get(id);
+    if (!was) return { status: 404, body: { error: "no such ask" } };
+    const refusal = askAgainRefusal(was, kernel.registry.detached(was.tool), kernel.audit.approvedOutcome(id), kernel.approvals.pendingCopyOf(id) !== undefined);
+    if (refusal) return { status: 409, body: { error: refusal } };
+    return ok(pendingView(kernel, kernel.approvals.again(id)!));
   }
 
   if (method === "GET" && path === "/api/approvals") {

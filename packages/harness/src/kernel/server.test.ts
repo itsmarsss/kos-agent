@@ -952,6 +952,19 @@ describe("handleApiRequest", () => {
     const again = (id: unknown) => handleApiRequest(kernel, { method: "POST", path: "/api/approvals/again", body: { id } });
     expect((await again("x")).status).toBe(400);
     expect((await again(999_999)).status).toBe(404);
+    // An approved ask whose run failed is asked again once; one that worked is not.
+    const failedAsk = kernel.approvals.enqueue({ tool: "files.write", args: { path: "x.md" }, riskTier: "risky" });
+    kernel.approvals.approve(failedAsk.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "disk full", isError: true, approvalId: failedAsk.id });
+    const asked = await again(failedAsk.id);
+    expect(asked.status).toBe(200);
+    expect((asked.body as { detached?: string }).detached).toMatch(/^Asked again from Runs; first asked /);
+    const twice = await again(failedAsk.id);
+    expect([twice.status, (twice.body as { error: string }).error]).toEqual([409, "It is already waiting for your yes in the Inbox."]);
+    const worked = kernel.approvals.enqueue({ tool: "files.write", args: { path: "y.md" }, riskTier: "risky" });
+    kernel.approvals.approve(worked.id, "owner", { via: "dashboard" });
+    kernel.audit.record({ tool: "files.write", args: {}, result: "ok", isError: false, approvalId: worked.id });
+    expect((await again(worked.id)).status).toBe(409);
     expect((await get("/api/runs/loose?from=10&to=10&origin=you")).status).toBe(400);
     expect((await get(`/api/runs/loose?from=0&to=${32 * 86_400_000}&origin=you`)).status).toBe(400);
     expect(((await get(`/api/runs/loose?from=${Date.now() - 86_400_000}&to=${Date.now() + 1}&origin=you`)).body as { steps: { title: string }[] }).steps.map((s) => s.title)).toEqual(["Show a file in Finder"]);

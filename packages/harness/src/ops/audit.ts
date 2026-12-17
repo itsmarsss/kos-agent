@@ -315,6 +315,12 @@ export class AuditLog {
     return row;
   }
 
+  /** How the call an ask's yes ran went: its last audited run, none when it never ran. */
+  approvedOutcome(approvalId: number): "failed" | "ok" | undefined {
+    const row = this.db.prepare(`SELECT is_error FROM audit_log WHERE approval_id = ? ORDER BY id DESC LIMIT 1`).get(approvalId) as { is_error: number } | undefined;
+    return row ? (row.is_error === 1 ? "failed" : "ok") : undefined;
+  }
+
   /** One call in full, for a reader who opened it. */
   get(id: number): AuditRecord | undefined {
     const row = this.db

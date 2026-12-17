@@ -106,6 +106,8 @@ export interface PendingAction {
   targets: AskTargets | null;
   /** The run whose call asked; null for an ask outside a run, and for a row from before this was kept. */
   runId: number | null;
+  /** The approved ask this one asks again (from Runs, after it failed); null for every other. */
+  againOf: number | null;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -170,13 +172,14 @@ interface Row {
   held_by_taint: number;
   targets: string | null;
   run_id?: number | null;
+  again_of?: number | null;
 }
 
-/** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
 /** The columns added since the table was first made, in the order they came. */
-const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id"] as const;
+const APPROVAL_COLUMNS = ["conversation_id", "rule", "picture", "why", "owner", "attended", "guest", "waits", "yours", "reached", "beyond_auto", "secret", "decided_via", "decided_device", "detached_at", "job", "taint", "held_by_taint", "targets", "run_id", "again_of"] as const;
 
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id`;
+/** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id, again_of`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -226,6 +229,7 @@ function toAction(row: Row): PendingAction {
     heldByTaint: row.held_by_taint === 1,
     targets: targetsOf(row.targets),
     runId: row.run_id ?? null,
+    againOf: row.again_of ?? null,
   };
 }
 
@@ -358,6 +362,10 @@ export class ApprovalQueue {
       if (!columns.has("run_id")) {
         this.db.exec(`ALTER TABLE pending_actions ADD COLUMN run_id INTEGER`);
       }
+      // The approved ask a copy asks again, so one is never asked twice at once.
+      if (!columns.has("again_of")) {
+        this.db.exec(`ALTER TABLE pending_actions ADD COLUMN again_of INTEGER`);
+      }
     }).immediate();
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
@@ -427,16 +435,25 @@ export class ApprovalQueue {
 
   /**
    * An approved ask, asked again: a copy waiting on the owner as it was
-   * asked, its run and its chat with it, that nothing waits on. Never run
-   * until it is said yes to again. Undefined for no such ask, or one that
-   * was not approved.
+   * asked, its run, its chat, its taint and what barred it carried over, and
+   * its fate with them: one a turn held for is marked as having no turn now.
+   * Never run until it is said yes to again. Whether it may be asked again
+   * (askAgainRefusal) is the caller's to judge first.
    */
   again(id: number): PendingAction | undefined {
     const was = this.get(id);
-    if (was?.status !== "approved") return undefined;
-    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id`;
-    const info = this.db.prepare(`INSERT INTO pending_actions (${kept}, requested_at) SELECT ${kept}, ? FROM pending_actions WHERE id = ?`).run(this.now(), id);
+    if (!was) return undefined;
+    const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id`;
+    const info = this.db
+      .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
+      .run(this.now(), this.now(), id);
     return this.get(Number(info.lastInsertRowid));
+  }
+
+  /** The copy of an ask still waiting on the owner, when it was asked again. */
+  pendingCopyOf(id: number): PendingAction | undefined {
+    const row = this.db.prepare(`SELECT ${LIST_COLUMNS} FROM pending_actions WHERE again_of = ? AND status = 'pending' ORDER BY id DESC LIMIT 1`).get(id) as Row | undefined;
+    return row ? toAction(row) : undefined;
   }
 
   /**

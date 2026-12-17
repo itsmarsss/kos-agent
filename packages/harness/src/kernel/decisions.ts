@@ -50,6 +50,21 @@ export function orphanFate(action: Pick<PendingAction, "tool" | "waits">, detach
 }
 
 /**
+ * Why an approved ask may not be asked again from Runs, in words; null when
+ * it may. Only one whose run on the yes failed, never a secret's (filled in
+ * its chat), never one that would lapse with no turn holding it (its fate
+ * carries over to the copy), and never while a copy already waits.
+ */
+export function askAgainRefusal(action: Pick<PendingAction, "tool" | "waits" | "status" | "secret">, detached: ToolRisk["detached"], ran: "failed" | "ok" | undefined, waiting: boolean): string | null {
+  if (action.status !== "approved") return "Only an ask you said yes to can be asked again.";
+  if (action.tool.startsWith(SECRETS_PREFIX) || action.secret) return "An ask that places a secret is asked again from its chat, where it is filled in.";
+  if (ran !== "failed") return "It did not fail, so there is nothing to try again.";
+  if (orphanFate(action, detached) === "lapses") return "It runs only for a chat waiting on it, and that chat has moved on: ask again from the chat.";
+  if (waiting) return "It is already waiting for your yes in the Inbox.";
+  return null;
+}
+
+/**
  * Why a pending ask would run with no turn waiting on it, for its card's
  * warning: its chat stopped and it was kept to run detached, or nothing
  * ever waited (a schedule's). None for a build's, which its build waits on,

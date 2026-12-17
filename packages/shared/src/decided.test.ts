@@ -37,6 +37,10 @@ describe("a detached ask's card", () => {
   it("warns before any yes that no turn waits on the result", () => {
     expect(askView({ tool: "sql", args: { sql: "DELETE FROM t" }, detached: "stopped" }).detached).toBe(DETACHED_WORDS.stopped);
     expect(askView({ tool: "sql", args: { sql: "DELETE FROM t" }, detached: "unwaited" }).detached).toBe(DETACHED_WORDS.unwaited);
+    // Asked again from Runs: said so, with when it was first asked, before what a yes does.
+    const again = askView({ tool: "sql", args: { sql: "DELETE FROM t" }, detached: "unwaited", againAt: Date.now() - 3_600_000 }).detached!;
+    expect(again.startsWith("Asked again from Runs; first asked ")).toBe(true);
+    expect(again.endsWith(DETACHED_WORDS.unwaited)).toBe(true);
     expect(askView({ tool: "sql", args: { sql: "DELETE FROM t" } }).detached).toBeUndefined();
   });
 });
