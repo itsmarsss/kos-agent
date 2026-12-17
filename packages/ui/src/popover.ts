@@ -1,3 +1,5 @@
+import { PHONE_DENSITY } from "./touch.js";
+
 /**
  * Where a floating panel goes.
  *
@@ -54,4 +56,26 @@ export function fitInside(el: HTMLElement): void {
   }
   const overLeft = MARGIN - rect.left;
   if (overLeft > 0) el.style.left = `${MARGIN}px`;
+}
+
+/** A panel's margin from the window's edge: on a phone, the page's gutter (--page-gutter, set by the same 640px block); else the desk's 8. */
+export function panelMargin(win: Window = window): number {
+  if (typeof win.matchMedia !== "function" || !win.matchMedia(PHONE_DENSITY).matches) return MARGIN;
+  const root = win.getComputedStyle(win.document.documentElement);
+  const gutter = root.getPropertyValue("--page-gutter").trim();
+  const px = gutter.endsWith("rem") ? parseFloat(gutter) * parseFloat(root.fontSize) : parseFloat(gutter);
+  return Number.isFinite(px) && px > 0 ? px : MARGIN;
+}
+
+/**
+ * fitInside for a panel that animates in: shifted by `translate`, which the
+ * motion library leaves alone (it writes `left` back), and measured by its
+ * laid-out width, not the scaled one it arrives at.
+ */
+export function nudgeInside(el: HTMLElement, margin = MARGIN): void {
+  el.style.translate = "";
+  const rect = el.getBoundingClientRect();
+  const width = Math.max(rect.width, el.offsetWidth || 0);
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - width));
+  if (left !== rect.left) el.style.translate = `${left - rect.left}px 0`;
 }

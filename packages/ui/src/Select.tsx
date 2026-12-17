@@ -12,7 +12,8 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ease, float, useDismiss } from "@kos/kit";
-import { fitInside, place, type Placement } from "./popover.js";
+import { middleEllipsis, measure as textWidth, watch } from "./finder/names.js";
+import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
  * A dropdown that belongs to this surface.
@@ -46,6 +47,7 @@ export function Select({
   className = "",
   shown,
   brief,
+  tip,
 }: {
   value: string;
   options: SelectOption[];
@@ -57,6 +59,8 @@ export function Select({
   shown?: string;
   /** A shorter word still, for a row with no room for `shown` (the composer's, styles.css); the full one stays its description. */
   brief?: string;
+  /** The button's tooltip: what its words stand for (a model's id under its name). */
+  tip?: string;
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const valueId = useId();
@@ -77,6 +81,13 @@ export function Select({
   useLayoutEffect(() => {
     if (open) measure();
   }, [open, measure]);
+  // A menu wider than its button can still overrun the edge: kept inside once per placement, after `at` has it where its button is.
+  // A resize places it again (measure, then a new `at`), and that placement is nudged in turn, never a stale one.
+  useLayoutEffect(() => {
+    const el = menu.current;
+    if (!open || !at || !el) return;
+    nudgeInside(el, panelMargin());
+  }, [open, at]);
 
   // A press away or a scroll closes it; it handles its own keys, and a resize places it again.
   useDismiss(open, () => setOpen(false), { inside: [root, menu], resize: false, escape: false });
@@ -112,6 +123,7 @@ export function Select({
         type="button"
         ref={button}
         className="sel-button"
+        {...(tip ? { title: tip } : {})}
         aria-label={label}
         // What it holds, said after its name: the label alone hid the choice from a screen reader.
         aria-describedby={valueId}
@@ -131,9 +143,7 @@ export function Select({
           {brief ? (
             <>
               <span className="sel-full">{shown ?? current?.label ?? value}</span>
-              <span className="sel-brief" aria-hidden="true">
-                {brief}
-              </span>
+              <MiddleCut className="sel-brief" text={brief} />
             </>
           ) : (
             (shown ?? current?.label ?? value)
@@ -166,8 +176,6 @@ export function Select({
               ref={(el) => {
                 menu.current = el;
                 if (el) {
-                  // A menu wider than its button can still overrun the edge.
-                  fitInside(el);
                   el.focus();
                 }
               }}
@@ -225,3 +233,35 @@ export function Select({
     </div>
   );
 }
+
+/**
+ * The short word for a narrow row, cut in its middle when it still does not
+ * fit, so a model's version stays ("claude…-4-8", not "claude-o…"). Its
+ * whole text sits under the cut one, unseen, so the box keeps asking for
+ * the room the whole text needs and the cut follows the room it is given.
+ */
+function MiddleCut({ className, text }: { className: string; text: string }): ReactElement {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(text);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = (width: number): void => {
+      const font = getComputedStyle(el).font;
+      const room = width - 1;
+      if (room <= 0 || textWidth(text, font) === undefined) return setShown(text);
+      setShown(middleEllipsis(text, (t) => (textWidth(t, font) ?? 0) <= room, false));
+    };
+    fit(el.clientWidth);
+    return watch(el, fit);
+  }, [text]);
+  return (
+    <span className={className} aria-hidden="true">
+      <span className="sel-brief-room">{text}</span>
+      <span ref={ref} className="sel-brief-shown">
+        {shown}
+      </span>
+    </span>
+  );
+}
+

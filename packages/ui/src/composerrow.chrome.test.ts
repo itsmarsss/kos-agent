@@ -11,8 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * sheets: attach, voice, the model and thinking chips, the mode, the meter,
  * memory and Send, from the components ChatsPage draws them with and the
  * answers a long model name and a full memory give. At a desk it is one row
- * with Send at its right end, whatever gives way; on a phone it is two rows
- * on purpose, Send on the first. Skipped without Chrome.
+ * with Send at its right end, whatever gives way; on a phone too, every
+ * target a finger's, and only a box narrower than any phone takes two rows,
+ * Send on the first. Skipped without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -79,13 +80,24 @@ const MEASURE = `(() => {
     rows: tops.length,
     sendRight: Math.round(box.right - send.right),
     sendFirstRow: Math.abs(send.top - box.top) < 2,
-    overflow: bar.scrollWidth > bar.clientWidth + 1,
+    // What is drawn, not a finger's box round Send that hangs past the end (touch.css).
+    overflow: items.some((el) => el.getBoundingClientRect().right > box.right + 1),
     ready: !!bar.querySelector(".recall-chip") && !!bar.querySelector(".composer-model"),
     meterWords: shown(".ctx-words"),
     meterBar: shown(".ctx-track"),
     memoryWords: shown(".recall-words"),
     memoryCount: shown(".recall-count"),
     modelBrief: shown(".composer-model .sel-brief"),
+    modeCaret: shown(".mode-chip-more"),
+    effortChip: shown(".composer-effort"),
+    // A finger's box: the button's own, or the one round it that nothing draws (touch.css).
+    smallest: Math.round(Math.min(...[...bar.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => {
+      const r = b.getBoundingClientRect();
+      const hit = getComputedStyle(b, "::after");
+      const boxed = hit.position === "absolute" && hit.content !== "none";
+      return Math.min(Math.max(r.width, boxed ? parseFloat(hit.width) : 0), Math.max(r.height, boxed ? parseFloat(hit.height) : 0));
+    }))),
+    tallest: Math.round(Math.max(...[...bar.children].map((el) => el.getBoundingClientRect().height))),
   };
 })()`;
 
@@ -100,6 +112,10 @@ interface Row {
   memoryWords: boolean;
   memoryCount: boolean;
   modelBrief: boolean;
+  modeCaret: boolean;
+  effortChip: boolean;
+  smallest: number;
+  tallest: number;
 }
 
 describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
@@ -191,8 +207,32 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
     expect(await row(560)).toMatchObject({ memoryWords: false, modelBrief: true });
   });
 
-  it("takes two rows on a phone, Send on the first at its right end", async () => {
+  it("is one row in a phone's composer, the meter in memory's panel, the mode in Ask its chip alone", async () => {
     const m = await row(326);
+    expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, meterBar: false, modeCaret: false, modelBrief: true });
+  });
+
+  it("keeps the one row under a finger in a 390 px phone, drawn 32 high, every target 44, thinking in the model's menu", async () => {
+    // Not `mobile`: this page has no viewport tag, so a mobile one would lay it out 980 wide.
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
+    try {
+      // 390 less the phone's gutters and the composer's 2 px inside them.
+      const m = await row(366);
+      expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, effortChip: false });
+      expect(m.smallest).toBeGreaterThanOrEqual(44);
+      // Drawn compact: a finger's box is not a finger's pill.
+      expect(m.tallest).toBeLessThanOrEqual(32);
+    } finally {
+      await raw("Emulation.setEmulatedMedia", { features: [] });
+      await raw("Emulation.setTouchEmulationEnabled", { enabled: false, maxTouchPoints: 1 });
+      await raw("Emulation.setDeviceMetricsOverride", { width: 1800, height: 900, deviceScaleFactor: 1, mobile: false });
+    }
+  });
+
+  it("takes two rows only in a box narrower than a phone's, Send on the first at its right end", async () => {
+    const m = await row(250);
     expect(m).toMatchObject({ rows: 2, sendFirstRow: true, sendRight: 0, overflow: false });
   });
 });

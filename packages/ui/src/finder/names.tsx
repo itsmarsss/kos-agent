@@ -52,10 +52,10 @@ export function measure(text: string, font: string): number | undefined {
   return canvas.measureText(text).width;
 }
 
-/** One observer for every name on screen, each told its new width. */
+/** One observer for every name on screen, each told its new width (a narrow model chip's too: Select.tsx). */
 const watched = new Map<Element, (width: number) => void>();
 let observer: ResizeObserver | null = null;
-function watch(el: Element, onWidth: (width: number) => void): () => void {
+export function watch(el: Element, onWidth: (width: number) => void): () => void {
   if (typeof ResizeObserver !== "function") return () => undefined;
   observer ??= new ResizeObserver((entries) => {
     for (const entry of entries) if (entry.target) watched.get(entry.target)?.(entry.contentRect.width);

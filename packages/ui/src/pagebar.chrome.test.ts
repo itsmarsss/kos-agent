@@ -131,10 +131,10 @@ describe.skipIf(!CHROME)("the page bar on a phone, in a real Chrome", () => {
     }
   });
 
-  it("is the one bar at the top, 52 high, the phone bar gone", async () => {
+  it("is the one bar at the top, 48 high (a finger's 44 and a little), the phone bar gone", async () => {
     expect(await value(shown(".phonebar"))).toBe(false);
     expect(await value(shown(".page-bar"))).toBe(true);
-    expect(await value<number>("document.querySelector('.page-bar').getBoundingClientRect().height")).toBe(52);
+    expect(await value<number>("document.querySelector('.page-bar').getBoundingClientRect().height")).toBe(48);
     expect(await value<number>("document.querySelector('.page-bar').getBoundingClientRect().top")).toBe(0);
     // Nothing else sits over the page: the bar is the first thing drawn under the status bar.
     expect(await value<string>("document.elementFromPoint(200, 26).closest('header')?.className ?? ''")).toContain("page-bar");

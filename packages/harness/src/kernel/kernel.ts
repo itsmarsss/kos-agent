@@ -109,7 +109,7 @@ import { MATCHED_LIMIT, STANDING_LIMIT, withStanding } from "../memory/retriever
 import { SCREEN_SUGGESTION, type Route, type Task } from "../models/router.js";
 import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
-import { CUSTOM_PROVIDER, OpenAICompatibleProvider } from "../models/providers/compat.js";
+import { CUSTOM_PROVIDER, namedModels, OpenAICompatibleProvider, type ListedModel, type ModelEntry } from "../models/providers/compat.js";
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
@@ -6374,7 +6374,8 @@ export class Kernel {
     return parseCustomEndpoint(this.settings.get(CUSTOM_ENDPOINT_KEY));
   }
 
-  async availableModels(): Promise<string[]> {
+  /** The reasoning route's provider's models, each with its name for people where the provider's list gives one. */
+  async availableModels(): Promise<ListedModel[]> {
     const route = this.routes()?.["reasoning"];
     if (route?.provider === CUSTOM_PROVIDER) {
       const router = this.inference as { provider?: (name: string) => Provider | undefined };
@@ -6388,12 +6389,12 @@ export class Kernel {
       headers: { authorization: `Bearer ${key}` },
     });
     if (!res.ok) throw new Error(`model list failed: ${res.status}`);
-    const body = (await res.json()) as { data?: { id: string }[] };
-    return (body.data ?? [])
-      .map((m) => m.id)
-      .filter((id) => /^(gpt|o[0-9])/.test(id))
-      .filter((id) => !/(audio|realtime|transcribe|tts|image|search|embedding)/.test(id))
-      .sort();
+    const body = (await res.json()) as { data?: ModelEntry[] };
+    return namedModels(
+      (body.data ?? [])
+        .filter((m) => /^(gpt|o[0-9])/.test(m.id))
+        .filter((m) => !/(audio|realtime|transcribe|tts|image|search|embedding)/.test(m.id)),
+    );
   }
 
   /** Whether a turn is running in a chat now; one waiting on the owner is not. */

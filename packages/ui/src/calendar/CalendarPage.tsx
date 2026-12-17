@@ -413,7 +413,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           ),
         }}
         menu={[
-          ...VIEWS.map((v) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: true })),
+          // A phone's bar has room for the span or Today, not both: Today joins the menu there.
+          { label: "Today", act: () => go(view, today), narrow: true, disabled: at === today && anchor === null },
+          ...VIEWS.map((v, i) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: true, divided: i === 0 })),
           { label: "New event", act: () => create(newAt()), narrow: true, divided: true },
         ]}
         actions={
@@ -421,7 +423,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
             <span className="sr-only" aria-live="polite">
               {titleOf(view, at, narrow)}
             </span>
-            <button type="button" className="btn btn--sm" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
+            <button type="button" className="btn btn--sm page-bar-wide" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
               Today
             </button>
             <IconButton label={`Previous ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
