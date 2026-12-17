@@ -27,10 +27,11 @@ import { InboxPage } from "./InboxPage.js";
 const now = Date.now();
 const ask = (id, over) => ({ id, tool: "shell.run", args: '{"command":"ls menus"}', reason: "a command that may write", conversationId: "c" + id, requestedAt: now - id * 60000, asker: "B Bakery", barred: null, ...over });
 const approvals = [
-  ask(31, { title: "List the menus folder" }),
-  ask(32, { tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", asker: "Weekend menu post" }),
-  ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login" }),
-  ask(34, { tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click Place order on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: now + 49 * 60000 }),
+  // Titles and names as KOS composes them from the arguments, none written by hand.
+  ask(31, {}),
+  ask(32, { tool: "files.write", args: '{"path":"projects/bakery/menus/weekend.md"}', asker: "Weekend menu post" }),
+  ask(33, { tool: "secrets.fill", args: '{"handle":"mill"}', secret: { handle: "mill", label: "Rogers Mill portal", kind: "login", fields: ["password"], origin: "https://portal.example.com", frameOrigins: [], surface: "kos-browser", warnings: [], remember: [] } }),
+  ask(34, { tool: "browser.act", args: '{"intent":"Place the flour order: 20 kg, $34.80","actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: now + 49 * 60000 }),
 ];
 const data = { approvals, decisions: [], failures: [{ key: "cron:4", label: "Invoice check", streak: 2, error: "The portal asked for a sign-in", since: now - 7200000, lastAt: now - 600000 }], suggestions: [], decided: { total: 0, latest: null } };
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -207,8 +208,10 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
     await until(`!!document.querySelector(".list-pane--page .kos-ask")`, "the ask as the page");
-    // The bar cuts a long title, so the card says it whole.
-    expect(await value<string>(`document.querySelector(".list-pane--page .kos-ask-title").textContent`)).toBe("Write menus/weekend.md");
+    // The name once, in the bar.
+    expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
+    // The card says only what the bar does not: the whole path.
+    expect(await value<string>(`document.querySelector(".list-pane--page .kos-ask-title")?.textContent ?? ""`)).toMatch(/projects\/bakery\/menus\/weekend\.md/);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`window.scrollTo(0, document.documentElement.scrollHeight)`);
     await pause(100);

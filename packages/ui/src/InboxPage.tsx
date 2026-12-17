@@ -146,13 +146,14 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     setShown(key);
   }, []);
   // Shut, the pane gives the focus back to the row it showed.
+  // On a phone the row is tapped again, never focused for a keyboard that is not there.
   const close = useCallback((): void => {
     if (shown !== null) {
       setCurrent(shown);
-      focusRow(shown);
+      if (mode !== "page") focusRow(shown);
     }
     setShown(null);
-  }, [shown, focusRow]);
+  }, [shown, focusRow, mode]);
   useBackCloses(open !== undefined && mode !== "beside", close);
 
   /**
@@ -343,21 +344,26 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
   }
 
   const chosen = items.flatMap((w) => (w.kind === "ask" && choice.chosen.has(w.key) ? [w.ask] : []));
-  const filterRow =
-    chosen.length > 0 ? (
-      <BulkBar count={chosen.length} noun={{ one: "ask", many: "asks" }} onClear={choice.clear}>
-        <ConfirmButton
-          label="Deny"
-          className="btn btn--sm"
-          confirmLabel={chosen.length === 1 ? "Deny it" : `Deny all ${chosen.length}`}
-          text={`Deny ${chosen.length === 1 ? "this ask" : `${chosen.length} asks`}? Nothing they asked for runs, and a decided ask cannot be undone.`}
-          disabled={denying.size > 0 || chosen.some((a) => deciding.has(a.id))}
-          onConfirm={() => denyChosen(chosen)}
-        />
-      </BulkBar>
-    ) : (
-      <FilterBar pages={pages} {...(items.length > 0 ? { chips: { options: chips, value: filter, onChange: setFilter, label: "Kind" } } : {})} {...(mode === "beside" && items.length > 1 ? { tail: "Soonest to lapse first" } : {})} />
-    );
+  // The filter row stays in its cell, hidden and inert, under the bar that takes its place: choosing never moves the list.
+  const filterRow = (
+    <div className="inbox-filters">
+      <div inert={chosen.length > 0 || undefined}>
+        <FilterBar pages={pages} {...(items.length > 0 ? { chips: { options: chips, value: filter, onChange: setFilter, label: "Kind" } } : {})} {...(mode === "beside" && items.length > 1 ? { tail: "Soonest to lapse first" } : {})} />
+      </div>
+      {chosen.length > 0 && (
+        <BulkBar count={chosen.length} noun={{ one: "ask", many: "asks" }} onClear={choice.clear}>
+          <ConfirmButton
+            label="Deny"
+            className="btn btn--sm"
+            confirmLabel={chosen.length === 1 ? "Deny it" : `Deny all ${chosen.length}`}
+            text={`Deny ${chosen.length === 1 ? "this ask" : `${chosen.length} asks`}? Nothing they asked for runs, and a decided ask cannot be undone.`}
+            disabled={denying.size > 0 || chosen.some((a) => deciding.has(a.id))}
+            onConfirm={() => denyChosen(chosen)}
+          />
+        </BulkBar>
+      )}
+    </div>
+  );
 
   const state = listState(data !== null, items.length, rows.length);
   const chipOf = (w: Waiting): { tone: StatusTone; word: string } | null => waitChip(w, busy, now);
@@ -473,12 +479,17 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, current, ac
       meta={waitMeta(w)}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={<When at={w.at} />}
-      actions={
-        <>
-          {chat && <RowChat title={title} onOpen={() => acts.chat(chat)} />}
-          {w.kind === "ask" && <RowDeny ask={w.ask} title={title} busy={busy} onDeny={acts.deny} />}
-        </>
-      }
+      // A row with nothing to do under the pointer keeps its time there.
+      {...(chat || w.kind === "ask"
+        ? {
+            actions: (
+              <>
+                {chat && <RowChat title={title} onOpen={() => acts.chat(chat)} />}
+                {w.kind === "ask" && <RowDeny ask={w.ask} title={title} busy={busy} onDeny={acts.deny} />}
+              </>
+            ),
+          }
+        : {})}
       open={open}
       chosen={chosen}
       current={current}

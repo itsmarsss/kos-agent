@@ -116,6 +116,11 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
   // Until the first page is in, the list is being read, not empty.
   const [pageRead, setPageRead] = useState(false);
 
+  // A new search starts from the first page, not however far the last one was paged.
+  useEffect(() => {
+    wanted.current = DECIDED_FIRST;
+  }, [q]);
+
   // The first pages, again whenever something new is decided, the filter changes or the search does.
   useEffect(() => {
     const read = ++reading.current;
@@ -216,10 +221,10 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
   const close = useCallback((): void => {
     if (shown !== null) {
       setCurrent(shown);
-      focusRow(shown);
+      if (mode !== "page") focusRow(shown);
     }
     setShown(null);
-  }, [shown, focusRow]);
+  }, [shown, focusRow, mode]);
   useBackCloses(open !== undefined && mode !== "beside", close);
 
   // A linked row is scrolled to once it is drawn, which may be a page or a read after the link came.
@@ -268,7 +273,8 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
         {!pageRead && listed.length === 0 && <RowsLoading label="What was decided" />}
         {pageRead && listed.length === 0 && (filter === "all" && !q ? <EmptyState title="Nothing decided yet.">Every approval you or KOS settle is kept here, with where it was decided.</EmptyState> : <EmptyState query={{ noun: "decisions", words: q, onClear: () => choose("all") }} />)}
         {byDay(listed).map((g) => (
-          <RowGroup key={g.day} title={g.day} count={g.rows.length}>
+          // No count by the day: only the rows loaded are known here, not the day's.
+          <RowGroup key={g.day} title={g.day}>
             {g.rows.map((a) => (
               <DecidedRow key={a.id} a={a} linked={a.id === linked?.id && !rows.some((r) => r.id === a.id)} open={decidedKey(a.id) === shown} current={decidedKey(a.id) === keyAt} onOpen={openRow} onFocus={setCurrent} />
             ))}
@@ -308,7 +314,7 @@ const DecidedRow = memo(function DecidedRow({ a, linked, open, current, onOpen, 
   return (
     <Row
       id={decidedKey(a.id)}
-      title={capWords(a.summary)}
+      title={capWords(a.label ?? a.summary)}
       lead={askMark(a.tool, "{}")}
       tone="muted"
       meta={[a.asker ? capWords(a.asker, 60) : null, outcomeWords(a), `#${a.id}`, linked ? "Linked" : null]}
@@ -334,7 +340,7 @@ function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: ()
   ];
   return (
     <DetailPane
-      title={capWords(a.summary)}
+      title={a.label ?? capWords(a.summary)}
       mark={
         <span className="list-row-tile inbox-mark" data-tone="muted">
           {askMark(a.tool, "{}")}

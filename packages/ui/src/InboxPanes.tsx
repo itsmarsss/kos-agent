@@ -2,7 +2,9 @@ import { useEffect, useImperativeHandle, useRef, type ReactElement, type ReactNo
 
 import {
   AlertIcon,
+  ArchiveIcon,
   ASK_SETTLE_MS,
+  BoltIcon,
   ChatIcon,
   CloseIcon,
   Countdown,
@@ -33,10 +35,10 @@ import { errorWords, kindWord, usesSecret } from "@kos/shared";
 
 import { api, type FailingJob, type PendingAction, type Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
-import { buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
+import { barLine, buttonOnly, waitTitle, type Waiting } from "./inboxstate.js";
 import { PictureGallery } from "./Lightbox.js";
 import { MemoryDecision } from "./MemoryPage.js";
-import { PendingAsk } from "./PendingAsk.js";
+import { PendingAsk, pendingView } from "./PendingAsk.js";
 import { Signed } from "./signed.js";
 
 /**
@@ -50,18 +52,29 @@ export function askMark(tool: string, args: string): ReactElement {
   if (tool === "browser.handoff") return <HandIcon size={16} title="" />;
   if (usesSecret(tool, args)) return <HiddenIcon size={16} title="" />;
   if (tool.startsWith("computer.")) return <WindowIcon size={16} title="" />;
-  if (tool.startsWith("files.") || tool === "shell.run" || tool === "python.run") return <PageIcon size={16} title="" />;
+  if (/^files\.(delete|rm|remove|trash)$/.test(tool)) return <ArchiveIcon size={16} title="" />;
+  if (tool.startsWith("files.")) return <PageIcon size={16} title="" />;
+  if (tool === "shell.run" || tool === "python.run") return <BoltIcon size={16} title="" />;
   if (/^(notify\.|mcp\.[^.]+\.(send_email|email_send))/.test(tool)) return <MailIcon size={16} title="" />;
   if (tool.startsWith("mcp.")) return <ServerIcon size={16} title="" />;
   return <GlobeIcon size={16} title="" />;
 }
 
-/** A row's lead and its tint: an ask only its button decides is on the warn's. */
+/** A row's lead and its tint: a delete on the danger's, any other ask only its button decides on the warn's. */
 export function leadOf(w: Waiting): { lead: ReactElement; tone: RowTone } {
-  if (w.kind === "ask") return { lead: askMark(w.ask.tool, w.ask.args), tone: buttonOnly(w.ask) ? "warn" : "accent" };
+  if (w.kind === "ask") {
+    const tone: RowTone = w.ask.barred?.category === "deletes" || /^files\.(delete|rm|remove|trash)$/.test(w.ask.tool) ? "danger" : buttonOnly(w.ask) ? "warn" : "accent";
+    return { lead: askMark(w.ask.tool, w.ask.args), tone };
+  }
   if (w.kind === "memory") return { lead: <NavIcon name="memory" />, tone: "violet" };
   if (w.kind === "failure") return { lead: <AlertIcon size={16} title="" />, tone: "danger" };
   return { lead: <WrenchIcon size={16} title="" />, tone: "muted" };
+}
+
+/** Two titles that say the same, punctuation and case aside. */
+function sameWords(a: string, b: string): boolean {
+  const plain = (t: string): string => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return plain(a) === plain(b);
 }
 
 function Mark({ w }: { w: Waiting }): ReactElement {
@@ -148,7 +161,9 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
   const a = w.ask;
   const title = waitTitle(w);
   const onlyButton = buttonOnly(a);
-  const headless = mode !== "page";
+  const lead = barLine(a);
+  // The card's title only where it says more than the pane's head does.
+  const untitled = sameWords(pendingView(a).title, title);
   // A key decides this ask only when it names this ask: never one that has since taken its place.
   const card = useRef<AskPress | null>(null);
   useImperativeHandle(pressRef, () => ({
@@ -162,8 +177,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       mark={<Mark w={w} />}
       sub={
         <>
-          {/* As the page, the card says who asks itself. */}
-          {headless && `${capWords(a.asker ?? "KOS", 60)} asks · `}#{a.id} · <When at={a.requestedAt} />
+          {capWords(a.asker ?? "KOS", 60)} asks · #{a.id} · <When at={a.requestedAt} />
         </>
       }
       {...chipProps(chip)}
@@ -181,13 +195,20 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
         : {})}
     >
       <PaneSection>
+        {/* What a yes must weigh comes first, on every layout: money, a delete, a secret. */}
+        {lead && (
+          <p className="inbox-bar" role="note">
+            {lead}
+          </p>
+        )}
         <PictureGallery>
           <PendingAsk
             ask={a}
             deciding={deciding}
             onDecide={onDecide}
             bare
-            headless={headless}
+            headless
+            untitled={untitled}
             pressRef={card}
             extra={
               /* A handoff in the owner's Chrome is theirs already: KOS's window has nothing of it to show. */
@@ -206,7 +227,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       {mode === "beside" && (
         <PaneSection>
           <p className={`inbox-keys${onlyButton || keyNote ? " is-note" : ""}`} role="status">
-            {keyNote ?? onlyButton ?? (
+            {keyNote ?? (onlyButton ? (lead ? "Only its button decides it." : onlyButton) : null) ?? (
               <>
                 <KeyHint keys={["a"]}>approve</KeyHint>
                 <KeyHint keys={["d"]}>deny</KeyHint>
@@ -217,7 +238,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
           </p>
         </PaneSection>
       )}
-      {headless && a.expiresAt !== undefined && (
+      {a.expiresAt !== undefined && (
         <PaneSection label="Expires">
           <p className="inbox-pane-text">
             <Countdown until={a.expiresAt} lead="In" />. If nobody decides by then, it lapses and does not run.
@@ -243,9 +264,6 @@ export function MemoryPane({ w, mode, chip, onClose, onResolved }: PaneBase & { 
       backLabel="Inbox"
       onClose={onClose}
     >
-      <PaneSection>
-        <p className="inbox-pane-text">Only what KOS was not sure enough to settle itself; it leads with what it leans to. Keeping one side archives the other; promoting writes the claim global. Either is on the record as yours.</p>
-      </PaneSection>
       <PaneSection>
         <MemoryDecision item={w.item} onResolved={onResolved} />
       </PaneSection>
@@ -379,7 +397,7 @@ export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: Idea
       </PaneSection>
       {s.action && (
         <PaneSection label="Do it runs">
-          <p className="inbox-pane-text inbox-pane-quote">{capWords(s.action, 2000)}</p>
+          <p className="inbox-pane-text inbox-pane-quote inbox-pane-whole">{s.action}</p>
         </PaneSection>
       )}
       {s.after && (

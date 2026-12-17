@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { ASK_SETTLE_MS, type StatusTone } from "@kos/kit";
-import { errorWords, kindWord, toolWords, usesSecret, type AskBarCategory } from "@kos/shared";
+import { askLabel, errorWords, kindWord, usesSecret, type AskBarCategory } from "@kos/shared";
 
 import type { FailingJob, InboxData, PendingAction, ReviewItem, Suggestion } from "./api.js";
 import { capWords } from "./blobstate.js";
@@ -47,30 +47,51 @@ export function waitingOf(data: InboxData | null): Waiting[] {
   return all.sort((a, b) => lapses(a) - lapses(b) || a.at - b.at || a.key.localeCompare(b.key));
 }
 
-/** What a memory question asks, in the owner's terms. */
-const MEMORY_TITLE: Record<ReviewItem["kind"], string> = {
-  contradiction: "Two claims disagree",
-  promotion: "True everywhere, not just in the project?",
-  other: "Memory KOS could not settle",
-};
+/** What a claim is about, from its key: bakery.hours.weekend reads "Weekend hours". */
+function topicOf(key: string | undefined): string | undefined {
+  const name = key?.slice(key.lastIndexOf("/") + 1);
+  if (!name) return undefined;
+  const parts = name.split(".");
+  const words = (parts.length > 1 ? parts.slice(1) : parts).reverse().join(" ").replace(/[_-]+/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : undefined;
+}
+
+/** What a memory question asks, after what it is about. */
+const MEMORY_ASKS: Record<ReviewItem["kind"], string> = { contradiction: "two answers", promotion: "true everywhere?", other: "unsettled" };
+
+/** What KOS leans to on a memory question, in a few words, or nothing when it said none. */
+function leanWords(item: ReviewItem): string | undefined {
+  const lean = item.lean?.trim().toLowerCase();
+  if (!lean) return undefined;
+  if (lean === "both") return "KOS leans to keeping both";
+  if (lean.startsWith("keep ")) return "KOS leans to keeping one";
+  if (lean === "promote") return "KOS leans to making it true everywhere";
+  if (lean === "dismiss") return "KOS leans to keeping it to the project";
+  return undefined;
+}
 
 /**
- * A row's and its pane's title. Every one of these is text a model or a
- * page may have written, so it is cut to a line's worth here and drawn as
- * text, never as markup.
+ * A row's and its pane's title. An ask's is its name in KOS's words (the
+ * host's label, else the same rule read here), never the model's purpose;
+ * the rest are cut to a line's worth and drawn as text, never as markup.
  */
 export function waitTitle(w: Waiting): string {
-  // The card's own title: what the call does, never the model's account of it.
-  if (w.kind === "ask") return capWords(pendingView(w.ask).title || toolWords(w.ask.tool));
-  if (w.kind === "memory") return MEMORY_TITLE[w.item.kind];
+  if (w.kind === "ask") return capWords(w.ask.label ?? askLabel({ tool: w.ask.tool, args: w.ask.args, rule: w.ask.rule ?? null, secret: w.ask.secret ?? null, barred: w.ask.barred ?? null }));
+  if (w.kind === "memory") {
+    const topic = topicOf(w.item.claims?.[0]?.key ?? w.item.keys[0]);
+    return topic ? `${topic}: ${MEMORY_ASKS[w.item.kind]}` : `Memory: ${MEMORY_ASKS[w.item.kind]}`;
+  }
   if (w.kind === "failure") return capWords(`${w.failure.key.startsWith("cron:") ? jobTitle(w.failure.label) : w.failure.label} failed${w.failure.streak > 1 ? ` ${w.failure.streak} times` : ""}`);
   return capWords(w.suggestion.title);
 }
 
-/** The faint line under a row's title. */
+/** The faint line under a row's title. A model's purpose is said as KOS's, apart from the name. */
 export function waitMeta(w: Waiting): string[] {
-  if (w.kind === "ask") return [`${capWords(w.ask.asker ?? "KOS", 60)} asks`, `#${w.ask.id}`];
-  if (w.kind === "memory") return ["Memory", capWords(w.item.claims?.[0]?.key ?? w.item.keys[0] ?? "", 80)].filter(Boolean);
+  if (w.kind === "ask") {
+    const said = pendingView(w.ask).said;
+    return [`${capWords(w.ask.asker ?? "KOS", 60)} asks`, ...(said ? [`KOS says “${capWords(said, 60)}”`] : []), `#${w.ask.id}`];
+  }
+  if (w.kind === "memory") return ["Memory", ...[leanWords(w.item)].filter((x): x is string => Boolean(x))];
   if (w.kind === "failure") return [w.failure.key.startsWith("cron:") ? "Schedule" : "Job", capWords(w.failure.error ? errorWords(w.failure.error) : "Failed", 120)];
   return ["Suggestion", kindWord(w.suggestion.kind)];
 }
@@ -94,10 +115,10 @@ export function waitShown(w: Waiting, filter: WaitFilter, query: string): boolea
 /** Under this long left, an ask's row says how long. */
 export const LAPSE_SOON_MS = 60 * 60_000;
 
-/** How long an ask has left, in a few words: "49 m left", "under 1 m left". */
+/** How long an ask has left, in the list's own short words ("5m ago"): "49m left", "under 1m left". */
 export function leftWords(ms: number): string {
-  if (ms < 60_000) return "under 1 m left";
-  return `${Math.floor(ms / 60_000)} m left`;
+  if (ms < 60_000) return "under 1m left";
+  return `${Math.floor(ms / 60_000)}m left`;
 }
 
 /**
@@ -131,6 +152,22 @@ const BAR_WORDS: Record<AskBarCategory, string> = {
   unknown: "KOS cannot say what it touches",
 };
 
+/** An ask's arguments as JSON, or the text as it came when it is not. */
+function argsOf(args: string): unknown {
+  try {
+    return JSON.parse(args) as unknown;
+  } catch {
+    return args;
+  }
+}
+
+/** What an ask the host bars, or one placing a secret, does that a yes must weigh: the line its pane leads with. */
+export function barLine(a: PendingAction): string | null {
+  if (a.barred) return `${BAR_WORDS[a.barred.category]}: ${capWords(a.barred.reason, 160)}.`;
+  if (a.secret || a.asksAlways || usesSecret(a.tool, argsOf(a.args))) return "It places a secret or shows your private data.";
+  return null;
+}
+
 /**
  * Why a key may not decide an ask, in a sentence the pane says; null for one
  * it may. A key decides only an ask the host has judged and found nothing
@@ -138,13 +175,7 @@ const BAR_WORDS: Record<AskBarCategory, string> = {
  * button's. Words of paying, a secret and a handoff are a second net.
  */
 export function buttonOnly(a: PendingAction): string | null {
-  let args: unknown = a.args;
-  try {
-    args = JSON.parse(a.args) as unknown;
-  } catch {
-    // Text that is not JSON is read as it came.
-  }
-  if (a.secret || a.asksAlways || usesSecret(a.tool, args)) return "It places a secret or shows your private data, so only its button decides it.";
+  if (a.secret || a.asksAlways || usesSecret(a.tool, argsOf(a.args))) return "It places a secret or shows your private data, so only its button decides it.";
   if (a.barred === undefined) return "This host does not say what the ask touches, so only its button decides it.";
   if (a.barred) return `${BAR_WORDS[a.barred.category]}, so only its button decides it.`;
   const name = a.tool.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();

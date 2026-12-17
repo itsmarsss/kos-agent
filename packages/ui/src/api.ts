@@ -174,6 +174,8 @@ export interface PendingAction {
   heldByTaint?: boolean;
   /** Why only its button decides it, by the host's rules whatever the chat's mode; null when nothing bars it; absent from an older host. */
   barred?: AskBar | null;
+  /** Its name in a list, in KOS's words (askLabel); absent from an older host. */
+  label?: string;
 }
 
 export interface Project {

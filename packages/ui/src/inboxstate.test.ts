@@ -30,7 +30,7 @@ describe("what waits", () => {
   });
 
   it("filters by kind and by the words of each", () => {
-    const all = waitingOf(inbox({ approvals: [ask({ title: "Post the weekend menu" })], suggestions: [{ id: 9, kind: "skill", title: "Make it a skill", detail: "x", action: null, createdAt: NOW }] }));
+    const all = waitingOf(inbox({ approvals: [ask({ summary: "Post the weekend menu" })], suggestions: [{ id: 9, kind: "skill", title: "Make it a skill", detail: "x", action: null, createdAt: NOW }] }));
     expect(all.filter((w) => waitShown(w, "ask", ""))).toHaveLength(1);
     expect(all.filter((w) => waitShown(w, "all", "weekend")).map((w) => w.key)).toEqual(["ask:1"]);
     expect(all.filter((w) => waitShown(w, "idea", "weekend"))).toHaveLength(0);
@@ -45,7 +45,7 @@ describe("what waits", () => {
 describe("the one state a row, its pane and the page say", () => {
   it("is Deciding while an ask is on its way, how long is left when it lapses soon, and nothing with time to spare", () => {
     const [soon, later] = waitingOf(inbox({ approvals: [ask({ id: 1, expiresAt: NOW + 49 * 60_000 }), ask({ id: 2, expiresAt: NOW + 3 * 3_600_000 })] }));
-    expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49 m left" });
+    expect(waitChip(soon!, new Set(), NOW)).toEqual({ tone: "needs", word: "49m left" });
     expect(waitChip(soon!, new Set([1]), NOW)).toEqual({ tone: "working", word: "Deciding" });
     expect(waitChip(later!, new Set(), NOW)).toBeNull();
   });

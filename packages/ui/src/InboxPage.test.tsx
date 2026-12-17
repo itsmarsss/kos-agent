@@ -46,7 +46,7 @@ const ask = (over: Partial<PendingAction>): PendingAction => ({ id: 1, tool: "sh
 const PLAIN = ask({ id: 31, title: "List the menus folder", requestedAt: at - 5 * 60_000 });
 const FILE = ask({ id: 32, tool: "files.write", args: '{"path":"menus/weekend.md"}', title: "Write menus/weekend.md", conversationId: "c2", requestedAt: at - 2 * 60_000 });
 const SECRET = ask({ id: 33, tool: "secrets.fill", args: '{"handle":"mill"}', title: "Fill the Rogers Mill login", requestedAt: at - 3 * 60_000 });
-const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}]}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
+const SPEND = ask({ id: 34, tool: "browser.act", args: '{"actions":[{"click":"e4"}],"url":"https://portal.example.com/checkout"}', title: "Click “Place order” on portal.example.com", summary: "Order 20 kg flour for $34.80", barred: { reason: "acts on a checkout or payment page", category: "money" }, expiresAt: at + 49 * 60_000 + 30_000, requestedAt: at - 60_000 });
 
 function inbox(over: Partial<InboxData> = {}): InboxData {
   return { approvals: [PLAIN, FILE, SECRET, SPEND], decisions: [], failures: [], suggestions: [], decided: { total: 0, latest: null }, ...over };
@@ -97,7 +97,7 @@ describe("what waits", () => {
     });
     render(page(props({ data })));
     expect(rowIds()).toEqual(["ask:34", "idea:9", "memory:7", "failure:cron:4", "ask:31", "ask:33", "ask:32"]);
-    expect(rowOf("ask:34").textContent).toContain("49 m left");
+    expect(rowOf("ask:34").textContent).toContain("49m left");
     expect(rowOf("failure:cron:4").textContent).toContain("Failed");
     const kinds = screen.getByRole("group", { name: "Kind" });
     expect(within(kinds).getAllByRole("button").map((b) => b.textContent)).toEqual(["All 7", "Approvals 4", "Memory 1", "Failures 1", "Ideas 1"]);
@@ -126,10 +126,13 @@ describe("an ask, open", () => {
     const { rerender } = render(page(props()));
     openRow("ask:34");
     const p = pane()!;
-    expect(within(p).getByRole("heading", { name: "Click “Place order” on portal.example.com" })).toBeTruthy();
-    // The pane's head says who asks and the title; the card does not say them again.
+    expect(within(p).getByRole("heading", { name: "Pay on portal.example.com" })).toBeTruthy();
+    // The pane's head says who asks and the ask's name in KOS's words; the card its own title, which says more.
     expect(p.querySelector(".kos-ask-who")).toBeNull();
-    expect(p.querySelector(".kos-ask-title")).toBeNull();
+    expect(p.querySelector(".kos-ask-title")?.textContent).not.toBe("Pay on portal.example.com");
+    expect(p.querySelector(".inbox-bar")?.textContent).toBe("It may spend money: acts on a checkout or payment page.");
+    // The model's purpose, if it gave one, is never the row's name.
+    expect(rowOf("ask:34").querySelector(".list-row-title")?.textContent).toBe("Pay on portal.example.com");
     expect(rowOf("ask:34").classList.contains("is-open")).toBe(true);
     expect(p.querySelector(".status-chip")?.textContent).toBe(rowOf("ask:34").querySelector(".status-chip")?.textContent);
     rerender(page(props({ deciding: new Set([34]) })));
@@ -213,7 +216,9 @@ describe("an ask, open", () => {
     for (const key of ["ask:33", "ask:34"]) {
       openRow(key);
       settle();
-      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button decides it/);
+      expect(within(pane()!).getByRole("status").textContent).toMatch(/only its button decides it/i);
+      // What a yes must weigh leads the pane, on every layout, not only beside the keys.
+      expect(pane()!.querySelector(".inbox-bar")?.textContent).toMatch(/^It (may spend money|places a secret)/);
       press("a");
       press("d");
       expect(onDecide).not.toHaveBeenCalled();

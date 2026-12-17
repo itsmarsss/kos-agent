@@ -5858,6 +5858,15 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-key { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .inbox-key .keycap { margin: 0; }
 .inbox-keys.is-note { color: var(--muted); }
+/* What a yes must weigh, first in an ask's pane: the warn's tint. */
+.inbox-bar { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-base); line-height: 1.45; font-weight: 500; }
+/* A suggestion's whole instruction, scrolled in place when long. */
+.inbox-pane-whole { max-height: 16rem; overflow-y: auto; }
+/* The filter row and the bar that takes its place while asks are chosen, in one cell: choosing never moves the list. */
+.inbox-filters { display: grid; min-width: 0; }
+.inbox-filters > * { grid-area: 1 / 1; min-width: 0; }
+.inbox-filters > [inert] { visibility: hidden; }
+.inbox-filters > .list-bulk { align-self: start; }
 
 /* —— runs: three pages, one strip —— */
 
