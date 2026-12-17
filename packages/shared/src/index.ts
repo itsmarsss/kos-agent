@@ -384,7 +384,7 @@ export {
 export { assertName, checkName, NAME_MAX, NameError, nameRefusal, sameName, type FieldRefusal, type NameCheck, type NameProblem, type NameRules } from "./names.js";
 export { stepLine, TOOL_WORDS, toolWords } from "./toolwords.js";
 export { messageKeysIn, quietReason, quietWords } from "./quiet.js";
-export { errorWords } from "./errorwords.js";
+export { errorWords, isTransient } from "./errorwords.js";
 export { ADMIN_CONSENT_REDIRECT, ADMIN_CONSENT_SCOPES, adminConsentUrl, deviceLoginUrl, googleSignInUrl, outlookEventUrl, signInUrlOf, terminalLine } from "./accountlinks.js";
 
 export type { UndoChoice, UndoItem, UndoKind, UndoOutcome, UndoSheet, UndoState, UndoTurn } from "./undo.js";

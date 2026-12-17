@@ -106,6 +106,8 @@ describe("error words", () => {
   it("say the store's refusals in plain words", () => {
     expect(errorWords("UNIQUE constraint failed: manifest.name")).toBe("That name is taken. Pick another.");
     expect(errorWords("invalid cron schedule: 0 99 * * *")).toBe("That isn't a schedule KOS can read.");
+    expect(errorWords("secret not found: anthropic")).toBe("No model is set up. Add one under Settings.");
+    expect(errorWords("Error: 529 overloaded_error: the model route was busy")).toBe("The model was busy. Try again in a minute.");
   });
 
   it("keep an unknown message, its prefix gone and paths cut", () => {

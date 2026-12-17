@@ -1,4 +1,4 @@
-import type { TaintSource } from "@kos/shared";
+import { isTransient, type TaintSource } from "@kos/shared";
 
 import type { Sender } from "../channels/types.js";
 import type { MessageFrom, MessageOrigin, ModelMessage, Quote } from "../models/types.js";
@@ -76,20 +76,6 @@ export interface CaretakerDeps {
   taintChat: (conversationId: string, source: TaintSource) => void;
 }
 
-/**
- * An error that says the network or the model was unreachable, not that
- * anything of ours is wrong. There is nothing in the workspace to repair,
- * and a fix turn would meet the same wall: it opened a "Fix: kos.observe"
- * chat that could only say it had failed to connect too.
- *
- * A messaging surface that is not connected is the same kind of thing: the
- * owner's Discord mid-login or dropped, which no change to the job mends.
- */
-const TRANSIENT = /connection error|econn(reset|refused)|etimedout|timed? ?out|fetch failed|socket hang up|network|rate limit|overloaded|is not connected|\b(429|502|503|504|529)\b/i;
-
-export function isTransient(error: string | null): boolean {
-  return error !== null && TRANSIENT.test(error);
-}
 
 /**
  * Where a fix chat lives: a project of its own, so repairs sit together

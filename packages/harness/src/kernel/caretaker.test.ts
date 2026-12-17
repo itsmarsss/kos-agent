@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { ModelMessage } from "../models/types.js";
 import type { NotifyPayload } from "../tools/notify.js";
 import { guested } from "./caller.js";
-import { Caretaker, FIX_FROM, FIX_TAINT, adoptFixes, fixFailedWords, isTransient, reachesAll, type CaretakerDeps } from "./caretaker.js";
+import { isTransient } from "@kos/shared";
+
+import { Caretaker, FIX_FROM, FIX_TAINT, adoptFixes, fixFailedWords, reachesAll, type CaretakerDeps } from "./caretaker.js";
 
 function deps(over: Partial<CaretakerDeps> = {}) {
   const log: string[] = [];
