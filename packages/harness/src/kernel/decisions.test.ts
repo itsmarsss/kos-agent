@@ -6,7 +6,7 @@ import { approvedAs, caller, isAttended, isOwnerTurn } from "./caller.js";
 import { Decisions, decidedHow, decidedLine, detachedAs, jobConsent, orphanFate, type DecisionsDeps } from "./decisions.js";
 
 function pending(over: Partial<PendingAction> = {}): PendingAction {
-  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, ...over };
+  return { id: 5, tool: "files.rm", args: JSON.stringify({ path: "projects/books/x.md" }), riskTier: "risky", reason: "r", status: "pending", userId: "owner", conversationId: "c1", requestedAt: 0, decidedAt: null, decidedBy: null, rule: null, picture: false, why: null, owner: false, attended: false, guest: null, waits: false, yours: false, reached: false, beyondAuto: false, secret: null, decidedVia: null, decidedDevice: null, detachedAt: null, job: null, taint: null, heldByTaint: false, targets: null, runId: null, ...over };
 }
 
 function deps(action: PendingAction | undefined, awaited: boolean, over: Partial<DecisionsDeps> = {}) {
@@ -26,6 +26,17 @@ function deps(action: PendingAction | undefined, awaited: boolean, over: Partial
   };
   return { d, log };
 }
+
+describe("an approved step's run", () => {
+  it("is the run that asked, however long after it the yes came, and none for an ask outside a run", async () => {
+    const runs: (number | undefined)[] = [];
+    for (const runId of [41, null]) {
+      const { d } = deps(pending({ runId }), false, { audit: { record: (e) => void runs.push(e.runId) } });
+      await new Decisions(d).approve(5, "owner", { surface: "dashboard" });
+    }
+    expect(runs).toEqual([41, undefined]);
+  });
+});
 
 describe("remembering", () => {
   it("keeps only the rule the ask named when it was queued, the one every card offered", async () => {

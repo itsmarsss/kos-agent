@@ -62,6 +62,12 @@ describe("GuardedTools", () => {
     ]);
   });
 
+  it("queues a risky call's ask with the run it is a step of", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
+    await guarded({ conversationId: "c1", runId: 41, waitForApproval: false }).execute("danger", {});
+    expect(approvals.pending().map((a) => a.runId)).toEqual([41]);
+  });
+
   it("tells a tool the turn is the owner's only when its door said so, and never an unattended one's", async () => {
     registry.register({ name: "whose", description: "w", inputSchema: { type: "object" } }, () => (isOwnerTurn() ? "owner" : "not"));
     expect((await guarded({ conversationId: "c1", owner: true }).execute("whose", {})).content).toBe("owner");

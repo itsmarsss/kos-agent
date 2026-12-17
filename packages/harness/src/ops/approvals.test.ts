@@ -53,7 +53,12 @@ describe("ApprovalQueue", () => {
     ws.db.exec(`INSERT INTO pending_actions (tool, args, risk_tier, requested_at) VALUES ('shell', '{}', 'risky', 1)`);
     const older = new ApprovalQueue(ws.db);
     expect(older.pending()).toHaveLength(1);
-    expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false });
+    expect(older.pending()[0]).toMatchObject({ tool: "shell", rule: null, picture: false, why: null, owner: false, attended: false, runId: null });
+  });
+
+  it("keeps the run whose call asked, and none for an ask outside a run", () => {
+    expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky", runId: 41 }).runId).toBe(41);
+    expect(queue.enqueue({ tool: "shell", args: {}, riskTier: "risky" }).runId).toBeNull();
   });
 
   it("keeps who the asking turn was, and reads a row from before as nobody's", () => {

@@ -49,6 +49,8 @@ export interface EnqueueInput {
   heldByTaint?: boolean;
   /** The elements a browser call's refs point at, as the turn's looks named them, for its card. */
   targets?: AskTargets;
+  /** The run whose call asked: an approved execution later is a step of it. */
+  runId?: number;
 }
 
 export interface PendingAction {
@@ -102,6 +104,8 @@ export interface PendingAction {
   heldByTaint: boolean;
   /** The elements a browser call's refs point at, as the turn's looks named them; null when it names none, and for a row from before. */
   targets: AskTargets | null;
+  /** The run whose call asked; null for an ask outside a run, and for a row from before this was kept. */
+  runId: number | null;
 }
 
 /** Where a decision was taken: the surface or rule (see DecidedVia), and the paired device, when one pressed it. */
@@ -165,10 +169,11 @@ interface Row {
   taint: string | null;
   held_by_taint: number;
   targets: string | null;
+  run_id?: number | null;
 }
 
 /** Every column a listed action needs: the picture is only whether there is one, read on its own when shown. */
-const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets`;
+const LIST_COLUMNS = `id, tool, args, risk_tier, reason, status, user_id, conversation_id, requested_at, decided_at, decided_by, rule, (picture IS NOT NULL) AS has_picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, decided_via, decided_device, detached_at, job, taint, held_by_taint, targets, run_id`;
 
 /** The most decided asks one page may hold. */
 export const DECIDED_MAX = 500;
@@ -217,6 +222,7 @@ function toAction(row: Row): PendingAction {
     taint: taintOf(row.taint),
     heldByTaint: row.held_by_taint === 1,
     targets: targetsOf(row.targets),
+    runId: row.run_id ?? null,
   };
 }
 
@@ -342,6 +348,10 @@ export class ApprovalQueue {
     if (!columns.some((c) => c.name === "targets")) {
       this.db.exec(`ALTER TABLE pending_actions ADD COLUMN targets TEXT`);
     }
+    // The run whose call asked, so the approved execution is a step of that run.
+    if (!columns.some((c) => c.name === "run_id")) {
+      this.db.exec(`ALTER TABLE pending_actions ADD COLUMN run_id INTEGER`);
+    }
     // The decided history is read by outcome and time, a page at a time: one outcome by the first,
     // every outcome (the Inbox's default page, and its mark) by the second, which holds only what was decided.
     this.db.exec(`CREATE INDEX IF NOT EXISTS pending_actions_status_decided ON pending_actions (status, decided_at, id)`);
@@ -359,8 +369,8 @@ export class ApprovalQueue {
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
     const info = this.db
       .prepare(
-        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.tool,
@@ -385,6 +395,7 @@ export class ApprovalQueue {
         input.taint?.length ? (this.secrets ? this.secrets.redact(JSON.stringify(input.taint)) : JSON.stringify(input.taint)) : null,
         input.heldByTaint === true ? 1 : 0,
         input.targets ? (this.secrets ? this.secrets.redact(JSON.stringify(input.targets)) : JSON.stringify(input.targets)) : null,
+        input.runId ?? null,
       );
     return this.get(Number(info.lastInsertRowid))!;
   }
