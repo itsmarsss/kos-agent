@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
 import { ChevronDown, ease, float, useDismiss } from "@kos/kit";
+import { middleEllipsis, measure } from "./finder/names.js";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
 /**
@@ -141,9 +142,7 @@ export function Select({
           {brief ? (
             <>
               <span className="sel-full">{shown ?? current?.label ?? value}</span>
-              <span className="sel-brief" aria-hidden="true">
-                {brief}
-              </span>
+              <MiddleCut className="sel-brief" text={brief} />
             </>
           ) : (
             (shown ?? current?.label ?? value)
@@ -233,3 +232,38 @@ export function Select({
     </div>
   );
 }
+
+/**
+ * The short word for a narrow row, cut in its middle when it still does not
+ * fit, so a model's version stays ("claude…-4-8", not "claude-o…"). Its
+ * whole text sits under the cut one, unseen, so the box keeps asking for
+ * the room the whole text needs and the cut follows the room it is given.
+ */
+function MiddleCut({ className, text }: { className: string; text: string }): ReactElement {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState(text);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = (): void => {
+      const font = getComputedStyle(el).font;
+      const room = el.clientWidth - 1;
+      if (room <= 0 || measure(text, font) === undefined) return setShown(text);
+      setShown(middleEllipsis(text, (t) => (measure(t, font) ?? 0) <= room, false));
+    };
+    fit();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text]);
+  return (
+    <span className={className} aria-hidden="true">
+      <span className="sel-brief-room">{text}</span>
+      <span ref={ref} className="sel-brief-shown">
+        {shown}
+      </span>
+    </span>
+  );
+}
+

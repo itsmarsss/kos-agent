@@ -2876,7 +2876,11 @@ li:hover .chats-more,
 }
 @container (max-width: 40rem) {
   .sheet-composer-bar .sel-full { display: none; }
-  .sheet-composer-bar .sel-brief { display: inline; }
+  /* The whole word unseen under its cut, in one cell: the cell asks for the whole word's room and may be given less (MiddleCut in Select.tsx). */
+  .sheet-composer-bar .sel-brief { display: inline-grid; grid-template-columns: minmax(0, max-content); vertical-align: top; }
+  .sheet-composer-bar :is(.sel-brief-room, .sel-brief-shown) { grid-area: 1 / 1; white-space: nowrap; }
+  .sheet-composer-bar .sel-brief-room { visibility: hidden; }
+  .sheet-composer-bar .sel-brief-shown { overflow: hidden; }
 }
 @container (max-width: 30rem) {
   .composer-box .sheet-composer-bar { gap: 0.25rem; }

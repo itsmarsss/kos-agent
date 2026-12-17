@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Conversation } from "./api.js";
 import { briefModel } from "@kos/shared";
 
+import { middleEllipsis } from "./finder/names.js";
 import { MODELS_HREF, ModelPicker } from "./ModelPicker.js";
 
 afterEach(() => {
@@ -13,9 +14,9 @@ afterEach(() => {
   window.location.hash = "";
 });
 
-function mockModels(engine: "api" | "sdk", model: string, models: string[]): void {
+function mockModels(engine: "api" | "sdk", model: string, models: string[], names?: Record<string, string>): void {
   vi.spyOn(api, "modelSettings").mockResolvedValue({ routes: { reasoning: { provider: "custom", model } } } as unknown as Awaited<ReturnType<typeof api.modelSettings>>);
-  vi.spyOn(api, "availableModels").mockResolvedValue({ models } as Awaited<ReturnType<typeof api.availableModels>>);
+  vi.spyOn(api, "availableModels").mockResolvedValue({ models, ...(names ? { names } : {}) } as Awaited<ReturnType<typeof api.availableModels>>);
   vi.spyOn(api, "behaviour").mockResolvedValue({ behaviour: { engine } } as unknown as Awaited<ReturnType<typeof api.behaviour>>);
 }
 
@@ -64,6 +65,37 @@ describe("the composer's model chip on the API loop", () => {
     expect(window.location.hash).toBe(MODELS_HREF);
     expect(MODELS_HREF).toBe("#/settings/models");
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("the API loop's chip by the provider's names", () => {
+  it("names the model as its provider's list does, the id its hint, wherever the provider is", async () => {
+    mockModels("api", "anthropic/claude-opus-4.8", ["anthropic/claude-opus-4.8", "meta-llama/llama-3.3-70b", "mistral-large-2411"], { "anthropic/claude-opus-4.8": "Claude Opus 4.8", "meta-llama/llama-3.3-70b": "Llama 3.3 70B" });
+    render(<ModelPicker chat={chat()} />);
+    const chip = await screen.findByRole("button", { name: "The model for thinking" });
+    await waitFor(() => expect(chip.textContent).toContain("Claude Opus 4.8"));
+    fireEvent.click(chip);
+    expect(options().slice(0, 3)).toEqual(["Claude Opus 4.8anthropic/claude-opus-4.8", "Llama 3.3 70Bmeta-llama/llama-3.3-70b", "mistral-large-2411"]);
+  });
+
+  it("falls back to the id, its date stamp trimmed, where the list gives no name", async () => {
+    mockModels("api", "claude-haiku-4-5-20251001", ["claude-haiku-4-5-20251001"]);
+    render(<ModelPicker chat={chat()} />);
+    const chip = await screen.findByRole("button", { name: "The model for thinking" });
+    expect(chip.querySelector(".sel-full")?.textContent).toBe("claude-haiku-4-5-20251001");
+    expect(chip.querySelector(".sel-brief-shown")?.textContent).toBe("claude-haiku-4-5");
+  });
+
+  it("cuts a long id in its middle when it still does not fit, so its version stays", () => {
+    // Ten characters' room, counted as characters.
+    for (const id of ["claude-opus-4-8", "gpt-4.1-mini", "llama-guard-3-8b", "deepseek-coder-v2"]) {
+      const cut = middleEllipsis(id, (t) => t.length <= 10, false);
+      expect(cut.length).toBeLessThanOrEqual(10);
+      expect(cut).toContain("…");
+      expect(id.endsWith(cut.split("…")[1]!)).toBe(true);
+      expect(id.startsWith(cut.split("…")[0]!)).toBe(true);
+    }
+    expect(middleEllipsis("claude-opus-4-8", (t) => t.length <= 10, false)).toBe("claud…-4-8");
   });
 });
 
