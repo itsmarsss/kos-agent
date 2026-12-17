@@ -64,10 +64,16 @@ describe("GuardedTools", () => {
     ]);
   });
 
-  it("queues a risky call's ask with the run it is a step of", async () => {
+  it("queues a risky call's ask with the run it is a step of, while that run is going", async () => {
     registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
-    await guarded({ conversationId: "c1", runId: 41, waitForApproval: false }).execute("danger", {});
-    expect(approvals.pending().map((a) => a.runId)).toEqual([41]);
+    const runs = new RunsLog(ws.db);
+    const going = runs.start("chat", "c1");
+    const over = runs.start("chat", "c1");
+    runs.finish(over, "ok");
+    await guarded({ conversationId: "c1", runId: going, waitForApproval: false }).execute("danger", {});
+    // A run already over is no run to nest under.
+    await guarded({ conversationId: "c1", runId: over, waitForApproval: false }).execute("danger", {});
+    expect(approvals.pending().map((a) => a.runId)).toEqual([going, null]);
   });
 
   it("tells a tool the turn is the owner's only when its door said so, and never an unattended one's", async () => {

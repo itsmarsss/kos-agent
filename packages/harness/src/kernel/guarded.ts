@@ -931,8 +931,8 @@ export class GuardedTools implements ToolBox {
         ...(taint.tainted ? { taint: taint.sources } : {}),
         ...(heldByTaint ? { heldByTaint: true } : {}),
         ...(targets ? { targets } : {}),
-        // The run asking: its execution on a later yes is a step of it.
-        ...(ranIn.getStore() !== undefined ? { runId: ranIn.getStore()! } : {}),
+        // The run asking, while it is going: its execution on a later yes is a step of it.
+        ...(audit.callingRun() !== null ? { runId: audit.callingRun()! } : {}),
         owner,
         attended,
         ...(guest ? { guest } : {}),
