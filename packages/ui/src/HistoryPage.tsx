@@ -137,11 +137,18 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
     if (window.location.hash !== href) replaceHash(href);
   }, [shown]);
 
-  // A link to a run opens it, read on its own when no page holds it.
+  // A link to a run opens it, read on its own when no page holds it; until it is read, its pane waits rather than shuts.
+  // The address following a row pressed here is no link: that run is already read.
+  const linked = useRef<string | null>(openRun !== undefined ? String(openRun) : null);
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   useEffect(() => {
     if (openRun === undefined) return;
+    const id = String(openRun);
+    if (id === shownNow.current && linked.current !== id) return;
+    linked.current = id;
     include(openRun);
-    setShown(String(openRun));
+    setShown(id);
   }, [openRun, include]);
 
   const ctx = useMemo(() => runContext(crons, conversations, projects), [crons, conversations, projects]);
@@ -161,11 +168,12 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   const byId = useCallback((id: string | null): Item | undefined => (id === null ? undefined : items.find((i) => i.id === id)), [items]);
   const shownItem = byId(shown);
 
-  // A row filtered out, or gone from what is read, takes its pane with it; a linked run waits for its read.
+  // A row filtered out, or gone from what is read, takes its pane with it; a linked run waits for its read, once.
   useEffect(() => {
+    if (linked.current !== null && shownItem) linked.current = null;
     if (shown === null || runs === null) return;
-    if (!ids.includes(shown) && !(shown === String(openRun) && !shownItem)) setShown(null);
-  }, [shown, runs, ids, openRun, shownItem]);
+    if (!ids.includes(shown) && !(shown === linked.current && !shownItem)) setShown(null);
+  }, [shown, runs, ids, shownItem]);
   // Steps are read for what is unfolded and what is open.
   useEffect(() => {
     for (const item of items) if (countOf(item) > 0 && (folded.has(item.id) || item.id === shown)) steps.want(stepsOf(item));
@@ -292,10 +300,8 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
             // Narrow, the project and today's count leave the filter row: they are in the bar's menu.
             {...(narrow
               ? {
-                  menu: [
-                    { label: `${today} ${today === 1 ? "run" : "runs"} today`, act: () => undefined, disabled: true },
-                    ...projectOptions.map((o, i) => ({ label: o.label, act: () => setProject(o.value), checked: project === o.value, ...(i === 0 ? { divided: true } : {}) })),
-                  ],
+                  menu: projectOptions.map((o) => ({ label: o.label, act: () => setProject(o.value), checked: project === o.value })),
+                  menuRows: <p className="runs-menu-note">{`${today} ${today === 1 ? "run" : "runs"} today`}</p>,
                 }
               : {})}
           />

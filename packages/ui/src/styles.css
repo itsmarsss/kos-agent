@@ -6605,6 +6605,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .runs-loose-why { margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; }
 .runs-group-note { color: var(--faint); font-size: var(--text-sm); }
 .runs-end { align-self: center; margin: 0; color: var(--faint); font-size: var(--text-sm); }
+.runs-menu-note { margin: 0; padding: 6px 9px 4px; border-top: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); }
 .runs-fix { color: var(--accent); }
 .runs-new { gap: 4px; }
 .runs-ask-again { display: flex; flex-direction: column; gap: 6px; }

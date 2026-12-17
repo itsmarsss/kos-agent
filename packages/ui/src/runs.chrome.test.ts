@@ -217,7 +217,7 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     // In its place, the bar's menu holds today's count and the projects.
     await value(`document.querySelector('.page-bar button[aria-label="More"]').click(), true`);
     await until(`[...document.querySelectorAll(".kos-menu-row")].some((r) => r.textContent.includes("No project"))`, "the menu's projects");
-    expect(await value<boolean>(`[...document.querySelectorAll(".kos-menu-row")].some((r) => /runs? today/.test(r.textContent))`)).toBe(true);
+    expect(await value<string>(`document.querySelector(".runs-menu-note")?.textContent ?? ""`)).toMatch(/runs? today$/);
     await key("Escape");
     await key("j");
     await key("j");

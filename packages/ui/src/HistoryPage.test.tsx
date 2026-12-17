@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Conversation, type CronJob, type Project, type TimelinePage, type TimelineRun, type TimelineStep } from "./api.js";
 import { HistoryPage, type HistoryPageProps } from "./HistoryPage.js";
+import { parseRoute } from "./routes.js";
 
 beforeAll(() => {
   // A desk: the pane beside the list.
@@ -293,6 +295,34 @@ describe("History", () => {
     expect(document.querySelector(".list-pane")).not.toBeNull();
     fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: /^Failed/ }));
     await waitFor(() => expect(document.querySelector(".list-pane")).toBeNull());
+  });
+
+  it("shuts a pressed run's pane for good when a filter takes it away, though the address names it", async () => {
+    // As the app does: the address's run is the page's openRun.
+    const props: HistoryPageProps = { crons, conversations, projects, onOpenStep: vi.fn(), onOpenChat: vi.fn(), onOpenSchedule: vi.fn(), onFix: vi.fn(async () => undefined), onRunAgain: vi.fn(async () => undefined), onAskAgain: vi.fn(async () => undefined) };
+    vi.spyOn(api, "timeline").mockImplementation(async () => page);
+    vi.spyOn(api, "runSteps").mockResolvedValue({ run: page.runs[1]!, steps: [], total: 0 });
+    vi.spyOn(api, "timelineRuns").mockResolvedValue([page.runs[1]!]);
+    function Routed(): ReactElement {
+      const [hash, setHash] = useState(window.location.hash);
+      useEffect(() => {
+        const on = (): void => setHash(window.location.hash);
+        window.addEventListener("hashchange", on);
+        return () => window.removeEventListener("hashchange", on);
+      }, []);
+      const route = parseRoute(hash);
+      return <HistoryPage {...props} {...(route.name === "history" && route.run !== undefined ? { openRun: route.run } : {})} />;
+    }
+    window.history.replaceState(null, "", "#/history");
+    render(<Routed />);
+    await screen.findByRole("list", { name: "Today" });
+    fireEvent.click(screen.getByRole("button", { name: /^Weekend menu, / }));
+    await waitFor(() => expect(window.location.hash).toBe("#/history?run=3"));
+    fireEvent.click(within(screen.getByRole("group", { name: "Show" })).getByRole("button", { name: /^Failed/ }));
+    await waitFor(() => expect(document.querySelector(".list-pane")).toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.querySelector(".list-pane")).toBeNull();
+    expect(window.location.hash).toBe("#/history");
   });
 
   it("tries a run the model's route failed again, and opens a fix chat's own failure in its chat rather than fixing a fix", async () => {
