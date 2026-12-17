@@ -4,7 +4,21 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Workspace } from "../store/workspace.js";
-import { FactsStore, FORGET_HOLD_MS, RenameError, stem } from "./facts.js";
+import { FactsStore, FORGET_HOLD_MS, normalizeKey, RenameError, stem } from "./facts.js";
+
+describe("a key as every writer keeps it", () => {
+  it("is lower case, any script's letters and numbers kept, the rest one underscore, at most 60", () => {
+    expect(["  Home City ", "Bakery.Hours", "住所", "Café au lait", "a--b..c", "!!!", "x".repeat(70)].map(normalizeKey)).toEqual([
+      "home_city",
+      "bakery_hours",
+      "住所",
+      "café_au_lait",
+      "a_b_c",
+      undefined,
+      "x".repeat(60),
+    ]);
+  });
+});
 
 describe("FactsStore", () => {
   let root: string;
@@ -55,7 +69,7 @@ describe("FactsStore", () => {
       seed();
       const { hold } = facts.hold("u1", "hours", undefined);
       const released: number[][] = [];
-      expect(facts.restore("u1", hold, (events) => released.push(events))).toEqual({ restored: 2, kept: [] });
+      expect(facts.restore("u1", hold, (events) => released.push(events))).toEqual({ restored: 2, kept: [], moved: [] });
       expect(released[0]!.sort()).toEqual([7, 8]);
       expect(facts.get("u1", "hours", "global")).toMatchObject({ value: "Open 8 to 2.", pinned: true, tags: ["bakery"] });
       expect(facts.get("u1", "hours", "project:bakery")!.trust).toBe("agent");
@@ -64,10 +78,10 @@ describe("FactsStore", () => {
       clock += 10;
       facts.upsert("u1", { key: "hours", value: "Open 9 to 2.", kind: "fact" });
       const second = facts.hold("u1", "hours", "global").hold;
-      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [] });
+      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [], moved: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
       // The first, undone now, would be a second current claim: it stays held, for the sweep.
-      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"] });
+      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"], moved: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 9 to 2.");
       // Its hold is spent: no Undo left to offer for it.
       expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).not.toContain(first);
@@ -80,9 +94,9 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "zeta", value: "A2", kind: "fact" });
       const second = facts.hold("u1", "zeta", "global").hold;
       // The older first: the newer is held, so the older stays held, its Undo spent; the newer's still works.
-      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"] });
+      expect(facts.restore("u1", first)).toEqual({ restored: 0, kept: ["global"], moved: [] });
       expect(facts.holds("u1", 0, FORGET_HOLD_MS).map((h) => h.hold)).toEqual([second]);
-      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [] });
+      expect(facts.restore("u1", second)).toEqual({ restored: 1, kept: [], moved: [] });
       expect(facts.get("u1", "zeta")!.value).toBe("A2");
       // The newer first, then the older: the older finds the newer and stays held.
       const again = facts.hold("u1", "zeta", "global").hold;
@@ -104,6 +118,27 @@ describe("FactsStore", () => {
       expect(facts.trace(back.id)!.revisions.map((r) => r.action)).toEqual(["supersede", "rename", "rename"]);
     });
 
+    it("keeps a hold when an older claim was renamed onto its key meanwhile, never two current claims", () => {
+      facts.upsert("u1", { key: "home", value: "Old home", kind: "fact" });
+      facts.upsert("u1", { key: "addr", value: "Addr", kind: "fact" });
+      const held = facts.hold("u1", "addr", "global").hold;
+      facts.rename("u1", "home", "addr");
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [] });
+      expect(facts.get("u1", "addr")!.value).toBe("Old home");
+      expect(facts.holds("u1", 0, FORGET_HOLD_MS)).toEqual([]);
+    });
+
+    it("says where a held key's claim went when it was renamed since, and brings back nothing", () => {
+      facts.upsert("u1", { key: "x", value: "old", kind: "fact" });
+      const held = facts.hold("u1", "x", "global").hold;
+      clock += 10;
+      facts.upsert("u1", { key: "x", value: "new", kind: "fact" });
+      facts.rename("u1", "x", "y");
+      expect(facts.restore("u1", held)).toEqual({ restored: 0, kept: ["global"], moved: [{ scope: "global", to: "y" }] });
+      expect(facts.get("u1", "x")).toBeUndefined();
+      expect(facts.get("u1", "y")!.value).toBe("new");
+    });
+
     it("never gives a hold's id twice, after a restore or a sweep, so a stale Undo finds nothing", () => {
       seed();
       const a = facts.hold("u1", "city", undefined).hold;
@@ -114,8 +149,8 @@ describe("FactsStore", () => {
       facts.upsert("u1", { key: "city", value: "Ottawa.", kind: "fact" });
       const c = facts.hold("u1", "city", undefined).hold;
       expect(new Set([a, b, c]).size).toBe(3);
-      expect(facts.restore("u1", b)).toEqual({ restored: 0, kept: [] });
-      expect(facts.restore("u1", a)).toEqual({ restored: 0, kept: [] });
+      expect(facts.restore("u1", b)).toEqual({ restored: 0, kept: [], moved: [] });
+      expect(facts.restore("u1", a)).toEqual({ restored: 0, kept: [], moved: [] });
       expect(facts.get("u1", "city")).toBeUndefined();
     });
 
@@ -133,7 +168,7 @@ describe("FactsStore", () => {
       const redacted: number[][] = [];
       facts.sweep(clock - FORGET_HOLD_MS, (events) => redacted.push(events));
       expect(redacted).toEqual([[8]]);
-      expect(facts.restore("u1", again.hold)).toEqual({ restored: 0, kept: [] });
+      expect(facts.restore("u1", again.hold)).toEqual({ restored: 0, kept: [], moved: [] });
       expect(facts.get("u1", "hours", "global")!.value).toBe("Open 8 to 2.");
       // The tombstone is dated when the owner forgot, not when the sweep came by.
       expect(facts.lastChange("u1", "hours", "project:bakery")).toBe(heldAt);
@@ -166,7 +201,7 @@ describe("FactsStore", () => {
 
     it("tags a claim without making it the owner's", () => {
       facts.upsert("u1", { key: "resume", value: "Ops roles.", kind: "fact", trust: "external" }, "caller:resume-ops");
-      const tagged = facts.setTags("u1", "resume", ["career", " ", "career"])!;
+      const tagged = facts.setMeta("u1", "resume", { tags: ["career", " ", "career", "<b>"] })!;
       expect(tagged).toMatchObject({ tags: ["career"], source: "caller:resume-ops", trust: "external", value: "Ops roles." });
     });
   });
@@ -198,7 +233,22 @@ describe("FactsStore", () => {
 
     it("changes a claim's kind alone, its source and trust kept", () => {
       facts.upsert("u1", { key: "tone", value: "Short.", kind: "fact", trust: "external" }, "caller:x");
-      expect(facts.setKind("u1", "tone", "preference")).toMatchObject({ kind: "preference", trust: "external", source: "caller:x" });
+      expect(facts.setMeta("u1", "tone", { kind: "preference", tags: ["voice"] })).toMatchObject({ kind: "preference", tags: ["voice"], trust: "external", source: "caller:x" });
+    });
+
+    it("moves every claim under the old name there, an archived one too, and leaves the old name a tombstone", () => {
+      facts.upsert("u1", { key: "addr", value: "12 Elm", kind: "fact" });
+      facts.archive("u1", "addr", "global", "dream");
+      clock += 10;
+      facts.upsert("u1", { key: "addr", value: "34 Oak", kind: "fact" });
+      clock += 10;
+      facts.rename("u1", "addr", "home");
+      expect(facts.lastChange("u1", "addr", "global")).toBe(clock);
+      facts.delete("u1", "home");
+      expect(facts.history("u1", "addr")).toEqual([]);
+      // A name that is the old one is no rename.
+      facts.upsert("u1", { key: "k", value: "v", kind: "fact" });
+      expect(facts.rename("u1", "k", "k").key).toBe("k");
     });
 
     it("refuses a name that already holds a claim in that scope, and a name with none", () => {

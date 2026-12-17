@@ -67,7 +67,6 @@ export interface EventSearch {
   projectSlug?: string | null;
   /** Only this conversation. */
   conversationId?: string;
-  includeShadowed?: boolean;
 }
 
 interface Row {

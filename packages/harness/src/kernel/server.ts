@@ -72,7 +72,7 @@ import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
 import { mayRead } from "../memory/callers.js";
-import { cleanKey, FORGET_HOLD_MS, GLOBAL_SCOPE, RenameError, callerScope, type Fact } from "../memory/facts.js";
+import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
 import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";
@@ -3458,12 +3458,13 @@ export async function handleApiRequest(
     if (!named || value === "") {
       return { status: 400, body: { error: "key and value required" } };
     }
-    const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[]) : undefined;
-    if (typeof tags === "string") return { status: 400, body: { error: tags } };
     const scope = scopeOf(body) ?? "global";
-    // A claim kept already keeps its name as stored; a new one is named as KOS names keys.
-    const key = kernel.facts.get(kernel.profile.ownerId, named, scope) ? named : cleanKey(named);
+    // A claim kept already keeps its name as stored; a new one is named as every writer names keys.
+    const was = kernel.facts.get(kernel.profile.ownerId, named, scope);
+    const key = was ? named : normalizeKey(named);
     if (!key) return { status: 400, body: { error: "a name needs letters or numbers" } };
+    const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], was?.tags ?? []) : undefined;
+    if (typeof tags === "string") return { status: 400, body: { error: tags } };
     // An edit says which claim it began from: one forgotten or changed elsewhere since is not written back over.
     if (typeof body.was === "number" && kernel.facts.get(kernel.profile.ownerId, key, scope)?.id !== body.was) {
       return { status: 409, body: { error: "This was forgotten or changed elsewhere; reload" } };
@@ -3511,8 +3512,8 @@ export async function handleApiRequest(
   /** A claim under a new name, everything else kept; refused onto a name that already holds one there. Undo is the rename back. */
   if (method === "POST" && path === "/api/memory/rename") {
     const from = typeof body.from === "string" ? body.from.trim() : "";
-    const to = typeof body.to === "string" ? cleanKey(body.to) : undefined;
-    if (!from || !to || from === to) return { status: 400, body: { error: "a name to move from, and a new one with letters or numbers" } };
+    const to = typeof body.to === "string" ? normalizeKey(body.to) : undefined;
+    if (!from || !to) return { status: 400, body: { error: "a name to move from, and a new one with letters or numbers" } };
     try {
       return ok(kernel.facts.rename(kernel.profile.ownerId, from, to, scopeOf(body)));
     } catch (err) {
@@ -3522,24 +3523,18 @@ export async function handleApiRequest(
     }
   }
 
-  /** A claim's kind alone, fact or preference: its words, source and trust stay as they are. */
-  if (method === "POST" && path === "/api/memory/kind") {
+  /** A claim's tags or kind, or both in one write: its words, source and trust stay as they are. */
+  if (method === "POST" && path === "/api/memory/meta") {
     const key = typeof body.key === "string" ? body.key : "";
-    if (!key || (body.kind !== "fact" && body.kind !== "preference")) return { status: 400, body: { error: "key, and kind fact or preference, required" } };
-    const updated = kernel.facts.setKind(kernel.profile.ownerId, key, body.kind, scopeOf(body));
-    if (!updated) return { status: 404, body: { error: "It was already forgotten, or renamed elsewhere" } };
-    return ok(updated);
-  }
-
-  /** A claim's tags alone: its words, source and trust stay as they are. */
-  if (method === "POST" && path === "/api/memory/tags") {
-    const key = typeof body.key === "string" ? body.key : "";
-    if (!key || !Array.isArray(body.tags)) return { status: 400, body: { error: "key and tags required" } };
-    const tags = tagsOf(body.tags);
+    const kind = body.kind === "fact" || body.kind === "preference" ? body.kind : undefined;
+    if (!key || (body.kind !== undefined && !kind) || (body.tags !== undefined && !Array.isArray(body.tags)) || (!kind && body.tags === undefined)) {
+      return { status: 400, body: { error: "key, and tags or a kind (fact or preference), required" } };
+    }
+    const current = kernel.facts.get(kernel.profile.ownerId, key, scopeOf(body));
+    if (!current) return { status: 404, body: { error: "It was already forgotten, or renamed elsewhere" } };
+    const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], current.tags) : undefined;
     if (typeof tags === "string") return { status: 400, body: { error: tags } };
-    const updated = kernel.facts.setTags(kernel.profile.ownerId, key, tags, scopeOf(body));
-    if (!updated) return { status: 404, body: { error: "It was already forgotten, or renamed elsewhere" } };
-    return ok(updated);
+    return ok(kernel.facts.setMeta(kernel.profile.ownerId, key, { ...(tags ? { tags } : {}), ...(kind ? { kind } : {}) }, current.scope));
   }
 
   /** What the extractor has not read yet, and whether it is on. */
@@ -4077,15 +4072,15 @@ function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
 }
 
-/** The most tags a claim takes, and the longest one. */
-const TAGS_MOST = 20;
-const TAG_LONGEST = 64;
-
-/** Tags as given, each a short word or phrase; why not, when they are not. */
-function tagsOf(raw: unknown[]): string[] | string {
+/**
+ * Tags as the owner gives them, each a short word or phrase; why not, when
+ * they are not. A tag the claim carries already (written before these rules)
+ * passes as it is, so a claim stays editable.
+ */
+function tagsOf(raw: unknown[], had: readonly string[]): string[] | string {
   const tags = [...new Set(raw.filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter(Boolean))];
-  if (tags.length > TAGS_MOST) return `at most ${TAGS_MOST} tags`;
-  const bad = tags.find((t) => t.length > TAG_LONGEST || !/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(t));
+  if (tags.length > Math.max(TAGS_MOST, had.length)) return `at most ${TAGS_MOST} tags`;
+  const bad = tags.find((t) => !had.includes(t) && !tagOk(t));
   return bad === undefined ? tags : `a tag is letters, numbers, spaces, dots, dashes and underscores, at most ${TAG_LONGEST} long`;
 }
 

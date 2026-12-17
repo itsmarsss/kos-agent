@@ -2379,7 +2379,7 @@ describe("handleApiRequest", () => {
     expect(((await asCaller("memory")).body as { claims: unknown[] }).claims).toEqual([]);
     expect(kernel.facts.search("owner", "resume target staff roles")).toEqual([]);
     const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
-    expect(back.body).toMatchObject({ restored: 1, kept: [] });
+    expect(back.body).toMatchObject({ restored: 1, kept: [], moved: [] });
     expect((await asCaller("memory/trace?key=resume_target")).status).toBe(200);
     expect(kernel.events.search({ userId: "owner", query: "aiming staff roles" }).map((e) => e.id)).toEqual([said]);
     const again = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/restore", body: { hold } });
@@ -2404,12 +2404,12 @@ describe("handleApiRequest", () => {
     const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "Taken" } });
     expect(refused).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^Taken already holds a claim there/) } });
     const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "resume", to: "career.target", scope: "global" } });
-    expect(moved.body).toMatchObject({ key: "career.target", source: "caller:resume-ops", trust: "external" });
+    expect(moved.body).toMatchObject({ key: "career_target", source: "caller:resume-ops", trust: "external" });
     // Nothing forgotten, nothing redacted: the owner's log keeps its words.
     expect(kernel.events.get(said)!.text).toBe("Target ops roles.");
-    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "career.target", to: "resume" } });
+    const back = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "career_target", to: "resume" } });
     expect(back.body).toMatchObject({ key: "resume", trust: "external" });
-    expect(kernel.facts.get("owner", "career.target")).toBeUndefined();
+    expect(kernel.facts.get("owner", "career_target")).toBeUndefined();
   });
 
   it("lists the forgets still in their hold, moves its stamp on any change, and refuses an edit begun from a claim changed since", async () => {
@@ -2439,23 +2439,31 @@ describe("handleApiRequest", () => {
     expect(tool.content).not.toContain("my dentist too");
   });
 
-  it("holds every write to the tag rules, names a new claim as KOS names keys, and changes a kind alone", async () => {
+  it("holds every writer to the tag rules, names a new claim as every writer names keys, and changes tags and kind in one write", async () => {
     const write = (body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path: "/api/memory", body });
     expect((await write({ key: "k", value: "v", tags: ["<b>"] })).status).toBe(400);
     expect((await write({ key: "k", value: "v", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) })).status).toBe(400);
     expect((await write({ key: "  Home City ", value: "Toronto" })).body).toMatchObject({ key: "home_city" });
-    expect((await write({ key: "Bakery.Hours", value: "8 to 2" })).body).toMatchObject({ key: "bakery.hours" });
+    expect((await write({ key: "Bakery.Hours", value: "8 to 2" })).body).toMatchObject({ key: "bakery_hours" });
+    expect((await write({ key: "住所", value: "Toronto" })).body).toMatchObject({ key: "住所" });
     expect((await write({ key: "!!!", value: "v" })).status).toBe(400);
     kernel.facts.upsert("owner", { key: "tone", value: "Short.", kind: "fact", trust: "external" }, "caller:x");
-    const kind = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/kind", body: { key: "tone", kind: "preference" } });
-    expect(kind.body).toMatchObject({ kind: "preference", trust: "external", source: "caller:x" });
+    const meta = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "tone", kind: "preference", tags: ["voice"] } });
+    expect(meta.body).toMatchObject({ kind: "preference", tags: ["voice"], trust: "external", source: "caller:x" });
+    // A tag written before the rules stays editable: saved back as it is, never refused.
+    kernel.workspace.db.prepare(`UPDATE memory_claims SET tags = ? WHERE key = 'tone'`).run(JSON.stringify(["voice", "<legacy>"]));
+    const again = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "tone", tags: ["voice", "<legacy>", "calm"] } });
+    expect(again.body).toMatchObject({ tags: ["voice", "<legacy>", "calm"] });
+    // The model and outside apps write through the same rules: an ill-formed tag is left out.
+    kernel.facts.upsert("owner", { key: "m", value: "v", kind: "fact", tags: ["ok", "<b>", "y".repeat(70)] });
+    expect(kernel.facts.get("owner", "m")!.tags).toEqual(["ok"]);
     const moved = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/rename", body: { from: "tone", to: " Reply Tone " } });
     expect(moved.body).toMatchObject({ key: "reply_tone" });
   });
 
   it("takes tags of a sane length and count", async () => {
     kernel.facts.upsert("owner", { key: "k", value: "v", kind: "fact" });
-    const tag = (tags: unknown[]) => handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "k", tags } });
+    const tag = (tags: unknown[]) => handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "k", tags } });
     expect((await tag(["x".repeat(65)])).status).toBe(400);
     expect((await tag(Array.from({ length: 21 }, (_, i) => `t${i}`))).status).toBe(400);
     expect((await tag(["<b>"])).status).toBe(400);
@@ -2464,9 +2472,9 @@ describe("handleApiRequest", () => {
 
   it("tags a claim from outside without taking it for the owner's", async () => {
     kernel.facts.upsert("owner", { key: "posting", value: "Acme ops lead", kind: "fact", trust: "external", scope: "caller:resume-ops" }, "caller:resume-ops");
-    const tagged = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "posting", scope: "caller:resume-ops", tags: ["career"] } });
+    const tagged = await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "posting", scope: "caller:resume-ops", tags: ["career"] } });
     expect(tagged.body).toMatchObject({ tags: ["career"], source: "caller:resume-ops", trust: "external" });
-    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/memory/tags", body: { key: "nope", tags: [] } })).status).toBe(404);
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/memory/meta", body: { key: "nope", tags: [] } })).status).toBe(404);
   });
 
   it("reads past the usual 500 claims for the Memory page, to its own ceiling", async () => {
