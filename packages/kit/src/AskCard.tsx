@@ -129,6 +129,11 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const decide = (which: "yes" | "always" | "no"): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
     if (busy || pressed) return;
+    // Past its time it has lapsed, whatever the host has not yet said: no press decides it.
+    if (expiresAt !== undefined && Date.now() >= expiresAt) {
+      setHeld("This ask has lapsed. Nothing will run.");
+      return;
+    }
     if (!steady()) {
       setHeld("This card just moved. Press again.");
       return;

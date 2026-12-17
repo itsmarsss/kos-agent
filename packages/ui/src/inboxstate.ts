@@ -165,6 +165,8 @@ export type AskKeyVerdict =
   | { act: "button"; why: string }
   /** The open ask has only just been shown, or is being decided: nothing, yet. */
   | { act: "wait" }
+  /** The open ask is past its time: nothing decides it. */
+  | { act: "lapsed" }
   | { act: "none" };
 
 export interface AskKeyState {
@@ -188,6 +190,7 @@ export interface AskKeyState {
 export function askKeyVerdict(approved: boolean, s: AskKeyState): AskKeyVerdict {
   if (s.current !== null && s.current !== s.open) return askIdOf(s.current) !== null ? { act: "open", key: s.current } : { act: "none" };
   if (s.open === null || !s.openAsk || askKey(s.openAsk.id) !== s.open) return { act: "none" };
+  if (s.openAsk.expiresAt !== undefined && s.now >= s.openAsk.expiresAt) return { act: "lapsed" };
   const why = buttonOnly(s.openAsk);
   if (why) return { act: "button", why };
   if (s.busy || s.now - s.shownAt < ASK_SETTLE_MS) return { act: "wait" };

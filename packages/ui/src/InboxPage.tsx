@@ -250,6 +250,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     if (verdict.act === "open") openRow(verdict.key);
     else if (verdict.act === "button") setKeyNote(verdict.why);
     else if (verdict.act === "wait") setKeyNote("Just shown. Read it, then press again.");
+    else if (verdict.act === "lapsed") setKeyNote("This ask has lapsed. Nothing will run.");
     else if (verdict.act === "decide") press.current?.press(verdict.id, verdict.approved);
   };
   useListKeys({

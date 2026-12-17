@@ -133,6 +133,12 @@ describe("barOf", () => {
     expect(barOf("browser.act", { open: "https://portal.example.com/checkout" })?.category).toBe("money");
   });
 
+  it("bars every delete, a folder's and a file's alike", () => {
+    expect(barOf("files.delete", { path: "projects/bakery/invoices/2026-11" })?.category).toBe("deletes");
+    expect(barOf("files.rm", { path: "x.md" })?.category).toBe("deletes");
+    expect(barOf("files.write", {}, "deletes a whole folder")?.category).toBe("deletes");
+  });
+
   it("bars deletes and sends by the tool's name", () => {
     expect(barOf("mcp.drive.delete_file", {})?.category).toBe("deletes");
     expect(barOf("mcp.mail.send_email", {})?.category).toBe("sends");

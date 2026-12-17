@@ -107,6 +107,8 @@ export interface DecisionResult {
    * decision, so a surface does not read a failure as plain success.
    */
   resumed?: false;
+  /** Refused because the ask had lapsed: it is lapsed now, and nothing ran. */
+  lapsed?: true;
   resumeError?: string;
 }
 
@@ -147,6 +149,9 @@ export interface DecisionsDeps {
   };
   /** The kill switch: while thrown, no decision runs anything. */
   halted?: () => boolean;
+  /** When an ask lapses, as every card counts down to it: a decision that comes after is refused and the ask lapses then. */
+  lapsesAt?: (action: PendingAction) => number;
+  now?: () => number;
   secrets: SecretsRegistry;
   queue: { enqueue: <T>(work: () => Promise<T>, lane: string) => Promise<T> };
   /** Run work with a conversation as the current one, so tools attribute to it. */
@@ -267,6 +272,18 @@ export class Decisions {
     return at?.home ? { home: at.home, ...(at.root ? { root: at.root } : {}) } : undefined;
   }
 
+  /**
+   * An ask past its time, decided anyway (a card left open, a device that
+   * had not heard): lapsed on the spot and refused, never run late, as the
+   * sweep would have lapsed it had it run first.
+   */
+  private lapsedNow(action: PendingAction): DecisionResult | undefined {
+    const d = this.deps;
+    if (!d.lapsesAt || (d.now?.() ?? Date.now()) < d.lapsesAt(action)) return undefined;
+    d.approvals.lapse(action.id, "timeout");
+    return { ok: false, lapsed: true, message: `#${action.id} lapsed: nobody decided in time, so nothing was done. Ask KOS again if it is still wanted.` };
+  }
+
   private stillWaiting(ids: number[]): string {
     return `#${ids.join(", #")} still waiting; the chat continues once ${ids.length === 1 ? "it is" : "they are"} decided.`;
   }
@@ -275,6 +292,8 @@ export class Decisions {
     const d = this.deps;
     const action = d.approvals.get(id);
     if (!action || action.status !== "pending") return { ok: false, message: `no pending action #${id}` };
+    const late = this.lapsedNow(action);
+    if (late) return late;
     // Nothing runs while the kill switch is thrown, whoever waits on it: the ask stays for after.
     if (d.halted?.()) return { ok: false, message: `The kill switch is thrown, so nothing runs: #${id} waits until it is lifted.` };
     const stored = JSON.parse(action.args) as Record<string, unknown>;
@@ -388,6 +407,9 @@ export class Decisions {
 
   async deny(id: number, decidedBy: string | undefined, place: DecisionPlace): Promise<DecisionResult> {
     const d = this.deps;
+    const asked = d.approvals.get(id);
+    const late = asked?.status === "pending" ? this.lapsedNow(asked) : undefined;
+    if (late) return late;
     const awaited = d.approvals.isAwaited(id);
     const denied = d.approvals.deny(id, decidedBy ?? d.ownerId, decidedHow(place));
     if (!denied) return { ok: false, message: `no pending action #${id}` };

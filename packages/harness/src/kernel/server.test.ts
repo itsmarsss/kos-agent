@@ -175,6 +175,19 @@ describe("handleApiRequest", () => {
     expect(barred.get(scheduled.id)).toMatchObject({ category: "permanent" });
   });
 
+  it("refuses a decision on an ask past its time, lapsing it then, as the card's countdown said", async () => {
+    const asked = kernel.approvals.enqueue({ tool: "files.read", args: { path: "x" }, riskTier: "risky" });
+    const later = Date.now() + (kernel.behaviour().approvalExpiryHours * 3_600_000) + 1000;
+    const now = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      const res = await handleApiRequest(kernel, { method: "POST", path: "/api/approve", body: { id: asked.id } });
+      expect(res.body).toMatchObject({ ok: false, lapsed: true });
+      expect(kernel.approvals.get(asked.id)?.status).toBe("expired");
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("carries a suggestion in the inbox, and accepting it opens a chat while dismissing closes it", async () => {
     const a = kernel.suggestions.add("blueprint", "Make the pantry a module", "three pantry-shaped projects", "Promote pantry.");
     const b = kernel.suggestions.add("skill", "A digest skill", "done by hand four times");

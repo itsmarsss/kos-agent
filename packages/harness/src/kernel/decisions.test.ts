@@ -362,3 +362,30 @@ describe("the consent a yes gives a job", () => {
     expect(kept).toEqual([rule]);
   });
 });
+
+describe("an ask past its time", () => {
+  const late = { lapsesAt: (a: PendingAction) => a.requestedAt + 1000, now: () => pending().requestedAt + 1000 };
+
+  it("is refused a yes and lapses on the spot, nothing run", async () => {
+    const { d, log } = deps(pending(), false, late);
+    const r = await new Decisions(d).approve(5, undefined, { surface: "dashboard" });
+    expect(r).toMatchObject({ ok: false, lapsed: true });
+    expect(r.message).toMatch(/^#5 lapsed/);
+    expect(log).toContain("lapse:5:timeout");
+    expect(log.some((l) => l.startsWith("approve:") || l.startsWith("run:"))).toBe(false);
+  });
+
+  it("is refused a no as well, and lapses rather than read as denied", async () => {
+    const { d, log } = deps(pending(), false, late);
+    const r = await new Decisions(d).deny(5, undefined, { surface: "dashboard" });
+    expect(r).toMatchObject({ ok: false, lapsed: true });
+    expect(log).toContain("lapse:5:timeout");
+    expect(log.some((l) => l.startsWith("deny:"))).toBe(false);
+  });
+
+  it("is decided as ever a moment before", async () => {
+    const { d, log } = deps(pending(), false, { ...late, now: () => pending().requestedAt + 999 });
+    expect((await new Decisions(d).approve(5, undefined, { surface: "dashboard" })).ok).toBe(true);
+    expect(log.some((l) => l.startsWith("lapse:"))).toBe(false);
+  });
+});

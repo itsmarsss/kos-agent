@@ -1030,6 +1030,7 @@ export class Kernel {
       guestTables: () => this.guestTablePrefixes(),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
+      lapsesAt: (action) => action.requestedAt + this.behaviour().approvalExpiryHours * 3_600_000,
       codes: args.secrets.codes,
     });
     this.caretaker = new Caretaker({

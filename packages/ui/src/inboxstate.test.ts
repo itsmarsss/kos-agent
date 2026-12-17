@@ -104,6 +104,11 @@ describe("the keys a and d", () => {
     expect(askKeyVerdict(true, state({ busy: true }))).toEqual({ act: "wait" });
   });
 
+  it("decide nothing once the ask is past its time", () => {
+    expect(askKeyVerdict(true, state({ openAsk: ask({ id: 5, expiresAt: NOW }) }))).toEqual({ act: "lapsed" });
+    expect(askKeyVerdict(false, state({ openAsk: ask({ id: 5, expiresAt: NOW + 1 }) }))).toEqual({ act: "decide", id: 5, approved: false });
+  });
+
   it("on a row the pane does not show, open that row and decide nothing", () => {
     expect(askKeyVerdict(true, state({ current: askKey(6) }))).toEqual({ act: "open", key: askKey(6) });
     expect(askKeyVerdict(false, state({ current: askKey(6), open: null, openAsk: undefined }))).toEqual({ act: "open", key: askKey(6) });

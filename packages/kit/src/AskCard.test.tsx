@@ -289,6 +289,18 @@ describe("a press as the card commits", () => {
   });
 });
 
+describe("a card past its time", () => {
+  it("decides nothing, by a click or a key, and says it lapsed", () => {
+    const pressRef = createRef<AskPress>();
+    const { onDecide } = card(vi.fn(), { expiresAt: Date.now() + ASK_SETTLE_MS, pressRef });
+    settle();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    act(() => pressRef.current!.press(false));
+    expect(onDecide).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toMatch(/lapsed/);
+  });
+});
+
 describe("a press on a card that has not sat still", () => {
   it("is not a decision until the card has been on screen a moment", () => {
     const { onDecide } = card();
