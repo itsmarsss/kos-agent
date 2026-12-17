@@ -62,7 +62,7 @@ import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForT
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
 import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
 import type { RunRecord } from "../ops/runs.js";
-import { runSteps, timeline, TIMELINE_PAGE } from "../ops/timeline.js";
+import { isLooseOrigin, looseSteps, runSteps, timeline, TIMELINE_PAGE, timelineRuns } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
 import { readSkills, skillHashNow, type SkillRecord } from "../skills/manifest.js";
@@ -1710,22 +1710,41 @@ export async function handleApiRequest(
   }
 
   if (method === "GET" && path === "/api/runs/timeline") {
-    // Runs on their own, a page at a time, each with the runs it held and its steps counted; steps are read when one is opened.
+    // Runs on their own, a page at a time, each with the runs it held and its steps counted, and the calls no run holds over
+    // the same stretch; or with `ids`, those runs again (the ones still going on a page read earlier). Steps are read when opened.
     const q = queryParams(req.url);
+    const ids = q.get("ids");
+    if (ids !== null) {
+      const wanted = ids.split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, TIMELINE_PAGE);
+      return ok({ runs: timelineRuns(kernel.workspace.db, wanted) });
+    }
     const before = Number(q.get("before"));
+    const looseFrom = Number(q.get("loose_from"));
     return ok(
       timeline(kernel.workspace.db, {
         ...(Number.isInteger(before) && before > 0 ? { before } : {}),
+        ...(q.get("loose_from") !== null && Number.isInteger(looseFrom) && looseFrom >= 0 ? { looseFrom } : {}),
         limit: clampLimit(q.get("limit"), TIMELINE_PAGE),
       }),
     );
   }
 
   if (method === "GET" && path === "/api/runs/steps") {
-    const id = Number(queryParams(req.url).get("id"));
-    if (!Number.isInteger(id)) return { status: 400, body: { error: "id required" } };
+    // Number(null) is 0, an integer: an absent id is asked for, not looked up.
+    const id = Number(queryParams(req.url).get("id") ?? NaN);
+    if (!Number.isInteger(id) || id < 1) return { status: 400, body: { error: "id required" } };
     const found = runSteps(kernel.workspace.db, id);
     return found ? ok(found) : { status: 404, body: { error: "no such run" } };
+  }
+
+  if (method === "GET" && path === "/api/runs/loose") {
+    // The calls outside any run one origin started in [from, to): a day's row on the timeline, opened.
+    const q = queryParams(req.url);
+    const from = Number(q.get("from"));
+    const to = Number(q.get("to"));
+    const origin = q.get("origin");
+    if (!Number.isInteger(from) || !Number.isInteger(to) || to <= from || !isLooseOrigin(origin)) return { status: 400, body: { error: "from, to and origin (you, approval, kos) required" } };
+    return ok(looseSteps(kernel.workspace.db, { from, to, origin }));
   }
 
   if (method === "GET" && path === "/api/failed") {

@@ -977,6 +977,33 @@ describe("handleApiRequest", () => {
     expect(missing.status).toBe(404);
   });
 
+  it("pages runs with their calls outside a run, reads runs again by id, and answers a bad ask for steps plainly", async () => {
+    const get = (url: string) => handleApiRequest(kernel, { method: "GET", path: url.split("?")[0]!, url });
+    const run = kernel.runs.start("chat", "c-runs");
+    kernel.audit.record({ tool: "files.read", args: {}, result: "ok", isError: false, runId: run });
+    kernel.audit.record({ tool: "files.reveal", args: {}, result: "shown", isError: false, userId: "owner" });
+    for (let i = 0; i < 3; i += 1) kernel.runs.finish(kernel.runs.start("chat", `c-more-${i}`), "ok");
+
+    const page = (await get("/api/runs/timeline?limit=2")).body as { runs: { id: number }[]; before: number | null };
+    expect(page.runs).toHaveLength(2);
+    expect(page.before).not.toBeNull();
+    // A limit under one is one.
+    const one = (await get(`/api/runs/timeline?before=${run + 1}&limit=0`)).body as { runs: { id: number; steps: number }[] };
+    expect(one.runs).toEqual([expect.objectContaining({ id: run, steps: 1 })]);
+    // Every page with no older one below it holds the calls outside a run back to the start.
+    const all = (await get("/api/runs/timeline?limit=200")).body as { before: number | null; loose: { origin: string }[] };
+    expect(all.before).toBeNull();
+    expect(all.loose.map((b) => b.origin)).toContain("you");
+    expect(((await get(`/api/runs/timeline?ids=${run},x,-3`)).body as { runs: { id: number }[] }).runs.map((r) => r.id)).toEqual([run]);
+
+    expect((await get("/api/runs/steps")).status).toBe(400);
+    expect((await get("/api/runs/steps?id=999999")).status).toBe(404);
+    expect(((await get(`/api/runs/steps?id=${run}`)).body as { total: number }).total).toBe(1);
+    expect((await get("/api/runs/loose?from=0&to=10&origin=someone")).status).toBe(400);
+    expect((await get("/api/runs/loose?from=10&to=10&origin=you")).status).toBe(400);
+    expect(((await get(`/api/runs/loose?from=0&to=${Date.now() + 1}&origin=you`)).body as { steps: { title: string }[] }).steps.map((s) => s.title)).toEqual(["Work with files"]);
+  });
+
   it("lists skills and lets the owner switch one off and on", async () => {
     const dir = join(kernel.workspace.root, "skills", "demo");
     mkdirSync(dir, { recursive: true });
