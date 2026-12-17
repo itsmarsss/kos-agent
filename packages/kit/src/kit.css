@@ -1200,7 +1200,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-acts { display: flex; gap: 2px; visibility: hidden; }
 .list-row-acts .icon-btn { width: 26px; height: 26px; }
 .list-row:is(:hover, :focus-within) .list-row-acts { visibility: visible; }
-.list-row:is(:hover, :focus-within) .list-row-end:has(.list-row-acts) .list-row-time { visibility: hidden; }
+/* Only when there are actions to show: a row with none keeps its time, never a blank right side. */
+.list-row:is(:hover, :focus-within) .list-row-end:has(.list-row-acts > *) .list-row-time { visibility: hidden; }
 @media (hover: none) {
   .list-row-acts { display: none; }
   .list-row:is(:hover, :focus-within) .list-row-end .list-row-time { visibility: visible; }
@@ -1299,7 +1300,11 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   .list-filter-bar--pages { flex-wrap: wrap; row-gap: 8px; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
   .list-filter-bar--pages .list-page { flex: 1; justify-content: center; }
+  /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */
+  .list-filter-bar--pages .chips--scroll { flex-wrap: nowrap; overflow-x: auto; }
 }
+/* A toast never lies over the pane beside a list, where its verbs are: it sits to the pane's left. */
+body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2rem); }
 
 /* A row's fold: the chevron at its end, and what it holds set in under its title. */
 .list-row-fold-btn { all: unset; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); color: var(--faint); cursor: pointer; pointer-events: auto; }
