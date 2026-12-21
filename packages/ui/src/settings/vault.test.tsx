@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearToasts, ToastHost } from "@kos/kit";
+import type { VaultStatus } from "@kos/shared";
+
+import { VaultCard, WipeRow } from "./vault.js";
+
+let calls: { path: string; body: unknown }[];
+let answers: Record<string, () => unknown>;
+
+beforeEach(() => {
+  calls = [];
+  answers = {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ path, body });
+      const answer = answers[path];
+      if (!answer) return new Response(JSON.stringify({ error: "no route" }), { status: 404 });
+      try {
+        return new Response(JSON.stringify(answer()), { status: 200 });
+      } catch {
+        return new Response(JSON.stringify({ error: "that is not the vault's passphrase" }), { status: 400 });
+      }
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  clearToasts();
+  vi.unstubAllGlobals();
+});
+
+const ready = (more: Partial<VaultStatus> = {}): VaultStatus => ({ state: "ready", slots: ["keyfile"], scrubbed: 3, ...more });
+const card = (vault: VaultStatus | null, onChanged = vi.fn()): ReturnType<typeof vi.fn> => {
+  render(
+    <>
+      <VaultCard vault={vault} onChanged={onChanged} />
+      {vault?.state === "ready" && <WipeRow vault={vault} onChanged={onChanged} />}
+      <ToastHost />
+    </>,
+  );
+  return onChanged;
+};
+const toastSays = (words: string): Promise<void> => waitFor(() => expect(document.querySelector(".kos-toasts")?.textContent ?? "").toContain(words));
+
+describe("the vault in Settings, Security", () => {
+  it("sends a vault that is locked or absent to the Secrets page, with nothing to change here", () => {
+    card({ state: "locked", slots: ["passphrase"], scrubbed: 0 });
+    expect(screen.getByRole("link", { name: "Unlock" }).getAttribute("href")).toBe("#/secrets");
+    expect(screen.queryByText("Change the key")).toBeNull();
+    expect((within(document.querySelector<HTMLElement>('[data-field="Unlock at login"]')!).getByRole("button") as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    card({ state: "absent", slots: [], scrubbed: 0 });
+    expect(screen.getByRole("link", { name: "Set up" }).getAttribute("href")).toBe("#/secrets");
+  });
+
+  it("says how it opens and what was hidden, and changes the key, saying what came of it", async () => {
+    answers["/api/secrets/rotate"] = () => ready();
+    const changed = card(ready());
+    expect(screen.getByText("On its own when KOS starts")).toBeTruthy();
+    expect(screen.getByText(/3 times since KOS started/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change the key" }));
+    await toastSays("Vault key changed");
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it("adds a passphrase only once it is typed the same twice, and clears it once sent", async () => {
+    answers["/api/secrets/passphrase"] = () => ready({ slots: ["passphrase"] });
+    card(ready());
+    fireEvent.click(screen.getByRole("button", { name: "Add passphrase" }));
+    const next = screen.getByLabelText(/^Passphrase/) as HTMLInputElement;
+    fireEvent.change(next, { target: { value: "long and secret" } });
+    fireEvent.change(screen.getByLabelText(/^Type it again/), { target: { value: "long and secrt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set passphrase" }));
+    expect(await screen.findByText(/do not match/)).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/secrets/passphrase")).toBe(false);
+    fireEvent.change(screen.getByLabelText(/^Type it again/), { target: { value: "long and secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set passphrase" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/passphrase")?.body).toEqual({ passphrase: "long and secret" }));
+    expect(next.value).toBe("");
+    await toastSays("Passphrase set");
+  });
+
+  it("removes a passphrase with the current one", async () => {
+    answers["/api/secrets/passphrase"] = () => ready();
+    card(ready({ slots: ["passphrase"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    fireEvent.change(screen.getByLabelText(/^Current passphrase/), { target: { value: "old one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove passphrase" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/passphrase")?.body).toEqual({ current: "old one" }));
+  });
+
+  it("wipes only once wipe is typed, with the passphrase when there is one", async () => {
+    answers["/api/secrets/wipe"] = () => ({ state: "absent", slots: [], scrubbed: 0 });
+    card(ready({ slots: ["passphrase"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Wipe vault" }));
+    const go = screen.getByRole("button", { name: "Wipe everything" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Type wipe to confirm"), { target: { value: "wipe" } });
+    fireEvent.change(within(screen.getByRole("form", { name: "Wipe vault" })).getByLabelText(/^Passphrase/), { target: { value: "long and secret" } });
+    expect(go.disabled).toBe(false);
+    fireEvent.click(go);
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/wipe")?.body).toEqual({ confirm: "wipe", passphrase: "long and secret" }));
+    await toastSays("Vault wiped");
+  });
+
+  it("says a refused step under its form and keeps the form open", async () => {
+    answers["/api/secrets/wipe"] = () => {
+      throw new Error("400");
+    };
+    card(ready({ slots: ["passphrase"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Wipe vault" }));
+    fireEvent.change(screen.getByLabelText("Type wipe to confirm"), { target: { value: "wipe" } });
+    fireEvent.change(within(screen.getByRole("form", { name: "Wipe vault" })).getByLabelText(/^Passphrase/), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Wipe everything" }));
+    expect(await screen.findByText("that is not the vault's passphrase")).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Wipe vault" })).toBeTruthy();
+  });
+});
+
+describe("unlock at login with KOS for Mac", () => {
+  it("is offered beside a passphrase when KOS for Mac runs here, and adds the slot", async () => {
+    answers["/api/secrets/devices"] = () => ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }] });
+    card(ready({ slots: ["passphrase"], mac: { name: "Studio Mac" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
+    const pass = within(screen.getByRole("form", { name: "Unlock at login" })).getByLabelText(/^Passphrase/) as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.submit(pass.form!);
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/devices")?.body).toEqual({ passphrase: "a long passphrase" }));
+    await toastSays("KOS for Mac now opens the vault at login");
+  });
+
+  it("says why it cannot be turned on: no passphrase, or no Mac here", () => {
+    card(ready({ slots: ["keyfile"], mac: { name: "Studio Mac" } }));
+    expect((screen.getByRole("button", { name: "Turn on" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Set a passphrase first/)).toBeTruthy();
+    cleanup();
+    card(ready({ slots: ["passphrase"], mac: { reason: "KOS for Mac is not running on this computer" } }));
+    expect((screen.getByRole("button", { name: "Turn on" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("KOS for Mac is not running on this computer")).toBeTruthy();
+  });
+
+  it("shows the Mac that opens it, offers no removing the passphrase, and turns it off with the passphrase", async () => {
+    answers["/api/secrets/devices/remove"] = () => ready({ slots: ["passphrase"], mac: { name: "Studio Mac" } });
+    card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], mac: { name: "Studio Mac" } }));
+    expect(screen.getByText("At login, by KOS for Mac on Studio Mac; the passphrase is the way back in")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.queryByRole("button", { name: "Remove passphrase" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    const pass = within(screen.getByRole("form", { name: "Turn off unlock at login" })).getByLabelText(/^Passphrase/) as HTMLInputElement;
+    fireEvent.change(pass, { target: { value: "a long passphrase" } });
+    fireEvent.submit(pass.form!);
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/devices/remove")?.body).toEqual({ slot: "s2", passphrase: "a long passphrase" }));
+  });
+});

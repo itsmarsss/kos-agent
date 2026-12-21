@@ -4,11 +4,10 @@ import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type BrowserSessions, type PermissionRule } from "../api.js";
 import { ConfirmButton } from "../kit.js";
-import { hrefFor } from "../routes.js";
 import { DashboardAccess } from "../TokenGate.js";
 import { useSettings } from "./data.js";
-import { Note, Row, SecretRow, TextRow } from "./rows.js";
-import { onMacHost } from "./scope.js";
+import { Note, SecretRow, TextRow } from "./rows.js";
+import { VaultCard, vaultWord, WipeRow } from "./vault.js";
 
 /** The settings the host keeps in its environment file that decide where it listens, in the order shown. */
 const NETWORK = ["KOS_HOST", "KOS_PORT", "KOS_SITES_PORT"] as const;
@@ -72,7 +71,6 @@ export function SecurityTab(): ReactElement {
     ).finally(() => setBrowsersRead((n) => n + 1));
   };
   const shownRules = allRules ? (rules ?? []) : (rules ?? []).slice(0, SHOWN_RULES);
-  const vaultWord = vault?.state === "locked" ? "Locked" : vault?.state === "ready" ? "Open" : "None yet";
 
   return (
     <>
@@ -80,7 +78,7 @@ export function SecurityTab(): ReactElement {
         facts={[
           { label: "Token", value: token?.masked ? "Set" : "Not set", detail: token?.masked ? "Every request carries it" : host.contained ? "A VM needs one" : "Anyone on this computer can open KOS", ...(token?.masked ? { tone: "ok" as const } : host.contained ? { tone: "warn" as const } : {}) },
           { label: "Browsers", value: listed?.on ? `${listed.sessions.length} remembered` : "None remembered", detail: listed?.current ? "This one included" : "Kept signed in by a cookie" },
-          { label: "Vault", value: vaultWord, detail: vault?.state === "locked" ? "Keys and logins wait" : vault?.state === "ready" ? "Keys and logins at hand" : "Made on the Secrets page", ...(vault?.state === "locked" ? { tone: "warn" as const } : vault?.state === "ready" ? { tone: "ok" as const } : {}) },
+          { label: "Vault", value: vaultWord(vault), detail: vault?.state === "locked" ? "Keys and logins wait" : vault?.state === "ready" ? "Keys and logins at hand" : "Made on the Secrets page", ...(vault?.state === "locked" ? { tone: "warn" as const } : vault?.state === "ready" ? { tone: "ok" as const } : {}) },
         ]}
       />
       <SettingsCard title="Who can open KOS">
@@ -151,19 +149,7 @@ export function SecurityTab(): ReactElement {
           </SettingRow>
         ))}
       </SettingsCard>
-      <SettingsCard title="Secrets" action={<Pill tone={vault?.state === "locked" ? "warn" : vault?.state === "ready" ? "ok" : "muted"}>{vaultWord}</Pill>}>
-        <Row label="Vault" description="Logins, cards and keys KOS fills in without seeing them, where each may be used, and when it asks." wide>
-          <a className={`btn btn--sm${vault?.state === "locked" ? " btn--primary" : ""}`} href={hrefFor({ name: "secrets" })}>
-            {vault?.state === "locked" ? "Unlock" : "Open Secrets"}
-          </a>
-        </Row>
-        <Row label="Unlock at login" scope="mac-host" onVm="explain" description="KOS for Mac on this computer opens the vault while you are logged in." explain="KOS for Mac on the host opens the vault while you are logged in. On this VM it opens with its passphrase.">
-          <span className="setting-value">{vault?.devices?.length ? `On, with ${vault.devices.map((d) => d.name).join(", ")}` : onMacHost(host) && vault?.mac && "reason" in vault.mac ? vault.mac.reason : "Off"}</span>
-          <a className="link" href={hrefFor({ name: "secrets" })}>
-            Change
-          </a>
-        </Row>
-      </SettingsCard>
+      <VaultCard vault={vault} onChanged={s.reloadVault} />
       <DangerZone>
         <SettingRow label="Sign out every other browser" description={`Every remembered browser but this one asks for the token again.${others.length ? "" : " None is remembered now."}`}>
           <ConfirmButton label="Sign out all" disabled={others.length === 0} text={`Sign out ${others.length} other browser${others.length === 1 ? "" : "s"}? Each asks for the dashboard token on its next request.`} onConfirm={signOutOthers} />
@@ -171,6 +157,7 @@ export function SecurityTab(): ReactElement {
         <SettingRow label="Revoke every remembered approval" description={`KOS asks again before each of the ${rules?.length ?? 0}.`}>
           <ConfirmButton label="Revoke all" disabled={!rules?.length} text={`Revoke all ${rules?.length ?? 0} remembered approvals? KOS asks you again before each.`} onConfirm={revokeAll} />
         </SettingRow>
+        {vault?.state === "ready" && <WipeRow vault={vault} onChanged={s.reloadVault} />}
       </DangerZone>
     </>
   );
