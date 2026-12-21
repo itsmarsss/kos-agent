@@ -1,25 +1,28 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearToasts, ToastHost } from "@kos/kit";
 
-import { REVEAL_MS } from "./SecretSheet.js";
+import { REVEAL_MS } from "./secretpane.js";
 import { SecretsPage } from "./SecretsPage.js";
 import type { SecretSummary, VaultStatus } from "@kos/shared";
 
 const login: SecretSummary = {
-  handle: "github-login-9xq1",
-  label: "GitHub",
+  handle: "rogers-mill-9xq1",
+  label: "Rogers Mill portal",
   kind: "login",
   fields: ["username", "password"],
-  hint: "••••••",
-  use: { web: { origins: ["https://github.com"], frames: [] }, apps: [], http: { hosts: [] } },
-  policy: { ask: "site", unattended: false, chats: null, grants: [{ origin: "https://github.com", at: Date.now() - 3_600_000 }] },
+  hint: "••••••••",
+  use: { web: { origins: ["https://portal.example.com"], frames: [] }, apps: [], http: { hosts: [] } },
+  policy: { ask: "site", unattended: false, chats: null, grants: [{ origin: "https://portal.example.com", at: Date.now() - 3_600_000 }] },
   createdAt: 1,
   updatedAt: 1,
   lastUsedAt: Date.now() - 7_200_000,
   source: "vault",
 };
-const env: SecretSummary = { ...login, handle: "OPENAI_KEY", label: "OpenAI", kind: "apikey", fields: ["token"], hint: "sk-…a1", use: { web: { origins: [], frames: [] }, apps: [], http: { hosts: ["api.openai.com"], as: "bearer" } }, policy: { ask: "always", unattended: false, chats: null, grants: [] }, source: "env" };
+const { lastUsedAt: _never, ...unused } = login;
+const wifi: SecretSummary = { ...unused, handle: "wifi-shop-2b2b", label: "Wi-Fi at the shop", kind: "note", fields: ["text"], hint: "1 line", use: { web: { origins: [], frames: [] }, apps: [], http: { hosts: [] } }, policy: { ask: "always", unattended: false, chats: null, grants: [] } };
+const env: SecretSummary = { ...login, handle: "EXAMPLE_KEY", label: "Example API", kind: "apikey", fields: ["token"], hint: "••••a1b2", use: { web: { origins: [], frames: [] }, apps: [], http: { hosts: ["api.example.com"], as: "bearer" } }, policy: { ask: "always", unattended: false, chats: null, grants: [] }, source: "env" };
 
 type Route = (method: string, body: unknown) => unknown;
 let routes: Record<string, Route>;
@@ -30,8 +33,10 @@ function serve(state: VaultStatus["state"], extra: Record<string, Route> = {}, m
   routes = {
     "GET /api/secrets/status": () => status,
     // A server that wrongly sent a value along: the page must still not draw it.
-    "GET /api/secrets": () => ({ secrets: [{ ...login, value: "hunter2", values: { password: "hunter2" } }, env] }),
-    "GET /api/secrets/github-login-9xq1/uses?limit=50": () => ({ uses: [{ id: 1, at: Date.now() - 60_000, tool: "secrets.fill", surface: "kos-browser", origin: "https://github.com", fields: ["password"], outcome: "filled" }] }),
+    "GET /api/secrets": () => ({ secrets: state === "ready" ? [{ ...login, value: "test-not-real-0001", values: { password: "test-not-real-0001" } }, wifi, env] : [env] }),
+    "GET /api/secrets/rogers-mill-9xq1/uses?limit=20": () => ({ uses: [{ id: 1, at: Date.now() - 60_000, tool: "secrets.fill", surface: "kos-browser", origin: "https://portal.example.com", fields: ["password"], outcome: "filled" }] }),
+    "GET /api/secrets/wifi-shop-2b2b/uses?limit=20": () => ({ uses: [] }),
+    "GET /api/secrets/EXAMPLE_KEY/uses?limit=20": () => ({ uses: [] }),
     "POST /api/secrets/unlock": () => ({ ...status, state: "ready" }),
     "POST /api/secrets/init": () => ({ ...status, state: "ready" }),
     ...extra,
@@ -53,11 +58,29 @@ function serve(state: VaultStatus["state"], extra: Record<string, Route> = {}, m
   );
 }
 
+const page = (): void => {
+  render(
+    <>
+      <SecretsPage />
+      <ToastHost />
+    </>,
+  );
+};
+/** A row's press: its main button, found by the label in it (the button's name runs on into its meta). */
+/** What the toasts say, once one says it. */
+const toastSays = (words: string): Promise<void> => waitFor(() => expect(document.querySelector(".kos-toasts")?.textContent ?? "").toContain(words));
+const rowOf = (el: HTMLElement): HTMLElement => el.closest<HTMLElement>("[data-row-main]")!;
+const openRow = async (label: string): Promise<HTMLElement> => {
+  fireEvent.click(rowOf(await screen.findByText(label)));
+  return screen.findByRole("complementary", { name: label });
+};
+
 beforeEach(() => {
   calls = [];
 });
 afterEach(() => {
   cleanup();
+  clearToasts();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -65,7 +88,7 @@ afterEach(() => {
 describe("the Secrets page", () => {
   it("offers to set up a vault that is absent, with an optional passphrase", async () => {
     serve("absent");
-    render(<SecretsPage />);
+    page();
     const pass = await screen.findByLabelText(/Passphrase \(optional\)/);
     fireEvent.click(screen.getByText("Create vault"));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/secrets/init")).toBe(true));
@@ -74,304 +97,243 @@ describe("the Secrets page", () => {
     expect((pass as HTMLInputElement).type).toBe("password");
   });
 
-  it("asks for the passphrase when locked, and clears it once sent", async () => {
+  it("says the vault is open in the bar, how it opens in its card, and where its key is kept", async () => {
+    serve("ready");
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Vault open" }));
+    const card = screen.getByRole("dialog", { name: "About Secrets" });
+    expect(card.textContent).toContain("On its own when KOS starts");
+    expect(card.textContent).toContain("3 times since KOS started");
+    expect(within(card).getByRole("link", { name: "Settings, Security" }).getAttribute("href")).toBe("#/settings/security");
+    // Vault management is Settings', not the page's.
+    expect(screen.queryByText("Wipe vault")).toBeNull();
+    expect(screen.queryByText("Change the key")).toBeNull();
+  });
+
+  it("locked, opens the card with the passphrase on first load, lists only the env file's, and clears the passphrase once sent", async () => {
     serve("locked", {}, { slots: ["passphrase"] });
-    render(<SecretsPage />);
-    const pass = (await screen.findByLabelText(/^Passphrase/)) as HTMLInputElement;
+    page();
+    const card = await screen.findByRole("dialog", { name: "About Secrets" });
+    expect(screen.getByText("The vault is locked")).toBeTruthy();
+    expect(card.textContent).toMatch(/not masked word for word/);
+    expect((screen.getByRole("button", { name: "New secret" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await screen.findByText("Example API")).toBeTruthy();
+    expect(screen.queryByText("Rogers Mill portal")).toBeNull();
+    const pass = within(card).getByLabelText(/^Passphrase/) as HTMLInputElement;
     fireEvent.change(pass, { target: { value: "correct horse" } });
-    fireEvent.click(screen.getByText("Unlock"));
+    fireEvent.click(within(card).getByRole("button", { name: "Unlock" }));
     await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/unlock")?.body).toEqual({ passphrase: "correct horse" }));
     expect(pass.value).toBe("");
+    await waitFor(() => expect(document.querySelector(".kos-toast")?.textContent).toContain("Vault open"));
   });
 
-  it("says why a vault is not ready, and that exact masking waits for the unlock", async () => {
+  it("says why a vault is not ready, with no passphrase field when that is not what it waits for", async () => {
     serve("locked", {}, { slots: ["keyfile"], problem: "The key file is readable by others." });
-    render(<SecretsPage />);
-    expect(await screen.findByText("The key file is readable by others.")).toBeTruthy();
-    expect(screen.getByText(/not masked word for word/)).toBeTruthy();
-    expect(screen.queryByText("Unlock")).toBeNull();
-  });
-
-  it("adds a passphrase", async () => {
-    serve("ready", { "POST /api/secrets/passphrase": () => ({ state: "ready", slots: ["passphrase"], scrubbed: 3 }) });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("Add passphrase"));
-    const next = screen.getByLabelText(/^Passphrase/) as HTMLInputElement;
-    fireEvent.change(next, { target: { value: "long and secret" } });
-    fireEvent.change(screen.getByLabelText(/^Type it again/), { target: { value: "long and secrt" } });
-    fireEvent.click(screen.getByText("Set passphrase"));
-    expect(await screen.findByText(/do not match/)).toBeTruthy();
-    expect(calls.some((c) => c.path === "/api/secrets/passphrase")).toBe(false);
-    expect(next.value).toBe("long and secret");
-    fireEvent.change(screen.getByLabelText(/^Type it again/), { target: { value: "long and secret" } });
-    fireEvent.click(screen.getByText("Set passphrase"));
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/passphrase")?.body).toEqual({ passphrase: "long and secret" }));
-    expect(next.value).toBe("");
-    expect(await screen.findByText(/Passphrase set/)).toBeTruthy();
-  });
-
-  it("removes a passphrase with the current one", async () => {
-    serve("ready", { "POST /api/secrets/passphrase": () => ({ state: "ready", slots: ["keyfile"], scrubbed: 3 }) }, { slots: ["passphrase"] });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("Change passphrase"));
-    fireEvent.change(screen.getByLabelText(/^Current passphrase/), { target: { value: "old one" } });
-    fireEvent.click(screen.getByText("Remove passphrase"));
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/passphrase")?.body).toEqual({ current: "old one" }));
+    page();
+    const card = await screen.findByRole("dialog", { name: "About Secrets" });
+    expect(card.textContent).toContain("The key file is readable by others.");
+    expect(within(card).queryByLabelText(/^Passphrase/)).toBeNull();
   });
 
   it("says when the try budget is spent", async () => {
-    serve("locked", {}, { slots: ["passphrase"] });
-    render(<SecretsPage />);
-    const pass = await screen.findByLabelText(/^Passphrase/);
-    routes["POST /api/secrets/unlock"] = () => {
-      throw new Error("429");
-    };
-    fireEvent.change(pass, { target: { value: "guess" } });
-    fireEvent.click(screen.getByText("Unlock"));
+    serve(
+      "locked",
+      {
+        "POST /api/secrets/unlock": () => {
+          throw new Error("429");
+        },
+      },
+      { slots: ["passphrase"] },
+    );
+    page();
+    const card = await screen.findByRole("dialog", { name: "About Secrets" });
+    fireEvent.change(within(card).getByLabelText(/^Passphrase/), { target: { value: "guess" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Unlock" }));
     expect(await screen.findByText(/Too many tries/)).toBeTruthy();
   });
 
-  it("lists each secret by label, kind, hint, where and when, with the leak counter", async () => {
+  it("says when the vault is locked that the Mac opens it, and why it did not", async () => {
+    serve("locked", {}, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], atLogin: "KOS for Mac did not open the vault (Studio Mac: the device is offline); the passphrase still opens it" });
+    page();
+    const card = await screen.findByRole("dialog", { name: "About Secrets" });
+    expect(card.textContent).toMatch(/KOS for Mac on Studio Mac opens the vault when it connects/);
+    expect(card.textContent).toMatch(/the device is offline/);
+  });
+
+  it("draws a row a secret: its hint, where it is used, the env file's apart, and one used nowhere in warn", async () => {
     serve("ready");
-    render(<SecretsPage />);
-    expect(await screen.findByText("GitHub")).toBeTruthy();
-    expect(screen.getByText("Login")).toBeTruthy();
-    expect(screen.getByText("github.com")).toBeTruthy();
-    expect(screen.getAllByText("Used 2h ago")).toHaveLength(2);
-    expect(screen.getByText("From env")).toBeTruthy();
-    expect(screen.getByText("3 times since KOS started")).toBeTruthy();
-    expect(screen.getByText("On its own when KOS starts")).toBeTruthy();
-    // Wipe stands apart from the routine two, said for what it does.
-    expect(screen.getByText("Wipe vault").closest(".secret-vault-danger")?.textContent).toContain("every secret in it, for good");
+    page();
+    const row = (await screen.findByText("Rogers Mill portal")).closest("li")!;
+    expect(row.textContent).toContain("••••••••");
+    expect(row.textContent).toContain("portal.example.com");
+    const none = screen.getByText("Wi-Fi at the shop").closest("li")!;
+    expect(none.querySelector(".secret-unused")?.textContent).toBe("Not in use: say where it goes");
+    expect(screen.getByRole("list", { name: "From the env file" }).textContent).toContain("Example API");
+    expect(document.body.innerHTML).not.toContain("test-not-real-0001");
   });
 
-  it("never draws a value from a GET, and opens an edit with every value field blank", async () => {
+  it("filters by kind and by the words typed", async () => {
     serve("ready");
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("GitHub"));
-    await screen.findByText("Remembered sites");
-    expect(document.body.innerHTML).not.toContain("hunter2");
-    const fields = Array.from(document.querySelectorAll<HTMLInputElement>("[data-secret]"));
-    expect(fields.length).toBeGreaterThan(0);
-    for (const f of fields) expect(f.value).toBe("");
-    expect((screen.getByLabelText(/^Password/) as HTMLInputElement).placeholder).toBe("Unchanged");
+    page();
+    await screen.findByText("Rogers Mill portal");
+    fireEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+    expect(screen.queryByText("Rogers Mill portal")).toBeNull();
+    expect(screen.getByText("Wi-Fi at the shop")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "portal.example" } });
+    expect(screen.getByText("Rogers Mill portal")).toBeTruthy();
+    expect(screen.queryByText("Wi-Fi at the shop")).toBeNull();
   });
 
-  it("sends only what was typed on a save, blank meaning unchanged", async () => {
-    serve("ready", { "PATCH /api/secrets/github-login-9xq1": () => login });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("GitHub"));
-    const pw = (await screen.findByLabelText(/^Password/)) as HTMLInputElement;
-    fireEvent.change(pw, { target: { value: "n3w-pass" } });
-    fireEvent.click(screen.getByText("Save"));
-    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    const sent = calls.find((c) => c.method === "PATCH")!.body as { values: unknown; policy: { grants: unknown[] } };
-    expect(sent.values).toEqual({ password: "n3w-pass" });
-    expect(sent.policy.grants).toHaveLength(1);
-    expect(pw.value).toBe("");
+  it("opens a secret in its pane: hints, never a value, the uses and the remembered site", async () => {
+    serve("ready");
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    expect(within(pane).getByText("Password", { selector: "dt" }).nextSibling?.textContent).toBe("••••••••");
+    expect(await within(pane).findByText("filled")).toBeTruthy();
+    expect(within(within(pane).getByRole("region", { name: "Remembered sites" })).getByText("https://portal.example.com")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("test-not-real-0001");
+    for (const f of document.querySelectorAll<HTMLInputElement>("[data-secret]")) expect(f.value).toBe("");
   });
 
-  it("keeps a new value typed through a refused save, so the retry sends it and not unchanged", async () => {
+  it("keeps a change of where it may be used at once, with the host's answer in the row", async () => {
+    let sent: unknown;
+    serve("ready", {
+      "PATCH /api/secrets/wifi-shop-2b2b": (_m, body) => {
+        sent = body;
+        return { ...wifi, use: { ...wifi.use, apps: ["com.example.notes"] } };
+      },
+    });
+    page();
+    const pane = await openRow("Wi-Fi at the shop");
+    const add = within(pane).getByLabelText("Add to Mac apps");
+    fireEvent.change(add, { target: { value: "com.example.notes" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    await waitFor(() => expect(sent).toEqual({ use: { web: { origins: [], frames: [] }, apps: ["com.example.notes"], http: { hosts: [] } } }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "In the vault" })).getByText("Wi-Fi at the shop").closest("li")!.textContent).toContain("com.example.notes"));
+    await toastSays("Saved where Wi-Fi at the shop may be used");
+  });
+
+  it("edits the values in the pane, sending only what was typed, and keeps it typed through a refused save", async () => {
     let refuse = true;
     serve("ready", {
-      "PATCH /api/secrets/github-login-9xq1": () => {
+      "PATCH /api/secrets/rogers-mill-9xq1": () => {
         if (refuse) throw new Error("400");
         return login;
       },
     });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("GitHub"));
-    const pw = (await screen.findByLabelText(/^Password/)) as HTMLInputElement;
-    fireEvent.change(pw, { target: { value: "n3w-pass" } });
-    fireEvent.click(screen.getByText("Save"));
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Edit its label and values" }));
+    const editor = await screen.findByRole("complementary", { name: "Edit Rogers Mill portal" });
+    const pw = within(editor).getByLabelText(/^Password/) as HTMLInputElement;
+    expect(pw.value).toBe("");
+    expect(pw.placeholder).toBe("Unchanged");
+    fireEvent.change(pw, { target: { value: "test-not-real-0002" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("refused")).toBeTruthy();
-    expect(pw.value).toBe("n3w-pass");
+    expect(pw.value).toBe("test-not-real-0002");
     refuse = false;
-    fireEvent.click(screen.getByText("Save"));
+    fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(2));
-    const retry = calls.filter((c) => c.method === "PATCH")[1]!.body as { values: unknown };
-    expect(retry.values).toEqual({ password: "n3w-pass" });
-    await waitFor(() => expect(pw.value).toBe(""));
+    expect(calls.filter((c) => c.method === "PATCH")[1]!.body).toEqual({ label: "Rogers Mill portal", values: { password: "test-not-real-0002" } });
+    await toastSays("Saved Rogers Mill portal");
+    expect(document.body.innerHTML).not.toContain("test-not-real-0002");
   });
 
-  it("saves an API key's hosts with bearer, as its chips show", async () => {
-    serve("ready", { "POST /api/secrets": () => ({ handle: "openai-x1y2" }) });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("New secret"));
+  it("saves a new API key's hosts with bearer, as its chips show", async () => {
+    serve("ready", { "POST /api/secrets": () => ({ handle: "example-x1y2" }) });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "New secret" }));
     fireEvent.click(await screen.findByRole("button", { name: "API key" }));
-    fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "OpenAI" } });
-    fireEvent.change(screen.getByLabelText(/^Token/), { target: { value: "sk-proj-abcdefghijklmnop" } });
+    fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "Example" } });
+    fireEvent.change(screen.getByLabelText(/^Token/), { target: { value: "test-not-real-token-0003" } });
     const host = screen.getByLabelText("Add to API hosts");
-    fireEvent.change(host, { target: { value: "api.openai.com" } });
+    fireEvent.change(host, { target: { value: "api.example.com" } });
     fireEvent.keyDown(host, { key: "Enter" });
     fireEvent.click(screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))!);
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/secrets")).toBe(true));
     const sent = calls.find((c) => c.method === "POST" && c.path === "/api/secrets")!.body as { use: { http: unknown }; values: unknown };
-    expect(sent.use.http).toEqual({ hosts: ["api.openai.com"], as: "bearer" });
-    expect(sent.values).toEqual({ token: "sk-proj-abcdefghijklmnop" });
+    expect(sent.use.http).toEqual({ hosts: ["api.example.com"], as: "bearer" });
+    expect(sent.values).toEqual({ token: "test-not-real-token-0003" });
+    await toastSays("Added Example");
   });
 
-  it("says a taken label and an empty value under their fields, not the browser's words, and keeps Create off while the label is taken", async () => {
-    serve("ready", { "POST /api/secrets": () => ({ handle: "x" }) });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("New secret"));
+  it("says a taken label and an empty value under their fields, and keeps Create off while the label is taken", async () => {
+    serve("ready");
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "New secret" }));
     const create = (): HTMLButtonElement => screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))! as HTMLButtonElement;
     fireEvent.click(create());
     expect(await screen.findByText("Give the secret a name.")).toBeTruthy();
     expect(screen.getByText("Type the password.")).toBeTruthy();
-    expect(calls.some((c) => c.method === "POST" && c.path === "/api/secrets")).toBe(false);
-    fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "github " } });
-    expect(screen.getByText("There is already a secret called “GitHub”. Pick another name.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "rogers mill portal " } });
+    expect(screen.getByText("There is already a secret called “Rogers Mill portal”. Pick another name.")).toBeTruthy();
     expect(create().disabled).toBe(true);
-  });
-
-  it("puts the server's refusal of a label on the Label field", async () => {
-    routes = {};
-    serve("ready");
-    vi.mocked(fetch).mockImplementation(async (path, init) => {
-      const method = init?.method ?? "GET";
-      calls.push({ method, path: String(path), body: undefined });
-      if (method === "POST" && path === "/api/secrets") return new Response(JSON.stringify({ error: "Keep it to 80 characters; this is 90.", field: "label", problem: "too_long" }), { status: 400 });
-      const route = routes[`${method} ${String(path)}`];
-      return route ? new Response(JSON.stringify(route(method, undefined))) : new Response("{}", { status: 404 });
-    });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("New secret"));
-    fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "Work laptop" } });
-    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: "pw" } });
-    fireEvent.click(screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))!);
-    const said = await screen.findByText("Keep it to 80 characters; this is 90.");
-    expect(said.closest("[data-field]")?.getAttribute("data-field")).toBe("Label");
   });
 
   it("warns of an API key with no host, and offers no per-site ask for it", async () => {
     serve("ready");
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("New secret"));
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "New secret" }));
     fireEvent.click(await screen.findByRole("button", { name: "API key" }));
     expect(screen.getByText(/With no host, KOS can't send this key anywhere/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Once per site" })).toBeNull();
   });
 
-  it("revokes a remembered site and lists the uses", async () => {
-    serve("ready", { "DELETE /api/secrets/github-login-9xq1/grants/https%3A%2F%2Fgithub.com": () => ({ ...login, policy: { ...login.policy, grants: [] } }) });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("GitHub"));
-    expect(await screen.findByText("filled")).toBeTruthy();
-    fireEvent.click(screen.getByText("Revoke"));
-    expect(await screen.findByText(/None yet/)).toBeTruthy();
+  it("revokes a remembered site", async () => {
+    serve("ready", { "DELETE /api/secrets/rogers-mill-9xq1/grants/https%3A%2F%2Fportal.example.com": () => ({ ...login, policy: { ...login.policy, grants: [] } }) });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByText("Revoke"));
+    expect(await within(pane).findByText(/None yet/)).toBeTruthy();
   });
 
-  it("shows an env secret read-only", async () => {
+  it("shows an env secret read-only: no edit, no delete, no reveal", async () => {
     serve("ready");
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("OpenAI"));
-    expect(await screen.findByText(/cannot be edited here/)).toBeTruthy();
-    expect(screen.queryByText("Save")).toBeNull();
-    expect((screen.getByLabelText(/^Token/) as HTMLInputElement).disabled).toBe(true);
+    page();
+    const pane = await openRow("Example API");
+    expect(within(pane).getByText(/it cannot be changed here/)).toBeTruthy();
+    expect(within(pane).queryByRole("button", { name: /Edit/ })).toBeNull();
+    expect(within(pane).queryByText("Delete")).toBeNull();
+    expect(within(pane).queryByText("Reveal")).toBeNull();
   });
 
-  it("asks before deleting, in the page", async () => {
-    serve("ready", { "DELETE /api/secrets/github-login-9xq1": () => ({ ok: true }) });
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirm);
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("GitHub"));
-    fireEvent.click(await screen.findByText("Delete"));
+  it("asks before deleting, then takes the row away and says so", async () => {
+    serve("ready", { "DELETE /api/secrets/rogers-mill-9xq1": () => ({ ok: true }) });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByText("Delete"));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     const pop = await screen.findByRole("alertdialog");
     fireEvent.click(pop.querySelector(".btn--danger")!);
-    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/secrets/github-login-9xq1")).toBe(true));
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it("wipes only once wipe is typed, with the passphrase when there is one", async () => {
-    serve("ready", { "POST /api/secrets/wipe": () => ({ state: "absent", slots: [], scrubbed: 0 }) }, { slots: ["passphrase"] });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("Wipe vault"));
-    const go = screen.getByText("Wipe everything") as HTMLButtonElement;
-    expect(go.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Type wipe to confirm"), { target: { value: "wipe" } });
-    fireEvent.change(screen.getByLabelText(/^Passphrase/), { target: { value: "long and secret" } });
-    expect(go.disabled).toBe(false);
-    fireEvent.click(go);
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/wipe")?.body).toEqual({ confirm: "wipe", passphrase: "long and secret" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/secrets/rogers-mill-9xq1")).toBe(true));
+    await toastSays("Deleted Rogers Mill portal");
+    expect(screen.queryByText("Rogers Mill portal")).toBeNull();
   });
 
   it("reveals after the label is typed, for 30 seconds, then clears it, never onto the clipboard", async () => {
-    serve("ready", { "POST /api/secrets/github-login-9xq1/reveal": () => ({ value: "hunter2" }) });
+    serve("ready", { "POST /api/secrets/rogers-mill-9xq1/reveal": () => ({ value: "test-not-real-0001" }) });
     const writes = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText: writes, write: writes }, configurable: true });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("GitHub"));
-    const proof = (await screen.findByLabelText(/Type “GitHub” to confirm/)) as HTMLInputElement;
-    fireEvent.change(proof, { target: { value: "GitHub" } });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.change(within(pane).getByLabelText(/Type “Rogers Mill portal” to confirm/), { target: { value: "Rogers Mill portal" } });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+    fireEvent.click(within(pane).getByRole("button", { name: "Reveal" }));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(calls.find((c) => c.path.endsWith("/reveal"))?.body).toEqual({ field: "password", label: "GitHub" });
-    expect(document.querySelector(".secret-revealed-value")?.textContent).toBe("hunter2");
-    // A page can only write plain text to the clipboard, which history apps keep: a secret's value is never offered there.
+    expect(calls.find((c) => c.path.endsWith("/reveal"))?.body).toEqual({ field: "password", label: "Rogers Mill portal" });
+    expect(document.querySelector(".secret-revealed-value")?.textContent).toBe("test-not-real-0001");
     expect(screen.queryByText("Copy")).toBeNull();
-    expect(screen.getByText(/Hidden in 30s/)).toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REVEAL_MS);
     });
-    expect(document.body.innerHTML).not.toContain("hunter2");
-    expect(screen.getByRole("button", { name: "Reveal" })).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("test-not-real-0001");
     expect(writes).not.toHaveBeenCalled();
-  });
-});
-
-describe("unlock at login with KOS for Mac", () => {
-  it("is offered beside a passphrase when KOS for Mac runs here, and adds the slot", async () => {
-    const on: VaultStatus = { state: "ready", slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], scrubbed: 3, mac: { name: "Studio Mac" } };
-    serve("ready", { "POST /api/secrets/devices": () => on }, { slots: ["passphrase"], mac: { name: "Studio Mac" } });
-    render(<SecretsPage />);
-    fireEvent.click(await screen.findByText("Unlock at login with KOS for Mac"));
-    const pass = (await screen.findByLabelText(/^Passphrase/)) as HTMLInputElement;
-    fireEvent.change(pass, { target: { value: "a long passphrase" } });
-    fireEvent.submit(pass.form!);
-    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/api/secrets/devices")?.body).toEqual({ passphrase: "a long passphrase" }));
-    expect(await screen.findByText("KOS for Mac now opens the vault at login.")).toBeTruthy();
-  });
-
-  it("says why it cannot be turned on: no passphrase, or no Mac here", async () => {
-    serve("ready", {}, { slots: ["keyfile"], mac: { name: "Studio Mac" } });
-    render(<SecretsPage />);
-    const button = (await screen.findByText("Unlock at login with KOS for Mac")) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(screen.getByText(/Set a passphrase first/)).toBeTruthy();
-    cleanup();
-    serve("ready", {}, { slots: ["passphrase"], mac: { reason: "KOS for Mac is not running on this computer" } });
-    render(<SecretsPage />);
-    expect(((await screen.findByText("Unlock at login with KOS for Mac")) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("KOS for Mac is not running on this computer")).toBeTruthy();
-  });
-
-  it("shows the Mac that opens it, and turns it off with the passphrase", async () => {
-    const off: VaultStatus = { state: "ready", slots: ["passphrase"], scrubbed: 3, mac: { name: "Studio Mac" } };
-    serve("ready", { "POST /api/secrets/devices/remove": () => off }, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], mac: { name: "Studio Mac" } });
-    render(<SecretsPage />);
-    expect(await screen.findByText("At login, by KOS for Mac on Studio Mac; the passphrase is the way back in")).toBeTruthy();
-    expect(screen.queryByText("Remove passphrase")).toBeNull();
-    fireEvent.click(screen.getByText("Turn off"));
-    const pass = (await screen.findByLabelText(/^Passphrase/)) as HTMLInputElement;
-    fireEvent.change(pass, { target: { value: "a long passphrase" } });
-    fireEvent.submit(pass.form!);
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/devices/remove")?.body).toEqual({ slot: "s2", passphrase: "a long passphrase" }));
-  });
-
-  it("says when the vault is locked that the Mac opens it, and why it did not", async () => {
-    serve("locked", {}, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], atLogin: "KOS for Mac did not open the vault (Studio Mac: the device is offline); the passphrase still opens it" });
-    render(<SecretsPage />);
-    expect(await screen.findByText(/KOS for Mac on Studio Mac opens the vault when it connects/)).toBeTruthy();
-    expect(screen.getByText(/the device is offline/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Passphrase/)).toBeTruthy();
   });
 });

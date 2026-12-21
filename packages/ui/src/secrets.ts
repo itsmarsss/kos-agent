@@ -123,9 +123,14 @@ export function defaultPolicy(): SecretDraft["policy"] {
   return { ask: "always", unattended: false, chats: null };
 }
 
-/** Where a secret may be used, in a few words: its first site or host and how many more. */
-export function whereWords(use: SecretUse): string {
-  const places = [...use.web.origins.map((o) => o.replace(/^https:\/\//, "")), ...use.http.hosts, ...use.apps];
-  if (places.length === 0) return "Not usable yet: say where it goes";
-  return places.length === 1 ? places[0]! : `${places[0]} and ${places.length - 1} more`;
+/** The typed values as the API takes them: billing's parts gathered into one, a card number's spaces gone. */
+export function valuesOf(typed: Record<string, string>): SecretValues {
+  const out: SecretValues = {};
+  const billing: SecretBilling = {};
+  for (const [name, value] of Object.entries(typed)) {
+    if (name.startsWith("billing.")) billing[name.slice(8) as keyof SecretBilling] = value;
+    else out[name as Exclude<SecretFieldName, "billing">] = name === "number" ? value.replace(/[\s-]/g, "") : value;
+  }
+  if (Object.keys(billing).length) out.billing = billing;
+  return out;
 }
