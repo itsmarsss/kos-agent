@@ -8253,7 +8253,7 @@ img.ov-shape { object-fit: fill; }
 .usage-card-line { margin: 0 0 8px; color: var(--muted); font-size: var(--text-sm); }
 .usage-chart { min-height: 120px; }
 /* Light slots under 3:1 on the panel (the yellow, the pink) are edged in their own hue taken toward the text: 3:1 or more for every slot (usage.test.ts). */
-:root[data-theme="light"] .usage-chart .kos-chart :is(.mark, .swatch) { stroke: color-mix(in oklab, var(--slot) 70%, var(--text)); stroke-width: 1; }
+:root[data-theme="light"] .usage-chart .kos-chart :is(.mark, .key) { stroke: color-mix(in oklab, var(--slot) 70%, var(--text)); stroke-width: 1; }
 :root[data-theme="light"] .usage-swatch:not(.usage-swatch--none) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--slot) 70%, var(--text)); }
 .usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .usage-table :is(th, td) { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -8281,6 +8281,7 @@ img.ov-shape { object-fit: fill; }
 .usage-rate-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .usage-rate-field > span { color: var(--muted); font-size: var(--text-sm); }
 .usage-rate-field .kos-input { width: 100%; box-sizing: border-box; }
+.usage-rates-note { margin: 0; }
 .usage-rates-status.is-failed { color: var(--danger); }
 @media (max-width: 640px) {
   .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }

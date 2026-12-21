@@ -125,7 +125,7 @@ const contrast = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Ma
 
 describe("the light chart's edges", () => {
   const sheet = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
-  const share = Number(/\.usage-chart \.kos-chart :is\(\.mark, \.swatch\) \{ stroke: color-mix\(in oklab, var\(--slot\) (\d+)%, var\(--text\)\)/.exec(sheet)?.[1]);
+  const share = Number(/\.usage-chart \.kos-chart :is\(\.mark, \.key\) \{ stroke: color-mix\(in oklab, var\(--slot\) (\d+)%, var\(--text\)\)/.exec(sheet)?.[1]);
 
   it("stand at 3:1 or more on the panel and the ground for every slot, the yellow and the pink too", () => {
     expect(share).toBeGreaterThan(0);

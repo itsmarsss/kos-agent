@@ -179,7 +179,7 @@ function legend(s: SVGSVGElement, names: string[], w: number): number {
       x = 0;
       y += LEGEND_ROW;
     }
-    add(s, "rect", { x, y: y + 4, width: SWATCH, height: SWATCH, rx: 2, class: "swatch", style: paint(i) });
+    add(s, "rect", { x, y: y + 4, width: SWATCH, height: SWATCH, rx: 2, class: "key", style: paint(i) });
     add(s, "text", { x: x + SWATCH + 6, y: y + 13, class: "legend" }, name);
     x += room;
   });
@@ -359,7 +359,7 @@ export function pie(el: Element, data: Series): void {
   const sizes = widths(s, parts.map((p) => p.label), "legend");
   parts.forEach((p, i) => {
     const yy = ly + i * 24;
-    add(s, "rect", { x: lx, y: yy, width: SWATCH, height: SWATCH, rx: 2, class: "swatch", style: paint(i) });
+    add(s, "rect", { x: lx, y: yy, width: SWATCH, height: SWATCH, rx: 2, class: "key", style: paint(i) });
     fit(add(s, "text", { x: lx + 18, y: yy + 9, class: "legend" }, p.label), sizes[i]!, lw - 70);
     add(s, "text", { x: lx + lw, y: yy + 9, "text-anchor": "end", class: "figure" }, `${Math.round((p.value / total) * 100)}%`);
   });

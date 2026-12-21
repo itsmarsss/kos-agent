@@ -128,11 +128,11 @@ describe("bar", () => {
     expect(marks(s)[1]!.querySelector("title")?.textContent).toBe("Tue: $0.50");
   });
 
-  it("names each mark's and swatch's slot as --slot, for a sheet that edges it in its own hue", () => {
+  it("names each mark's and key's slot as --slot, for a sheet that edges it in its own hue", () => {
     const s = drawWith(bar, 1100, { labels: ["Mon"], series: [{ name: "a", values: [1] }, { name: "b", values: [2] }] });
     const slotOf = (e: Element): string => /--slot:([^;]+)/.exec(e.getAttribute("style") ?? "")?.[1] ?? "";
     expect(marks(s).map(slotOf)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
-    expect([...s.querySelectorAll("rect.swatch")].map(slotOf)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
+    expect([...s.querySelectorAll("rect.key")].map(slotOf)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
   });
 
   it("keeps a lone series free of a legend", () => {

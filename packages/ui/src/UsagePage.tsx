@@ -131,14 +131,14 @@ function RatesPane({ models, kept, onSaved, onClose }: { models: readonly RateMo
   return (
     <DetailPane title="Rates" mark={<NavIcon name="usage" />} sub="Per million tokens, in dollars" backLabel="Usage" onClose={onClose}>
       <PaneSection>
-        <p className="hint">Where a provider prices its calls itself, that figure is used. Anything else costs what you set here; left empty, a model shows its tokens and &ldquo;price unknown&rdquo;, never a guess.</p>
-        <p className={`hint usage-rates-status${status === "failed" ? " is-failed" : ""}`} aria-live="polite">
+        <p className="hint usage-rates-note">Where a provider prices its calls itself, that figure is used. Anything else costs what you set here; left empty, a model shows its tokens and &ldquo;price unknown&rdquo;, never a guess.</p>
+        <p className={`hint usage-rates-note usage-rates-status${status === "failed" ? " is-failed" : ""}`} aria-live="polite">
           {said}
         </p>
       </PaneSection>
       {models.length === 0 && (
         <PaneSection>
-          <p className="hint">No model has run in this window yet.</p>
+          <p className="hint usage-rates-note">No model has run in this window yet.</p>
         </PaneSection>
       )}
       {models.map((m) => {
@@ -151,7 +151,7 @@ function RatesPane({ models, kept, onSaved, onClose }: { models: readonly RateMo
               <strong>{m.name}</strong>
               {m.provider && <span className="hint">{m.provider}</span>}
             </div>
-            {m.priced && <p className="hint">Priced by its provider per call; a rate here counts only where it says nothing.</p>}
+            {m.priced && <p className="hint usage-rates-note">Priced by its provider per call; a rate here counts only where it says nothing.</p>}
             <div className="usage-rate-fields">
               {(
                 [
