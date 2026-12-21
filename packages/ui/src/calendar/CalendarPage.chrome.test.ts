@@ -107,7 +107,7 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   const open = async (view: string, width: number, height: number): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await raw("Page.navigate", { url: `${base}/#/calendar?view=${view}&date=2026-12-03` });
-    await until(`document.querySelectorAll(".cal-view:not(.is-loading)").length === 1 && !!document.querySelector(".cal-legend")`, "the page");
+    await until(`document.querySelectorAll(".cal-view:not(.is-loading)").length === 1 && !!document.querySelector(".page-bar")`, "the page");
     await pause(300);
   };
 
@@ -142,6 +142,8 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    // The owner's zone, whatever the machine's: the days drawn do not move near midnight.
+    await raw("Emulation.setTimezoneOverride", { timezoneId: "America/Toronto" });
   }, 60_000);
 
   afterAll(async () => {
@@ -310,12 +312,60 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   it("keeps every part of the page inside a phone's window, not only no sideways scroll", async () => {
     for (const [view, width] of [["agenda", 390], ["week", 390], ["month", 390], ["agenda", 320], ["week", 320]] as const) {
       await open(view, width, 844);
-      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
+      // A row's meta line clips its own words with an ellipsis: the line is checked, not the words it cuts.
+      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { if (n.parentElement?.closest(".list-row-meta")) return false; const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
       expect(out, `${view} at ${width}`).toEqual([]);
       expect(await value<number>("document.documentElement.scrollWidth"), `${view} at ${width}`).toBeLessThanOrEqual(width);
       // The view's chips are whole, none cut by the bar.
-      const cut = await value<string[]>(`[...document.querySelectorAll(".cal-toolbar-tools .chips button, .cal-legend .chips button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)`);
+      const cut = await value<string[]>(`[...document.querySelectorAll(".page-bar .chips button, .list-filter-bar .chips button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)`);
       expect(cut, `${view} at ${width}`).toEqual([]);
     }
   });
+
+  it("goes to a day from the title's month, which shuts and hands the focus back to the title", async () => {
+    await open("week", 1280, 900);
+    await value(`document.querySelector(".page-bar-title-btn").click(), true`);
+    await until(`!!document.querySelector(".details-card .month-picker")`, "the month");
+    const day = await value<{ x: number; y: number; hit: boolean }>(
+      `(() => { const b = document.querySelector('.month-picker-day[data-day="2026-12-16"]'); const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; return { x, y, hit: b.contains(document.elementFromPoint(x, y)) }; })()`,
+    );
+    expect(day.hit).toBe(true);
+    await mouse("mousePressed", day.x, day.y);
+    await mouse("mouseReleased", day.x, day.y);
+    await until(`!document.querySelector(".details-card") && document.activeElement?.classList.contains("page-bar-title-btn")`, "the month shut");
+    expect(await value<string>(`document.querySelector(".page-bar-title-text").textContent`)).toMatch(/Dec 14\s*–\s*20, 2026/);
+  }, 60_000);
+
+  it("draws a phone's list under a week strip, each day a finger's box of its own, a press starting the list there", async () => {
+    await open("agenda", 390, 844);
+    const cells = await value<{ l: number; r: number; t: number; b: number; hit: boolean }[]>(
+      `[...document.querySelectorAll(".cal-week-day")].map((c) => { const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, hit: c.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; })`,
+    );
+    expect(cells).toHaveLength(7);
+    for (const [i, c] of cells.entries()) {
+      expect(c.b - c.t, `day ${i}`).toBeGreaterThanOrEqual(44);
+      expect(c.r - c.l, `day ${i}`).toBeGreaterThanOrEqual(44);
+      expect(c.hit, `day ${i}`).toBe(true);
+      if (i > 0) expect(c.l, `day ${i}`).toBeGreaterThanOrEqual(cells[i - 1]!.r - 0.5);
+    }
+    const fri = cells[4]!;
+    await mouse("mousePressed", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
+    await mouse("mouseReleased", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
+    await until(`document.querySelectorAll(".cal-week-day")[4].getAttribute("aria-pressed") === "true"`, "the day picked");
+    await until(`!![...document.querySelectorAll(".list-rows-section")].find((g) => g.textContent.includes("December 4, 2026"))`, "the list from Friday");
+    expect(await value<boolean>(`[...document.querySelectorAll(".list-rows-section")].some((g) => g.textContent.includes("December 3, 2026"))`)).toBe(false);
+  }, 60_000);
+
+  it("opens a list row's hover card from its title where there is a pointer that hovers", async () => {
+    await open("agenda", 1280, 900);
+    if (!(await value<boolean>(`matchMedia("(hover: hover)").matches`))) return;
+    const title = await value<{ x: number; y: number; hit: boolean }>(
+      `(() => { const t = [...document.querySelectorAll(".cal-agenda-title")].find((n) => n.textContent.includes("Dentist")); const r = t.getBoundingClientRect(); const x = r.left + 4, y = r.top + r.height / 2; return { x, y, hit: t.contains(document.elementFromPoint(x, y)) }; })()`,
+    );
+    expect(title.hit).toBe(true);
+    await hover(title.x, title.y);
+    await until(`!!document.querySelector(".kos-tip--card")`, "the row's card");
+    await hover(2, 2);
+    await until(`!document.querySelector(".kos-tip--card")`, "the card closing");
+  }, 60_000);
 });
