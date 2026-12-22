@@ -190,8 +190,8 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   and its warning, an artifact's tile in a grid, a sheet, a toast, a
   menu. The dashboard says so once (`--flush: on` in its 640 px `:root`);
   `kit.css` reads it (`@container style(--flush: on)`), so a desk and KOS
-  for Chrome keep their cards. At 390 the words of a list's rows gain 24
-  to 26 px and a settings row's 22, the box's border and inset gone from
+  for Chrome keep their cards. At 390 the words of a list's rows gain 21
+  to 27 px and a settings row's 22, the box's border and inset gone from
   each side; `phonetaps.chrome.test.ts` holds every page to it.
 
 ## Elevation
