@@ -326,15 +326,21 @@ describe("the Secrets page", () => {
     fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
     fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
     expect(await within(pane).findByText("Changed elsewhere: its label, values or remembered sites. Your changes are kept.")).toBeTruthy();
+    // Saved again over the secret as it is now: its version, and the site remembered elsewhere kept.
+    routes["PATCH /api/secrets/rogers-mill-9xq1"] = (_m, body) => ({ ...elsewhere, version: 5, policy: (body as { policy: SecretSummary["policy"] }).policy });
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patched()).toHaveLength(2));
+    expect(patched()[1]!.body).toMatchObject({ expected: 4, policy: { ask: "always", grants: elsewhere.policy.grants } });
   });
 
   it("says when reading again after a refusal fails, and again when Retry reading fails", async () => {
     let reads = 0;
+    let version = 3;
     serve("ready", {
       "GET /api/secrets": () => {
         reads += 1;
         if (reads > 1) throw new Error("500");
-        return { secrets: [{ ...login, version: 3 }, wifi, env] };
+        return { secrets: [{ ...login, version }, wifi, env] };
       },
       "PATCH /api/secrets/rogers-mill-9xq1": () => {
         throw new Error("409");
@@ -348,6 +354,13 @@ describe("the Secrets page", () => {
     expect((within(saveRow(pane)).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(pane).getByRole("button", { name: "Retry reading" }));
     expect(await within(pane).findByText(/It failed again/)).toBeTruthy();
+    // A read that works at last says something changed elsewhere, and lets the owner save again.
+    reads = -10;
+    version = 4;
+    fireEvent.click(within(pane).getByRole("button", { name: "Retry reading" }));
+    expect(within(pane).queryByText(/It failed again/)).toBeNull();
+    expect(await within(pane).findByText("Changed elsewhere: its label, values or remembered sites. Your changes are kept.")).toBeTruthy();
+    expect((within(saveRow(pane)).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("takes a site revoked in the same pane into the form, with no word of a change elsewhere", async () => {

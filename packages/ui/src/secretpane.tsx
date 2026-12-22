@@ -177,6 +177,8 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
   const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [unread, setUnread] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
+  /** A refusal not yet read again: what the refused change was made over, so the read that comes later still says what changed. */
+  const unreadOver = useRef<SecretSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dirty = !same(use, base.use) || !same(rule, ruleOf(base));
   const widens = placesAdded(base.use, use).length > 0 || askWidens(ruleOf(base), rule);
@@ -214,7 +216,11 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
   latestRebase.current = rebase;
   // A change made elsewhere (a site revoked here, another tab, a save of this one) comes in as a newer version.
   useEffect(() => {
-    if (secret.version !== undefined && base.version !== undefined && secret.version > base.version) latestRebase.current(secret);
+    if (secret.version === undefined || base.version === undefined || secret.version <= base.version) return;
+    const over = unreadOver.current;
+    unreadOver.current = null;
+    if (over) latestRebase.current(secret, over, true);
+    else latestRebase.current(secret);
   }, [secret, base.version]);
   const reset = (): void => {
     setUse(base.use);
@@ -241,7 +247,10 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
       if (err instanceof SecretsError && err.status === 409) {
         // Changed elsewhere since it was opened: made over the secret as it is now, or, not read again, said so with a retry.
         if (err.fresh) rebase(err.fresh, sentOver, true);
-        else setUnread(true);
+        else {
+          unreadOver.current = sentOver;
+          setUnread(true);
+        }
       } else setError(refusal(err));
     } finally {
       setSaving(false);
@@ -262,7 +271,10 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
           {unread && (
             <p className="secret-warn">
               Changed elsewhere; reading it again failed.{" "}
-              <button type="button" className="link" onClick={() => void reread().then((ok) => setRetryFailed(!ok))}>
+              <button type="button" className="link" onClick={() => {
+                  setRetryFailed(false);
+                  void reread().then((ok) => setRetryFailed(!ok));
+                }}>
                 Retry reading
               </button>
               {retryFailed && " It failed again."}
