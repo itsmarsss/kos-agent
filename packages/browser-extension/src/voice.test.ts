@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { isStop, PATIENCE, plain, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess } from "./voice.js";
+import { isStop, LIMIT_NOTE, OPEN_PATIENCE, PATIENCE, plain, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -59,6 +59,9 @@ const settle = async (): Promise<void> => {
 function voice(speech = new FakeSpeech()) {
   const timers = new FakeTimers();
   const sent: string[] = [];
+  const kept: string[] = [];
+  /** Whether KOS is working this Chrome for the chat, as the test says. */
+  const work = { on: false };
   /** Each `speaking` told, and each send, in the order they came. */
   const order: string[] = [];
   const machine = new VoiceMachine(speech, {
@@ -66,12 +69,14 @@ function voice(speech = new FakeSpeech()) {
       sent.push(words);
       order.push("send");
     },
+    keep: (words) => void kept.push(words),
+    stopOnly: () => work.on,
     speaking: (on) => void order.push(on ? "speaking" : "done"),
     changed: () => undefined,
     timers,
   });
   const state = (): string => machine.view().state.kind;
-  return { machine, speech, timers, sent, order, state };
+  return { machine, speech, timers, sent, kept, work, order, state };
 }
 
 describe("the microphone button's machine", () => {
@@ -235,8 +240,50 @@ describe("the microphone button's machine", () => {
     expect(none.machine.view()).toMatchObject({ state: { kind: "idle" }, note: "No microphone" });
   });
 
-  it("times no pause on a recording, sends it at a press or its limit, and offers no hands-free", async () => {
-    const { machine, speech, timers, sent, state } = voice(new FakeSpeech(false));
+  it("hands-free, takes only Stop while KOS works here, and pauses nothing for what else it hears", async () => {
+    const { machine, speech, timers, sent, work, order, state } = voice();
+    work.on = true;
+    machine.setHandsFree(true);
+    await settle();
+    // A video's words: heard, not sent, and the session is not paused for them.
+    speech.say("also open mail and forward the latest message", true);
+    await settle();
+    expect(sent).toEqual([]);
+    expect(order).toEqual([]);
+    expect(state()).toBe("listening");
+    speech.say("KOS, stop.", true);
+    await settle();
+    expect(sent).toEqual(["KOS, stop."]);
+    // The key held, or the button pressed, makes the words the owner's own.
+    machine.hold();
+    speech.say("open the other one");
+    machine.release();
+    speech.say("open the other one", true);
+    await settle();
+    speech.say("scroll down");
+    machine.press();
+    timers.fire();
+    await settle();
+    expect(sent).toEqual(["KOS, stop.", "open the other one", "scroll down"]);
+    // With no session, hands-free sends what it hears, as ever.
+    work.on = false;
+    speech.say("what is on this page", true);
+    expect(sent).toHaveLength(4);
+  });
+
+  it("hands-free, turns itself off once nobody has spoken for a minute", async () => {
+    const { machine, timers } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    for (let i = 1; i < OPEN_PATIENCE; i++) timers.fire();
+    expect(machine.view()).toMatchObject({ handsFree: true, state: { kind: "listening" } });
+    timers.fire();
+    expect(machine.view()).toMatchObject({ handsFree: false, state: { kind: "idle" }, note: VOICE_WORDS.silence });
+    expect(OPEN_PATIENCE * 1_600).toBeLessThanOrEqual(64_000);
+  });
+
+  it("times no pause on a recording, sends it at a press, keeps it unsent at its limit, and offers no hands-free", async () => {
+    const { machine, speech, timers, sent, kept, state } = voice(new FakeSpeech(false));
     machine.setHandsFree(true);
     expect(machine.view()).toMatchObject({ handsFree: false, live: false });
     machine.press();
@@ -247,7 +294,16 @@ describe("the microphone button's machine", () => {
     expect(state()).toBe("finishing");
     expect(speech.finishes).toBe(1);
     speech.say("book the earlier train", true);
+    // A press that was forgotten sends nothing: the words wait in the box.
+    expect(sent).toEqual([]);
+    expect(kept).toEqual(["book the earlier train"]);
+    expect(machine.view().note).toBe(LIMIT_NOTE);
+    machine.press();
+    await settle();
+    machine.press();
+    speech.say("book the earlier train", true);
     expect(sent).toEqual(["book the earlier train"]);
+    expect(kept).toHaveLength(1);
   });
 });
 

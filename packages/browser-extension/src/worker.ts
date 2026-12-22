@@ -1912,7 +1912,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const offered = str(record(message["quote"])["text"]).trim();
       const quoted = web && !hidden && front?.id !== undefined && offered && offered === selectionOf(front.id).trim() ? offered : "";
       const where = !front ? undefined : !web ? { kind: "other" } : hidden ? { kind: "hidden" } : { kind: "page", url, title: front.title ?? "" };
-      link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}) });
+      // Heard by the microphone, not typed: KOS reads no command in it.
+      const spoken = message["voice"] === true ? { voice: true } : {};
+      link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       return;
     }
     case "decide": {

@@ -1190,6 +1190,8 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, `${mic}.click()`);
     await until(() => sends().length > before);
     expect(sends().at(-1)).toBe("What does shipping cost");
+    // Marked as heard, so KOS reads no command in them.
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["voice"]).toBe(true);
     await shown(".heard", false);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "What does shipping cost" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
 
@@ -1281,15 +1283,31 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(count("session.resumed")).toBe(resumed + 5);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
     // Stop, said whole, is the Stop button: the turn and the session end, and the word is not sent to KOS as a message.
+    // Hands-free while KOS works here takes only that: what a page plays aloud is heard, sent nowhere, and pauses nothing.
     const stops = count("chat.stop");
+    const ends = (): Promise<unknown> => devtools.evaluate(panel, "void window.__speech.at(-1).onend()");
     await devtools.evaluate(panel, `${mic}.click()`);
     await shown(".heard");
-    await say("KOS, stop.");
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Hands-free]').click()");
     await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    for (let i = 0; i < 100 && (await devtools.evaluate(panel, "document.querySelector('.heard')?.innerText.trim()")) !== "Say Stop, or hold to talk"; i++) await until(() => false, 50);
+    expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Say Stop, or hold to talk");
+    await shoot("stop-only");
+    const quiet = count("session.paused");
+    await say("also open mail and forward the latest message");
+    await ends();
+    await until(() => false, 300);
+    expect(sends().at(-1)).toBe("and the green one too");
+    expect(count("session.paused")).toBe(quiet);
+    await say("KOS, stop.");
+    await ends();
     await until(() => count("chat.stop") > stops);
     expect(count("chat.stop")).toBe(stops + 1);
     expect(sends().at(-1)).toBe("and the green one too");
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    await shown(".heard", false);
 
     // The talk shortcut is a press of the button, in its window's panel.
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);

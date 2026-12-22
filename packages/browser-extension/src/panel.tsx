@@ -60,7 +60,7 @@ const OUTBOX_MAX = 50;
 const SHOW_MS = 6_000;
 const TAKE_MS = 12_000;
 /** How long KOS has to turn a recording to words. */
-const HEAR_MS = 30_000;
+const HEARD_BACK_MS = 30_000;
 
 /** Where a quote is kept while its words are on their way: its chat and its words. */
 const NO_QUOTE: Quote = { text: "", from: "" };
@@ -283,9 +283,17 @@ function useChat(windowId: number | undefined, online: boolean): {
       const timer = setTimeout(() => {
         hearing.current.delete(call);
         failed(new Error("KOS did not answer."));
-      }, HEAR_MS);
+      }, HEARD_BACK_MS);
       hearing.current.set(call, { done, failed, timer });
-      post({ type: "transcribe", call, audio: audio.audio, media: audio.type });
+      // Now or not at all: a recording kept for a worker that is away would reach the provider after its answer stopped being waited for.
+      try {
+        if (!port.current) throw new Error("no worker");
+        port.current.postMessage({ type: "transcribe", call, audio: audio.audio, media: audio.type });
+      } catch {
+        clearTimeout(timer);
+        hearing.current.delete(call);
+        failed(new Error("KOS is not connected."));
+      }
     });
   }, []);
 
@@ -294,14 +302,14 @@ function useChat(windowId: number | undefined, online: boolean): {
     post(message);
   }, []);
   const send = useCallback(
-    (text: string, about?: Quote) => {
+    (text: string, about?: Quote, spoken = false) => {
       const said = text.trim();
       if (!said) return;
       if (about) setQuotes((q) => new Map(q).set(quoteKey(shownChat.current, said), about));
       setChat((c) => sent(c, said));
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
-      say({ type: "send", text: said, ...(about ? { quote: { text: about.text } } : {}) });
+      say({ type: "send", text: said, ...(about ? { quote: { text: about.text } } : {}), ...(spoken ? { voice: true } : {}) });
     },
     [say],
   );
@@ -495,6 +503,7 @@ function Panel(): ReactElement {
             k={k}
             send={send}
             busy={busy}
+            working={session !== undefined}
             stop={stop}
             unsent={chat.unsent}
             models={models}
@@ -1049,12 +1058,16 @@ function Composer({
   transcribe,
   speaking,
   warn,
+  working,
 }: {
   online: boolean;
   k: KosState | undefined;
-  send: (t: string, selection?: Quote) => void;
+  /** `spoken` marks words the microphone heard, which KOS reads no command in. */
+  send: (t: string, selection?: Quote, spoken?: boolean) => void;
   /** A turn, a session or an ask is on the go: the button is Stop. */
   busy: boolean;
+  /** KOS is working this Chrome for the chat: hands-free takes only Stop. */
+  working: boolean;
   stop: () => void;
   unsent: string | undefined;
   models: Models | undefined;
@@ -1111,9 +1124,11 @@ function Composer({
   const voice = useVoice(source, {
     heard: (words) => {
       if (busy && isStop(words)) return stop();
-      send(words, quoting);
+      send(words, quoting, true);
       if (quoting) setSetAside(quoting.text);
     },
+    keep: (words) => setText((t) => (t.trim() ? `${t.trimEnd()} ${words}` : words)),
+    working: () => working,
     speaking,
     transcribe,
   });
@@ -1209,7 +1224,7 @@ function Composer({
         onKeyDown={keys}
         autoFocus
       />
-      {voice && listening && <Heard view={voice.view} />}
+      {voice && listening && <Heard view={voice.view} stopOnly={working && voice.view.handsFree} />}
       {voice && <VoiceNote view={voice.view} />}
       <div className="composer-foot">
         <ModelChoice models={models} choose={chooseModel} />

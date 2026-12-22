@@ -10,12 +10,16 @@
  * voice.test.ts holds the two to each other. Three ways in: a press starts
  * it and a press sends, and a pause in speaking sends by itself; a button
  * held listens for as long as it is held and sends on release; hands-free,
- * it listens again after each thing said, until it is turned off.
+ * it listens again after each thing said, until it is turned off or nobody
+ * has spoken for about a minute. While KOS works this Chrome for the chat,
+ * hands-free takes only Stop: any other words want the button or the key,
+ * so nothing a page plays aloud steers the work.
  *
  * What listens is a Recognizer (recognizers.ts). One that hears words as
  * they are said is `live`. A recording sent to KOS to transcribe is not: no
- * pause can be heard in it, so only a press or a release sends, it stops by
- * itself at its limit, and hands-free is not offered.
+ * pause can be heard in it, so only a press or a release sends, and
+ * hands-free is not offered. At its limit it stops and its words are kept
+ * in the box, unsent: a press that was forgotten sends nothing.
  */
 
 export type VoiceState = { kind: "idle" } | { kind: "asking" } | { kind: "listening" } | { kind: "finishing" } | { kind: "unavailable"; why: string };
@@ -45,6 +49,9 @@ export const VOICE_WORDS = {
   empty: "Did not catch that",
   silence: "Heard nothing",
 } as const;
+
+/** Said when a recording ran to its limit, which only this device's recordings have. */
+export const LIMIT_NOTE = "Stopped at the limit. Not sent.";
 
 const STOPS = new Set(["stop", "stop it", "stop that", "stop now", "stop working", "cancel", "cancel it", "cancel that", "halt", "abort"]);
 /** Words around a command that do not change it. */
@@ -127,6 +134,10 @@ type Way = "pressed" | "held" | "open";
 export interface VoiceOptions {
   /** Where the words heard go: to KOS, as the owner's. */
   send: (words: string) => void;
+  /** Words of a recording that ran to its limit: kept in the box for the owner to send, or not. */
+  keep: (words: string) => void;
+  /** Whether hands-free takes only Stop now: KOS is working this Chrome for the chat. */
+  stopOnly?: () => boolean;
   /** True once the owner is speaking to KOS (at the press; hands-free, at their first word), false once those words have gone or were dropped. */
   speaking: (on: boolean) => void;
   /** The machine changed: draw it again. */
@@ -140,6 +151,8 @@ export interface VoiceOptions {
 
 /** How many pauses with nothing heard it listens through before it stops by itself. */
 export const PATIENCE = 5;
+/** The same, hands-free: about a minute of nobody speaking, and it is off. */
+export const OPEN_PATIENCE = 40;
 
 export class VoiceMachine {
   private state: VoiceState = { kind: "idle" };
@@ -157,6 +170,8 @@ export class VoiceMachine {
   private quiet = 0;
   /** Hands-free listenings in a row that ended with nothing in them. */
   private empties = 0;
+  /** The recording ran to its limit: its words are kept, not sent. */
+  private limited = false;
   private readonly pauseMs: number;
   private readonly limitMs: number;
   private readonly timers: Timers;
@@ -185,8 +200,14 @@ export class VoiceMachine {
 
   /** The button: start listening, or send what was heard. */
   press(): void {
-    if (this.state.kind === "idle" || this.state.kind === "unavailable") this.begin("pressed");
-    else if (this.state.kind === "listening") this.finish();
+    if (this.state.kind === "idle" || this.state.kind === "unavailable") return this.begin("pressed");
+    if (this.state.kind !== "listening") return;
+    // A press on what hands-free is hearing makes those words the owner's own, as a press from idle would.
+    if (this.way === "open") {
+      this.way = "pressed";
+      this.mark();
+    }
+    this.finish();
   }
 
   /** The button is held: listen for as long as it is. Already listening, the hold takes it over. */
@@ -256,6 +277,7 @@ export class VoiceMachine {
     this.denied = false;
     this.state = { kind: "asking" };
     this.way = way;
+    this.limited = false;
     this.round += 1;
     this.hooks.changed();
     void this.listen(this.round);
@@ -297,7 +319,7 @@ export class VoiceMachine {
   private heard(words: string, final: boolean, mine: number): void {
     if (mine !== this.round || !this.listening) return;
     this.words = words;
-    if (words) this.mark();
+    if (words && !this.onlyStop()) this.mark();
     if (final) return this.deliver();
     // Words still coming: the pause starts again from now.
     if (this.state.kind === "listening" && this.way !== "held") this.wait(this.pauseMs, mine);
@@ -333,7 +355,12 @@ export class VoiceMachine {
     this.state = { kind: "idle" };
     if (said) {
       this.empties = 0;
-      this.hooks.send(said);
+      if (this.limited) {
+        this.hooks.keep(said);
+        this.note = LIMIT_NOTE;
+      } else if (!this.onlyStop() || isStop(said)) {
+        this.hooks.send(said);
+      }
     } else if (this.way !== "open") {
       this.note = VOICE_WORDS.empty;
     } else {
@@ -348,6 +375,11 @@ export class VoiceMachine {
     this.rest();
     if (this.handsFree) return this.begin("open");
     this.hooks.changed();
+  }
+
+  /** Hands-free while KOS works here: what is heard is Stop or nothing, and pauses nothing. */
+  private onlyStop(): boolean {
+    return this.way === "open" && this.hooks.stopOnly?.() === true;
   }
 
   private mark(): void {
@@ -369,11 +401,14 @@ export class VoiceMachine {
       if (mine !== this.round) return;
       if (this.state.kind === "finishing") return this.deliver();
       if (this.state.kind !== "listening") return;
-      if (!this.recognizer.live) return this.finish();
+      if (!this.recognizer.live) {
+        this.limited = true;
+        return this.finish();
+      }
       // A pause before any word is heard is not the end of a question: it listens on, for a while.
       if (!this.words) {
         this.quiet += 1;
-        if (this.quiet < PATIENCE || this.way === "open") return this.wait(ms, mine);
+        if (this.quiet < (this.way === "open" ? OPEN_PATIENCE : PATIENCE)) return this.wait(ms, mine);
         this.cancel();
         this.note = VOICE_WORDS.silence;
         return this.hooks.changed();
