@@ -10,7 +10,8 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { Verifiers } from "../secrets/verifiers.js";
 import { DRAWN_KEY, GUEST_TOOLS, Kernel, orchestratorId } from "./kernel.js";
 import type { DiscordServices, ServerPlace } from "../tools/discord.js";
-import { RATES_KEY } from "../ops/spend.js";
+import { RATES_KEY, slicesQuery } from "../ops/spend.js";
+import { STATUS_TOOL } from "../tools/status.js";
 import { cronSessionId } from "./session.js";
 import { caller } from "./caller.js";
 
@@ -971,9 +972,132 @@ describe("handleApiRequest", () => {
     const ran = kernel.runs.start("cron", String(script.id));
     kernel.runs.finish(ran, "ok");
     const jobs = (await handleApiRequest(kernel, { method: "GET", path: "/api/crons" })).body as { id: number; spend?: { runs: number; calls: number; inputTokens: number; cost?: number; last?: { calls: number; cost?: number } } }[];
-    expect(jobs.find((j) => j.id === thinks.id)?.spend).toEqual({ runs: 2, calls: 2, inputTokens: 3_000_000, outputTokens: 0, cost: 3, last: { calls: 1, inputTokens: 1_000_000, outputTokens: 0, cost: 1 } });
-    expect(jobs.find((j) => j.id === script.id)?.spend).toEqual({ runs: 1, calls: 0, inputTokens: 0, outputTokens: 0, last: { calls: 0, inputTokens: 0, outputTokens: 0 } });
+    expect(jobs.find((j) => j.id === thinks.id)?.spend).toMatchObject({ runs: 2, calls: 2, inputTokens: 3_000_000, outputTokens: 0, cost: 3, unpricedCalls: 0, last: { calls: 1, inputTokens: 1_000_000, outputTokens: 0, cost: 1 } });
+    const scripted = jobs.find((j) => j.id === script.id)?.spend;
+    expect(scripted).toMatchObject({ runs: 1, calls: 0, inputTokens: 0, outputTokens: 0, unpricedCalls: 0, last: { calls: 0 } });
+    expect(scripted).not.toHaveProperty("cost");
     expect(jobs.find((j) => j.id === fresh.id)?.spend).toBeUndefined();
+  });
+
+  it("says what the window cost, the window before it, and each job's runs inside it", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const job = kernel.crons.create({ name: "thinks", schedule: "0 9 * * *", type: "self_prompt", prompt: "think" });
+    kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const used = (model: string, inputTokens: number, at: number, conversationId: string | null = null): void =>
+      kernel.spend.record({ conversationId, task: "reasoning", provider: "openai", model, inputTokens, outputTokens: 0, at });
+    // Usage on record from before the window before, so that window is whole.
+    used("local-8b", 1, now - 70 * DAY);
+    used("gpt-5.6-terra", 2_000_000, now - 40 * DAY);
+    used("gpt-5.6-terra", 3_000_000, now - DAY);
+    used("local-8b", 500_000, now - DAY);
+    // A run long before the window, and one inside it.
+    const old = kernel.runs.start("cron", String(job.id));
+    kernel.runs.finish(old, "ok");
+    kernel.workspace.db.prepare("UPDATE runs_log SET started_at = ? WHERE id = ?").run(now - 40 * DAY, old);
+    const run = kernel.runs.start("cron", String(job.id));
+    used("gpt-5.6-terra", 1_000_000, Date.now(), cronSessionId(job.id));
+    kernel.runs.finish(run, "ok");
+    const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=30" })).body as { spent: number; before: { cost: number; calls: number }; byJob: unknown[]; models: { model: string; cost?: number }[] };
+    // The unpriced model is left out of the headline, never counted as free.
+    expect(body.spent).toBe(4);
+    expect(body.models.find((m) => m.model === "local-8b")?.cost).toBeUndefined();
+    expect(body.before).toEqual({ cost: 2, calls: 1, complete: true });
+    expect(body.byJob).toEqual([{ id: job.id, name: "thinks", blob: false, runs: 1, calls: 1, inputTokens: 1_000_000, outputTokens: 0, unpricedCalls: 0, cost: 1 }]);
+  });
+
+  it("sums every run of an hourly blob job over 90 days, not the last 200", async () => {
+    kernel.roles.write({ name: "hourly", description: "Runs hourly", brief: "You run hourly.", memory: "own" });
+    const job = kernel.crons.create({ name: "blob.hourly", schedule: "0 * * * *", type: "self_prompt", prompt: "p", agent: "hourly" });
+    kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const thread = kernel.jobPlace(job);
+    const start = Date.now() - 89 * 24 * 60 * 60 * 1000;
+    const db = kernel.workspace.db;
+    const run = db.prepare("INSERT INTO runs_log (kind, ref, status, error, started_at, finished_at, duration_ms, parent_id) VALUES ('cron', ?, 'ok', NULL, ?, ?, 10, NULL)");
+    db.transaction(() => {
+      for (let h = 0; h < 2136; h++) {
+        const at = start + h * 60 * 60 * 1000;
+        run.run(String(job.id), at, at + 10);
+        kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: at + 5 });
+      }
+    })();
+    // The owner's own words in the blob's thread, between runs: not the job's.
+    kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: start + 30 * 60 * 1000 });
+    const began = performance.now();
+    const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=90" })).body as { byJob: { id: number; runs: number; calls: number }[] };
+    expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: 2136, calls: 2136 });
+    // Loose: a machine under load is slow, a query a run was seconds.
+    expect(performance.now() - began).toBeLessThan(10_000);
+    // The runs drive it, each finding its rows by the conversation's index: no scan of every row for every run.
+    const { sql, args } = slicesQuery(0, Number.MAX_SAFE_INTEGER, { in: thread, runs: { kind: "cron", ref: String(job.id), since: 0 } });
+    const plan = (kernel.workspace.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join("\n");
+    expect(plan).toMatch(/SEARCH w USING (COVERING )?INDEX idx_token_usage_conversation/);
+    expect(plan).not.toMatch(/SCAN w\b/);
+  });
+
+  it("counts a row on the boundary of back-to-back runs, or in two jobs' runs in one thread, once", async () => {
+    kernel.roles.write({ name: "shared", description: "Two jobs", brief: "You run twice.", memory: "own" });
+    const one = kernel.crons.create({ name: "blob.shared", schedule: "0 * * * *", type: "self_prompt", prompt: "p", agent: "shared" });
+    const two = kernel.crons.create({ name: "blob.shared.two", schedule: "30 * * * *", type: "self_prompt", prompt: "p", agent: "shared" });
+    kernel.settings.set(RATES_KEY, { "openai:terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const thread = kernel.jobPlace(one);
+    const db = kernel.workspace.db;
+    const run = db.prepare("INSERT INTO runs_log (kind, ref, status, error, started_at, finished_at, duration_ms, parent_id) VALUES ('cron', ?, 'ok', NULL, ?, ?, 10, NULL)");
+    const t = Date.now() - 60 * 60 * 1000;
+    // Back to back: one's runs end where the next begins; two's run overlaps both.
+    run.run(String(one.id), t, t + 1000);
+    run.run(String(one.id), t + 1000, t + 2000);
+    run.run(String(two.id), t + 500, t + 1500);
+    const used = (at: number): void => kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 1_000_000, outputTokens: 0, at });
+    used(t + 1000);
+    used(t + 1800);
+    const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=7" })).body as { byJob: { id: number; calls: number; cost?: number }[] };
+    expect(body.byJob.find((j) => j.id === one.id)).toMatchObject({ calls: 2, cost: 2 });
+    expect(body.byJob.find((j) => j.id === two.id)).toMatchObject({ calls: 1, cost: 1 });
+  });
+
+  it("refuses rates out of bounds with a 400, keeping the rates already kept", async () => {
+    kernel.settings.set(RATES_KEY, { "openai:terra": { inputPerMillion: 1, outputPerMillion: 2 } });
+    const bad = await handleApiRequest(kernel, { method: "POST", path: "/api/spend/rates", body: { rates: { "openai:terra": { inputPerMillion: 1, outputPerMillion: 2 }, "custom:local": { inputPerMillion: 5000, outputPerMillion: 1 } } } });
+    expect(bad.status).toBe(400);
+    expect(kernel.settings.get(RATES_KEY)).toEqual({ "openai:terra": { inputPerMillion: 1, outputPerMillion: 2 } });
+    const fine = await handleApiRequest(kernel, { method: "POST", path: "/api/spend/rates", body: { rates: { "custom:local": { inputPerMillion: 0.5, outputPerMillion: 1, contextWindow: 32_000 } } } });
+    expect(fine.status).toBe(200);
+  });
+
+  it("saves another model's rate beside a rate kept from before the bounds, sent back as it is", async () => {
+    kernel.settings.set(RATES_KEY, { "old:dear": { inputPerMillion: 5000, outputPerMillion: 1 } });
+    const res = await handleApiRequest(kernel, { method: "POST", path: "/api/spend/rates", body: { rates: { "old:dear": { inputPerMillion: 5000, outputPerMillion: 1 }, "custom:local": { inputPerMillion: 0.5, outputPerMillion: 1 } } } });
+    expect(res.status).toBe(200);
+    expect(kernel.settings.get(RATES_KEY)).toMatchObject({ "old:dear": { inputPerMillion: 5000 }, "custom:local": { inputPerMillion: 0.5 } });
+    // Changed, it is held to the bounds.
+    const changed = await handleApiRequest(kernel, { method: "POST", path: "/api/spend/rates", body: { rates: { "old:dear": { inputPerMillion: 4000, outputPerMillion: 1 } } } });
+    expect(changed.status).toBe(400);
+  });
+
+  it("prices alike on Usage, a job's sheet, Home and the status tool: call by call, the unpriced counted apart", async () => {
+    const job = kernel.crons.create({ name: "thinks", schedule: "0 9 * * *", type: "self_prompt", prompt: "think" });
+    kernel.settings.set(RATES_KEY, { "openai:terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const thread = cronSessionId(job.id);
+    const run = kernel.runs.start("cron", String(job.id));
+    const at = Date.now();
+    // The engine priced one call; another it gave no figure for (a stopped turn), priced by the rate; a model with no rate.
+    kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 1_000_000, outputTokens: 0, costUSD: 5, at });
+    kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 2_000_000, outputTokens: 0, at });
+    kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "custom", model: "local", inputTokens: 500, outputTokens: 0, at });
+    kernel.runs.finish(run, "ok");
+    const usage = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=7" })).body as { spent: number; models: { model: string; cost?: number; unpricedCalls: number }[]; byJob: { cost?: number; unpricedCalls: number }[] };
+    const home = (await handleApiRequest(kernel, { method: "GET", path: "/api/home" })).body as { spend: { models: { model: string; cost?: number; unpricedCalls: number }[] } };
+    const sheet = ((await handleApiRequest(kernel, { method: "GET", path: "/api/crons" })).body as { id: number; spend?: { cost?: number; unpricedCalls: number } }[]).find((j) => j.id === job.id)!.spend!;
+    const status = JSON.parse((await kernel.registry.execute(STATUS_TOOL, { hours: 24 })).content) as { usage: { total: { costUSD: number; unpricedCalls: number } } };
+    expect(usage.spent).toBe(7);
+    expect(usage.models.find((m) => m.model === "terra")).toMatchObject({ cost: 7, unpricedCalls: 0 });
+    expect(usage.models.find((m) => m.model === "local")).toMatchObject({ unpricedCalls: 1 });
+    const rows = (models: { model: string; cost?: number; unpricedCalls: number }[]): unknown[] => models.map((m) => [m.model, m.cost, m.unpricedCalls]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    expect(rows(home.spend.models)).toEqual(rows(usage.models));
+    expect(usage.byJob[0]).toMatchObject({ cost: 7, unpricedCalls: 1 });
+    expect(sheet).toMatchObject({ cost: 7, unpricedCalls: 1 });
+    expect(status.usage.total).toMatchObject({ costUSD: 7, unpricedCalls: 1 });
   });
 
   it("lists a project's own skills in its detail, with promotion and state", async () => {

@@ -229,6 +229,14 @@ export interface ListChoice<V extends string> {
   label: string;
 }
 
+/** Layers to show or hide, each on or off on its own (a calendar's sources): a chip each, pressed while shown. */
+export interface ListToggles {
+  /** What they are, for a screen reader: "What is shown". */
+  label: string;
+  options: readonly { id: string; label: ReactNode; on: boolean; title?: string; disabled?: boolean }[];
+  onToggle: (id: string) => void;
+}
+
 /** A page's sub-pages, each a link of its own: the one shown, and how the app follows a press (in place of the link). */
 export interface SubPages {
   label: string;
@@ -241,11 +249,12 @@ export interface SubPages {
 /**
  * The one row under the PageBar: the sub-pages first (a segmented row of
  * links), the filters as chips (each with its count in the label), a select
- * for a long list (a project), and a quiet tail (a count, a hint). Search is
+ * for a long list (a project), layers each shown or hidden on their own
+ * (`toggles`), and a quiet tail (a count, a hint). Search is
  * never here; it is the PageBar's. One at most under a bar; while rows are
  * chosen the BulkBar takes its place.
  */
-export function FilterBar<F extends string>({ pages, chips, select, tail }: { pages?: SubPages; chips?: ListChoice<F>; select?: ReactNode; tail?: ReactNode }): ReactElement {
+export function FilterBar<F extends string>({ pages, chips, toggles, select, tail }: { pages?: SubPages; chips?: ListChoice<F>; toggles?: ListToggles; select?: ReactNode; tail?: ReactNode }): ReactElement {
   return (
     <div className={`list-filter-bar${pages ? " list-filter-bar--pages" : ""}`}>
       {pages && (
@@ -268,6 +277,15 @@ export function FilterBar<F extends string>({ pages, chips, select, tail }: { pa
         </nav>
       )}
       {chips && <Chips options={chips.options} selected={chips.value} onChoose={chips.onChange} label={chips.label} small scroll />}
+      {toggles && (
+        <div className="chips chips--sm chips--scroll" role="group" aria-label={toggles.label}>
+          {toggles.options.map((o) => (
+            <button key={o.id} type="button" aria-pressed={o.on} title={o.title} disabled={o.disabled} onClick={() => toggles.onToggle(o.id)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
       {select}
       {tail !== undefined && <span className="list-filter-tail">{tail}</span>}
     </div>

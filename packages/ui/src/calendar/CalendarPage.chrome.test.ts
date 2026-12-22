@@ -42,6 +42,13 @@ items.push({ ...base, id: "cron:17@2026-12-04", source: "cron", kind: "run", tit
 for (const day of ["2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]) {
   items.push({ ...base, editable: true, id: "local:evt_e" + day.replaceAll("-", "").slice(-8), source: "local", kind: "event", title: "Edge " + day, start: at(day + "T10:00"), end: at(day + "T11:00"), eventId: "evt_e" + day.replaceAll("-", "").slice(-8), reminders: [] });
 }
+// With ?many, seventy schedules three times a day for a month: the phone's list must stay light.
+if (location.search.includes("many")) {
+  for (let d = 0; d < 31; d++) {
+    const day = new Date(Date.UTC(2026, 11, 3 + d)).toISOString().slice(0, 10);
+    for (let j = 0; j < 70; j++) for (const h of ["07", "12", "18"]) items.push({ ...base, id: "cron:" + (100 + j) + "@" + day + "T" + h, source: "cron", kind: "run", title: "Schedule " + j, start: at(day + "T" + h + ":00"), end: null, jobId: 100 + j, state: "scheduled" });
+  }
+}
 const series = { id: "evt_000000000002", kind: "event", title: "Standup", notes: null, location: null, allDay: false, start: "2026-11-30T09:30", end: "2026-11-30T09:45", tz: "America/Toronto", recurrence: "FREQ=DAILY", exdates: [], reminders: [], trust: "owner", madeBy: "owner", seriesOf: null, createdAt: at("2026-11-30T08:00"), updatedAt: at("2026-11-30T08:00") };
 window.sent = [];
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -104,10 +111,10 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   };
   const dialog = (): Promise<string | null> => value(`document.querySelector('[role="dialog"].modal')?.textContent ?? null`);
   const sent = (): Promise<[string, Record<string, unknown>][]> => value("window.sent");
-  const open = async (view: string, width: number, height: number): Promise<void> => {
+  const open = async (view: string, width: number, height: number, query = ""): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
-    await raw("Page.navigate", { url: `${base}/#/calendar?view=${view}&date=2026-12-03` });
-    await until(`document.querySelectorAll(".cal-view:not(.is-loading)").length === 1 && !!document.querySelector(".cal-legend")`, "the page");
+    await raw("Page.navigate", { url: `${base}/${query}#/calendar?view=${view}&date=2026-12-03` });
+    await until(`document.querySelectorAll(".cal-view:not(.is-loading)").length === 1 && !!document.querySelector(".page-bar")`, "the page");
     await pause(300);
   };
 
@@ -142,6 +149,8 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    // The owner's zone, whatever the machine's: the days drawn do not move near midnight.
+    await raw("Emulation.setTimezoneOverride", { timezoneId: "America/Toronto" });
   }, 60_000);
 
   afterAll(async () => {
@@ -310,12 +319,102 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   it("keeps every part of the page inside a phone's window, not only no sideways scroll", async () => {
     for (const [view, width] of [["agenda", 390], ["week", 390], ["month", 390], ["agenda", 320], ["week", 320]] as const) {
       await open(view, width, 844);
-      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
+      // A row's meta line clips its own words with an ellipsis: the line is checked, not the words it cuts.
+      const out = await value<string[]>(`[...document.querySelectorAll(".cal-page *")].filter((n) => { if (n.parentElement?.closest(".list-row-meta")) return false; const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.left < -0.5 || r.right > innerWidth + 0.5); }).map((n) => n.className || n.tagName).slice(0, 5)`);
       expect(out, `${view} at ${width}`).toEqual([]);
       expect(await value<number>("document.documentElement.scrollWidth"), `${view} at ${width}`).toBeLessThanOrEqual(width);
       // The view's chips are whole, none cut by the bar.
-      const cut = await value<string[]>(`[...document.querySelectorAll(".cal-toolbar-tools .chips button, .cal-legend .chips button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)`);
+      const cut = await value<string[]>(`[...document.querySelectorAll(".page-bar .chips button, .list-filter-bar .chips button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent)`);
       expect(cut, `${view} at ${width}`).toEqual([]);
     }
   });
+
+  it("goes to a day from the title's month, which shuts and hands the focus back to the title", async () => {
+    await open("week", 1280, 900);
+    await value(`document.querySelector(".page-bar-title-btn").click(), true`);
+    await until(`!!document.querySelector(".details-card .month-picker")`, "the month");
+    const day = await value<{ x: number; y: number; hit: boolean }>(
+      `(() => { const b = document.querySelector('.month-picker-day[data-day="2026-12-16"]'); const r = b.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; return { x, y, hit: b.contains(document.elementFromPoint(x, y)) }; })()`,
+    );
+    expect(day.hit).toBe(true);
+    await mouse("mousePressed", day.x, day.y);
+    await mouse("mouseReleased", day.x, day.y);
+    await until(`!document.querySelector(".details-card") && document.activeElement?.classList.contains("page-bar-title-btn")`, "the month shut");
+    expect(await value<string>(`document.querySelector(".page-bar-title-text").textContent`)).toMatch(/Dec 14\s*–\s*20, 2026/);
+  }, 60_000);
+
+  it("draws a phone's list under a week strip, each day a finger's box of its own, a press starting the list there", async () => {
+    await open("agenda", 320, 700);
+    const narrow = await value<number[]>(`[...document.querySelectorAll(".cal-week-day")].map((c) => c.getBoundingClientRect().width)`);
+    expect(Math.min(...narrow), "a day at 320").toBeGreaterThanOrEqual(44);
+    expect(await value<number>(`Math.max(...[...document.querySelectorAll(".cal-week-day")].map((c) => c.getBoundingClientRect().right))`)).toBeLessThanOrEqual(320.5);
+    await open("agenda", 390, 844);
+    const cells = await value<{ l: number; r: number; t: number; b: number; hit: boolean }[]>(
+      `[...document.querySelectorAll(".cal-week-day")].map((c) => { const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, hit: c.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; })`,
+    );
+    expect(cells).toHaveLength(7);
+    for (const [i, c] of cells.entries()) {
+      expect(c.b - c.t, `day ${i}`).toBeGreaterThanOrEqual(44);
+      expect(c.r - c.l, `day ${i}`).toBeGreaterThanOrEqual(44);
+      expect(c.hit, `day ${i}`).toBe(true);
+      if (i > 0) expect(c.l, `day ${i}`).toBeGreaterThanOrEqual(cells[i - 1]!.r - 0.5);
+    }
+    const fri = cells[4]!;
+    await mouse("mousePressed", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
+    await mouse("mouseReleased", (fri.l + fri.r) / 2, (fri.t + fri.b) / 2);
+    await until(`document.querySelectorAll(".cal-week-day")[4].getAttribute("aria-pressed") === "true"`, "the day picked");
+    await until(`!![...document.querySelectorAll(".list-rows-section")].find((g) => g.textContent.includes("December 4, 2026"))`, "the list from Friday");
+    expect(await value<boolean>(`[...document.querySelectorAll(".list-rows-section")].some((g) => g.textContent.includes("December 3, 2026"))`)).toBe(false);
+  }, 60_000);
+
+  it("opens a list row's hover card from anywhere on the row where there is a pointer that hovers", async () => {
+    await open("agenda", 1280, 900);
+    if (!(await value<boolean>(`matchMedia("(hover: hover)").matches`))) return;
+    const title = await value<{ x: number; y: number; hit: boolean }>(
+      `(() => { const row = [...document.querySelectorAll(".cal-agenda .list-row")].find((n) => n.textContent.includes("Dentist")); const t = row.querySelector(".cal-agenda-hover"); const r = row.getBoundingClientRect(); const x = r.right - 40, y = r.top + r.height / 2; return { x, y, hit: t.contains(document.elementFromPoint(x, y)) }; })()`,
+    );
+    expect(title.hit).toBe(true);
+    await hover(title.x, title.y);
+    await until(`!!document.querySelector(".kos-tip--card")`, "the row's card");
+    await hover(2, 2);
+    await until(`!document.querySelector(".kos-tip--card")`, "the card closing");
+  }, 60_000);
+
+  it("opens a list row's card on keyboard focus, the row described by it", async () => {
+    await open("agenda", 1280, 900);
+    // The row before Dentist's takes the focus, then Tab moves on as a keyboard does.
+    await value(`(() => { const rows = [...document.querySelectorAll(".cal-agenda [data-row-main]")]; const i = rows.findIndex((b) => b.getAttribute("aria-label").startsWith("Dentist")); rows[i - 1].focus(); return true; })()`);
+    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await until(`document.activeElement?.getAttribute("aria-label")?.startsWith("Dentist") && !!document.querySelector(".kos-tip--card")`, "the card on focus");
+    expect(await value<boolean>(`document.activeElement.getAttribute("aria-describedby") === document.querySelector(".kos-tip--card").id`)).toBe(true);
+    await value(`document.activeElement.blur(), true`);
+    await until(`!document.querySelector(".kos-tip--card")`, "the card closing");
+  }, 60_000);
+
+  it("keeps the span whole in the bar and every layer in sight, from a desk to a 320 px phone", async () => {
+    for (const [view, width] of [["week", 1280], ["week", 900], ["agenda", 390], ["agenda", 320]] as const) {
+      await open(view, width, 800);
+      const title = await value<{ cut: boolean; text: string }>(`(() => { const t = document.querySelector(".page-bar-title-text"); return { cut: t.scrollWidth > t.clientWidth + 1, text: t.textContent }; })()`);
+      expect(title.cut, `${title.text} at ${width}`).toBe(false);
+      if (width < 640) continue;
+      const hidden = await value<string[]>(
+        `(() => { const bar = document.querySelector(".list-filter-bar").getBoundingClientRect(); const tail = document.querySelector(".list-filter-tail")?.getBoundingClientRect(); return [...document.querySelectorAll(".list-filter-bar .chips button")].filter((b) => { const r = b.getBoundingClientRect(); const under = tail && r.right > tail.left && r.left < tail.right && r.bottom > tail.top && r.top < tail.bottom; return r.right > bar.right + 0.5 || under; }).map((b) => b.textContent); })()`,
+      );
+      expect(hidden, `layers at ${width}`).toEqual([]);
+    }
+  }, 60_000);
+
+  // Long tasks are timed (once the bundle has run) and logged, not held to a number: a CI machine's speed is not the page's.
+  it("draws a month of seventy schedules on a phone's list in under 1,500 nodes and a short page", async () => {
+    await raw("Page.enable");
+    await raw("Page.addScriptToEvaluateOnNewDocument", { source: `window.longest = 0; addEventListener("DOMContentLoaded", () => new PerformanceObserver((l) => { for (const e of l.getEntries()) window.longest = Math.max(window.longest, e.duration); }).observe({ type: "longtask" }));` });
+    await open("agenda", 390, 844, "?many");
+    await until(`document.querySelectorAll(".cal-agenda .list-row").length > 0`, "the list");
+    await pause(500);
+    const seen = await value<{ nodes: number; longest: number; height: number }>(`({ nodes: document.querySelectorAll("*").length, longest: window.longest, height: document.documentElement.scrollHeight })`);
+    expect(seen.nodes, JSON.stringify(seen)).toBeLessThan(1500);
+    expect(seen.height, JSON.stringify(seen)).toBeLessThan(10_000);
+    console.log("seventy schedules:", JSON.stringify(seen));
+  }, 60_000);
 });

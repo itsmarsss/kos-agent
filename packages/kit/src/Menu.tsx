@@ -8,6 +8,8 @@ import { useDismiss } from "./useDismiss.js";
 
 /** One thing a menu does. */
 export interface MenuItem {
+  /** What the menu knows the row by, where two rows may share a label (two accounts both called Google). */
+  id?: string;
   label: string;
   act: () => void;
   danger?: boolean;
@@ -20,6 +22,8 @@ export interface MenuItem {
   hint?: string;
   /** One of a set of choices (the view, the sort): ticked when it is the one in force. */
   checked?: boolean;
+  /** With `checked`, on or off on its own (a layer shown) rather than one of a set. */
+  toggle?: boolean;
 }
 
 /** Which side of what opened it a menu hangs from, and which of its edges lines up with it. */
@@ -151,17 +155,18 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
       onKeyDown={keys}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item) => (
+      {items.map((item, i) => (
         <button
-          key={item.label}
+          key={item.id ?? (items.filter((other) => other.label === item.label).length > 1 ? `${i}:${item.label}` : item.label)}
           type="button"
-          role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+          role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
           aria-checked={item.checked}
           tabIndex={-1}
           className={["kos-menu-row", item.danger && "is-danger", item.divided && "is-divided"].filter(Boolean).join(" ")}
           disabled={item.disabled}
           onClick={() => {
-            onClose();
+            // A layer ticked on or off keeps the menu open, so the next can be ticked too.
+            if (!item.toggle) onClose();
             item.act();
           }}
         >

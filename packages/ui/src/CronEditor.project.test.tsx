@@ -66,7 +66,8 @@ describe("what a job's runs cost", () => {
   });
 
   it("shows tokens and asks for a rate when the model is unpriced", () => {
-    expect(spendWords({ runs: 1, calls: 2, inputTokens: 5000, outputTokens: 400 })).toBe("1 run: 5.0k in, 400 out. Set the model's rate under Settings for a figure.");
+    expect(spendWords({ runs: 1, calls: 2, inputTokens: 5000, outputTokens: 400 })).toBe("1 run: 5.0k in, 400 out. Set the model's rate under Usage for a figure.");
+    expect(spendWords({ runs: 1, calls: 3, inputTokens: 5000, outputTokens: 400, cost: 0.5, unpricedCalls: 1 })).toBe("1 run: 5.0k in, 400 out, $0.50, about $0.50 a run. 1 call has no price and is left out.");
   });
 
   it("is on the drawer of a job that has run", () => {

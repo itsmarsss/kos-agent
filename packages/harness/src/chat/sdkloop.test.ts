@@ -550,6 +550,7 @@ describe("a turn on the SDK the owner stops", () => {
     expect(Date.now() - started).toBeLessThan(1_500);
     expect(r).toMatchObject({ stopped: true, text: "Mainz", costUSD: 0, usage: { inputTokens: 700, outputTokens: 1 } });
     expect(r.models).toEqual([expect.objectContaining({ model: "claude-x", inputTokens: 700 })]);
+    expect(r.models[0]).not.toHaveProperty("costUSD");
   });
 
   it("starts no fresh query once stopped", async () => {

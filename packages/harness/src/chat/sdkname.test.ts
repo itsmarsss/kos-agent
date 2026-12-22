@@ -131,7 +131,9 @@ describe("one short answer from the Agent SDK engine", () => {
     const spent: SdkSpent[] = [];
     await expect(shot.ask({ ...ask(AbortSignal.timeout(20)), spent: (s) => void spent.push(s) })).rejects.toThrow(/timed out/);
     expect(stopped).toBe(true);
-    expect(spent).toEqual([{ provider: "anthropic", models: [{ model: MODEL, inputTokens: 90, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0 }] }]);
+    expect(spent).toEqual([{ provider: "anthropic", models: [{ model: MODEL, inputTokens: 90, outputTokens: 2, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }] }]);
+    // Stopped before its result: no figure, not a made-up $0.
+    expect(spent[0]!.models[0]).not.toHaveProperty("costUSD");
     shot.close();
   });
 

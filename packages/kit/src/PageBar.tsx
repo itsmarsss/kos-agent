@@ -63,6 +63,10 @@ export interface PageDetails {
   children?: ReactNode;
 }
 
+/** Inside a details card: shuts it and gives the focus back to what opened it, for a choice made in it (a calendar's day). Outside one, nothing. */
+const DetailsShut = createContext<() => void>(() => undefined);
+export const useDetailsClose = (): (() => void) => useContext(DetailsShut);
+
 /** What the shell gives every bar: on a phone, the menu button that opens the sidebar. */
 export const PageBarShell = createContext<{ menu?: ReactNode }>({});
 
@@ -99,6 +103,8 @@ export interface PageBarProps {
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
   search?: PageSearch;
+  /** Controls right after the title that move what it names (a calendar's Today and arrows); a `page-bar-wide` one leaves when the bar narrows. */
+  beside?: ReactNode;
   /** Buttons at the right, before the ⋯; a `page-bar-wide` one leaves the row when it narrows. */
   actions?: ReactNode;
   /** The one primary action, last, after the ⋯. */
@@ -160,6 +166,7 @@ export function PageBar(props: PageBarProps): ReactElement {
         )}
         {/* The one state that asks for attention, right after what it is about; one that says more in the details opens them. */}
         {props.status && <StatusChip tone={props.status.tone} word={props.status.word} {...(props.status.opensDetails && details ? { onOpen: () => setCardOpen(true) } : {})} />}
+        {props.beside && <span className="page-bar-beside">{props.beside}</span>}
       </div>
       <div className="page-bar-acts">
         {props.search &&
@@ -220,7 +227,7 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
  * same chip, read with its row rather than announced, so a list that polls
  * does not talk over the page.
  */
-export function StatusChip({ tone, word, onOpen, quiet = false }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; quiet?: boolean }): ReactElement {
+export function StatusChip({ tone, word, onOpen, quiet = false, ref }: { tone: StatusTone; word?: string | undefined; onOpen?: () => void; quiet?: boolean; ref?: Ref<HTMLButtonElement> }): ReactElement {
   const inner = (
     <>
       <span className={`status-dot status-dot--${TONE_DOTS[tone]}`} aria-hidden="true" />
@@ -229,7 +236,7 @@ export function StatusChip({ tone, word, onOpen, quiet = false }: { tone: Status
   );
   return onOpen ? (
     <span role="status" className="status-chip-wrap">
-      <button type="button" className={`status-chip status-chip--${tone} status-chip--opens`} aria-haspopup="dialog" onClick={onOpen}>
+      <button ref={ref} type="button" className={`status-chip status-chip--${tone} status-chip--opens`} aria-haspopup="dialog" onClick={onOpen}>
         {inner}
       </button>
     </span>
@@ -336,6 +343,7 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
   // The focus goes in: to the field a page marks to be typed into first (`data-autofocus`, the vault's passphrase), else the card.
   useLayoutEffect(() => {
     if (!placed) return;
+    // The focus goes to what in it asks for it (`data-autofocus`: a month's picked day, the vault's passphrase field inside a marked form), else the card itself.
     const marked = box.current?.querySelector<HTMLElement>("[data-autofocus]");
     const field = marked?.matches("input, textarea, select, button") ? marked : marked?.querySelector<HTMLElement>("input, textarea, select, button");
     (field ?? box.current)?.focus({ preventScroll: true });
@@ -398,7 +406,7 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
           ))}
         </dl>
       )}
-      {details.children}
+      <DetailsShut.Provider value={() => shut(true)}>{details.children}</DetailsShut.Provider>
     </m.div>
   );
 }

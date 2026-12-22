@@ -172,11 +172,42 @@ describe("the calendar page", () => {
     await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-11-30", to: "2026-12-07" }), expect.anything()));
   });
 
-  it("says no account's calendar is connected, with where to add one", async () => {
+  it("says no account's calendar is connected as a warn chip, with where to connect one", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(feed([], {}));
     render(<CalendarPage onOpenRun={() => undefined} />);
-    expect(await screen.findByText(/No account's calendar is connected/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add one in Settings" }).getAttribute("href")).toBe("#/settings/connections/accounts");
+    expect(await screen.findByText("No account calendar")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Connect one" }).getAttribute("href")).toBe("#/settings/connections/accounts");
+  });
+
+  it("goes to a day picked in the title's month, shutting it and giving the focus back to the title", async () => {
+    const calendar = vi.spyOn(api, "calendar").mockResolvedValue(feed([]));
+    window.location.hash = "#/calendar?view=week&date=2026-12-03";
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    const title = await screen.findByRole("button", { name: /Nov 30\s*–\s*Dec 6, 2026/ });
+    fireEvent.click(title, { detail: 1 });
+    const card = screen.getByRole("dialog", { name: /^About/ });
+    expect(within(card).getByText("December 2026")).toBeTruthy();
+    expect(card.querySelector("input")).toBeNull();
+    // The focus opens on the day the span is on, so the arrows work at once.
+    expect(document.activeElement?.getAttribute("data-day")).toBe("2026-12-03");
+    fireEvent.click(within(card).getByRole("button", { name: /December 16, 2026/ }));
+    await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-14", to: "2026-12-21" }), expect.anything()));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement?.textContent).toMatch(/Dec 14\s*–\s*20, 2026/);
+  });
+
+  it("leaves its keys to the title's month while it is open, and to an input method composing", async () => {
+    const calendar = vi.spyOn(api, "calendar").mockResolvedValue(feed([]));
+    window.location.hash = "#/calendar?view=week&date=2026-12-03";
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Nov 30\s*–\s*Dec 6, 2026/ }), { detail: 1 });
+    const card = screen.getByRole("dialog");
+    fireEvent.keyDown(card, { key: "m" });
+    fireEvent.keyDown(document.body, { key: "j", isComposing: true });
+    expect(screen.getByRole("button", { name: "Week" }).getAttribute("aria-pressed")).toBe("true");
+    expect(calendar).not.toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-07" }), expect.anything());
+    fireEvent.keyDown(document.body, { key: "m" });
+    expect(screen.getByRole("button", { name: "Month" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("says when the calendar is switched off", async () => {
@@ -223,42 +254,145 @@ describe("each account's calendar", () => {
     expect([...legend.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["KOS", "Personal", "School", "Runs", "Tasks", "Done runs"]);
     const school = within(legend).getByRole("button", { name: "School" });
     expect(school.querySelector(".cal-dot")?.className).toContain("cal-tone--green");
-    expect(row(/^Lecture/).className).toContain("cal-tone--green");
+    expect(row(/^Lecture/).closest("li")?.className).toContain("cal-tone--green");
     fireEvent.click(school);
     expect(school.getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByText("Lecture")).toBeNull();
     expect(screen.getByText("Lunch")).toBeTruthy();
   });
 
-  it("says each account that may be out of date on its own, and the rest together, with Read again", async () => {
+  it("names the one account that may be out of date in a warn chip, whose card says why, the rest read, and Read again", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(feed([], { [PERSONAL]: fresh("Personal", "blue"), [SCHOOL]: { ...fresh("School", "green", "microsoft"), stale: true, error: "Microsoft \"School\"'s server is not running" } }));
     const refresh = vi.spyOn(api, "calendarRefresh").mockResolvedValue({ accounts: {} });
     render(<CalendarPage onOpenRun={() => undefined} />);
-    const line = await screen.findByText(/School may be out of date: Microsoft "School"'s server is not running/);
+    fireEvent.click(await screen.findByRole("button", { name: "School may be out of date" }));
+    const card = screen.getByRole("dialog", { name: "About Your accounts' calendars" });
+    const line = within(card).getByText(/School may be out of date: Microsoft "School"'s server is not running/);
     expect(line.closest(".cal-account")?.className).toContain("cal-account--stale");
-    expect(screen.getByText(/^Personal read/)).toBeTruthy();
-    expect(screen.queryByText(/^Personal and School/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Read your accounts again" }));
+    expect(within(card).getByText(/^Personal read/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Read your accounts again" }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
-  it("says an account whose sign-in lapsed needs signing in again, labelled once, with where to do it", async () => {
+  it("hands the focus from the card's Read again to the row's once the accounts read fine", async () => {
+    const stale = feed([], { [PERSONAL]: fresh("Personal", "blue"), [SCHOOL]: { ...fresh("School", "green", "microsoft"), stale: true } });
+    const calendar = vi.spyOn(api, "calendar").mockResolvedValue(stale);
+    let settle: (v: { accounts: Record<string, CalendarAccountStatus> }) => void = () => undefined;
+    vi.spyOn(api, "calendarRefresh").mockReturnValue(new Promise((r) => (settle = r)));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "School may be out of date" }));
+    const inCard = within(screen.getByRole("dialog")).getByRole("button", { name: "Read your accounts again" });
+    inCard.focus();
+    fireEvent.click(inCard);
+    calendar.mockResolvedValue(feed([]));
+    settle({ accounts: {} });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Read your accounts again"));
+    expect(document.activeElement?.closest(".cal-accounts")).not.toBeNull();
+  });
+
+  it("says how many accounts need a look, each one's sign-in lapsed said once, with where to sign in", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(
       feed([], { [PERSONAL]: { ...fresh("Google", "blue"), stale: true, signIn: true, error: "Google needs you to sign in again" }, [SCHOOL]: { ...fresh("School", "green", "microsoft"), stale: true, signIn: true } }),
     );
     render(<CalendarPage onOpenRun={() => undefined} />);
-    const google = await screen.findByText(/^Google needs you to sign in again\. Last read/);
+    fireEvent.click(await screen.findByRole("button", { name: "2 accounts need a look" }));
+    const card = screen.getByRole("dialog");
+    const google = within(card).getByText(/^Google needs you to sign in again\. Last read/);
     expect(google.closest(".cal-account")?.textContent).not.toMatch(/Google "Google"|out of date|answered with an error/);
-    expect(screen.getByText(/^Microsoft \(School\) needs you to sign in again/)).toBeTruthy();
-    const links = screen.getAllByRole("link", { name: "Sign in again" });
+    expect(within(card).getByText(/^Microsoft \(School\) needs you to sign in again/)).toBeTruthy();
+    const links = within(card).getAllByRole("link", { name: "Sign in again" });
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["#/settings/connections/accounts", "#/settings/connections/accounts"]);
   });
 
-  it("says an account that could not be read, the others read fine", async () => {
-    vi.spyOn(api, "calendar").mockResolvedValue(feed([], { [PERSONAL]: { ...fresh("Personal", "blue"), ok: false, fetchedAt: null, error: "Google \"Personal\" needs reconnecting" }, [SCHOOL]: fresh("School", "green", "microsoft") }));
+  it("says an account that could not be read, cutting a long label and error as text", async () => {
+    const long = "Personal calendar of a very long label indeed, longer than a chip";
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([], { [PERSONAL]: { ...fresh(long, "blue"), ok: false, fetchedAt: null, error: `<b>${"x".repeat(400)}</b>` }, [SCHOOL]: fresh("School", "green", "microsoft") }));
     render(<CalendarPage onOpenRun={() => undefined} />);
-    expect(await screen.findByText(/Personal could not be read: Google "Personal" needs reconnecting/)).toBeTruthy();
-    expect(screen.getByText(/^School read/)).toBeTruthy();
+    const chip = await screen.findByRole("button", { name: /could not be read$/ });
+    expect(chip.textContent).toMatch(/^Personal calendar of a very lon…/);
+    fireEvent.click(chip);
+    const card = screen.getByRole("dialog");
+    expect(card.querySelector("b")).toBeNull();
+    const line = within(card).getByText(/could not be read: <b>x+…/);
+    expect(line.textContent!.length).toBeLessThan(260);
+    expect(within(card).getByText(/^School read/)).toBeTruthy();
+  });
+
+  it("says when the accounts were read, all fine, with Read again at the row's end, which rests a moment after a read", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([]));
+    const refresh = vi.spyOn(api, "calendarRefresh").mockResolvedValue({ accounts: {} });
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    expect(await screen.findByText(/^Read/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /need a look|out of date/ })).toBeNull();
+    const again = screen.getByRole("button", { name: "Read your accounts again" }) as HTMLButtonElement;
+    fireEvent.click(again);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Read your accounts again" }).getAttribute("aria-disabled")).toBe("true"));
+    expect(screen.getByRole("button", { name: "Read your accounts again" }).title).toBe("Read just now");
+    fireEvent.click(screen.getByRole("button", { name: "Read your accounts again" }));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("leads a later day of an event past midnight with when it ends there", async () => {
+    const late: CalendarItem = { ...standup, id: "local:evt_000000000007", title: "Night bake", recurrence: undefined, occurrence: undefined, start: at("2026-12-03T22:00"), end: at("2026-12-04T01:00") };
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([late]));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Night bake/ })).toHaveLength(2));
+    const leads = [...document.querySelectorAll(".cal-agenda-when")].map((n) => n.textContent);
+    expect(leads).toHaveLength(2);
+    expect(leads[0]).toMatch(/^10:00\b/);
+    expect(leads[1]).toMatch(/^Until 1:00\b/);
+  });
+});
+
+describe("the calendar on a phone", () => {
+  let was: typeof window.matchMedia;
+  beforeEach(() => {
+    was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width"), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    window.location.hash = "#/calendar";
+  });
+  afterEach(() => {
+    window.matchMedia = was;
+  });
+
+  it("opens as the list under a week strip, a day pressed starting the list there and the arrows stepping a week", async () => {
+    const calendar = vi.spyOn(api, "calendar").mockResolvedValue(feed([standup]));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-03", to: "2027-01-02" }), expect.anything()));
+    const strip = screen.getByRole("group", { name: /^Week of Monday, November 30, 2026/ });
+    const days = within(strip).getAllByRole("button");
+    expect(days).toHaveLength(7);
+    const today = within(strip).getByRole("button", { name: /December 3, 2026, today/ });
+    expect([today.getAttribute("aria-pressed"), today.getAttribute("aria-current")]).toEqual(["true", "date"]);
+    fireEvent.click(within(strip).getByRole("button", { name: /December 5, 2026/ }));
+    await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-05", to: "2027-01-04" }), expect.anything()));
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }));
+    await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-12" }), expect.anything()));
+    expect(screen.getByRole("group", { name: /^Week of Monday, December 7, 2026/ })).toBeTruthy();
+  });
+
+  it("swaps the list for three days in one tap, and keeps the layers behind the bar's menu", async () => {
+    const calendar = vi.spyOn(api, "calendar").mockResolvedValue(feed([standup, lecture]));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(row(/^Standup/)).toBeTruthy());
+    expect(screen.queryByRole("group", { name: "What is shown" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 days" }));
+    await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-03", to: "2026-12-06" }), expect.anything()));
+    expect(screen.queryByRole("group", { name: /^Week of/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show list" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show the layers" }));
+    const school = within(screen.getByRole("group", { name: "What is shown" })).getByRole("button", { name: "School" });
+    fireEvent.click(school);
+    await waitFor(() => expect(document.querySelector('[aria-label^="Lecture"]')).toBeNull());
+  });
+
+  it("opens Home's strip on the list, a phone's calendar", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([standup]));
+    render(<HomeStrip />);
+    expect((await screen.findByRole("link", { name: "Calendar" })).getAttribute("href")).toBe("#/calendar?view=agenda&date=2026-12-03");
   });
 });
 
@@ -342,5 +476,48 @@ describe("whose work an item is", () => {
     const item = await screen.findByRole("link", { name: /^Check the feeds/ });
     expect(item.querySelector(".chip-ref--blob")?.textContent).toBe("watch");
     expect(item.querySelector("a")).toBeNull();
+  });
+});
+
+describe("a calendar with many schedules", () => {
+  const runs = (jobs: number, perDay: number): CalendarItem[] =>
+    Array.from({ length: 30 }, (_, d) => {
+      const day = new Date(Date.UTC(2026, 11, 3 + d)).toISOString().slice(0, 10);
+      return Array.from({ length: jobs }, (_, j) =>
+        Array.from({ length: perDay }, (_, k): CalendarItem => ({ id: `cron:${j}@${day}T${k}`, source: "cron", kind: "run", title: `Schedule ${j}`, start: at(`${day}T${String(6 + k).padStart(2, "0")}:00`), end: null, allDay: false, trust: "owner", editable: false, jobId: j, state: "scheduled" })),
+      ).flat();
+    }).flat();
+
+  it("draws a month of seventy schedules in a few hundred nodes, a day at a time, the rest on Later days", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed(runs(70, 3)));
+    const { container } = render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(container.querySelector(".cal-agenda")).not.toBeNull());
+    const nodes = container.querySelectorAll(".cal-agenda *").length;
+    expect(nodes).toBeLessThan(1000);
+    const groups = (): number => container.querySelectorAll(".cal-agenda .list-rows-section").length;
+    const first = groups();
+    expect(first).toBeLessThan(30);
+    expect(screen.getAllByRole("button", { name: /^Schedule 0, .*3 runs that day/ }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Later days" }));
+    expect(groups()).toBeGreaterThan(first);
+    // The focus goes to the first row drawn, in the first new day.
+    const firstNew = container.querySelectorAll(".cal-agenda .list-rows-section")[first]!;
+    await waitFor(() => expect(firstNew.contains(document.activeElement)).toBe(true));
+    // A day's other schedules open from their fold.
+    fireEvent.click(screen.getAllByRole("button", { name: /^195 more runs of 65 schedules/ })[0]!);
+    expect(screen.getAllByRole("button", { name: /^Schedule 69, / }).length).toBeGreaterThan(0);
+  }, 20_000);
+
+  it("keeps the feed as it was when a read again brings the same, and each unchanged item when one changes", async () => {
+    const { steady } = await import("./CalendarPage.js");
+    const one = feed([standup, run]);
+    const again = JSON.parse(JSON.stringify(one)) as CalendarFeed;
+    expect(steady(one, again)).toBe(one);
+    const moved = JSON.parse(JSON.stringify(one)) as CalendarFeed;
+    moved.items[1] = { ...moved.items[1]!, start: at("2026-12-03T19:00") };
+    const next = steady(one, moved);
+    expect(next).not.toBe(one);
+    expect(next.items[0]).toBe(one.items[0]);
+    expect(next.items[1]).not.toBe(one.items[1]);
   });
 });

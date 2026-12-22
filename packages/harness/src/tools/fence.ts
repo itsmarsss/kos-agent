@@ -75,6 +75,7 @@ export const KERNEL_TABLES = new Set([
   "secret_uses",
   "settings",
   "token_usage",
+  "token_usage_fixes",
 ]);
 
 /** Families of KOS's own tables: the memory stores and their index shadows, and SQLite's. */
