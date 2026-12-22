@@ -17,8 +17,6 @@ export interface ModelDay extends ModelSpend {
 }
 
 export interface SpendWindow {
-  /** The owner's zone the days are in: the profile's, or UTC when it names none the runtime knows. */
-  zone: string;
   /** The profile named no zone the runtime knows, so the days are UTC's. */
   zoneUnknown: boolean;
   /** The window's days, oldest first, today last: the days a chart draws. */
@@ -79,7 +77,6 @@ export function spendWindow(store: SpendStore, rates: Rates, profileZone: string
   const keyOf = (m: ModelSpend): string => `${m.provider}:${m.model}`;
   const ordered = [...models.values()].sort((a, b) => (uses.get(keyOf(a)) ?? 0) - (uses.get(keyOf(b)) ?? 0) || keyOf(a).localeCompare(keyOf(b)));
   return {
-    zone,
     zoneUnknown: zone !== profileZone,
     dates,
     since,
