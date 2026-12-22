@@ -934,7 +934,10 @@ card) and the vault's management moved to Settings, Security. What holds:
   file lock, after reading the file again, so a change from another tab,
   an approval's grant or another process (the CLI) is caught (409). The
   pane keeps the owner's changes, rebased onto what it reads again, says
-  what changed elsewhere, and lets them save again.
+  what changed elsewhere, and lets them save again; if that read fails it
+  says so and offers Retry reading, Save held until it is read. A site
+  revoked in the same pane is taken in without a word. `expected` that is
+  not a whole number is refused (400).
 - **A failed unlock keeps the passphrase, selected.** It stays for a retry
   (KOS restarting, say) and is selected, so typing again replaces it rather
   than adding to it; it is cleared once the vault opens. The card puts the
