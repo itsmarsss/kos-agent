@@ -255,6 +255,27 @@ for (const width of [375, 390]) {
       expect(frames.filter((f) => f.turns > 0 && f.fromEnd > 2)).toEqual([]);
     }, 60_000);
 
+    it("typing leaves a reader a little way up where they are, and what streams in is followed from the foot", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`document.querySelectorAll(".chats-thread .turn").length > 10`);
+      await pause(500);
+      const fromEnd = `(() => { const t = document.querySelector(".chats-thread"); return t.scrollHeight - t.scrollTop - t.clientHeight; })()`;
+      await value(`(document.querySelector(".composer-input textarea").focus(), true)`);
+      await pause(300);
+      await value(`(() => { const t = document.querySelector(".chats-thread"); t.scrollTop = t.scrollHeight - t.clientHeight - 30; return true; })()`);
+      await pause(200);
+      for (const word of ["a", "b", "c"]) await raw("Input.insertText", { text: word });
+      await pause(400);
+      // Still a little way up, not pulled to the foot by each key.
+      expect(await value<number>(fromEnd)).toBeGreaterThan(25);
+      // At the foot, a reply growing under it is followed.
+      await value(`(() => { const t = document.querySelector(".chats-thread"); t.scrollTop = t.scrollHeight; return true; })()`);
+      await pause(200);
+      await value(`(() => { const d = document.createElement("div"); d.style.height = "300px"; document.querySelector(".chats-thread").append(d); return true; })()`);
+      await pause(300);
+      expect(await value<number>(fromEnd)).toBeLessThan(2);
+    }, 60_000);
+
     it("under reduced motion a chat opens and closes at once", async () => {
       await media(true);
       try {

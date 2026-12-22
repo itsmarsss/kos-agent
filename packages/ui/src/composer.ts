@@ -211,19 +211,24 @@ export function useStickToBottom<T extends HTMLElement>(
     return undefined;
   }, [ref, openOn, memory]);
 
-  // Followed before the frame is painted, after every render: a thread just
-  // drawn (its chat read before the list that names it) is first seen at its
-  // newest, not at its top for a frame with Jump to latest under it.
+  // Followed before the frame is painted when the scroller is new (its chat
+  // read before the list that names it) or what it shows was read anew: first
+  // seen at its newest, not at its top for a frame with Jump to latest under
+  // it. Not on any other render (a keystroke, a streamed word): a streamed
+  // reply is followed by the observers above, and a reader a little way up is
+  // left where they are while they type.
+  const shown = useRef<unknown>(undefined);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (el !== drawn.current) {
+    const fresh = el !== drawn.current;
+    if (fresh) {
       drawn.current = el;
       // Watched from the start too: the observers above were set on the scroller there was before.
       if (el) setDrawnCount((n) => n + 1);
     }
-    if (el && stick.current && !restoring.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1) {
-      el.scrollTop = el.scrollHeight;
-    }
+    const read = deps[0] !== shown.current;
+    shown.current = deps[0];
+    if ((fresh || read) && el && stick.current && !restoring.current) el.scrollTop = el.scrollHeight;
   });
 }
 
