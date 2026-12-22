@@ -127,7 +127,7 @@ export function rowTime(v: BlobView): number | null {
 export function phoneRowTime(v: BlobView): number | null {
   const last = rowTime(v) ?? (v.blob.thread?.lastSaid ? v.blob.thread.updatedAt : null);
   if (last !== null) return last;
-  const next = v.job?.nextRunAt ?? null;
+  const next = v.job?.nextRunAt ?? v.blob.job?.nextRunAt ?? null;
   return next !== null && v.blob.job?.enabled ? next : null;
 }
 

@@ -6528,8 +6528,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 
 /* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
 .blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
-/* As the page on a phone the pane is on the window's ground: the line is a card on it, as it is a well in the pane beside the list. */
-.list-pane--page .blob-now { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+/* As the page on a phone the pane is on the window's ground, where the well's tint is the ground's own: the line runs flush, its colour saying the state. */
+.list-pane--page .blob-now { padding-inline: 0; background: none; }
 .blob-now.is-working { color: var(--accent); }
 .blob-now.is-needs { color: var(--warn); }
 .blob-now.is-failed { color: var(--danger); }
