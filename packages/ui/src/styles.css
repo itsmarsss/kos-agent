@@ -8541,3 +8541,9 @@ img.ov-shape { object-fit: fill; }
   /* The chat's head has its menu where every page's bar has it. */
   .chats-view-head { padding-inline: 0; }
 }
+/* A phone: the chats, the project panel, Files and the artifacts strip run flush in the gutter, hairlines between their parts, no box round them; a card is kept where it is a thing of its own (an artifact's tile, the composer). */
+@media (max-width: 640px) {
+  .project-stats { border-width: 1px 0; border-radius: 0; }
+  .project-stats > li { background: var(--bg); }
+  :is(.chats, .chats-drawer, .project-panel, .finder, .artifact-strip) .empty { border: 0; border-radius: 0; }
+}
