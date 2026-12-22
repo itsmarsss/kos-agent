@@ -16,6 +16,20 @@
   -webkit-tap-highlight-color: var(--tap-highlight);
 }
 
+/*
+ * The page holds still under what is over it (docs/design.md, Touch). The
+ * document never rubber-bands (kit.css) and is held while a sheet is open
+ * (scrollLock.ts); here, a scroller of a sheet's or of a page the window's
+ * height ends where it ends rather than carrying the swipe on into the page
+ * or the thread under it, and a backdrop takes no swipe at all.
+ */
+:where(.drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list ul, .list-pane-body) {
+  overscroll-behavior: contain;
+}
+:where(.drawer-backdrop, .modal-backdrop, .list-pane-backdrop, .side-backdrop, .chats-backdrop, .recall-scrim, .preview-backdrop) {
+  touch-action: none;
+}
+
 /* The drawer's Refresh row is a finger's (below). */
 .side-refresh {
   display: none;
@@ -85,18 +99,35 @@
     justify-content: center;
   }
 
+  /* A panel's rows (the Overview's chats, blobs, schedules) a finger's height each: drawn 32, their boxes lay over the next row's top, and its top opened the row above. */
+  .panel-row {
+    box-sizing: border-box;
+    min-height: var(--tap);
+    align-items: center;
+  }
   /* A row drawn compact (a run's steps) is a row all the same: a finger's height. */
   .list-row.list-row--compact,
   .list-rows--fold > .list-row.list-row--compact {
     min-height: var(--tap);
   }
 
-  /* A mark too small to grow without breaking its line (a bare ×, a head's
-     All, a colour, a row's fold) keeps its look and takes a finger's area round it. */
-  :is(.icon-btn--bare, .panel-more, .swatch, .list-row-fold-btn) {
+  /*
+   * Every control's finger's box, whatever it is drawn as: a button, a link,
+   * a [role=button], a summary, a checkbox's label. Drawn its own size (a
+   * bare ×, a head's All, a colour, a row's fold, and on a phone every
+   * compact button and chip), it takes a 44 box round it that nothing draws
+   * (::after); drawn 44 or more, the box is itself. In :where(), weighing
+   * nothing, so a control placed absolutely keeps its place, and one that
+   * moves its box (under words, at a pane's edge) says so below. Left out:
+   * what draws with its own ::after, a row's or a card's whole-area press,
+   * whose ::after is the row, and what is part of words (a link or a chip
+   * in a message, a paragraph, a list, a table): a 44 box round it lay over
+   * the lines and the links next to it.
+   */
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
     position: relative;
   }
-  :is(.icon-btn--bare, .panel-more, .swatch, .list-row-fold-btn)::after {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -104,6 +135,41 @@
     height: max(100%, var(--tap));
     transform: translate(-50%, -50%);
     content: "";
+  }
+  /* A control that unsets all of its own (all: unset) unset what its box hangs from too, and the box hung from the row or the page round it instead: set again here. */
+  :is(.crumb-link, .page-bar-title-btn, .list-row-fold-btn, .mention-picker button, .new-artifact-kind, .trash-row-open, .artifact-step-thumb, .artifact-card, .artifact-rail-row, .finder-col-label, .month-picker-day, .cal-week-day) {
+    position: relative;
+  }
+  /* A long press on something to tap opens no callout and selects nothing: it is a press held, not words. Words (a message, a claim's text, a field) keep both. */
+  :where(button, [role="button"], [role="tab"], [role^="menuitem"], [role="option"], summary, .list-row, .chats-item, .side-link, .drawer-row, .set-rail-item, .finder-row, .page-tab, .phonebar .brand) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* Words inside a row stay words: a field typed into (a claim's inline edit), and a claim's own text in Memory's rows, which a finger may want to copy. */
+  :is(input, textarea, [contenteditable]:not([contenteditable="false"])),
+  .mem-rows .list-row-main {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  /* No box reaches past the page: one past the window's edge widened it, which then panned, and one under a full page's foot made it scroll by its overhang. */
+  .app {
+    overflow: clip;
+  }
+  /* A card that clips its corners lets the boxes at its edge out by as much as they overhang (a switch's, a compact button's). */
+  .settings-card {
+    overflow: clip;
+    overflow-clip-margin: calc((var(--tap) - 20px) / 2);
+  }
+  /* Clipped with a margin, the card no longer rounds what fills its ends (a head's, a note's or a foot's ground): each rounds its own. */
+  .settings-card > :first-child {
+    border-top-left-radius: var(--r-lg);
+    border-top-right-radius: var(--r-lg);
+  }
+  .settings-card > :last-child {
+    border-bottom-left-radius: var(--r-lg);
+    border-bottom-right-radius: var(--r-lg);
   }
 
   /* A switch, a disclosure chevron and a link in a line are a finger's box
@@ -245,10 +311,6 @@
     width: var(--control-h-sm);
     height: var(--control-h-sm);
   }
-  /* A box past the window's edge widened the page, which then panned. */
-  .app {
-    overflow-x: clip;
-  }
   /* Compact controls wrapped to a second row: their boxes meet, not overlap. */
   :is(.chips, .artifacts-bar, .list-filter-bar, .setting-ctl) {
     row-gap: calc(var(--tap) - var(--control-h-sm));
@@ -269,9 +331,10 @@
   .map .map-node {
     pointer-events: none;
   }
-  /* A pane's own tools sit on its right edge: their boxes reach in from it, not out past the window. */
+  /* A pane's own tools sit on its right edge, as a flush panel's All does on the page's: their boxes reach in from it, not out past the window. */
   :is(.pane-head-tools, .pane-head-close) .icon-btn--bare::after,
-  .pane-head-close.icon-btn--bare::after {
+  .pane-head-close.icon-btn--bare::after,
+  .panel-head .panel-more::after {
     left: auto;
     right: 0;
     transform: translateY(-50%);
@@ -295,19 +358,6 @@
   .setting-ctl .chips button,
   .setting-ctl .btn {
     height: var(--control-h-sm);
-  }
-  /* In :where(), so a control placed absolutely keeps its place: it is the box for its ::after either way. */
-  :where(.btn, .chips button, .status-chip--opens, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .list-page, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
-    position: relative;
-  }
-  :is(.btn, .chips button, .status-chip--opens, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .list-page, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: max(100%, var(--tap));
-    height: max(100%, var(--tap));
-    transform: translate(-50%, -50%);
-    content: "";
   }
   /* What clipped a chip's words clipped its finger's box too: the words cut themselves (.sel-value). */
   .sheet-composer-bar :is(.sel-button, .recall-chip) {
@@ -428,7 +478,6 @@
   }
 
   /* A keyboard's shortcuts mean nothing to a finger. */
-  .kos-menu-keys,
   .side kbd,
   .pal-foot {
     display: none;
@@ -463,17 +512,6 @@
     display: none;
   }
 
-  /* A settings card's Save stays at the window's foot while the card is longer than it. */
-  .set-card {
-    /* Clipped round its corners without being a scroller of its own, which would hold the foot. */
-    overflow: clip;
-  }
-  .set-card > .sheet-foot {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    background: var(--panel);
-  }
   /* A page's tabs wrap to a second line rather than run off the side: Other apps was past the edge with nothing to say so. */
   .page-tabs {
     flex-wrap: wrap;
@@ -564,11 +602,17 @@
   .chats-composer {
     padding-block: 0.35rem;
   }
+}
 
-  /* A settings card's Save is at the card's foot, not pinned across a form that has 300 px to show itself in. */
-  .set-card > .sheet-foot {
-    position: static;
-  }
+/* A list's sheet in a short window scrolls as one, its actions and its Delete with it: pinned, they left its facts a strip of 50 px. */
+@media (max-height: 500px) {
+  .list-pane--sheet { overflow-y: auto; overscroll-behavior: contain; }
+  .list-pane--sheet > .list-pane-body { flex: none; overflow: visible; }
+  .list-pane--sheet .list-pane-acts { position: static; }
+}
+/* Quick Look's sheet starts under the status bar. */
+@media (max-width: 700px) {
+  .preview-wrap { padding-top: calc(2.5rem + var(--safe-top)); }
 }
 
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
@@ -609,6 +653,18 @@ body::before {
   top: var(--safe-top);
   height: calc(100vh - var(--safe-top));
 }
+/* What hangs from the window's whole height (a drawer, a list's sheet) runs its ground to the window's edges and keeps its head off the status bar, its foot off the home indicator and its side off the notch; a phone's sheet from the foot pads its own foot (kit .kos-sheet). */
+.drawer:not(.kos-sheet),
+.list-pane--sheet {
+  box-sizing: border-box;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  padding-right: var(--safe-right);
+}
+.modal-wrap {
+  padding-top: max(1rem, var(--safe-top));
+  padding-bottom: max(1rem, var(--safe-bottom));
+}
 @media (max-width: 860px) {
   .phonebar { top: var(--safe-top); }
   .ops { min-height: calc(100dvh - var(--phonebar-h) - var(--safe-top)); }
@@ -617,6 +673,11 @@ body::before {
   .ops-page--full {
     height: calc(100dvh - var(--phonebar-h) - var(--safe-top));
     padding-bottom: var(--safe-bottom);
+  }
+  /* The chat list's drawer as the menu's: its own colour under the status bar, its rows clear of it and of the home indicator. */
+  .chats.is-narrow.has-view .chats-list {
+    padding-top: calc(0.5rem + var(--safe-top));
+    padding-bottom: calc(0.5rem + var(--safe-bottom));
   }
   /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
   .side {

@@ -11,6 +11,7 @@ import { ReminderList } from "./ReminderList.js";
 import { endProblem, repeatDraftOf, ruleFrom, type RepeatDraft } from "./repeat.js";
 import { RepeatFields } from "./RepeatFields.js";
 import { addDays, daysBetween, isDay } from "./time.js";
+import { isCoarse } from "../touch.js";
 
 /**
  * A KOS event, deadline or reminder, made or changed: its title, kind and
@@ -178,7 +179,7 @@ export function EventSheet({
           }}
         >
           <Field label="Title" required {...(tried && !draft.title.trim() ? { error: "Give it a title first." } : {})}>
-            <input className="kos-input" autoFocus value={draft.title} maxLength={TITLE_MAX} placeholder="Dentist" onChange={(e) => set({ title: e.target.value })} />
+            <input className="kos-input" autoFocus={!isCoarse()} value={draft.title} maxLength={TITLE_MAX} placeholder="Dentist" onChange={(e) => set({ title: e.target.value })} />
           </Field>
           <Field label="Kind" group hint={draft.kind === "reminder" ? "KOS messages you at this time." : draft.kind === "deadline" ? "Something due, on a day or at a time." : undefined}>
             <Chips

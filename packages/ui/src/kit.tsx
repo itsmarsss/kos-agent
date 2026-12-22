@@ -4,6 +4,9 @@ import { AnimatePresence, m } from "motion/react";
 
 import { ease, useDismiss, useFocusTrap } from "@kos/kit";
 
+import { useBackCloses } from "./backcloses.js";
+import { offOwnLayer } from "./navhistory.js";
+
 /**
  * The small parts every page is built from, so they are built the same way.
  *
@@ -155,6 +158,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
   const textId = useId();
   // A modal choice while it is up: the keys stay in it, and go back to the button as it shuts.
   useFocusTrap(pop, at !== null, { onEscape: close });
+  // Over a drawer, one Back takes the question away and leaves the drawer.
+  useBackCloses(at !== null, close);
   return (
     <div className="confirm-wrap" ref={wrap}>
       <button ref={button} type="button" role={role} className={className} disabled={disabled} title={title ?? (icon ? label : undefined)} aria-label={icon ? label : undefined} aria-expanded={open} tabIndex={tabIndex} onClick={toggle}>
@@ -189,7 +194,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
                   className="btn btn--sm btn--danger"
                   onClick={() => {
                     close();
-                    onConfirm();
+                    // Once its own Back entry is gone (the drawer under it keeps its own): a confirm that leaves starts from the entry under the question's.
+                    offOwnLayer(onConfirm);
                   }}
                 >
                   {confirmLabel ?? label}

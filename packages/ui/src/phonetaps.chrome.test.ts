@@ -11,7 +11,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * page with a scratch host's made-up answers (phonetaps.fixture.json): no
  * page is wider than the window (a finger's box past its edge made the page
  * pan), every control has its 44 px box, and no two controls' boxes overlap
- * (one would take the other's edge). Skipped without Chrome.
+ * (one would take the other's edge; a thread's links and chips among
+ * them), every box hangs from its own
+ * control (one hung from the row round it covered the row), and no list
+ * or section on a page is drawn as a box (a phone's are flush). Skipped
+ * without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -44,6 +48,10 @@ const ROUTES: Array<[string, string, string?]> = [
   ["the vault's card", "/secrets", `document.querySelector(".page-bar .status-chip--opens")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+  ["a panel's All over its first row", "/home", `document.querySelector('[aria-label="All of Chats"]')?.scrollIntoView({ block: "center" })`],
+  ["the Overview's rows", "/home", `[...document.querySelectorAll(".panel-row")].at(-1)?.scrollIntoView({ block: "center" })`],
+  ["a schedule's drawer", "/schedule/kos.backup"],
+  ["a new blob's drawer", "/blobs/new"],
   ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
 ];
 
@@ -123,7 +131,7 @@ const MEASURE = `(() => {
     }
     return r;
   };
-  const boxes = [];
+  const boxes = [], loose = [];
   for (const e of document.querySelectorAll(sel)) {
     if (e.closest('[aria-hidden="true"], [inert]')) continue;
     if (e.matches('input[type="checkbox"]') && e.closest("label")) continue;
@@ -136,6 +144,8 @@ const MEASURE = `(() => {
     let l = r.left, t = r.top, rr = r.right, b = r.bottom;
     const a = getComputedStyle(e, "::after");
     if (a.content !== "none" && a.position === "absolute" && a.pointerEvents !== "none") {
+      // A finger's box is centred on its control by a translate; one hung from the row round it covers the row. A row's whole-area press (inset 0, no translate) is the row's on purpose.
+      if (cs.position === "static" && a.transform !== "none") loose.push(name(e));
       // Where it is drawn: its offsets in the control's padding box, then its translation.
       const w = parseFloat(a.width), hh = parseFloat(a.height);
       const m = a.transform.match(/matrix\(([^)]+)\)/)?.[1].split(",").map(Number) ?? [1, 0, 0, 1, 0, 0];
@@ -143,16 +153,24 @@ const MEASURE = `(() => {
       l = Math.min(l, x); rr = Math.max(rr, x + w); t = Math.min(t, y); b = Math.max(b, y + hh);
     }
     const c = clipOf(e);
-    const box = { e, n: name(e), l: Math.max(l, c.l), t: Math.max(t, c.t), r: Math.min(rr, c.r), b: Math.min(b, c.b) };
+    const box = { e, n: name(e), c, l: Math.max(l, c.l), t: Math.max(t, c.t), r: Math.min(rr, c.r), b: Math.min(b, c.b) };
     if (box.r - box.l >= 1 && box.b - box.t >= 1) boxes.push(box);
   }
   const field = (x) => ["INPUT", "TEXTAREA", "SELECT"].includes(x.e.tagName);
-  const small = boxes.filter((x) => !field(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
+  // Part of words: a plain link written in text (no look of its own, drawn inline), or a link or chip set in a line of words, is its words' size, with no box round it to overlap. A styled link (a setting's Open) or a chip standing alone is a control.
+  const prose = (x) => {
+    const display = getComputedStyle(x.e).display;
+    if (!display.startsWith("inline")) return false;
+    if (x.e.tagName === "A" && !x.e.getAttribute("class") && display === "inline") return true;
+    return [...(x.e.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.textContent.trim() !== "");
+  };
+  const boxed = boxes.filter((x) => prose(x) && getComputedStyle(x.e, "::after").content !== "none").map((x) => x.n);
+  const small = boxes.filter((x) => !field(x) && !prose(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
   const compact = (x) => x.r - x.l <= 120 && x.b - x.t <= 60;
   const over = [];
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const A = boxes[i], B = boxes[j];
-    if (A.e.contains(B.e) || B.e.contains(A.e)) continue;
+    if (A.e.contains(B.e) || B.e.contains(A.e) || prose(A) || prose(B)) continue;
     const w = Math.min(A.r, B.r) - Math.max(A.l, B.l), hh = Math.min(A.b, B.b) - Math.max(A.t, B.t);
     if (!(w > SLACK && hh > SLACK)) continue;
     if (!(compact(A) && compact(B))) {
@@ -162,7 +180,31 @@ const MEASURE = `(() => {
     }
     over.push(A.n + " x " + B.n);
   }
-  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over };
+  // A box that reaches over a neighbour's drawn self takes the presses there: a press on what is seen goes to what is seen. A control drawn over a larger one (a card's menu) is meant to.
+  const steal = [];
+  for (const A of boxes) for (const B of boxes) {
+    if (A === B || A.e.contains(B.e) || B.e.contains(A.e) || prose(A) || prose(B)) continue;
+    // What of B is seen: its own box inside whatever clips it (a field scrolled under a sheet's foot is not seen there).
+    const a = A.e.getBoundingClientRect(), d = B.e.getBoundingClientRect();
+    const r = { left: Math.max(d.left, B.c.l), top: Math.max(d.top, B.c.t), right: Math.min(d.right, B.c.r), bottom: Math.min(d.bottom, B.c.b) };
+    if (d.left <= a.left && d.right >= a.right && d.top <= a.top && d.bottom >= a.bottom) continue;
+    const l = Math.max(A.l, r.left), t = Math.max(A.t, r.top), rr = Math.min(A.r, r.right), b = Math.min(A.b, r.bottom);
+    if (!(rr - l > SLACK && b - t > SLACK)) continue;
+    // Where A's box, past its drawn self, takes a press: B there, directly under A's box and nothing between, is B seen and pressed in vain.
+    const x = (l + rr) / 2, y = (t + b) / 2;
+    if (x >= a.left && x <= a.right && y >= a.top && y <= a.bottom) continue;
+    const stack = document.elementsFromPoint(x, y);
+    if (!stack[0] || !A.e.contains(stack[0])) continue;
+    const under = stack.find((el) => !A.e.contains(el));
+    if (under && B.e.contains(under)) steal.push(A.n + " over " + B.n);
+  }
+  // A phone's lists and sections run flush (kit.css): a group of rows, a settings card, a tab's facts, a card in the page's flow, an empty list draw no box.
+  const flush = [...document.querySelectorAll(".ops-page :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card, .empty, .panel, .cal-agenda-list)")].filter((e) => {
+    if (e.closest(".drawer, .modal, .list-pane, .kos-pop")) return false;
+    const cs = getComputedStyle(e);
+    return e.getBoundingClientRect().width > 0 && (parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderTopLeftRadius) > 0 || cs.backgroundColor !== "rgba(0, 0, 0, 0)");
+  }).map((e) => e.className.toString().split(" ")[0]);
+  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush, steal };
 })()`;
 
 interface Taps {
@@ -170,6 +212,14 @@ interface Taps {
   controls: number;
   small: string[];
   over: string[];
+  /** Controls whose box hangs from something round them, not from themselves. */
+  loose: string[];
+  /** Links and chips in words that took a finger's box over the lines round them. */
+  boxed: string[];
+  /** Lists and sections on the page still drawn as a box. */
+  flush: string[];
+  /** Boxes that reach over a neighbour's drawn self and take its presses. */
+  steal: string[];
 }
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -254,7 +304,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   });
 
   for (const [what, route, press] of ROUTES) {
-    it(`${what}: no wider than the window, every control a 44 px box, no two boxes overlapping`, async () => {
+    it(`${what}: no wider than the window, every control a 44 px box of its own, no two boxes overlapping`, async () => {
       await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
       if (press) {
         for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar")`)) && Date.now() < end; await pause(100));
@@ -272,6 +322,10 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.wide).toBe(0);
       expect(m!.small).toEqual([]);
       expect(m!.over).toEqual([]);
+      expect(m!.loose).toEqual([]);
+      expect(m!.boxed).toEqual([]);
+      expect(m!.flush).toEqual([]);
+      expect(m!.steal).toEqual([]);
     }, 60_000);
   }
 });

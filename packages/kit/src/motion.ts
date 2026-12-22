@@ -63,6 +63,16 @@ export const float: Variants = {
 };
 
 /**
+ * A sheet from a phone's foot (sheetDrag.ts): up from below the window's
+ * edge and back down it, never a fade, so it reads as the thing a finger
+ * pulls down. Reduced motion drops the travel and it is there at once.
+ */
+export const fromFoot: Variants = {
+  hidden: { y: "100%" },
+  show: { y: 0 },
+};
+
+/**
  * A page arriving in the window: there from its first frame (a fade from
  * most of the way, never from nothing) and an 8 px rise, on the one ease.
  * The page it replaces goes at once rather than fading out first, so a

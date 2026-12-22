@@ -19,8 +19,56 @@
 :where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"], :is(h1, h2, h3)[tabindex="-1"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A page's heading takes the focus by script when the page opens (landing.ts), so a screen reader starts there; it is no control, and draws no ring. */
 :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
+/* A sheet given the focus itself (a drawer under a finger, before its field is tapped) draws no ring for a finger or a click. */
+:is([role="dialog"], [role="alertdialog"]):focus:not(:focus-visible) { outline: none; }
+/* By the keys, it says it has the focus with the one ring, inside its edge, where the window does not cut it; given the focus as it opens (data-focus-quiet, useFocusTrap), it draws none. */
+:is([role="dialog"], [role="alertdialog"]):focus-visible:not([data-focus-quiet]) { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is([role="dialog"], [role="alertdialog"])[data-focus-quiet]:focus { outline: none; }
+/* The control a sheet opened by a press put the focus on: no ring, until a key (useFocusTrap). */
+:is(a, button, input, select, textarea, summary, [tabindex])[data-focus-quiet]:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   :where(:is(button, [role="button"], summary):active) { transform: none; }
+}
+
+/* —— the page under a finger (docs/design.md, Touch) ——
+   No pull to refresh and no rubber band on the page itself: KOS updates
+   live. While a sheet is open (layers.ts holds scrollLock.ts's lock) the
+   document does not scroll at all; each app keeps its sheets' own
+   scrollers from carrying a swipe on into the page. */
+html, body { overscroll-behavior-y: none; }
+:root[data-scroll-lock] { overflow: hidden; }
+:root[data-scroll-lock="gutter"] { scrollbar-gutter: stable; }
+
+/* —— a sheet from a phone's foot (sheetDrag.ts) ——
+   Rounded at its top, a grabber over its head, clear of the home
+   indicator. It rises from the window's edge: on the motion a sheet drawn
+   with it moves by (fromFoot), or on .kos-sheet--rise for one drawn in CSS
+   alone; reduced motion, it is there at once. A finger pulling it down
+   moves it by its translate, so the two never fight. */
+.kos-sheet {
+  position: relative;
+  box-sizing: border-box;
+  padding-top: 14px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+.kos-sheet::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  z-index: 2;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  pointer-events: none;
+}
+.kos-sheet.kos-sheet--rise { animation: kos-sheet-rise 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes kos-sheet-rise { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .kos-sheet.kos-sheet--rise { animation: none; }
 }
 
 /* —— the one menu (Menu.tsx) ——
@@ -40,6 +88,8 @@
 .kos-menu-label--hint { display: grid; gap: 2px; white-space: normal; padding-block: 2px; }
 .kos-menu-hint { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
 .kos-menu-keys { flex: none; margin-left: 12px; color: var(--faint); font-family: inherit; font-size: var(--text-sm); }
+/* A keyboard's shortcut means nothing to a finger: not offered under one, in any menu of the kit's. */
+@media (hover: none), (pointer: coarse) { .kos-menu-keys { display: none; } }
 .kos-menu .confirm-wrap { display: contents; }
 
 /* —— KOS at work, before it has a step to show —— */
@@ -539,14 +589,14 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
   transition: color var(--hover), background var(--hover), border-color var(--hover), transform var(--press);
 }
 /* Only where a pointer hovers: on a phone a tap would leave the pill drawn. */
-@media (hover: hover) { .icon-btn:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--line); } }
+@media (hover: hover) { .icon-btn:hover:not(:disabled) { color: var(--text); background-color: var(--panel-2); border-color: var(--line); } }
 .icon-btn:active:not(:disabled) { transform: scale(var(--press-scale)); }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn:disabled { opacity: 0.4; cursor: default; }
 /* Bare: a small glyph with no ring, for a dismiss inside a row. */
 .icon-btn--bare { width: 18px; height: 18px; border: 0; background: none; color: var(--muted); }
-.icon-btn--bare:hover:not(:disabled) { color: var(--text); background: none; border-color: transparent; }
-@media (hover: hover) { .icon-btn--danger:hover:not(:disabled) { color: var(--danger); background: var(--danger-dim); border-color: color-mix(in srgb, var(--danger) 45%, transparent); } }
+.icon-btn--bare:hover:not(:disabled) { color: var(--text); background-color: transparent; border-color: transparent; }
+@media (hover: hover) { .icon-btn--danger:hover:not(:disabled) { color: var(--danger); background-color: var(--danger-dim); border-color: color-mix(in srgb, var(--danger) 45%, transparent); } }
 .icon-btn svg { display: block; }
 
 /* —— a small uppercase head over what it labels —— */
@@ -628,16 +678,16 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 }
 /* The knob sits at one end or the other; motion carries it between. */
 .switch span { width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: background var(--hover); }
-.switch[aria-checked="true"] { justify-content: flex-end; background: var(--accent); }
+.switch[aria-checked="true"] { justify-content: flex-end; background-color: var(--accent); }
 .switch[aria-checked="true"] span { background: var(--on-accent); }
-.switch:hover:not(:disabled) { background: var(--faint); }
-.switch[aria-checked="true"]:hover:not(:disabled) { background: var(--accent-lit); }
+.switch:hover:not(:disabled) { background-color: var(--faint); }
+.switch[aria-checked="true"]:hover:not(:disabled) { background-color: var(--accent-lit); }
 .switch:disabled { opacity: 0.45; cursor: default; }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (forced-colors: active) {
-  .switch { border: 1px solid ButtonText; background: Canvas; }
+  .switch { border: 1px solid ButtonText; background-color: Canvas; }
   .switch span { background: ButtonText; }
-  .switch[aria-checked="true"] { background: Highlight; }
+  .switch[aria-checked="true"] { background-color: Highlight; }
   .switch[aria-checked="true"] span { background: HighlightText; }
 }
 
@@ -980,7 +1030,8 @@ p.list-loading { padding: 4px 0; }
 .kos-toast-close.icon-btn--bare:hover:not(:disabled) { background: var(--panel-2); }
 @media (max-width: 40rem) {
   .kos-toasts {
-    top: calc(var(--phonebar-h, 0px) + 0.5rem + env(safe-area-inset-top, 0px));
+    /* Under the bar at the top, whichever it is: the phone's own, or the page's bar in its place (--top-bar-h). */
+    top: calc(var(--top-bar-h, var(--phonebar-h, 0px)) + 0.5rem + env(safe-area-inset-top, 0px));
     bottom: auto;
     left: 0.5rem;
     right: 0.5rem;
@@ -1075,7 +1126,7 @@ p.list-loading { padding: 4px 0; }
 
 /* —— the page bar (PageBar.tsx): one 48 px row on every page, 52 in a narrow window, 48 on a phone, sticky, frosted —— */
 .page-bar {
-  --bar-h: 48px;
+  --bar-h: var(--page-bar-h, 48px);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -1184,8 +1235,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .list-row:not(:has(> .list-row-lead)) { grid-template-columns: minmax(0, 1fr) auto; }
 .list-row--one { min-height: 40px; }
 .list-row--compact { min-height: 34px; column-gap: 8px; }
-.list-row:hover { background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
-.list-row.is-open { background: var(--accent-dim); }
+.list-row:hover { background-color: color-mix(in srgb, var(--panel-2) 70%, transparent); }
+.list-row.is-open { background-color: var(--accent-dim); }
 .list-row.is-open::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
 .list-row.is-chosen { background: color-mix(in srgb, var(--accent-dim) 60%, transparent); }
 .list-row-lead { all: unset; position: relative; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); }
@@ -1226,12 +1277,13 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-time { font-variant-numeric: tabular-nums; text-align: right; }
 .list-row-acts { display: flex; gap: 2px; visibility: hidden; }
 .list-row-acts .icon-btn { width: 26px; height: 26px; }
-.list-row:is(:hover, :focus-within) .list-row-acts { visibility: visible; }
-/* Only when there are actions to show: a row with none keeps its time, never a blank right side. */
-.list-row:is(:hover, :focus-within) .list-row-end:has(.list-row-acts > *) .list-row-time { visibility: hidden; }
+/* Only where a pointer hovers, and only when there are actions to show: a row with none keeps its time, never a blank right side. A finger's tap leaves a row hovered and focused, and took its time away until the next tap elsewhere. */
+@media (hover: hover) and (min-width: 641px) {
+  .list-row:is(:hover, :focus-within) .list-row-acts { visibility: visible; }
+  .list-row:is(:hover, :focus-within) .list-row-end:has(.list-row-acts > *) .list-row-time { visibility: hidden; }
+}
 @media (hover: none) {
   .list-row-acts { display: none; }
-  .list-row:is(:hover, :focus-within) .list-row-end .list-row-time { visibility: visible; }
 }
 @media (max-width: 640px) {
   .list-row { min-height: 60px; padding: 0 12px; }
@@ -1241,7 +1293,6 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
   .list-row-end { min-width: 0; }
   /* No column of icons at a phone's width, touch or not: the row opens its pane, where its verbs are. */
   .list-row-acts { display: none; }
-  .list-row:is(:hover, :focus-within) .list-row-end .list-row-time { visibility: visible; }
 }
 
 /* A group of rows in the settings card's frame: one border, hairlines between. */
@@ -1263,8 +1314,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-filter-bar .chips { flex: 1 1 auto; }
 .list-filter-bar .chips button { height: var(--control-h-sm, 30px); box-sizing: border-box; padding: 0 0.6rem; }
 .list-filter-tail { margin-left: auto; flex: none; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
-/* The accent's tint over the panel's solid surface, with a hairline: it reads as a bar when it sticks over rows that scroll under it. */
-.list-bulk { height: 40px; padding: 0 4px 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: var(--r-md); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel); color: var(--text); }
+/* The accent's tint over the panel's solid surface, with a hairline: it reads as a bar as it sticks under the page bar (--page-bar-h, under the status bar's strip on a phone) over rows that scroll under it, its verbs in reach however far down the choosing went; tucked a pixel under the bar, so no sliver of a row shows between them. */
+.list-bulk { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) - 1px); z-index: 5; height: 40px; padding: 0 4px 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: var(--r-md); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel); color: var(--text); }
 .list-bulk-count { flex: none; font-size: var(--text-base); font-weight: 600; }
 .list-bulk-verbs { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .list-bulk-verbs .btn { height: 28px; box-sizing: border-box; padding-block: 0; }
@@ -1366,6 +1417,70 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   .list-rows--fold > .list-row.list-row--compact { min-height: 30px; }
 }
 
+/* —— a phone: flush, not boxed (docs/design.md, Space) ——
+   Where the app says so (--flush: on, the dashboard's phone), what holds a
+   page's content draws no box: a group of rows, a settings card, a tab's
+   facts, a card, an empty list. Each runs the page's width, its rows
+   past the column by the gutter with the gutter as their inset, so a row's
+   press and fill reach the window's edges and its words start where the
+   page's do; hairlines between rows start at the words, and a group's or a
+   card's head is a small caps line over it. A card that means something on
+   its own (an ask, an artifact's tile, a sheet, a toast) is not one of
+   these and keeps its box (a KOS block in a chat is a card too, and stays
+   one). What floats over the page (a pane, a sheet, a pop) is its own
+   frame and keeps the desk's look inside it: it says --flush: off. A desk,
+   and KOS for Chrome, declare nothing. */
+:where(.list-pane, .kos-sheet, .kos-pop, .details-card) { --flush: off; }
+@container style(--flush: on) {
+  :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card:not(.kblock), .empty) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  :is(.settings-card, .status-strip) { overflow: visible; }
+
+  .list-rows:not(.list-rows--bare) { margin-inline: calc(-1 * var(--page-gutter, 0px)); overflow: visible; }
+  .list-rows:not(.list-rows--bare) > .list-row { --rule-from: var(--page-gutter, 0px); padding-inline: var(--page-gutter, 12px); }
+  /* Past the lead, however wide a list draws it and however far from its words (--lead-w, --lead-gap: Calendar's list leads with its times, Memory's with a small mark). */
+  .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead) { --rule-from: calc(var(--page-gutter, 0px) + var(--lead-w, 32px) + var(--lead-gap, 12px)); }
+  /* A group's head on the page's edge, as its rows' leads are. */
+  .list-rows-section > .group-head { padding-inline: 0; }
+  /* The hairline from the words to the gutter, drawn as the row's ground image: its fill (a hover, the open one) is a colour, and keeps it. */
+  .list-rows:not(.list-rows--bare) > .list-row + .list-row {
+    border-top: 0;
+    background-image: linear-gradient(var(--line), var(--line));
+    background-repeat: no-repeat;
+    background-size: calc(100% - var(--rule-from) - var(--page-gutter, 0px)) 1px;
+    background-position: right var(--page-gutter, 0px) top;
+  }
+  .list-rows:not(.list-rows--bare) > .list-row.is-open::before { left: 0; }
+
+  /* A settings card's words at the page's edge, its head a small caps line, its rows apart by hairlines. */
+  .settings-card > *,
+  :is(.settings-card-head, .settings-card-body, .settings-card-note, .settings-card-foot, .setting-row) { padding-inline: 0; }
+  .settings-card-head { min-height: 0; padding-block: 0.75rem 0.35rem; border-bottom: 1px solid var(--line); }
+  :is(.settings-card-title, .card:not(.kblock) .card-title, .group-head .group-title) { color: var(--faint); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+  .settings-card--danger .settings-card-title { color: var(--danger); }
+  :is(.settings-card-note, .settings-card-foot) { background: none; }
+  .status-tile { padding-inline: 0; }
+
+  /* A card in a page's flow (a project, a panel's section): its words at the page's edge, a hairline between it and the next. */
+  .card:not(.kblock) { padding-inline: 0; }
+  .card:not(.kblock) + .card:not(.kblock) { border-top: 1px solid var(--line); }
+  .empty { padding-inline: 0; }
+
+  /* The BulkBar: a bar the window's width under the page bar, on the page's ground with a hairline under it, not a box floating over the rows. */
+  .list-bulk {
+    margin-inline: calc(-1 * var(--page-gutter, 0px));
+    padding-inline: var(--page-gutter, 12px) calc(var(--page-gutter, 12px) - 4px);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--bg);
+  }
+}
+
 /* A month to pick a day from (MonthPicker): its name between its arrows, then seven columns of days. */
 .month-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .month-picker-head { display: flex; align-items: center; gap: 2px; }
@@ -1376,7 +1491,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 .month-picker-cell { display: grid; min-width: 0; }
 .month-picker-weekday { display: grid; place-items: center; height: 24px; color: var(--faint); font-size: var(--text-xs); font-weight: 600; }
 .month-picker-day { all: unset; box-sizing: border-box; display: grid; place-items: center; height: 32px; border-radius: var(--r-sm); color: var(--text); font-size: var(--text-sm); font-variant-numeric: tabular-nums; cursor: pointer; transition: background var(--hover); }
-.month-picker-day:hover:not(:disabled) { background: var(--panel-2); }
+@media (hover: hover) { .month-picker-day:hover:not(:disabled) { background: var(--panel-2); } }
 .month-picker-day:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .month-picker-day.is-other { color: var(--faint); }
 .month-picker-day[aria-current="date"] { color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
