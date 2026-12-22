@@ -21,6 +21,9 @@ export class PersistentKillSwitch {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    // A workspace from before flips were counted gets the column in place, at 0.
+    const columns = this.db.prepare(`PRAGMA table_info(kill_switch)`).all() as { name: string }[];
+    if (!columns.some((c) => c.name === "flips")) this.db.exec(`ALTER TABLE kill_switch ADD COLUMN flips INTEGER NOT NULL DEFAULT 0`);
     this.db
       .prepare(
         `INSERT OR IGNORE INTO kill_switch (id, halted, updated_at) VALUES (1, 0, ?)`,
@@ -36,13 +39,13 @@ export class PersistentKillSwitch {
   }
 
   /**
-   * When the switch was last flipped, by any process: a halt thrown and
-   * released between two reads leaves `halted` false both times, and this
-   * moved.
+   * How many times the switch has been flipped, by any process: a halt
+   * thrown and released between two reads leaves `halted` false both times,
+   * and this two higher.
    */
-  get flippedAt(): number {
-    const row = this.db.prepare(`SELECT updated_at FROM kill_switch WHERE id = 1`).get() as { updated_at: number } | undefined;
-    return row?.updated_at ?? 0;
+  get flips(): number {
+    const row = this.db.prepare(`SELECT flips FROM kill_switch WHERE id = 1`).get() as { flips: number } | undefined;
+    return row?.flips ?? 0;
   }
 
   halt(): void {
@@ -62,8 +65,8 @@ export class PersistentKillSwitch {
   private set(halted: boolean): void {
     const was = this.halted;
     this.db
-      .prepare(`UPDATE kill_switch SET halted = ?, updated_at = ? WHERE id = 1`)
-      .run(halted ? 1 : 0, this.now());
+      .prepare(`UPDATE kill_switch SET halted = ?, updated_at = ?, flips = flips + ? WHERE id = 1`)
+      .run(halted ? 1 : 0, this.now(), was === halted ? 0 : 1);
     if (was !== halted) for (const listener of this.listeners) listener(halted);
   }
 }

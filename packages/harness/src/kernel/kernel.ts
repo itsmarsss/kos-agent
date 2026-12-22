@@ -1125,7 +1125,11 @@ export class Kernel {
     this.settings = args.settings;
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
     // Every write to a chat's mode, the ones ChatModes makes on its own included, moves the chat's settings version.
-    this.modes = new ChatModes(args.settings, () => Date.now(), () => this.killSwitch.halted, (id) => this.conversations.bumpSettings(id), () => this.killSwitch.flippedAt);
+    this.modes = new ChatModes(args.settings, () => Date.now(), () => this.killSwitch.halted, {
+      written: (id) => this.conversations.bumpSettings(id),
+      flips: () => this.killSwitch.flips,
+      report: (message) => console.error(`[halt] ${message}`),
+    });
     this.modelPicks = new ModelPicks(args.settings);
     // A deleted chat's pick goes with it.
     this.conversations.onRemoved((id) => {
@@ -1141,8 +1145,9 @@ export class Kernel {
     // The kill switch ends every chat's Auto, as it ends every session, and stops every live turn: running or waiting on the owner, whose asks lapse with it.
     this.killSwitch.onChange((halted) => {
       if (!halted) return;
-      for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
+      // The turns first: nothing that follows, the modes' own bookkeeping least of all, stands between a halt and what is running.
       for (const id of [...this.stops.keys()]) this.stop(id, KILL_SWITCH_STOP);
+      for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
     });
     this.memoryWriter = args.memoryWriter;
     this.memoryRetriever = args.memoryRetriever;
