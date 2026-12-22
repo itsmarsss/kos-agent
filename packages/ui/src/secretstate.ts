@@ -13,7 +13,7 @@ export const KIND_FILTERS: readonly (readonly [KindFilter, string])[] = [
   ["all", "All"],
   ["login", "Logins"],
   ["card", "Cards"],
-  ["apikey", "API keys"],
+  ["apikey", "Keys"],
   ["note", "Notes"],
 ];
 

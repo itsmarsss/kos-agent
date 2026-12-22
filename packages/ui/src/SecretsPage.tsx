@@ -311,7 +311,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
 /** The bar's chip and details card for the vault as it stands: open, or locked with the way to open it. */
 function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => void): Pick<PageBarProps, "status" | "details"> {
   if (!status || status.state === "absent") return {};
-  const elsewhere = { label: "Its key", value: <a href={SECURITY}>Settings, Security</a> };
+  const elsewhere = { label: "Its key", value: <a className="link" href={SECURITY}>Settings, Security</a> };
   if (status.state === "ready") {
     return {
       status: { tone: "live", word: "Vault open", opensDetails: true },
