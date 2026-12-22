@@ -285,6 +285,26 @@ describe("the Memory page", () => {
     await waitFor(() => expect(rename).toHaveBeenLastCalledWith("bakery.hours.december", "bakery.hours.weekend", "project:bakery"));
   });
 
+  it("leaves the pane's edit for the claim at once when nothing was typed, and asks first when something was", async () => {
+    await page();
+    act(() => mainOf("Open 8 to 3").focus());
+    await act(async () => key("Enter"));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit the claim, its name, kind and tags" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Leave the edit?" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /^Name/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit the claim, its name, kind and tags" }));
+    fireEvent.change(screen.getByRole("textbox", { name: /^What it says/ }), { target: { value: "Open 8 to 4 on weekends in December." } });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const ask = await screen.findByRole("dialog", { name: "Leave the edit?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect((screen.getByRole("textbox", { name: /^What it says/ }) as HTMLTextAreaElement).value).toBe("Open 8 to 4 on weekends in December.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Leave the edit?" })).getByRole("button", { name: "Discard changes" }));
+    expect(screen.queryByRole("textbox", { name: /^What it says/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit the claim, its name, kind and tags" })).toBeTruthy();
+  });
+
   it("offers the Undo of a forget still in its hold after a reload, and says it was brought back", async () => {
     vi.spyOn(api, "memoryHeld").mockResolvedValue({ held: [{ hold: 12, key: "bakery.rye", scope: "global", value: "Rye flour is delivered on Mondays.", until: now + 90_000 }] });
     const restore = vi.spyOn(api, "restoreMemory").mockResolvedValue({ hold: 12, restored: 1, kept: [], moved: [] });

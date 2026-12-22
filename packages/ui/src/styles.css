@@ -5259,6 +5259,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 }
 /* The pane: the key in mono, the claim whole, where it came from and what it said before. */
 .mem-key { font-family: var(--mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.mem-leave-words { margin: 0; color: var(--muted); }
 .mem-whole { margin: 0; font-size: var(--text-md); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-note { margin: 0; font-family: var(--mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-trail { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--text-base); }

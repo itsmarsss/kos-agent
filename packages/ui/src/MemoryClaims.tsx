@@ -14,6 +14,7 @@ import {
   Row,
   RowGroup,
   RowsLoading,
+  SheetFoot,
   Tag,
   toast,
   TrashIcon,
@@ -21,6 +22,7 @@ import {
   useChoice,
   useListKeys,
   usePaneMode,
+  WarningIcon,
   When,
   type ChipOption,
   type OverflowItem,
@@ -35,7 +37,8 @@ import { claimId, claimShown, fromWords, groupBySubject, lineOf, placeWords, spl
 import { useCreateParam, useHashParam } from "./hashparams.js";
 import { DecisionBlock, SettledAndChanges } from "./memorydecide.js";
 import { fail, restore, useForget } from "./memoryforget.js";
-import { ClaimPane, leadOf, type PaneDraft } from "./memorypane.js";
+import { ClaimPane, draftChanged, leadOf, type PaneDraft } from "./memorypane.js";
+import { Modal } from "./Modal.js";
 import { NewClaim } from "./NewClaim.js";
 import { hrefFor } from "./routes.js";
 import { Select } from "./Select.js";
@@ -212,7 +215,10 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
   useEffect(() => {
     if (shown !== null && facts !== null && !paneFact) setShown(null);
   }, [shown, facts, paneFact]);
-  useEffect(() => setPaneEdit(null), [shown]);
+  useEffect(() => {
+    setPaneEdit(null);
+    setAskLeave(false);
+  }, [shown]);
 
   // The chips count what the words, the tag and the address leave, so a chip never offers more than it shows.
   const counts = useMemo(() => {
@@ -220,6 +226,9 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     return { all: base.length, pinned: base.filter((f) => f.pinned).length, preference: base.filter((f) => f.kind === "preference").length };
   }, [visible, q]);
   const decisions = only === null && query.trim() === "" && tag === null && (filter === "all" || filter === "decide") ? pending : [];
+  // On a phone, all of them over the claims push the first claim screens down: the first, and the rest as a row that shows them.
+  const decisionsShown = mode === "page" && filter !== "decide" ? decisions.slice(0, 1) : decisions;
+  const decisionsHeld = decisions.length - decisionsShown.length;
 
   /** The focus onto a row once the list is drawn again, else the list's tab stop. */
   const focusFrame = useRef(0);
@@ -243,6 +252,17 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     setShown(null);
   }, [shown, focusRow]);
   useBackCloses(paneFact !== undefined && mode !== "beside", close);
+  /*
+   * The edit is a step of its own over the claim: Back (the phone's, the page's back, Escape, Cancel) leaves it
+   * first, then the claim. Left with something typed, it asks to keep editing or to throw the changes away.
+   */
+  const [askLeave, setAskLeave] = useState(false);
+  const typed = paneEdit !== null && paneFact !== undefined && draftChanged(paneEdit, paneFact);
+  const leaveEdit = useCallback(() => {
+    if (typed) setAskLeave(true);
+    else setPaneEdit(null);
+  }, [typed]);
+  useBackCloses(paneEdit !== null && !askLeave && mode !== "beside", leaveEdit);
 
   /** Pin or unpin, each on its own; Undo flips back exactly those that flipped. */
   const setPinned = async (claims: readonly FactRow[], on: boolean, undoable = true): Promise<void> => {
@@ -590,6 +610,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
               busy={busy}
               draft={paneEdit}
               onDraft={setPaneEdit}
+              onLeaveEdit={leaveEdit}
               onSave={(d) => void savePane(paneFact, d)}
               onClose={close}
               onPin={() => void setPinned([paneFact], !paneFact.pinned)}
@@ -611,9 +632,14 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
             </EmptyState>
           )}
           {state === "no-match" && <EmptyState query={{ noun: "claims", words: query, onClear: clear }} />}
-          {decisions.map((item) => (
+          {decisionsShown.map((item) => (
             <DecisionBlock key={item.id} item={item} {...(projectNames ? { names: projectNames } : {})} onResolved={() => void reload()} />
           ))}
+          {decisionsHeld > 0 && (
+            <RowGroup label="More to decide">
+              <Row id="more-to-decide" title={`${decisionsHeld} more to decide`} lead={<WarningIcon size={15} />} tone="warn" onOpen={() => setFilter("decide")} />
+            </RowGroup>
+          )}
           {filter === "decide" && (
             <>
               {pending.length === 0 && <EmptyState variant="inline">Nothing to decide. When KOS tidies memory it settles what it is sure of and leaves here only what it is not; how sure it must be is in Settings, Memory.</EmptyState>}
@@ -659,6 +685,32 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           )}
         </div>
       </ListLayout>
+      <Modal
+        open={askLeave}
+        title="Leave the edit?"
+        size="sm"
+        onClose={() => setAskLeave(false)}
+        footer={
+          <SheetFoot
+            onCancel={() => setAskLeave(false)}
+            cancelLabel="Keep editing"
+            primary={
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => {
+                  setAskLeave(false);
+                  setPaneEdit(null);
+                }}
+              >
+                Discard changes
+              </button>
+            }
+          />
+        }
+      >
+        <p className="mem-leave-words">What you typed in this claim is not saved yet.</p>
+      </Modal>
       <NewClaim open={adding} onClose={() => setAdding(false)} onMade={(f) => {
         setAdding(false);
         void reload().then(() => {

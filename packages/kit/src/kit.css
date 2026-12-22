@@ -801,6 +801,8 @@ p.list-loading { padding: 4px 0; }
 .ask-details-why > span { color: var(--faint); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.02em; }
 .ask-details-copy { display: inline-flex; align-items: center; gap: 5px; }
 .ask-details-scroll { max-height: 240px; overflow: auto; overscroll-behavior: contain; }
+/* On a phone the page scrolls, not a box inside it that a thumb is caught in: the details grow to their length. */
+@media (max-width: 640px) { .ask-details-scroll { max-height: none; overflow: visible; } }
 .ask-fields { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: var(--text-sm); line-height: 1.45; }
 .ask-field { display: grid; grid-template-columns: minmax(4rem, max-content) minmax(0, 1fr); gap: 10px; }
 .ask-field dt { color: var(--faint); font-family: var(--mono); font-size: var(--text-xs); line-height: 1.75; }
