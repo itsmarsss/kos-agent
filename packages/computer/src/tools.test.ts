@@ -22,7 +22,7 @@ const hostPrivate = generateKeyPairSync("ed25519").privateKey;
 /** The owner speaking on a surface: what a call in that turn is under. */
 type Spoken = { surface: string; said: string };
 
-function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>; mac?: () => { device: string; app?: string } | undefined; panelChrome?: () => string | undefined; from?: Spoken; stopTurn?: (chat: string) => boolean; asksEachStep?: (chat: string) => boolean; inAuto?: (chat: string) => boolean } = {}) {
+function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>; mac?: () => { device: string; app?: string } | undefined; panelChrome?: () => string | undefined; from?: Spoken; stopTurn?: (chat: string) => boolean; asksEachStep?: (chat: string) => boolean; inAuto?: (chat: string) => boolean; audit?: (entry: { tool: string; result: string }) => void } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -74,6 +74,7 @@ function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>;
     ...(opts.stopTurn ? { stopTurn: opts.stopTurn } : {}),
     ...(opts.asksEachStep ? { asksEachStep: opts.asksEachStep } : {}),
     ...(opts.inAuto ? { inAuto: opts.inAuto } : {}),
+    ...(opts.audit ? { audit: opts.audit } : {}),
     settleMs: opts.settleMs ?? 0,
     sleep: opts.sleep ?? (async () => undefined),
   });
@@ -1057,15 +1058,82 @@ describe("a computer that indexes its screen", () => {
     expect(fake.calls.slice(before).find((c) => c.method === "pointer.click")!.params).toMatchObject({ expect: { role: "none" } });
   });
 
-  it("holds a click on something unnamed while a held control is on the screen", async () => {
+  it("holds a click on something unnamed beside a held control, and not one across the window", async () => {
     const t = setup({ inAuto: () => true });
-    const fake = t.pair("Studio MacBook", [...compose().slice(0, 4), { key: 30, tag: "button", box: { x: 600, y: 300, width: 24, height: 24 } }]);
+    const icon = (key: number, x: number, y: number): DomNode => ({ key, tag: "button", box: { x, y, width: 24, height: 24 } });
+    const fake = t.pair("Studio MacBook", [...compose().slice(0, 4), icon(30, 390, 500), icon(31, 900, 100)]);
     await t.call("computer.start", { task: "t" });
-    expect((await autoCall(t, { action: "left_click", coordinate: [610, 310] })).held).toBe(false);
+    expect((await autoCall(t, { action: "left_click", coordinate: [400, 510] })).held).toBe(false);
+    // The app puts up a sheet whose Delete is right beside the unnamed icon: the screen is read again, and the click held.
     sheet(fake);
-    const stoppedAt = await stampedCall(t, { action: "left_click", coordinate: [610, 310] }).catch((e: Error) => e.message);
+    const stoppedAt = await stampedCall(t, { action: "left_click", coordinate: [400, 510] }).catch((e: Error) => e.message);
     expect(stoppedAt).toMatch(/^Step 1 was not done: as the screen is now/);
     expect(fake.calls.some((c) => c.method === "pointer.click")).toBe(false);
+    // The icon in the far corner is no part of it.
+    await stampedCall(t, { action: "left_click", coordinate: [910, 110] });
+    expect(fake.calls.some((c) => c.method === "pointer.click")).toBe(true);
+  });
+
+  it("judges a drag by what is at each end, and sends both for the computer to check", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Down and up inside Send is a press of Send, whatever the call is said to be for.
+    expect((await autoCall(t, { action: "left_click_drag", start_coordinate: [350, 310], coordinate: [351, 310], intent: "nudge the divider" })).held).toMatch(/presses “Send”/);
+    expect((await autoCall(t, { action: "left_click_drag", start_coordinate: [30, 310], coordinate: [360, 312] })).held).toMatch(/presses “Send”/);
+    // One between harmless things goes, with what was judged at each end.
+    await stampedCall(t, { action: "left_click_drag", start_coordinate: [30, 310], coordinate: [40, 100], then: "none" });
+    expect(fake.calls.at(-1)).toMatchObject({ method: "pointer.drag", params: { expect: { from: { role: "button", name: "Attach" }, to: { role: "textbox", name: "Message" } } } });
+    // A button that moved under the end of a later drag is found by asking the computer, not the old look.
+    fake.page!.push({ key: 40, tag: "button", name: "Delete all", box: { x: 600, y: 600, width: 90, height: 28 } });
+    const stoppedAt = await stampedCall(t, { action: "left_click_drag", start_coordinate: [30, 310], coordinate: [610, 610] }).catch((e: Error) => e.message);
+    expect(stoppedAt).toMatch(/^Step 1 was not done: as the screen is now/);
+    expect(fake.calls.filter((c) => c.method === "pointer.drag")).toHaveLength(1);
+  });
+
+  it("holds typed text that presses keys: a tab, and a space on a focused button", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    expect((await autoCall(t, { action: "type", text: "\t\t " })).held).toMatch(/types a tab or a control character/);
+    expect((await autoCall(t, { action: "type", text: "hello there" })).held).toBe(false);
+    // The keyboard moves to Send between the judgment and the typing: the computer refuses the keys.
+    const { call } = await autoCall(t, { action: "type", text: "hello there" });
+    fake.page![2]!.focused = false;
+    fake.page![4]!.focused = true;
+    await expect(t.call("computer.act", call)).rejects.toThrow(/The keyboard is not where it was/);
+    // And judged with Send focused, a typed space is a press of it.
+    expect((await autoCall(t, { action: "type", text: " " })).held).toMatch(/presses “Send”/);
+  });
+
+  it("holds an approved click to what its card said, when it is the first thing done since the look", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const stamp = t.tools.get("computer.act")!.risk!.stamp!;
+    // The owner is asked about a click on Attach; while they read, Delete Draft moves under the point.
+    const call = (await stamp({ action: "left_click", coordinate: [30, 310] })) as Record<string, unknown>;
+    expect(call).toMatchObject({ target: { role: "button", name: "Attach" } });
+    fake.page![3]!.box = { x: 500, y: 500, width: 80, height: 28 };
+    fake.page![5]!.box = { x: 20, y: 300, width: 90, height: 28 };
+    const refused = await t.call("computer.act", call).catch((e: Error) => e.message);
+    expect(refused).toMatch(/^Step 1 was not done: what is there now is not what the owner approved\./);
+    expect(fake.calls.some((c) => c.method === "pointer.click")).toBe(false);
+    // Unmoved, it goes, with what was approved for the computer to check.
+    const again = (await stamp({ action: "left_click", coordinate: [510, 510] })) as Record<string, unknown>;
+    await t.call("computer.act", again);
+    expect(fake.calls.find((c) => c.method === "pointer.click")!.params).toMatchObject({ expect: { role: "button", name: "Attach" } });
+  });
+
+  it("writes a start made unasked to the audit without the screen it listed", async () => {
+    const audits: { tool: string; result: string }[] = [];
+    const at: { mac?: { device: string } } = {};
+    const t = setup({ audit: (entry) => audits.push(entry), mac: () => at.mac, from: { surface: "mac", said: "what is open?" } });
+    at.mac = { device: t.pair("Studio MacBook", compose()).id };
+    await t.call("computer.act", { action: "screenshot" });
+    const start = audits.find((a) => a.tool === "computer.start");
+    expect(start?.result).toContain("[the screen as listed: not kept]");
+    expect(start?.result).not.toMatch(/ada@example\.com|New message/);
   });
 
   it("does not let a look made to judge a step answer the owner's scroll", async () => {

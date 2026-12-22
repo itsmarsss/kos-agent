@@ -2,7 +2,7 @@ import { hasActions } from "@kos/shared";
 
 import type { Point, ScreenIndex } from "./protocol.js";
 import { elementAt, elementOf, refOf } from "./screenindex.js";
-import { clicksPoint, factsOf, needsScreen, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
+import { factsOf, needsScreen, pointsOf, readTarget, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
 
 /**
  * How computer.act's steps are judged under Auto, from what each acts on.
@@ -15,7 +15,10 @@ import { clicksPoint, factsOf, needsScreen, stepGate, type ScreenFacts, type Ste
  * as it is then: a fresh index where the last look is no longer current,
  * and the device's own word for what is at a point. And what was judged
  * goes with the step to the device (`Run.expectOf`), which acts only while
- * it still holds. The rules themselves are targetrisk.ts.
+ * it still holds. A step the owner approved is not judged again, but one
+ * that is the first thing done since the look it was approved on is held
+ * to what its card said: the approval may have taken a while. The rules
+ * themselves are targetrisk.ts.
  */
 
 /** What the judge asks of the device and keeps per chat. */
@@ -34,24 +37,26 @@ export interface KeysExpect {
 
 /** What goes to the device with a step: what it was judged to act on. */
 export interface StepExpect {
-  /** For a click at a point: what was judged to be there; role `none` for nothing listed. */
+  /** For a click at a point, and where a drag ends: what was judged to be there; role `none` for nothing listed. */
   point?: StepTarget;
+  /** Where a drag starts, the same. */
+  from?: StepTarget;
   keys?: KeysExpect;
 }
 
 /** What a step not done mid-run is told: nothing of the screen's own words, and nothing on how to get it done. */
 export const heldNowText = (index: number): string => `Step ${index + 1} was not done: as the screen is now it is a step the owner approves first, and this call was not approved for it.`;
 
+/** What an approved step that no longer lands on what its card said is told. */
+export const notApprovedText = (index: number): string => `Step ${index + 1} was not done: what is there now is not what the owner approved.`;
+
 const NOTHING_LISTED: StepTarget = { role: "none" };
+
+const same = (a: StepTarget | undefined, b: StepTarget | undefined): boolean => a?.role === b?.role && (a?.name ?? "") === (b?.name ?? "");
 
 const isStep = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
-
-function pointOf(step: Record<string, unknown>): Point | undefined {
-  const c = step.coordinate;
-  return String(step.action).endsWith("_click") && Array.isArray(c) && c.length === 2 && c.every((n) => typeof n === "number") ? { x: c[0] as number, y: c[1] as number } : undefined;
-}
 
 const spotKey = (p: Point): string => `${p.x},${p.y}`;
 
@@ -99,14 +104,18 @@ export class StepJudge {
     const step = { ...raw };
     delete step.target;
     const index = chat ? this.indexes.get(chat) : undefined;
+    delete step.origin;
     const ref = refOf(step.ref);
-    const point = pointOf(step);
     const spots = chat ? this.spots.get(chat) : undefined;
-    let target: StepTarget | undefined;
-    if (ref) target = asTarget(elementOf(index, ref));
-    else if (point && spots?.has(spotKey(point))) target = spots.get(spotKey(point));
-    else if (point) target = asTarget(elementAt(index, point));
-    return target ? { ...step, target } : step;
+    if (ref) {
+      const target = asTarget(elementOf(index, ref));
+      return target ? { ...step, target } : step;
+    }
+    for (const point of pointsOf(step)) {
+      const target = spots?.has(spotKey(point)) ? spots.get(spotKey(point)) : asTarget(elementAt(index, point));
+      if (target) step[point.field] = target;
+    }
+    return step;
   }
 
   /** A call as it is judged, asked about and run: each step's target stamped. */
@@ -125,12 +134,22 @@ export class StepJudge {
     return false;
   }
 
-  /** A run of steps about to start under Auto. */
-  begin(chat: string, actions: readonly unknown[], intent: string | undefined): StepRun {
+  /** A run of steps about to start. `auto`: under Auto, where a step runs unasked unless held; elsewhere the owner approved every one. */
+  begin(chat: string, actions: readonly unknown[], intent: string | undefined, auto: boolean): StepRun {
     const facts = factsOf(this.indexes.get(chat));
     // A step held on the look the call was judged by was the owner's to approve, and they did: it is not judged again.
-    const approved = new Set(actions.filter((step) => isStep(step) && stepGate(step, facts, intent) !== false));
+    const approved = new Set(actions.filter((step) => !auto || (isStep(step) && stepGate(step, facts, intent) !== false)));
     return new StepRun(this, chat, actions, intent, approved);
+  }
+
+  /** Whether nothing was done on the chat's screen since its last look was read. */
+  isCurrent(chat: string): boolean {
+    return this.current.has(chat);
+  }
+
+  /** The facts of the chat's last look. */
+  factsOf(chat: string): ScreenFacts | undefined {
+    return factsOf(this.indexes.get(chat));
   }
 
   /**
@@ -162,7 +181,9 @@ function asTarget(e: { role: string; name?: string } | undefined): StepTarget | 
   return e ? { role: e.role, ...(e.name ? { name: e.name } : {}) } : undefined;
 }
 
-/** One call's steps under Auto, each judged again as it comes up where its effect depends on the screen. */
+const keysOf = (facts: ScreenFacts): KeysExpect => ({ ...(facts.focused ? { focused: facts.focused } : {}), ...(facts.default ? { default: facts.default } : {}) });
+
+/** One call's steps, each judged again as it comes up where its effect depends on the screen. */
 export class StepRun {
   private readonly expects = new WeakMap<object, StepExpect>();
 
@@ -182,24 +203,49 @@ export class StepRun {
    */
   async before(index: number): Promise<string | undefined> {
     const raw = this.actions[index];
-    if (!isStep(raw) || this.approved.has(raw)) return undefined;
-    let step = raw;
+    if (!isStep(raw)) return undefined;
+    if (this.approved.has(raw)) return this.approvedStill(index, raw);
+    const step = { ...raw };
     const expect: StepExpect = {};
-    const point = clicksPoint(raw) ? pointOf(raw) : undefined;
-    if (point) {
+    const points = pointsOf(raw);
+    for (const point of points) {
       const target = await this.judge.atNow(this.chat, point);
-      step = { ...raw };
-      delete step.target;
-      if (target) step.target = target;
-      expect.point = target ?? NOTHING_LISTED;
+      delete step[point.field];
+      if (target) step[point.field] = target;
+      expect[point.field === "origin" ? "from" : "point"] = target ?? NOTHING_LISTED;
     }
     const onScreen = needsScreen(step);
-    if (!point && !onScreen) return undefined;
-    const facts = onScreen ? await this.judge.factsNow(this.chat, point !== undefined) : undefined;
+    if (!points.length && !onScreen) return undefined;
+    // What the device cannot check itself (what is beside a point, the default button under a field named by ref) is read again.
+    const facts = onScreen ? await this.judge.factsNow(this.chat, points.length > 0 || raw.ref !== undefined) : undefined;
     if (stepGate(step, facts, this.intent)) return heldNowText(index);
     // Keys go where the keyboard is: what had it, and what Return would press, are checked again as they are pressed.
-    if (facts && !point && raw.ref === undefined) expect.keys = { ...(facts.focused ? { focused: facts.focused } : {}), ...(facts.default ? { default: facts.default } : {}) };
-    if (expect.point || expect.keys) this.expects.set(raw, expect);
+    if (facts && !points.length && raw.ref === undefined) expect.keys = keysOf(facts);
+    this.expects.set(raw, expect);
+    return undefined;
+  }
+
+  /**
+   * A step the owner approved, about to go. Approving takes time, so one
+   * that is the first thing done since the look its card was written from
+   * is held to the card: a point must still hold what was stamped (where
+   * the look listed nothing there, nothing the gate would hold), and keys
+   * go with what had the keyboard then. After an earlier step the stamp is
+   * known to be old, and the owner approved the run as it was written.
+   */
+  private async approvedStill(index: number, raw: Record<string, unknown>): Promise<string | undefined> {
+    if (!this.judge.isCurrent(this.chat)) return undefined;
+    const facts = this.judge.factsOf(this.chat);
+    const expect: StepExpect = {};
+    for (const point of pointsOf(raw)) {
+      const stamped = readTarget(raw[point.field]);
+      const target = await this.judge.atNow(this.chat, point);
+      const now = { ...raw, [point.field]: target };
+      if (stamped ? !same(stamped, target) : target !== undefined && stepGate(now, facts, this.intent) !== false) return notApprovedText(index);
+      expect[point.field === "origin" ? "from" : "point"] = target ?? NOTHING_LISTED;
+    }
+    if (facts && raw.ref === undefined && !expect.point && !expect.from && needsScreen(raw)) expect.keys = keysOf(facts);
+    this.expects.set(raw, expect);
     return undefined;
   }
 

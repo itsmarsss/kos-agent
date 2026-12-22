@@ -72,9 +72,16 @@ export class FakeDevice {
       return { ok: true, result: { ...(sent ? { image } : {}), ...words, index, ...(params.picture === "never" ? {} : { digest: digestOf(JSON.stringify(this.page)) }) } };
     });
     for (const m of ["element.act", "pointer.click", "pointer.scroll"]) this.answers.set(m, (params) => this.byRef(m, params));
-    for (const m of ["session.end", "pointer.move", "pointer.drag"]) {
+    for (const m of ["session.end", "pointer.move"]) {
       this.answers.set(m, () => ({ ok: true, result: { cursor: { x: 1, y: 2 } } }));
     }
+    // A drag KOS judged is made only while both its ends still hold what was judged, as a click is.
+    this.answers.set("pointer.drag", (params) => {
+      const expect = params.expect as { from?: unknown; to?: unknown } | undefined;
+      const at = (p: unknown): ReturnType<typeof controlAt> => controlAt(this.page ?? [], p as { x: number; y: number });
+      const holds = !expect || ((expect.from === undefined || sameControl(at(params.from), expect.from)) && (expect.to === undefined || sameControl(at(params.to), expect.to)));
+      return holds ? { ok: true, result: { cursor: { x: 1, y: 2 } } } : { ok: false, code: "stale", message: "What is at that point is not what it was when you looked." };
+    });
     // Keys KOS judged by what had the keyboard are pressed only while that still holds, as on the Mac.
     for (const m of ["keys.type", "keys.press"]) {
       this.answers.set(m, (params) => {

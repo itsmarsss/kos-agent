@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScreenIndex } from "./protocol.js";
-import { TARGET_GATES, clicksPoint, factsOf, menuItemOf, needsScreen, readTarget, spoken, stepGate, type ScreenFacts } from "./targetrisk.js";
+import { TARGET_GATES, factsOf, menuItemOf, needsScreen, pointsOf, readTarget, spoken, stepGate, type ScreenFacts } from "./targetrisk.js";
 
 const frame = { x: 0, y: 0, width: 10, height: 10 };
 const press = (name: string, role = "button", intent?: string, facts?: ScreenFacts): string | false => stepGate({ action: "left_click", ref: "@e1", target: { role, name } }, facts, intent);
@@ -57,11 +57,20 @@ describe("a press, judged by what is pressed", () => {
     expect(press("Message", "textbox", "send the email")).toBe(false);
   });
 
-  it("holds a click on something unread while a gated control is on the screen", () => {
-    const withSend: ScreenFacts = { payment: false, gated: { role: "button", name: "Send" } };
-    expect(stepGate({ action: "left_click", coordinate: [5, 5] }, withSend, "open the menu")).toBe("clicks something KOS could not read, with “Send” on the screen");
-    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "button" } }, withSend, undefined)).toMatch(/could not read, with “Send”/);
-    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "arrow.up" } }, withSend, undefined)).toMatch(/could not read/);
+  it("holds a click on something unread right beside a gated control, not for one across the window", () => {
+    const send = { target: { role: "button", name: "Send" }, frame: { x: 100, y: 100, width: 80, height: 24 }, grouped: false };
+    const withSend: ScreenFacts = { payment: false, gated: [send] };
+    // Within a few points of Send: this may be part of it.
+    expect(stepGate({ action: "left_click", coordinate: [90, 110] }, withSend, "open the menu")).toBe("clicks something KOS could not read, beside “Send”");
+    expect(stepGate({ action: "left_click", coordinate: [200, 130], target: { role: "button" } }, withSend, undefined)).toMatch(/could not read, beside “Send”/);
+    expect(stepGate({ action: "left_click", coordinate: [110, 150], target: { role: "button", name: "arrow.up" } }, withSend, undefined)).toMatch(/could not read/);
+    // A toolbar's Send does not hold a click on a canvas far below it.
+    expect(stepGate({ action: "left_click", coordinate: [400, 500] }, withSend, "open the menu")).toBe(false);
+    expect(stepGate({ action: "left_click", coordinate: [400, 500], target: { role: "button" } }, withSend, undefined)).toBe(false);
+    // In an open dialog or menu that offers one, a click on nothing listed is held wherever it is; on an unnamed control, only beside it.
+    const inSheet: ScreenFacts = { payment: false, gated: [{ ...send, grouped: true }] };
+    expect(stepGate({ action: "left_click", coordinate: [400, 500] }, inSheet, undefined)).toMatch(/beside “Send”/);
+    expect(stepGate({ action: "left_click", coordinate: [400, 500], target: { role: "checkbox" } }, inSheet, undefined)).toBe(false);
     expect(stepGate({ action: "left_click", coordinate: [5, 5] }, { payment: false }, "open the menu")).toBe(false);
     // What is read is judged by what it is.
     expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "Attach" } }, withSend, undefined)).toBe(false);
@@ -173,7 +182,7 @@ describe("a key, judged by what it would press", () => {
   it("holds Command-Delete in a dialog that offers a gated button, even from its text field", () => {
     const saving: ScreenFacts = { payment: false, focused: { role: "textbox", name: "Save As" }, dialogGated: { role: "button", name: "Delete" } };
     expect(key("cmd+backspace", saving)).toBe("presses Command-Delete with “Delete” in an open dialog");
-    expect(key("cmd+backspace", { payment: false, focused: { role: "textbox", name: "Save As" }, gated: { role: "button", name: "Delete" } })).toBe(false);
+    expect(key("cmd+backspace", { payment: false, focused: { role: "textbox", name: "Save As" }, gated: [{ target: { role: "button", name: "Delete" }, grouped: false }] })).toBe(false);
   });
 
   it("holds Command-Return always", () => {
@@ -203,9 +212,11 @@ describe("a key, judged by what it would press", () => {
 describe("what never asks", () => {
   it("lets looks, moves, scrolls, waits and plain typing through", () => {
     const paying: ScreenFacts = { payment: true, default: { role: "button", name: "Pay" } };
-    for (const step of [{ action: "screenshot" }, { action: "zoom", region: [0, 0, 5, 5] }, { action: "wait", duration: 2 }, { action: "mouse_move", coordinate: [1, 1] }, { action: "scroll", scroll_direction: "down" }, { action: "scroll_to", ref: "@e1" }, { action: "focus", ref: "@e1" }, { action: "left_click_drag", start_coordinate: [1, 1], coordinate: [2, 2] }, { action: "fill", ref: "@e1", text: "4242" }]) {
+    for (const step of [{ action: "screenshot" }, { action: "zoom", region: [0, 0, 5, 5] }, { action: "wait", duration: 2 }, { action: "mouse_move", coordinate: [1, 1] }, { action: "scroll", scroll_direction: "down" }, { action: "scroll_to", ref: "@e1" }, { action: "focus", ref: "@e1" }, { action: "fill", ref: "@e1", text: "4242" }]) {
       expect(stepGate(step, paying, "pay and send and delete"), step.action).toBe(false);
     }
+    // A drag puts the button down and up, so it is a click's to answer for.
+    expect(stepGate({ action: "left_click_drag", start_coordinate: [1, 1], coordinate: [2, 2] }, paying, "pay and send and delete")).toBe("a drag that places an order or pays");
   });
 
   it("reads a malformed step as nothing known, never as safe to press", () => {
@@ -231,14 +242,14 @@ describe("the screen's facts", () => {
 
   it("reads the default button and what has focus", () => {
     const facts = factsOf(index([{ ref: "e1", role: "textbox", name: "To", states: ["focused"], frame }, { ref: "e2", role: "button", name: "Send", states: ["default"], frame }]));
-    expect(facts).toEqual({ payment: false, default: { role: "button", name: "Send" }, focused: { role: "textbox", name: "To" }, gated: { role: "button", name: "Send" } });
+    expect(facts).toEqual({ payment: false, default: { role: "button", name: "Send" }, focused: { role: "textbox", name: "To" }, gated: [{ target: { role: "button", name: "Send" }, frame, grouped: false }] });
   });
 
   it("notes a control that would be held, and one in an open dialog apart", () => {
     const facts = factsOf(index([{ ref: "e1", role: "button", name: "Attach", frame }, { ref: "e2", role: "button", name: "Send", frame }, { ref: "e3", role: "button", name: "Don’t Save", dialog: "Save changes?", frame }, { ref: "e4", role: "textbox", name: "Delete me", frame }]));
-    expect(facts?.gated).toEqual({ role: "button", name: "Send" });
+    expect(facts?.gated).toEqual([{ target: { role: "button", name: "Send" }, frame, grouped: false }, { target: { role: "button", name: "Don’t Save" }, frame, grouped: true }]);
     expect(facts?.dialogGated).toEqual({ role: "button", name: "Don’t Save" });
-    expect(factsOf(index([{ ref: "e1", role: "button", name: "Attach", frame }]))).toEqual({ payment: false });
+    expect(factsOf(index([{ ref: "e1", role: "button", name: "Attach", frame }]))).toEqual({ payment: false, gated: [] });
   });
 
   it("knows nothing of a screen with no index, or a hidden app's", () => {
@@ -258,10 +269,47 @@ describe("what a run looks at again before it goes on", () => {
     for (const text of ["ret", "KP_Enter", "space", "win+backspace", "Super_L+Delete"]) expect(needsScreen({ action: "key", text }), text).toBe(true);
     // One it cannot read is held when the call is judged; there is nothing to look at again.
     expect(needsScreen({ action: "key", text: "hyper+Return" })).toBe(false);
-    expect(clicksPoint({ action: "left_click", coordinate: [1, 2] })).toBe(true);
-    expect(clicksPoint({ action: "left_click", ref: "@e1" })).toBe(false);
-    expect(clicksPoint({ action: "mouse_move", coordinate: [1, 2] })).toBe(false);
+    expect(pointsOf({ action: "left_click", coordinate: [1, 2] })).toEqual([{ field: "target", x: 1, y: 2 }]);
+    expect(pointsOf({ action: "left_click", ref: "@e1" })).toEqual([]);
+    expect(pointsOf({ action: "mouse_move", coordinate: [1, 2] })).toEqual([]);
+    expect(pointsOf({ action: "left_click_drag", start_coordinate: [1, 2], coordinate: [3, 4] })).toEqual([{ field: "origin", x: 1, y: 2 }, { field: "target", x: 3, y: 4 }]);
     expect(needsScreen({ action: "type", text: "x" })).toBe(false);
+    // Typed where the keyboard is, a space is the Space key; by ref the field takes the keyboard first.
+    expect(needsScreen({ action: "type", text: "a b" })).toBe(true);
+    expect(needsScreen({ action: "type", ref: "@e1", text: "a b" })).toBe(false);
+  });
+
+  it("reads typed text as the keys it presses", () => {
+    const onSend: ScreenFacts = { payment: false, focused: { role: "button", name: "Send" } };
+    const inField: ScreenFacts = { payment: false, focused: { role: "textbox", name: "Message" }, default: { role: "button", name: "Send" } };
+    // A space typed onto a button presses it.
+    expect(stepGate({ action: "type", text: " " }, onSend, undefined)).toMatch(/presses “Send”/);
+    expect(stepGate({ action: "type", text: "hello there" }, onSend, undefined)).toMatch(/presses “Send”/);
+    expect(stepGate({ action: "type", text: "hello there" }, inField, undefined)).toBe(false);
+    // A tab moves the keyboard to whatever is next, and any other control character is a key of its own: held, by ref or not.
+    for (const text of ["\t\t ", "a\tb", "x\u001b", "\u0003"]) {
+      expect(stepGate({ action: "type", text }, inField, undefined), JSON.stringify(text)).toMatch(/types a tab or a control character/);
+      expect(stepGate({ action: "fill", ref: "@e2", text, target: { role: "textbox", name: "Message" } }, inField, undefined)).toMatch(/types a tab/);
+    }
+    // A line break typed by ref lands in that field: Return there presses the default button, whatever had the keyboard before.
+    const elsewhere: ScreenFacts = { payment: false, focused: { role: "button", name: "Attach" }, default: { role: "button", name: "Send" } };
+    expect(stepGate({ action: "type", text: "hi\n" }, elsewhere, undefined)).toBe(false);
+    expect(stepGate({ action: "type", ref: "@e2", text: "hi\n" }, elsewhere, undefined)).toMatch(/presses “Send”/);
+  });
+
+  it("judges a drag as a click at each end", () => {
+    const drag = (origin: unknown, target: unknown, facts?: ScreenFacts, intent?: string): string | false =>
+      stepGate({ action: "left_click_drag", start_coordinate: [10, 10], coordinate: [11, 10], ...(origin ? { origin } : {}), ...(target ? { target } : {}) }, facts, intent);
+    const send = { role: "button", name: "Send" };
+    // Down and up on one button is a press of it.
+    expect(drag(send, send)).toMatch(/presses “Send”/);
+    expect(drag({ role: "row", name: "report.pdf" }, { role: "button", name: "Move to Trash" })).toMatch(/presses “Move to Trash”/);
+    expect(drag(send, undefined)).toMatch(/presses “Send”/);
+    expect(drag({ role: "slider", name: "Volume" }, { role: "slider", name: "Volume" })).toBe(false);
+    expect(drag({ role: "textbox", name: "Message" }, { role: "textbox", name: "Message" }, undefined, "send it")).toBe(false);
+    expect(drag(undefined, undefined, undefined, "delete the file")).toMatch(/said to delete/);
+    expect(drag(undefined, undefined, { payment: false, gated: [{ target: send, frame: { x: 0, y: 0, width: 40, height: 20 }, grouped: false }] })).toMatch(/beside “Send”/);
+    expect(needsScreen({ action: "left_click_drag", start_coordinate: [1, 1], coordinate: [2, 2] })).toBe(true);
   });
 });
 

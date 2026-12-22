@@ -1,5 +1,5 @@
 import { keyParts } from "./keynames.js";
-import type { IndexElement, ScreenIndex } from "./protocol.js";
+import type { IndexElement, Region, ScreenIndex } from "./protocol.js";
 
 /**
  * What a step on a computer's screen would do, judged from what it acts on.
@@ -114,10 +114,38 @@ export interface ScreenFacts {
   default?: StepTarget;
   /** What has the keyboard. */
   focused?: StepTarget;
-  /** A control on the screen a press of which would be held: what a click on something unread might be. */
-  gated?: StepTarget;
-  /** The same, in an open dialog or sheet: what a key there might answer. */
+  /** The controls on the screen a press of which would be held: what a click on something unread beside one might be. */
+  gated?: readonly GatedControl[];
+  /** The first of them in an open dialog or sheet: what a key there might answer. */
   dialogGated?: StepTarget;
+}
+
+/** A control a press of which would be held, and where it is. */
+export interface GatedControl {
+  target: StepTarget;
+  frame?: Region;
+  /** In an open dialog, sheet or menu: a small place where anything unread may be part of it. */
+  grouped: boolean;
+}
+
+/** A point of the screen, in the session's space. */
+interface Spot {
+  x: number;
+  y: number;
+}
+
+/** How near a held control a click on something unread is taken to be a click on it, in points of the session's space. */
+const NEAR = 48;
+
+/** How far a point is from a frame: 0 inside it. */
+function gap(p: Spot, f: Region): number {
+  return Math.hypot(Math.max(f.x - p.x, 0, p.x - (f.x + f.width)), Math.max(f.y - p.y, 0, p.y - (f.y + f.height)));
+}
+
+/** A step's point by the field that holds it; undefined for none. */
+function spotIn(step: Record<string, unknown>, field: "coordinate" | "start_coordinate"): Spot | undefined {
+  const c = step[field];
+  return Array.isArray(c) && c.length === 2 && typeof c[0] === "number" && typeof c[1] === "number" ? { x: c[0], y: c[1] } : undefined;
 }
 
 const asTarget = (e: IndexElement): StepTarget => ({ role: e.role, ...(e.name ? { name: e.name } : {}) });
@@ -140,7 +168,7 @@ export function factsOf(index: ScreenIndex | undefined): ScreenFacts | undefined
     payment: controls.some((e) => TEXT_ROLES.has(e.role) && PAYMENT_FIELD.test(e.name ?? "")),
     ...(standing ? { default: standing } : {}),
     ...(focused ? { focused } : {}),
-    ...(gated[0] ? { gated: asTarget(gated[0]) } : {}),
+    gated: gated.map((e) => ({ target: asTarget(e), ...(e.frame ? { frame: e.frame } : {}), grouped: e.dialog !== undefined || e.menu !== undefined })),
     ...(inDialog ? { dialogGated: asTarget(inDialog) } : {}),
   };
 }
@@ -185,15 +213,22 @@ function intentGate(intent: string | undefined): string | false {
   return false;
 }
 
-/** Why a click on something with no name to judge is held: a control that would be held is on the same screen, and this may be it. */
-function nearGate(facts: ScreenFacts | undefined): string | false {
-  return facts?.gated ? `clicks something KOS could not read, with ${quoted(facts.gated.name ?? "")} on the screen` : false;
+/**
+ * Why a click on something with no name to judge is held: a control that
+ * would be held is right beside the point, and this may be part of it; or
+ * the click lands on nothing listed while a dialog, sheet or menu that
+ * offers one is open. A held control elsewhere in the window (a toolbar's
+ * Share or Reply) holds nothing.
+ */
+function nearGate(target: StepTarget | undefined, at: Spot | undefined, facts: ScreenFacts | undefined): string | false {
+  const beside = facts?.gated?.find((g) => (at !== undefined && g.frame !== undefined && gap(at, g.frame) <= NEAR) || (target === undefined && g.grouped));
+  return beside ? `clicks something KOS could not read, beside ${quoted(beside.target.name ?? "")}` : false;
 }
 
 /** Why a click is held by what it lands on. */
-function clickGate(target: StepTarget | undefined, facts: ScreenFacts | undefined, intent: string | undefined): string | false {
-  // Nothing listed there, or a control with no name: the intent, and what else is on the screen, are all there is.
-  if (!target || (mute(target) && !TEXT_ROLES.has(target.role))) return intentGate(intent) || nearGate(facts);
+function clickGate(target: StepTarget | undefined, at: Spot | undefined, facts: ScreenFacts | undefined, intent: string | undefined): string | false {
+  // Nothing listed there, or a control with no name: the intent, and what is beside it, are all there is.
+  if (!target || (mute(target) && !TEXT_ROLES.has(target.role))) return intentGate(intent) || nearGate(target, at, facts);
   const held = pressGate(target, facts);
   if (held) return held;
   // A click in a field puts the caret. Any other control that is not a button (a row, a tick), and a name with no
@@ -218,12 +253,21 @@ interface Keys {
   space: boolean;
   /** Command with Delete, either way. */
   deletes: boolean;
+  /** Typed text with a tab or another control character: the device types each as the key it is. */
+  control: boolean;
 }
+
+/** A tab, and any control character that is not a line break: typed, each is a key that moves the keyboard or acts. */
+const CONTROL_KEYS = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/;
 
 function keysIn(step: Record<string, unknown>): Keys {
   const action = String(step["action"] ?? "");
-  const none = { unread: false, returns: false, command: false, space: false, deletes: false };
-  if (action === "type" || action === "fill") return { ...none, returns: typeof step["text"] === "string" && /[\r\n]/.test(step["text"]) };
+  const none = { unread: false, returns: false, command: false, space: false, deletes: false, control: false };
+  if (action === "type" || action === "fill") {
+    const text = typeof step["text"] === "string" ? step["text"] : "";
+    // Typed where the keyboard already is, a space is the Space key: on a button it presses it. By ref the field takes the keyboard first.
+    return { ...none, returns: /[\r\n]/.test(text), control: CONTROL_KEYS.test(text), space: step["ref"] === undefined && text.includes(" ") };
+  }
   if (action !== "key") return none;
   const parts = keyParts(step["text"]);
   if (!parts) return { ...none, unread: true };
@@ -235,6 +279,7 @@ function keysIn(step: Record<string, unknown>): Keys {
     command,
     space: key === "space" && !command && !parts.includes("ctrl") && !parts.includes("alt"),
     deletes: command && (key === "backspace" || key === "delete"),
+    control: false,
   };
 }
 
@@ -246,15 +291,33 @@ function keysIn(step: Record<string, unknown>): Keys {
 export function needsScreen(step: Record<string, unknown>): boolean {
   const keys = keysIn(step);
   if (keys.returns || keys.space || keys.deletes) return true;
-  if (!String(step["action"] ?? "").endsWith("_click")) return false;
+  const action = String(step["action"] ?? "");
+  const unread = (target: StepTarget | undefined): boolean => !target || (mute(target) && !TEXT_ROLES.has(target.role));
+  if (action === DRAG) return unread(readTarget(step["origin"])) || unread(readTarget(step["target"]));
+  if (!action.endsWith("_click")) return false;
   const target = readTarget(step["target"]);
-  if (!target || mute(target)) return !target || !TEXT_ROLES.has(target.role);
-  return PRESSABLE.has(target.role) && SUBMITS.test(spoken(target.name));
+  if (unread(target)) return true;
+  return target !== undefined && PRESSABLE.has(target.role) && SUBMITS.test(spoken(target.name));
 }
 
-/** Whether a step is a click at a point rather than on a ref: judged by what the device says is there. */
-export function clicksPoint(step: Record<string, unknown>): boolean {
-  return String(step["action"] ?? "").endsWith("_click") && step["ref"] === undefined && Array.isArray(step["coordinate"]);
+/** A drag: the button goes down at one point and up at another, which on one control is a click on it. */
+const DRAG = "left_click_drag";
+
+/** Where a step puts the pointer down or lets it up at a point of its own, by the field its target is stamped in. */
+export interface StepPoint {
+  /** `target` for where a click lands and a drag ends; `origin` for where a drag starts. */
+  field: "target" | "origin";
+  x: number;
+  y: number;
+}
+
+/** The points a step clicks or drags between, rather than a ref: each judged by what the device says is there. */
+export function pointsOf(step: Record<string, unknown>): StepPoint[] {
+  const action = String(step["action"] ?? "");
+  if (step["ref"] !== undefined || !(action.endsWith("_click") || action === DRAG)) return [];
+  const end = spotIn(step, "coordinate");
+  const start = action === DRAG ? spotIn(step, "start_coordinate") : undefined;
+  return [...(start ? [{ field: "origin" as const, ...start }] : []), ...(end ? [{ field: "target" as const, ...end }] : [])];
 }
 
 /**
@@ -268,14 +331,21 @@ export function stepGate(step: Record<string, unknown>, facts: ScreenFacts | und
     // A click said to pay is held whatever it lands on: the first rule this gate had, kept.
     if (INTENT_PAYS.test(intent ?? "")) return "a click that places an order or pays";
     if (action === "pick") return pressGate({ role: "menuitem", name: menuItemOf(step["text"]) }, facts);
-    return clickGate(readTarget(step["target"]), facts, intent);
+    return clickGate(readTarget(step["target"]), spotIn(step, "coordinate"), facts, intent);
+  }
+  if (action === DRAG) {
+    // The button goes down and up: each end is judged as a click there is.
+    if (INTENT_PAYS.test(intent ?? "")) return "a drag that places an order or pays";
+    return clickGate(readTarget(step["origin"]), spotIn(step, "start_coordinate"), facts, intent) || clickGate(readTarget(step["target"]), spotIn(step, "coordinate"), facts, intent);
   }
   const keys = keysIn(step);
   if (keys.unread) return "presses keys KOS could not read, so it cannot tell what they do";
+  if (keys.control) return "types a tab or a control character, which moves the keyboard or presses what has it";
   if (keys.returns) {
     if (keys.command) return "presses Command-Return, which sends or submits in most apps";
     if (facts?.payment) return "presses Return on a form with payment fields";
-    const pressed = facts?.focused && PRESSABLE.has(facts.focused.role) ? facts.focused : facts?.default;
+    // Typed by ref, the line break lands in that field, where Return presses the default button whatever had the keyboard before.
+    const pressed = step["ref"] === undefined && facts?.focused && PRESSABLE.has(facts.focused.role) ? facts.focused : facts?.default;
     return (pressed ? pressGate(pressed, facts) : false) || intentGate(intent);
   }
   // Space presses the button with the keyboard, as Return does; anywhere else it types or scrolls.

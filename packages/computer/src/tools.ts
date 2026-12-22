@@ -526,7 +526,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const record = (result: string, isError: boolean): void => deps.audit?.({ tool, args: { ...args, unasked: true }, result, isError, riskTier: "safe" });
     try {
       const done = await work();
-      record(typeof done === "string" ? done : done && typeof done === "object" && "text" in done ? String((done as { text: unknown }).text) : "started", false);
+      // What the audit keeps of a start is that it started, never the screen its first look listed.
+      record(withoutScreen(typeof done === "string" ? done : done && typeof done === "object" && "text" in done ? String((done as { text: unknown }).text) : "started"), false);
       return done;
     } catch (err) {
       record(err instanceof Error ? err.message : String(err), true);
@@ -850,8 +851,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const signal = turnStop.getStore();
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
-    // Under Auto, on a computer that indexes its screen, each step is judged again as it comes up (stepjudge.ts).
-    const judged = deps.inAuto?.(chat) === true && indexed(chat) ? judge.begin(chat, actions, intent) : undefined;
+    // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
+    const judged = indexed(chat) ? judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true) : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
       return held ? `${held}${await listedNow(chat).catch(() => "")}` : undefined;
@@ -1216,7 +1217,9 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       case "left_click_drag": {
         const from = pair(input.start_coordinate, "start_coordinate");
         if (!from || !at) throw new Error("left_click_drag needs start_coordinate and coordinate");
-        await call("pointer.drag", { from: inSpace(session, from, "start_coordinate"), to: inSpace(session, at, "coordinate") });
+        // A drag is a press at one end and a release at the other: what each was judged to land on goes with it.
+        const ends = { ...(expect.from ? { from: expect.from } : {}), ...(expect.point ? { to: expect.point } : {}) };
+        await call("pointer.drag", { from: inSpace(session, from, "start_coordinate"), to: inSpace(session, at, "coordinate"), ...(expect.from || expect.point ? { expect: ends } : {}) });
         return `Dragged from (${from.x}, ${from.y}) to (${at.x}, ${at.y}).`;
       }
       case "scroll": {

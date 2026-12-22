@@ -81,6 +81,9 @@ export async function fakeMac({ root, kos, chrome, deskUrl, hidden = ["1Password
         await mouse("mouseMoved", p.x, p.y);
         return { cursor: { x: p.x, y: p.y } };
       case "pointer.drag":
+        // Each end is held to what KOS judged to be there, as a click is.
+        await words.point({ ...p.from, expect: p.expect?.from });
+        await words.point({ ...p.to, expect: p.expect?.to });
         await mouse("mousePressed", p.from.x, p.from.y);
         await mouse("mouseMoved", p.to.x, p.to.y);
         await mouse("mouseReleased", p.to.x, p.to.y);
