@@ -371,8 +371,9 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +
             "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit. " +
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
-            "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow, and then for what " +
-            "you expect, {wait: {text}}, rather than a number. Put a whole sequence you can foresee in one call: every field of a " +
+            "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow: for what you " +
+            "expect, {wait: {text}}, or {wait: ms}, which is the most to wait: it ends as soon as the page has changed and gone still, " +
+            "and says which. Put a whole sequence you can foresee in one call: every field of a " +
             "form and then its submit, or answer, then submit, then next. The run stops at a step that fails and says so, so " +
             "nothing is gained by looking in between. A click the page covers (a bar at its edge, a banner) is tried with the target in the middle of " +
             "the view and on other parts of it; only one covered everywhere is refused, naming what is in the way. Steps that only " +

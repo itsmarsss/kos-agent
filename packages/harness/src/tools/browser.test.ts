@@ -290,7 +290,7 @@ describe("browser.act", () => {
     expect(def.description).toMatch(/`intent`/);
     expect(registry.classify("browser.act", { intent: "wait for it", actions: [{ wait: 5 }] }).tier).toBe("safe");
     const result = await registry.execute("browser.act", { intent: "wait for it", actions: [{ wait: 5 }], then: "none" });
-    expect(result.content).toBe("Done: waited 5ms.");
+    expect(result.content).toBe("Done: waited 0.0s: nothing on the page changed.");
   });
 
   it("sends the picture after a run only when the page changed since the chat's last one, the index either way", async () => {
@@ -337,7 +337,7 @@ describe("browser.act", () => {
       expect(registry.classify("browser.act", { [key]: [{ wait: 5 }, { scroll: "down" }] }).tier).toBe("safe");
       expect(registry.classify("browser.act", { [key]: [{ wait: 5 }, { click: "@e1" }] }).tier).toBe("risky");
       expect(registry.classify("browser.act", { [key]: [] }).tier).toBe("risky");
-      expect((await registry.execute("browser.act", { [key]: [{ wait: 5 }], then: "none" })).content).toBe("Done: waited 5ms.");
+      expect((await registry.execute("browser.act", { [key]: [{ wait: 5 }], then: "none" })).content).toBe("Done: waited 0.0s: nothing on the page changed.");
     }
     expect(registry.classify("browser.act", { actions: [{ wait: 5 }], steps: [{ wait: 5 }] }).tier).toBe("risky");
     expect((await registry.execute("browser.act", { actions: [{ wait: 5 }], steps: [{ wait: 5 }] })).content).toMatch(/not with `steps`/);
@@ -349,7 +349,7 @@ describe("browser.act", () => {
     const { registry, ready, script } = harness({ mine: () => (scrolled() ? ["T1", "T2"] : ["T1"]) });
     await ready;
     const result = await registry.execute("browser.act", { steps: [{ wait: 5 }, { scroll: "down" }], then: "none" });
-    expect(result.content).toBe("Done: waited 5ms; scrolled down.\nIt opened a tab, T2; browser.use_tab works there.");
+    expect(result.content).toBe("Done: waited 0.0s: nothing on the page changed; scrolled down.\nIt opened a tab, T2; browser.use_tab works there.");
   });
 
   it("refuses a malformed step before running any, and says where a failed run stopped and what the page offers", async () => {
@@ -361,7 +361,7 @@ describe("browser.act", () => {
     await registry.execute("browser.look", {});
     const failed = await registry.execute("browser.act", { steps: [{ wait: 1 }, { click: "@e9" }] });
     expect(failed.isError).toBe(true);
-    expect(failed.content).toContain("Done: waited 1ms. Step 2 (click) failed: there is no @e9 on this page");
+    expect(failed.content).toContain("Done: waited 0.0s: nothing on the page changed. Step 2 (click) failed: there is no @e9 on this page");
     expect(plain(failed.content)).toContain('The page now offers:\ntextbox "Search" @e1\nbutton "Go" @e2');
   });
 });

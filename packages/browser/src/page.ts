@@ -175,6 +175,18 @@ const TYPED_MS = 400;
 /** The most one look for what a wait waits for may take. */
 const PROBE_MS = 3_000;
 /**
+ * A wait of some milliseconds ends early once the page has changed and then
+ * gone still, with nothing it waits on still coming. Still is the most of
+ * these, longer than a counter that ticks each second, until the page has
+ * changed three times since the wait began; then half as long again as its
+ * longest pause between changes (inpage.changedThenStill), the least of
+ * these at least. So a job that reports its progress is waited out to its
+ * end, and little longer.
+ */
+const CHANGED_STILL_MS = { least: 300, most: 1_200 } as const;
+/** How long the page is watched for that in one go, before the tab is asked again. */
+const WATCH_MS = 2_000;
+/**
  * Steps that pay that floor: one of these next, the floor is left to it. A
  * pick or a tick between pays none, so the typing before it pays its own.
  */
@@ -1694,15 +1706,13 @@ export class Page {
   }
 
   private async wait(what: Extract<Step, { wait: unknown }>["wait"]): Promise<string> {
-    if (typeof what === "number") {
-      await this.pause(what);
-      return `waited ${what}ms`;
-    }
+    if (typeof what === "number") return this.waitForChange(what);
     const [kind, value] = "text" in what ? (["text", what.text] as const) : "selector" in what ? (["selector", what.selector] as const) : (["gone", what.gone] as const);
     this.refsOnly(`waiting for ${kind === "selector" ? value : "words"}`);
     const check = `(${inpage.present.toString()})(${JSON.stringify(kind)}, ${JSON.stringify(value)})`;
     const limit = what.ms ?? WAIT_FOR_MS;
-    const end = this.now() + limit;
+    const began = this.now();
+    const end = began + limit;
     while (this.now() < end) {
       // Each probe bounded by what is left, so a page slow to answer does not carry the wait past its grant.
       // A probe that timed out is asked again; one that failed otherwise (no world of KOS's, a selector that will not parse) is said, not waited out.
@@ -1713,10 +1723,57 @@ export class Page {
         }
         throw err;
       });
-      if (there) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
+      if (there) return `"${value}" ${kind === "gone" ? "went" : "appeared"} after ${seconds(this.now() - began)}`;
       await this.pause(200);
     }
     throw new Error(`waited ${limit / 1000}s and ${JSON.stringify(value)} ${kind === "gone" ? "is still there" : "never appeared"}`);
+  }
+
+  /**
+   * A wait of at most `capMs`, over as soon as the page has changed and gone
+   * still (CHANGED_STILL_MS) with no request it waits on open: what the wait
+   * was for has come, and the rest of the time is the owner's. A new document
+   * is a change. Says which it was: changed and still, still changing at the
+   * end, or never changed. Where KOS has no world of its own to watch from,
+   * the time is waited out.
+   */
+  private async waitForChange(capMs: number): Promise<string> {
+    const began = this.now();
+    const end = began + capMs;
+    let loader = this.life.loader;
+    let from: number | null = null;
+    let changed = false;
+    let moved = false;
+    while (this.now() < end) {
+      if (this.life.loader !== loader) {
+        loader = this.life.loader;
+        from = null;
+        changed = moved = true;
+      }
+      const watch = Math.max(1, Math.min(WATCH_MS, end - this.now()));
+      type Watched = Awaited<ReturnType<typeof inpage.changedThenStill>>;
+      const seen: Watched | "blind" | undefined = await this.probe<Watched>(`(${inpage.changedThenStill.toString()})(${String(from)}, ${String(changed)}, ${CHANGED_STILL_MS.least}, ${CHANGED_STILL_MS.most}, ${watch})`, watch + PROBE_MS).catch((err: unknown) => {
+        if (err instanceof Stopped) throw err;
+        if (!retryable(err)) return "blind" as const;
+        if (err instanceof Error && /context/i.test(err.message)) this.forgetWorld(this.mainFrame);
+        return undefined;
+      });
+      if (seen === "blind") {
+        await this.pause(Math.max(0, end - this.now()));
+        return `waited ${capMs}ms`;
+      }
+      if (!seen) {
+        await this.pause(Math.min(200, Math.max(0, end - this.now())));
+        continue;
+      }
+      from = seen.from;
+      changed ||= seen.changed;
+      if (changed && seen.still && this.life.loader === loader) {
+        if (!this.requesting(began)) return `waited ${seconds(this.now() - began)}: ${moved ? "a new page loaded" : "the page changed"} and went still`;
+        await this.waitUntil(() => !this.requesting(began), Math.max(0, Math.min(end - this.now(), WATCH_MS)));
+      }
+    }
+    return `waited ${seconds(capMs)}: ${changed ? "the page was still changing at the end" : "nothing on the page changed"}`;
   }
 
   // The parts.
@@ -2269,6 +2326,11 @@ export class Page {
       }),
     );
   }
+}
+
+/** A length of time as a step says it: "1.4s". */
+function seconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
 }
 
 /** Lists of values as one, each text once. */

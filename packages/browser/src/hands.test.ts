@@ -115,6 +115,19 @@ describe("a run of steps", () => {
       expect(limits).toEqual([15_000, 15_000, 15_000, 15_000]);
     });
 
+    it("draws a wait of some milliseconds from the same budget, hands the page what it was granted and says when that was less", async () => {
+      vi.useFakeTimers();
+      const granted: number[] = [];
+      const { tab } = fakeTab(["http://shop.test/1"], (_signal, step) => {
+        const ms = (step as { wait: number }).wait;
+        granted.push(ms);
+        vi.advanceTimersByTime(ms);
+      });
+      const seen = await act(tab, [{ wait: 30_000 }, { wait: 30_000 }, { wait: 30_000 }] as never[], "none");
+      expect(granted).toEqual([30_000, 30_000, 0]);
+      expect(seen.text).toContain("(one call waits at most 60s in all)");
+    });
+
     it("gives back what a wait for the page did not use", async () => {
       const limits: number[] = [];
       const { tab } = fakeTab(["http://shop.test/1"], (_signal, step) => void limits.push((step as { wait: { ms: number } }).wait.ms));

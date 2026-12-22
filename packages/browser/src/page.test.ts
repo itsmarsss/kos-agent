@@ -26,6 +26,84 @@ const HISTORY = { currentIndex: 0, entries: [{ id: 1, url: "https://shop.example
 const NOTHING = { result: [{ name: "kos", value: { value: JSON.stringify({ items: [], total: 0 }) } }] };
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
+describe("a wait of some milliseconds", () => {
+  /** A page whose own watch answers as `watched` says, each time it is asked; what it was asked with, kept. */
+  const watching = (watched: (asked: { from: number | null; already: boolean; maxMs: number }, n: number) => Promise<{ from: number; changed: boolean; still: boolean }> | { from: number; changed: boolean; still: boolean }): { page: Page; asks: { from: number | null; already: boolean; maxMs: number }[] } => {
+    const asks: { from: number | null; already: boolean; maxMs: number }[] = [];
+    const watch = `(${inpage.changedThenStill.toString()})(`;
+    const { session } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
+      "Runtime.evaluate": async (p) => {
+        const expression = String(p["expression"]);
+        const at = expression.indexOf(watch);
+        if (at < 0) return { result: { value: true } };
+        const [from, already, , , maxMs] = expression.slice(at + watch.length).split(")")[0]!.split(",").map((v) => v.trim());
+        const ask = { from: from === "null" ? null : Number(from), already: already === "true", maxMs: Number(maxMs) };
+        asks.push(ask);
+        return { result: { value: await watched(ask, asks.length) } };
+      },
+    });
+    return { page: new Page(session), asks };
+  };
+  const after = <T>(ms: number, value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), ms));
+
+  it("is over as soon as the page has changed and gone still, and says so", async () => {
+    const { page, asks } = watching(() => after(120, { from: 40, changed: true, still: true }));
+    const start = Date.now();
+    expect(await page.step({ wait: 10_000 })).toMatch(/^waited 0\.\ds: the page changed and went still$/);
+    expect(Date.now() - start).toBeLessThan(2_000);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({ from: null, already: false });
+  });
+
+  it("goes on while the page keeps changing, from the same start, and says it was still changing at the end", async () => {
+    const { page, asks } = watching((ask) => after(ask.maxMs, { from: 40, changed: true, still: false }));
+    expect(await page.step({ wait: 600 })).toBe("waited 0.6s: the page was still changing at the end");
+    expect(asks[0]!.maxMs).toBeLessThanOrEqual(600);
+  });
+
+  it("waits the whole time on a page that never changes, and says nothing changed", async () => {
+    const { page } = watching((ask) => after(ask.maxMs, { from: 40, changed: false, still: true }));
+    const start = Date.now();
+    expect(await page.step({ wait: 500 })).toBe("waited 0.5s: nothing on the page changed");
+    expect(Date.now() - start).toBeGreaterThanOrEqual(480);
+  });
+
+  it("takes a new document for a change, and waits only for it to go still", async () => {
+    const made: { page?: Page } = {};
+    const { page, asks } = watching((ask, n) => {
+      if (n > 1) return { from: 5, changed: ask.already, still: true };
+      // The page went elsewhere while it was watched: the watch's world went with it.
+      made.page!.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId: "L2", name: "init" } });
+      throw new Error("Execution context was destroyed");
+    });
+    made.page = page;
+    expect(await page.step({ wait: 5_000 })).toMatch(/^waited \d\.\ds: a new page loaded and went still$/);
+    expect(asks[1]).toMatchObject({ from: null, already: true });
+  });
+
+  it("holds on while a request the page waits on is still open, though the document is still", async () => {
+    const made: { page?: Page } = {};
+    const { page } = watching(() => {
+      made.page!.handle({ method: "Network.requestWillBeSent", params: { requestId: "1", type: "Fetch", request: { url: "https://shop.example/api/job" } } });
+      setTimeout(() => made.page!.handle({ method: "Network.loadingFinished", params: { requestId: "1" } }), 400);
+      return { from: 40, changed: true, still: true };
+    });
+    made.page = page;
+    const start = Date.now();
+    expect(await page.step({ wait: 5_000 })).toMatch(/the page changed and went still$/);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(380);
+  });
+
+  it("is ended by a Stop", async () => {
+    const { page } = watching(() => never());
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    await expect(page.step({ wait: 10_000 }, stop.signal)).rejects.toBeInstanceOf(Stopped);
+  });
+});
+
 describe("KOS's own world in a page", () => {
   it("is asked for again after a Stop cut its making short, not taken to be missing", async () => {
     let made = 0;
@@ -577,7 +655,7 @@ describe("a probe that meets a slow or changing page (audit 6)", () => {
       },
     });
     const page = new Page(session);
-    expect(await page.step({ wait: { text: "Some words", ms: 3000 } })).toBe('"Some words" appeared');
+    expect(await page.step({ wait: { text: "Some words", ms: 3000 } })).toMatch(/^"Some words" appeared after \d\.\ds$/);
   });
 });
 

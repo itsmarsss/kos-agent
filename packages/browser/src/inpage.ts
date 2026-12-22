@@ -220,6 +220,53 @@ export function domQuiet(quietMs: number, graceMs: number, maxMs: number): Promi
   });
 }
 
+/**
+ * Until the document has changed and then gone still, or `maxMs` has gone.
+ * Still is no change for `stillMs`, until the page has shown its pace: once
+ * it has changed three times since the wait began, half as long again as
+ * the longest pause between those changes, never under `minMs` nor over
+ * `stillMs`. So a counter that ticks is waited out to its end without a
+ * long wait after it, and a page that changed once or twice (a spinner,
+ * then an answer) is given the full time to change again. The time before
+ * the first change is no pause: the wait began part way through one. `from` is this document's clock
+ * when the wait began (null on a first call, which starts it), `already`
+ * that a change is known of (a new document): then only the stillness is
+ * waited for. Answers with the clock to hand back, whether it changed, and
+ * whether it is still now.
+ */
+export function changedThenStill(from: number | null, already: boolean, minMs: number, stillMs: number, maxMs: number): Promise<{ from: number; changed: boolean; still: boolean }> {
+  const g = globalThis as unknown as { kosChanges?: number[] };
+  let changes = g.kosChanges;
+  if (!changes) {
+    // When the document changed, of late: changes within a moment of each other are one.
+    const kept: number[] = [];
+    new MutationObserver(() => {
+      const now = performance.now();
+      if (kept.length && now - kept[kept.length - 1]! < 50) return;
+      kept.push(now);
+      if (kept.length > 40) kept.shift();
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    changes = g.kosChanges = kept;
+  }
+  const seen = changes;
+  const start = performance.now();
+  const since = from ?? start;
+  return new Promise((resolve) => {
+    const check = (): void => {
+      const now = performance.now();
+      const times = seen.filter((t) => t > since);
+      const changed = already || times.length > 0;
+      const pauses = times.slice(1).map((t, i) => t - times[i]!);
+      const need = pauses.length < 2 ? stillMs : Math.min(stillMs, Math.max(minMs, 1.5 * Math.max(...pauses)));
+      const quiet = now - (times[times.length - 1] ?? since);
+      if (changed && quiet >= need) return resolve({ from: since, changed, still: true });
+      if (now - start >= maxMs) return resolve({ from: since, changed, still: quiet >= need });
+      setTimeout(check, Math.max(1, Math.min(changed ? need - quiet : 50, maxMs - (now - start))));
+    };
+    check();
+  });
+}
+
 /** A control as the page shows it, for the index. `frame` marks a frame that could not be read from here. */
 export interface FoundControl {
   role: string;

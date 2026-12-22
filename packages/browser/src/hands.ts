@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { UNCHANGED, WAIT_BUDGET_MS, doneText, pause, runActions, type ActThen, type RunAdapter } from "@kos/shared";
+import { UNCHANGED, WAIT_BUDGET_MS, doneText, runActions, type ActThen, type RunAdapter } from "@kos/shared";
 
 import { urlFor } from "./address.js";
 import type { FieldSpot, FillExpect, Page, TargetFacts } from "./page.js";
@@ -227,19 +227,16 @@ function webSteps(page: Page): RunAdapter<Step> {
     parse: (raw, i) => parseStep(raw, i),
     name: (step) => Object.keys(step)[0] ?? "step",
     perform: async (step, { signal, waits, next }) => {
-      // A pause is the runner's: drawn from the call's one budget, and over when the owner stops it.
-      if ("wait" in step && typeof step.wait === "number") {
-        const ms = waits.take(step.wait);
-        await pause(ms, signal);
-        return ms < step.wait ? `waited ${ms}ms (one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)` : `waited ${ms}ms`;
-      }
-      // A wait for the page draws on the same budget, and gives back what it did not use.
-      if ("wait" in step && typeof step.wait === "object") {
-        const ms = waits.take(WAIT_FOR_MS);
-        if (ms === 0) throw new Error(`no time was left to wait (one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)`);
+      // Every wait in a call draws on its one budget, and gives back what it did not use: one of some milliseconds ends as soon as the page has changed and gone still.
+      if ("wait" in step) {
+        const asked = typeof step.wait === "number" ? step.wait : undefined;
+        const ms = waits.take(asked ?? WAIT_FOR_MS);
+        const capped = `(one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)`;
+        if (asked === undefined && ms === 0) throw new Error(`no time was left to wait ${capped}`);
         const from = Date.now();
         try {
-          return await page.step({ wait: { ...step.wait, ms } }, signal);
+          const said = await page.step({ wait: typeof step.wait === "number" ? ms : { ...step.wait, ms } }, signal);
+          return asked !== undefined && ms < asked ? `${said} ${capped}` : said;
         } finally {
           waits.refund(ms - (Date.now() - from));
         }

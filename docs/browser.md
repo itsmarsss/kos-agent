@@ -79,7 +79,10 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   scripts or streams; not a request open three seconds, which is a long
   poll; not an address the page asks again and again, which is a poll
   (three times in ten seconds, counting the times it asked between steps
-  and since this one, not during earlier ones). At most 800 ms, or 2.5 s
+  and since this one, not during earlier ones); not a request whose
+  response has begun and of which nothing more has come for 250 ms, which
+  is an answer the page is not reading (a report sent and forgotten): it
+  counts as answered when it was last heard from. At most 800 ms, or 2.5 s
   while a request the step started is still coming, and a step that ends
   with one still open says the page may still be loading. Typing and keys
   give at least 400 ms, for a field that searches a moment after the
@@ -88,7 +91,15 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   for the page to show what it brought. Requests are dated by the
   browser's clock, so one heard late is not taken for the step's. So a
   run needs no waits of its own after clicks, and a page that never stops
-  talking does not hold every step. Stop ends the step under way: a wait
+  talking does not hold every step. A `wait` of some milliseconds is the
+  most to wait, not a sleep: it ends once the page has changed and then
+  gone still with no such request open (a new document counts as a
+  change; still is 1.2 s, or, once the page has changed three times since
+  the wait began, half as long again as its longest pause between changes,
+  0.3 s at least, so a counter that ticks is waited out to its end and
+  little longer), and says which it was: changed and still, still changing at
+  the end, or never changed. A wait for words, an element or words to go
+  says how long it took. Stop ends the step under way: a wait
   is woken, a command still out is no longer waited for (what it brings
   back later is released), no further one is sent, a drag lets go of the
   button, and the run says it was stopped.
