@@ -8,8 +8,16 @@ public struct ElementHands<Access: TreeAccess> {
   /// How far up from what has the keyboard the element asked to take it is looked for.
   static var within: Int { 8 }
 
-  public init(_ access: Access) {
+  /// How many times the keyboard is looked for in an element before it is said not to be there: an app (a web
+  /// page, an Electron window) may move it a moment after it says it will.
+  static var looks: Int { 6 }
+  /// What passes between two looks.
+  private let pause: () -> Void
+
+  /// `pause`: the wait between two looks for the keyboard; a twentieth of a second, off the main thread.
+  public init(_ access: Access, pause: @escaping () -> Void = { Thread.sleep(forTimeInterval: 0.05) }) {
     self.access = access
+    self.pause = pause
   }
 
   /// How a press, a scroll into view or a pick ended.
@@ -49,7 +57,16 @@ public struct ElementHands<Access: TreeAccess> {
 
   /// The keyboard asked into the element; true only when the app says it took it and the element then has it.
   public func focus(_ target: IndexTarget<Access.Element>, pid: Int32) -> Bool {
-    access.focus(target.element) && holdsFocus(target, pid: pid)
+    access.focus(target.element) && takesFocus(target, pid: pid)
+  }
+
+  /// Whether the element has the keyboard now or within a few short looks.
+  public func takesFocus(_ target: IndexTarget<Access.Element>, pid: Int32) -> Bool {
+    for look in 0..<Self.looks {
+      if look > 0 { pause() }
+      if holdsFocus(target, pid: pid) { return true }
+    }
+    return false
   }
 
   /// Whether the element has the keyboard: it, or something inside it (a field's own text), is what the app says
@@ -64,9 +81,10 @@ public struct ElementHands<Access: TreeAccess> {
     return false
   }
 
-  /// Refused as stale unless the element has the keyboard: what is typed next would land somewhere else.
+  /// Refused as stale unless the element has the keyboard, or takes it within a few looks: what is typed next
+  /// would land somewhere else.
   public func requireFocus(_ target: IndexTarget<Access.Element>, pid: Int32) throws {
-    guard holdsFocus(target, pid: pid) else {
+    guard takesFocus(target, pid: pid) else {
       throw DeviceError(.stale, "\(target.said) did not take the keyboard, so nothing was typed.")
     }
   }

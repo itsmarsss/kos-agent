@@ -111,6 +111,13 @@ public struct DragParams: Decodable, Sendable {
   public let session: String
   public let from: Point
   public let to: Point
+  /// What KOS judged to be at each end, as a click's `expect` says it: the drag is made only while both still are.
+  public let expect: Ends?
+
+  public struct Ends: Decodable, Equatable, Sendable {
+    public let from: ExpectedElement?
+    public let to: ExpectedElement?
+  }
 }
 
 /// A scroll at a point, or over the element a ref names.

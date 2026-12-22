@@ -465,7 +465,7 @@ final class DeviceController {
       let to = try globalPoint(p.to.x, p.to.y, in: session)
       try secrets.refuseDrag(from: Point(from), pid: Targets.frontmost()?.processIdentifier)
       await overlay.clear([from, to])
-      try await throughOwnWindows(at: [from, to]) { [injector] in try await injector.drag(from: from, to: to) }
+      try await throughOwnWindows(at: [from, to], verify: try ends(p.expect, from: from, to: to, in: session)) { [injector] in try await injector.drag(from: from, to: to) }
       return cursor(in: session)
 
     case .pointerScroll:
@@ -691,6 +691,21 @@ final class DeviceController {
       return (point, {})
     }
     return (point, { [indexer] in try indexer.check(point: Point(point), expect: expect, in: scene) })
+  }
+
+  /// What must still be at each end of a drag KOS judged, as a click at a point is held to it.
+  private func ends(_ expect: DragParams.Ends?, from: CGPoint, to: CGPoint, in session: LiveSession) throws -> @Sendable () throws -> Void {
+    guard let expect, expect.from != nil || expect.to != nil else { return {} }
+    guard case .app(let scene) = try front(of: session) else {
+      guard (expect.from ?? .nothingListed) == .nothingListed, (expect.to ?? .nothingListed) == .nothingListed else {
+        throw DeviceError(.stale, "What is at that point is not what it was when you looked.")
+      }
+      return {}
+    }
+    return { [indexer] in
+      try indexer.check(point: Point(from), expect: expect.from, in: scene)
+      try indexer.check(point: Point(to), expect: expect.to, in: scene)
+    }
   }
 
   private func centre(of target: IndexTarget<AXUIElement>) throws -> CGPoint {

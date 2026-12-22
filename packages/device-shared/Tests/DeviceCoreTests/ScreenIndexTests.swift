@@ -54,11 +54,25 @@ final class FakeTree: TreeAccess {
     }
     return deepest(0)
   }
-  func pid(of element: Int) -> Int32? { foreign.contains(element) ? 99 : 7 }
+  func pid(of element: Int) -> Int32? { foreign.contains(element) ? 99 : remote.contains(element) ? 55 : 7 }
+  /// Elements another process serves inside the app's own window: a web page's content, an open or save panel.
+  var remote: Set<Int> = []
+  /// How many more times the keyboard is asked after before a focus the app took shows.
+  var focusLag = 0
+  private var pendingFocus: Int?
+  /// One wait between two looks for the keyboard.
+  func beat() {
+    guard let pending = pendingFocus else { return }
+    focusLag -= 1
+    if focusLag <= 0 {
+      named[0, default: [:]]["AXFocusedUIElement"] = pending
+      pendingFocus = nil
+    }
+  }
   func press(_ element: Int) -> ActOutcome { outcome("press", element) }
   func focus(_ element: Int) -> Bool {
     guard act("focus", element) else { return false }
-    if !ignoresFocus { named[0, default: [:]]["AXFocusedUIElement"] = element }
+    if focusLag > 0 { pendingFocus = element } else if !ignoresFocus { named[0, default: [:]]["AXFocusedUIElement"] = element }
     return true
   }
   func setValue(_ text: String, of element: Int) -> Bool { act("set", element, text) }
@@ -560,6 +574,49 @@ struct ScreenIndexTests {
     #expect(indexer.at(Point(x: 160, y: 552), in: scene()) == nil)
   }
 
+  @Test("content another process serves in the app's window is the app's; another app's is not")
+  func outOfProcess() throws {
+    let tree = compose()
+    // A web page's content: every element in it answers with the content process's pid, and sits under the window.
+    tree.add(70, under: 1, ElementFacts(role: "AXWebArea", frame: at(120, 300, 400, 200)))
+    tree.add(71, under: 70, ElementFacts(role: "AXButton", title: "Search", frame: at(130, 310, 80)))
+    tree.pressable.insert(71)
+    tree.remote = [70, 71]
+    let indexer = ScreenIndexer(tree)
+    let index = indexer.look(scene())
+    let ref = try #require(index.elements.first { $0.name == "Search" }?.ref)
+    #expect(try indexer.target(ref, expect: ExpectedElement(role: "button", name: "Search"), in: scene()).element == 71)
+    #expect(indexer.at(Point(x: 140, y: 320), in: scene()) == ExpectedElement(role: "button", name: "Search"))
+    // One that names its window but not its parent (a panel bridged in) is the app's by the window.
+    tree.named[71]?["AXParent"] = nil
+    tree.named[71]?["AXWindow"] = 1
+    #expect(indexer.at(Point(x: 140, y: 320), in: scene()) == ExpectedElement(role: "button", name: "Search"))
+    // Another app's element has no ancestor and no window of this app, whatever it is drawn over: never reached.
+    tree.named[71]?["AXWindow"] = nil
+    tree.remote = []
+    tree.foreign = [71]
+    #expect(indexer.at(Point(x: 140, y: 320), in: scene()) == nil)
+    #expect(throws: DeviceError.self) { try indexer.target(ref, expect: nil, in: scene()) }
+  }
+
+  @Test("the keyboard is looked for a few times before a field is said not to have taken it")
+  func focusSettles() throws {
+    let tree = compose()
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    let hands = ElementHands(tree, pause: tree.beat)
+    let to = try indexer.target("e1", expect: nil, in: scene())
+    // An app that moves the keyboard a moment after it says it will.
+    tree.focusLag = 3
+    #expect(hands.focus(to, pid: 7))
+    // One that never does is still refused, after the same few looks.
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    tree.focusLag = 50
+    #expect(!hands.focus(to, pid: 7))
+    #expect(throws: DeviceError.self) { try hands.requireFocus(to, pid: 7) }
+  }
+
   @Test("a click at a point KOS judged is refused once something else is there")
   func stalePoint() throws {
     let tree = compose()
@@ -618,7 +675,7 @@ struct ScreenIndexTests {
     tree.named[0]?["AXFocusedUIElement"] = 11
     let indexer = ScreenIndexer(tree)
     _ = indexer.look(scene())
-    let hands = ElementHands(tree)
+    let hands = ElementHands(tree, pause: {})
     let to = try indexer.target("e1", expect: nil, in: scene())
     #expect(hands.focus(to, pid: 7))
     try hands.requireFocus(to, pid: 7)

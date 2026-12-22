@@ -467,8 +467,27 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
 
   /// The control at a point of the screen (global points), as the index would name it; nil when the point is on
   /// another app, or on nothing the index lists.
+  /// How far up an element's window is looked for, where it does not name it itself.
+  static var reach: Int { 60 }
+
+  /// Whether an element is the checked app's. Its own process says so for most; a web page's content and an open or
+  /// save panel are served by another process and sit in the app's window, so the window it names, or the first
+  /// ancestor of the app's own process, says so for those. Another app's element has neither: its windows and
+  /// every ancestor are its own, so a hidden app's stays out of reach.
+  func belongs(_ element: Access.Element, to scene: IndexScene<Access.Element>) -> Bool {
+    if access.pid(of: element) == scene.pid { return true }
+    if let window = access.element("AXWindow", of: element), access.pid(of: window) == scene.pid { return true }
+    var at = access.element("AXParent", of: element)
+    for _ in 0..<Self.reach {
+      guard let e = at else { return false }
+      if access.pid(of: e) == scene.pid { return true }
+      at = access.element("AXParent", of: e)
+    }
+    return false
+  }
+
   public func at(_ point: Point, in scene: IndexScene<Access.Element>) -> ExpectedElement? {
-    guard let hit = access.element(at: point), access.pid(of: hit) == scene.pid else { return nil }
+    guard let hit = access.element(at: point), belongs(hit, to: scene) else { return nil }
     return control(around: hit, scene.withheld)?.expected
   }
 
@@ -489,7 +508,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     guard let element = lock.withLock({ refs.element(ref) }), let facts = access.facts(of: element) else {
       throw DeviceError(.stale, "@\(ref) is no longer on the screen.")
     }
-    guard access.pid(of: element) == scene.pid else {
+    guard belongs(element, to: scene) else {
       throw DeviceError(.stale, "@\(ref) is in an app that is no longer the one in front.")
     }
     let found = described(element, facts, scene.withheld)
