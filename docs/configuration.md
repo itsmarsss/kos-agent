@@ -20,6 +20,7 @@ KOS_CUSTOM_BASE_URL=     any OpenAI-compatible endpoint: a local server, a gatew
 KOS_SECRET_CUSTOM=       its key, if it wants one
 KOS_CLASSIFIER_URL=      a "which of these" model for typed questions
 KOS_SECRET_CLASSIFIER=
+KOS_TRANSCRIBE_MODEL=    speech to text, as provider:model; unset, KOS transcribes nothing
 KOS_SECRET_COHERE=       embeddings when OpenAI is not configured
 ```
 

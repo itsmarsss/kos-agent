@@ -74,6 +74,10 @@ The app asks for two, in System Settings, Privacy & Security:
 
 The window shows both, and Grant opens the right switch.
 
+The first time you talk to KOS, macOS also asks for **Microphone** and
+**Speech Recognition**. Your words are turned to text on the Mac where the
+language allows it; KOS is sent the text, never the audio.
+
 Signed ad hoc (the default), macOS ties these grants, and the app's keychain
 access, to this exact build: after a rebuild the old build's row still shows
 in System Settings, switched on, and does nothing for the new one. Press
@@ -105,6 +109,10 @@ hoc.
 - Click or type and KOS pauses. Resume or Stop from the bar at the top of the
   screen, or from the menu. Settings, What pauses KOS sets how much it takes:
   any move, a real move, or only clicks and keys (the default).
+- Talk to it instead of typing: the microphone in the chat window, or hold
+  the talk shortcut (⌃Space unless something else has it; Settings, Voice)
+  in any app and let go to send. Speaking pauses KOS and your words hand
+  the Mac back; "stop" stops it, and so does Escape twice.
 - Password fields are never typed into. Apps under Hidden from KOS are left out
   of what KOS sees and cannot be clicked or typed in; password managers are
   there from the start.
