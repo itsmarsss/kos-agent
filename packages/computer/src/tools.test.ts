@@ -10,6 +10,7 @@ import { DeviceHub } from "./hub.js";
 import { rawPublicKey } from "./keys.js";
 import { DeviceStore } from "./store.js";
 import { DeviceError } from "./link.js";
+import { INDEX_VERSION } from "./protocol.js";
 import { computerModule, pageText, refusalText } from "./tools.js";
 
 type Handler = (input: Record<string, unknown>) => unknown;
@@ -83,8 +84,7 @@ function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>;
     const run = async (): Promise<Result> => (await tool.handler(input)) as Result;
     return (await (opts.from ? ownership.run(true, () => origin.run(opts.from!, run)) : run())) as Result;
   };
-  const pair = (name = "Studio MacBook", page?: DomNode[]): FakeDevice => {
-    const fake = new FakeDevice();
+  const pair = (name = "Studio MacBook", page?: DomNode[], fake = new FakeDevice()): FakeDevice => {
     if (page) fake.show(page);
     fake.id = hub.pair({ code: hub.issueCode().code, name, platform: "macos", publicKey: fake.publicKey }).device;
     hub.accept(fake.socket);
@@ -909,7 +909,7 @@ describe("a computer that indexes its screen", () => {
     // The Send button is replaced under the run: its ref no longer holds.
     fake.page!.splice(4, 1, { key: 9, tag: "button", name: "Send later", box: { x: 340, y: 300, width: 80, height: 28 } });
     const failed = await t.call("computer.act", call as Record<string, unknown>).catch((e: Error) => e.message);
-    expect(failed).toMatch(/^Done: Clicked @e3\. Step 2 \(left_click\) failed: @e4 is no longer on the screen\. Its ref no longer holds: act on the refs listed now\./);
+    expect(failed).toMatch(/^Done: Clicked @e3\. Step 2 \(left_click\) failed: @e4 is no longer on the screen\. Nothing was done: act on what is listed now\./);
     expect(failed).toContain('button "Send later" @e7');
     expect(String(failed).split("\n").slice(1).join("\n")).not.toContain("@e4");
     // A ref the last look never listed was never judged: refused before the device hears of it.
@@ -974,9 +974,145 @@ describe("a computer that indexes its screen", () => {
       return { ok: true, result: {} };
     });
     const stoppedAt = await t.call("computer.act", call).catch((e: Error) => e.message);
-    expect(stoppedAt).toMatch(/^Done: Clicked @e3\. Step 2 was not done: the screen changed under this run, and the step now presses “Delete”, which deletes something\. Look, then do it in a call of its own\./);
+    // Said without the screen's own words outside the fence, and without a way round it.
+    expect(stoppedAt).toMatch(/^Done: Clicked @e3\. Step 2 was not done: as the screen is now it is a step the owner approves first, and this call was not approved for it\.\n/);
+    expect(String(stoppedAt).split("\n")[0]).not.toMatch(/Delete|call of its own/);
+    expect(stoppedAt).toContain('button "Delete" [default]');
     expect(fake.calls.some((c) => c.method === "keys.press")).toBe(false);
-    expect(fake.calls.at(-1)!.params).toMatchObject({ index: 1, picture: "never" });
+    expect(fake.calls.some((c) => c.method === "screen.capture" && c.params.picture === "never")).toBe(true);
+  });
+
+  const sheet = (fake: FakeDevice): void => {
+    fake.page!.push({ key: 20, tag: "button", name: "Delete", submits: true, dialog: "Delete the draft?", box: { x: 300, y: 500, width: 80, height: 28 } });
+  };
+  const autoCall = async (t: ReturnType<typeof setup>, input: Record<string, unknown>): Promise<{ held: string | boolean; call: Record<string, unknown> }> => {
+    const risk = t.tools.get("computer.act")!.risk!;
+    const call = (await risk.stamp!(input)) as Record<string, unknown>;
+    return { held: await risk.beyondAuto!(call), call };
+  };
+
+  it("judges a first step on the screen as it is when the last call ended without a look", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose().slice(0, 4));
+    await t.call("computer.start", { task: "t" });
+    // A click that brings up a sheet, with no look after it: the model's next call is judged on a screen KOS has not read.
+    fake.answers.set("element.act", () => {
+      sheet(fake);
+      return { ok: true, result: {} };
+    });
+    await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" });
+    const { held, call } = await autoCall(t, { action: "key", text: "Return" });
+    expect(held).toBe(false);
+    const stoppedAt = await t.call("computer.act", call).catch((e: Error) => e.message);
+    expect(stoppedAt).toMatch(/^Step 1 was not done: as the screen is now it is a step the owner approves first/);
+    expect(fake.calls.some((c) => c.method === "keys.press")).toBe(false);
+    // The screen read to judge it is the chat's from then on: the same call is now held when it arrives.
+    expect((await autoCall(t, { action: "key", text: "Return" })).held).toMatch(/presses “Delete”/);
+  });
+
+  it("sends what a key was judged by, and the computer refuses one whose screen changed since", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose().slice(0, 4));
+    await t.call("computer.start", { task: "t" });
+    const { held, call } = await autoCall(t, { action: "key", text: "Return" });
+    expect(held).toBe(false);
+    // Nothing KOS did: the app put up a sheet of its own between the judgment and the key.
+    sheet(fake);
+    const failed = await t.call("computer.act", call).catch((e: Error) => e.message);
+    expect(fake.calls.find((c) => c.method === "keys.press")!.params).toMatchObject({ keys: "Return", expect: { focused: { role: "textbox", name: "Message" } } });
+    expect(failed).toMatch(/Step 1 \(key\) failed: The keyboard is not where it was.*Nothing was done: act on what is listed now\./);
+    expect(failed).toContain('button "Delete" [default]');
+  });
+
+  it("judges a click at a point by what the computer says is there now, at any step", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose().slice(0, 4));
+    await t.call("computer.start", { task: "t" });
+    const { held, call } = await autoCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "left_click", coordinate: [340, 510] }] });
+    expect(held).toBe(false);
+    fake.answers.set("element.act", () => {
+      sheet(fake);
+      return { ok: true, result: {} };
+    });
+    const stoppedAt = await t.call("computer.act", call).catch((e: Error) => e.message);
+    expect(stoppedAt).toMatch(/^Done: Clicked @e3\. Step 2 was not done: as the screen is now/);
+    expect(fake.calls.some((c) => c.method === "pointer.click")).toBe(false);
+    // Asked again, the call is judged by what the computer said is there, not by the old look's empty space.
+    expect((await autoCall(t, { action: "left_click", coordinate: [340, 510] })).held).toMatch(/presses “Delete”/);
+  });
+
+  it("sends what a click at a point was judged to land on, and the computer refuses another thing there", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose().slice(0, 4));
+    await t.call("computer.start", { task: "t" });
+    await stampedCall(t, { action: "left_click", coordinate: [30, 310], then: "none" });
+    expect(fake.calls.at(-1)).toMatchObject({ method: "pointer.click", params: { expect: { role: "button", name: "Attach" } } });
+    // Empty space is judged, and sent, as nothing listed.
+    await stampedCall(t, { action: "left_click", coordinate: [900, 700], then: "none" });
+    expect(fake.calls.at(-1)!.params).toMatchObject({ expect: { role: "none" } });
+    // The computer said one thing was there and another is by the time the click comes.
+    fake.answers.set("element.at", () => ({ ok: true, result: {} }));
+    const before = fake.calls.length;
+    await expect(stampedCall(t, { action: "left_click", coordinate: [30, 310] })).rejects.toThrow(/What is at that point is not what it was/);
+    expect(fake.calls.slice(before).find((c) => c.method === "pointer.click")!.params).toMatchObject({ expect: { role: "none" } });
+  });
+
+  it("holds a click on something unnamed while a held control is on the screen", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", [...compose().slice(0, 4), { key: 30, tag: "button", box: { x: 600, y: 300, width: 24, height: 24 } }]);
+    await t.call("computer.start", { task: "t" });
+    expect((await autoCall(t, { action: "left_click", coordinate: [610, 310] })).held).toBe(false);
+    sheet(fake);
+    const stoppedAt = await stampedCall(t, { action: "left_click", coordinate: [610, 310] }).catch((e: Error) => e.message);
+    expect(stoppedAt).toMatch(/^Step 1 was not done: as the screen is now/);
+    expect(fake.calls.some((c) => c.method === "pointer.click")).toBe(false);
+  });
+
+  it("does not let a look made to judge a step answer the owner's scroll", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose().slice(0, 4));
+    await t.call("computer.start", { task: "t" });
+    const { call } = await autoCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "key", text: "Return" }] });
+    // The owner scrolls as the first step lands: the Return is judged on a fresh index, and still not pressed.
+    fake.answers.set("element.act", (params) => {
+      fake.event("session.scrolled", { session: params.session });
+      return { ok: true, result: {} };
+    });
+    await expect(t.call("computer.act", call)).rejects.toThrow(/Step 2 \(key\) failed: The owner scrolled/);
+    expect(fake.calls.some((c) => c.method === "screen.capture" && c.params.picture === "never")).toBe(true);
+    expect(fake.calls.some((c) => c.method === "keys.press")).toBe(false);
+  });
+
+  it("says a press the app had not answered, so it is not pressed twice", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    fake.slow = true;
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3" })).toMatch(/^Done: Clicked @e3: pressed, the app had not answered; look before repeating\./);
+  });
+
+  it("keeps what was done in the audit, never what the screen listed", async () => {
+    const t = setup();
+    t.pair("Studio MacBook", compose());
+    const first = await t.call("computer.start", { task: "t" });
+    const kept = t.tools.get("computer.start")!.risk!.audited!({ task: "t" }, { content: textOf(first), isError: false });
+    expect(kept.result).toMatch(/Act by @ref where one is listed/);
+    expect(kept.result).toContain("[the screen as listed: not kept]");
+    expect(kept.result).not.toMatch(/ada@example\.com|New message|end of screen content/);
+    const after = await stampedCall(t, { action: "fill", ref: "@e2", text: "Hello" });
+    const act = t.tools.get("computer.act")!.risk!.audited!({ action: "fill" }, { content: String(after), isError: false });
+    expect(act.result).toMatch(/^Done: Filled @e2 with 5 characters\./);
+    expect(act.result).not.toMatch(/ada@example\.com|Passphrase/);
+  });
+
+  it("asks a newer computer for the index it reads itself", async () => {
+    const t = setup();
+    const fake = new FakeDevice();
+    fake.indexVersion = INDEX_VERSION + 1;
+    t.pair("Studio MacBook", compose(), fake);
+    const first = await t.call("computer.start", { task: "t" });
+    expect(fake.calls.at(-1)!.params).toMatchObject({ index: INDEX_VERSION });
+    expect(textOf(first)).toContain('button "Send" @e4');
   });
 
   it("never types into a password field by ref, and Auto holds the next try", async () => {
@@ -997,6 +1133,8 @@ describe("a computer that indexes its screen", () => {
     expect(fake.calls.at(-1)!.params).not.toHaveProperty("index");
     await expect(t.call("computer.act", { action: "left_click", ref: "@e1" })).rejects.toThrow(/this computer lists no refs; act by coordinate/);
     await expect(t.call("computer.act", { action: "pick", text: "File > Save" })).rejects.toThrow(/picks no menu items by name/);
+    // What needs a ref is told why there is none, not to bring one.
+    for (const action of ["fill", "focus", "scroll_to"]) await expect(t.call("computer.act", { action, text: "x" })).rejects.toThrow(/this computer lists no refs; act by coordinate/);
     expect(await t.tools.get("computer.act")!.risk!.stamp!({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "x" } })).toEqual({ action: "left_click", coordinate: [5, 5] });
   });
 

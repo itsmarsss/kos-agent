@@ -4,7 +4,7 @@ import { digestOf } from "@kos/shared";
 
 import { nonce, rawPublicKey, signText, verifyText } from "./keys.js";
 import type { Socket } from "./link.js";
-import { DomScreen, stillIs, type DomNode } from "./dom.fixture.js";
+import { DomScreen, controlAt, sameControl, standing, stillIs, type DomNode } from "./dom.fixture.js";
 import { INDEX_VERSION, PROTOCOL_VERSION, deviceProof, hostProof, type DeviceState } from "./protocol.js";
 
 /**
@@ -42,6 +42,10 @@ export class FakeDevice {
 
   /** The page this device's screen shows, once it has one: its looks then come with an index of it. */
   page: DomNode[] | undefined;
+  /** The newest index this device knows: a later build's may be ahead of KOS's. */
+  indexVersion: number = INDEX_VERSION;
+  /** An app that takes a press and does not answer in time: `element.act` says so. */
+  slow = false;
   /** Each action by ref that landed, oldest first: what was done, and to which node of the page. */
   readonly acted: { do: string; node: DomNode; text?: string }[] = [];
   private readonly screen = new DomScreen();
@@ -59,7 +63,8 @@ export class FakeDevice {
     this.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 } } }));
     this.answers.set("screen.capture", (params) => {
       const picture = { image: "SU1H", mediaType: "image/jpeg", width: 1232, height: 800, cursor: { x: 10, y: 20 }, app: { name: "Finder", bundle: "com.apple.finder" } };
-      if (!this.page || params.index !== INDEX_VERSION || params.region !== undefined) return { ok: true, result: picture };
+      // The index is answered in the version asked for; one this device does not know gets the picture alone.
+      if (!this.page || typeof params.index !== "number" || params.index < 1 || params.index > this.indexVersion || params.region !== undefined) return { ok: true, result: picture };
       const index = this.screen.index(this.page, FakeDevice.SPACE);
       const { image, ...words } = picture;
       const sent = params.picture === "always" || (params.picture !== "never" && index.thin === true);
@@ -67,9 +72,24 @@ export class FakeDevice {
       return { ok: true, result: { ...(sent ? { image } : {}), ...words, index, ...(params.picture === "never" ? {} : { digest: digestOf(JSON.stringify(this.page)) }) } };
     });
     for (const m of ["element.act", "pointer.click", "pointer.scroll"]) this.answers.set(m, (params) => this.byRef(m, params));
-    for (const m of ["session.end", "pointer.move", "pointer.drag", "keys.type", "keys.press"]) {
+    for (const m of ["session.end", "pointer.move", "pointer.drag"]) {
       this.answers.set(m, () => ({ ok: true, result: { cursor: { x: 1, y: 2 } } }));
     }
+    // Keys KOS judged by what had the keyboard are pressed only while that still holds, as on the Mac.
+    for (const m of ["keys.type", "keys.press"]) {
+      this.answers.set(m, (params) => {
+        const expect = params.expect as { focused?: unknown; default?: unknown } | undefined;
+        const now = standing(this.page ?? []);
+        if (expect && !(sameControl(now.focused, expect.focused ?? { role: "none" }) && sameControl(now.default, expect.default ?? { role: "none" }))) {
+          return { ok: false, code: "stale", message: "The keyboard is not where it was when you looked, or Return now presses something else." };
+        }
+        return { ok: true, result: { cursor: { x: 1, y: 2 } } };
+      });
+    }
+    this.answers.set("element.at", (params) => {
+      const element = controlAt(this.page ?? [], { x: Number(params.x), y: Number(params.y) });
+      return { ok: true, result: element ? { element } : {} };
+    });
   }
 
   /** Give the screen a page: from now this device says it indexes its screen (in its next hello) and answers looks with it. */
@@ -79,8 +99,13 @@ export class FakeDevice {
 
   /** An action that may name its target by ref: done on the page's node, or refused as the Mac refuses it. */
   private byRef(method: string, params: Record<string, unknown>): ReturnType<Answer> {
-    const done = { ok: true as const, result: { cursor: { x: 1, y: 2 } } };
-    if (typeof params.ref !== "string") return method === "element.act" && params.do !== "pick" ? { ok: false, code: "bad_request", message: "element.act needs a ref" } : done;
+    const done = { ok: true as const, result: { cursor: { x: 1, y: 2 }, ...(this.slow && method === "element.act" ? { unconfirmed: true } : {}) } };
+    if (typeof params.ref !== "string") {
+      if (method === "element.act") return params.do === "pick" ? done : { ok: false, code: "bad_request", message: "element.act needs a ref" };
+      // A click at a point KOS judged lands only while what it judged to be there still is.
+      const there = controlAt(this.page ?? [], { x: Number(params.x), y: Number(params.y) });
+      return method !== "pointer.click" || sameControl(there, params.expect) ? done : { ok: false, code: "stale", message: "What is at that point is not what it was when you looked." };
+    }
     const node = this.screen.nodeOf(params.ref);
     if (!node || !this.page?.includes(node)) return { ok: false, code: "stale", message: `@${params.ref} is no longer on the screen.` };
     if (!stillIs(node, params.expect)) return { ok: false, code: "stale", message: `@${params.ref} is not what it was when you looked.` };
@@ -125,7 +150,7 @@ export class FakeDevice {
       nonce: this.nonce,
       signature: signText(this.key, deviceProof(this.challenge, this.id)),
       app: { version: "0.1.0", platform: "macos", os: "26.4.1" },
-      ...(this.page ? { index: INDEX_VERSION } : {}),
+      ...(this.page ? { index: this.indexVersion } : {}),
       ...this.state,
       ...over,
     });

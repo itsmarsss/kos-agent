@@ -6,10 +6,11 @@ import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
 import { CHROME_PANEL, MAC_PANEL } from "./panel.js";
 import { DeviceError } from "./link.js";
-import { INDEX_VERSION, readIndex, type Capture, type Point, type ScreenIndex } from "./protocol.js";
-import { elementAt, elementOf, indexText, refOf } from "./screenindex.js";
+import { readElementAt, readIndex, type Capture, type Point } from "./protocol.js";
+import { elementOf, indexText, refOf, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
-import { factsOf, menuItemOf, needsScreen, readTarget, stepGate, type StepTarget } from "./targetrisk.js";
+import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
+import { menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
 import { registerClipboardRead } from "./clipboard.js";
 
 /**
@@ -223,7 +224,7 @@ export function refusalText(err: unknown, ending?: string, kind: "computer" | "b
     case "secure_input":
       return "A password field has focus. KOS does not type there with computer.act; a saved secret goes in with secrets.type, else ask the owner to enter it themselves.";
     case "stale":
-      return `${err.message} Its ref no longer holds: act on the refs listed now.`;
+      return `${err.message} Nothing was done: act on what is listed now.`;
     case "secret_field":
       return `${err.message} KOS only moves on from a field it typed a secret into (Return, Tab, Escape, or a click elsewhere), never copies from it or types into it again.`;
     case "hidden_app":
@@ -325,12 +326,17 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   let shown = new ScreenMemory();
 
   /**
-   * The screen each chat last looked at, as its computer indexed it: what a
-   * ref or a point in the chat's next call names, what its risk is judged
-   * from, and the fingerprint of that look, so an index of a screen that has
-   * not changed is not listed again. Kept while the session lasts.
+   * The screen each chat last looked at, as its computer indexed it (kept by
+   * the judge: what a ref or a point in the chat's next call names, and
+   * what its risk is judged from), and the fingerprint of that look, so an
+   * index of a screen that has not changed is not listed again. Kept while
+   * the session lasts.
    */
-  const indexes = new Map<string, ScreenIndex>();
+  const judge = new StepJudge({
+    // A look of KOS's own, to judge a step by: no picture is taken, and the model is shown nothing of it.
+    fresh: async (chat) => readIndex((await hub.act(chat, "screen.capture", { index: indexVersion(chat), picture: "never" }, undefined, turnStop.getStore())).index),
+    at: async (chat, point) => readElementAt(await hub.act(chat, "element.at", { x: point.x, y: point.y }, undefined, turnStop.getStore())),
+  });
   const looked = new Map<string, string>();
 
   /** A chat that has not seen the last look (a new turn, a new session): the next one is sent whole. */
@@ -342,7 +348,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   /** A chat's session is over: nothing of its screen is kept. */
   const gone = (chat: string): void => {
     unseen(chat);
-    indexes.delete(chat);
+    judge.forget(chat);
   };
 
   /** Waits in progress, each told when the owner presses Stop in a chat. */
@@ -426,10 +432,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   };
 
   /** Whether a chat's computer indexes its screen: its looks come in words, and its actions take refs. */
-  const indexed = (chat: string): boolean => {
+  const indexed = (chat: string): boolean => indexVersion(chat) > 0;
+
+  /** The version of the index to ask a chat's computer for: the highest both sides know; 0 for a computer that sends pictures alone. */
+  function indexVersion(chat: string): number {
     const session = hub.sessionOf(chat);
-    return session !== undefined && hub.speaksIndex(session.device);
-  };
+    return session ? hub.indexVersion(session.device) : 0;
+  }
 
   /**
    * A look at the session's screen, or a picture of a part of it, as a tool
@@ -443,7 +452,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const result = await hub.act(
       chat,
       "screen.capture",
-      { ...(region ? { region } : {}), ...(settleMs > 0 && !region ? { settle: settleMs } : {}), ...(words ? { index: INDEX_VERSION, picture: picture ? "always" : "thin" } : {}) },
+      { ...(region ? { region } : {}), ...(settleMs > 0 && !region ? { settle: settleMs } : {}), ...(words ? { index: indexVersion(chat), picture: picture ? "always" : "thin" } : {}) },
       undefined,
       turnStop.getStore(),
     );
@@ -452,8 +461,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const said = (...parts: string[]): string => [prefix, ...parts].filter(Boolean).join(" ").trim();
     const images = capture.image === undefined ? [] : [{ mediaType: capture.mediaType, data: capture.image }];
     if (region) return { text: said(describe(capture, true)), images };
-    if (capture.index) indexes.set(chat, capture.index);
-    else indexes.delete(chat);
+    judge.saw(chat, capture.index);
     // The same screen by the computer's own fingerprint of it, where it sends one; by the picture otherwise.
     const key = capture.digest ?? capture.image;
     const listedBefore = key !== undefined && looked.get(chat) === key;
@@ -573,6 +581,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     return `chrome.start with no \`chrome\` uses ${device.name}, ${which} (the owner's choice in Settings, Devices). Name another as \`chrome\` when the owner names it.`;
   };
 
+  /**
+   * What the audit and a decided approval keep of a call that answered with
+   * the screen in words: what was done, and that the screen was listed,
+   * never the list. A picture was never kept; the names, field values and
+   * messages a list holds are not either.
+   */
+  const keptOfScreen: NonNullable<ToolRisk["audited"]> = (input, result) => ({ args: input, result: withoutScreen(result.content) });
+
   /** Starting a session asks on the device unless the device leaves it to KOS's approvals. */
   const startRisk: ToolRisk = {
     floor: "safe",
@@ -582,6 +598,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     },
     why: "uses the computer: sees the screen and moves the pointer and keys",
     startsSession: true,
+    audited: keptOfScreen,
   };
 
   /**
@@ -612,30 +629,6 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    */
   const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
 
-  /**
-   * One step with its target stamped: the element its ref names in the
-   * chat's last look, or the one its click's point lands on. Whatever the
-   * model put there itself is dropped, so a target is only ever the
-   * device's word for what was on the screen.
-   */
-  const withTarget = (index: ScreenIndex | undefined, raw: unknown): unknown => {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
-    const step = { ...(raw as Record<string, unknown>) };
-    delete step.target;
-    const ref = refOf(step.ref);
-    const point = String(step.action).endsWith("_click") && Array.isArray(step.coordinate) && step.coordinate.length === 2 && step.coordinate.every((n) => typeof n === "number") ? { x: step.coordinate[0] as number, y: step.coordinate[1] as number } : undefined;
-    const element = ref ? elementOf(index, ref) : point ? elementAt(index, point) : undefined;
-    return element ? { ...step, target: { role: element.role, ...(element.name ? { name: element.name } : {}) } satisfies StepTarget } : step;
-  };
-
-  /** A call as it is judged, asked about and run: each step's target as the chat's last look named it. */
-  const stamped = (input: Record<string, unknown>): Record<string, unknown> => {
-    const chat = deps.caller();
-    const index = chat ? indexes.get(chat) : undefined;
-    if (hasActions(input) && Array.isArray(input.actions)) return { ...input, actions: (input.actions as unknown[]).map((a) => withTarget(index, a)) };
-    return withTarget(index, input) as Record<string, unknown>;
-  };
-
   const actRisk: ToolRisk = {
     floor: "safe",
     escalate: (input) => {
@@ -647,7 +640,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       const acts = stepsOf(input).some((a) => typeof a !== "object" || a === null || !LOOKS.has(String((a as Record<string, unknown>).action)));
       return acts ? (ask ? "this chat is set to Ask: each step on the screen asks first" : "a step on the screen, under Auto") : false;
     },
-    stamp: stamped,
+    // Each step's target as the chat's last look named it, whatever the model wrote there (stepjudge.ts).
+    stamp: (input) => judge.stamp(deps.caller(), input),
     // The device refused typing into a password field in this session: typing again there is the owner's to allow.
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
@@ -655,15 +649,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       const chat = deps.caller();
       const steps = stepsOf(input).filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null);
       if (chat && secureFocus.has(chat) && steps.some((a) => a.action === "type" || a.action === "fill")) return "types where the computer reported a password field";
-      const facts = factsOf(chat ? indexes.get(chat) : undefined);
-      const intent = str(input.intent);
-      for (const step of steps) {
-        const held = stepGate(step, facts, intent);
-        if (held) return held;
-      }
-      return false;
+      return judge.gate(chat, input, str(input.intent));
     },
     why: "works the owner's screen: moves the pointer and types",
+    audited: keptOfScreen,
   };
   /** Chats whose computer last answered that a password field has focus, until a step there goes through. */
   const secureFocus = new Set<string>();
@@ -720,7 +709,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       ? `the ${session.target.app ?? "app"} window${session.target.title ? ` "${session.target.title}"` : ""} on ${device.name}, and only it`
       : device.name;
     const until = untilText(session, lasting, "computer.end");
-    const how = hub.speaksIndex(device.id) ? "Act by @ref where one is listed; coordinates are pixels of this picture." : "Coordinates are pixels of this picture.";
+    const how = hub.indexVersion(device.id) > 0 ? "Act by @ref where one is listed; coordinates are pixels of this picture." : "Coordinates are pixels of this picture.";
     return look(chat, `Using ${shared} ${until}. ${how}`, undefined, 0, true);
   };
 
@@ -802,8 +791,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     }
   };
 
+  /** The screen as it is now, in words, to go under a step that was not done: so the next call can be the right one. */
+  const listedNow = async (chat: string): Promise<string> => {
+    const now = await look(chat, "", undefined, 0, true, false);
+    return `\n${typeof now === "string" ? now : now.text}`;
+  };
+
   /** A computer's actions as the shared runner does them, over the device protocol. */
-  const deviceActions = (chat: string, session: Session): RunAdapter<DeviceAction> => ({
+  const deviceActions = (chat: string, session: Session, judged?: StepRun): RunAdapter<DeviceAction> => ({
     parse: (raw, i) => {
       const input = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
       const action = input.action as Action;
@@ -811,14 +806,16 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (!ACTIONS.includes(action) || action === "screenshot") {
         throw new Error(`step ${i + 1}: each is one of ${ACTIONS.filter((a) => a !== "zoom" && a !== "screenshot").join(", ")}, and a zoom last`);
       }
+      if ((input.ref !== undefined || REF_ONLY.has(action)) && !indexed(chat)) throw new Error(`step ${i + 1}: this computer lists no refs; act by coordinate on its picture`);
       if (input.ref !== undefined && !refOf(input.ref)) throw new Error(`step ${i + 1}: ref is a @ref from your last look, like @e12`);
-      if (input.ref !== undefined && !indexed(chat)) throw new Error(`step ${i + 1}: this computer lists no refs; act by coordinate on its picture`);
       if (REF_ONLY.has(action) && input.ref === undefined) throw new Error(`step ${i + 1}: ${action} needs a ref from your last look`);
       return { action, input };
     },
     name: (a) => a.action,
     perform: async (a, ctx) => {
-      const done = await perform(chat, session, a.action, a.input, ctx.waits, ctx.signal);
+      // Whatever the step does, the screen is no longer known to be as the last look left it.
+      judge.acted(chat);
+      const done = await perform(chat, session, a.action, a.input, ctx.waits, judged?.expectOf(a.input) ?? {}, ctx.signal);
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
       return done;
@@ -829,11 +826,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       return err instanceof DeviceError ? refusalText(err, hub.takeEnding(chat)) : err instanceof Error ? err.message : String(err);
     },
     // A ref that no longer holds: what the screen lists now, so the next call can be the right one.
-    afterFailure: async () => {
-      if (!staleIn.delete(chat)) return "";
-      const now = await look(chat, "", undefined, 0, true, false);
-      return `\n${typeof now === "string" ? now : now.text}`;
-    },
+    afterFailure: async () => (staleIn.delete(chat) ? listedNow(chat) : ""),
     betweenMs: BETWEEN_MS,
     // A wait ends at Stop; a device call, once sent, cannot be taken back.
     cancels: (a) => a.action === "wait",
@@ -857,7 +850,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const signal = turnStop.getStore();
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
-    const done = actions.length ? await runActions(deviceActions(chat, session), actions, { sleep, waits, ...(deps.inAuto?.(chat) === true && indexed(chat) ? { before: (i: number) => heldNow(chat, actions, i, intent) } : {}), ...(signal ? { signal } : {}) }) : [];
+    // Under Auto, on a computer that indexes its screen, each step is judged again as it comes up (stepjudge.ts).
+    const judged = deps.inAuto?.(chat) === true && indexed(chat) ? judge.begin(chat, actions, intent) : undefined;
+    const before = async (i: number): Promise<string | undefined> => {
+      const held = await judged?.before(i);
+      return held ? `${held}${await listedNow(chat).catch(() => "")}` : undefined;
+    };
+    const done = actions.length ? await runActions(deviceActions(chat, session, judged), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
     const said = doneText(done);
     if (zoom) {
       const settle = waits.take(deps.settleMs ?? SETTLE_MS);
@@ -866,23 +865,6 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     }
     if (then === "none" && !looks) return said;
     return afterAction(chat, said, waits, then === "picture" || looks);
-  };
-
-  /**
-   * A later step of a run under Auto whose risk depends on the screen (a
-   * Return, a submit), judged again on the screen as the steps before it
-   * left it: one that was let through on the look the call was judged by,
-   * and would be held now, is not done. The call ends there, and the step
-   * comes back as a call of its own, which Auto holds for the owner.
-   */
-  const heldNow = async (chat: string, actions: unknown[], index: number, intent: string | undefined): Promise<string | undefined> => {
-    const step = actions[index];
-    if (index === 0) return undefined;
-    if (typeof step !== "object" || step === null || !needsScreen(step as Record<string, unknown>)) return undefined;
-    if (stepGate(step as Record<string, unknown>, factsOf(indexes.get(chat)), intent)) return undefined;
-    const fresh = readIndex((await hub.act(chat, "screen.capture", { index: INDEX_VERSION, picture: "never" }, undefined, turnStop.getStore())).index);
-    const held = stepGate(step as Record<string, unknown>, factsOf(fresh), intent);
-    return held ? `Step ${index + 1} was not done: the screen changed under this run, and the step now ${held}. Look, then do it in a call of its own.` : undefined;
   };
 
   const registerComputer = (ctx: ModuleContext): void => {
@@ -1173,7 +1155,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * a device call cannot be taken back once sent, so the runner stops
    * waiting on it rather than on the device.
    */
-  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, signal?: AbortSignal): Promise<string> => {
+  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect, signal?: AbortSignal): Promise<string> => {
     const call = (method: Parameters<DeviceHub["act"]>[1], params: Record<string, unknown>): Promise<unknown> => abortable(hub.act(chat, method, params, undefined, signal), signal);
     const at = pair(input.coordinate, "coordinate");
     const ref = refOf(input.ref);
@@ -1184,21 +1166,25 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
      * judged, so it is refused here as one that no longer holds.
      */
     const named = (): { ref: string; expect: StepTarget } => {
-      const expect = readTarget(input.target);
-      if (!ref || !expect || !elementOf(indexes.get(chat), ref)) throw new DeviceError("stale", `@${ref ?? ""} is not in your last look.`);
-      return { ref, expect };
+      const judged = readTarget(input.target);
+      if (!ref || !judged || !elementOf(judge.indexOf(chat), ref)) throw new DeviceError("stale", `@${ref ?? ""} is not in your last look.`);
+      return { ref, expect: judged };
     };
+    /** What was done, or that the app was asked and had not answered: it may have done it, or may yet, so it is not done again unseen. */
+    const said = (done: string, result: unknown): string =>
+      typeof result === "object" && result !== null && (result as Record<string, unknown>).unconfirmed === true ? `${done.replace(/\.$/, "")}: pressed, the app had not answered; look before repeating.` : done;
     const click = CLICKS[action];
     if (click) {
       const modifiers = str(input.text)?.split(/[+\s,]+/).filter(Boolean) ?? [];
       if (ref) {
         // A plain press is the element's own action, where it has one; any other click is the pointer's, at the element.
-        if (action === "left_click" && modifiers.length === 0) await call("element.act", { ...named(), do: "press" });
-        else await call("pointer.click", { ...named(), button: click.button, count: click.count, ...(modifiers.length ? { modifiers } : {}) });
+        if (action === "left_click" && modifiers.length === 0) return said(`${click.said} @${ref}.`, await call("element.act", { ...named(), do: "press" }));
+        await call("pointer.click", { ...named(), button: click.button, count: click.count, ...(modifiers.length ? { modifiers } : {}) });
         return `${click.said} @${ref}.`;
       }
       if (!at) throw new Error(`${action} needs a ${indexed(chat) ? "ref or a coordinate" : "coordinate"}`);
-      await call("pointer.click", { ...inSpace(session, at, "coordinate"), button: click.button, count: click.count, ...(modifiers.length ? { modifiers } : {}) });
+      // What the click was judged to land on goes with it: the device clicks only while that is still what is there.
+      await call("pointer.click", { ...inSpace(session, at, "coordinate"), ...(expect.point ? { expect: expect.point } : {}), button: click.button, count: click.count, ...(modifiers.length ? { modifiers } : {}) });
       return `${click.said} at (${at.x}, ${at.y}).`;
     }
     switch (action) {
@@ -1207,8 +1193,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         return `Focused @${ref}.`;
       }
       case "scroll_to": {
-        await call("element.act", { ...named(), do: "show" });
-        return `Scrolled @${ref} into view.`;
+        return said(`Scrolled @${ref} into view.`, await call("element.act", { ...named(), do: "show" }));
       }
       case "fill": {
         const text = typeof input.text === "string" ? input.text : undefined;
@@ -1221,8 +1206,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const item = str(input.text);
         if (!item || !menuItemOf(item)) throw new Error("pick needs the menu item's path in text, like \"File > Save As…\"");
         if (!indexed(chat)) throw new Error("this computer picks no menu items by name; click the menu on its picture");
-        await call("element.act", { ...(ref ? named() : {}), do: "pick", item });
-        return `Picked ${item}.`;
+        return said(`Picked ${item}.`, await call("element.act", { ...(ref ? named() : {}), do: "pick", item }));
       }
       case "mouse_move": {
         if (!at) throw new Error("mouse_move needs a coordinate");
@@ -1250,13 +1234,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         if (!text) throw new Error("type needs text");
         if (text.length > 4000) throw new Error("type at most 4000 characters at a time");
         if (ref) await call("element.act", { ...named(), do: "type", text });
-        else await call("keys.type", { text });
+        else await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
         return `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
       }
       case "key": {
         const keys = str(input.text);
         if (!keys) throw new Error("key needs the combination in text, like \"cmd+s\"");
-        await call("keys.press", { keys });
+        // What the keys were judged to act on goes with them: pressed only while the keyboard is still there.
+        await call("keys.press", { keys, ...(expect.keys ? { expect: expect.keys } : {}) });
         return `Pressed ${keys}.`;
       }
       case "wait": {
@@ -1347,7 +1332,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         // A session the owner ended on the device mid-turn is their Stop.
         // And a session over, however it ended, leaves nothing of its screen behind.
         hub.onEnded((session, why) => {
-          indexes.delete(session.conversation);
+          judge.forget(session.conversation);
           looked.delete(session.conversation);
           if (why === "owner") stopped(session.conversation);
         }),

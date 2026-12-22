@@ -127,7 +127,7 @@ const MAX_REFUSALS_LOGGED = 100;
 export const loggable = (text: string, max = 64): string => text.replace(/[^\x20-\x7e]/g, "?").slice(0, max);
 
 /** Calls that only look, which leave the screen as it was. */
-const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "keys.focus", "tabs.list"]);
+const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "keys.focus", "tabs.list", "element.at"]);
 /** How long after a device acted for KOS a yes on a secret's ask is not taken from it. */
 export const HANDS_OFF_MS = 5_000;
 
@@ -289,10 +289,15 @@ export class DeviceHub {
     return { ...(link.build ? { build: link.build } : {}), ...(link.install ? { install: link.install } : {}), local: link.local, loopback: link.loopback };
   }
 
-  /** Whether a device answers a look with an element index this KOS reads, and takes actions by ref; false while it is offline. */
-  speaksIndex(deviceId: string): boolean {
+  /**
+   * The version of the element index to ask a device for: the highest both
+   * it and this KOS know, which the device answers in. 0 for a device that
+   * said none in its hello, or is offline: it is asked for pictures alone
+   * and never sent a ref.
+   */
+  indexVersion(deviceId: string): number {
     const link = this.links.get(deviceId);
-    return link?.ready === true && link.index >= INDEX_VERSION;
+    return link?.ready === true ? Math.max(0, Math.min(INDEX_VERSION, link.index)) : 0;
   }
 
   /** Tell one device something that needs no answer; nothing when it is offline. */
@@ -699,7 +704,8 @@ export class DeviceHub {
     if (hand) this.handBegins(session.device);
     try {
       const result = await link.call(method, { ...params, session: session.id }, timeoutMs ?? this.deps.callTimeoutMs ?? CALL_TIMEOUT_MS);
-      if (method === "screen.capture" && params["region"] === undefined) session.scrolled = false;
+      // A whole look the model is shown answers the owner's scroll. One KOS made only to judge a step (no picture) does not.
+      if (method === "screen.capture" && params["region"] === undefined && params["picture"] !== "never") session.scrolled = false;
       return result;
     } catch (err) {
       if (err instanceof DeviceError && err.code === "no_session") this.drop(session, "host", "the device, which said it holds none");

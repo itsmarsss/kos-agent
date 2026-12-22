@@ -1,4 +1,4 @@
-import { INDEX_ROLES, type IndexElement, type IndexRole, type IndexState, type Region, type ScreenIndex, type Size } from "./protocol.js";
+import { INDEX_ROLES, type IndexElement, type IndexRole, type IndexState, type IndexTarget, type Point, type Region, type ScreenIndex, type Size } from "./protocol.js";
 
 /**
  * A page as a stand-in Mac's screen, indexed as KOS for Mac indexes a
@@ -128,13 +128,41 @@ export class DomScreen {
     }
     this.current = listed;
     const thin = listed.size < DOM_BUDGET.thinControls || opaque >= DOM_BUDGET.opaqueShare * space.width * space.height;
-    return { elements, total, ...(cutShort ? { cut: true } : {}), ...(thin ? { thin: true } : {}) };
+    return { elements, total, ...(cutShort ? { cut: true } : {}), ...(thin ? { thin: true } : {}), keys: standing(nodes) };
   }
 
   /** The element a ref of the last index names; undefined for one that no longer holds. */
   nodeOf(ref: string): DomNode | undefined {
     return this.current.get(ref);
   }
+}
+
+/** A page's node as a control by role and name, named or not; undefined for words and what the index leaves out. */
+function controlOf(node: DomNode): IndexTarget | undefined {
+  const role = domRole(node);
+  if (!role || role === "text" || role === "heading") return undefined;
+  const name = cut(node.name, DOM_BUDGET.name);
+  return { role, ...(name ? { name } : {}) };
+}
+
+/** What has the keyboard on a page, and the button Return presses: what a key is judged by, and checked against as it is pressed. */
+export function standing(nodes: readonly DomNode[]): { focused?: IndexTarget; default?: IndexTarget } {
+  const focused = nodes.map((n) => (n.focused ? controlOf(n) : undefined)).find(Boolean);
+  const submits = nodes.map((n) => (n.submits ? controlOf(n) : undefined)).find(Boolean);
+  return { ...(focused ? { focused } : {}), ...(submits ? { default: submits } : {}) };
+}
+
+/** The control a page draws at a point: the last drawn there, as a click would land; undefined for none. */
+export function controlAt(nodes: readonly DomNode[], p: Point): IndexTarget | undefined {
+  const hit = nodes.filter((n) => p.x >= n.box.x && p.y >= n.box.y && p.x < n.box.x + n.box.width && p.y < n.box.y + n.box.height).at(-1);
+  return hit ? controlOf(hit) : undefined;
+}
+
+/** Whether two accounts of a control agree; `none` is the account of nothing being there. */
+export function sameControl(a: IndexTarget | undefined, expect: unknown): boolean {
+  if (typeof expect !== "object" || expect === null) return true;
+  const { role, name } = expect as { role?: unknown; name?: unknown };
+  return (a?.role ?? "none") === role && (a?.name ?? "") === (typeof name === "string" ? name : "");
 }
 
 /** The part of a box that is on the screen, or nothing when too little of it is to press. */

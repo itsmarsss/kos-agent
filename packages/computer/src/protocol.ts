@@ -185,6 +185,7 @@ export type Method =
   | "keys.focus"
   | "keys.secret"
   | "element.act"
+  | "element.at"
   | "tabs.list"
   | "tabs.open"
   | "tabs.close"
@@ -373,6 +374,29 @@ export interface ScreenIndex {
   thin?: boolean;
   /** The app in front is hidden from KOS: nothing of it is listed. */
   hidden?: boolean;
+  /**
+   * What has the keyboard, and the button Return presses, as the device will
+   * check a key against them. Said apart from the list, since either may be
+   * something the list left out; present, even empty, from a device that says them.
+   */
+  keys?: { focused?: IndexTarget; default?: IndexTarget };
+}
+
+/** A control by what it is and what it is called: how a device says what is at a point or has the keyboard, and what KOS sends back as `expect`. */
+export interface IndexTarget {
+  role: string;
+  name?: string;
+}
+
+function readIndexTarget(v: unknown): IndexTarget | undefined {
+  if (!isObject(v) || !isString(v.role) || !(INDEX_ROLES as readonly string[]).includes(v.role)) return undefined;
+  const name = oneLine(v.name, INDEX_MAX.name);
+  return { role: v.role, ...(name ? { name } : {}) };
+}
+
+/** `element.at`'s answer: the control the index would list at the point, named or not; undefined for nothing. */
+export function readElementAt(result: unknown): IndexTarget | undefined {
+  return isObject(result) ? readIndexTarget(result.element) : undefined;
 }
 
 /** The most an index is read to, whatever a device sends: its own budget is smaller. */
@@ -441,7 +465,14 @@ export function readIndex(v: unknown): ScreenIndex | undefined {
     ...(v.cut === true ? { cut: true } : {}),
     ...(v.thin === true ? { thin: true } : {}),
     ...(v.hidden === true ? { hidden: true } : {}),
+    ...(isObject(v.keys) ? { keys: keysOf(v.keys) } : {}),
   };
+}
+
+function keysOf(raw: Record<string, unknown>): NonNullable<ScreenIndex["keys"]> {
+  const focused = readIndexTarget(raw.focused);
+  const standing = readIndexTarget(raw.default);
+  return { ...(focused ? { focused } : {}), ...(standing ? { default: standing } : {}) };
 }
 
 function groupOf(raw: Record<string, unknown>): { dialog?: string; menu?: string } {

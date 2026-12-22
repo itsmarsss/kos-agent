@@ -126,15 +126,20 @@ const asTarget = (e: IndexElement): StepTarget => ({ role: e.role, ...(e.name ? 
 export function factsOf(index: ScreenIndex | undefined): ScreenFacts | undefined {
   if (!index || index.hidden) return undefined;
   const controls = index.elements.filter((e) => e.ref !== undefined);
-  const first = (state: "default" | "focused"): IndexElement | undefined => controls.find((e) => e.states?.includes(state));
-  const standing = first("default");
-  const focused = first("focused");
+  // The device's own word for what has the keyboard and what Return presses, where it gives one: either may be
+  // something the list left out. A device that gives none is read from the list.
+  const first = (state: "default" | "focused"): StepTarget | undefined => {
+    const found = controls.find((e) => e.states?.includes(state));
+    return found ? asTarget(found) : undefined;
+  };
+  const standing = index.keys ? index.keys.default : first("default");
+  const focused = index.keys ? index.keys.focused : first("focused");
   const gated = controls.filter((e) => nameGate(asTarget(e)) !== undefined);
   const inDialog = gated.find((e) => e.dialog !== undefined);
   return {
     payment: controls.some((e) => TEXT_ROLES.has(e.role) && PAYMENT_FIELD.test(e.name ?? "")),
-    ...(standing ? { default: asTarget(standing) } : {}),
-    ...(focused ? { focused: asTarget(focused) } : {}),
+    ...(standing ? { default: standing } : {}),
+    ...(focused ? { focused } : {}),
     ...(gated[0] ? { gated: asTarget(gated[0]) } : {}),
     ...(inDialog ? { dialogGated: asTarget(inDialog) } : {}),
   };
@@ -233,12 +238,18 @@ function keysIn(step: Record<string, unknown>): Keys {
   };
 }
 
-/** Whether a step's risk depends on the screen it lands on, beyond its own target: a Return, a Space, a Command-Delete, a submit. */
+/**
+ * Whether a step's risk depends on the screen it lands on, beyond its own
+ * target: a Return, a Space, a Command-Delete, a submit, and a click on
+ * something with no name to judge, which is held by what else is there.
+ */
 export function needsScreen(step: Record<string, unknown>): boolean {
   const keys = keysIn(step);
   if (keys.returns || keys.space || keys.deletes) return true;
+  if (!String(step["action"] ?? "").endsWith("_click")) return false;
   const target = readTarget(step["target"]);
-  return String(step["action"] ?? "").endsWith("_click") && target !== undefined && PRESSABLE.has(target.role) && SUBMITS.test(spoken(target.name));
+  if (!target || mute(target)) return !target || !TEXT_ROLES.has(target.role);
+  return PRESSABLE.has(target.role) && SUBMITS.test(spoken(target.name));
 }
 
 /** Whether a step is a click at a point rather than on a ref: judged by what the device says is there. */
