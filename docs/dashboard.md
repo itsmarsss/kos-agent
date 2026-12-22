@@ -574,7 +574,7 @@ with Show them) or greyed with a "Mac host only" pill, and what the compose
 file sets is read-only, "Set by the VM".
 
 What KOS spent is a page of its own, **Usage**, under the sidebar's System
-group, drawn as an artifact's dashboard: a sentence, the figures, cost per
+group: a sentence, the figures, cost per
 day by model, then by model and by schedule or blob, over 7, 30 or 90 days
 on the owner's clock (their profile's time zone; UTC, and a note saying
 so, when none is set). Money is priced call by call, the one rule Usage, a

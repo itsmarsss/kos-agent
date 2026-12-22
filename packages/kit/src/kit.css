@@ -554,11 +554,11 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 /* The small uppercase head: a card's, a section's, a group's. One look for every such label. */
 .label { margin: 0; color: var(--faint); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 
-/* —— a figure (Figure, and an artifact's .stat): its word over it, the value in the serif, a quiet line under ——
+/* —— a figure (Figure, and an artifact's .stat): its word over it, the value large in the face's semibold, a quiet line under ——
    The dashboard's sizes; page.css sets an artifact's reading scale over them. */
 .stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .stat-label { order: -1; color: var(--muted); font-size: var(--text-sm); }
-.stat-value { font: 400 var(--text-2xl) / 1.15 var(--font-serif, ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; }
+.stat-value { font-size: var(--text-2xl); line-height: 1.15; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; }
 :where(.stat > :not(.stat-label, .stat-value)) { color: var(--muted); font-size: var(--text-sm); }
 
 /* —— a symbol on its tone's tint, and the two lines beside it —— */

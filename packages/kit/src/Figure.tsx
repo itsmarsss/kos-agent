@@ -1,8 +1,8 @@
 import type { ReactElement, ReactNode } from "react";
 
 /**
- * A figure in the artifact look (an artifact's `.stat`, kit.css): its label
- * in a small grey line, the value in the serif under it, a quiet line under
+ * A figure (an artifact's `.stat`, kit.css): its label in a small grey
+ * line, the value large in the dashboard's own face under it, a quiet line under
  * that. For a page that reports (Usage); StatusStrip stays for Settings.
  * In that order in the document too, so a screen reader says the label first.
  */

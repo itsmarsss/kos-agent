@@ -102,7 +102,7 @@ img, svg, canvas, video { max-width: 100%; }
 /* A figure (kit.css's .stat) at the reading scale. In a row of them, each is a box of its own. */
 .grid > .stat { padding: var(--a-pad); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .stat-label { font-size: var(--a-small); }
-.stat-value { font-size: var(--a-figure); }
+.stat-value { font: 400 var(--a-figure) / 1.15 var(--font-serif); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; }
 :where(.stat > :not(.stat-label, .stat-value)) { font-size: var(--a-small); }
 
 /* Tables: a plain header in the text's ink, a hairline under each row and none between columns, figures right in tabular. A page's only: a doc, a deck and a sheet's grid draw their own. */
