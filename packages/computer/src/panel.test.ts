@@ -757,6 +757,28 @@ describe("a Chrome's side panel", () => {
     expect(chrome.calls.at(-2)?.params).toEqual({ ...state, said: "/new", story: null, error: "KOS hit an error." });
   });
 
+  it("shows the chat a command moved the panel to, and never a turn's answer over a chat the owner moved to", async () => {
+    const { panel, pair, setChat } = setup();
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" }, [
+      { kind: "message", role: "you", text: "hi" },
+      { kind: "message", role: "kos", text: "Hello." },
+    ]);
+    chrome.event("chat.open", {});
+    await flush();
+    // /new, said in a chat that has had a turn: KOS makes another, and the panel is shown that one with the command's answer.
+    const made = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, text: "/new" });
+    setChat({ id: "c2:owner", title: "New conversation" }, []);
+    await made.complete({ text: "Started 'New conversation'" });
+    expect(chrome.calls.at(-1)).toMatchObject({ method: "chat.show", params: { conversation: "c2:owner", title: "New conversation", messages: [], notice: { text: "Started 'New conversation'", said: "/new" } } });
+    // A turn that ends in the chat the owner left is not drawn over the one they are in.
+    const turn = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, text: "compare these" });
+    setChat({ id: "c3:owner", title: "Another" }, []);
+    const before = chrome.calls.length;
+    await turn.complete({ text: "The first is cheaper." });
+    expect(chrome.calls.slice(before).filter((c) => c.method === "chat.show")).toEqual([]);
+  });
+
   it("tells a turn taken elsewhere as it goes, as Discord's thread is told it", async () => {
     const { panel, pair, setChat } = setup();
     const chrome = pair();
