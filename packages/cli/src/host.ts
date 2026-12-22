@@ -773,7 +773,17 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     theme: () => boot.current?.dashboardTheme() ?? { mode: "system" },
     panels: {
       // KOS for Chrome records the owner's speech and has no recognizer that keeps it private: KOS's transcribe route hears it, when one is set.
-      chrome: whenUp({ ...panelDeps("chrome", chromeChat), voice: { halted: () => booted().killSwitch.halted, ready: () => booted().canTranscribe(), hear: (audio: SpeechAudio, signal: AbortSignal) => booted().transcribe(audio, signal) } }, booted),
+      chrome: whenUp(
+        {
+          ...panelDeps("chrome", chromeChat),
+          voice: {
+            halted: () => booted().killSwitch.halted,
+            ready: () => booted().canTranscribe(),
+            hear: (audio: SpeechAudio, signal: AbortSignal) => booted().transcribe(audio, signal),
+          },
+        },
+        booted,
+      ),
       // KOS for Mac's calendar: the dashboard's handler, answered for the calendar's routes alone (computer/dashboard.ts).
       mac: {
         ...whenUp(

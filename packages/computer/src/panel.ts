@@ -233,7 +233,7 @@ export class DevicePanel implements ChannelAdapter {
   ) {
     this.name = place.name;
     this.reader = deps.artifacts ? new ArtifactReader(deps.artifacts) : undefined;
-    this.voice = new VoiceDesk(deps.voice);
+    this.voice = new VoiceDesk(deps.voice, (line) => (this.deps.log ?? ((l: string) => console.error(l)))(`${this.name}: ${line}`));
     const scope = place.kind === "phone" ? "phone" : place.kind === "computer" ? "calendar" : undefined;
     this.relay =
       deps.dashboard && scope
@@ -659,11 +659,14 @@ export class DevicePanel implements ChannelAdapter {
         return;
       case "voice.transcribe":
         // Never the words, nor the audio: only that a recording came, and how it went.
-        void this.voice.heard(device, data).then((answer) => {
-          if (!answer) return;
-          this.said(device, `voice.transcribe: ${typeof answer["text"] === "string" ? `${answer["text"].length} chars heard` : `refused, ${String(answer["error"])}`}`);
-          return this.tell(device, "chat.heard", answer);
-        });
+        void this.voice
+          .heard(device, data)
+          .then((answer) => {
+            if (!answer) return;
+            this.said(device, `voice.transcribe: ${typeof answer["text"] === "string" ? `${answer["text"].length} chars heard` : `refused, ${String(answer["error"])}`}`);
+            return this.tell(device, "chat.heard", answer);
+          })
+          .catch((err: unknown) => this.said(device, `voice.transcribe was not answered: ${err instanceof Error ? err.message : String(err)}`));
         return;
       case "chat.attach":
         this.inbox.part(device, data);
