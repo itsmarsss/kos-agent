@@ -117,21 +117,27 @@ export function Sidebar({
   /** Library open and System folded until the owner says otherwise, remembered as the chats rail's sections are. */
   const folds = useRailFolds(SHUT_SECTIONS, FOLDS_KEY);
   // A window too short for every entry scrolls the list, its edge fading where more is past it; looked at again as System folds.
-  const libraryOpen = folds.isOpen("nav.library");
-  const systemOpen = folds.isOpen("nav.system");
-  const navRef = useEdgeFade<HTMLElement>(undefined, "y", systemOpen);
-  // And the page you are on is never the entry scrolled out of it, nor as a section above it opens: the list alone moves, not the window.
+  const navRef = useEdgeFade<HTMLElement>(undefined, "y", folds.isOpen("nav.system"));
+  // And the page you are on is never the entry scrolled out of it: on arriving, and again each time a section above or below it has opened or shut (its height settled, the animation done). The list alone moves, not the window.
   useEffect(() => {
     const nav = navRef.current;
-    const here = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !here) return;
-    const box = nav.getBoundingClientRect();
-    const at = here.getBoundingClientRect();
-    // Clear of the fade at either end too (styles.css, --fade-y), not drawn under it.
-    const fade = parseFloat(getComputedStyle(nav).getPropertyValue("--fade-y")) || 0;
-    if (at.bottom > box.bottom - fade) nav.scrollTop += at.bottom - box.bottom + fade;
-    else if (at.top < box.top + fade) nav.scrollTop -= box.top + fade - at.top;
-  }, [route, navRef, libraryOpen, systemOpen]);
+    if (!nav) return undefined;
+    const keep = (): void => {
+      const here = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!here) return;
+      const box = nav.getBoundingClientRect();
+      const at = here.getBoundingClientRect();
+      // Clear of the fade at either end too (styles.css, --fade-y), not drawn under it.
+      const fade = parseFloat(getComputedStyle(nav).getPropertyValue("--fade-y")) || 0;
+      if (at.bottom > box.bottom - fade) nav.scrollTop += at.bottom - box.bottom + fade;
+      else if (at.top < box.top + fade) nav.scrollTop -= box.top + fade - at.top;
+    };
+    keep();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const sizes = new ResizeObserver(keep);
+    for (const section of nav.children) sizes.observe(section);
+    return () => sizes.disconnect();
+  }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
   // A swipe in from the left edge opens it, as a phone's drawers do, the drawer coming out with the finger; not over a sheet, which has the page until it shuts.
   useEffect(

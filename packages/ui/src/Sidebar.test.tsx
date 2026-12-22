@@ -221,3 +221,34 @@ describe("the menu drawer and what is over the page", () => {
     stop();
   });
 });
+
+describe("the menu's page in view", () => {
+  it("is scrolled back into view once a section above it has opened and its height settled, and again as one shuts", () => {
+    const heard: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(fn: () => void) {
+          heard.push(fn);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    show({ name: "crons" });
+    const nav = document.querySelector<HTMLElement>(".side-nav")!;
+    const here = nav.querySelector<HTMLElement>('[aria-current="page"]')!;
+    const rect = (top: number, bottom: number): DOMRect => ({ top, bottom, left: 0, right: 200, width: 200, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    nav.getBoundingClientRect = () => rect(0, 400);
+    // A section above opened: the page's row is pushed past the bottom.
+    here.getBoundingClientRect = () => rect(430, 470);
+    nav.scrollTop = 0;
+    act(() => heard.forEach((fn) => fn()));
+    expect(nav.scrollTop).toBe(70);
+    // One shut above it: the row is above the top now.
+    here.getBoundingClientRect = () => rect(-50, -10);
+    act(() => heard.forEach((fn) => fn()));
+    expect(nav.scrollTop).toBe(20);
+    vi.unstubAllGlobals();
+  });
+});
