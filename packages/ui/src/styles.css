@@ -8071,7 +8071,8 @@ img.ov-shape { object-fit: fill; }
 
 /* The list: days with something on them, each a group of the list kit's rows, when it starts as the lead. */
 .cal-agenda { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: 4.5rem; height: auto; justify-items: start; }
+.cal-agenda { --lead-w: 4.5rem; }
+.cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: var(--lead-w); height: auto; justify-items: start; }
 /* "Until 6:00 AM" breaks after Until rather than running into the title. */
 .cal-agenda-when { color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; line-height: 1.25; }
 /* Over the row's press area, so the pointer resting on the title opens its card. */
