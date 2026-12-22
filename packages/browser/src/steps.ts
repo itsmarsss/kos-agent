@@ -1,5 +1,7 @@
 import { PRESS_TIMES_MAX } from "@kos/shared";
 
+import { parseKeys } from "./keys.js";
+
 /**
  * The gestures a run of browser steps is made of, checked before any runs.
  *
@@ -71,6 +73,16 @@ export function touchesPage(input: Record<string, unknown>): boolean {
   });
 }
 
+/** Whether a key, alone or with others held, activates what has the keyboard: Enter, Return or Space. One that cannot be read is no such key; the press says so when it runs. */
+function activates(keys: string): boolean {
+  try {
+    const { key } = parseKeys(keys);
+    return key === "Enter" || key === " ";
+  } catch {
+    return false;
+  }
+}
+
 /** One step, checked: exactly one known key with the right shape of value. */
 export function parseStep(raw: unknown, at: number): Step {
   const where = `step ${at + 1}`;
@@ -133,6 +145,7 @@ export function parseStep(raw: unknown, at: number): Step {
       if (!record) return { press: str("a key, like Enter or Meta+a") };
       const [key, times] = [record["key"], record["times"] ?? 1];
       if (typeof key !== "string" || !key.trim() || typeof times !== "number" || !Number.isInteger(times) || times < 1 || times > PRESS_TIMES_MAX) throw new Error(`${where}: press wants a key, like Enter or Meta+a, or {key, times} with times from 1 to ${PRESS_TIMES_MAX}`);
+      if (times > 1 && activates(key)) throw new Error(`${where}: Enter and Space press whatever has the keyboard, which the first press may change, so they are pressed once a step`);
       return { press: times === 1 ? key.trim() : { key: key.trim(), times } };
     }
     case "select": {

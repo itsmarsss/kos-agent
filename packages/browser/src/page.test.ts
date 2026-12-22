@@ -367,6 +367,59 @@ describe("the time a page is given after a click that asks the server something"
   });
 });
 
+describe("a key pressed several times in one step", () => {
+  /** A page that hears each key; `onKey` says what the tab does as the nth goes down. */
+  const keyed = (onKey: (page: Page, n: number) => void): { page: Page; downs: () => number } => {
+    const made: { page?: Page } = {};
+    let downs = 0;
+    const quiet = `(${inpage.domQuiet.toString()})(`;
+    const { session } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.getNavigationHistory": () => HISTORY,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
+      "Runtime.evaluate": (p) => (String(p["expression"]).startsWith(quiet) ? { result: { value: true } } : { result: { objectId: "el", value: "complete" } }),
+      "Input.dispatchKeyEvent": (p) => {
+        if (p["type"] !== "keyUp") onKey(made.page!, ++downs);
+        return {};
+      },
+    });
+    made.page = new Page(session);
+    return { page: made.page, downs: () => downs };
+  };
+  /** The tab going to another document, and that one ready a moment later. */
+  const leaves = (page: Page): void => {
+    page.handle({ method: "Page.frameStartedLoading", params: { frameId: "F" } });
+    setTimeout(() => {
+      page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId: "L2", name: "init" } });
+      page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId: "L2", name: "DOMContentLoaded" } });
+      page.handle({ method: "Page.frameStoppedLoading", params: { frameId: "F" } });
+    }, 30);
+  };
+
+  it("goes to the document the step began on and no further: the press that sends the tab elsewhere is the last", async () => {
+    const { page, downs } = keyed((p, n) => void (n === 2 && leaves(p)));
+    const seen = await act({ page, capture: async () => undefined }, stepsOf([{ press: { key: "ArrowDown", times: 5 } }]), "none");
+    expect(downs()).toBe(2);
+    expect(seen.text).toBe("Done: pressed ArrowDown 2 of 5 times: the page began to load another, so the rest were not pressed.");
+  });
+
+  it("asks what holds the run before each press after the first, and stops where it says so", async () => {
+    const { page, downs } = keyed(() => undefined);
+    await page.ready();
+    let asked = 0;
+    await expect(page.step({ press: { key: "ArrowDown", times: 5 } }, undefined, undefined, async () => (++asked === 3 ? "The tab left shop.example." : undefined))).rejects.toThrow("ArrowDown was pressed 3 of 5 times and no more. The tab left shop.example.");
+    expect(downs()).toBe(3);
+    expect(asked).toBe(3);
+  });
+
+  it("presses them all on a page that stays", async () => {
+    const { page, downs } = keyed(() => undefined);
+    const seen = await act({ page, capture: async () => undefined }, stepsOf([{ press: { key: "ArrowDown", times: 4 } }]), "none");
+    expect(downs()).toBe(4);
+    expect(seen.text).toBe("Done: pressed ArrowDown 4 times.");
+  });
+});
+
 describe("a field that will not take the text", () => {
   it("says so without saying what was typed or what it holds", async () => {
     const quiet = `(${inpage.domQuiet.toString()})(`;

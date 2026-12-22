@@ -234,14 +234,18 @@ function readsText(reads: readonly string[]): string {
  * the extension. What a `read` step reads is kept in `reads`, in order, and
  * said in the run's result after what was done: the page as it was at that
  * point, so one call can act and read in turn (a table's pages, each read
- * before the next is opened).
+ * before the next is opened). `held` is what holds the run before each
+ * step; a step that acts more than once asks it again as it goes.
  */
-function webSteps(page: Page, reads: string[]): RunAdapter<Step> {
+function webSteps(page: Page, reads: string[], held?: (index: number) => Promise<string | undefined>): RunAdapter<Step> {
   let room = READS_MAX;
+  // The step under way, counted as the runner takes them in order: what holds the run is asked of it by its place.
+  let at = -1;
   return {
     parse: (raw, i) => parseStep(raw, i),
     name: (step) => Object.keys(step)[0] ?? "step",
     perform: async (step, { signal, waits, next }) => {
+      const index = ++at;
       if ("read" in step) {
         const text = await page.step(step, signal);
         const kept = text.length > room ? `${text.slice(0, room)}\n(cut: one call's reads bring back ${READS_MAX} characters in all; a selector reads one part)` : text;
@@ -263,7 +267,7 @@ function webSteps(page: Page, reads: string[]): RunAdapter<Step> {
           waits.refund(ms - (Date.now() - from));
         }
       }
-      return page.step(step, signal, next);
+      return page.step(step, signal, next, held ? () => held(index) : undefined);
     },
     // Only a wait ends where it is at Stop; input already sent to the page (a click, a key, a scroll) cannot be taken back.
     cancels: (step) => "wait" in step,
@@ -367,7 +371,7 @@ export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSig
       let done: string[];
       const reads: string[] = [];
       try {
-        done = await runActions(webSteps(page, reads), steps, { ...(signal ? { signal } : {}), deadlineMs: RUN_MS, ...(before ? { before } : {}) });
+        done = await runActions(webSteps(page, reads, before), steps, { ...(signal ? { signal } : {}), deadlineMs: RUN_MS, ...(before ? { before } : {}) });
       } catch (err) {
         // A run stopped or failed on a page the caller keeps off says so, and nothing of the page (a failure describes it).
         await keepOff(page, offLimits);

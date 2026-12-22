@@ -20,8 +20,13 @@ describe("a run of steps", () => {
     // A key pressed several times in one step, within a bound; once is the plain press.
     expect(parseStep({ press: { key: "ArrowRight", times: 12 } }, 0)).toEqual({ press: { key: "ArrowRight", times: 12 } });
     expect(parseStep({ press: { key: "Tab" } }, 0)).toEqual({ press: "Tab" });
-    expect(() => parseStep({ press: { key: "Enter", times: 101 } }, 0)).toThrow(/times from 1 to 100/);
-    expect(() => parseStep({ press: { key: "Enter", times: 2.5 } }, 0)).toThrow(/times from 1 to 100/);
+    expect(() => parseStep({ press: { key: "Tab", times: 101 } }, 0)).toThrow(/times from 1 to 100/);
+    expect(() => parseStep({ press: { key: "Tab", times: 2.5 } }, 0)).toThrow(/times from 1 to 100/);
+    // A key that activates what has the keyboard is pressed once a step, alone or with others held: the first press may change what the next would land on.
+    for (const key of ["Enter", "Return", "Space", "Shift+Enter", "Meta+Enter", "Control+Space"]) {
+      expect(() => parseStep({ press: { key, times: 2 } }, 0)).toThrow(/pressed once a step/);
+      expect(parseStep({ press: { key, times: 1 } }, 0)).toEqual({ press: key });
+    }
     // A control set to a value, a number or a string; it touches the page like any other act.
     expect(parseStep({ set: { target: "@e3", value: 70 } }, 0)).toEqual({ set: { target: "@e3", value: "70" } });
     expect(parseStep({ set: { target: "#when", value: " 2027-03-14 " } }, 0)).toEqual({ set: { target: "#when", value: "2027-03-14" } });

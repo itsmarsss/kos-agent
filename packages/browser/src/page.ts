@@ -959,19 +959,21 @@ export class Page {
    * One step on the page; what was done, in words. Once `signal` aborts, the
    * step ends where it is: a wait is woken, a command still out is no longer
    * waited for, and no further one is sent. It throws Stopped. `next` is
-   * the step to come in the same run, none at its end.
+   * the step to come in the same run, none at its end. `held` is what holds
+   * the run to where it may act (its site, its grant, pages kept off), asked
+   * again inside a step that acts more than once: why not to go on, if so.
    */
-  async step(step: Step, signal?: AbortSignal, next?: Step): Promise<string> {
+  async step(step: Step, signal?: AbortSignal, next?: Step, held?: () => Promise<string | undefined>): Promise<string> {
     this.stop = signal;
     try {
-      return await this.perform(step, next && TYPING.some((k) => k in next) ? 0 : TYPED_MS);
+      return await this.perform(step, next && TYPING.some((k) => k in next) ? 0 : TYPED_MS, held);
     } finally {
       this.stop = undefined;
     }
   }
 
   /** `typed` is the least time given the page after typing or a key. */
-  private async perform(step: Step, typed: number): Promise<string> {
+  private async perform(step: Step, typed: number, held?: () => Promise<string | undefined>): Promise<string> {
     await this.waitForOwner();
     if ("open" in step) {
       const went = await this.goto(step.open);
@@ -1015,8 +1017,23 @@ export class Page {
       const { key, times } = typeof step.press === "string" ? { key: step.press, times: 1 } : step.press;
       const press = parseKeys(key);
       if (await this.keyRefused(press)) throw new Error(`${key} is refused: ${TAINTED}`);
-      await this.acting(() => this.key(press, times), typed);
-      return times > 1 ? `pressed ${key} ${times} times` : `pressed ${key}`;
+      if (times === 1) {
+        await this.acting(() => this.key(press), typed);
+        return `pressed ${key}`;
+      }
+      // One at a time, each to the document the step began on: a press that sends the tab elsewhere is the last, and what holds the run is asked before each.
+      const loader = this.life.loader;
+      const elsewhere = (): boolean => this.life.loader !== loader || this.loading;
+      let pressed = 0;
+      let why: string | undefined;
+      await this.acting(async () => {
+        for (; pressed < times; pressed++) {
+          if (pressed > 0 && (elsewhere() || (why = await held?.()) !== undefined || elsewhere())) return;
+          await this.key(press);
+        }
+      }, typed);
+      if (why !== undefined) throw new Error(`${key} was pressed ${pressed} of ${times} times and no more. ${why}`);
+      return pressed < times ? `pressed ${key} ${pressed} of ${times} times: the page began to load another, so the rest were not pressed` : `pressed ${key} ${times} times`;
     }
     if ("set" in step) {
       if (this.tainted()?.nodes.has(keyOf(await this.element(step.set.target)))) throw new Error(`setting ${step.set.target} is refused: ${TAINTED}`);

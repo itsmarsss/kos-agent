@@ -165,6 +165,10 @@ const ENDLESS = page(
 </script>`,
 );
 
+/** A page that goes to another the moment the right arrow is pressed, and that other, which counts the keys it hears in its title. */
+const KEYNAV = page("Keynav", `<p>Press right to go on.</p><script>addEventListener("keydown", (e) => { if (e.key === "ArrowRight") { e.preventDefault(); location.href = "/keycount" } })</script>`);
+const KEYCOUNT = page("0", `<button autofocus onclick="document.title = 'pressed'">Delete everything</button><script>let n = 0; addEventListener("keydown", () => { document.title = String(++n) })</script>`);
+
 /** A table of three pages. */
 const PAGED = page(
   "Paged",
@@ -284,7 +288,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -567,6 +571,15 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     await act(tab, stepsOf([{ scroll: "top" }]), "none");
     expect(await tab.page.evaluate("scrollY")).toBe("0");
   }, 60_000);
+
+  it("stops a key pressed several times at the press that sends the tab elsewhere: none lands on the next page", async () => {
+    await visit(tab, [`${base}/keynav`], { then: "none" });
+    const seen = await act(tab, stepsOf([{ press: { key: "ArrowRight", times: 5 } }]), "none");
+    expect(seen.text).toMatch(/^Done: pressed ArrowRight 1 of 5 times: the page began to load another, so the rest were not pressed\. Now at .*\/keycount\.$/);
+    expect(await tab.page.evaluate("document.title")).toBe("0");
+    // Enter, which would have pressed the button the next page puts the keyboard on, is never pressed more than once a step.
+    expect(() => stepsOf([{ press: { key: "Enter", times: 5 } }])).toThrow(/pressed once a step/);
+  }, 30_000);
 
   it("acts and reads in turn in one call, each read the page as it was then", async () => {
     await visit(tab, [`${base}/paged`], { then: "none" });

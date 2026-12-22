@@ -75,7 +75,12 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   move nothing, by a press on its track where the value sits, checked
   against `aria-valuenow`. It never writes a field that is typed into, a
   password least of all, nor a field holding a filled secret. `press` takes
-  `{key, times}` (100 at most) to press a key several times in one step.
+  `{key, times}` (100 at most) to press a key several times in one step:
+  one press at a time, each only while the tab still holds the document
+  the step began on and is not loading another, with what holds the run
+  (its site, its grant, the pages KOS keeps off) asked again before each;
+  a key that activates what has the keyboard (Enter, Return, Space, alone
+  or with others held) is refused more than once a step.
   `scroll` takes `"top"` and `"bottom"` beside up, down and a target: to
   the bottom it goes on while the page grows under it (1.2 s is given each
   time; forty rounds or twenty seconds at most), so a list that loads more
