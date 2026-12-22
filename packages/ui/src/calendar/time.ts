@@ -60,18 +60,38 @@ function format(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeForm
   return f;
 }
 
-/** A zone the browser does not know reads as UTC rather than breaking the page. */
+const zones = new Map<string, string>();
+/** A zone the browser does not know reads as UTC rather than breaking the page. Asked once a zone: making a format is dear. */
 function zoneOr(zone: string): string {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone });
-    return zone;
-  } catch {
-    return "UTC";
+  let z = zones.get(zone);
+  if (z === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: zone });
+      z = zone;
+    } catch {
+      z = "UTC";
+    }
+    zones.set(zone, z);
   }
+  return z;
 }
+
+/** Walls read lately, by zone and instant: a month of schedules asks for the same few times thousands of times. */
+const walls = new Map<string, { day: Day; minutes: number }>();
+const WALLS_KEPT = 20_000;
 
 /** The owner's day and minute of the day at an instant. */
 export function wallOf(ms: number, zone: string): { day: Day; minutes: number } {
+  const key = `${zone}|${ms}`;
+  const known = walls.get(key);
+  if (known) return { ...known };
+  const wall = readWall(ms, zone);
+  if (walls.size >= WALLS_KEPT) walls.clear();
+  walls.set(key, wall);
+  return { ...wall };
+}
+
+function readWall(ms: number, zone: string): { day: Day; minutes: number } {
   const z = zoneOr(zone);
   const parts = format(`wall|${z}`, () =>
     new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }),
