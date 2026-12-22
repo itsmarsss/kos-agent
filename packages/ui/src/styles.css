@@ -4367,8 +4367,12 @@ body.is-arranging { user-select: none; }
 :where(.drawer, .modal, .preview, .pal) { --flush: off; }
 /* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next. */
 @container style(--flush: on) {
-  .panel { padding-inline: 0; border: 0; border-radius: 0; background: none; }
-  .home-cell + .home-cell > .panel { border-top: 1px solid var(--line); }
+  .panel { padding: 12px 0; border: 0; border-radius: 0; background: none; }
+  /* A hairline over each but the first, Today's strip. */
+  .panel:not(.cal-strip) { border-top: 1px solid var(--line); }
+  /* The head a small caps line, its All's finger box (touch.css) in the head's own padding, which the panel's takes back: the line keeps its size, the first row its usual gap. */
+  .panel .panel-head { padding-block: 11px; margin: -11px 0 -1px; }
+  .panel-foot { padding-inline: 0; }
   /* With no border to turn red, a failing panel says so in its head. */
   .panel--bad .panel-head .group-title { color: var(--danger); }
 }
