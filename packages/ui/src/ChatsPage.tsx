@@ -285,15 +285,6 @@ export function chatLine(chat: Pick<Conversation, "kind" | "brief" | "projectSlu
   return chat.brief ?? null;
 }
 
-/**
- * Whether a chat is KOS's own (its chat, a surface's stream, a system
- * project's): its name and brief are KOS's, so the page bar offers no Rename
- * or Archive and Configure shows both without letting them be changed.
- */
-export function isKosOwn(chat: Pick<Conversation, "kind" | "projectSlug">, projects: readonly Pick<Project, "slug" | "type">[]): boolean {
-  return chat.kind === "orchestrator" || chat.kind === "surface" || (chat.kind === "project" && projects.find((p) => p.slug === chat.projectSlug)?.type === "system");
-}
-
 export function ChatsPage({
   conversations,
   projects,
@@ -328,7 +319,8 @@ export function ChatsPage({
   /** A row's link: a project's thread links into the project, the rest into Chats. */
   const hrefOf = (c: Conversation): string => hrefFor(placeOf(c.id, c));
   const [events, setEvents] = useState<ChatEvent[]>([]);
-  const [editing, setEditing] = useState(false);
+  /** The chat whose Configure sheet is up, and whether it is: kept by id, so another chat opened under a changed draft does not take the draft with it. */
+  const [editing, setEditing] = useState<{ id: string; open: boolean } | null>(null);
   const [draft, setDraft] = useState("");
   // KOS not answering this tab: sending waits, and says so, until it is back.
   const reach = useReach();
@@ -633,6 +625,7 @@ export function ChatsPage({
   const inlineScroll = useOverlayScroll<HTMLDivElement>();
 
   const active = conversations.find((c) => c.id === activeId);
+  const configuring = editing ? conversations.find((c) => c.id === editing.id) : undefined;
   useAutoGrow(inputRef, draft, COMPOSER_ROWS, active?.id);
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
@@ -778,7 +771,6 @@ export function ChatsPage({
     shownRef.current = CHAT_WINDOW;
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
-    setEditing(false);
     setEditingIndex(null);
   }, [activeId]);
   useEffect(() => {
@@ -1241,7 +1233,7 @@ export function ChatsPage({
         }
         // A command may ask the surface to open something. The kernel has no
         // UI, so it names the panel and the surface obliges.
-        if (res.opens === "tools") setEditing(true);
+        if (res.opens === "tools" && activeId) setEditing({ id: activeId, open: true });
         // A command that moved this surface (/new, /fork, /agent, /switch)
         // moves the page with it; the reply went unheeded before.
         if (res.switchedTo) {
@@ -2144,6 +2136,9 @@ export function ChatsPage({
         style={{ "--rail-w": `${railW}px`, "--panel-w": `${panelShownW}px` } as CSSProperties}
       >
         {/* Once, outside the rail, which a phone draws twice: two forms under one id, Create sent the hidden one. */}
+        {configuring && editing && (
+          <ChatConfig key={configuring.id} open={editing.open} conversation={configuring} current={configuring.id === activeId} onSaved={onChanged} onClose={() => setEditing((e) => (e ? { ...e, open: false } : e))} />
+        )}
         {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
         {narrow &&
           !agent &&
@@ -2427,7 +2422,7 @@ export function ChatsPage({
                           ? ({ tone: "live", word: "Browsing" } as const)
                           : undefined;
                 // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
-                const kosOwn = isKosOwn(active, projects);
+                const kosOwn = active.kind === "orchestrator" || active.kind === "surface" || (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system");
                 return (
                   <PageBar
                     className="chats-view-head"
@@ -2457,14 +2452,14 @@ export function ChatsPage({
                         />
                       ),
                     }}
-                    {...(kosOwn ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
+                    {...(kosOwn || active.renamable === false ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
                     {...(agent && blobBar
                       ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} disabled={blobBar.running} onConfirm={blobBar.remove} /> }
                       : {})}
                     menu={[
                       ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
                       ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
-                      { label: "Configure…", act: () => setEditing(true) },
+                      { label: "Configure…", act: () => setEditing({ id: active.id, open: true }) },
                       ...(kosOwn
                         ? []
                         : [
@@ -2506,8 +2501,6 @@ export function ChatsPage({
                   />
                 );
               })()}
-
-              <ChatConfig key={active.id} open={editing} conversation={active} kosOwn={isKosOwn(active, projects)} onSaved={onChanged} onClose={() => setEditing(false)} />
 
               {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
               <UndoSheet

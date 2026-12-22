@@ -1,13 +1,14 @@
-import { ASK, liveMode, modeLabel, untilOf, type AutoSpan, type ChatMode, type ModelPick } from "@kos/shared";
-
-import type { Conversation } from "./api.js";
+import { ASK, AUTO_SESSIONS, liveMode, modeLabel, untilOf, type AutoSpan, type ChatMode, type ChatSettingsChange, type ModelPick } from "@kos/shared";
 
 /**
  * A chat's configuration as one draft: its name, its brief, the tools it may
  * reach, its own model and its mode. Nothing is written until Save, which
- * says what it changes and asks to be allowed when the change lets the chat
- * do more (a tool family added, Auto). What the owner did not touch follows
- * the chat as it changes elsewhere; what they did stays theirs.
+ * sends only what changed, as one change the host makes whole or not at
+ * all, over the version the draft was made over. The line beside Save says
+ * what it changes and names each thing that lets the chat do more (a tool
+ * family added, Auto set, lengthened or given sessions); such a save says
+ * Allow. What the owner did not touch follows the chat as it changes
+ * elsewhere; what they did stays theirs.
  */
 
 /** How long Auto is set for in a draft: one of the spans, or the time it already has ("kept"). */
@@ -29,9 +30,6 @@ export type ConfigPart = keyof ConfigDraft;
 /** In the order the sheet shows them, and says them. */
 export const CONFIG_PARTS: readonly ConfigPart[] = ["title", "model", "mode", "brief", "tools"];
 
-/** In the order they are written: what lets the chat do more goes last, so a failure before it has widened nothing. */
-const WRITE_ORDER: readonly ConfigPart[] = ["title", "brief", "model", "tools", "mode"];
-
 /** What a chat has before anything is set on it; a name has no default. */
 export const CONFIG_DEFAULTS: Omit<ConfigDraft, "title"> = { brief: "", tools: null, model: {}, mode: { mode: "ask" } };
 
@@ -45,9 +43,24 @@ function draftMode(mode: ChatMode | undefined, now: number): DraftMode {
   return { mode: "auto", span: live.until === "task" ? "task" : "off", sessions };
 }
 
+/** What a draft is made from: a chat as the list has it, or its settings as the host answers them. */
+export interface DraftSource {
+  title: string;
+  brief: string | null;
+  toolAllow: string[] | null;
+  modelPick?: ModelPick | null | undefined;
+  mode?: ChatMode | undefined;
+}
+
 /** The chat as a draft, its mode as it stands at `now`. */
-export function draftOf(chat: Pick<Conversation, "title" | "brief" | "toolAllow" | "modelPick" | "mode">, now: number): ConfigDraft {
+export function draftOf(chat: DraftSource, now: number): ConfigDraft {
   return { title: chat.title, brief: chat.brief ?? "", tools: chat.toolAllow, model: chat.modelPick ?? {}, mode: draftMode(chat.mode, now) };
+}
+
+/** The draft as it stands at `now`: time Auto was keeping that has since run out is Ask, as the chat's own is. */
+export function settled(draft: ConfigDraft, now: number): ConfigDraft {
+  const { mode } = draft;
+  return mode.mode === "auto" && mode.span === "kept" && (mode.until ?? 0) <= now ? { ...draft, mode: { mode: "ask" } } : draft;
 }
 
 /** The mode a draft's would set at `now`. */
@@ -63,6 +76,16 @@ const SPAN_WORDS: Readonly<Record<AutoSpan["id"], string>> = { off: "Auto · unt
 export function modeWords(mode: DraftMode, now: number): string {
   if (mode.mode === "ask") return "Ask";
   return mode.span === "kept" ? modeLabel(modeOf(mode, now), now) : SPAN_WORDS[mode.span];
+}
+
+/**
+ * When Auto would end, to tell a longer span from a shorter one: this task
+ * before any clock time, until off after them all.
+ */
+function autoEnd(mode: Extract<DraftMode, { mode: "auto" }>, now: number): number {
+  if (mode.span === "off") return Number.POSITIVE_INFINITY;
+  if (mode.span === "task") return 0;
+  return mode.span === "kept" ? (mode.until ?? 0) : (untilOf(mode.span, now) as number);
 }
 
 const sameList = (a: readonly string[] | null, b: readonly string[] | null): boolean => (a === null || b === null ? a === b : a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n"));
@@ -94,86 +117,103 @@ export function resetParts(draft: ConfigDraft, part?: Exclude<ConfigPart, "title
   return part ? { ...draft, [part]: CONFIG_DEFAULTS[part] } : { ...CONFIG_DEFAULTS, title: draft.title };
 }
 
-/**
- * Whether saving lets the chat do more than it may now: a tool family it did
- * not have (the full toolkit over any scope), or Auto set, lengthened or
- * given sessions. Such a save says Allow.
- */
-export function widens(base: ConfigDraft, draft: ConfigDraft): boolean {
-  const tools = draft.tools === null ? base.tools !== null : base.tools !== null && draft.tools.some((f) => !base.tools!.includes(f));
-  return tools || (draft.mode.mode === "auto" && !sameMode(base.mode, draft.mode));
-}
-
-/** How the parts that take naming are said: a scope against the toolkit, a pick by its model's name. */
+/** How the parts that take naming are said: a scope against the toolkit, what a scope adds, a pick by its model's name. */
 export interface ConfigSay {
   tools: (allow: string[] | null) => string;
+  /** What `next` lets the chat reach that `base` did not, by group ("Run code") or family in a group already on ("danger in Run code"). */
+  adds: (base: string[] | null, next: string[] | null) => string[];
   model: (pick: ModelPick) => string;
 }
 
-/** What a Save would change, in a line: "Name: Flour order; Mode: Auto · 1 hour; Brief removed; Tools: 4 of 9 groups". */
+/**
+ * Each thing a save would let the chat do that it may not now, in words:
+ * tool groups or families added, Auto set, Auto lasting longer, sessions
+ * started too. None, and the save only narrows or changes words: a shorter
+ * span, sessions off, tools taken away, a name, a brief, a model. A save
+ * with any says Allow.
+ */
+export function widenings(base: ConfigDraft, draft: ConfigDraft, say: Pick<ConfigSay, "adds">, now: number): string[] {
+  const out: string[] = [];
+  const more = draft.tools === null ? base.tools !== null : base.tools !== null && draft.tools.some((f) => !base.tools!.includes(f));
+  if (more) {
+    const named = say.adds(base.tools, draft.tools);
+    // Named where the toolkit is read; widening all the same where it is not.
+    out.push(`adds ${named.length ? named.join(", ") : "tools"}`);
+  }
+  if (draft.mode.mode === "auto") {
+    if (base.mode.mode === "ask") out.push("Auto");
+    else if (autoEnd(draft.mode, now) > autoEnd(base.mode, now)) out.push("longer");
+    if (draft.mode.sessions && !(base.mode.mode === "auto" && base.mode.sessions)) out.push(AUTO_SESSIONS.label);
+  }
+  return out;
+}
+
+/** Whether saving lets the chat do more than it may now. */
+export function widens(base: ConfigDraft, draft: ConfigDraft, now: number): boolean {
+  return widenings(base, draft, { adds: () => [] }, now).length > 0;
+}
+
+/** The mode a save would set, with what of it is more than before: "Auto · 8 hours (longer), Start sessions too". */
+function modeChangeWords(base: ConfigDraft, draft: ConfigDraft, now: number): string {
+  const { mode } = draft;
+  if (mode.mode === "ask") return "Ask";
+  const longer = base.mode.mode === "auto" && autoEnd(mode, now) > autoEnd(base.mode, now);
+  const was = base.mode.mode === "auto" && base.mode.sessions;
+  const sessions = mode.sessions ? `, ${AUTO_SESSIONS.label}` : was ? ", no sessions" : "";
+  return `${modeWords(mode, now)}${longer ? " (longer)" : ""}${sessions}`;
+}
+
+/** What a Save would change, in a line, each thing it adds named: "Name: Flour order; Mode: Auto · 1 hour; Tools: 5 of 9 groups, adds Run code". */
 export function changeWords(base: ConfigDraft, draft: ConfigDraft, say: ConfigSay, now: number): string {
+  const adds = (): string => {
+    const named = widenings({ ...draft, tools: base.tools }, draft, say, now);
+    return named.length ? `, ${named[0]}` : "";
+  };
   const words: Record<ConfigPart, () => string> = {
     title: () => `Name: ${draft.title.trim()}`,
     brief: () => (draft.brief.trim() === "" ? "Brief removed" : base.brief.trim() === "" ? "Brief added" : "Brief changed"),
-    tools: () => `Tools: ${say.tools(draft.tools)}`,
+    tools: () => `Tools: ${say.tools(draft.tools)}${adds()}`,
     model: () => `Model: ${say.model(draft.model)}`,
-    mode: () => `Mode: ${modeWords(draft.mode, now)}`,
+    mode: () => `Mode: ${modeChangeWords(base, draft, now)}`,
   };
   return changedParts(base, draft).map((p) => words[p]()).join("; ");
 }
 
+/** The change a Save sends: only the parts that differ, Auto's end counted from `now`. */
+export function changeOf(base: ConfigDraft, draft: ConfigDraft, now: number): ChatSettingsChange {
+  const parts: Record<ConfigPart, () => ChatSettingsChange> = {
+    title: () => ({ title: draft.title.trim() }),
+    brief: () => ({ brief: draft.brief.trim() === "" ? null : draft.brief }),
+    tools: () => ({ toolAllow: draft.tools }),
+    model: () => ({ model: draft.model }),
+    mode: () => ({ mode: modeOf(draft.mode, now) }),
+  };
+  return Object.assign({}, ...changedParts(base, draft).map((p) => parts[p]())) as ChatSettingsChange;
+}
+
+export interface Rebased {
+  draft: ConfigDraft;
+  /** The parts that changed elsewhere, in the sheet's order. */
+  elsewhere: ConfigPart[];
+}
+
 /**
  * The draft over the chat as it is now: a part the owner left as it was
- * follows the chat, a part they changed stays as they made it.
+ * follows the chat, a part they changed stays as they made it; and which
+ * parts changed elsewhere, to be said.
  */
-export function rebase(base: ConfigDraft, draft: ConfigDraft, fresh: ConfigDraft): ConfigDraft {
+export function rebase(base: ConfigDraft, draft: ConfigDraft, fresh: ConfigDraft): Rebased {
   const next = { ...draft };
   for (const part of CONFIG_PARTS) if (samePart(part, draft, base)) Object.assign(next, { [part]: fresh[part] });
-  return next;
+  return { draft: next, elsewhere: changedParts(base, fresh) };
 }
 
-/** Why a draft cannot be saved yet, as the sheet's foot says it. */
+/** What a rebase says: "Changed elsewhere: Mode, Tools. Your changes are kept." */
+export function elsewhereWords(parts: readonly ConfigPart[], kept: boolean): string {
+  return `Changed elsewhere: ${parts.map((p) => PART_WORDS[p]).join(", ")}.${kept ? " Your changes are kept." : ""}`;
+}
+
+/** Why a draft cannot be saved yet. */
 export function heldWords(draft: ConfigDraft): string | undefined {
   return draft.title.trim() === "" ? "Give it a name first." : undefined;
-}
-
-/** The writes a save is made of, as the dashboard's API has them. */
-export interface ConfigWrites {
-  rename: (id: string, title: string) => Promise<unknown>;
-  configure: (id: string, config: { brief?: string | null; toolAllow?: string[] | null }) => Promise<unknown>;
-  setModel: (id: string, pick: ModelPick) => Promise<unknown>;
-  setMode: (id: string, mode: ChatMode) => Promise<unknown>;
-}
-
-export interface ConfigSaved {
-  /** The chat as it is kept now: `base` with every part that was written. */
-  kept: ConfigDraft;
-  /** The part whose write failed, with what was thrown; the parts after it were not sent. */
-  failed?: { part: ConfigPart; error: unknown };
-}
-
-/**
- * Writes what changed, a part at a time in `WRITE_ORDER`, the brief
- * and the scope each in a write of their own so a refusal names one. A
- * failure stops there: what was written before it is kept and said.
- */
-export async function saveConfig(writes: ConfigWrites, id: string, base: ConfigDraft, draft: ConfigDraft, now: number): Promise<ConfigSaved> {
-  let kept = base;
-  const write: Record<ConfigPart, () => Promise<unknown>> = {
-    title: () => writes.rename(id, draft.title.trim()),
-    brief: () => writes.configure(id, { brief: draft.brief.trim() === "" ? null : draft.brief }),
-    tools: () => writes.configure(id, { toolAllow: draft.tools }),
-    model: () => writes.setModel(id, draft.model),
-    mode: () => writes.setMode(id, modeOf(draft.mode, now)),
-  };
-  const changed = changedParts(base, draft);
-  for (const part of WRITE_ORDER.filter((p) => changed.includes(p))) {
-    try {
-      await write[part]();
-    } catch (error) {
-      return { kept, failed: { part, error } };
-    }
-    kept = { ...kept, [part]: draft[part] };
-  }
-  return { kept };
 }

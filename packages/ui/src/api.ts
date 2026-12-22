@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -1128,6 +1128,18 @@ export interface Conversation {
   tainted?: string;
   /** A browsing grant is live: browser steps on its sites run unasked until it ends. */
   browsing?: BrowsingGrant;
+  /** How many times its settings (name, brief, tools, model, mode) have been written: what a change to them is made over. */
+  settingsVersion?: number;
+  /** Whether the host lets it be renamed; false for KOS's, a project's, a blob's or a schedule's own thread. */
+  renamable?: boolean;
+}
+
+/** A change to a chat's settings the host did not make, none of it: why, about which part, and on a stale one the settings as they are. */
+export class ChatSettingsError extends Error {
+  constructor(readonly refusal: ChatSettingsRefusal) {
+    super(refusal.error);
+    this.name = "ChatSettingsError";
+  }
 }
 
 export interface ChatTurn {
@@ -2508,6 +2520,14 @@ export const api = {
   sites: () =>
     get<{ base: string | null; sites: SiteInfo[] }>("/api/sites"),
   openWorkspace: () => post<{ opened: string }>("/api/workspace/open", {}),
+  /** A chat's settings changed as one, over the version they were read at: all of the change or none, a `ChatSettingsError` saying why. */
+  changeChatSettings: async (id: string, expected: number, change: ChatSettingsChange): Promise<ChatSettings> => {
+    const res = await kosFetch("/api/conversations/settings", { method: "POST", headers: changeHeaders(), body: JSON.stringify({ id, expected, change }) });
+    const body = (await res.json().catch(() => ({}))) as { settings?: ChatSettings; error?: string; reason?: ChatSettingsRefusal["reason"]; part?: ChatSettingsRefusal["part"] };
+    if (res.ok && body.settings) return body.settings;
+    if (body.reason && typeof body.error === "string") throw new ChatSettingsError({ error: body.error, reason: body.reason, ...(body.part ? { part: body.part } : {}), ...(body.settings ? { settings: body.settings } : {}) });
+    throw new Error(typeof body.error === "string" && body.error.trim() ? body.error : `KOS answered ${res.status}`);
+  },
   configureConversation: (
     id: string,
     config: { brief?: string | null; toolAllow?: string[] | null },

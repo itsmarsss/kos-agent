@@ -62,6 +62,21 @@ export function scopeWords(allow: readonly string[] | null, families: readonly s
   return `${on} of ${groups.length} groups`;
 }
 
+/**
+ * What scope `next` lets a chat reach that `base` did not, each in a word or
+ * two: a group that was off by its name ("Run code"), a family added to a
+ * group already on by its own ("danger in Run code").
+ */
+export function scopeAdds(base: readonly string[] | null, next: readonly string[] | null, families: readonly string[]): string[] {
+  const had = (f: string): boolean => base === null || base.includes(f);
+  const has = (f: string): boolean => next === null || next.includes(f);
+  return groupsOf(families).flatMap((g) => {
+    const added = g.families.filter((f) => has(f) && !had(f));
+    if (added.length === 0) return [];
+    return [g.families.some(had) ? `${added.join(", ")} in ${g.name}` : g.name];
+  });
+}
+
 /** The toolkit as read from KOS: null while it is read, `failed` when the read was refused, `retry` to read again. */
 export interface ToolsRead {
   tools: ToolInfo[] | null;

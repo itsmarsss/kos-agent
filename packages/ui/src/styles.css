@@ -3340,6 +3340,9 @@ li:hover .chats-more,
    force at its right), hairlines between them and none round them. */
 .drawer.chatcfg-drawer { width: min(30rem, 100vw); }
 .chatcfg-drawer > .drawer-body { padding: 0; }
+/* Its fields as one set, held while a save is on its way: a fieldset drawn as nothing. */
+.chatcfg-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.chatcfg-fields:disabled { opacity: 0.6; }
 .chatcfg .list-pane-section:last-child { border-bottom: 0; }
 .chatcfg .list-pane-section-head { justify-content: flex-start; min-height: var(--control-h-sm); }
 .chatcfg .list-pane-section-head > .label { flex: none; }
@@ -3353,7 +3356,7 @@ li:hover .chats-more,
 .chatcfg-hint { margin: 0; }
 .chatcfg-link { align-self: flex-start; font-size: var(--text-sm); }
 .chatcfg-brief { resize: vertical; min-height: 5rem; line-height: 1.45; }
-/* KOS's own name and brief: read, not typed into. */
+/* A name the host will not change: read, not typed into. */
 .chatcfg .kos-input:read-only { color: var(--muted); background: var(--panel-2); }
 .chatcfg .kos-input:read-only:focus { border-color: var(--line-strong); box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px; }
 .chatcfg-defaults { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--control-h); }
@@ -3362,6 +3365,8 @@ li:hover .chats-more,
 .chatcfg-foot { border-top: 1px solid var(--line); }
 .chatcfg-foot > .sheet-foot { border-top: 0; }
 .chatcfg-error { margin: 0; padding: 0.6rem var(--sheet-x, 1.1rem) 0; }
+/* What changed elsewhere under the draft: a warning to read before the next press, on the warn's tint. */
+.chatcfg-elsewhere { margin: 0.6rem var(--sheet-x, 1.1rem) 0; padding: 0.45rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
 .chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
 @media (max-width: 640px) {

@@ -1,38 +1,46 @@
-import { announce, Chips, PaneSection, Pill, SettingRow, SheetFoot, Switch, toast } from "@kos/kit";
-import { AUTO_SESSIONS, AUTO_SPANS, errorWords, MODE_WORDS, type ChatModeName } from "@kos/shared";
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { announce, ASK_SETTLE_MS, Chips, PaneSection, Pill, SettingRow, SheetFoot, Switch, toast } from "@kos/kit";
+import { AUTO_SESSIONS, AUTO_SPANS, errorWords, MODE_WORDS, type ChatModeName, type ChatSettings } from "@kos/shared";
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { api, type Conversation } from "./api.js";
+import { api, ChatSettingsError, type Conversation } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
-import { changedParts, changeWords, draftOf, heldWords, modeWords, offDefault, PART_WORDS, rebase, resetParts, saveConfig, widens, type ConfigDraft, type ConfigPart, type ConfigWrites, type DraftMode, type DraftSpan } from "./chatdraft.js";
-import { ModelFields, modelWords, useModelsRead } from "./ChatConfigModel.js";
+import { changedParts, changeOf, changeWords, draftOf, elsewhereWords, heldWords, modeWords, offDefault, PART_WORDS, rebase, resetParts, settled, widenings, type ConfigDraft, type ConfigPart, type DraftMode, type DraftSpan } from "./chatdraft.js";
+import { ModelFields, modelWords, pickChangeWords, useModelsRead } from "./ChatConfigModel.js";
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
 import { MODELS_HREF } from "./ModelPicker.js";
-import { familiesOf, scopeWords, ToolPicker, useTools } from "./ToolPicker.js";
+import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolPicker.js";
 
 /**
  * A chat's Configure sheet: its name, what answers it, its mode, its brief
  * and the tools it may reach, each a section whose head says what is in
- * force and puts it back on its default. One draft, one Save: nothing is
- * written until it is pressed, its foot says what it will change, and it
- * reads Allow and save when the change lets the chat do more. A draft that
- * has changed is asked about before it is left, by the ×, Escape, Back or
- * Cancel, and a finger's pull does not shut it.
+ * force and puts it back on its default. One draft, one Save, one write:
+ * nothing is sent until Save is pressed, and then only what changed, as one
+ * change the host makes whole or not at all over the version the draft was
+ * made over. The foot says what a save will change and names each thing
+ * that lets the chat do more; then the button reads Allow and save, and only
+ * a press on it saves (Enter in a field saves a draft that widens nothing).
  *
- * The same sheet for every kind of chat: a chat, a project's, a blob's
- * thread. The name is also the page bar's Rename, and the model and mode
- * the composer's chips, which set theirs at once; here they wait for Save
- * with the rest. In KOS's own chat the name and the brief are KOS's: shown,
- * read-only, with nothing to reset, as the page bar offers no Rename there.
+ * Written elsewhere meanwhile (a chip in the composer, another window), the
+ * chat's settings come in under the draft: what was not touched here follows
+ * them, what was stays, and the foot says so. A save made over settings that
+ * have since changed is refused whole and treated the same way, the summary
+ * and the button worked out again, for another press.
+ *
+ * A changed draft is asked about before it is left, by the ×, Escape, Back,
+ * Cancel or another chat being opened, and a finger's pull does not shut
+ * it. While a save is on its way the sheet stays, its fields held.
+ *
+ * The same sheet for every kind of chat. The name is read-only where the
+ * host says the thread cannot be renamed (`renamable`). The name is also
+ * the page bar's Rename, and the model and mode the composer's chips, which
+ * set theirs at once; here they wait for Save with the rest.
  */
 
 const FORM_ID = "chat-config-form";
 
-/** What a locked section's head says in place of a value to reset. */
-const KOS_OWN = "KOS's own";
-
-const WRITES: ConfigWrites = { rename: api.renameConversation, configure: api.configureConversation, setModel: api.setChatModel, setMode: api.setChatMode };
+/** How long the summary rests before it is said: a name being typed is said once, not a letter at a time. */
+const SAY_AFTER_MS = 700;
 
 /** The spans a draft may pick, and the time Auto already has, kept until another is picked. */
 function spanOptions(mode: Extract<DraftMode, { mode: "auto" }>, now: number): (readonly [DraftSpan, string])[] {
@@ -58,89 +66,151 @@ function Now({ value, onReset, what }: { value: ReactNode; onReset?: (() => void
   );
 }
 
+interface Edit {
+  /** The chat as the draft was made over it, and the version that was. */
+  base: ConfigDraft;
+  version: number;
+  draft: ConfigDraft;
+}
+
 export interface ChatConfigProps {
   open: boolean;
   conversation: Conversation;
-  /** KOS's own chat (the page's `isKosOwn`): its name and brief are KOS's, shown and not changed here. */
-  kosOwn?: boolean;
-  /** Something was written: the page reads its chats again. */
+  /** Whether its chat is still the one the page shows; another opened under it, a changed draft is asked about and a clean sheet shuts. */
+  current?: boolean;
+  /** Something was written, here or (found on a refused save) elsewhere: the page reads its chats again. */
   onSaved: () => void;
   onClose: () => void;
 }
 
-export function ChatConfig({ open, conversation, kosOwn = false, onSaved, onClose }: ChatConfigProps): ReactElement {
+export function ChatConfig({ open, conversation, current = true, onSaved, onClose }: ChatConfigProps): ReactElement {
   const now = Date.now();
-  /** The chat the draft was made over and the draft, once something is changed; nothing changed, the sheet shows the chat as it is. */
-  const [edit, setEdit] = useState<{ base: ConfigDraft; draft: ConfigDraft } | null>(null);
+  /** Set once something is changed; with nothing changed the sheet shows the chat as it is. */
+  const [edit, setEdit] = useState<Edit | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** What changed elsewhere under the draft, said until the next change here. */
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
+  /** When the draft was last put over newer settings: a press landing just after was aimed at the button as it read before, and does not count. */
+  const rebasedAt = useRef(0);
+  /** The edit as it is now, for a save's answer and a read that arrive after the render that started them. */
+  const latestEdit = useRef<Edit | null>(null);
   /** What the owner was on the way to when asked about a changed draft: shutting the sheet, or a page. */
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  /** Off for a moment after a Back that shut nothing, so the sheet takes a new entry for the next one. */
+  const [backArmed, setBackArmed] = useState(true);
   const tools = useTools(open);
   const models = useModelsRead(open);
+  const nameError = useId();
   const shown = draftOf(conversation, now);
-  const base = edit?.base ?? shown;
-  const draft = edit?.draft ?? shown;
+  const shownVersion = conversation.settingsVersion ?? 0;
+  latestEdit.current = edit;
+  // Time Auto was keeping that has run out is Ask on both sides, so it is no change of the owner's.
+  const base = settled(edit?.base ?? shown, now);
+  const version = edit?.version ?? shownVersion;
+  const draft = settled(edit?.draft ?? shown, now);
   const changed = changedParts(base, draft);
   const dirty = changed.length > 0;
   const families = familiesOf(tools.tools ?? []);
-  const say = { tools: (allow: string[] | null) => scopeWords(allow, families), model: (pick: ConfigDraft["model"]) => modelWords(models, pick) };
+  const say = { tools: (allow: string[] | null) => scopeWords(allow, families), adds: (was: string[] | null, next: string[] | null) => scopeAdds(was, next, families), model: (pick: ConfigDraft["model"]) => pickChangeWords(models, pick) };
   const held = heldWords(draft);
-  const allows = widens(base, draft);
-  // KOS's own brief is no setting of the owner's: not counted as set here, not reset.
-  const off = offDefault(draft).filter((p) => !(kosOwn && p === "brief"));
+  const allows = widenings(base, draft, say, now).length > 0;
+  const off = offDefault(draft);
+  const summary = dirty ? changeWords(base, draft, say, now) : "";
+  const label = saving ? "Saving…" : allows ? "Allow and save" : "Save";
+  const renamable = conversation.renamable !== false;
 
-  // The chat changed elsewhere (a mode set in the composer, a rename on another surface): what was not touched here follows it.
+  /** The draft put over the settings as they are now, and what changed elsewhere said; `refused`, a save was just turned away as stale. */
+  const takeIn = (fresh: ConfigDraft, freshVersion: number, refused = false): void => {
+    const e = latestEdit.current;
+    if (!e || freshVersion <= e.version) return;
+    const next = rebase(e.base, e.draft, fresh);
+    const kept = changedParts(fresh, next.draft).length > 0;
+    if (refused) setElsewhere(`Not saved. ${next.elsewhere.length ? elsewhereWords(next.elsewhere, kept) : "Written elsewhere meanwhile."}`);
+    else if (next.elsewhere.length) setElsewhere(elsewhereWords(next.elsewhere, kept));
+    if (refused || next.elsewhere.length) rebasedAt.current = Date.now();
+    setEdit({ base: fresh, version: freshVersion, draft: next.draft });
+  };
+  // The chat was written elsewhere (a mode set in the composer, a rename on another surface): what was not touched here follows it.
   const fresh = JSON.stringify(shown);
   useEffect(() => {
-    setEdit((e) => (e ? { base: shown, draft: rebase(e.base, e.draft, shown) } : e));
+    takeIn(shown, shownVersion);
     // `shown` by its value: a new object every render.
-  }, [fresh]);
+  }, [fresh, shownVersion]);
 
   const change = (next: Partial<ConfigDraft>): void => {
+    if (saving) return;
     setError(null);
-    setEdit({ base, draft: { ...draft, ...next } });
+    setElsewhere(null);
+    setEdit({ base, version, draft: { ...draft, ...next } });
   };
   const shut = (): void => {
     setEdit(null);
     setError(null);
+    setElsewhere(null);
     setLeaving(null);
     onClose();
   };
-  /** On the way out: a changed draft is asked about first. */
-  const leave = (then: () => void): void => {
-    if (dirty && !saving) setLeaving(() => then);
+  /** On the way out: a changed draft is asked about first, and a save on its way is waited for. */
+  const leave = (then: () => void): boolean => {
+    if (saving) return false;
+    if (dirty) setLeaving(() => then);
     else then();
+    return true;
   };
-  const requestClose = (): void => leave(shut);
-  const latestClose = useRef(requestClose);
-  latestClose.current = requestClose;
-  // Back shuts one layer: the question first, then the sheet (which asks, changed).
-  useBackCloses(open && leaving === null, () => latestClose.current());
+  const latestLeave = useRef(leave);
+  latestLeave.current = leave;
+  // Back shuts one layer: the question first, then the sheet (which asks, changed). One that shut nothing gives Back its entry again.
+  useBackCloses(open && leaving === null && backArmed, () => {
+    if (latestLeave.current(shut)) return;
+    setBackArmed(false);
+    setTimeout(() => setBackArmed(true), 0);
+  });
   useBackCloses(leaving !== null, () => setLeaving(null));
+  // Another chat opened under the sheet, by whatever route: a clean sheet goes with its chat, a changed one asks.
+  const wasCurrent = useRef(current);
+  useEffect(() => {
+    if (wasCurrent.current && !current && open) latestLeave.current(shut);
+    wasCurrent.current = current;
+  }, [current, open]);
+
+  // Said once it rests: what a save will change and whether it must be allowed, as the button and the line beside it now read.
+  const spoken = summary && !saving ? `${label}: ${summary}` : "";
+  useEffect(() => {
+    if (!spoken) return undefined;
+    const timer = setTimeout(() => announce(spoken), SAY_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [spoken]);
+  useEffect(() => {
+    if (elsewhere) announce(elsewhere);
+  }, [elsewhere]);
 
   const save = async (): Promise<void> => {
     if (!dirty || saving || held) return;
     setSaving(true);
     setError(null);
-    const said = changeWords(base, draft, say, now);
-    const { kept, failed } = await saveConfig(WRITES, conversation.id, base, draft, Date.now());
-    setSaving(false);
-    if (kept !== base) onSaved();
-    if (!failed) {
-      toast.success(`Saved ${draft.title.trim()}`, { description: said });
+    try {
+      await api.changeChatSettings(conversation.id, version, changeOf(base, draft, Date.now()));
+      onSaved();
+      toast.success(`Saved ${draft.title.trim()}`, { description: summary });
       shut();
-      return;
+    } catch (err) {
+      const refusal = err instanceof ChatSettingsError ? err.refusal : null;
+      if (refusal?.reason === "stale" && refusal.settings) {
+        // Nothing was written. The draft goes over the settings as they are, the summary and the button with it, for another press.
+        const there: ChatSettings = refusal.settings;
+        takeIn(draftOf(there, Date.now()), there.version, true);
+        onSaved();
+      } else {
+        const why = errorWords(err instanceof Error ? err.message : String(err));
+        setError(`Nothing was saved. ${refusal?.part ? `${PART_WORDS[refusal.part]}: ` : ""}${why}`);
+      }
+    } finally {
+      setSaving(false);
     }
-    // What was written is the chat's now; the rest stays a draft to save again.
-    setEdit({ base: kept, draft });
-    const why = errorWords(failed.error instanceof Error ? failed.error.message : String(failed.error));
-    const words = `${PART_WORDS[failed.part]} not saved. ${why}`;
-    setError(words);
-    announce(words, "assertive");
   };
 
-  const reset = (part: Exclude<ConfigPart, "title">): (() => void) | undefined => (off.includes(part) ? () => change(resetParts(draft, part)) : undefined);
+  const reset = (part: Exclude<ConfigPart, "title">): (() => void) | undefined => (off.includes(part) && !saving ? () => change(resetParts(draft, part)) : undefined);
   const mark = (part: ConfigPart): ReactNode => (changed.includes(part) ? <Pill tone="accent">Changed</Pill> : null);
   const mode = draft.mode;
 
@@ -151,21 +221,35 @@ export function ChatConfig({ open, conversation, kosOwn = false, onSaved, onClos
         title="Configure"
         className="chatcfg-drawer"
         backCloses={false}
-        onClose={requestClose}
+        onClose={() => void leave(shut)}
         footer={
           <div className="chatcfg-foot">
+            {elsewhere && (
+              <p className="chatcfg-elsewhere" role="status">
+                {elsewhere}
+              </p>
+            )}
             {error && (
               <p className="field-error chatcfg-error" role="alert">
                 {error}
               </p>
             )}
             <SheetFoot
-              {...(held ? { held } : dirty ? { note: changeWords(base, draft, say, now) } : {})}
-              onCancel={requestClose}
+              {...(summary ? { note: summary } : {})}
+              onCancel={() => void leave(shut)}
               cancelLabel={dirty ? "Cancel" : "Close"}
               primary={
-                <button type="submit" form={FORM_ID} className="btn btn--primary" disabled={!dirty || saving || held !== undefined}>
-                  {saving ? "Saving…" : allows ? "Allow and save" : "Save"}
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={!dirty || saving || held !== undefined}
+                  {...(held ? { "aria-describedby": nameError } : {})}
+                  onClick={() => {
+                    // A press as the settings changed under it was aimed at the button as it read before.
+                    if (Date.now() - rebasedAt.current >= ASK_SETTLE_MS) void save();
+                  }}
+                >
+                  {label}
                 </button>
               }
             />
@@ -178,86 +262,113 @@ export function ChatConfig({ open, conversation, kosOwn = false, onSaved, onClos
           {...(dirty ? { "data-changed": "" } : {})}
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            // Enter in a field saves a plain change; one that lets the chat do more is saved by a press on Allow and save alone.
+            if (!allows) void save();
           }}
         >
-          <PaneSection label="Name" action={kosOwn ? <Now what="the name" value={KOS_OWN} /> : mark("title")}>
-            <input className="kos-input" aria-label="Name" value={draft.title} maxLength={200} readOnly={kosOwn} aria-invalid={held !== undefined} onChange={(e) => change({ title: e.target.value })} />
-          </PaneSection>
+          <fieldset className="chatcfg-fields" disabled={saving}>
+            <PaneSection label="Name" action={renamable ? mark("title") : <Now what="the name" value="Fixed" />}>
+              <input
+                className="kos-input"
+                aria-label="Name"
+                value={draft.title}
+                maxLength={200}
+                readOnly={!renamable}
+                aria-invalid={held !== undefined}
+                {...(held ? { "aria-describedby": nameError } : {})}
+                onChange={(e) => change({ title: e.target.value })}
+              />
+              {held && (
+                <p className="field-error" id={nameError}>
+                  {held}
+                </p>
+              )}
+            </PaneSection>
 
-          <PaneSection
-            label="Model"
-            action={
-              <>
-                {mark("model")}
-                <Now what="the model" value={modelWords(models, draft.model)} onReset={reset("model")} />
-              </>
-            }
-          >
-            <ModelFields read={models} pick={draft.model} onChange={(model) => change({ model })} onSettings={() => leave(() => { shut(); window.location.hash = MODELS_HREF; })} />
-          </PaneSection>
+            <PaneSection
+              label="Model"
+              action={
+                <>
+                  {mark("model")}
+                  <Now what="the model" value={modelWords(models, draft.model)} onReset={reset("model")} />
+                </>
+              }
+            >
+              <ModelFields
+                read={models}
+                pick={draft.model}
+                onChange={(model) => change({ model })}
+                onSettings={() =>
+                  void leave(() => {
+                    shut();
+                    window.location.hash = MODELS_HREF;
+                  })
+                }
+              />
+            </PaneSection>
 
-          <PaneSection
-            label="Mode"
-            action={
-              <>
-                {mark("mode")}
-                <Now what="the mode" value={modeWords(mode, now)} onReset={reset("mode")} />
-              </>
-            }
-          >
-            <Chips<ChatModeName>
+            <PaneSection
               label="Mode"
-              options={[
-                ["ask", MODE_WORDS.ask.label],
-                ["auto", MODE_WORDS.auto.label],
-              ]}
-              selected={mode.mode}
-              onChoose={(m) => change({ mode: m === "ask" ? { mode: "ask" } : mode.mode === "auto" ? mode : { mode: "auto", span: "off", sessions: false } })}
-            />
-            <p className="hint chatcfg-hint">{MODE_WORDS[mode.mode].short}</p>
-            {mode.mode === "auto" && (
-              <>
-                <Chips<DraftSpan> label="How long Auto lasts" options={spanOptions(mode, now)} selected={mode.span} onChoose={(span) => change({ mode: { mode: "auto", span, sessions: mode.sessions, ...(span === "kept" && mode.until !== undefined ? { until: mode.until } : {}) } })} />
-                <SettingRow label={AUTO_SESSIONS.label} description="On your Mac or Chrome">
-                  <Switch label={AUTO_SESSIONS.label} on={mode.sessions} onChange={(sessions) => change({ mode: { ...mode, sessions } })} />
-                </SettingRow>
-              </>
-            )}
-          </PaneSection>
+              action={
+                <>
+                  {mark("mode")}
+                  <Now what="the mode" value={modeWords(mode, now)} onReset={reset("mode")} />
+                </>
+              }
+            >
+              <Chips<ChatModeName>
+                label="Mode"
+                options={[
+                  ["ask", MODE_WORDS.ask.label],
+                  ["auto", MODE_WORDS.auto.label],
+                ]}
+                selected={mode.mode}
+                onChoose={(m) => change({ mode: m === "ask" ? { mode: "ask" } : mode.mode === "auto" ? mode : { mode: "auto", span: "off", sessions: false } })}
+              />
+              {mode.mode === "auto" && (
+                <>
+                  <p className="hint chatcfg-hint">{MODE_WORDS.auto.short}</p>
+                  <Chips<DraftSpan> label="How long Auto lasts" options={spanOptions(mode, now)} selected={mode.span} onChoose={(span) => change({ mode: { mode: "auto", span, sessions: mode.sessions, ...(span === "kept" && mode.until !== undefined ? { until: mode.until } : {}) } })} />
+                  <SettingRow label={<span title={AUTO_SESSIONS.hint}>{AUTO_SESSIONS.label}</span>} field={AUTO_SESSIONS.label}>
+                    <Switch label={AUTO_SESSIONS.label} on={mode.sessions} onChange={(sessions) => change({ mode: { ...mode, sessions } })} />
+                  </SettingRow>
+                </>
+              )}
+            </PaneSection>
 
-          <PaneSection
-            label="Brief"
-            action={
-              <>
-                {mark("brief")}
-                <Now what="the brief" value={kosOwn ? KOS_OWN : wordsIn(draft.brief) ? `${wordsIn(draft.brief)} words` : "None"} onReset={reset("brief")} />
-              </>
-            }
-          >
-            <textarea className="kos-input chatcfg-brief" aria-label="Brief" rows={5} value={draft.brief} readOnly={kosOwn} placeholder="Standing instructions for this chat" onChange={(e) => change({ brief: e.target.value })} />
-          </PaneSection>
+            <PaneSection
+              label="Brief"
+              action={
+                <>
+                  {mark("brief")}
+                  <Now what="the brief" value={wordsIn(draft.brief) ? `${wordsIn(draft.brief)} words` : "None"} onReset={reset("brief")} />
+                </>
+              }
+            >
+              <textarea className="kos-input chatcfg-brief" aria-label="Brief" rows={5} value={draft.brief} placeholder="Standing instructions for this chat" onChange={(e) => change({ brief: e.target.value })} />
+            </PaneSection>
 
-          <PaneSection
-            label="Tools"
-            action={
-              <>
-                {mark("tools")}
-                <Now what="the tools" value={tools.tools ? scopeWords(draft.tools, families) : ""} onReset={reset("tools")} />
-              </>
-            }
-          >
-            <ToolPicker read={tools} allow={draft.tools} onChange={(allow) => change({ tools: allow })} />
-          </PaneSection>
+            <PaneSection
+              label="Tools"
+              action={
+                <>
+                  {mark("tools")}
+                  <Now what="the tools" value={tools.tools ? scopeWords(draft.tools, families) : ""} onReset={reset("tools")} />
+                </>
+              }
+            >
+              <ToolPicker read={tools} allow={draft.tools} onChange={(allow) => change({ tools: allow })} />
+            </PaneSection>
 
-          <PaneSection label="Defaults">
-            <div className="chatcfg-defaults">
-              <span className="chatcfg-defaults-words">{off.length ? `Set here: ${off.map((p) => PART_WORDS[p]).join(", ")}` : "All defaults"}</span>
-              <button type="button" className="btn btn--sm" disabled={off.length === 0} onClick={() => change({ ...resetParts(draft), ...(kosOwn ? { brief: draft.brief } : {}) })}>
-                Reset all
-              </button>
-            </div>
-          </PaneSection>
+            <PaneSection label="Defaults">
+              <div className="chatcfg-defaults">
+                <span className="chatcfg-defaults-words">{off.length ? `Set here: ${off.map((p) => PART_WORDS[p]).join(", ")}` : "All defaults"}</span>
+                <button type="button" className="btn btn--sm" disabled={off.length === 0} onClick={() => change(resetParts(draft))}>
+                  Reset all
+                </button>
+              </div>
+            </PaneSection>
+          </fieldset>
         </form>
       </Drawer>
 
@@ -278,7 +389,7 @@ export function ChatConfig({ open, conversation, kosOwn = false, onSaved, onClos
           />
         }
       >
-        <p className="chatcfg-leave">{changeWords(base, draft, say, now)}</p>
+        <p className="chatcfg-leave">{summary}</p>
       </Modal>
     </>
   );

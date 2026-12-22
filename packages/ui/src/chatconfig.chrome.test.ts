@@ -31,17 +31,22 @@ import { ChatConfig } from "./ChatConfig.js";
 import { startHistory } from "./navhistory.js";
 const tools = ["files.read", "files.write", "search.grep", "http.fetch", "browser.open", "memory.recall", "cron.create", "sql.query", "tasks.add", "notify.send", "chats.handoff", "shell.run", "python.run", "secrets.use", "computer.click", "weather.today"].map((name) => ({ name, description: "" }));
 const engine = { engine: "sdk", name: "Engine One", fallback: { model: "atlas-large", effort: "medium" }, models: [{ value: "atlas-large", label: "Atlas Large", efforts: ["low", "medium", "high"] }, { value: "swift-mini", label: "Swift Mini with a long name that has to be cut somewhere" }] };
-const chat = { id: "c:flour", userId: "owner", title: "Flour order follow-up", channel: "dashboard", createdAt: 1, updatedAt: 1, archived: false, brief: "Say the delivery date first.", toolAllow: ["files", "search", "http", "browser", "memory"], projectSlug: null, kind: "chat" };
+const chat = { id: "c:flour", userId: "owner", title: "Flour order follow-up", channel: "dashboard", createdAt: 1, updatedAt: 1, archived: false, brief: "Say the delivery date first.", toolAllow: ["files", "search", "http", "browser", "memory"], projectSlug: null, kind: "chat", settingsVersion: 3, renamable: true };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 window.posts = [];
+window.staleNext = null;
 window.fetch = async (path, init) => {
   const url = String(path);
   if (init && init.method === "POST") {
     const body = JSON.parse(init.body);
     window.posts.push([url, body]);
-    if (url === "/api/conversations/configure") Object.assign(chat, "brief" in body ? { brief: body.brief } : {}, "toolAllow" in body ? { toolAllow: body.toolAllow } : {});
-    window.reread?.();
-    return json({});
+    const now = () => ({ version: chat.settingsVersion, title: chat.title, brief: chat.brief, toolAllow: chat.toolAllow, modelPick: null, mode: chat.mode ?? { mode: "ask" }, renamable: true });
+    // Written elsewhere since the sheet read it: the next save is over an older version.
+    if (window.staleNext) { Object.assign(chat, window.staleNext, { settingsVersion: chat.settingsVersion + 1 }); window.staleNext = null; }
+    if (body.expected !== chat.settingsVersion) return json({ error: "This chat's settings changed since they were read.", reason: "stale", settings: now() }, 409);
+    const c = body.change;
+    Object.assign(chat, "title" in c ? { title: c.title } : {}, "brief" in c ? { brief: c.brief } : {}, "toolAllow" in c ? { toolAllow: c.toolAllow } : {}, "mode" in c ? { mode: c.mode } : {}, { settingsVersion: chat.settingsVersion + 1 });
+    return json({ settings: now() });
   }
   if (url === "/api/tools") return json(tools);
   if (url === "/api/settings/behaviour") return json({ behaviour: { engine: "sdk" } });
@@ -138,7 +143,7 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     await settled();
   };
   const key = async (name: string): Promise<void> => {
-    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: name === "Escape" ? 27 : 0 });
+    for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: name === "Escape" ? 27 : name === "Enter" ? 13 : 0, ...(name === "Enter" && type === "keyDown" ? { text: "\r" } : {}) });
   };
   /** A finger down on the sheet's head, pulled `by` px down in steps, and let go. */
   const pull = async (by: number): Promise<void> => {
@@ -221,7 +226,7 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     // A group switched on lets it do more: said at the foot, and Save asks to be allowed. Nothing is written yet.
     await press(toggle("Run code"));
     await until(`!!${within("Allow and save")}`, "Allow and save");
-    expect(await note()).toBe("Tools: 4 of 10 groups");
+    expect(await note()).toBe("Tools: 4 of 10 groups, adds Run code");
     expect(await value<boolean>(`!!${SHEET}.querySelector("form[data-changed]")`)).toBe(true);
     expect(await value<number>(`window.posts.length`)).toBe(0);
     // The foot holds its place: the buttons are at the sheet's own foot, the note beside them on one line.
@@ -246,12 +251,65 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     // Save writes the scope once and shuts; the toast says what changed.
     await press(within("Allow and save"));
     await until(`document.getElementById("state").textContent === "shut"`, "the save");
-    expect(await value<unknown[]>(`window.posts`)).toEqual([["/api/conversations/configure", { id: "c:flour", toolAllow: ["files", "search", "http", "browser", "memory", "shell", "python"] }]]);
+    expect(await value<unknown[]>(`window.posts`)).toEqual([["/api/conversations/settings", { id: "c:flour", expected: 3, change: { toolAllow: ["files", "search", "http", "browser", "memory", "shell", "python"] } }]]);
     await until(`!!document.querySelector(".kos-toast")`, "the toast");
-    expect(await value<string>(`document.querySelector(".kos-toast").textContent`)).toContain("Tools: 4 of 10 groups");
+    expect(await value<string>(`document.querySelector(".kos-toast").textContent`)).toContain("Tools: 4 of 10 groups, adds Run code");
     const m = await value<{ wide: string[]; page: number }>(`(document.getElementById("opener").click(), new Promise((r) => setTimeout(r, 600)).then(() => ${MEASURE}))`);
     expect(m.wide).toEqual([]);
     expect(m.page).toBeLessThanOrEqual(0);
+  }, TEST_MS);
+
+  it("at a desk, Enter in the name saves a plain draft and never one that widens, and a save over settings written elsewhere waits for another press", async () => {
+    await open(1280, 800, false);
+    const NAME = `${SHEET}.querySelector('input[aria-label="Name"]')`;
+    const type = async (words: string): Promise<void> => {
+      await value(`(${NAME}.focus(), ${NAME}.select(), true)`);
+      await raw("Input.insertText", { text: words });
+    };
+    // Auto and a new name: Enter in the name is no press on Allow and save.
+    await press(within("Auto"));
+    await type("Flour");
+    await until(`!!${within("Allow and save")}`, "Allow and save");
+    await key("Enter");
+    await pause(400);
+    expect(await value<number>(`window.posts.length`)).toBe(0);
+    expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
+
+    // Elsewhere, meanwhile, the scope is cut to files and the chat goes to Auto. The owner here goes back to Ask and takes The web away: a plain Save.
+    await press(within("Ask"));
+    await press(toggle("The web"));
+    await until(`!!${within("Save")} && !${within("Save")}.disabled`, "a plain Save");
+    await value(`(window.staleNext = { toolAllow: ["files"], mode: { mode: "auto" } }, true)`);
+    await press(within("Save"));
+    await until(`!!${SHEET}.querySelector(".chatcfg-elsewhere")`, "the note");
+    expect(await value<string>(`${SHEET}.querySelector(".chatcfg-elsewhere").textContent`)).toBe("Not saved. Changed elsewhere: Mode, Tools. Your changes are kept.");
+    // Nothing of it was written; the draft is whole, over the settings as they are, and now adds tools back: the button says so.
+    expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
+    expect(await value<string>(`${NAME}.value`)).toBe("Flour");
+    // The mode, put back as it was here, was not the owner's change: it follows the chat, and the Mode section shows Auto.
+    expect(await note()).toBe("Name: Flour; Tools: 2 of 10 groups, adds search in Files and folders, Memory");
+    expect(await value<string>(`[...${SHEET}.querySelectorAll(".list-pane-section")].find((x) => x.querySelector(".label").textContent === "Mode").querySelector(".chatcfg-now-value").textContent`)).toBe("Auto · until off");
+    await until(`!!${within("Allow and save")}`, "Allow and save over the fresh settings");
+    // The note is drawn in the foot, over the line and the buttons, inside the sheet.
+    const laid = await value<{ note: number; foot: number; right: number; w: number }>(`(() => { const n = ${SHEET}.querySelector(".chatcfg-elsewhere").getBoundingClientRect(); const f = ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect(); return { note: n.bottom, foot: f.top, right: n.right, w: innerWidth }; })()`);
+    expect(laid.note).toBeLessThanOrEqual(laid.foot + 1);
+    expect(laid.right).toBeLessThanOrEqual(laid.w);
+    await pause(600);
+    await press(within("Allow and save"));
+    await until(`document.getElementById("state").textContent === "shut"`, "the second save");
+    const posts = await value<Array<[string, { expected: number; change: Record<string, unknown> }]>>(`window.posts`);
+    expect(posts.map(([, b]) => b.expected)).toEqual([3, 4]);
+    expect(posts[1]![1].change).toEqual({ title: "Flour", toolAllow: ["files", "search", "memory"] });
+
+    // A plain draft: Enter in the name saves it.
+    await value(`(document.getElementById("opener").click(), true)`);
+    await until(`!!${toggle("Files and folders")}`, "the sheet again");
+    await settled();
+    await type("Flour order");
+    await until(`!!${within("Save")} && !${within("Save")}.disabled`, "Save");
+    await key("Enter");
+    await until(`document.getElementById("state").textContent === "shut"`, "the save on Enter");
+    expect(await value<unknown>(`window.posts.at(-1)[1].change`)).toEqual({ title: "Flour order" });
   }, TEST_MS);
 
   for (const width of [390, 320]) {

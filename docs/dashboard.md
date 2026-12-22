@@ -113,30 +113,43 @@ In a chat:
 - **Configure**, in the chat's ⋯ (and `/tools`), opens a sheet from the
   right, from the foot on a phone, the same for a chat, a project's chat
   and a blob's thread. Six sections, each head saying what is in force
-  and offering Reset while that is not the default: Name; Model (on an
-  engine with models of its own, this chat's model and how hard it thinks,
-  over the default; on the API loop the one model every chat runs on,
-  shown, with the way to Settings, Models); Mode (Ask or Auto, how long
-  Auto lasts, Start sessions too); Brief (standing instructions, added to
-  the system prompt for this chat only); Tools (Everything, None, or a
-  switch per group, a group partly on saying how many, each family under
-  Tool families); Defaults (what is set here, and Reset all). A scoped
-  chat is told its own limits so it says "not here" rather than
-  improvising.
-  It is one draft: nothing is written until Save. The foot says what a
-  save will change ("Mode: Auto · 1 hour; Tools: 4 of 9 groups"; how long Auto lasts is always said, "Auto · until off" too, and counts from the save), and the
-  button reads Allow and save when the change lets the chat do more (a
-  tool family added, Auto set or lengthened). A save that fails says
-  which part it stopped at; what was written before it is kept, what lets
-  the chat do more is written last. A changed draft is asked about before
-  it is left (the ×, Cancel, Escape, Back), and on a phone a pull does not
-  shut it. What changes elsewhere meanwhile (a mode set in the composer)
-  shows in whatever was not touched here. The name is also the page bar's
+  and offering Reset while that is not the default: Name (read-only,
+  "Fixed", where the host will not rename the thread: KOS's, a project's,
+  a blob's or a schedule's own; the page bar offers no Rename there
+  either); Model (on an engine with models of its own, this chat's model
+  and how hard it thinks, over the default; on the API loop the one model
+  every chat runs on, shown, with the way to Settings, Models, and a pick
+  the chat still carries from an engine shown with Clear); Mode (Ask or
+  Auto, how long Auto lasts, Start sessions too); Brief (standing
+  instructions, added to the system prompt for this chat only); Tools
+  (Everything, None, or a switch per group, a group partly on saying how
+  many, each family under Tool families); Defaults (what is set here, and
+  Reset all). A scoped chat is told its own limits so it says "not here"
+  rather than improvising.
+  It is one draft and one write: nothing is sent until Save, and then only
+  what changed, as one change KOS makes whole or not at all. The foot says
+  what a save will change and names each thing that lets the chat do more
+  ("Mode: Auto · 1 hour, Start sessions too; Tools: 4 of 9 groups, adds
+  Run code"; how long Auto lasts is always said, and counts from the
+  save). With any such thing the button reads Allow and save, and only a
+  press on it saves: a tool family added, Auto set, Auto lasting longer,
+  sessions started too. A shorter Auto, sessions off, tools taken away, a
+  name, a brief and a model are a plain Save, which Enter in the name
+  makes too. A change KOS refuses (a model its engine cannot run) writes
+  nothing and says which part.
+  The settings have a version, moved by every write to them from any
+  surface (the composer's chips, `/mode`, a rename, a schedule). Written
+  elsewhere while the sheet is open, they come in under the draft: what
+  was not touched here follows them, what was stays, and the foot says so
+  ("Changed elsewhere: Mode, Tools. Your changes are kept."). A save made
+  over an older version is refused whole and treated the same way, the
+  line and the button worked out again, for another press; a press in the
+  half second after does not count. While a save is on its way the fields
+  are held and the sheet stays. A changed draft is asked about before it
+  is left (the ×, Cancel, Escape, Back, another chat opened under it), and
+  on a phone a pull does not shut it. The name is also the page bar's
   Rename, and the model and mode the composer's chips, which set theirs
   at once.
-  In KOS's own chat (KOS, a surface's stream, a system project's) the
-  name and the brief are KOS's: shown read-only, "KOS's own" in their
-  heads, with no Reset, as the page bar offers no Rename there.
 - `@` references a project, page, file, schedule, chat, site or blob.
 - `#` names a channel on your Discord server, written as Discord writes
   it (`#leetcode`): the picker offers the channels, the chip opens the
