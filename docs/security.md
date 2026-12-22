@@ -921,11 +921,15 @@ card) and the vault's management moved to Settings, Security. What holds:
   more (a site, frame, host or app added; "Use it when you're not there"
   turned on; every chat, or a chat added; a looser ask, every time to once
   per request or per site) waits for an inline "Allow it?" with Allow and
-  Cancel; an Undo that would widen again asks the same. A change that
-  narrows is sent at once with Undo. Each toast names the change and the
+  Cancel; an Undo that would widen again asks the same, and with the
+  pane closed it writes nothing and says to open the secret. A question
+  waiting is dropped by any later change or a new value from the host, and
+  Allow writes only while what is kept is what it was asked over, so it
+  never puts back a place taken away since. A change that narrows is sent
+  at once with Undo, an Undo that narrows even after the pane is closed. Each toast names the change and the
   secret ("Rogers Mill portal: may now be used when you're not there").
   The rule is `askWidens` and `placesAdded` (`secretstate.ts`), through
-  `useInstantSetting`'s `confirm`.
+  `useInstantSetting`'s `widens` and `asking`.
 - **A failed unlock keeps the passphrase, selected.** It stays for a retry
   (KOS restarting, say) and is selected, so typing again replaces it rather
   than adding to it; it is cleared once the vault opens. The card puts the
