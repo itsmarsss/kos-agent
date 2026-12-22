@@ -61,7 +61,7 @@ export interface UsageSlice {
   model: string;
   /** The quarter hour's start. */
   at: number;
-  /** Every call in it was priced by the provider (reportedCostUSD is their sum); else none was. */
+  /** Every call in it carries the provider's figure (reportedCostUSD is their sum, a zero a real $0); else none does. */
   priced: boolean;
   inputTokens: number;
   outputTokens: number;
@@ -93,6 +93,67 @@ CREATE INDEX IF NOT EXISTS idx_token_usage_conversation
   ON token_usage (conversation_id, at);
 `;
 
+/**
+ * The query `slices` reads with. With `runs`, the job's finished runs drive
+ * it: each run's window [started_at, finished_at] finds its conversation's
+ * rows by the (conversation_id, at) index, and the rows are taken by id, so
+ * one on the boundary of two runs (back to back) or in two windows at once
+ * (overlapping runs, two jobs' runs in one blob's thread) counts once. A run
+ * the host was restarted under has the restart as its finished_at, so its
+ * window runs to then. The ends are closed: a call written in the same
+ * millisecond its run ended belongs to it.
+ */
+export function slicesQuery(since: number, until: number, scope: SliceScope = {}): { sql: string; args: (string | number)[] } {
+  const where = ["u.at >= ?", "u.at < ?"];
+  const args: (string | number)[] = [since, until];
+  if (scope.in !== undefined) {
+    where.push("u.conversation_id = ?");
+    args.push(scope.in);
+  }
+  if (scope.runs) {
+    if (scope.in === undefined) throw new Error("a job's runs are read in one conversation");
+    where.push(`u.id IN (
+      SELECT w.id FROM runs_log r CROSS JOIN token_usage w
+      ON w.conversation_id = ? AND w.at >= r.started_at AND w.at <= r.finished_at
+      WHERE r.kind = ? AND r.ref = ? AND r.status != 'running' AND r.finished_at IS NOT NULL AND r.started_at >= ?)`);
+    args.push(scope.in, scope.runs.kind, scope.runs.ref, scope.runs.since);
+  }
+  return {
+    sql: `SELECT u.provider AS provider, u.model AS model,
+                (u.at / ${SLICE_MS}) * ${SLICE_MS} AS at,
+                u.cost_usd IS NOT NULL AS priced,
+                SUM(u.input_tokens) AS inputTokens,
+                SUM(u.output_tokens) AS outputTokens,
+                SUM(u.cache_read_tokens) AS cacheReadTokens,
+                SUM(u.cache_creation_tokens) AS cacheCreationTokens,
+                COALESCE(SUM(u.cost_usd), 0) AS reportedCostUSD,
+                COUNT(*) AS calls
+         FROM token_usage u WHERE ${where.join(" AND ")}
+         GROUP BY u.provider, u.model, u.at / ${SLICE_MS}, priced`,
+    args,
+  };
+}
+
+/** The provider the Claude engine's rows are written under (sdkname.ts SDK_PROVIDER). */
+const ENGINE_PROVIDER = "anthropic";
+
+/**
+ * Once per workspace: the Claude engine wrote 0 where it had no figure (a
+ * turn stopped before its result said what it cost), which read as a call
+ * that cost nothing. It writes no figure now; its old zeros become none, so
+ * they are priced by the rate or counted unpriced. The API loop wrote no
+ * figure for the same provider, so a 0 there was always the engine's.
+ */
+function unzeroEngineCosts(db: Db): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS token_usage_fixes (name TEXT PRIMARY KEY)`);
+  const fix = "engine-zero-is-no-figure";
+  if (db.prepare(`SELECT 1 FROM token_usage_fixes WHERE name = ?`).get(fix)) return;
+  db.transaction(() => {
+    db.prepare(`UPDATE token_usage SET cost_usd = NULL WHERE cost_usd = 0 AND provider = ?`).run(ENGINE_PROVIDER);
+    db.prepare(`INSERT INTO token_usage_fixes (name) VALUES (?)`).run(fix);
+  })();
+}
+
 export class SpendStore {
   constructor(
     private readonly db: Db,
@@ -122,6 +183,7 @@ export class SpendStore {
         this.db.exec(`ALTER TABLE token_usage ADD COLUMN ${name} ${decl}`);
       }
     }
+    unzeroEngineCosts(this.db);
   }
 
   record(input: Omit<UsageRecord, "at"> & { at?: number }): void {
@@ -155,36 +217,11 @@ export class SpendStore {
    * offset is a whole number of quarter hours) to be told apart, and for a
    * call the provider priced to be kept apart from one it did not. `in`
    * keeps it to one conversation, and `runs` to that conversation's usage
-   * between the start and end of each of a job's finished runs (a blob's
-   * job, whose thread the owner talks in too), in the one query.
+   * inside a job's finished runs (`slicesQuery`).
    */
   slices(since: number, until: number, scope: SliceScope = {}): UsageSlice[] {
-    const where = ["u.at >= ?", "u.at < ?"];
-    const args: (string | number)[] = [since, until];
-    let join = "";
-    if (scope.in !== undefined) {
-      where.push("u.conversation_id = ?");
-      args.push(scope.in);
-    }
-    if (scope.runs) {
-      join = `JOIN runs_log r ON r.kind = ? AND r.ref = ? AND r.status != 'running' AND r.started_at >= ? AND u.at >= r.started_at AND u.at <= COALESCE(r.finished_at, ${Number.MAX_SAFE_INTEGER})`;
-      args.unshift(scope.runs.kind, scope.runs.ref, scope.runs.since);
-    }
-    const rows = this.db
-      .prepare(
-        `SELECT u.provider AS provider, u.model AS model,
-                (u.at / ${SLICE_MS}) * ${SLICE_MS} AS at,
-                COALESCE(u.cost_usd, 0) > 0 AS priced,
-                SUM(u.input_tokens) AS inputTokens,
-                SUM(u.output_tokens) AS outputTokens,
-                SUM(u.cache_read_tokens) AS cacheReadTokens,
-                SUM(u.cache_creation_tokens) AS cacheCreationTokens,
-                COALESCE(SUM(u.cost_usd), 0) AS reportedCostUSD,
-                COUNT(*) AS calls
-         FROM token_usage u ${join} WHERE ${where.join(" AND ")}
-         GROUP BY u.provider, u.model, u.at / ${SLICE_MS}, priced`,
-      )
-      .all(...args) as unknown as (Omit<UsageSlice, "priced"> & { priced: number })[];
+    const { sql, args } = slicesQuery(since, until, scope);
+    const rows = this.db.prepare(sql).all(...args) as unknown as (Omit<UsageSlice, "priced"> & { priced: number })[];
     return rows.map((r) => ({ ...r, priced: r.priced === 1 }));
   }
 
@@ -252,9 +289,9 @@ export class SpendStore {
  * provider priced costs what it said; one it did not costs the owner's rate
  * for its model; one with neither is unpriced, counted in `unpricedCalls`
  * and left out of `cost`, never counted as free. A figure the provider gave
- * as zero is no figure: the Claude engine writes 0 for a turn stopped before
- * its result said what it cost (sdkchat.ts, sdkname.ts). Usage, the job
- * sheets, Home and the status tool all add up this way, so they agree.
+ * is its figure, a zero too: a call with none is written with none (NULL).
+ * Usage, the job sheets, Home and the status tool all add up this way, so
+ * they agree.
  */
 export interface SpendSummary {
   calls: number;

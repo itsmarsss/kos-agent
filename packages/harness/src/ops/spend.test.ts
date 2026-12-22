@@ -157,11 +157,26 @@ describe("what KOS has spent", () => {
       expect(withRate!.cost).toBeCloseTo(4 + 0.6 + 0.04 + 1);
     });
 
-    it("takes a figure the provider gave as zero as no figure, as a stopped turn writes it", () => {
-      spend.record({ conversationId: "c", task: "reasoning", provider: "anthropic", model: "opus", inputTokens: 1000, outputTokens: 10, costUSD: 0 });
-      const [opus] = spendByModel(spend.slices(0, Number.MAX_SAFE_INTEGER), {});
-      expect(opus).toMatchObject({ calls: 1, unpricedCalls: 1 });
-      expect(opus).not.toHaveProperty("cost");
+    it("takes a figure the provider gave as zero as $0, and a call with no figure as unpriced", () => {
+      spend.record({ conversationId: "c", task: "reasoning", provider: "openai", model: "free", inputTokens: 1000, outputTokens: 10, costUSD: 0 });
+      spend.record({ conversationId: "c", task: "reasoning", provider: "openai", model: "silent", inputTokens: 1000, outputTokens: 10 });
+      const [free, silent] = spendByModel(spend.slices(0, Number.MAX_SAFE_INTEGER), {}).sort((a, b) => a.model.localeCompare(b.model));
+      expect(free).toMatchObject({ calls: 1, cost: 0, unpricedCalls: 0 });
+      expect(silent).toMatchObject({ calls: 1, unpricedCalls: 1 });
+      expect(silent).not.toHaveProperty("cost");
+    });
+
+    it("turns the engine's old zeros into no figure, once", () => {
+      ws.db.prepare("INSERT INTO token_usage (at, conversation_id, task, provider, model, input_tokens, output_tokens, cost_usd) VALUES (1, 'c', 'reasoning', 'anthropic', 'opus', 10, 1, 0), (1, 'c', 'reasoning', 'openai', 'free', 10, 1, 0)").run();
+      ws.db.prepare("DELETE FROM token_usage_fixes").run();
+      const fixed = new SpendStore(ws.db);
+      const costs = (): unknown[] => ws.db.prepare("SELECT provider, cost_usd FROM token_usage ORDER BY provider").all();
+      expect(costs()).toEqual([{ provider: "anthropic", cost_usd: null }, { provider: "openai", cost_usd: 0 }]);
+      // Done once: a real $0 the engine writes later stays $0.
+      ws.db.prepare("UPDATE token_usage SET cost_usd = 0 WHERE provider = 'anthropic'").run();
+      new SpendStore(ws.db);
+      expect(costs()[0]).toEqual({ provider: "anthropic", cost_usd: 0 });
+      expect(fixed).toBeDefined();
     });
 
     it("refuses rates out of bounds whole, rather than dropping them", () => {

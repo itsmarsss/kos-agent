@@ -10,7 +10,7 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { Verifiers } from "../secrets/verifiers.js";
 import { DRAWN_KEY, GUEST_TOOLS, Kernel, orchestratorId } from "./kernel.js";
 import type { DiscordServices, ServerPlace } from "../tools/discord.js";
-import { RATES_KEY } from "../ops/spend.js";
+import { RATES_KEY, slicesQuery } from "../ops/spend.js";
 import { STATUS_TOOL } from "../tools/status.js";
 import { cronSessionId } from "./session.js";
 import { caller } from "./caller.js";
@@ -1025,9 +1025,35 @@ describe("handleApiRequest", () => {
     kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: start + 30 * 60 * 1000 });
     const began = performance.now();
     const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=90" })).body as { byJob: { id: number; runs: number; calls: number }[] };
-    // One query for every run window, not one a run.
-    expect(performance.now() - began).toBeLessThan(1500);
     expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: 2136, calls: 2136 });
+    // Loose: a machine under load is slow, a query a run was seconds.
+    expect(performance.now() - began).toBeLessThan(10_000);
+    // The runs drive it, each finding its rows by the conversation's index: no scan of every row for every run.
+    const { sql, args } = slicesQuery(0, Number.MAX_SAFE_INTEGER, { in: thread, runs: { kind: "cron", ref: String(job.id), since: 0 } });
+    const plan = (kernel.workspace.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join("\n");
+    expect(plan).toMatch(/SEARCH w USING (COVERING )?INDEX idx_token_usage_conversation/);
+    expect(plan).not.toMatch(/SCAN w\b/);
+  });
+
+  it("counts a row on the boundary of back-to-back runs, or in two jobs' runs in one thread, once", async () => {
+    kernel.roles.write({ name: "shared", description: "Two jobs", brief: "You run twice.", memory: "own" });
+    const one = kernel.crons.create({ name: "blob.shared", schedule: "0 * * * *", type: "self_prompt", prompt: "p", agent: "shared" });
+    const two = kernel.crons.create({ name: "blob.shared.two", schedule: "30 * * * *", type: "self_prompt", prompt: "p", agent: "shared" });
+    kernel.settings.set(RATES_KEY, { "openai:terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const thread = kernel.jobPlace(one);
+    const db = kernel.workspace.db;
+    const run = db.prepare("INSERT INTO runs_log (kind, ref, status, error, started_at, finished_at, duration_ms, parent_id) VALUES ('cron', ?, 'ok', NULL, ?, ?, 10, NULL)");
+    const t = Date.now() - 60 * 60 * 1000;
+    // Back to back: one's runs end where the next begins; two's run overlaps both.
+    run.run(String(one.id), t, t + 1000);
+    run.run(String(one.id), t + 1000, t + 2000);
+    run.run(String(two.id), t + 500, t + 1500);
+    const used = (at: number): void => kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 1_000_000, outputTokens: 0, at });
+    used(t + 1000);
+    used(t + 1800);
+    const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=7" })).body as { byJob: { id: number; calls: number; cost?: number }[] };
+    expect(body.byJob.find((j) => j.id === one.id)).toMatchObject({ calls: 2, cost: 2 });
+    expect(body.byJob.find((j) => j.id === two.id)).toMatchObject({ calls: 1, cost: 1 });
   });
 
   it("refuses rates out of bounds with a 400, keeping the rates already kept", async () => {
@@ -1045,9 +1071,9 @@ describe("handleApiRequest", () => {
     const thread = cronSessionId(job.id);
     const run = kernel.runs.start("cron", String(job.id));
     const at = Date.now();
-    // The engine priced one call; another it did not (a stopped turn's 0), priced by the rate; a model with no rate.
+    // The engine priced one call; another it gave no figure for (a stopped turn), priced by the rate; a model with no rate.
     kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 1_000_000, outputTokens: 0, costUSD: 5, at });
-    kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 2_000_000, outputTokens: 0, costUSD: 0, at });
+    kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "terra", inputTokens: 2_000_000, outputTokens: 0, at });
     kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "custom", model: "local", inputTokens: 500, outputTokens: 0, at });
     kernel.runs.finish(run, "ok");
     const usage = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=7" })).body as { spent: number; models: { model: string; cost?: number; unpricedCalls: number }[]; byJob: { cost?: number; unpricedCalls: number }[] };

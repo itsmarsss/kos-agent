@@ -144,7 +144,8 @@ export interface SdkModelUsage {
   outputTokens: number;
   cacheReadInputTokens: number;
   cacheCreationInputTokens: number;
-  costUSD: number;
+  /** What the SDK said these calls cost; absent where it said nothing (a stopped turn), never a made-up 0. */
+  costUSD?: number;
 }
 
 export interface SdkChatOptions {
@@ -807,7 +808,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
               outputTokens: Number(raw["outputTokens"] ?? 0),
               cacheReadInputTokens: Number(raw["cacheReadInputTokens"] ?? 0),
               cacheCreationInputTokens: Number(raw["cacheCreationInputTokens"] ?? 0),
-              costUSD: Number(raw["costUSD"] ?? 0),
+              // No figure where the SDK gives none: a 0 would read as a call that cost nothing.
+              ...(raw["costUSD"] === undefined || raw["costUSD"] === null ? {} : { costUSD: Number(raw["costUSD"]) }),
             });
           }
           costUSD += Number(m["total_cost_usd"] ?? 0);
@@ -828,7 +830,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     if (options.signal?.aborted) {
       stopped = true;
       // No result came in the moment allowed: what the stream showed is what is known, its cost not among it.
-      if (!accounted) for (const u of seen.values()) if (u.model) models.push({ ...u, costUSD: 0 });
+      if (!accounted) for (const u of seen.values()) if (u.model) models.push(u);
       // What was said, and what was under way: the half a reply the owner
       // watched arrive, and each call still running, as stopped.
       words.say(streamed);
