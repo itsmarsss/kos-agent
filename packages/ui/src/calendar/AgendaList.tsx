@@ -1,7 +1,9 @@
-import { useMemo, type ReactElement, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { EmptyState, Row, RowGroup, StatusPill } from "@kos/kit";
+import type { State } from "@kos/shared";
 
 import type { CalendarItem } from "../api.js";
+import { agendaEntries, type AgendaEntry } from "./agenda.js";
 import { itemClass, ItemTitle, SourceDot } from "./bits.js";
 import { itemLabel, kindWords, runState, sourceWords, whenWords } from "./items.js";
 import { daysOf, itemsByDay } from "./layout.js";
@@ -16,7 +18,17 @@ import { clockOf, dayWords, type Day } from "./time.js";
  * item is the list kit's Row: when it starts as the lead, the title (its
  * hover card on it), and a faint line of where it is from, how long, and
  * where, all of it plain text; a run's outcome at the trail.
+ *
+ * Light with many schedules: a schedule's runs on a day are one row, a
+ * day's runs past the first few fold into one (agenda.ts), and the days
+ * come a few at a time as the list nears its end, so a month of seventy
+ * schedules is a few hundred nodes, not tens of thousands. A row is drawn
+ * again only when what it shows changed.
  */
+
+/** Rows drawn before the list waits for the owner to near its end, and how many more each time. */
+const ROWS_AT_ONCE = 30;
+
 export function AgendaList({
   days,
   items,
@@ -33,40 +45,136 @@ export function AgendaList({
   onOpen: (item: CalendarItem) => void;
 }): ReactElement {
   const byDay = useMemo(() => itemsByDay(items, days, zone), [items, days, zone]);
-  const shown = days.filter((d) => (byDay.get(d)?.length ?? 0) > 0);
+  const shown = useMemo(() => days.filter((d) => (byDay.get(d)?.length ?? 0) > 0).map((day) => ({ day, count: byDay.get(day)!.length, entries: agendaEntries(byDay.get(day)!, day) })), [days, byDay]);
+  /** The days drawn so far, from the list's first: more as its end nears. */
+  const [drawn, setDrawn] = useState({ from: days[0], rows: ROWS_AT_ONCE });
+  const budget = drawn.from === days[0] ? drawn.rows : ROWS_AT_ONCE;
+  const more = (): void => setDrawn({ from: days[0], rows: budget + ROWS_AT_ONCE });
+  let rows = 0;
+  const upTo = shown.findIndex((d) => (rows += d.entries.length) > budget);
+  const visible = upTo < 0 ? shown : shown.slice(0, Math.max(1, upTo + 1));
+  const end = useRef<HTMLDivElement>(null);
+  const hasMore = visible.length < shown.length;
+  useEffect(() => {
+    const el = end.current;
+    if (!hasMore || !el || typeof IntersectionObserver === "undefined") return undefined;
+    const seen = new IntersectionObserver((at) => at.some((e) => e.isIntersecting) && more(), { rootMargin: "800px 0px" });
+    seen.observe(el);
+    return () => seen.disconnect();
+  });
+  /** Days whose folded runs the owner opened. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const open = useRef(onOpen);
+  open.current = onOpen;
+  const press = useCallback((item: CalendarItem) => open.current(item), []);
+  const unfold = useCallback((key: string, first: string | undefined) => {
+    setOpened((was) => new Set(was).add(key));
+    // The fold's row goes: the focus goes to the first row it held.
+    if (first) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(first)}"] [data-row-main]`)?.focus());
+  }, []);
+
   if (loading && shown.length === 0) return <EmptyState loading variant="inline" />;
   if (shown.length === 0) return <EmptyState variant="inline">Nothing on these days.</EmptyState>;
   return (
     <div className="cal-agenda">
-      {shown.map((day) => (
-        <RowGroup key={day} title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, "long")} count={byDay.get(day)!.length} label={dayWords(day, "long")}>
-          {byDay.get(day)!.map((item) => {
-            const state = runState(item);
-            return (
-              <Row
-                key={item.id}
-                id={item.id}
-                className={itemClass(item, "cal-agenda-row")}
-                label={itemLabel(item, zone)}
-                bareLead
-                lead={<span className="cal-agenda-when">{startWords(item, day, zone)}</span>}
-                title={
-                  <ItemHover item={item} zone={zone}>
-                    <span className="cal-agenda-title">
-                      <ItemTitle item={item} />
-                    </span>
-                  </ItemHover>
-                }
-                meta={metaOf(item, zone)}
-                {...(state ? { status: <StatusPill state={state} /> } : {})}
-                onOpen={() => onOpen(item)}
-              />
-            );
-          })}
+      {visible.map(({ day, count, entries }) => (
+        <RowGroup key={day} title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, "long")} count={count} label={dayWords(day, "long")}>
+          {entries.flatMap((entry) =>
+            entry.kind === "more" && opened.has(entry.key)
+              ? entry.entries.map((e) => <AgendaRow key={e.key} entry={e} day={day} zone={zone} onOpen={press} onUnfold={unfold} />)
+              : [<AgendaRow key={entry.key} entry={entry} day={day} zone={zone} onOpen={press} onUnfold={unfold} />],
+          )}
         </RowGroup>
       ))}
+      {hasMore && (
+        <div ref={end} className="cal-agenda-end">
+          <button type="button" className="btn btn--sm" onClick={more}>
+            Later days
+          </button>
+        </div>
+      )}
     </div>
   );
+}
+
+interface AgendaRowProps {
+  entry: AgendaEntry;
+  day: Day;
+  zone: string;
+  onOpen: (item: CalendarItem) => void;
+  onUnfold: (key: string, first: string | undefined) => void;
+}
+
+/** One row of the list: an item, a schedule's runs that day, or the day's other runs folded. */
+const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }: AgendaRowProps): ReactElement {
+  if (entry.kind === "more") {
+    const runs = entry.entries.reduce((n, e) => n + (e.kind === "runs" ? e.items.length : 1), 0);
+    const words = `${runs} more ${runs === 1 ? "run" : "runs"}`;
+    return (
+      <Row
+        id={entry.key}
+        className="cal-agenda-row cal-agenda-row--more"
+        label={`${words} of ${entry.entries.length} ${entry.entries.length === 1 ? "schedule" : "schedules"}: show them`}
+        bareLead
+        lead={<span className="cal-agenda-when" />}
+        title={words}
+        meta={[`${entry.entries.length} ${entry.entries.length === 1 ? "schedule" : "schedules"}`]}
+        onOpen={() => onUnfold(entry.key, entry.entries[0]?.key)}
+      />
+    );
+  }
+  const item = entry.kind === "item" ? entry.item : entry.items[0]!;
+  const state = entry.kind === "item" ? runState(item) : worstState(entry.items);
+  return (
+    <Row
+      id={entry.key}
+      className={itemClass(item, "cal-agenda-row")}
+      label={entry.kind === "item" ? itemLabel(item, zone) : `${itemLabel(item, zone)}, ${entry.items.length} runs that day`}
+      bareLead
+      lead={<span className="cal-agenda-when">{startWords(item, day, zone)}</span>}
+      title={
+        <ItemHover item={item} zone={zone}>
+          <span className="cal-agenda-title">
+            <ItemTitle item={item} />
+          </span>
+        </ItemHover>
+      }
+      meta={entry.kind === "item" ? metaOf(item, zone) : runsMeta(entry.items, zone)}
+      {...(state ? { status: <StatusPill state={state} /> } : {})}
+      onOpen={() => onOpen(item)}
+    />
+  );
+}, sameRow);
+
+/** A row is drawn again only when its entry holds other items (a poll that changed nothing keeps every item as it was). */
+function sameRow(a: AgendaRowProps, b: AgendaRowProps): boolean {
+  return a.day === b.day && a.zone === b.zone && a.onOpen === b.onOpen && a.onUnfold === b.onUnfold && sameEntry(a.entry, b.entry);
+}
+function sameEntry(a: AgendaEntry, b: AgendaEntry): boolean {
+  if (a.kind !== b.kind || a.key !== b.key) return false;
+  if (a.kind === "item") return a.item === (b as typeof a).item;
+  const [x, y] = a.kind === "runs" ? [a.items, (b as typeof a).items] : [a.entries, (b as typeof a).entries];
+  return x.length === y.length && x.every((v, i) => (a.kind === "runs" ? v === y[i] : sameEntry(v as AgendaEntry, y[i] as AgendaEntry)));
+}
+
+/** The worst of a schedule's runs that day, as its row's one state. */
+function worstState(items: readonly CalendarItem[]): State | undefined {
+  const states = items.map(runState).filter((s): s is State => s !== undefined);
+  const rank = (s: State): number => (["failed", "partial", "running"] as State[]).indexOf(s);
+  return states.sort((x, y) => (rank(x) < 0 ? 99 : rank(x)) - (rank(y) < 0 ? 99 : rank(y)))[0];
+}
+
+/** A schedule's runs that day: where from, and how many from when to when. */
+function runsMeta(items: readonly CalendarItem[], zone: string): ReactNode[] {
+  const first = clockOf(Date.parse(items[0]!.start), zone);
+  const last = clockOf(Date.parse(items[items.length - 1]!.start), zone);
+  return [
+    <span key="from" className="cal-agenda-from">
+      <SourceDot source="cron" />
+      {sourceWords(items[0]!)}
+    </span>,
+    `${items.length} runs, ${first} to ${last}`,
+  ];
 }
 
 /** The lead: when it starts on this day; on a later day of a timed one, when it ends there ("Until 1:00 AM"); All day for one that fills the day. */

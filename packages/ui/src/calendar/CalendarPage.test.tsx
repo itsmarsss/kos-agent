@@ -475,3 +475,43 @@ describe("whose work an item is", () => {
     expect(item.querySelector("a")).toBeNull();
   });
 });
+
+describe("a calendar with many schedules", () => {
+  const runs = (jobs: number, perDay: number): CalendarItem[] =>
+    Array.from({ length: 30 }, (_, d) => {
+      const day = new Date(Date.UTC(2026, 11, 3 + d)).toISOString().slice(0, 10);
+      return Array.from({ length: jobs }, (_, j) =>
+        Array.from({ length: perDay }, (_, k): CalendarItem => ({ id: `cron:${j}@${day}T${k}`, source: "cron", kind: "run", title: `Schedule ${j}`, start: at(`${day}T${String(6 + k).padStart(2, "0")}:00`), end: null, allDay: false, trust: "owner", editable: false, jobId: j, state: "scheduled" })),
+      ).flat();
+    }).flat();
+
+  it("draws a month of seventy schedules in a few hundred nodes, a day at a time, the rest on Later days", async () => {
+    vi.spyOn(api, "calendar").mockResolvedValue(feed(runs(70, 3)));
+    const { container } = render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(container.querySelector(".cal-agenda")).not.toBeNull());
+    const nodes = container.querySelectorAll(".cal-agenda *").length;
+    expect(nodes).toBeLessThan(1000);
+    const groups = (): number => container.querySelectorAll(".cal-agenda .list-rows-section").length;
+    const first = groups();
+    expect(first).toBeLessThan(30);
+    expect(screen.getAllByRole("button", { name: /^Schedule 0, .*3 runs that day/ }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Later days" }));
+    expect(groups()).toBeGreaterThan(first);
+    // A day's other schedules open from their fold.
+    fireEvent.click(screen.getAllByRole("button", { name: /^195 more runs of 65 schedules/ })[0]!);
+    expect(screen.getAllByRole("button", { name: /^Schedule 69, / }).length).toBeGreaterThan(0);
+  }, 20_000);
+
+  it("keeps the feed as it was when a read again brings the same, and each unchanged item when one changes", async () => {
+    const { steady } = await import("./CalendarPage.js");
+    const one = feed([standup, run]);
+    const again = JSON.parse(JSON.stringify(one)) as CalendarFeed;
+    expect(steady(one, again)).toBe(one);
+    const moved = JSON.parse(JSON.stringify(one)) as CalendarFeed;
+    moved.items[1] = { ...moved.items[1]!, start: at("2026-12-03T19:00") };
+    const next = steady(one, moved);
+    expect(next).not.toBe(one);
+    expect(next.items[0]).toBe(one.items[0]);
+    expect(next.items[1]).not.toBe(one.items[1]);
+  });
+});

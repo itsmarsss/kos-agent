@@ -164,7 +164,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     if (asked !== keyOf(shown.current)) return;
     knownZone = f.timezone;
     setZone(f.timezone);
-    setFeed(f);
+    setFeed((was) => steady(was, f));
     setOff(false);
     setError(null);
     noteCalendarOn(true);
@@ -573,6 +573,31 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
 }
 
 const keyOf = (range: { from: Day; to: Day }): string => `${range.from}/${range.to}`;
+
+/**
+ * A feed read again, keeping each item that did not change as the same
+ * object, and the whole feed when nothing did: a poll every minute then
+ * draws nothing again (the list's rows are drawn again only for items that
+ * changed).
+ */
+export function steady(was: CalendarFeed | null, next: CalendarFeed): CalendarFeed {
+  if (!was) return next;
+  const old = new Map(was.items.map((i) => [i.id, i]));
+  let same = was.items.length === next.items.length;
+  const items = next.items.map((item, at) => {
+    const before = old.get(item.id);
+    if (before && JSON.stringify(before) === JSON.stringify(item)) {
+      if (was.items[at] !== before) same = false;
+      return before;
+    }
+    same = false;
+    return item;
+  });
+  const { items: _w, ...wasRest } = was;
+  const { items: _n, ...nextRest } = next;
+  if (same && JSON.stringify(wasRest) === JSON.stringify(nextRest)) return was;
+  return { ...next, items };
+}
 
 /** How the connected accounts' calendars stand, as the filter row says it: none to read, withheld from this chat, one or more that need a look, or all read. */
 export type AccountNotice =
