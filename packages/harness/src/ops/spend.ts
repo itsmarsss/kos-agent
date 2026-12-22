@@ -59,10 +59,14 @@ export interface ModelTotal {
   calls: number;
 }
 
-export interface ModelDayTotal {
+/** A quarter hour of one model's usage, its provider-priced calls apart from the rest. */
+export interface UsageSlice {
   provider: string;
   model: string;
-  day: string;
+  /** The quarter hour's start. */
+  at: number;
+  /** Every call in it was priced by the provider (reportedCostUSD is their sum); else none was. */
+  priced: boolean;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -70,6 +74,9 @@ export interface ModelDayTotal {
   reportedCostUSD: number;
   calls: number;
 }
+
+/** A quarter hour: every zone's offset from UTC is a whole number of them. */
+const SLICE_MS = 15 * 60 * 1000;
 
 export interface DayTotal {
   /** YYYY-MM-DD, local time, because that is the day the owner had. */
@@ -167,16 +174,16 @@ export class SpendStore {
       );
   }
 
-  /** Totals per model over [since, until), the most tokens first. Both are timestamps. */
-  byModel(since = 0, until = Number.MAX_SAFE_INTEGER): ModelTotal[] {
+  /** Totals per model, newest window first. `since` is a timestamp. */
+  byModel(since = 0): ModelTotal[] {
     return this.db
       .prepare(
         `SELECT ${MODEL_TOTALS}
-         FROM token_usage WHERE at >= ? AND at < ?
+         FROM token_usage WHERE at >= ?
          GROUP BY provider, model
          ORDER BY (SUM(input_tokens) + SUM(output_tokens)) DESC`,
       )
-      .all(since, until) as unknown as ModelTotal[];
+      .all(since) as unknown as ModelTotal[];
   }
 
   /**
@@ -197,28 +204,34 @@ export class SpendStore {
   }
 
   /**
-   * Daily totals per model, oldest first.
-   *
-   * The table says a model cost you a figure over thirty days, which is the
-   * one number you cannot act on: it does not say whether that was steady or
-   * one bad afternoon.
+   * Usage in [since, until) by model, by quarter hour, and by whether the
+   * provider priced it: fine enough for a day in any zone (every zone's
+   * offset is a whole number of quarter hours) to be told apart, and for a
+   * call the provider priced to be kept apart from one it did not.
    */
-  byModelDay(since = 0): ModelDayTotal[] {
-    return this.db
+  slices(since: number, until: number): UsageSlice[] {
+    const rows = this.db
       .prepare(
         `SELECT provider, model,
-                date(at / 1000, 'unixepoch', 'localtime') AS day,
+                (at / ${SLICE_MS}) * ${SLICE_MS} AS at,
+                COALESCE(cost_usd, 0) > 0 AS priced,
                 SUM(input_tokens) AS inputTokens,
                 SUM(output_tokens) AS outputTokens,
                 SUM(cache_read_tokens) AS cacheReadTokens,
                 SUM(cache_creation_tokens) AS cacheCreationTokens,
                 COALESCE(SUM(cost_usd), 0) AS reportedCostUSD,
                 COUNT(*) AS calls
-         FROM token_usage WHERE at >= ?
-         GROUP BY provider, model, day
-         ORDER BY day`,
+         FROM token_usage WHERE at >= ? AND at < ?
+         GROUP BY provider, model, at / ${SLICE_MS}, priced`,
       )
-      .all(since) as unknown as ModelDayTotal[];
+      .all(since, until) as unknown as (Omit<UsageSlice, "priced"> & { priced: number })[];
+    return rows.map((r) => ({ ...r, priced: r.priced === 1 }));
+  }
+
+  /** When each model was first used, by `provider:model`: an order that never changes, for a colour that never does. */
+  firstUses(): Map<string, number> {
+    const rows = this.db.prepare(`SELECT provider, model, MIN(at) AS at FROM token_usage GROUP BY provider, model`).all() as { provider: string; model: string; at: number }[];
+    return new Map(rows.map((r) => [`${r.provider}:${r.model}`, r.at]));
   }
 
   /** Daily totals, oldest first, for a simple trend. */
@@ -307,15 +320,6 @@ export function sumSpend(totals: readonly ModelTotal[], rates: Rates): SpendSumm
     cost = cost === undefined || priced === undefined ? undefined : cost + priced;
   }
   return totals.length && cost !== undefined ? { ...summary, cost } : summary;
-}
-
-/**
- * What a set of model totals cost where it is known: the priced models added
- * up, the rest left out. Usage's headline and Models' month both say this
- * figure, with how many calls it leaves out beside it.
- */
-export function pricedCost(totals: readonly ModelTotal[], rates: Rates): number {
-  return totals.reduce((sum, total) => sum + (costOf(total, rates) ?? 0), 0);
 }
 
 /** Owner-set facts about a model, keyed by `provider:model`. */

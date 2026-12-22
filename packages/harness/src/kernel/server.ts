@@ -64,7 +64,8 @@ import { barOf } from "../risk/beyondauto.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
-import { costOf, parseRates, pricedCost, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
+import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
+import { ownerZone, spendWindow } from "../ops/spendwindow.js";
 import type { RunRecord } from "../ops/runs.js";
 import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
@@ -519,18 +520,10 @@ function projectMap(
   });
 }
 
-/** The start of the day this many days before today, on the host's clock. */
-function daysBack(days: number, now = new Date()): number {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  start.setDate(start.getDate() - days);
-  return start.getTime();
-}
-
 /** How many of a job's last runs its sheet lists. */
 const JOB_RUNS_SHOWN = 5;
 
-/** How many of a blob job's runs its spend is summed over. */
+/** How many of a blob job's last runs its life's spend is summed over; a window of days sums every run in it. */
 const JOB_SPEND_RUNS = 200;
 
 /** What a job's runs have cost: over its life, and the last run on its own. */
@@ -555,7 +548,8 @@ function jobSpend(kernel: Kernel, job: CronJob, rates: Rates, since = 0): JobSpe
   // too: there only the job's own runs count, each between its start and
   // end. Read off the job's id alone, a blob's job read as no model turn.
   const thread = kernel.jobPlace(job);
-  const windows = kernel.runs.finishedFor("cron", ref, JOB_SPEND_RUNS, since);
+  // Over a window every run in it counts, however many: an hourly blob runs 2,160 times in 90 days.
+  const windows = kernel.runs.finishedFor("cron", ref, since > 0 ? runs : JOB_SPEND_RUNS, since);
   const within = (r: RunRecord): ModelTotal[] => kernel.spend.byModelFor(thread, r.startedAt, r.finishedAt ?? Number.MAX_SAFE_INTEGER);
   const [last] = windows;
   return {
@@ -3132,40 +3126,25 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/spend") {
     const days = clampLimit(queryParams(req.url).get("days"), 30);
-    // Whole days on the host's clock, today the last: the days the totals
-    // are grouped by, so the days drawn add up to the window's figure.
-    const since = daysBack(days - 1);
     const rates = parseRates(kernel.settings.get(RATES_KEY));
-    const totals = kernel.spend.byModel(since);
-    const models = totals.map((m) => ({
-      ...m,
-      // Undefined rather than zero when no rate is set: a model the owner has
-      // not priced has an unknown cost, which is not the same as a free one.
-      cost: costOf(m, rates),
-    }));
-    const earlier = kernel.spend.byModel(daysBack(2 * days - 1), since);
+    // Whole days on the owner's clock, today the last, priced call by call,
+    // so the days drawn add up to each model's figure and those to the headline.
+    const window = spendWindow(kernel.spend, rates, ownerZone(kernel.profile.timezone), days);
     return ok({
       days,
-      models,
-      // The headline, and the same figure for the days before, to say which
-      // way it went: priced models only, both added up here, once.
-      spent: pricedCost(totals, rates),
-      before: { cost: pricedCost(earlier, rates), calls: earlier.reduce((n, m) => n + m.calls, 0) },
+      dates: window.dates,
+      models: window.models,
+      byModelDay: window.byModelDay,
+      spent: window.spent,
+      before: window.before,
       // What each schedule and blob cost in the window, by the same reckoning
       // as its own sheet, so the two never disagree.
       byJob: kernel.crons.list().flatMap((job) => {
-        const spend = jobSpend(kernel, job, rates, since);
+        const spend = jobSpend(kernel, job, rates, window.since);
         if (!spend) return [];
         const { runs, calls, inputTokens, outputTokens, cost } = spend;
         return [{ id: job.id, name: job.name, blob: Boolean(job.agent), runs, calls, inputTokens, outputTokens, ...(cost !== undefined ? { cost } : {}) }];
       }),
-      byDay: kernel.spend.byDay(since),
-      // Per model per day, so a total in the table can be opened up into the
-      // days that made it. Costed here rather than in the browser: the rate
-      // lookup has a fallback in it and two copies of that rule would drift.
-      byModelDay: kernel.spend
-        .byModelDay(since)
-        .map((d) => ({ ...d, cost: costOf(d, rates) })),
       rates,
     });
   }

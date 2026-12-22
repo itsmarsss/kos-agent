@@ -983,6 +983,8 @@ describe("handleApiRequest", () => {
     kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
     const used = (model: string, inputTokens: number, at: number, conversationId: string | null = null): void =>
       kernel.spend.record({ conversationId, task: "reasoning", provider: "openai", model, inputTokens, outputTokens: 0, at });
+    // Usage on record from before the window before, so that window is whole.
+    used("local-8b", 1, now - 70 * DAY);
     used("gpt-5.6-terra", 2_000_000, now - 40 * DAY);
     used("gpt-5.6-terra", 3_000_000, now - DAY);
     used("local-8b", 500_000, now - DAY);
@@ -997,8 +999,27 @@ describe("handleApiRequest", () => {
     // The unpriced model is left out of the headline, never counted as free.
     expect(body.spent).toBe(4);
     expect(body.models.find((m) => m.model === "local-8b")?.cost).toBeUndefined();
-    expect(body.before).toEqual({ cost: 2, calls: 1 });
+    expect(body.before).toEqual({ cost: 2, calls: 1, complete: true });
     expect(body.byJob).toEqual([{ id: job.id, name: "thinks", blob: false, runs: 1, calls: 1, inputTokens: 1_000_000, outputTokens: 0, cost: 1 }]);
+  });
+
+  it("sums every run of an hourly blob job over 90 days, not the last 200", async () => {
+    kernel.roles.write({ name: "hourly", description: "Runs hourly", brief: "You run hourly.", memory: "own" });
+    const job = kernel.crons.create({ name: "blob.hourly", schedule: "0 * * * *", type: "self_prompt", prompt: "p", agent: "hourly" });
+    kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
+    const thread = kernel.jobPlace(job);
+    const start = Date.now() - 89 * 24 * 60 * 60 * 1000;
+    const db = kernel.workspace.db;
+    const run = db.prepare("INSERT INTO runs_log (kind, ref, status, error, started_at, finished_at, duration_ms, parent_id) VALUES ('cron', ?, 'ok', NULL, ?, ?, 10, NULL)");
+    db.transaction(() => {
+      for (let h = 0; h < 2136; h++) {
+        const at = start + h * 60 * 60 * 1000;
+        run.run(String(job.id), at, at + 10);
+        kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: at + 5 });
+      }
+    })();
+    const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=90" })).body as { byJob: { id: number; runs: number; calls: number }[] };
+    expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: 2136, calls: 2136 });
   });
 
   it("lists a project's own skills in its detail, with promotion and state", async () => {
