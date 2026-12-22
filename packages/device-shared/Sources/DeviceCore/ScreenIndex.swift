@@ -154,14 +154,16 @@ public struct ElementActParams: Decodable, Sendable {
 }
 
 /// Words from the screen as one line of the index: control characters and runs of white space are one space, and it
-/// is cut to `max` with an ellipsis. KOS reads an element's name back by the same rule, so the two agree.
+/// is cut to `max` with an ellipsis. KOS reads an element's name back by the same rule (`oneLine`, protocol.ts), so
+/// the name it judged and sends back as `expect` is the name found here: what is blank and how length is counted
+/// (UTF-16 units, as KOS counts) are kept the same on both sides.
 public enum IndexWords {
   public static func line(_ text: String?, max: Int) -> String {
     guard let text else { return "" }
     var out = ""
     var gap = false
     for scalar in text.unicodeScalars {
-      let blank = scalar.properties.isWhitespace || scalar.value < 0x20 || scalar.value == 0x7F || scalar.value == 0x2028 || scalar.value == 0x2029
+      let blank = scalar.properties.isWhitespace || scalar.value < 0x20 || scalar.value == 0x7F || scalar.value == 0xFEFF
       if blank {
         gap = !out.isEmpty
       } else {
@@ -170,7 +172,14 @@ public enum IndexWords {
         out.unicodeScalars.append(scalar)
       }
     }
-    guard out.count > max else { return out }
-    return String(out.prefix(max - 1)) + "…"
+    guard out.utf16.count > max else { return out }
+    var cut = ""
+    var units = 0
+    for character in out {
+      units += character.utf16.count
+      if units > max - 1 { break }
+      cut.append(character)
+    }
+    return cut + "…"
   }
 }

@@ -91,12 +91,14 @@ struct RefTable<Element: Equatable> {
 /// secret, and anything a picture would black out. The walk is cut at a budget of elements, depth and time, and the
 /// list at a budget of controls and characters, so one look costs what a step can afford.
 ///
-/// Not tied to an actor: one indexer is used by one session's calls, one at a time.
+/// Not tied to an actor: a look is made away from the main thread while the session may end on it, so the refs are
+/// kept under a lock.
 public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
   public let budget: IndexBudget
   private let access: Access
   private let clock: () -> TimeInterval
   private var refs = RefTable<Access.Element>()
+  private let lock = NSLock()
 
   /// Roles that open over a window and wait on the owner: their elements come under their name.
   static var dialogRoles: Set<String> { ["AXSheet", "AXPopover"] }
@@ -117,7 +119,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
 
   /// The session is over: its refs name nothing, and the next session's start from one.
   public func forget() {
-    refs.clear()
+    lock.withLock { refs.clear() }
   }
 
   // MARK: A look
@@ -141,11 +143,9 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
       if let standing = access.element("AXDefaultButton", of: window) { draft.defaults.append(standing) }
       for child in access.children(of: window) { walk(child, depth: 1, group: .window, &draft) }
     }
-    guard window != nil || !draft.items.isEmpty else {
-      _ = refs.assign([])
-      return .nothing
-    }
-    let assigned = refs.assign(draft.items.compactMap(\.element))
+    let controls = draft.items.compactMap(\.element)
+    let assigned = lock.withLock { refs.assign(controls) }
+    guard window != nil || !draft.items.isEmpty else { return .nothing }
     var ref = assigned.makeIterator()
     let elements = draft.items.map { item in
       IndexedElement(
@@ -222,7 +222,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
       if let standing = access.element("AXDefaultButton", of: element) { draft.defaults.append(standing) }
     }
     guard let role = IndexRole.of(role: facts.role, subrole: facts.subrole) else {
-      let children = access.children(of: element)
+      let children = access.shown(in: element, role: facts.role)
       if let seen, !masked(seen, draft.masks), Self.pressedIfNamed.contains(facts.role), !ownName(facts, .button).isEmpty, access.canPress(element) {
         add(Item(element: element, role: .button, name: ownName(facts, .button), states: states(element, facts, .button, tick: nil, secure: false, draft), frame: seen, group: group), &draft)
       } else if children.isEmpty, let seen, seen.width * seen.height >= Self.opaqueLeaf * draft.clip.width * draft.clip.height {
@@ -407,7 +407,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
   /// The element a ref names, as it is now. Stale when the last look did not list it, when it has gone, or when it
   /// is no longer what KOS judged it to be (`expect`): what was approved is what is acted on, or nothing is.
   public func target(_ ref: String, expect: ExpectedElement?, in scene: IndexScene<Access.Element>) throws -> IndexTarget<Access.Element> {
-    guard let element = refs.element(ref), let facts = access.facts(of: element) else {
+    guard let element = lock.withLock({ refs.element(ref) }), let facts = access.facts(of: element) else {
       throw DeviceError(.stale, "@\(ref) is no longer on the screen.")
     }
     let secure = isSecure(element, facts, scene.withheld)

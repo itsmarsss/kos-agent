@@ -23,6 +23,9 @@ final class FakeTree: TreeAccess {
   func element(_ attribute: String, of element: Int) -> Int? { named[element]?[attribute] }
   func elements(_ attribute: String, of element: Int) -> [Int] { attribute == "AXWindows" ? (kids[element] ?? []).filter { facts[$0]?.role == "AXWindow" } : [] }
   func children(of element: Int) -> [Int] { kids[element] ?? [] }
+  /// A table shows only the rows named in `visible`, when it names any.
+  var visible: [Int: [Int]] = [:]
+  func shown(in element: Int, role: String) -> [Int] { visible[element] ?? kids[element] ?? [] }
   func facts(of element: Int) -> ElementFacts? {
     factsAsked += 1
     clock += cost
@@ -149,6 +152,20 @@ struct ScreenIndexTests {
     #expect(index.total == 2)
   }
 
+  @Test("walks only the rows a table says are on the screen")
+  func visibleRows() {
+    let tree = FakeTree()
+    tree.window()
+    tree.add(10, under: 1, ElementFacts(role: "AXTable", frame: at(120, 140, 600, 400)))
+    for i in 0..<50 {
+      tree.add(100 + i, under: 10, ElementFacts(role: "AXRow", title: "Row \(i)", frame: at(120, 140 + Double(i % 10) * 30, 600, 30)))
+    }
+    tree.visible[10] = [103, 104]
+    let index = ScreenIndexer(tree).look(scene())
+    #expect(index.elements.map(\.name) == ["Row 3", "Row 4"])
+    #expect(tree.factsAsked < 10)
+  }
+
   @Test("clips a frame to the part of it on the window")
   func clips() {
     let tree = FakeTree()
@@ -235,6 +252,10 @@ struct ScreenIndexTests {
   func budgets() {
     #expect(IndexWords.line("a\n\tb\u{0}c  d ", max: 20) == "a b c d")
     #expect(IndexWords.line(String(repeating: "x", count: 30), max: 10) == String(repeating: "x", count: 9) + "…")
+    // As KOS reads a name back: a byte-order mark is blank, and length is counted in UTF-16 units, never splitting a character.
+    #expect(IndexWords.line("a\u{FEFF}b", max: 20) == "a b")
+    #expect(IndexWords.line(String(repeating: "👍", count: 6), max: 10) == "👍👍👍👍…")
+    #expect(IndexWords.line(String(repeating: "👍", count: 5), max: 10) == "👍👍👍👍👍")
     let tree = FakeTree()
     tree.window()
     for i in 0..<120 {

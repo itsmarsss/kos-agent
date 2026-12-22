@@ -31,10 +31,12 @@ final class ScreenTree: TreeAccess, @unchecked Sendable {
   }
 
   func children(of element: AXUIElement) -> [AXUIElement] {
-    if let role = copy(kAXRoleAttribute, of: element) as? String, let visible = Self.visibleChildren[role], let shown = copy(visible, of: element) as? [AXUIElement] {
-      return shown.map(timed)
-    }
-    return elements(kAXChildrenAttribute, of: element)
+    elements(kAXChildrenAttribute, of: element)
+  }
+
+  func shown(in element: AXUIElement, role: String) -> [AXUIElement] {
+    if let visible = Self.visibleChildren[role], let shown = copy(visible, of: element) as? [AXUIElement] { return shown.map(timed) }
+    return children(of: element)
   }
 
   func facts(of element: AXUIElement) -> ElementFacts? {

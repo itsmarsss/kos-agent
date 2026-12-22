@@ -47,8 +47,10 @@ public protocol TreeAccess: AnyObject {
   func element(_ attribute: String, of element: Element) -> Element?
   /// The elements another lists under an attribute (AXWindows).
   func elements(_ attribute: String, of element: Element) -> [Element]
-  /// The element's children that are on the screen, where it says which are (a table's visible rows), else all.
   func children(of element: Element) -> [Element]
+  /// The children of an element of this role that are on the screen, where it says which are (a table's visible
+  /// rows, not the thousands scrolled away), else all of them.
+  func shown(in element: Element, role: String) -> [Element]
   func facts(of element: Element) -> ElementFacts?
   /// The element's value as text. The index never asks it of a password field or of one a secret was typed into.
   func value(of element: Element) -> String?
