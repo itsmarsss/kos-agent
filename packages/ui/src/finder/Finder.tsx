@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 
 import { EmptyState, NavIcon, SheetFoot, toast, useOverlayScroll } from "@kos/kit";
 
@@ -211,6 +211,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     if (openedAt && within(openedAt, root)) {
       setOpened(openedAt);
       setSel(only(openedAt));
+      // Opened by the address (a search's Return), Quick Look is not left up over it.
+      setLooking(false);
     } else setOpened(null);
   }, [openedAt, root]);
 
@@ -379,6 +381,14 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     setLooking(false);
     void ops.trash(paths).then(() => setSel(EMPTY_SELECTION));
   };
+  /** The folder a file was opened over, and where it was scrolled: the list comes back there, by Back or by the file view's own. */
+  const openedOver = useRef<{ folder: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = openedOver.current;
+    if (opened || !was) return;
+    openedOver.current = null;
+    if (was.folder === folder && main.current) main.current.scrollTop = was.top;
+  }, [opened, folder]);
   /** Opens it where it lives (open.ts): into a folder, an artifact on its page, any other file in the file view. */
   const openEntry = (entry: DirEntry): void => {
     // KOS's own files are listed and looked at, never opened.
@@ -401,6 +411,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       if (way.to === "artifact") window.location.hash = hrefFor({ name: "artifacts", id: way.id });
       else if (onOpenFile) onOpenFile(entry.path);
       else {
+        openedOver.current = { folder, top: main.current?.scrollTop ?? 0 };
         setOpened(entry.path);
         onNavigate?.(entry.path, true);
       }

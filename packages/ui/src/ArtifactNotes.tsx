@@ -1,4 +1,4 @@
-import { CloseIcon, IconButton, openLayer, useSheetDrag, useSheetMode, When } from "@kos/kit";
+import { CloseIcon, IconButton, openLayer, useAutoGrow, useSheetDrag, useSheetMode, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
@@ -59,6 +59,9 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   const [notes, setNotes] = useState<ArtifactNote[]>();
   const [error, setError] = useState<string>();
   const [draft, setDraft] = useState("");
+  // The new comment's box grows with its words, as the chat's does, rather than offering a grip to drag.
+  const draftBox = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(draftBox, draft, 8);
   const [showResolved, setShowResolved] = useState(false);
   const [waiting, setWaiting] = useState<Record<number, Waiting>>({});
   /** Comments KOS has not answered in NOTE_WAIT_MS: said so, and no longer timed. */
@@ -161,6 +164,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
       >
         <span className="artifact-notes-on">On {picked ? picked.place?.label ?? "the part picked" : WHOLE[kind]}</span>
         <textarea
+          ref={draftBox}
           className="kos-input artifact-notes-input"
           rows={2}
           value={draft}

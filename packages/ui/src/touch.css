@@ -565,6 +565,14 @@
   .chats:has(.composer-input textarea:focus) .chats-composer {
     padding-block: 0.35rem;
   }
+  /* Typing, the chat's head keeps only its title: the menu, the list, the panel and ⋯ are back when the keyboard goes. */
+  .chats:has(.composer-input textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
+    display: none;
+  }
+  /* The project's artifacts are not pinned over the keyboard: back when it goes. */
+  .chats.is-project:has(.composer-input textarea:focus) .artifact-strip {
+    display: none;
+  }
 }
 /* Upright, the row has no room for the mode: it is read again when the keyboard goes. */
 @media (pointer: coarse) and (max-width: 520px) {
@@ -601,6 +609,10 @@
   }
   .chats-composer {
     padding-block: 0.35rem;
+  }
+  /* No room for the project's artifacts under the composer: they are in its panel. */
+  .chats.is-project .artifact-strip {
+    display: none;
   }
 }
 
@@ -673,11 +685,6 @@ body::before {
   .ops-page--full {
     height: calc(100dvh - var(--phonebar-h) - var(--safe-top));
     padding-bottom: var(--safe-bottom);
-  }
-  /* The chat list's drawer as the menu's: its own colour under the status bar, its rows clear of it and of the home indicator. */
-  .chats.is-narrow.has-view .chats-list {
-    padding-top: calc(0.5rem + var(--safe-top));
-    padding-bottom: calc(0.5rem + var(--safe-bottom));
   }
   /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
   .side {

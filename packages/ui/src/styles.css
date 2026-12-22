@@ -2322,6 +2322,18 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   .chats.is-project .artifact-strip { display: block; }
 }
 .chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); animation: panel-backdrop-in 180ms ease-out; }
+/* A phone: the panel over the whole window, as the chat list's drawer is, its backdrop every pixel beside it, so a tap anywhere off it shuts it. */
+@media (max-width: 640px) {
+  .chats-panel-backdrop { position: fixed; z-index: 69; }
+  .chats.is-project.is-panel-drawer .project-panel {
+    position: fixed;
+    z-index: 70;
+    width: min(340px, calc(100vw - 3.5rem));
+    padding-top: calc(var(--safe-top, 0px) + 12px);
+    padding-right: calc(var(--safe-right, 0px) + var(--panel-inset-r));
+    padding-bottom: calc(var(--safe-bottom, 0px) + 12px);
+  }
+}
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
@@ -3164,40 +3176,53 @@ li:hover .chats-more,
 }
 
 /*
- * A phone: one pane at a time. Until a chat is open (or New chat asks for
- * the landing) the list is the page. Once one is, the chat is, and the list is a drawer over it from the left,
- * opened by the toggle in the chat's header and closed by picking a chat,
- * the backdrop, or Escape.
+ * A phone: a stack of two (phonestack.ts). The list is the page; an open
+ * chat, or New chat's landing, is a layer over it, pushed in from the right
+ * and slid off again by Back, so the list under it never moves or reflows.
+ * Over an open chat the list is a drawer of its own (.chats-drawer, from
+ * the toggle in the chat's head), shut by picking a chat, its backdrop, or
+ * Escape.
  */
 @media (max-width: 860px) {
   /* minmax(0, ...): a bare 1fr is as wide as the longest line in it, and the
      landing's recent chats widened it past the phone. */
   .chats, .chats.is-project { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 6.5rem); }
-  .chats.is-narrow:not(.has-view) .chats-view { display: none; }
-  .chats.is-narrow .chats-list { border-right: 0; padding-right: 0; }
-  .chats.is-narrow.has-view .chats-list {
-    position: fixed;
-    inset: 0 18% 0 0;
-    z-index: 70;
-    padding: 0.5rem;
-    background: var(--panel);
-    border-right: 1px solid var(--line);
-    transform: translateX(-100%);
-    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-  .chats.is-narrow.has-view.is-list-open .chats-list {
-    transform: none;
-    box-shadow: var(--float);
-  }
-  .chats-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 69;
-    background: rgba(0, 0, 0, 0.45);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chats.is-narrow.has-view .chats-list { transition: none; }
-  }
+  /* A layer of its own, so its sticky bar is under the chat pushed over it, not over it. */
+  .chats.is-narrow > .chats-list { position: relative; z-index: 0; border-right: 0; padding-right: 0; }
+  .chats.is-narrow .chats-view { position: absolute; inset: 0; z-index: 2; background: var(--bg); }
+  .chats.is-narrow:not(.has-view) .chats-view:not(.is-leaving) { display: none; }
+  .chats.is-narrow .chats-view.is-leaving { z-index: 3; pointer-events: none; }
+  /* Under the layer once it is in: out of a reader's and the Tab key's way, still scrolled where it was. */
+  .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }
+  /* A project's rail scrolls as one, as the root's does: its agents and its schedule both reachable however long either is. */
+  .chats-list--project { overflow-y: auto; overscroll-behavior: contain; }
+  .chats-list--project > ul.chats-flat,
+  .chats-list--project .chats-sched,
+  .chats-list--project .chats-sched ul { flex: none; overflow: visible; }
+}
+.chats-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  width: min(22.5rem, 82vw);
+  box-sizing: border-box;
+  /* Clear of the status bar, the home indicator and a notch on its side. */
+  padding: calc(var(--safe-top, 0px) + 0.5rem) 0.5rem var(--safe-bottom, 0px) calc(var(--safe-left, 0px) + 0.5rem);
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--float);
+  outline: none;
+}
+.chats-drawer > .chats-list { flex: 1; min-height: 0; padding: 0; border-right: 0; }
+/* A sticky head over rows scrolled under it paints the drawer's surface, not the page's. */
+.chats-drawer .rail-group-head { background: var(--panel); }
+.chats-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 69;
+  background: rgba(0, 0, 0, 0.45);
 }
 
 /* —— tool calls in a transcript —— */
@@ -6294,7 +6319,9 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   /* The actions on a row of their own under the name, scrolling sideways when they are many. */
   .preview-head { flex-wrap: wrap; row-gap: 0.4rem; }
   .preview-name { flex: 1; }
-  .preview-acts { order: 3; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
+  .preview-acts { order: 3; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; gap: 0.5rem; padding-block: 4px; margin-block: -4px; }
+  /* Each its own width: in a row that scrolls, they were squeezed to their words' edges instead. */
+  .preview-acts > *, .preview-acts .btn { flex: none; }
   .preview-close { order: 2; }
   .preview :is(.ov-sheet-scroll, .ov-deck) { max-height: none; }
   .preview .office--doc > .office-doc { flex: 1; height: auto; }
@@ -6750,6 +6777,10 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 .artifact-notes p { margin: 0; max-width: 72ch; text-wrap: pretty; }
 .artifact-notes-none { color: var(--muted); }
 .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(100dvh - var(--artifact-top) - 4rem); min-height: 22rem; }
+/* A phone's Ask bar is a finger high and its page has a deeper foot: the sheet leaves them room, so the page does not scroll as well as the grid. */
+@media (max-width: 860px) {
+  .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(100dvh - var(--artifact-top) - 7.5rem - var(--safe-bottom, 0px)); }
+}
 .artifact-ask p { margin: 0 0 0.4rem; }
 .artifact-ask blockquote { margin: 0 0 0.6rem; padding: 0.4rem 0.7rem; border-left: 2px solid var(--accent); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 .artifact-error { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
@@ -6976,6 +7007,9 @@ html.has-presenter { overflow: hidden; }
 .artifact-view { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; container: artifact-view / inline-size; }
 .artifact-view-deck { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
 .artifact-view-count { min-width: 5.5ch; text-align: center; color: var(--text); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* A narrow bar's pager: the two steps alone, the count said to a reader but not drawn, so the title keeps its room. */
+.page-bar[data-narrow] .artifact-view-deck { gap: 0; margin-right: 0; }
+.page-bar[data-narrow] .artifact-view-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .artifact-view-menu-wrap { flex: none; }
 .artifact-view-menu { z-index: 60; transform-origin: top right; }
 .artifact-view-menu [role="menu"] { display: flex; flex-direction: column; }
@@ -7124,6 +7158,15 @@ html.has-presenter { overflow: hidden; }
 /* Under the chat when the panel beside it is folded away (a narrow window, a phone). */
 .artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem 0; }
 .artifact-strip .collapse-body { padding-top: 0.4rem; max-height: 40dvh; overflow-y: auto; }
+/* A phone: one line, a finger high, its title and the latest side by side, so the composer stays at the foot; open, it takes a third of the window at most. */
+@media (max-width: 640px) {
+  .artifact-strip { padding: 0 2px; }
+  .artifact-strip .drawer-row { min-height: var(--tap, 44px); gap: 8px; }
+  .artifact-strip .drawer-row .icon-tile { width: 24px; height: 24px; }
+  .artifact-strip .drawer-row .line-text { flex-direction: row; align-items: baseline; gap: 6px; }
+  .artifact-strip .drawer-row .line-text span { flex: 1; min-width: 0; }
+  .artifact-strip .collapse-body { max-height: 32dvh; }
+}
 
 .chats-view.has-inline > :not(.chats-inline) { display: none; }
 .chats-inline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.25rem 0.75rem 3rem; }
@@ -8309,6 +8352,52 @@ img.ov-shape { object-fit: fill; }
 /* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
 .page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }
 
+/* —— the chats under a finger (docs/design.md, Touch and Chat) ——
+   Marks drawn small in the chats, each made a finger's box by its own
+   layout, so a neighbour's box is never under it. */
+/* A row a finger high: its title, time and ⋯ on one line, the height shared about its middle, not left under its words. */
+@media (max-width: 860px), (pointer: coarse) {
+  .chats-item { justify-content: center; }
+}
+.chats-welcome--thread { margin: auto; padding-block: 1.5rem; }
+@media (pointer: coarse) {
+  /* A rail group's head: its fold and its + each a finger's box, the head as tall as they are. */
+  .chats-group-head { padding-block: 0; }
+  .chats-group-fold { align-self: stretch; min-height: var(--tap); padding-right: 1.5rem; }
+  .chats-group-add { width: var(--tap); height: var(--tap); margin-right: -0.5rem; }
+  .chats-back,
+  .chats-list--project .chats-back { height: var(--tap); }
+  .chats-list--project .chats-back { margin-block: 2px 0; }
+  /* What KOS recalled: each row opens from a finger's height. */
+  .recall-toggle { min-height: var(--tap); }
+  /* New chat's Recent: each chip a finger's box tall round its pill, the rows far enough apart that the boxes meet rather than overlap. */
+  .chats-welcome-recent ul { row-gap: 20px; }
+  .chats-welcome-recent .chip-ref { position: relative; }
+  .chats-welcome-recent .chip-ref::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); transform: translateY(-50%); }
+  /* A code block's head is a finger's height, so Copy is a box over the head and not over the code. */
+  .chats-thread .md-code-block > .md-code { padding-top: calc(var(--tap) + 0.25rem); }
+  .chats-thread .md-code-head { top: 1px; padding-block: 0; }
+  .chats-thread .md-code-copy { min-height: var(--tap); padding-inline: 0.75rem; }
+  /* An artifact's Ask bar: its pick and its Send a finger's size, the row as tall as they are. */
+  .ask-bar-row { --ask-row-h: var(--tap); }
+  .ask-bar-input { padding-block: calc((var(--ask-row-h) - 1.3rem) / 2); }
+  /* A box that grows with its words has no grip to drag. */
+  .edit-area,
+  .artifact-notes-input { resize: none; }
+}
+@media (max-width: 640px) {
+  /* KOS's words take the column: prose, a table or code, scrolling sideways only past it. */
+  .turn--kos > .bubble,
+  .turn--kos .bubble,
+  .live { max-width: 100%; }
+  /* The chat's head has its menu where every page's bar has it. */
+  .chats-view-head { padding-inline: 0; }
+}
+/* Flush (kit.css, a phone: flush, not boxed): a project's figures run the gutter between hairlines. */
+@container style(--flush: on) {
+  .project-stats { border-width: 1px 0; border-radius: 0; }
+  .project-stats > li { background: var(--bg); }
+}
 /* Usage: figures, a chart, two tables, in a column of 1060. */
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

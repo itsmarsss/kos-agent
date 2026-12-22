@@ -191,6 +191,12 @@ export const SHEET_CSS = String.raw`
   .sheet-grid thead .sheet-colmenu { top: 3px; height: 14px; opacity: 1; pointer-events: auto; background: none; color: var(--muted); font-size: 13px; }
   .sheet-grid thead .letter { padding-right: 24px; }
 }
+/* Under a finger: a field's words at 16 px, or iOS zooms the page in on focus and leaves it there, and what is pressed a finger's 44 px high. A desk's pointer keeps the sizes above. */
+@media (pointer: coarse) {
+  .sheet-tools :where(input, select), .sheet-panel :where(input, select), .sheet-grid td input, .sheet-grid td input.formula, .sheet-grid thead .sheet-rename { font-size: 16px; }
+  .sheet-tools :where(input, select, button), .sheet-tools .sheet-rows, .sheet-panel :where(button, select), .sheet-rowbar button, .sheet-tabs button, .sheet-menu button, .sheet-detail-box header button { box-sizing: border-box; min-height: 44px; height: auto; }
+  .sheet-tabs button { display: inline-flex; align-items: center; }
+}
 /* A row read whole at a narrow width: a sheet up from the foot, full width, a label and its value a line. */
 .sheet-detail { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; background: color-mix(in srgb, #000 32%, transparent); }
 .sheet-detail-box { display: flex; flex-direction: column; max-height: min(80dvh, 640px); background: var(--bg); color: var(--text); border-top: 1px solid var(--line); border-radius: var(--r-lg, 14px) var(--r-lg, 14px) 0 0; font: 400 15px / 1.4 var(--font-ui); }
