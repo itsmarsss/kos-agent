@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { dragToShut, shutsOnRelease } from "./sheetDrag.js";
+
+describe("shutsOnRelease", () => {
+  it("shuts a sheet pulled far enough, however slowly", () => {
+    expect(shutsOnRelease(130, 0, 600)).toBe(true);
+    // A short sheet needs a third of itself.
+    expect(shutsOnRelease(70, 0, 200)).toBe(true);
+  });
+  it("shuts on a flick from a short way down", () => {
+    expect(shutsOnRelease(30, 0.8, 600)).toBe(true);
+  });
+  it("keeps it open when let go short and slow, or barely moved", () => {
+    expect(shutsOnRelease(60, 0.1, 600)).toBe(false);
+    expect(shutsOnRelease(4, 2, 600)).toBe(false);
+  });
+});
+
+/** A touch event with the one finger at `y` (and `x`), at time `t`. */
+function touch(type: string, y: number, t: number, x = 100): Event {
+  const e = new Event(type, { bubbles: true, cancelable: true });
+  const at = [{ clientX: x, clientY: y }];
+  Object.defineProperties(e, { touches: { value: type === "touchend" ? [] : at }, changedTouches: { value: at }, timeStamp: { value: t } });
+  return e;
+}
+
+function sheetWith(scrollTop = 0): { sheet: HTMLElement; body: HTMLElement; field: HTMLInputElement } {
+  const sheet = document.createElement("aside");
+  const body = document.createElement("div");
+  const field = document.createElement("input");
+  body.style.overflowY = "auto";
+  Object.defineProperties(body, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+  body.scrollTop = scrollTop;
+  body.append(field);
+  sheet.append(body);
+  Object.defineProperty(sheet, "offsetHeight", { value: 600 });
+  document.body.append(sheet);
+  return { sheet, body, field };
+}
+
+describe("dragToShut", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  it("moves the sheet with a finger pulling down, and shuts it let go far down", () => {
+    const { sheet, body } = sheetWith();
+    const shut = vi.fn();
+    const stop = dragToShut(sheet, shut);
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    body.dispatchEvent(touch("touchmove", 120, 100));
+    expect(sheet.style.translate).toBe("0 20px");
+    body.dispatchEvent(touch("touchmove", 260, 800));
+    expect(sheet.style.translate).toBe("0 160px");
+    body.dispatchEvent(touch("touchend", 260, 820));
+    expect(shut).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it("settles back when let go short, and holds the page while it pulls", () => {
+    const { sheet, body } = sheetWith();
+    const shut = vi.fn();
+    dragToShut(sheet, shut);
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    const pull = touch("touchmove", 140, 400);
+    body.dispatchEvent(pull);
+    expect(pull.defaultPrevented).toBe(true);
+    body.dispatchEvent(touch("touchend", 140, 800));
+    expect(shut).not.toHaveBeenCalled();
+    expect(sheet.style.translate).toBe("");
+  });
+
+  it("leaves a swipe to its scroller while there is more above, and one that goes up or across", () => {
+    const shut = vi.fn();
+    const { sheet, body } = sheetWith(120);
+    dragToShut(sheet, shut);
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    const scroll = touch("touchmove", 300, 100);
+    body.dispatchEvent(scroll);
+    expect(scroll.defaultPrevented).toBe(false);
+    expect(sheet.style.translate).toBe("");
+    body.scrollTop = 0;
+    body.dispatchEvent(touch("touchstart", 300, 200));
+    body.dispatchEvent(touch("touchmove", 200, 300));
+    body.dispatchEvent(touch("touchstart", 300, 400, 100));
+    body.dispatchEvent(touch("touchmove", 310, 500, 200));
+    body.dispatchEvent(touch("touchend", 400, 600, 200));
+    expect(sheet.style.translate).toBe("");
+    expect(shut).not.toHaveBeenCalled();
+  });
+
+  it("never pulls from a field", () => {
+    const shut = vi.fn();
+    const { sheet, field } = sheetWith();
+    dragToShut(sheet, shut);
+    field.dispatchEvent(touch("touchstart", 100, 0));
+    field.dispatchEvent(touch("touchmove", 400, 100));
+    field.dispatchEvent(touch("touchend", 400, 120));
+    expect(sheet.style.translate).toBe("");
+    expect(shut).not.toHaveBeenCalled();
+  });
+});

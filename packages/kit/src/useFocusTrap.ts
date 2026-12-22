@@ -36,7 +36,16 @@ export interface FocusTrapOptions {
   start?: RefObject<HTMLElement | null> | undefined;
   /** Escape shuts it. Heard only by the sheet on top, and only if nothing inside took the key first. */
   onEscape?: (() => void) | undefined;
+  /**
+   * Under a finger the focus goes to the sheet itself, never into a field
+   * (one that autofocused as well): a keyboard on screen raised unasked
+   * covers half of what was opened. A pointer's sheet starts in its field.
+   */
+  fieldsWait?: boolean | undefined;
 }
+
+const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+const coarse = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Keep the tab key inside a sheet while it is open, and give the focus back
@@ -57,6 +66,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
   const escape = useRef(options.onEscape);
   escape.current = options.onEscape;
   const begin = options.start;
+  const wait = options.fieldsWait === true;
   useEffect(() => {
     if (!active) return;
     const layer = openLayer(() => ref.current);
@@ -66,8 +76,11 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     // After the content has had its own say (autoFocus runs as it mounts).
     const enter = requestAnimationFrame(() => {
       const el = box();
-      if (!el || el.contains(document.activeElement)) return;
-      const first = tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0];
+      if (!el) return;
+      const at = document.activeElement;
+      const still = wait && coarse();
+      if (el.contains(at) && !(still && at instanceof HTMLElement && at.matches(EDITABLE))) return;
+      const first = still ? undefined : (tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0]);
       if (first) first.focus();
       else {
         if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
