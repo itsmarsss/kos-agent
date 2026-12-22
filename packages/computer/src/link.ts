@@ -115,6 +115,8 @@ export class DeviceLink {
   /** The build it said it runs, when it said one, and how Chrome says it was installed. */
   build: Build | undefined;
   install: string | undefined;
+  /** The version of the element index it said it speaks; 0 for a device that only sends pictures. */
+  index = 0;
   private here = false;
   state: DeviceState | undefined;
   /** The session the device said in its hello it holds, or lost while away and why. */
@@ -198,6 +200,7 @@ export class DeviceLink {
       this.app = frame.app;
       this.build = frame.build;
       this.install = frame.install;
+      this.index = frame.index ?? 0;
       this.held = frame.session;
       // A Mac is reinstalled from here, so its word alone is not enough: it proves it can read this computer's secret.
       const mac = device.platform === "macos";

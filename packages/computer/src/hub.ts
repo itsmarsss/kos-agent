@@ -6,7 +6,7 @@ import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
-import { BROWSER_PLATFORM, CLOSE, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
+import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
 /**
@@ -287,6 +287,12 @@ export class DeviceHub {
     const link = this.links.get(deviceId);
     if (!link?.ready) return undefined;
     return { ...(link.build ? { build: link.build } : {}), ...(link.install ? { install: link.install } : {}), local: link.local, loopback: link.loopback };
+  }
+
+  /** Whether a device answers a look with an element index this KOS reads, and takes actions by ref; false while it is offline. */
+  speaksIndex(deviceId: string): boolean {
+    const link = this.links.get(deviceId);
+    return link?.ready === true && link.index >= INDEX_VERSION;
   }
 
   /** Tell one device something that needs no answer; nothing when it is offline. */
