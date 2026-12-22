@@ -321,6 +321,15 @@ describe("useListKeys", () => {
     expect(state()).toBe("a|-|");
   });
 
+  it("marks the row a key moved to, for its ring after a press, and lets the mark go with the focus", () => {
+    render(<Keyed />);
+    press("j");
+    const row = document.activeElement as HTMLElement;
+    expect(row.hasAttribute("data-keyed")).toBe(true);
+    row.blur();
+    expect(row.hasAttribute("data-keyed")).toBe(false);
+  });
+
   it("opens with Enter, previews with Space, and Escape shuts the pane before it clears the choice", () => {
     const onPreview = vi.fn();
     render(<Keyed onPreview={onPreview} />);
