@@ -38,9 +38,10 @@ describe("MonthPicker", () => {
     const onPick = draw();
     expect(screen.getByText("December 2026")).toBeTruthy();
     expect(screen.getByRole("grid", { name: "December 2026" })).toBeTruthy();
-    expect(day("2026-12-16").getAttribute("role")).toBe("gridcell");
-    expect(day("2026-12-16").getAttribute("aria-selected")).toBe("true");
-    expect(day("2026-12-15").getAttribute("aria-selected")).toBe("false");
+    const cell = (d: string): Element => day(d).closest('[role="gridcell"]')!;
+    expect(day("2026-12-16").hasAttribute("role")).toBe(false);
+    expect(cell("2026-12-16").getAttribute("aria-selected")).toBe("true");
+    expect(cell("2026-12-15").getAttribute("aria-selected")).toBe("false");
     expect(day("2026-12-17").getAttribute("aria-current")).toBe("date");
     expect(day("2026-11-30").className).toContain("is-other");
     fireEvent.click(day("2026-12-22"));

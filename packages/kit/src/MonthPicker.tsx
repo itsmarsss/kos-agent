@@ -7,7 +7,7 @@ import { IconButton } from "./kit.js";
  * A month of days to pick one from: the month's name between its arrows,
  * the weekdays (Monday first), and six weeks of days, the one picked raised
  * and today ringed: a date grid as the ARIA practices draw one (a grid of
- * rows, each day a gridcell, the picked one selected). Days are
+ * rows, each day a gridcell holding its button, the picked one selected). Days are
  * "YYYY-MM-DD", read on no clock but the caller's, so a zone never moves
  * one: pass `today` in the owner's zone. The arrow keys move a day or a
  * week, Page Up and Page Down a month, Home and End to the week's ends, all
@@ -63,11 +63,14 @@ export function MonthPicker({ value, today, min, max, onPick }: MonthPickerProps
   /** Where the tab stop starts: the day picked, else today (the browser's own day without one), kept to the days that can be picked. */
   const start = keep(DAY_RE.test(value) ? value : (today ?? localToday()));
   const [focus, setFocus] = useState(start);
-  // A day picked from elsewhere (the page's arrows) brings the month and the tab stop to it.
-  useEffect(() => setFocus(start), [start]);
   const grid = useRef<HTMLDivElement>(null);
   /** The focus is on a day (moved there by a key), so a new month keeps it there. */
   const keyed = useRef(false);
+  // A day picked from elsewhere (the page's arrows) brings the month and the tab stop to it, without taking the focus.
+  useEffect(() => {
+    keyed.current = false;
+    setFocus(start);
+  }, [start]);
   const month = focus.slice(0, 7);
   const days = monthDays(month);
 
@@ -129,23 +132,22 @@ export function MonthPicker({ value, today, min, max, onPick }: MonthPickerProps
         {[0, 1, 2, 3, 4, 5].map((w) => (
           <div key={w} role="row" className="month-picker-row">
             {days.slice(w * 7, w * 7 + 7).map((d) => (
-              <button
-                key={d}
-                type="button"
-                role="gridcell"
-                data-day={d}
-                className={`month-picker-day${d.slice(0, 7) === month ? "" : " is-other"}`}
-                tabIndex={d === focus ? 0 : -1}
-                disabled={!inRange(d)}
-                aria-selected={d === value}
-                aria-current={d === today ? "date" : undefined}
-                aria-label={fmt("label", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dateOf(d))}
-                // A press on a day of the next month only picks it; the month turns by the keys or the arrows.
-                onFocus={() => d.slice(0, 7) === month && setFocus(d)}
-                onClick={() => onPick(d)}
-              >
-                {Number(d.slice(8))}
-              </button>
+              <div key={d} role="gridcell" className="month-picker-cell" aria-selected={d === value} aria-disabled={!inRange(d) || undefined}>
+                <button
+                  type="button"
+                  data-day={d}
+                  className={`month-picker-day${d.slice(0, 7) === month ? "" : " is-other"}`}
+                  tabIndex={d === focus ? 0 : -1}
+                  disabled={!inRange(d)}
+                  aria-current={d === today ? "date" : undefined}
+                  aria-label={fmt("label", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dateOf(d))}
+                  // A press on a day of the next month only picks it; the month turns by the keys or the arrows.
+                  onFocus={() => d.slice(0, 7) === month && setFocus(d)}
+                  onClick={() => onPick(d)}
+                >
+                  {Number(d.slice(8))}
+                </button>
+              </div>
             ))}
           </div>
         ))}
