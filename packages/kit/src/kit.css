@@ -19,8 +19,10 @@
 :where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"], :is(h1, h2, h3)[tabindex="-1"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A page's heading takes the focus by script when the page opens (landing.ts), so a screen reader starts there; it is no control, and draws no ring. */
 :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
-/* A sheet given the focus itself (a drawer under a finger, before its field is tapped) is no control either. */
-:is([role="dialog"], [role="alertdialog"]):focus { outline: none; }
+/* A sheet given the focus itself (a drawer under a finger, before its field is tapped) draws no ring for a finger or a click. */
+:is([role="dialog"], [role="alertdialog"]):focus:not(:focus-visible) { outline: none; }
+/* By the keys, it says it has the focus with the one ring, inside its edge, where the window does not cut it. */
+:is([role="dialog"], [role="alertdialog"]):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   :where(:is(button, [role="button"], summary):active) { transform: none; }
 }
@@ -1293,8 +1295,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-filter-bar .chips { flex: 1 1 auto; }
 .list-filter-bar .chips button { height: var(--control-h-sm, 30px); box-sizing: border-box; padding: 0 0.6rem; }
 .list-filter-tail { margin-left: auto; flex: none; color: var(--faint); font-size: var(--text-sm); white-space: nowrap; }
-/* The accent's tint over the panel's solid surface, with a hairline: it reads as a bar as it sticks under the page bar (--page-bar-h, under the status bar's strip on a phone) over rows that scroll under it, its verbs in reach however far down the choosing went. */
-.list-bulk { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px)); z-index: 5; height: 40px; padding: 0 4px 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: var(--r-md); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel); color: var(--text); }
+/* The accent's tint over the panel's solid surface, with a hairline: it reads as a bar as it sticks under the page bar (--page-bar-h, under the status bar's strip on a phone) over rows that scroll under it, its verbs in reach however far down the choosing went; tucked a pixel under the bar, so no sliver of a row shows between them. */
+.list-bulk { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) - 1px); z-index: 5; height: 40px; padding: 0 4px 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: var(--r-md); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel); color: var(--text); }
 .list-bulk-count { flex: none; font-size: var(--text-base); font-weight: 600; }
 .list-bulk-verbs { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
 .list-bulk-verbs .btn { height: 28px; box-sizing: border-box; padding-block: 0; }
