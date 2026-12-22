@@ -113,14 +113,14 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
       </section>
 
       <section className="usage-card" aria-labelledby="usage-jobs-head">
-        <h3 id="usage-jobs-head">By schedule</h3>
+        <h3 id="usage-jobs-head">By schedule or blob</h3>
         {jobs.length === 0 ? (
           <EmptyState variant="inline">No schedule spent anything.</EmptyState>
         ) : (
           <table className="usage-table">
             <thead>
               <tr>
-                <th scope="col">Schedule</th>
+                <th scope="col">Name</th>
                 {!phone && (
                   <>
                     <th scope="col" className="num">
