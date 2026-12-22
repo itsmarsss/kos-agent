@@ -2873,6 +2873,64 @@ describe("handleApiRequest", () => {
       expect((await change(room, 0, { mode: { mode: "auto" } })).status).toBe(200);
     });
 
+    it("refuses Auto while KOS is halted, by the settings call and by the chip's route, with a reason to show, and takes Ask", async () => {
+      kernel.killSwitch.halt();
+      const at = kernel.conversations.get(chat)!.settingsVersion;
+      const refused = await change(chat, at, { mode: { mode: "auto" }, brief: "x" });
+      expect(refused.status).toBe(409);
+      expect(refused.body).toEqual({ error: "KOS is halted. Resume it, then set Auto.", reason: "refused", part: "mode" });
+      expect(kernel.conversations.get(chat)).toMatchObject({ brief: null, settingsVersion: at });
+      const chip = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/mode", body: { id: chat, mode: { mode: "auto" } } });
+      expect(chip.status).toBe(409);
+      expect(chip.body).toMatchObject({ reason: "refused", part: "mode" });
+      expect(kernel.modes.kept()).toEqual([]);
+      // Ask, and anything else, is still taken while halted.
+      expect((await change(chat, at, { mode: { mode: "ask" }, brief: "x" })).status).toBe(200);
+      kernel.killSwitch.resume();
+      const after = kernel.conversations.get(chat)!.settingsVersion;
+      expect((await change(chat, after, { mode: { mode: "auto" } })).status).toBe(200);
+      expect(kernel.chatMode(chat)).toEqual({ mode: "auto" });
+    });
+
+    it("ends every Auto and stops live turns for a halt even when telling a chat of it throws", async () => {
+      kernel.setChatMode(chat, { mode: "auto" });
+      const order: string[] = [];
+      const live = new AbortController();
+      (kernel as unknown as { stops: Map<string, Map<string, AbortController>> }).stops.set(chat, new Map([["t1", live]]));
+      live.signal.addEventListener("abort", () => order.push("stopped"));
+      const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(kernel.conversations, "bumpSettings").mockImplementation(() => {
+        order.push("bump");
+        throw new Error("disk full");
+      });
+      expect(() => kernel.killSwitch.halt()).not.toThrow();
+      // The turn was stopped before the modes' bookkeeping ran, and the throw there went no further.
+      expect(order).toEqual(["stopped", "bump"]);
+      expect(live.signal.aborted).toBe(true);
+      expect(kernel.modes.kept()).toEqual([]);
+      expect(kernel.settings.get("chat.modes")).toEqual({});
+      expect(logged).toHaveBeenCalled();
+      vi.restoreAllMocks();
+      (kernel as unknown as { stops: Map<string, unknown> }).stops.delete(chat);
+      kernel.killSwitch.resume();
+    });
+
+    it("refuses a schedule thread's tools while its job has a scope, with the schedule to change them in, and takes its brief", async () => {
+      const scoped = kernel.crons.create({ name: "Invoice check", schedule: "0 9 * * 1", type: "self_prompt", prompt: "Check the invoices.", toolAllow: ["files"] });
+      const thread = cronSessionId(scoped.id);
+      kernel.conversations.create({ id: thread, userId: kernel.profile.ownerId, title: scoped.name, toolAllow: ["files"] });
+      expect(await listed(thread)).toMatchObject({ setBy: { by: "schedule", parts: ["tools"], schedule: "Invoice check" } });
+      const refused = await change(thread, 0, { toolAllow: null, brief: "Mine" });
+      expect(refused.body).toEqual({ error: "this chat's tools are set by its schedule", reason: "refused", part: "tools" });
+      expect(kernel.conversations.get(thread)).toMatchObject({ toolAllow: ["files"], brief: null, settingsVersion: 0 });
+      expect((await change(thread, 0, { brief: "Mine" })).status).toBe(200);
+      // A job made with no scope leaves its thread's tools the owner's.
+      const open = kernel.crons.create({ name: "Open check", schedule: "0 9 * * 2", type: "self_prompt", prompt: "Look." });
+      kernel.conversations.create({ id: cronSessionId(open.id), userId: kernel.profile.ownerId, title: open.name });
+      expect(await listed(cronSessionId(open.id))).not.toHaveProperty("setBy");
+      expect((await change(cronSessionId(open.id), 0, { toolAllow: ["files"] })).status).toBe(200);
+    });
+
     it("does not bring Auto back after a halt thrown from outside: a save made over the Auto it ended is stale", async () => {
       // Auto, until off, with sessions: the sheet opens over this.
       const set = await change(chat, 0, { mode: { mode: "auto", sessions: true } });

@@ -27,7 +27,7 @@ import { askRequest } from "../systems/artifactask.js";
 import { anchorRefusal, describeAnchor, pointsBy, wayOf, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
-import { applyChatSettings, fixedThread, setBy } from "./chatsettings.js";
+import { applyChatSettings, fixedThread, haltRefusal, setBy } from "./chatsettings.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
 import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
@@ -3623,6 +3623,9 @@ export async function handleApiRequest(
     const mode = parseChatMode(body.mode);
     if (!id || !mode) return { status: 400, body: { error: "id and mode required" } };
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
+    // Refused while KOS is halted, rather than answered as set and then cleared: a chip that lit would be wrong.
+    const halted = haltRefusal(kernel, mode);
+    if (halted) return { status: 409, body: { error: halted, reason: "refused", part: "mode" } };
     kernel.setChatMode(id, mode);
     return ok({ id, mode: kernel.chatMode(id) });
   }

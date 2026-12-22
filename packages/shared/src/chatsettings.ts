@@ -24,18 +24,21 @@ export interface ChatSettings {
 }
 
 /**
- * A chat whose brief, or brief and tools, the host writes over on its own:
- * a blob's thread from the blob's file on every turn, KOS's own chat from
- * KOS's own brief, a guest room from the chat it stands beside. A change
- * to one of those `parts` would be shown as made and then be gone, so it
- * is refused, and a surface shows them held, with where they are really
- * set: the `blob`, or the room's `home` chat while there is one.
+ * A chat whose brief or tools the host writes over on its own: a blob's
+ * thread from the blob's file on every turn, KOS's own chat from KOS's own
+ * brief, a guest room from the chat it stands beside, a schedule's thread
+ * its tools from the job on every run (a job that was given a scope). A
+ * change to one of those `parts` would be shown as made and then be gone,
+ * so it is refused, and a surface shows them held, with where they are
+ * really set: the `blob`, the room's `home` chat while there is one, the
+ * `schedule` by its name.
  */
 export interface ChatSetBy {
-  by: "blob" | "kos" | "room";
+  by: "blob" | "kos" | "room" | "schedule";
   parts: ("brief" | "tools")[];
   blob?: string;
   home?: string;
+  schedule?: string;
 }
 
 /** The parts of a chat's settings, as a refusal names the one it is about. */

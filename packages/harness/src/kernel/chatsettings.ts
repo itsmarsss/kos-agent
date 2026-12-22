@@ -2,6 +2,7 @@ import { parseChatMode, parseModelPick, type ChatMode, type ChatSetBy, type Chat
 
 import type { Conversation } from "./conversations.js";
 import { orchestratorId, type Kernel } from "./kernel.js";
+import { cronSessionId } from "./session.js";
 
 /**
  * A chat's settings read and changed as one (`ChatSettings` in @kos/shared).
@@ -30,7 +31,8 @@ export function fixedThread(kernel: Kernel, conversation: Pick<Conversation, "id
  * Who writes a chat's brief or tools over the owner's, if anyone (`ChatSetBy`):
  * a blob's file (`withRole`, every turn), KOS's own brief
  * (`ensureOrchestratorConversation`, and at boot), a room's home (`ensureRoom`,
- * each time a guest speaks). Null for a chat that keeps what it is given.
+ * each time a guest speaks), a scoped job (its thread's tools, each run).
+ * Null for a chat that keeps what it is given.
  */
 export function setBy(kernel: Kernel, conversation: Pick<Conversation, "id" | "role">): ChatSetBy | null {
   if (conversation.role && kernel.roles.get(conversation.role)) return { by: "blob", parts: ["brief", "tools"], blob: conversation.role };
@@ -39,10 +41,16 @@ export function setBy(kernel: Kernel, conversation: Pick<Conversation, "id" | "r
     const home = kernel.roomHomeOf(conversation.id);
     return { by: "room", parts: ["brief", "tools"], ...(home ? { home } : {}) };
   }
+  // A schedule's thread takes its tools from its job on each run, when the job was given a scope; one made unscoped leaves the thread's own.
+  const job = conversation.id.startsWith(CRON_PREFIX) ? kernel.crons.get(Number(conversation.id.slice(CRON_PREFIX.length))) : undefined;
+  if (job && job.toolAllow !== null && cronSessionId(job.id) === conversation.id && !(job.agent && kernel.roles.exists(job.agent))) return { by: "schedule", parts: ["tools"], schedule: job.name };
   return null;
 }
 
-const SET_BY_WORDS: Readonly<Record<ChatSetBy["by"], string>> = { blob: "its blob", kos: "KOS itself", room: "the chat its room stands beside" };
+const SET_BY_WORDS: Readonly<Record<ChatSetBy["by"], string>> = { blob: "its blob", kos: "KOS itself", room: "the chat its room stands beside", schedule: "its schedule" };
+
+/** A schedule's thread, by its id's start (`cronSessionId`). */
+const CRON_PREFIX = "cron:";
 
 /** The settings as they stand now: the mode read first, so Auto that has run out, or was ended by a halt thrown elsewhere, is dropped and counted before the version is read. */
 export function chatSettings(kernel: Kernel, id: string): ChatSettings | undefined {
@@ -59,6 +67,11 @@ export function chatSettings(kernel: Kernel, id: string): ChatSettings | undefin
     renamable: fixedThread(kernel, conversation) === null,
     setBy: setBy(kernel, conversation),
   };
+}
+
+/** Why Auto cannot be set now, when it cannot: the kill switch is thrown, and would end it as it was kept. */
+export function haltRefusal(kernel: Kernel, mode: ChatMode): string | null {
+  return mode.mode === "auto" && kernel.killSwitch.halted ? "KOS is halted. Resume it, then set Auto." : null;
 }
 
 type Refused = { status: number; body: ChatSettingsRefusal };
@@ -105,6 +118,8 @@ function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): 
   if ("mode" in given) {
     const mode: ChatMode | undefined = parseChatMode(given["mode"]);
     if (!mode) return refuse(400, "invalid", "a mode is ask or auto", "mode");
+    const halted = haltRefusal(kernel, mode);
+    if (halted) return refuse(409, "refused", halted, "mode");
     change.mode = mode;
   }
   return { change };
