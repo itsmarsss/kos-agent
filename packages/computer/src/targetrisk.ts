@@ -257,6 +257,18 @@ interface Keys {
   control: boolean;
 }
 
+/** Actions that act where the pointer or the keyboard already is: a `ref` on one names nothing they use, and is refused. */
+export const NO_REF: ReadonlySet<string> = new Set(["key", "left_click_drag", "mouse_move", "wait"]);
+
+/**
+ * Whether a step acts on the element its `ref` names. Asked of the action
+ * as well as the field: a ref written on a step that ignores it must not
+ * be read as "this goes into that field".
+ */
+export function byRef(step: Record<string, unknown>): boolean {
+  return step["ref"] !== undefined && !NO_REF.has(String(step["action"] ?? ""));
+}
+
 /** A tab, and any control character that is not a line break: typed, each is a key that moves the keyboard or acts. */
 const CONTROL_KEYS = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/;
 
@@ -266,7 +278,7 @@ function keysIn(step: Record<string, unknown>): Keys {
   if (action === "type" || action === "fill") {
     const text = typeof step["text"] === "string" ? step["text"] : "";
     // Typed where the keyboard already is, a space is the Space key: on a button it presses it. By ref the field takes the keyboard first.
-    return { ...none, returns: /[\r\n]/.test(text), control: CONTROL_KEYS.test(text), space: step["ref"] === undefined && text.includes(" ") };
+    return { ...none, returns: /[\r\n]/.test(text), control: CONTROL_KEYS.test(text), space: !byRef(step) && text.includes(" ") };
   }
   if (action !== "key") return none;
   const parts = keyParts(step["text"]);
@@ -314,7 +326,7 @@ export interface StepPoint {
 /** The points a step clicks or drags between, rather than a ref: each judged by what the device says is there. */
 export function pointsOf(step: Record<string, unknown>): StepPoint[] {
   const action = String(step["action"] ?? "");
-  if (step["ref"] !== undefined || !(action.endsWith("_click") || action === DRAG)) return [];
+  if (byRef(step) || !(action.endsWith("_click") || action === DRAG)) return [];
   const end = spotIn(step, "coordinate");
   const start = action === DRAG ? spotIn(step, "start_coordinate") : undefined;
   return [...(start ? [{ field: "origin" as const, ...start }] : []), ...(end ? [{ field: "target" as const, ...end }] : [])];
@@ -345,7 +357,7 @@ export function stepGate(step: Record<string, unknown>, facts: ScreenFacts | und
     if (keys.command) return "presses Command-Return, which sends or submits in most apps";
     if (facts?.payment) return "presses Return on a form with payment fields";
     // Typed by ref, the line break lands in that field, where Return presses the default button whatever had the keyboard before.
-    const pressed = step["ref"] === undefined && facts?.focused && PRESSABLE.has(facts.focused.role) ? facts.focused : facts?.default;
+    const pressed = !byRef(step) && facts?.focused && PRESSABLE.has(facts.focused.role) ? facts.focused : facts?.default;
     return (pressed ? pressGate(pressed, facts) : false) || intentGate(intent);
   }
   // Space presses the button with the keyboard, as Return does; anywhere else it types or scrolls.

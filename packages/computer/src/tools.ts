@@ -10,7 +10,7 @@ import { readElementAt, readIndex, type Capture, type Point } from "./protocol.j
 import { elementOf, indexText, refOf, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
-import { menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
+import { NO_REF, menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
 import { registerClipboardRead } from "./clipboard.js";
 
 /**
@@ -807,6 +807,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (!ACTIONS.includes(action) || action === "screenshot") {
         throw new Error(`step ${i + 1}: each is one of ${ACTIONS.filter((a) => a !== "zoom" && a !== "screenshot").join(", ")}, and a zoom last`);
       }
+      // A ref on an action that acts where the pointer or the keyboard already is names nothing it would use: refused, not ignored.
+      if (input.ref !== undefined && NO_REF.has(action)) throw new Error(`step ${i + 1}: ${action} takes no ref`);
       if ((input.ref !== undefined || REF_ONLY.has(action)) && !indexed(chat)) throw new Error(`step ${i + 1}: this computer lists no refs; act by coordinate on its picture`);
       if (input.ref !== undefined && !refOf(input.ref)) throw new Error(`step ${i + 1}: ref is a @ref from your last look, like @e12`);
       if (REF_ONLY.has(action) && input.ref === undefined) throw new Error(`step ${i + 1}: ${action} needs a ref from your last look`);

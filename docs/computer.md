@@ -1277,6 +1277,8 @@ screen they are applied is `stepjudge.ts`. Held:
 - a click on a control that is not a button (a row, a tick) or whose name
   has no Latin letters, when the `intent` says so. A click in a text
   field only puts the caret and is not held;
+- text with tabs (code, tab-separated rows) therefore always asks in
+  Auto;
 - a drag (`left_click_drag`), judged as a click at each end: the button
   goes down at one and up at the other, which on one button is a press;
 - a click or a drag whose call says it pays, whatever it lands on.
@@ -1314,6 +1316,11 @@ keys go with what had the keyboard. Otherwise the step is not done ("what
 is there now is not what the owner approved") and the screen is listed.
 After an earlier step of the same run the stamp is known to be old and
 the run goes as the owner approved it.
+
+A `ref` on an action that takes none (`key`, `left_click_drag`,
+`mouse_move`, `wait`) is refused, and the rules read a ref only on an
+action that acts on it: a ref cannot make a Return look typed into a
+field or hide a drag's ends.
 
 On a device that sends pictures alone only `intent` is read.
 

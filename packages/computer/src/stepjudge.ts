@@ -2,7 +2,7 @@ import { hasActions } from "@kos/shared";
 
 import type { Point, ScreenIndex } from "./protocol.js";
 import { elementAt, elementOf, refOf } from "./screenindex.js";
-import { factsOf, needsScreen, pointsOf, readTarget, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
+import { byRef, factsOf, needsScreen, pointsOf, readTarget, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
 
 /**
  * How computer.act's steps are judged under Auto, from what each acts on.
@@ -105,7 +105,7 @@ export class StepJudge {
     delete step.target;
     const index = chat ? this.indexes.get(chat) : undefined;
     delete step.origin;
-    const ref = refOf(step.ref);
+    const ref = byRef(step) ? refOf(step.ref) : undefined;
     const spots = chat ? this.spots.get(chat) : undefined;
     if (ref) {
       const target = asTarget(elementOf(index, ref));
@@ -217,10 +217,10 @@ export class StepRun {
     const onScreen = needsScreen(step);
     if (!points.length && !onScreen) return undefined;
     // What the device cannot check itself (what is beside a point, the default button under a field named by ref) is read again.
-    const facts = onScreen ? await this.judge.factsNow(this.chat, points.length > 0 || raw.ref !== undefined) : undefined;
+    const facts = onScreen ? await this.judge.factsNow(this.chat, points.length > 0 || byRef(raw)) : undefined;
     if (stepGate(step, facts, this.intent)) return heldNowText(index);
     // Keys go where the keyboard is: what had it, and what Return would press, are checked again as they are pressed.
-    if (facts && !points.length && raw.ref === undefined) expect.keys = keysOf(facts);
+    if (facts && !points.length && !byRef(raw)) expect.keys = keysOf(facts);
     this.expects.set(raw, expect);
     return undefined;
   }
@@ -244,7 +244,7 @@ export class StepRun {
       if (stamped ? !same(stamped, target) : target !== undefined && stepGate(now, facts, this.intent) !== false) return notApprovedText(index);
       expect[point.field === "origin" ? "from" : "point"] = target ?? NOTHING_LISTED;
     }
-    if (facts && raw.ref === undefined && !expect.point && !expect.from && needsScreen(raw)) expect.keys = keysOf(facts);
+    if (facts && !byRef(raw) && !expect.point && !expect.from && needsScreen(raw)) expect.keys = keysOf(facts);
     this.expects.set(raw, expect);
     return undefined;
   }

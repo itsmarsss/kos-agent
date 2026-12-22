@@ -1091,6 +1091,25 @@ describe("a computer that indexes its screen", () => {
     expect(fake.calls.filter((c) => c.method === "pointer.drag")).toHaveLength(1);
   });
 
+  it("refuses a ref on an action that takes none, and judges such a step by the keyboard and its points all the same", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const before = fake.calls.length;
+    for (const step of [{ action: "key", text: "Return" }, { action: "left_click_drag", start_coordinate: [30, 310], coordinate: [40, 100] }, { action: "mouse_move", coordinate: [5, 5] }, { action: "wait", duration: 0 }]) {
+      await expect(t.call("computer.act", { ...step, ref: "@e1" })).rejects.toThrow(new RegExp(`${step.action} takes no ref`));
+    }
+    expect(fake.calls.slice(before).filter((c) => c.method !== "screen.capture")).toEqual([]);
+    // Judged before it is parsed: the ref neither moves the Return into a field nor hides the drag's ends.
+    fake.page![2]!.focused = false;
+    fake.page![4]!.focused = true;
+    await t.call("computer.act", { action: "screenshot" });
+    expect((await autoCall(t, { action: "key", text: "Return", ref: "@e1" })).held).toMatch(/presses “Send”/);
+    const drag = await autoCall(t, { action: "left_click_drag", ref: "@e1", start_coordinate: [350, 310], coordinate: [351, 310] });
+    expect(drag.call).toMatchObject({ origin: { role: "button", name: "Send" }, target: { role: "button", name: "Send" } });
+    expect(drag.held).toMatch(/presses “Send”/);
+  });
+
   it("holds typed text that presses keys: a tab, and a space on a focused button", async () => {
     const t = setup({ inAuto: () => true });
     const fake = t.pair("Studio MacBook", compose());

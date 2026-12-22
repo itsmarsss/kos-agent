@@ -297,6 +297,20 @@ describe("what a run looks at again before it goes on", () => {
     expect(stepGate({ action: "type", ref: "@e2", text: "hi\n" }, elsewhere, undefined)).toMatch(/presses “Send”/);
   });
 
+  it("does not read a ref on an action that ignores it as where the step goes", () => {
+    const onSend: ScreenFacts = { payment: false, focused: { role: "button", name: "Send" }, default: { role: "button", name: "Cancel" } };
+    // Return goes to what has the keyboard, whatever ref the step carries.
+    expect(stepGate({ action: "key", text: "Return", ref: "@e1" }, onSend, undefined)).toMatch(/presses “Send”/);
+    expect(stepGate({ action: "key", text: "space", ref: "@e1" }, onSend, undefined)).toMatch(/presses “Send”/);
+    // A drag is judged by its two points, and a ref's stamp is not its end.
+    const drag = { action: "left_click_drag", ref: "@e1", start_coordinate: [1, 2], coordinate: [3, 4] };
+    expect(pointsOf(drag)).toEqual([{ field: "origin", x: 1, y: 2 }, { field: "target", x: 3, y: 4 }]);
+    expect(stepGate({ ...drag, origin: { role: "button", name: "Send" } }, undefined, undefined)).toMatch(/presses “Send”/);
+    // Where the ref is used, it still is.
+    expect(pointsOf({ action: "left_click", ref: "@e1", coordinate: [3, 4] })).toEqual([]);
+    expect(stepGate({ action: "type", ref: "@e1", text: "a b" }, onSend, undefined)).toBe(false);
+  });
+
   it("judges a drag as a click at each end", () => {
     const drag = (origin: unknown, target: unknown, facts?: ScreenFacts, intent?: string): string | false =>
       stepGate({ action: "left_click_drag", start_coordinate: [10, 10], coordinate: [11, 10], ...(origin ? { origin } : {}), ...(target ? { target } : {}) }, facts, intent);
