@@ -154,7 +154,7 @@ export function SecurityTab(): ReactElement {
         <SettingRow label="Sign out every other browser" description={`Every remembered browser but this one asks for the token again.${others.length ? "" : " None is remembered now."}`}>
           <ConfirmButton label="Sign out all" disabled={others.length === 0} text={`Sign out ${others.length} other browser${others.length === 1 ? "" : "s"}? Each asks for the dashboard token on its next request.`} onConfirm={signOutOthers} />
         </SettingRow>
-        <SettingRow label="Revoke every remembered approval" description={`KOS asks again before each of the ${rules?.length ?? 0}.`}>
+        <SettingRow label="Revoke every remembered approval" description={rules?.length ? `KOS asks again before each of the ${rules.length}.` : "None is kept now."}>
           <ConfirmButton label="Revoke all" disabled={!rules?.length} text={`Revoke all ${rules?.length ?? 0} remembered approvals? KOS asks you again before each.`} onConfirm={revokeAll} />
         </SettingRow>
         {vault?.state === "ready" && <WipeRow vault={vault} onChanged={s.reloadVault} />}

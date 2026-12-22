@@ -26,10 +26,12 @@ export class SecretsError extends Error {
   }
 }
 
-/** What a refusal says to the owner: the server's words, or, past the passphrase try budget, when to try again. */
+/** What a refusal says to the owner: the server's words as a sentence, or, past the passphrase try budget, when to try again. */
 export function refusal(err: unknown): string {
   if (err instanceof SecretsError && err.status === 429) return "Too many tries. Wait a few minutes, then try again.";
-  return err instanceof Error ? err.message : String(err);
+  const words = err instanceof Error ? err.message : String(err);
+  // The host's words start low ("that is not the vault's passphrase"); said on their own, they start as a sentence does.
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 async function call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
@@ -63,7 +65,8 @@ export const secretsApi = {
   /** A field's value; billing (which answers with an address) is not revealed here. */
   reveal: (handle: string, field: Exclude<SecretFieldName, "billing">, proof: { passphrase: string } | { label: string }) =>
     call<{ value: string }>("POST", `${at(handle)}/reveal`, { field, ...proof }).then((r) => r.value),
-  rotate: () => call<VaultStatus>("POST", "/api/secrets/rotate"),
+  /** A fresh data key, every secret re-sealed; the passphrase when the vault has one. */
+  rotate: (passphrase?: string) => call<VaultStatus>("POST", "/api/secrets/rotate", passphrase ? { passphrase } : {}),
   /** Add or change the passphrase (`passphrase` given), or remove it; `current` when the vault has one. */
   passphrase: (change: { current?: string; passphrase?: string }) => call<VaultStatus>("POST", "/api/secrets/passphrase", change),
   /** Unlock at login: a device slot for the KOS for Mac on this computer. */
