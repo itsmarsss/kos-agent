@@ -689,15 +689,15 @@ in `packages/shared/src/secrets.ts`.
 | `DELETE /api/secrets/:handle/grants/:origin` | | `SecretSummary` |
 | `GET /api/secrets/:handle/uses?limit=50` | | `{uses: SecretUseRow[]}` |
 | `POST /api/secrets/:handle/reveal` | `{field, passphrase?, label?}` | `{value}` |
-| `POST /api/secrets/rotate` | | `VaultStatus` |
+| `POST /api/secrets/rotate` | `{passphrase?}` | `VaultStatus`; a passphrase vault needs its passphrase |
 | `POST /api/secrets/wipe` | `{confirm: "wipe", passphrase?}` | `VaultStatus`; a passphrase vault needs its passphrase |
 
 Errors are `{error}`: 400 bad input or a failed step-up, 404 no such handle,
 409 the vault is locked, absent, refused or already there, 423 an env secret,
 429 past the reveal limit.
 
-Passphrase tries (`unlock`, `current` on the passphrase route, a reveal's
-or a wipe's passphrase) share one budget of 5 in ten minutes, wrong or
+Passphrase tries (`unlock`, `current` on the passphrase route, a reveal's,
+a wipe's or a key change's passphrase) share one budget of 5 in ten minutes, wrong or
 right; a wrong one is 400, past the
 limit 429. Both limits are kept in the workspace database (`secret_tries`,
 a kernel trust table), so a restart does not reset them, and every unlock,

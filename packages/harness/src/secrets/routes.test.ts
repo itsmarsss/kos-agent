@@ -181,6 +181,17 @@ describe("secrets routes", () => {
   });
 });
 
+describe("changing the vault's key", () => {
+  it("takes the passphrase when the vault has one, a try against the unlock budget", async () => {
+    await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
+    expect((await call("POST", "/api/secrets/rotate", {})).status).toBe(400);
+    expect((await call("POST", "/api/secrets/rotate", { passphrase: "not the one" })).status).toBe(400);
+    expect((await call("POST", "/api/secrets/rotate", { passphrase: "the vault passphrase" })).body).toMatchObject({ state: "ready" });
+    expect(audited.filter((a) => a.tool === "secrets.rotate").map((a) => a.isError)).toEqual([true, true, false]);
+    expect(JSON.stringify(audited)).not.toMatch(/the vault passphrase|not the one/);
+  }, 30_000);
+});
+
 describe("secrets routes on a vault that is not open", () => {
   it("answers 409 for a handle, not 404", async () => {
     await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
