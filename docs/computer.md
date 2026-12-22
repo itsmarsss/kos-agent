@@ -837,10 +837,13 @@ that does not read, is let in as a build KOS does not know. A Chrome adds
 unpacked); KOS for Mac on the computer KOS runs on adds `here`, its proof
 that it is there.
 
-`index` is the version of [the element index](#the-element-index) the
-device answers a look with. A device that sends none is asked for pictures
-alone and is never sent a ref; a KOS that does not know the field never
-asks for an index, and the device then answers as it always has.
+`index` is the newest version of [the element index](#the-element-index)
+the device knows. KOS asks for the highest version both sides know, and
+the device answers in the version asked for; asked for one it does not
+know (0, or newer than its own) it answers with the picture alone. A
+device that sends none is asked for pictures alone and is never sent a
+ref; a KOS that does not know the field never asks for an index, and the
+device then answers as it always has.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
@@ -962,12 +965,13 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `session.status` | `session`, `step?` (the step under way, as its line says it), `waiting?` (true while the session's chat waits on the owner for an approval) | `{}` |
 | `screen.capture` | `session`, `region? {x,y,width,height}`, `settle?` (ms, at most 1000: after an action, look until two pictures 50 ms apart agree, once the screen has changed or 120 ms have passed, or the time is up), `index?` (the index version KOS reads; with no `region`), `picture?` (`always`, `thin`, `never`; with `index`) | `image?` (base64; left out as `picture` says), `mediaType`, `width`, `height`, `cursor {x,y}`, `app?`, `settled?` (true when it waited as asked; KOS then stops waiting on its side), `index?`, `digest?` |
 | `pointer.move` | `session`, `x`, `y` | `cursor` |
-| `pointer.click` | `session`, `x`, `y` or `ref` with `expect?`, `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
+| `pointer.click` | `session`, `x`, `y` or `ref`, `expect? {role, name?}` (with `x`, `y`: what KOS judged to be at the point, role `none` for nothing listed), `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}` | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
-| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor` |
-| `keys.type` | `session`, `text` (at most 4000 characters) | `cursor` |
-| `keys.press` | `session`, `keys` (one combination, `cmd+shift+t`), `repeat?` | `cursor` |
+| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time) |
+| `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
+| `keys.type` | `session`, `text` (at most 4000 characters), `expect? {focused?, default?}` | `cursor` |
+| `keys.press` | `session`, `keys` (one combination, `cmd+shift+t`), `repeat?`, `expect? {focused?, default?}` (each `{role, name?}`: what KOS judged to have the keyboard, and the button Return presses) | `cursor` |
 | `keys.focus` | `session` | `app?` (as `screen.capture` names it), `field?` (`role`, `secure`, `window?`, `label?`, `placeholder?`, `page?`, `origin?`, `frames?`): the text field with focus in the app in front, never its value |
 | `keys.secret` | `session`, `approved`, `text`, `field`, `app {bundle}`, `apps`, `expect {role, secure, window?}`, `origin?`, `frames?` | `typed: true`, `landed?` |
 | `clipboard.read` | no `session`; `preview?` (true: 200 characters at most), `change?` (the preview's: refused once anything was copied since) | `change` (the clipboard's change count), `text?` (none for a picture or an empty clipboard; 20,000 characters at most), `length` |
@@ -1092,8 +1096,9 @@ Key names: letters, digits, `return`, `tab`, `space`, `escape`, `backspace`,
 ### The element index
 
 A look may answer with the screen in words beside the picture, or in place
-of it. KOS asks by sending `index` (the version it reads, 1) on
-`screen.capture`, only to a device whose hello said `index`. Any device
+of it. KOS asks by sending `index` (the highest version it and the device
+both know; 1 today) on `screen.capture`, only to a device whose hello said
+`index`. Any device
 can serve it: KOS for Mac reads the window in front through Accessibility;
 the fake Macs of the tests, the bench and the evals read a page's DOM into
 the same roles.
@@ -1109,7 +1114,8 @@ the same roles.
       { "role": "text", "name": "Draft saved" }
     ],
     "total": 3,
-    "menus": ["File", "Edit", "View"]
+    "menus": ["File", "Edit", "View"],
+    "keys": { "focused": { "role": "textbox", "name": "To" }, "default": { "role": "button", "name": "Send" } }
   },
   "digest": "5f2c9a...",
   "mediaType": "image/jpeg", "width": 1512, "height": 982, "cursor": { "x": 300, "y": 200 }
@@ -1125,7 +1131,7 @@ the Apple menu). An element is:
 | Field | |
 | --- | --- |
 | `ref` | `e<N>`; only on what can be acted on. Words (`text`, `heading`) have none. |
-| `role` | `button`, `link`, `textbox`, `searchbox`, `combobox`, `checkbox`, `radio`, `switch`, `slider`, `spinbutton`, `menuitem`, `tab`, `option`, `treeitem`, `row`, `cell`; `text`, `heading`. The words a page's index uses. |
+| `role` | `button`, `link`, `textbox`, `searchbox`, `combobox`, `checkbox`, `radio`, `switch`, `slider`, `spinbutton`, `menuitem`, `tab`, `option`, `treeitem`, `row`, `cell`; `text`, `heading`. The words a page's index uses. KOS for Mac emits neither `option` nor `cell` (a list's and a table's rows are `row`); the DOM fakes do. |
 | `name` | Its title, label or placeholder, else the words inside it; one line, at most 100 characters (200 for words). |
 | `value` | What a field, pop-up or slider holds: 60 characters, 400 for a text area. |
 | `states` | Any of `disabled`, `focused`, `checked`, `unchecked`, `mixed`, `selected`, `expanded`, `collapsed`, `secure`, `default` (the button Return presses). |
@@ -1133,7 +1139,11 @@ the Apple menu). An element is:
 
 `total` counts the controls before the cap, `cut` says the budget ran out,
 `thin` that the index says little of what the screen shows, `hidden` that
-the app in front is on the hidden list.
+the app in front is on the hidden list. `keys` says what has the keyboard
+(`focused`) and the button Return presses (`default`), each as a role and
+a name: apart from the list, since either may be something the list left
+out, and present (even empty) whenever a window was read. They are what a
+key is judged by and what `keys.press` checks its `expect` against.
 
 **What is left out.** What is off the screen or under 4 points on a side;
 containers and decorations; a button or link with no name; words a control
@@ -1160,18 +1170,32 @@ of the device's latest look hold. An action on any other ref, on one whose
 element has gone, or on one that no longer has the `expect`ed role and
 name, fails with `stale` and does nothing; KOS answers the model with the
 reason and a fresh index. `expect` is what KOS judged the ref to be when
-the call was approved, so what was approved is what is acted on.
+the call was approved, so what was approved is what is acted on. The
+element must also belong to the app that is in front and may be acted on
+now (a ref is never a way into another app), and where the pointer is
+what acts on it, it must be what a hit-test finds at its middle: one under
+a sheet or another window is `stale`. A refusal names the ref and never
+the element, whose name is the screen's own words.
+
+**Acting at a point.** A click at `x`, `y` may carry `expect` too: what
+`element.at` said is there (the control around what a hit-test finds,
+within a window; role `none` for nothing). The device asks again as its
+own windows let the pointer through and clicks only on the same answer,
+else `stale`. `keys.press` and `keys.type` with `expect` are held the same
+way to what has the keyboard and what Return presses. KOS sends these for
+the steps it let through unasked in Auto; a step the owner approved, and
+any step outside Auto, carries none.
 
 **Acting by ref.** `element.act`:
 
 | `do` | |
 | --- | --- |
-| `press` | The element's own press action; where it has none, or the app does not take it, one click at the middle of its frame. An app that does not answer the press in time is taken to have taken it, never clicked again. |
+| `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame. An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
 | `focus` | The keyboard put in it, by Accessibility or a click. |
 | `set` | A field's value replaced with `text`; where the app takes no value from outside, the field is focused, all selected, and `text` typed. |
-| `type` | The field focused, then `text` typed at the caret. |
+| `type` | The field focused, then `text` typed at the caret. Before anything is typed (here and in `set`'s fallback) the device confirms the keyboard is in that field; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
-| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter). With a `ref`, the element is pressed open and `item` picked from its menu. |
+| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
 
 `pointer.click` and `pointer.scroll` take a `ref` in place of `x` and `y`
 for what `press` does not cover (a right, double or modified click, a
@@ -1188,7 +1212,8 @@ the Apple menu (`target`). A disabled element is refused (`bad_request`).
 **The picture.** With `index`, `picture` says whether the picture comes
 too: `always` (the default), `thin` (only when the index is `thin` or
 `hidden`; the picture is still taken, to settle on and to fingerprint), or
-`never` (none is taken; KOS uses it to judge a step mid-run). `digest` is
+`never` (none is taken; KOS uses it to judge a step mid-run, and it is
+not the look that answers an owner's scroll). `digest` is
 a fingerprint of the picture and the index together: two looks with one
 digest show the same screen, which KOS says in words rather than list
 again. The device decides `thin`: fewer than 3 controls, or 40% of the
@@ -1211,26 +1236,69 @@ On a device that indexes its screen each step is stamped, before it is
 judged, with the role and name of what it acts on in the chat's last look
 (by its ref, or by the control under its point); a `target` the model
 wrote itself is dropped. The same target goes to the device as `expect`.
-Held (`packages/computer/src/targetrisk.ts`):
+The rules are `packages/computer/src/targetrisk.ts`; when and on what
+screen they are applied is `stepjudge.ts`. Held:
 
 - a press of a button, link or menu item whose name begins with a word
-  for paying (Buy, Pay, Place order, Checkout, Subscribe, Donate,
-  Transfer), sending (Send, Post, Publish, Tweet) or deleting (Delete,
-  Remove, Erase, Trash, Discard, Don't Save, Uninstall), and a menu
-  path that ends in one;
+  for paying (Buy, Pay, Order, Book, Place order, Checkout, Subscribe,
+  Donate, Transfer), sending (Send, Post, Publish, Tweet, Reply, Comment,
+  Share, Merge) or deleting (Delete, Remove, Erase, Trash, Discard, Don't
+  Save, Uninstall, Clear history), and a menu path that ends in one. A
+  name is read past what is not a word (an emoji, an icon font's token
+  such as `delete_outline`) and past a lead-in ("Yes, delete",
+  "Permanently delete", "Confirm and send");
 - a press of a submit (Submit, Continue, Confirm, Next, Save and the
   like) while a field for a card or a bank account is on the screen;
-- Return, or typed text with a line break: when payment fields are on the
-  screen, or when the focused button or the default button is one of the
-  above;
-- Command-Return; Command-Delete when the keyboard is not in a text field;
+- Return, Space on a focused button, or typed text with a line break:
+  when payment fields are on the screen, or when the focused button or
+  the default button is one of the above;
+- Command-Return; Command-Delete when the keyboard is not in a text
+  field, or when an open sheet or dialog has a button that is held;
+- keys KOS cannot read. Key names are read as the device reads them, from
+  one table both sides are tested against
+  (`packages/shared/fixtures/keynames.json`: `ret`, `kpenter`, `win`,
+  `shift_l`, `Control_R` and the rest); a combination that table does not
+  settle is held rather than guessed at;
+- a click on something with no name to judge (nothing listed there, an
+  unnamed control, a lone icon token): when the call's `intent` says it
+  pays, sends or deletes, or while any control that would be held is on
+  the screen;
+- a click on a control that is not a button (a row, a tick) or whose name
+  has no Latin letters, when the `intent` says so. A click in a text
+  field only puts the caret and is not held;
 - a click whose call says it pays, whatever it lands on.
 
-The model's `intent` is read only where the target is not known: a device
-that sends pictures alone, a click on something the index does not list.
-A Return, a Command-Delete or a submit later in a run is judged again on
-a fresh index just before it goes, since the steps before it changed the
-screen; one that is held then stops the run there and says why.
+**On what screen.** A call is judged when it arrives, on the chat's last
+look. As it runs, each step that was not held then is judged again just
+before it goes:
+
+- A click at a point is judged by what the device says is there now
+  (`element.at`), not by the frames of an old look, and that answer goes
+  with the click as `expect`.
+- A step whose effect depends on the screen (Return, Space,
+  Command-Delete, a submit, a click on something unnamed) is judged on
+  the last look only while nothing has been done since it was read: after
+  any step, and at the first step of a call whose predecessor ended
+  without a look (`then: "none"`), KOS reads a fresh index
+  (`picture: "never"`) and keeps it as the chat's. A click judged by what
+  else is on the screen is always read fresh.
+- Keys let through carry what had the keyboard and what Return would
+  press (`expect`), and the device presses nothing if either has changed.
+
+A step held then stops the run. The model is told only that the step was
+not done because the owner approves it first, with the screen as it is
+now listed in its fence: nothing of the screen's words outside the fence,
+and no way to get the step done unasked. A step that was held when the
+call arrived was the owner's to approve, and is not judged again.
+
+On a device that sends pictures alone only `intent` is read.
+
+**What is kept.** The audit and a decided approval keep what a
+`computer.start` or `computer.act` call did and that the screen was
+listed, never the list: the fenced block is replaced with "[the screen as
+listed: not kept]". A held step's card names its target, clipped and with
+quotes and control characters taken out. `computer.start` taints the turn
+as `computer.act` does: its first look is the screen's words.
 
 ### The chat window
 
@@ -1316,7 +1384,9 @@ device). Never the words, a task or a page's address.
 `permission` (Screen Recording or Accessibility not granted), `secure_input`
 (a password field has focus), `hidden_app` (the target is on the hidden list),
 `bad_request`, `internal`; `stale` (a ref the latest look did not list,
-whose element has gone, or that is no longer what KOS judged it to be);
+whose element has gone, is another app's, is covered, or is no longer what
+KOS judged it to be; a point or the keyboard that no longer holds what KOS
+judged; a field that did not take the keyboard before typing);
 `target` (KOS for Mac's own window, menu or
 alert, or a page of KOS's dashboard or a browser extension, is where the
 action would land; for `keys.secret`, another app has the keyboard);
