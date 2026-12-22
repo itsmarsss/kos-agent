@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { askLabel } from "./asklabel.js";
+import { askLabel, clean } from "./asklabel.js";
 
 /** An ask's name in a list: a verb and its object from the tool and arguments, never the model's purpose. */
+describe("clean", () => {
+  it("keeps a break between words as a space, and takes out what is unseen", () => {
+    expect(clean("pay\tthe\nbill\u2028now\u2029please")).toBe("pay the bill now please");
+    expect(clean("exe\u202E.txt\u200B")).toBe("exe.txt");
+    expect(clean("  a   b ")).toBe("a b");
+    expect(clean(undefined)).toBeUndefined();
+  });
+});
+
 describe("askLabel", () => {
   it("names a file act by its verb and the path's last parts", () => {
     expect(askLabel({ tool: "files.delete", args: { intent: "Trash the November invoices", path: "projects/bakery/invoices/2026-11" } })).toBe("Delete invoices/2026-11");
