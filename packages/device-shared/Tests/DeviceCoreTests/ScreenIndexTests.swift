@@ -369,6 +369,27 @@ struct ScreenIndexTests {
     #expect(!tree.valuesAsked.contains(10))
   }
 
+  @Test("text goes only into a field, and never into a password field or one KOS typed a secret into")
+  func securityOfText() throws {
+    let tree = compose()
+    tree.add(70, under: 1, ElementFacts(role: "AXTextField", subrole: "AXSecureTextField", label: "Password", frame: at(120, 620)))
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene(withheld: [10]))
+    let within = scene(withheld: [10])
+    #expect(try indexer.target("e2", expect: nil, in: within).taking("Hi") == "Hi")
+    for ref in ["e6", "e1"] {
+      do {
+        _ = try indexer.target(ref, expect: nil, in: within).taking("Hi")
+        Issue.record("typed into a secure field")
+      } catch {
+        #expect((error as? DeviceError)?.code == .secureInput)
+      }
+    }
+    #expect(throws: DeviceError.self) { try indexer.target("e4", expect: nil, in: within).taking("Hi") }
+    #expect(throws: DeviceError.self) { try indexer.target("e2", expect: nil, in: within).taking(nil) }
+    #expect(throws: DeviceError.self) { try indexer.target("e2", expect: nil, in: within).taking(String(repeating: "x", count: Limits.typedCharacters + 1)) }
+  }
+
   @Test("a target scrolled off the screen has no place to click")
   func offscreenTarget() throws {
     let tree = compose()
@@ -412,6 +433,31 @@ struct ScreenIndexTests {
     #expect(MenuPath.find(["File", "Export", "PDF"], under: 50, tree)?.facts.enabled == false)
     #expect(MenuPath.find(["File", "Print"], under: 50, tree) == nil)
     #expect(MenuPath.find(["Save As…"], under: 50, tree) == nil)
+    #expect(MenuPath.menus(under: 52, tree) == [54])
+  }
+
+  @Test("picks nothing from the Apple menu, which is the Mac's own")
+  func securityOfTheAppleMenu() {
+    #expect(MenuPath.isSystem(["Apple", "Shut Down…"]))
+    #expect(MenuPath.isSystem(["apple", "Restart…"]))
+    #expect(!MenuPath.isSystem(["File", "Save"]))
+    #expect(!MenuPath.isSystem([]))
+  }
+
+  // MARK: The look
+
+  @Test("sends the picture with the words only when asked every time, or when the index is thin")
+  func pictureWish() {
+    let shot = CaptureResult(image: "anVzdA==", mediaType: "image/jpeg", width: 10, height: 10, cursor: Point(x: 0, y: 0), app: nil)
+    let full = ScreenIndexer(compose()).look(scene())
+    #expect(shot.indexed(full, picture: .always).image == "anVzdA==")
+    #expect(shot.indexed(full, picture: .thin).image == nil)
+    #expect(shot.indexed(.nothing, picture: .thin).image == "anVzdA==")
+    #expect(shot.indexed(.hiddenApp, picture: .thin).image == "anVzdA==")
+    // One fingerprint for one screen, another once its words change though the picture has not.
+    #expect(shot.indexed(full, picture: .thin).digest == shot.indexed(full, picture: .always).digest)
+    #expect(shot.indexed(full, picture: .thin).digest != shot.indexed(.nothing, picture: .thin).digest)
+    #expect(shot.indexed(full, picture: .thin).digest?.count == 32)
   }
 
   // MARK: The wire

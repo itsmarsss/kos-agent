@@ -14,6 +14,17 @@ public enum MenuPath {
     return names.contains(where: \.isEmpty) || names.count > depth ? [] : names
   }
 
+  /// Whether the names start in the Apple menu, which is the Mac's own (Restart, Shut Down, Log Out, Force Quit,
+  /// System Settings) and not the app's: nothing is picked from it by name.
+  public static func isSystem(_ names: [String]) -> Bool {
+    names.first.map { matches("Apple", $0) || $0 == "\u{F8FF}" } ?? false
+  }
+
+  /// The menus open under an element: a pop-up's own, or the ones an app holds beside its windows (a context menu).
+  public static func menus<Access: TreeAccess>(under element: Access.Element, _ access: Access) -> [Access.Element] {
+    access.children(of: element).prefix(items).filter { access.facts(of: $0)?.role == "AXMenu" }
+  }
+
   static func matches(_ title: String?, _ name: String) -> Bool {
     guard let title else { return false }
     return fold(title) == fold(name)

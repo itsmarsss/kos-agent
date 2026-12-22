@@ -36,6 +36,23 @@ public struct IndexTarget<Element> {
 
   /// Where a click on it lands.
   public var centre: Point? { frame.map { Point(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) } }
+  /// How a refusal names it.
+  public var said: String {
+    name.isEmpty ? "That \(role.rawValue)" : "The \(role.rawValue) “\(name)”"
+  }
+
+  /// The text an action sets in it or types into it: only into a field, never a secure one (keys.secret is the only
+  /// way into those), and no longer than keys.type takes.
+  public func taking(_ text: String?) throws -> String {
+    if secure {
+      throw DeviceError(.secureInput, "\(said) is a password field, or holds a secret KOS typed. KOS does not type there.")
+    }
+    guard role.isField else { throw DeviceError.badRequest("\(said) takes no text.") }
+    guard let text, text.count <= Limits.typedCharacters else {
+      throw DeviceError.badRequest("text is needed, at most \(Limits.typedCharacters) characters.")
+    }
+    return text
+  }
 }
 
 /// An element keeps its ref while it is listed, look after look, and a ref is never given to another: a plan made
@@ -375,18 +392,14 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
       let title = IndexWords.line(facts.title, max: 40)
       guard !title.isEmpty, title != "Apple" else { continue }
       titles.append(title)
-      if facts.selected { open.append(contentsOf: menus(under: item).map { (title, $0) }) }
+      if facts.selected { open.append(contentsOf: MenuPath.menus(under: item, access).map { (title, $0) }) }
     }
     return (titles, open)
   }
 
   /// A menu opened on its own (a context menu, a pop-up's): the app holds it beside its windows.
   private func contextMenus(of app: Access.Element) -> [(name: String, element: Access.Element)] {
-    menus(under: app).map { ("menu", $0) }
-  }
-
-  private func menus(under element: Access.Element) -> [Access.Element] {
-    access.children(of: element).filter { access.facts(of: $0)?.role == "AXMenu" }
+    MenuPath.menus(under: app, access).map { ("menu", $0) }
   }
 
   // MARK: A ref, acted on

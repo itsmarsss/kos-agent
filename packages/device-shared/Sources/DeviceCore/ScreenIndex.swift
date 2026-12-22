@@ -106,8 +106,8 @@ public enum IndexRole: String, Sendable {
   var isTicked: Bool { [.checkbox, .radio, .switch, .tab].contains(self) }
   /// A control that holds others, each listed in its own right.
   var isContainer: Bool { self == .row || self == .treeitem }
-  /// Named by a placeholder when it has no label.
-  var isField: Bool { [.textbox, .searchbox, .combobox].contains(self) }
+  /// Takes text: named by a placeholder when it has no label, and the only kind a value is set on or typed into.
+  public var isField: Bool { [.textbox, .searchbox, .combobox].contains(self) }
   /// A press of it with no name says nothing to press, so it is left out; a field with none is still a field.
   var needsName: Bool { !isField && self != .slider && self != .spinbutton && !isTicked }
 }

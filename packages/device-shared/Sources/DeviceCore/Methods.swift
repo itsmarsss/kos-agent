@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The calls KOS may make (docs/computer.md, Calls).
@@ -227,6 +228,19 @@ public struct CaptureResult: Encodable, Sendable {
     self.pageMasked = pageMasked
     self.digest = digest
     self.index = index
+  }
+  /// This look with the screen in words: a fingerprint of the picture and the words together, and the picture itself
+  /// only where it was asked for every time, or the index is thin and the picture carries what the words cannot.
+  public func indexed(_ index: ScreenIndex, picture: PictureWish) -> CaptureResult {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    var seen = Data((image ?? "").utf8)
+    seen.append((try? encoder.encode(index)) ?? Data())
+    let digest = SHA256.hash(data: seen).prefix(16).map { String(format: "%02x", $0) }.joined()
+    let kept = picture == .always || (picture == .thin && index.thin == true)
+    return CaptureResult(
+      image: kept ? image : nil, mediaType: mediaType, width: width, height: height, cursor: cursor, app: app, settled: settled,
+      pageMasked: pageMasked, digest: image == nil ? nil : digest, index: index)
   }
 }
 
