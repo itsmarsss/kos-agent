@@ -4434,10 +4434,12 @@ body.is-arranging { user-select: none; }
 .panel--bad { border-color: var(--danger); }
 /* What floats over the page keeps the desk's look inside it (kit.css, flush, not boxed): a drawer, a dialog, Quick Look, the palette. */
 :where(.drawer, .modal, .preview, .pal) { --flush: off; }
-/* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next; one that asks for you keeps its tone in its head's mark. */
+/* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next. */
 @container style(--flush: on) {
   .panel { padding-inline: 0; border: 0; border-radius: 0; background: none; }
   .home-cell + .home-cell > .panel { border-top: 1px solid var(--line); }
+  /* With no border to turn red, a failing panel says so in its head. */
+  .panel--bad .panel-head .group-title { color: var(--danger); }
 }
 .panel-head { margin-bottom: 0.6rem; }
 .panel-more { font-size: var(--text-sm); }
