@@ -2824,13 +2824,32 @@ describe("handleApiRequest", () => {
       expect(kernel.conversations.get(chat)?.brief).toBeNull();
     });
 
+    it("refuses a blob thread's brief and tools, which its blob's file sets, naming the part, and still takes its mode", async () => {
+      await handleApiRequest(kernel, { method: "POST", path: "/api/agents/save", body: { name: "price-watch", description: "Watches a listing", brief: "You watch one listing.", memory: "own", task: "reasoning", tools: ["http"] }, url: "/api/agents/save?create=1" });
+      const thread = kernel.conversations.list(kernel.profile.ownerId).find((c) => c.role === "price-watch")!;
+      expect(thread).toBeDefined();
+      expect(await listed(thread.id)).toMatchObject({ setByBlob: "price-watch", renamable: false });
+      const at = kernel.conversations.get(thread.id)!.settingsVersion;
+      const brief = await change(thread.id, at, { brief: "Mine", mode: { mode: "auto" } });
+      expect(brief.status).toBe(400);
+      expect(brief.body).toMatchObject({ reason: "refused", part: "brief" });
+      const tools = await change(thread.id, at, { toolAllow: null, mode: { mode: "auto" } });
+      expect(tools.body).toMatchObject({ reason: "refused", part: "tools" });
+      expect(kernel.conversations.get(thread.id)).toMatchObject({ brief: "You watch one listing.", toolAllow: ["http"], settingsVersion: at });
+      expect(kernel.chatMode(thread.id)).toEqual({ mode: "ask" });
+      const mode = await change(thread.id, at, { mode: { mode: "auto" } });
+      expect((mode.body as { settings: Settings & { setByBlob: string | null } }).settings).toMatchObject({ mode: { mode: "auto" }, setByBlob: "price-watch" });
+      // An ordinary chat keeps its own.
+      expect((await listed(chat)) as { setByBlob?: string }).not.toHaveProperty("setByBlob");
+    });
+
     it("moves the version on every other way a setting is written: the chips' routes, a rename, a command", async () => {
       const version = (): number => kernel.conversations.get(chat)!.settingsVersion;
       await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/mode", body: { id: chat, mode: { mode: "auto" } } });
       expect(version()).toBe(1);
       await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rename", body: { id: chat, title: "Renamed" } });
       expect(version()).toBe(2);
-      await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/configure", body: { id: chat, toolAllow: null } });
+      kernel.conversations.configure(chat, { toolAllow: null });
       expect(version()).toBe(3);
       kernel.settings.set("behaviour", { engine: "sdk" });
       vi.spyOn(kernel.engineModels, "peek").mockReturnValue({ models: [{ value: "small", label: "Small" }] } as never);

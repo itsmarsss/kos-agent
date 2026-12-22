@@ -19,6 +19,12 @@ export interface ChatSettings {
   mode: ChatMode;
   /** Whether the host lets this chat be renamed: only a chat that is the owner's own, never KOS's, a project's, a blob's or a schedule's thread. */
   renamable: boolean;
+  /**
+   * The blob whose file sets this chat's brief and tools, while it runs as
+   * one and the blob exists: they are read from the file on every turn, so
+   * a change to either here is refused, and made in the blob instead.
+   */
+  setByBlob: string | null;
 }
 
 /** The parts of a chat's settings, as a refusal names the one it is about. */

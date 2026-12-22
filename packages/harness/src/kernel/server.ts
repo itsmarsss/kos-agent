@@ -27,7 +27,7 @@ import { askRequest } from "../systems/artifactask.js";
 import { anchorRefusal, describeAnchor, pointsBy, wayOf, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
-import { applyChatSettings, fixedThread } from "./chatsettings.js";
+import { applyChatSettings, fixedThread, settingBlob } from "./chatsettings.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
 import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
@@ -335,6 +335,8 @@ function conversationLabeller(
       kind,
       // Whether the owner may rename it, as the rename itself is judged: a surface draws the name's field from this.
       renamable: fixedThread(kernel, c) === null,
+      // The blob whose file sets its brief and tools, while there is one: a surface shows both as the blob's, not the chat's to change.
+      ...(settingBlob(kernel, c) ? { setByBlob: settingBlob(kernel, c) } : {}),
       activity,
       ...(blob ? { blob } : {}),
       // Touched since the owner last opened it, on any surface.
@@ -3598,25 +3600,6 @@ export async function handleApiRequest(
         .defs()
         .map((d) => ({ name: d.name, description: d.description })),
     );
-  }
-
-  if (method === "POST" && path === "/api/conversations/configure") {
-    const id = typeof body.id === "string" ? body.id : "";
-    if (!id) return { status: 400, body: { error: "id required" } };
-    if (!kernel.conversations.get(id)) {
-      return { status: 404, body: { error: "conversation not found" } };
-    }
-    const config: { brief?: string | null; toolAllow?: string[] | null } = {};
-    if (typeof body.brief === "string") config.brief = body.brief;
-    else if (body.brief === null) config.brief = null;
-    // null clears the scope; an array sets it, empty included.
-    if (body.toolAllow === null) config.toolAllow = null;
-    else if (Array.isArray(body.toolAllow)) {
-      config.toolAllow = (body.toolAllow as unknown[]).filter(
-        (x): x is string => typeof x === "string",
-      );
-    }
-    return ok(kernel.conversations.configure(id, config));
   }
 
   /*

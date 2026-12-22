@@ -26,6 +26,15 @@ export function fixedThread(kernel: Kernel, conversation: Pick<Conversation, "id
   return kind === "agent" ? "a blob's own thread" : "a schedule's own thread";
 }
 
+/**
+ * The blob whose file is the source of a chat's brief and tools (`withRole`
+ * copies them over the chat's own on every turn), or null for a chat that
+ * keeps its own.
+ */
+export function settingBlob(kernel: Kernel, conversation: Pick<Conversation, "role">): string | null {
+  return conversation.role && kernel.roles.get(conversation.role) ? conversation.role : null;
+}
+
 export function chatSettings(kernel: Kernel, conversation: Conversation): ChatSettings {
   return {
     version: conversation.settingsVersion,
@@ -35,6 +44,7 @@ export function chatSettings(kernel: Kernel, conversation: Conversation): ChatSe
     modelPick: kernel.modelPicks.of(conversation.id) ?? null,
     mode: kernel.chatMode(conversation.id),
     renamable: fixedThread(kernel, conversation) === null,
+    setByBlob: settingBlob(kernel, conversation),
   };
 }
 
@@ -54,6 +64,10 @@ function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): 
     if (fixed) return refuse(400, "refused", `${fixed} cannot be renamed.`, "title");
     change.title = title;
   }
+  // A blob's file is read over both on its next turn: a change here would be shown as made and then be gone.
+  const blob = settingBlob(kernel, conversation);
+  if (blob && "brief" in given) return refuse(400, "refused", `this chat's brief is set by its blob, ${blob}; change it there`, "brief");
+  if (blob && "toolAllow" in given) return refuse(400, "refused", `this chat's tools are set by its blob, ${blob}; change them there`, "tools");
   if ("brief" in given) {
     if (given["brief"] !== null && typeof given["brief"] !== "string") return refuse(400, "invalid", "a brief is words, or null for none", "brief");
     change.brief = given["brief"];
