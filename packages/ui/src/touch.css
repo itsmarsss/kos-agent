@@ -138,6 +138,10 @@
     -webkit-user-select: none;
     user-select: none;
   }
+  /* No box reaches past the page: one past the window's edge widened it, which then panned, and one under a full page's foot made it scroll by its overhang. */
+  .app {
+    overflow: clip;
+  }
   /* A card that clips its corners lets the boxes at its edge out by as much as they overhang (a switch's, a compact button's). */
   .settings-card {
     overflow: clip;
@@ -282,10 +286,6 @@
   .artifact-card-menu .artifact-view-more {
     width: var(--control-h-sm);
     height: var(--control-h-sm);
-  }
-  /* A box past the window's edge widened the page, which then panned. */
-  .app {
-    overflow-x: clip;
   }
   /* Compact controls wrapped to a second row: their boxes meet, not overlap. */
   :is(.chips, .artifacts-bar, .list-filter-bar, .setting-ctl) {

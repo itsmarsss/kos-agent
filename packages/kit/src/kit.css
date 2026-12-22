@@ -19,6 +19,8 @@
 :where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"], :is(h1, h2, h3)[tabindex="-1"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A page's heading takes the focus by script when the page opens (landing.ts), so a screen reader starts there; it is no control, and draws no ring. */
 :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
+/* A sheet given the focus itself (a drawer under a finger, before its field is tapped) is no control either. */
+:is([role="dialog"], [role="alertdialog"]):focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   :where(:is(button, [role="button"], summary):active) { transform: none; }
 }

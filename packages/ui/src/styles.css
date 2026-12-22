@@ -620,9 +620,9 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   width: min(22.5rem, calc(100vw - 2rem));
   flex-direction: column-reverse;
 }
-/* A dialog on a phone is nearly the window's height, its foot all buttons: the toasts go over its head instead. Quick Look keeps the bottom, over the file. */
+/* A dialog on a phone is nearly the window's height, its foot all buttons: the toasts go over its head instead, as over a drawer's sheet, on the strip of page it leaves. Quick Look keeps the bottom, over the file. */
 @media (max-width: 40rem) {
-  body:has(.modal-wrap) .kos-toasts {
+  body:has(.modal-wrap, .drawer.kos-sheet) .kos-toasts {
     top: calc(var(--phonebar-h, 0px) + 0.5rem + env(safe-area-inset-top, 0px));
     bottom: auto;
     right: 0.5rem;
@@ -630,6 +630,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
     width: auto;
     flex-direction: column;
   }
+  /* Over the strip of dimmed page a drawer's sheet leaves at the top, whatever bar is under it. */
+  body:has(.drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
 }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it
@@ -5023,13 +5025,13 @@ a.health {
   overflow-y: auto;
   padding: var(--sheet-x, 1.1rem);
 }
-/* A phone's drawer is a sheet from the foot (kit .kos-sheet): the window's width, as tall as it holds, clear of the status bar over it. */
+/* A phone's drawer is a sheet from the foot (kit .kos-sheet): the window's width, as tall as it holds, and a strip of the dimmed page left over it for the toasts to lie on rather than its fields. */
 @media (max-width: 640px) {
   .drawer-backdrop { align-items: flex-end; }
   .drawer.kos-sheet {
     width: 100%;
     height: auto;
-    max-height: calc(100% - var(--safe-top, 0px) - 0.75rem);
+    max-height: calc(100% - var(--safe-top, 0px) - 3.75rem);
     border-left: 0;
     border-top: 1px solid var(--line-strong);
     transform-origin: 50% 100%;
