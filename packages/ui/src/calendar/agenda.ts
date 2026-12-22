@@ -3,7 +3,9 @@ import { isFold } from "./runs.js";
 
 /**
  * A day of the list as rows, light enough for a phone with seventy
- * schedules: a schedule's runs on one day are one row ("3 runs"), and past
+ * schedules: a schedule's quiet and upcoming runs on one day are one row
+ * ("3 runs"); one that failed, partly failed or is running is its own row,
+ * so its time, state and press are its own. Past
  * the first few schedules' rows the rest of the day's runs fold into one
  * row that opens them. A run that failed, partly failed or is running is
  * never folded away. KOS's events, tasks and accounts' events are always
@@ -30,7 +32,7 @@ export function agendaEntries(items: readonly CalendarItem[], day: string): Agen
   const entries: AgendaEntry[] = [];
   const byJob = new Map<number, CalendarItem[]>();
   for (const item of items) {
-    if (item.source === "cron" && !isFold(item) && item.jobId !== undefined) {
+    if (item.source === "cron" && !isFold(item) && item.jobId !== undefined && !ASKS.has(item.state ?? "")) {
       const runs = byJob.get(item.jobId);
       if (runs) {
         runs.push(item);

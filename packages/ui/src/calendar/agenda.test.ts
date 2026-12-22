@@ -26,4 +26,9 @@ describe("a day of the list as rows", () => {
     const more = entries[entries.length - 1]!;
     expect(more.kind === "more" && more.entries).toHaveLength(70 - RUNS_SHOWN - 1);
   });
+
+  it("keeps a failed or running run its own row beside its schedule's quiet ones", () => {
+    const entries = agendaEntries([run(1, 7, "ok"), run(1, 12, "error"), run(1, 18), run(1, 20, "running")], "2026-12-03");
+    expect(entries.map((e) => (e.kind === "item" ? e.item.id : e.kind === "runs" ? e.items.map((i) => i.id).join("+") : "more"))).toEqual(["cron:1@7+cron:1@18", "cron:1@12", "cron:1@20"]);
+  });
 });
