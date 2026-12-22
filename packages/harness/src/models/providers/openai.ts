@@ -1,8 +1,8 @@
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 
 import { resultText } from "../heard.js";
 import type { Effort, ModelSpec, Provider } from "../provider.js";
-import { transcribeWith, type SpeechAudio } from "../transcribe.js";
+import type { SpeechAudio } from "../transcribe.js";
 import type {
   ContentBlock,
   GenerateRequest,
@@ -255,6 +255,19 @@ export function fromResponsesResponse(
     },
     model: response.model,
   };
+}
+
+/** A file name the endpoint can tell the format by. */
+function nameOf(type: string): string {
+  const kind = /^audio\/([a-z0-9]+)/i.exec(type)?.[1]?.toLowerCase() ?? "webm";
+  return `speech.${kind === "mpeg" ? "mp3" : kind === "x-m4a" ? "m4a" : kind}`;
+}
+
+/** The transcription call every OpenAI-shaped endpoint takes: the audio as a file, a model, words back. */
+export async function transcribeWith(client: OpenAI, audio: SpeechAudio, model: string, signal?: AbortSignal): Promise<string> {
+  const file = await toFile(audio.bytes, nameOf(audio.type), { type: audio.type });
+  const heard = await client.audio.transcriptions.create({ file, model }, ...(signal ? [{ signal }] : []));
+  return heard.text.trim();
 }
 
 export class OpenAIProvider implements Provider {

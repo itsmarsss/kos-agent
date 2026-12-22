@@ -1177,7 +1177,7 @@ export async function handleApiRequest(
   /** Speech to text: `provider:model` on a provider that transcribes; empty turns it off. */
   if (method === "POST" && path === "/api/settings/models/transcribe") {
     const route = typeof body.route === "string" ? body.route.trim() : "";
-    if (route && !transcribeRouteOf(route)) return { status: 400, body: { error: "write it as provider:model, such as openai:gpt-4o-transcribe" } };
+    if (route && !transcribeRouteOf(route)) return { status: 400, body: { error: "write it as provider:model" } };
     return ok({ transcribe: kernel.setTranscribeRoute(route) ?? null });
   }
 

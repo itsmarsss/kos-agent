@@ -1,5 +1,3 @@
-import OpenAI, { toFile } from "openai";
-
 /**
  * Speech to text, as a route the owner sets: a provider and one of its
  * models. There is no default. Unset, KOS transcribes nothing, and a
@@ -27,7 +25,7 @@ export interface SpeechAudio {
 /** The longest recording taken: a few minutes of speech as a browser records it. */
 export const SPEECH_AUDIO_BYTES = 4 * 1024 * 1024;
 
-/** A route as the owner writes one: `provider:model`, the provider a name the router knows (`openai`, `custom`). */
+/** A route as the owner writes one: `provider:model`, the provider a name the router knows. */
 export function transcribeRouteOf(text: string): TranscribeRoute | undefined {
   const cut = text.indexOf(":");
   if (cut < 1) return undefined;
@@ -41,17 +39,4 @@ export function parseTranscribeRoute(raw: unknown, env: NodeJS.ProcessEnv = proc
   const kept = typeof raw === "object" && raw !== null ? (raw as { provider?: unknown; model?: unknown }) : {};
   if (typeof kept.provider === "string" && typeof kept.model === "string") return transcribeRouteOf(`${kept.provider}:${kept.model}`);
   return transcribeRouteOf(env["KOS_TRANSCRIBE_MODEL"] ?? "");
-}
-
-/** A file name the endpoint can tell the format by. */
-function nameOf(type: string): string {
-  const kind = /^audio\/([a-z0-9]+)/i.exec(type)?.[1]?.toLowerCase() ?? "webm";
-  return `speech.${kind === "mpeg" ? "mp3" : kind === "x-m4a" ? "m4a" : kind}`;
-}
-
-/** The transcription call every OpenAI-shaped endpoint takes: the audio as a file, a model, words back. */
-export async function transcribeWith(client: OpenAI, audio: SpeechAudio, model: string, signal?: AbortSignal): Promise<string> {
-  const file = await toFile(audio.bytes, nameOf(audio.type), { type: audio.type });
-  const heard = await client.audio.transcriptions.create({ file, model }, ...(signal ? [{ signal }] : []));
-  return heard.text.trim();
 }

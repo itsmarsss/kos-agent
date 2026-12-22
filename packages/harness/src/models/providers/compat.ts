@@ -2,9 +2,9 @@ import OpenAI from "openai";
 
 import { resultText } from "../heard.js";
 import type { ModelSpec, Provider } from "../provider.js";
-import { transcribeWith, type SpeechAudio } from "../transcribe.js";
+import type { SpeechAudio } from "../transcribe.js";
 import type { ContentBlock, GenerateRequest, ModelMessage, ModelResponse, StopReason, ToolResultBlock } from "../types.js";
-import { fromOpenAIToolName, toOpenAIToolName } from "./openai.js";
+import { fromOpenAIToolName, toOpenAIToolName, transcribeWith } from "./openai.js";
 
 /**
  * Any OpenAI-compatible endpoint: the owner's own model, a local server,
