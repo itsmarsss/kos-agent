@@ -292,9 +292,16 @@ export class ConversationStore {
     this.renamedListeners.push(listener);
   }
 
+  /** Inside `atomically`: what to tell once its writes are kept, so nothing hears of a rename that is then rolled back. */
+  private afterCommit: (() => void)[] | null = null;
+
   private renamed(id: string, was: string | undefined, now: string | undefined): void {
     if (now === undefined || was === now) return;
-    for (const listener of this.renamedListeners) listener(id, now);
+    const tell = (): void => {
+      for (const listener of this.renamedListeners) listener(id, now);
+    };
+    if (this.afterCommit) this.afterCommit.push(tell);
+    else tell();
   }
 
   constructor(
@@ -334,7 +341,17 @@ export class ConversationStore {
 
   /** Several writes as one: all of them, or on a throw none. */
   atomically<T>(writes: () => T): T {
-    return this.db.transaction(writes)();
+    const outer = this.afterCommit;
+    const told: (() => void)[] = [];
+    this.afterCommit = told;
+    let done: T;
+    try {
+      done = this.db.transaction(writes)();
+    } finally {
+      this.afterCommit = outer;
+    }
+    for (const tell of told) tell();
+    return done;
   }
 
   /** Ids are readable and sortable; uniqueness is enforced by the primary key. */

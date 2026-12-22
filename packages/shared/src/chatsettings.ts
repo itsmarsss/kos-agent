@@ -19,12 +19,23 @@ export interface ChatSettings {
   mode: ChatMode;
   /** Whether the host lets this chat be renamed: only a chat that is the owner's own, never KOS's, a project's, a blob's or a schedule's thread. */
   renamable: boolean;
-  /**
-   * The blob whose file sets this chat's brief and tools, while it runs as
-   * one and the blob exists: they are read from the file on every turn, so
-   * a change to either here is refused, and made in the blob instead.
-   */
-  setByBlob: string | null;
+  /** Who sets its brief or tools in the owner's place, when someone does; null for a chat that keeps its own. */
+  setBy: ChatSetBy | null;
+}
+
+/**
+ * A chat whose brief, or brief and tools, the host writes over on its own:
+ * a blob's thread from the blob's file on every turn, KOS's own chat from
+ * KOS's own brief, a guest room from the chat it stands beside. A change
+ * to one of those `parts` would be shown as made and then be gone, so it
+ * is refused, and a surface shows them held, with where they are really
+ * set: the `blob`, or the room's `home` chat while there is one.
+ */
+export interface ChatSetBy {
+  by: "blob" | "kos" | "room";
+  parts: ("brief" | "tools")[];
+  blob?: string;
+  home?: string;
 }
 
 /** The parts of a chat's settings, as a refusal names the one it is about. */

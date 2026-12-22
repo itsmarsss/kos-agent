@@ -1,7 +1,7 @@
-import { parseChatMode, parseModelPick, type ChatMode, type ChatSettings, type ChatSettingsChange, type ChatSettingsPart, type ChatSettingsRefusal, type ModelPick } from "@kos/shared";
+import { parseChatMode, parseModelPick, type ChatMode, type ChatSetBy, type ChatSettings, type ChatSettingsChange, type ChatSettingsPart, type ChatSettingsRefusal } from "@kos/shared";
 
 import type { Conversation } from "./conversations.js";
-import type { Kernel } from "./kernel.js";
+import { orchestratorId, type Kernel } from "./kernel.js";
 
 /**
  * A chat's settings read and changed as one (`ChatSettings` in @kos/shared).
@@ -27,24 +27,37 @@ export function fixedThread(kernel: Kernel, conversation: Pick<Conversation, "id
 }
 
 /**
- * The blob whose file is the source of a chat's brief and tools (`withRole`
- * copies them over the chat's own on every turn), or null for a chat that
- * keeps its own.
+ * Who writes a chat's brief or tools over the owner's, if anyone (`ChatSetBy`):
+ * a blob's file (`withRole`, every turn), KOS's own brief
+ * (`ensureOrchestratorConversation`, and at boot), a room's home (`ensureRoom`,
+ * each time a guest speaks). Null for a chat that keeps what it is given.
  */
-export function settingBlob(kernel: Kernel, conversation: Pick<Conversation, "role">): string | null {
-  return conversation.role && kernel.roles.get(conversation.role) ? conversation.role : null;
+export function setBy(kernel: Kernel, conversation: Pick<Conversation, "id" | "role">): ChatSetBy | null {
+  if (conversation.role && kernel.roles.get(conversation.role)) return { by: "blob", parts: ["brief", "tools"], blob: conversation.role };
+  if (conversation.id === orchestratorId(kernel.profile.ownerId)) return { by: "kos", parts: ["brief"] };
+  if (kernel.roomOf(conversation.id)) {
+    const home = kernel.roomHomeOf(conversation.id);
+    return { by: "room", parts: ["brief", "tools"], ...(home ? { home } : {}) };
+  }
+  return null;
 }
 
-export function chatSettings(kernel: Kernel, conversation: Conversation): ChatSettings {
+const SET_BY_WORDS: Readonly<Record<ChatSetBy["by"], string>> = { blob: "its blob", kos: "KOS itself", room: "the chat its room stands beside" };
+
+/** The settings as they stand now: the mode read first, so Auto that has run out, or was ended by a halt thrown elsewhere, is dropped and counted before the version is read. */
+export function chatSettings(kernel: Kernel, id: string): ChatSettings | undefined {
+  const mode = kernel.chatMode(id);
+  const conversation = kernel.conversations.get(id);
+  if (!conversation) return undefined;
   return {
     version: conversation.settingsVersion,
     title: conversation.title,
     brief: conversation.brief,
     toolAllow: conversation.toolAllow,
-    modelPick: kernel.modelPicks.of(conversation.id) ?? null,
-    mode: kernel.chatMode(conversation.id),
+    modelPick: kernel.modelPicks.of(id) ?? null,
+    mode,
     renamable: fixedThread(kernel, conversation) === null,
-    setByBlob: settingBlob(kernel, conversation),
+    setBy: setBy(kernel, conversation),
   };
 }
 
@@ -53,7 +66,7 @@ type Refused = { status: number; body: ChatSettingsRefusal };
 const refuse = (status: number, reason: ChatSettingsRefusal["reason"], error: string, part?: ChatSettingsPart): Refused => ({ status, body: { error, reason, ...(part ? { part } : {}) } });
 
 /** The parts a change holds, each as the host will write it, or the first that is not one. */
-function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): { change: ChatSettingsChange & { pick?: ModelPick | undefined } } | Refused {
+function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): { change: ChatSettingsChange } | Refused {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return refuse(400, "invalid", "a change names the parts it changes");
   const given = raw as Record<string, unknown>;
   const change: ChatSettingsChange = {};
@@ -64,10 +77,10 @@ function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): 
     if (fixed) return refuse(400, "refused", `${fixed} cannot be renamed.`, "title");
     change.title = title;
   }
-  // A blob's file is read over both on its next turn: a change here would be shown as made and then be gone.
-  const blob = settingBlob(kernel, conversation);
-  if (blob && "brief" in given) return refuse(400, "refused", `this chat's brief is set by its blob, ${blob}; change it there`, "brief");
-  if (blob && "toolAllow" in given) return refuse(400, "refused", `this chat's tools are set by its blob, ${blob}; change them there`, "tools");
+  // Written over on the chat's next turn by whoever sets it: a change here would be shown as made and then be gone.
+  const set = setBy(kernel, conversation);
+  if (set?.parts.includes("brief") && "brief" in given) return refuse(400, "refused", `this chat's brief is set by ${SET_BY_WORDS[set.by]}`, "brief");
+  if (set?.parts.includes("tools") && "toolAllow" in given) return refuse(400, "refused", `this chat's tools are set by ${SET_BY_WORDS[set.by]}`, "tools");
   if ("brief" in given) {
     if (given["brief"] !== null && typeof given["brief"] !== "string") return refuse(400, "invalid", "a brief is words, or null for none", "brief");
     change.brief = given["brief"];
@@ -100,24 +113,40 @@ function parseChange(kernel: Kernel, conversation: Conversation, raw: unknown): 
 /**
  * Makes `raw` (a `ChatSettingsChange`) to chat `id`, over version `expected`:
  * the settings as they are afterwards, or why nothing was changed.
+ *
+ * The settings are read afresh first, the mode with them, so `expected` is
+ * held against what is in force now and not against a count a lapsed Auto
+ * has yet to move. The writes are one transaction. What is held in memory
+ * beside the store (each chat's mode and pick) is read back from it if the
+ * transaction throws, and nothing is told of a change until it is kept.
  */
 export function applyChatSettings(kernel: Kernel, id: string, expected: unknown, raw: unknown): { status: 200; body: { settings: ChatSettings } } | Refused {
+  const now = chatSettings(kernel, id);
   const conversation = kernel.conversations.get(id);
-  if (!conversation) return refuse(404, "invalid", "conversation not found");
+  if (!now || !conversation) return refuse(404, "invalid", "conversation not found");
   if (typeof expected !== "number" || !Number.isInteger(expected)) return refuse(400, "invalid", "expected names the version the change was made over");
-  if (expected !== conversation.settingsVersion) {
-    return { status: 409, body: { error: "This chat's settings changed since they were read.", reason: "stale", settings: chatSettings(kernel, conversation) } };
-  }
+  if (expected !== now.version) return { status: 409, body: { error: "This chat's settings changed since they were read.", reason: "stale", settings: now } };
   const parsed = parseChange(kernel, conversation, raw);
   if (!("change" in parsed)) return parsed;
   const { change } = parsed;
-  kernel.conversations.atomically(() => {
-    if (change.title !== undefined) kernel.conversations.rename(id, change.title);
-    if (change.brief !== undefined || change.toolAllow !== undefined) {
-      kernel.conversations.configure(id, { ...(change.brief !== undefined ? { brief: change.brief } : {}), ...(change.toolAllow !== undefined ? { toolAllow: change.toolAllow } : {}) });
-    }
-    if (change.model !== undefined) kernel.setChatModel(id, change.model);
-    if (change.mode !== undefined) kernel.setChatMode(id, change.mode);
-  });
-  return { status: 200, body: { settings: chatSettings(kernel, kernel.conversations.get(id)!) } };
+  try {
+    kernel.conversations.atomically(() => {
+      if (change.title !== undefined) kernel.conversations.rename(id, change.title);
+      if (change.brief !== undefined || change.toolAllow !== undefined) {
+        kernel.conversations.configure(id, { ...(change.brief !== undefined ? { brief: change.brief } : {}), ...(change.toolAllow !== undefined ? { toolAllow: change.toolAllow } : {}) });
+      }
+      if (change.model !== undefined) {
+        kernel.modelPicks.set(id, change.model);
+        kernel.conversations.bumpSettings(id);
+      }
+      if (change.mode !== undefined) kernel.modes.set(id, change.mode);
+    });
+  } catch (err) {
+    kernel.modes.reload();
+    kernel.modelPicks.reload();
+    throw err;
+  }
+  if (change.model !== undefined) kernel.bus.emit({ kind: "chat:model", conversationId: id });
+  if (change.mode !== undefined) kernel.bus.emit({ kind: "chat:mode", conversationId: id, mode: kernel.chatMode(id) });
+  return { status: 200, body: { settings: chatSettings(kernel, id)! } };
 }

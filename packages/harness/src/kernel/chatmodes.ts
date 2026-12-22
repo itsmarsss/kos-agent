@@ -6,6 +6,8 @@ import type { SettingsStore } from "../store/settings.js";
 export const CHAT_MODES_KEY = "chat.modes";
 /** The chats that acted in the owner's Chrome without asking, before modes: read once, then gone. */
 export const ACTS_ALONE_KEY = "browser.actsAlone";
+/** The kill switch's last flip the modes were cleared for: one since then, seen or not while it lasted, ends every Auto. */
+export const MODES_FLIP_KEY = "chat.modes.flip";
 
 /**
  * The mode each chat is in, kept in the owner's settings and held here, since
@@ -25,18 +27,42 @@ export class ChatModes {
     private readonly now: () => number = Date.now,
     /** The kill switch as the store has it: thrown, every chat is back in Ask, at boot or whoever threw it. */
     private readonly halted: () => boolean = () => false,
+    /**
+     * Told of every chat whose mode is written here, by whatever road: set
+     * from a surface, run out, ended with its task, cleared by a halt seen
+     * at boot or thrown by another process and found on the next read. The
+     * kernel moves the chat's settings version with it, so no change to a
+     * mode goes unseen by a draft made over the one before.
+     */
+    private readonly written: (conversationId: string) => void = () => undefined,
+    /**
+     * When the kill switch was last flipped, as the store has it. A halt
+     * thrown and released by another process, or while this one was down,
+     * is never read as `halted`; it is known by this having moved, and
+     * ends every Auto all the same.
+     */
+    private readonly flippedAt: () => number = () => 0,
   ) {
     this.modes = this.read();
     this.migrated = this.migrate();
-    if (this.halted()) this.clear();
+    this.heedHalt();
+  }
+
+  /** Every chat back to Ask if the kill switch is thrown, or was flipped since this last looked. */
+  private heedHalt(): boolean {
+    const at = this.flippedAt();
+    const seen = this.settings.get<number>(MODES_FLIP_KEY);
+    // The first look, in a workspace from before this was kept, takes the flip there is as seen: nothing is known to have happened since.
+    const flipped = seen !== undefined && at !== seen;
+    if (seen === undefined || flipped) this.settings.set(MODES_FLIP_KEY, at);
+    const halted = this.halted();
+    if (halted || flipped) this.clear();
+    return halted;
   }
 
   /** A chat's mode as it stands now. */
   of(conversationId: string): ChatMode {
-    if (this.halted()) {
-      this.clear();
-      return ASK;
-    }
+    if (this.heedHalt()) return ASK;
     const kept = this.modes[conversationId];
     const live = liveMode(kept, this.now());
     if (kept && live === ASK) this.set(conversationId, ASK);
@@ -48,6 +74,12 @@ export class ChatModes {
     const { [conversationId]: _was, ...others } = this.modes;
     this.modes = mode.mode === "auto" ? { ...others, [conversationId]: mode } : others;
     this.settings.set(CHAT_MODES_KEY, this.modes);
+    this.written(conversationId);
+  }
+
+  /** The modes as the store keeps them, over what is held here: after writes that were rolled back. */
+  reload(): void {
+    this.modes = this.read();
   }
 
   /** A turn in the chat finished: Auto set for "this task" ends with it. */
@@ -63,17 +95,23 @@ export class ChatModes {
     if (were.length) {
       this.modes = {};
       this.settings.set(CHAT_MODES_KEY, this.modes);
+      for (const id of were) this.written(id);
     }
     return were;
   }
 
+  /** The chats a mode is held for, as last written: read before `autoChats` to tell which of them it then drops. */
+  kept(): string[] {
+    return Object.keys(this.modes);
+  }
+
   /** The chats in Auto now, by id. */
   autoChats(): string[] {
-    if (this.halted()) this.clear();
+    this.heedHalt();
     const now = this.now();
-    return Object.entries(this.modes)
-      .filter(([, mode]) => liveMode(mode, now).mode === "auto")
-      .map(([id]) => id);
+    // Auto that ran out is dropped as it is found, here as in `of`, so its end is a write like any other.
+    for (const [id, mode] of Object.entries(this.modes)) if (liveMode(mode, now).mode !== "auto") this.set(id, ASK);
+    return Object.keys(this.modes);
   }
 
   private read(): Record<string, ChatMode> {

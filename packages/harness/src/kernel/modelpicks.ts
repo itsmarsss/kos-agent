@@ -31,6 +31,11 @@ export class ModelPicks {
     this.settings.set(CHAT_MODELS_KEY, this.picks);
   }
 
+  /** The picks as the store keeps them, over what is held here: after writes that were rolled back. */
+  reload(): void {
+    this.picks = this.read();
+  }
+
   private read(): Record<string, ModelPick> {
     const saved = this.settings.get<Record<string, unknown>>(CHAT_MODELS_KEY);
     if (typeof saved !== "object" || saved === null || Array.isArray(saved)) return {};

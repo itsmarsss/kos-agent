@@ -27,7 +27,7 @@ import { askRequest } from "../systems/artifactask.js";
 import { anchorRefusal, describeAnchor, pointsBy, wayOf, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
-import { applyChatSettings, fixedThread, settingBlob } from "./chatsettings.js";
+import { applyChatSettings, fixedThread, setBy } from "./chatsettings.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
 import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
@@ -303,7 +303,11 @@ function conversationLabeller(
 ): (c: Conversation) => Conversation & { kind: ConversationKind; activity: Activity; unread: boolean; blob?: string; lastError?: string; queued?: number; mode?: ChatMode } {
   const busy = new Set(kernel.busyConversations());
   // Ask is said by saying nothing: only a chat in Auto carries its mode.
+  const held = kernel.modes.kept();
   const auto = new Set(kernel.modes.autoChats());
+  // Auto that ran out, or was ended by a halt thrown elsewhere, is dropped as it is listed, which moves the chat's
+  // settings version: a row read before that carries the count from before it, so those are read again.
+  const lapsed = new Set(held.filter((id) => !auto.has(id)));
   // Messages waiting behind the turn running in each, from any surface:
   // Discord says "queued" on the message itself, and the list says it here.
   const queued = kernel.pending.counts();
@@ -332,11 +336,12 @@ function conversationLabeller(
     const blob = kind === "chat" ? blobOf(c, kernel.standing) : null;
     return {
       ...c,
+      ...(lapsed.has(c.id) ? { settingsVersion: kernel.conversations.get(c.id)?.settingsVersion ?? c.settingsVersion } : {}),
       kind,
       // Whether the owner may rename it, as the rename itself is judged: a surface draws the name's field from this.
       renamable: fixedThread(kernel, c) === null,
-      // The blob whose file sets its brief and tools, while there is one: a surface shows both as the blob's, not the chat's to change.
-      ...(settingBlob(kernel, c) ? { setByBlob: settingBlob(kernel, c) } : {}),
+      // Who sets its brief or tools in the owner's place, when someone does: a surface shows those held, not the chat's to change.
+      ...(setBy(kernel, c) ? { setBy: setBy(kernel, c) } : {}),
       activity,
       ...(blob ? { blob } : {}),
       // Touched since the owner last opened it, on any surface.

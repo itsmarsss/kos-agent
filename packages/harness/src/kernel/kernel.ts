@@ -1124,7 +1124,8 @@ export class Kernel {
     });
     this.settings = args.settings;
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
-    this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
+    // Every write to a chat's mode, the ones ChatModes makes on its own included, moves the chat's settings version.
+    this.modes = new ChatModes(args.settings, () => Date.now(), () => this.killSwitch.halted, (id) => this.conversations.bumpSettings(id), () => this.killSwitch.flippedAt);
     this.modelPicks = new ModelPicks(args.settings);
     // A deleted chat's pick goes with it.
     this.conversations.onRemoved((id) => {
@@ -1140,10 +1141,7 @@ export class Kernel {
     // The kill switch ends every chat's Auto, as it ends every session, and stops every live turn: running or waiting on the owner, whose asks lapse with it.
     this.killSwitch.onChange((halted) => {
       if (!halted) return;
-      for (const id of this.modes.clear()) {
-        this.conversations.bumpSettings(id);
-        this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
-      }
+      for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
       for (const id of [...this.stops.keys()]) this.stop(id, KILL_SWITCH_STOP);
     });
     this.memoryWriter = args.memoryWriter;
@@ -2739,10 +2737,7 @@ export class Kernel {
     // News that arrived while the transcript was being written goes in now, once no turn there is still writing it.
     if (!this.stops.has(sessionId)) this.releaseNotes(sessionId);
     // Auto set for this task ends with the chat's last turn.
-    if (!this.stops.has(sessionId) && this.modes.taskEnded(sessionId)) {
-      this.conversations.bumpSettings(sessionId);
-      this.bus.emit({ kind: "chat:mode", conversationId: sessionId, mode: ASK });
-    }
+    if (!this.stops.has(sessionId) && this.modes.taskEnded(sessionId)) this.bus.emit({ kind: "chat:mode", conversationId: sessionId, mode: ASK });
   }
 
   /** The lines held for a chat, written now and no longer kept. */
@@ -4505,6 +4500,12 @@ export class Kernel {
     return this.conversations.create({ id, userId, title: `#${room.name} room`, channel, brief, toolAllow, ...(projectSlug ? { projectSlug } : {}) });
   }
 
+  /** The chat a room takes its brief and tools from, while that chat exists. */
+  roomHomeOf(conversationId: string): string | undefined {
+    const room = this.roomOf(conversationId);
+    return room ? this.roomHome(room)?.id : undefined;
+  }
+
   /** The chat a room stands beside, with its blob's brief read now; nothing when it is gone. */
   private roomHome(room: RoomSeed): Conversation | undefined {
     try {
@@ -5548,7 +5549,6 @@ export class Kernel {
   /** Set a chat's mode from any surface, and tell the others. */
   setChatMode(conversationId: string, mode: ChatMode): void {
     this.modes.set(conversationId, mode);
-    this.conversations.bumpSettings(conversationId);
     this.bus.emit({ kind: "chat:mode", conversationId, mode: this.modes.of(conversationId) });
   }
 

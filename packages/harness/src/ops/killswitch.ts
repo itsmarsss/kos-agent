@@ -35,6 +35,16 @@ export class PersistentKillSwitch {
     return row?.halted === 1;
   }
 
+  /**
+   * When the switch was last flipped, by any process: a halt thrown and
+   * released between two reads leaves `halted` false both times, and this
+   * moved.
+   */
+  get flippedAt(): number {
+    const row = this.db.prepare(`SELECT updated_at FROM kill_switch WHERE id = 1`).get() as { updated_at: number } | undefined;
+    return row?.updated_at ?? 0;
+  }
+
   halt(): void {
     this.set(true);
   }

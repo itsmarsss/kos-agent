@@ -352,7 +352,7 @@ export {
   type ModelEffort,
   type ModelPick,
 } from "./chatmodel.js";
-export type { ChatSettings, ChatSettingsChange, ChatSettingsPart, ChatSettingsRefusal } from "./chatsettings.js";
+export type { ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsPart, ChatSettingsRefusal } from "./chatsettings.js";
 export type {
   Cell as ViewCell,
   DocView,
