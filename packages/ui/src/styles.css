@@ -8188,7 +8188,7 @@ img.ov-shape { object-fit: fill; }
   .cal-chip { width: auto; padding: 2px; }
   .cal-chip .cal-item-title, .cal-chip .cal-item-head, .cal-chip-when, .cal-chip .cal-count { display: none; }
   .cal-more { justify-content: center; padding: 0; font-size: var(--text-xs); }
-  .cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: 4rem; }
+  .cal-agenda { --lead-w: 4rem; }
   .cal-agenda-when { font-size: var(--text-sm); }
 }
 /* The reminders' tags and the picker that adds one, at one height. */
