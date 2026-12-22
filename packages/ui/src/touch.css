@@ -592,6 +592,17 @@
   }
 }
 
+/* A list's sheet in a short window scrolls as one, its actions and its Delete with it: pinned, they left its facts a strip of 50 px. */
+@media (max-height: 500px) {
+  .list-pane--sheet { overflow-y: auto; overscroll-behavior: contain; }
+  .list-pane--sheet > .list-pane-body { flex: none; overflow: visible; }
+  .list-pane--sheet .list-pane-acts { position: static; }
+}
+/* Quick Look's sheet starts under the status bar. */
+@media (max-width: 700px) {
+  .preview-wrap { padding-top: calc(2.5rem + var(--safe-top)); }
+}
+
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
   /* Typing, the head goes too: the list and the bar are back when the keyboard is. */
   .chats:has(.composer-input textarea:focus) .chats-view-head {
@@ -630,9 +641,9 @@ body::before {
   top: var(--safe-top);
   height: calc(100vh - var(--safe-top));
 }
-/* What hangs from the window's whole height (a drawer, a list's sheet) keeps its head off the status bar and its foot off the home indicator; a phone's sheet from the foot pads its own foot (kit .kos-sheet). */
+/* What hangs from the window's whole height (a drawer, a list's sheet) runs its ground to the window's edges and keeps its head off the status bar, its foot off the home indicator and its side off the notch; a phone's sheet from the foot pads its own foot (kit .kos-sheet). */
 .drawer:not(.kos-sheet),
-.list-pane-sheet {
+.list-pane--sheet {
   box-sizing: border-box;
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
