@@ -263,6 +263,8 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
     else setPaneEdit(null);
   }, [typed]);
   useBackCloses(paneEdit !== null && !askLeave && mode !== "beside", leaveEdit);
+  // The question is a step of its own too: Back while it is asked keeps editing, the words kept, never shutting the claim under it.
+  useBackCloses(askLeave && mode !== "beside", () => setAskLeave(false));
 
   /** Pin or unpin, each on its own; Undo flips back exactly those that flipped. */
   const setPinned = async (claims: readonly FactRow[], on: boolean, undoable = true): Promise<void> => {

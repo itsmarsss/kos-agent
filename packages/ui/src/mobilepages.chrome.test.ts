@@ -301,6 +301,15 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await until(`history.state?.kosLayer === history.state?.kosPos && history.state.kosPos >= 2`, "the edit's entry again");
         await value("history.back()");
         await until(`!!document.querySelector("[role=dialog][aria-label='Leave the edit?']")`, "the question on Back");
+        // Back again while it is asked: still editing, the words kept, the claim not shut under it.
+        await pause(150);
+        await value("history.back()");
+        await until(`!document.querySelector("[role=dialog][aria-label='Leave the edit?']")`, "the question gone on Back");
+        await pause(300);
+        expect(await value(`document.querySelector(".mem-pane-form textarea")?.value ?? null`)).toBe("Rye flour is delivered on Mondays. And Thursdays.");
+        await until(`history.state?.kosLayer === history.state?.kosPos && history.state.kosPos >= 2`, "the edit's entry once more");
+        await value("history.back()");
+        await until(`!!document.querySelector("[role=dialog][aria-label='Leave the edit?']")`, "the question on Back once more");
         await value(`[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent === "Discard changes").click()`);
         await until(`!document.querySelector(".mem-pane-form") && !!document.querySelector(".list-pane--page")`, "the claim after discarding");
         await value("history.back()");
