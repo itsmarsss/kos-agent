@@ -196,7 +196,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
     flush();
   };
 
-  const said = { idle: "In, then out, in dollars per million tokens. Saved as you type.", saving: "Saving…", saved: "Saved; the page is drawn again." }[status];
+  const said = { idle: "In, then out, in dollars per million tokens; Window is the context window in tokens, where KOS does not know it, and optional. Saved as you type.", saving: "Saving…", saved: "Saved; the page is drawn again." }[status];
   const page = mode === "page";
   return (
     <DetailPane title="Rates" mark={page ? null : <NavIcon name="usage" />} {...(page ? {} : { sub: "Per million tokens, in dollars" })} backLabel="Usage" onClose={onClose}>
@@ -246,7 +246,6 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
                   </label>
                 ))}
               </div>
-              <p className="hint usage-rates-note">Window: the context window, in tokens, where KOS does not know it; optional.</p>
               {errorWords.length > 0 && (
                 <p id={`usage-rate-error-${i}`} className="field-error">
                   {errorWords.join(" ")}
