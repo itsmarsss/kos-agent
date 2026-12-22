@@ -1148,9 +1148,11 @@ unavailable, with why. Three ways in:
   There is no wake word.
 
 **Never unseen.** The microphone is open only while something on screen
-says so. Anything that takes the chat window off the screen ends the
-listening, hands-free included: the cross, the window stepping aside for a
-session, KOS for Mac hidden. While a session runs the window sits under
+says so. Anything that takes the chat window off the screen, or the
+screen from the owner, ends the listening, hands-free included: the cross,
+the window stepping aside for a session, KOS for Mac hidden, the display
+or the Mac asleep, the screen locked or its saver up, another user
+switched to (`ListeningGuard`). While a session runs the window sits under
 what KOS works in, so the session's bar carries a microphone for as long
 as the chat's is open.
 
@@ -1162,8 +1164,7 @@ the mark with it, and the device drops a leading slash besides: no
 `/approve`, `/mode` or `/halt` can be spoken, and an approval, a session's
 ask and Auto are answered by a press, never by voice. A microphone hears
 the room, and what the computer plays; hands-free is off until turned on
-for that reason, and while KOS works the device for the chat it takes only
-Stop ([security.md](security.md), Findings log, device voice).
+for that reason, and while KOS works the device it takes only Stop ([security.md](security.md), Findings log, device voice).
 
 **Where the words are made.** On the Mac and the iPhone, by Apple's Speech
 framework, on the device (`requiresOnDeviceRecognition`). Where the device
@@ -1182,10 +1183,14 @@ flight is not followed by another. Their words go as `chat.send`, which a
 running turn takes in at its next step, and then the session is handed back
 (`session.resumed`). A click or a key of theirs meanwhile makes the pause
 theirs, handed back only by them, as ever. Another chat's session is left
-alone. Hands-free is narrower while the chat's session is live: it takes
-only Stop, pauses nothing for anything else it hears, and says "Say Stop,
-or hold to talk"; the talk key held, or the microphone button pressed,
-sends words as before. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
+alone. Hands-free is narrower while any session is live on the device,
+this chat's or another's: it takes only Stop, pauses nothing for anything
+else it hears, and says "Say Stop, or hold to talk". What it hears during
+a session is dropped as it is heard, so it is not sent when the session
+ends before the pause does. The talk key held, or the microphone button
+pressed, sends words as before, from a listening begun afresh: nothing
+hands-free had heard goes with them. When the session ends hands-free
+turns off, for the owner to turn on again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
 "abort"), is the Stop button while something is going, and is not sent;
 "stop scrolling and open the other one" is steering, and is.
 

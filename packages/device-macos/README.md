@@ -115,8 +115,9 @@ hoc.
   the talk shortcut (⌃Space unless something else has it; Settings, Voice)
   in any app and let go to send. Speaking pauses KOS and your words hand
   the Mac back; "stop" stops it, and so does Escape twice. Hands-free takes
-  only "stop" while KOS works the Mac, and listening ends when the chat
-  window leaves the screen.
+  only "stop" while KOS works the Mac and turns off when the session ends;
+  listening ends when the chat window leaves the screen, the display
+  sleeps or the Mac locks.
 - Password fields are never typed into. Apps under Hidden from KOS are left out
   of what KOS sees and cannot be clicked or typed in; password managers are
   there from the start.

@@ -237,8 +237,12 @@ pause sends too), or hold the button and let go; the words so far take the
 box's place, the cross drops them, and nothing is sent or acted on before
 you finish. Speaking while KOS works this Chrome for the chat pauses its
 session and your words hand it back, and "stop", said whole, is Stop.
-Hands-free, while KOS works this Chrome for the chat, takes only Stop and
-says so ("Say Stop, or hold to talk"): the button gives it anything else.
+Hands-free, while KOS works this Chrome for any chat, takes only Stop and
+says so ("Say Stop, or hold to talk"): the button gives it anything else,
+and starts listening afresh when pressed, so nothing hands-free had heard
+goes with your words. What it hears during a session is dropped, even if
+the session ends before you pause, and when the session ends hands-free
+turns off for you to turn on again.
 What was heard goes to KOS marked as heard (`chat.send` with
 `"voice": true`), and KOS reads no chat command in it.
 
@@ -264,12 +268,14 @@ computer, so there are two, and with neither there is no microphone at all:
   minutes), sends the recording down the paired line (`voice.transcribe`),
   and KOS gives it to that one provider and sends back the words, which
   the panel sends as your message. A recording that runs to the two
-  minutes stops there and its words are put in the box, unsent: a press
-  you forgot sends nothing. KOS keeps no audio, and its log has only that
-  a recording came, how many characters were heard, and why a provider
-  failed. KOS hears thirty recordings in ten minutes at most, counts what
-  the provider says each used under Usage as `transcribe`, and stops
-  asking the provider the moment the kill switch is thrown. A
+  minutes stops there and is dropped, sent to no one ("Stopped at the
+  limit. Not sent."): a press you forgot gives nobody the room. KOS keeps
+  no audio, and its log has only that a recording came, how many
+  characters were heard, and why a provider failed (one line, clipped).
+  KOS hears thirty recordings in ten minutes at most, counts what the
+  provider says each used under Usage as `transcribe` (tokens, or seconds
+  of audio where it bills by those, which stay unpriced), and stops asking
+  the provider the moment the kill switch is thrown. A
   recording has no words until it is sent, so the box says "Listening…"
   then "Transcribing…", a pause cannot send, and hands-free is not
   offered.
