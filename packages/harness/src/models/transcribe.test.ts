@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import type { Provider } from "./provider.js";
 import { ModelRouter, type RoutingTable } from "./router.js";
-import { parseTranscribeRoute, transcribeRouteOf, type SpeechAudio } from "./transcribe.js";
+import { readTranscribeRoute, transcribeRouteOf, TRANSCRIBE_OFF, type SpeechAudio } from "./transcribe.js";
 import type { ModelResponse } from "./types.js";
 
 const answer: ModelResponse = { content: [], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "m" };
@@ -19,21 +19,32 @@ function hears(heard: { model: string; apiKey: string; bytes: number }[]): Provi
     generate: async () => answer,
     transcribe: async (given, model, apiKey) => {
       heard.push({ model, apiKey, bytes: given.bytes.byteLength });
-      return "open the report";
+      return { text: "open the report", usage: { inputTokens: 40, outputTokens: 4 } };
     },
   };
 }
 
 describe("the transcribe route", () => {
-  it("reads provider:model, from settings first and the environment otherwise", () => {
+  it("reads provider:model, from settings first, and from the environment only when the owner said nothing", () => {
     expect(transcribeRouteOf("openai:gpt-4o-transcribe")).toEqual({ provider: "openai", model: "gpt-4o-transcribe" });
     // A model id may hold a colon of its own.
     expect(transcribeRouteOf("custom:whisper:large")).toEqual({ provider: "custom", model: "whisper:large" });
     for (const bad of ["", "whisper", ":whisper", "openai:", "my provider:whisper"]) expect(transcribeRouteOf(bad)).toBeUndefined();
-    expect(parseTranscribeRoute({ provider: "custom", model: "whisper" }, { KOS_TRANSCRIBE_MODEL: "openai:x" })).toEqual({ provider: "custom", model: "whisper" });
-    expect(parseTranscribeRoute({}, { KOS_TRANSCRIBE_MODEL: "openai:x" })).toEqual({ provider: "openai", model: "x" });
+    const env = { KOS_TRANSCRIBE_MODEL: "openai:x" };
+    expect(readTranscribeRoute({ provider: "custom", model: "whisper" }, env)).toEqual({ route: { provider: "custom", model: "whisper" }, from: "settings" });
+    expect(readTranscribeRoute(undefined, env)).toEqual({ route: { provider: "openai", model: "x" }, from: "environment" });
+    // Turned off by the owner, it is off: the environment's route does not come back.
+    expect(readTranscribeRoute(TRANSCRIBE_OFF, env)).toBeUndefined();
     // Nothing set anywhere is no route: there is no default to fall to.
-    expect(parseTranscribeRoute(undefined, {})).toBeUndefined();
+    expect(readTranscribeRoute(undefined, {})).toBeUndefined();
+  });
+
+  it("counts what a transcription used, as the transcribe route's", async () => {
+    const router = new ModelRouter([talks, hears([])], routing, new SecretsRegistry({ talks: "sk-t", hears: "sk-h" }));
+    const used: unknown[] = [];
+    router.onUsage = (event) => void used.push(event);
+    await router.transcribe({ provider: "hears", model: "whisper" }, audio);
+    expect(used).toEqual([{ task: "transcribe", provider: "hears", model: "whisper", inputTokens: 40, outputTokens: 4 }]);
   });
 
   it("asks the named provider with its own key, and no other", async () => {

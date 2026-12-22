@@ -2,7 +2,7 @@ import OpenAI, { toFile } from "openai";
 
 import { resultText } from "../heard.js";
 import type { Effort, ModelSpec, Provider } from "../provider.js";
-import type { SpeechAudio } from "../transcribe.js";
+import type { SpeechAudio, Transcript } from "../transcribe.js";
 import type {
   ContentBlock,
   GenerateRequest,
@@ -264,10 +264,12 @@ function nameOf(type: string): string {
 }
 
 /** The transcription call every OpenAI-shaped endpoint takes: the audio as a file, a model, words back. */
-export async function transcribeWith(client: OpenAI, audio: SpeechAudio, model: string, signal?: AbortSignal): Promise<string> {
+export async function transcribeWith(client: OpenAI, audio: SpeechAudio, model: string, signal?: AbortSignal): Promise<Transcript> {
   const file = await toFile(audio.bytes, nameOf(audio.type), { type: audio.type });
   const heard = await client.audio.transcriptions.create({ file, model }, ...(signal ? [{ signal }] : []));
-  return heard.text.trim();
+  // A model billed by the token says how many; one billed by the second says no tokens, and none are made up for it.
+  const used = heard.usage?.type === "tokens" ? { usage: { inputTokens: heard.usage.input_tokens, outputTokens: heard.usage.output_tokens } } : {};
+  return { text: heard.text.trim(), ...used };
 }
 
 export class OpenAIProvider implements Provider {
@@ -278,7 +280,7 @@ export class OpenAIProvider implements Provider {
     return process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
   }
 
-  transcribe(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<string> {
+  transcribe(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<Transcript> {
     return transcribeWith(new OpenAI({ apiKey }), audio, model, signal);
   }
 

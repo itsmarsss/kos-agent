@@ -2,7 +2,7 @@ import OpenAI from "openai";
 
 import { resultText } from "../heard.js";
 import type { ModelSpec, Provider } from "../provider.js";
-import type { SpeechAudio } from "../transcribe.js";
+import type { SpeechAudio, Transcript } from "../transcribe.js";
 import type { ContentBlock, GenerateRequest, ModelMessage, ModelResponse, StopReason, ToolResultBlock } from "../types.js";
 import { fromOpenAIToolName, toOpenAIToolName, transcribeWith } from "./openai.js";
 
@@ -109,7 +109,7 @@ export class OpenAICompatibleProvider implements Provider {
   }
 
   /** The endpoint's own transcription model, where it serves one (a local Whisper server, a gateway). */
-  transcribe(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<string> {
+  transcribe(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<Transcript> {
     return transcribeWith(new OpenAI({ apiKey: apiKey || "none", baseURL: this.baseURL }), audio, model, signal);
   }
 

@@ -113,7 +113,7 @@ import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
 import { CUSTOM_PROVIDER, namedModels, OpenAICompatibleProvider, type ListedModel, type ModelEntry } from "../models/providers/compat.js";
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
-import { parseTranscribeRoute, transcribeRouteOf, TRANSCRIBE_KEY, type SpeechAudio, type TranscribeRoute } from "../models/transcribe.js";
+import { readTranscribeRoute, transcribeRouteOf, TRANSCRIBE_KEY, TRANSCRIBE_OFF, type SpeechAudio, type TranscribeRoute, type TranscribeSource } from "../models/transcribe.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
@@ -6413,27 +6413,36 @@ export class Kernel {
   /** Point speech to text at a provider's model (`provider:model`), now; empty, KOS transcribes nothing. */
   setTranscribeRoute(text: string): TranscribeRoute | undefined {
     const parsed = transcribeRouteOf(text);
-    this.settings.set(TRANSCRIBE_KEY, parsed ?? {});
+    // Empty is the owner turning it off, which holds over a route the environment names.
+    this.settings.set(TRANSCRIBE_KEY, parsed ?? TRANSCRIBE_OFF);
     return parsed;
   }
 
   transcribeRoute(): TranscribeRoute | undefined {
-    return parseTranscribeRoute(this.settings.get(TRANSCRIBE_KEY));
+    return this.transcribeSetting()?.route;
+  }
+
+  /** The route in force, and whether the owner set it or the environment did. */
+  transcribeSetting(): { route: TranscribeRoute; from: TranscribeSource } | undefined {
+    return readTranscribeRoute(this.settings.get(TRANSCRIBE_KEY));
   }
 
   /** Whether speech sent here can be turned to words: the owner set a route, and its provider can be asked. */
   canTranscribe(): boolean {
     const route = this.transcribeRoute();
-    const router = this.inference as { canTranscribe?: (route: TranscribeRoute) => boolean };
-    return route !== undefined && router.canTranscribe?.(route) === true;
+    return route !== undefined && this.inference.canTranscribe?.(route) === true;
   }
 
   /** The owner's speech as words, on their transcribe route. The audio is kept nowhere. */
   async transcribe(audio: SpeechAudio, signal?: AbortSignal): Promise<string> {
     const route = this.transcribeRoute();
-    const router = this.inference as { transcribe?: (route: TranscribeRoute, audio: SpeechAudio, signal?: AbortSignal) => Promise<string> };
-    if (!route || !router.transcribe) throw new Error("No speech to text is set up. Set one in Settings, Models.");
-    return router.transcribe(route, audio, signal);
+    if (!route || !this.inference.transcribe) throw new Error("No speech to text is set up. Set one in Settings, Models.");
+    try {
+      return await this.inference.transcribe(route, audio, signal);
+    } catch (err) {
+      // A provider's failure may quote the key it was asked with: said without it, for the log.
+      throw new Error(this.secrets.scrub(err instanceof Error ? err.message : String(err)));
+    }
   }
 
   classifierEndpoint(): { url: string } | undefined {

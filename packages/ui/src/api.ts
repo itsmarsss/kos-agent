@@ -2050,6 +2050,8 @@ export const api = {
       /** Speech to text for a device that sends recordings, when set, and whether its provider can be asked. */
       transcribe?: { provider: string; model: string } | null;
       transcribeReady?: boolean;
+      /** The route is the host environment's, not one the owner set. */
+      transcribeFromEnvironment?: boolean;
       /** The owner's default model on the chat engine. */
       engine?: ModelPick;
     }>("/api/settings/models"),

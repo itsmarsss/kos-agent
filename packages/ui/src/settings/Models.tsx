@@ -204,7 +204,7 @@ export function ModelsTab(): ReactElement {
       <details className="settings-card settings-fold">
         <summary className="settings-fold-head">Advanced: a classifier, speech to text</summary>
         <TextRow label="Classifier" description="A small model of your own that says whether a message is worth remembering. Without one, the cheap model decides." placeholder="https://…/classify" mono control={read ? classifier : null} />
-        <TextRow label="Speech to text" description="A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device." placeholder="provider:model" mono control={read ? transcribe : null} />
+        <TextRow label="Speech to text" description={`${read?.transcribeFromEnvironment ? "Set by the host's KOS_TRANSCRIBE_MODEL. " : ""}A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device.`} placeholder="provider:model" mono control={read ? transcribe : null} />
       </details>
       {editing && read && (
         <TaskSheet

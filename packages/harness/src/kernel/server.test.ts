@@ -2779,6 +2779,20 @@ describe("handleApiRequest", () => {
     expect(kernel.transcribeRoute()).toBeUndefined();
   });
 
+  it("says when the route is the environment's, and keeps it off once the owner turned it off", async () => {
+    vi.stubEnv("KOS_TRANSCRIBE_MODEL", "openai:from-env");
+    try {
+      const named = await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" });
+      expect(named.body).toMatchObject({ transcribe: { provider: "openai", model: "from-env" }, transcribeFromEnvironment: true });
+      await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/transcribe", body: { route: "" } });
+      const off = await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" });
+      expect(off.body).toMatchObject({ transcribe: null, transcribeReady: false, transcribeFromEnvironment: false });
+      expect(kernel.canTranscribe()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("keeps a chat's own model and the owner's default on the chat engine, and refuses a pick on the API loop", async () => {
     const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes" }).id;
     const refused = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "small" } });

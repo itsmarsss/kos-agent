@@ -1162,6 +1162,8 @@ export async function handleApiRequest(
       custom: kernel.customEndpoint() ?? null,
       classifier: kernel.classifierEndpoint() ?? null,
       transcribe: kernel.transcribeRoute() ?? null,
+      // Named by the host's environment, not by the owner: the page says so, and blank still turns it off.
+      transcribeFromEnvironment: kernel.transcribeSetting()?.from === "environment",
       transcribeReady: kernel.canTranscribe(),
       engine: kernel.engineModelDefault(),
     });

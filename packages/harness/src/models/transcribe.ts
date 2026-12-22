@@ -22,7 +22,13 @@ export interface SpeechAudio {
   type: string;
 }
 
-/** The longest recording taken: a few minutes of speech as a browser records it. */
+/** What a provider heard, and what it says that used, where it counts in tokens. */
+export interface Transcript {
+  text: string;
+  usage?: { inputTokens: number; outputTokens: number };
+}
+
+/** The longest recording taken: about a quarter of an hour of speech as a browser records it, far past the two minutes a device records. */
 export const SPEECH_AUDIO_BYTES = 4 * 1024 * 1024;
 
 /** A route as the owner writes one: `provider:model`, the provider a name the router knows. */
@@ -34,9 +40,25 @@ export function transcribeRouteOf(text: string): TranscribeRoute | undefined {
   return provider && model && !/\s/.test(provider) ? { provider, model } : undefined;
 }
 
-/** The route from settings, or from KOS_TRANSCRIBE_MODEL when settings name none. */
-export function parseTranscribeRoute(raw: unknown, env: NodeJS.ProcessEnv = process.env): TranscribeRoute | undefined {
-  const kept = typeof raw === "object" && raw !== null ? (raw as { provider?: unknown; model?: unknown }) : {};
-  if (typeof kept.provider === "string" && typeof kept.model === "string") return transcribeRouteOf(`${kept.provider}:${kept.model}`);
-  return transcribeRouteOf(env["KOS_TRANSCRIBE_MODEL"] ?? "");
+/** What settings keep once the owner turned speech to text off: it stays off, whatever the environment names. */
+export const TRANSCRIBE_OFF = { off: true } as const;
+
+/** Where the route in force comes from: the owner's setting, or the host's environment. */
+export type TranscribeSource = "settings" | "environment";
+
+/**
+ * The route in force and where it is from: the owner's setting first, an
+ * explicit off of theirs next, and KOS_TRANSCRIBE_MODEL only when they have
+ * said nothing either way.
+ */
+export function readTranscribeRoute(raw: unknown, env: NodeJS.ProcessEnv = process.env): { route: TranscribeRoute; from: TranscribeSource } | undefined {
+  const kept = typeof raw === "object" && raw !== null ? (raw as { provider?: unknown; model?: unknown; off?: unknown }) : {};
+  if (kept.off === true) return undefined;
+  if (typeof kept.provider === "string" && typeof kept.model === "string") {
+    const route = transcribeRouteOf(`${kept.provider}:${kept.model}`);
+    return route && { route, from: "settings" };
+  }
+  const route = transcribeRouteOf(env["KOS_TRANSCRIBE_MODEL"] ?? "");
+  return route && { route, from: "environment" };
 }
+

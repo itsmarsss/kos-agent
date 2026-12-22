@@ -119,7 +119,8 @@ export class ModelRouter {
    * cron run all get counted without each remembering to.
    */
   onUsage?: (event: {
-    task: Task;
+    /** What was asked: a task's route, or the transcribe route. */
+    task: Task | "transcribe";
     provider: string;
     model: string;
     inputTokens: number;
@@ -243,7 +244,13 @@ export class ModelRouter {
     const provider = this.providers.get(route.provider);
     if (!provider?.transcribe) throw new Error(`no provider that transcribes for route: ${route.provider}`);
     const apiKey = provider.optionalKey ? (this.secrets.get(provider.keyName) ?? "") : this.secrets.require(provider.keyName);
-    return provider.transcribe(audio, route.model, apiKey, signal);
+    const heard = await provider.transcribe(audio, route.model, apiKey, signal);
+    try {
+      if (heard.usage) this.onUsage?.({ task: "transcribe", provider: route.provider, model: route.model, ...heard.usage });
+    } catch {
+      // Accounting never fails a transcription that succeeded.
+    }
+    return heard.text;
   }
 
   async generate(task: Task, req: GenerateRequest): Promise<ModelResponse> {
