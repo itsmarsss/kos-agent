@@ -142,7 +142,7 @@ describe("what KOS has spent", () => {
       // A priced model and an unpriced one: the priced one's cost stands, the other's calls are counted.
       expect(sumSpend([terra, mini], rates)).toMatchObject({ calls: 4, cost: 2, unpricedCalls: 1 });
       expect(sumSpend([mini], rates)).not.toHaveProperty("cost");
-      expect(sumSpend([], rates)).toEqual({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, unpricedCalls: 0 });
+      expect(sumSpend([], rates)).toEqual({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, reportedCalls: 0, unpricedCalls: 0 });
     });
 
     it("prices one model's calls one by one: the provider's figure where it gave one, the rate for the rest", () => {
@@ -161,7 +161,7 @@ describe("what KOS has spent", () => {
       spend.record({ conversationId: "c", task: "reasoning", provider: "openai", model: "free", inputTokens: 1000, outputTokens: 10, costUSD: 0 });
       spend.record({ conversationId: "c", task: "reasoning", provider: "openai", model: "silent", inputTokens: 1000, outputTokens: 10 });
       const [free, silent] = spendByModel(spend.slices(0, Number.MAX_SAFE_INTEGER), {}).sort((a, b) => a.model.localeCompare(b.model));
-      expect(free).toMatchObject({ calls: 1, cost: 0, unpricedCalls: 0 });
+      expect(free).toMatchObject({ calls: 1, cost: 0, unpricedCalls: 0, reportedCalls: 1 });
       expect(silent).toMatchObject({ calls: 1, unpricedCalls: 1 });
       expect(silent).not.toHaveProperty("cost");
     });
@@ -177,6 +177,11 @@ describe("what KOS has spent", () => {
       new SpendStore(ws.db);
       expect(costs()[0]).toEqual({ provider: "anthropic", cost_usd: 0 });
       expect(fixed).toBeDefined();
+      // Done by another host in the moment between: this one does nothing and does not throw.
+      ws.db.prepare("DELETE FROM token_usage_fixes").run();
+      ws.db.prepare("INSERT INTO token_usage_fixes (name) VALUES ('engine-zero-is-no-figure')").run();
+      expect(() => new SpendStore(ws.db)).not.toThrow();
+      expect(costs()[0]).toEqual({ provider: "anthropic", cost_usd: 0 });
     });
 
     it("refuses rates out of bounds whole, rather than dropping them", () => {

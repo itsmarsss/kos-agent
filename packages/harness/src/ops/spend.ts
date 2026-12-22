@@ -147,11 +147,12 @@ const ENGINE_PROVIDER = "anthropic";
 function unzeroEngineCosts(db: Db): void {
   db.exec(`CREATE TABLE IF NOT EXISTS token_usage_fixes (name TEXT PRIMARY KEY)`);
   const fix = "engine-zero-is-no-figure";
-  if (db.prepare(`SELECT 1 FROM token_usage_fixes WHERE name = ?`).get(fix)) return;
+  // Checked and done under the write lock, so two hosts opening one workspace at once do it once, neither throwing.
   db.transaction(() => {
+    if (db.prepare(`SELECT 1 FROM token_usage_fixes WHERE name = ?`).get(fix)) return;
     db.prepare(`UPDATE token_usage SET cost_usd = NULL WHERE cost_usd = 0 AND provider = ?`).run(ENGINE_PROVIDER);
-    db.prepare(`INSERT INTO token_usage_fixes (name) VALUES (?)`).run(fix);
-  })();
+    db.prepare(`INSERT OR IGNORE INTO token_usage_fixes (name) VALUES (?)`).run(fix);
+  }).immediate();
 }
 
 export class SpendStore {
@@ -301,6 +302,8 @@ export interface SpendSummary {
   cacheCreationTokens: number;
   /** What the provider priced of these calls itself. */
   reportedCostUSD: number;
+  /** Calls the provider gave its own figure for, a $0 among them. */
+  reportedCalls: number;
   /** The priced calls' cost; absent when no call is priced. */
   cost?: number;
   /** Calls with no price at all, left out of `cost`. */
@@ -312,7 +315,7 @@ export interface ModelSpend extends SpendSummary {
   model: string;
 }
 
-export const emptySpend = (): SpendSummary => ({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, unpricedCalls: 0 });
+export const emptySpend = (): SpendSummary => ({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, reportedCalls: 0, unpricedCalls: 0 });
 
 /** A slice's cost by the rule: the provider's figure, else the rate, else unknown. */
 export function sliceCost(slice: UsageSlice, rates: Rates): number | undefined {
@@ -327,6 +330,7 @@ export function addSlice(into: SpendSummary, slice: UsageSlice, rates: Rates): v
   into.cacheReadTokens += slice.cacheReadTokens;
   into.cacheCreationTokens += slice.cacheCreationTokens;
   into.reportedCostUSD += slice.priced ? slice.reportedCostUSD : 0;
+  into.reportedCalls += slice.priced ? slice.calls : 0;
   const cost = sliceCost(slice, rates);
   if (cost === undefined) into.unpricedCalls += slice.calls;
   else into.cost = (into.cost ?? 0) + cost;
@@ -451,7 +455,7 @@ export function rateProblem(raw: unknown, kept: Rates = {}): string | undefined 
   const price = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= RATE_PRICE_MAX;
   const same = (a: unknown, b: unknown): boolean => b !== undefined && JSON.stringify(Object.entries(a as object).sort()) === JSON.stringify(Object.entries(b as object).sort());
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value === "object" && value !== null && same(value, kept[key])) continue;
+    if (typeof value === "object" && value !== null && Object.hasOwn(kept, key) && same(value, kept[key])) continue;
     const name = key.length > 60 ? `${key.slice(0, 59)}…` : key;
     if (typeof value !== "object" || value === null) return `The rate for ${name} is not a rate.`;
     const v = value as Record<string, unknown>;
