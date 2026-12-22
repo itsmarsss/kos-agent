@@ -8502,8 +8502,10 @@ img.ov-shape { object-fit: fill; }
 /* —— the chats under a finger (docs/design.md, Touch and Chat) ——
    Marks drawn small in the chats, each made a finger's box by its own
    layout, so a neighbour's box is never under it. */
-/* A row's title, time and ⋯ on one line: the row's height is shared about its middle, not left under its words. */
-.chats-item { justify-content: center; }
+/* A row a finger high: its title, time and ⋯ on one line, the height shared about its middle, not left under its words. */
+@media (max-width: 860px), (pointer: coarse) {
+  .chats-item { justify-content: center; }
+}
 .chats-welcome--thread { margin: auto; padding-block: 1.5rem; }
 @media (pointer: coarse) {
   /* A rail group's head: its fold and its + each a finger's box, the head as tall as they are. */
