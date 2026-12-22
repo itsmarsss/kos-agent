@@ -29,6 +29,10 @@ describe("a chat's draft", () => {
     expect(modeOf({ mode: "auto", span: "1h", sessions: true }, NOW)).toEqual({ mode: "auto", until: NOW + HOUR, sessions: true });
     expect(modeOf({ mode: "auto", span: "kept", until: NOW + 5, sessions: false }, NOW)).toEqual({ mode: "auto", until: NOW + 5 });
     expect(modeWords({ mode: "auto", span: "8h", sessions: false }, NOW)).toBe("Auto · 8 hours");
+    // Every span is said, the open-ended one too: the line a save shows never reads as bare "Auto".
+    expect(modeWords({ mode: "auto", span: "off", sessions: false }, NOW)).toBe("Auto · until off");
+    expect(modeWords({ mode: "auto", span: "task", sessions: false }, NOW)).toBe("Auto · this task");
+    expect(changeWords(base, { ...base, mode: { mode: "auto", span: "off", sessions: false } }, say, NOW)).toBe("Mode: Auto · until off");
     expect(modeWords({ mode: "auto", span: "kept", until: NOW + 45 * 60_000, sessions: false }, NOW)).toBe("Auto · 45m");
   });
 

@@ -57,9 +57,9 @@ export function modeOf(mode: DraftMode, now: number): ChatMode {
   return { mode: "auto", ...(until !== undefined ? { until } : {}), ...(mode.sessions ? { sessions: true } : {}) };
 }
 
-const SPAN_WORDS: Readonly<Record<AutoSpan["id"], string>> = { off: "Auto", task: "Auto · this task", "1h": "Auto · 1 hour", "8h": "Auto · 8 hours" };
+const SPAN_WORDS: Readonly<Record<AutoSpan["id"], string>> = { off: "Auto · until off", task: "Auto · this task", "1h": "Auto · 1 hour", "8h": "Auto · 8 hours" };
 
-/** A draft's mode in a word or two: "Ask", "Auto · 1 hour", "Auto · 45m" for time it already has. */
+/** A draft's mode with how long it lasts, always said: "Ask", "Auto · until off", "Auto · 1 hour" (from the save), "Auto · 45m" for time it already has. */
 export function modeWords(mode: DraftMode, now: number): string {
   if (mode.mode === "ask") return "Ask";
   return mode.span === "kept" ? modeLabel(modeOf(mode, now), now) : SPAN_WORDS[mode.span];
