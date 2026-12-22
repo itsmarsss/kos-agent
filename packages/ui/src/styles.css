@@ -8310,7 +8310,10 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }
   .usage-headline { font-size: var(--text-xl); }
-  .usage-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* A phone runs the report flush, not in boxes: the figures two by two and each section under a hairline. */
+  .usage-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; border-top: 1px solid var(--line); }
   .usage-figures > .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .usage-figures > .stat, .usage-card { padding: var(--card-pad-y, 8px) var(--card-pad-x, 10px); }
+  .usage-figures > .stat { padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .usage-card { padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .usage-figures + .usage-card { border-top: 0; }
 }
