@@ -22,6 +22,7 @@ import { runKind } from "./runview.js";
 import { runChat } from "./runchat.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
+import { isCoarse } from "./touch.js";
 
 export type InspectTarget =
   | { kind: "tool"; data: AuditRecord }
@@ -381,7 +382,7 @@ export function Inspector(props: {
                 }}
               >
                 <Field label="Name" required>
-                  <input className="kos-input" value={draft.name} autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                  <input className="kos-input" value={draft.name} autoFocus={!isCoarse()} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                 </Field>
                 <Field label="What it is for">
                   <input className="kos-input" value={draft.description} placeholder="One line, as the card shows it" onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
