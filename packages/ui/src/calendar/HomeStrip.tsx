@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { GroupHead } from "@kos/kit";
 
 import { api, HttpError, type CalendarFeed } from "../api.js";
@@ -12,6 +12,26 @@ import { dayWords, todayIn } from "./time.js";
 
 /** How often Home reads the calendar's cache again. */
 const POLL_MS = 60_000;
+/** The strip's height when last drawn: its room is held at that while the cache is read. */
+const HEIGHT_KEY = "kos.home.strip.h";
+
+function keptHeight(): number | undefined {
+  try {
+    const h = Number(localStorage.getItem(HEIGHT_KEY));
+    return h > 0 ? h : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function keepHeight(h: number | undefined): void {
+  try {
+    if (h) localStorage.setItem(HEIGHT_KEY, String(h));
+    else localStorage.removeItem(HEIGHT_KEY);
+  } catch {
+    // Held for this visit only.
+  }
+}
 
 /**
  * Today on Home, in one band over the panels: what is left of today and the
@@ -47,13 +67,20 @@ export function HomeStrip(): ReactElement | null {
       clearInterval(t);
     };
   }, [on]);
-  if (on === false || !feed) return null;
+  const box = useRef<HTMLElement>(null);
+  useLayoutEffect(() => keepHeight(on === false ? undefined : box.current?.offsetHeight || keptHeight()));
+  if (on === false) return null;
+  // Its room held while the cache is read: arriving, it pushed the panels under it down a hundred pixels.
+  if (!feed) {
+    const h = keptHeight();
+    return h ? <section className="panel cal-strip" aria-hidden="true" style={{ height: h, visibility: "hidden" }} /> : null;
+  }
   const zone = feed.timezone;
   const today = todayIn(zone, now);
   const strip = dayStrip(feed.items, zone, now);
   const next = strip.next;
   return (
-    <section className="panel cal-strip" aria-label="Today on the calendar">
+    <section ref={box} className="panel cal-strip" aria-label="Today on the calendar">
       <header className="panel-head">
         <GroupHead
           title={`Today, ${dayWords(today)}`}
