@@ -11,7 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * page with a scratch host's made-up answers (phonetaps.fixture.json): no
  * page is wider than the window (a finger's box past its edge made the page
  * pan), every control has its 44 px box, and no two controls' boxes overlap
- * (one would take the other's edge). Skipped without Chrome.
+ * (one would take the other's edge), and every box hangs from its own
+ * control (one hung from the row round it covered the row). Skipped
+ * without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -42,6 +44,8 @@ const ROUTES: Array<[string, string, string?]> = [
   ["a claim's page", "/memory", `document.querySelector(".mem-rows .list-row [data-row-main]")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+  ["a schedule's drawer", "/schedule/kos.backup"],
+  ["a new blob's drawer", "/blobs/new"],
 ];
 
 /** The dashboard as main.tsx draws it, its reads answered from the fixture: by path and query, else by path, else nothing. */
@@ -114,7 +118,7 @@ const MEASURE = `(() => {
     }
     return r;
   };
-  const boxes = [];
+  const boxes = [], loose = [];
   for (const e of document.querySelectorAll(sel)) {
     if (e.closest('[aria-hidden="true"], [inert]')) continue;
     if (e.matches('input[type="checkbox"]') && e.closest("label")) continue;
@@ -127,6 +131,8 @@ const MEASURE = `(() => {
     let l = r.left, t = r.top, rr = r.right, b = r.bottom;
     const a = getComputedStyle(e, "::after");
     if (a.content !== "none" && a.position === "absolute" && a.pointerEvents !== "none") {
+      // A finger's box is centred on its control by a translate; one hung from the row round it covers the row. A row's whole-area press (inset 0, no translate) is the row's on purpose.
+      if (cs.position === "static" && a.transform !== "none") loose.push(name(e));
       // Where it is drawn: its offsets in the control's padding box, then its translation.
       const w = parseFloat(a.width), hh = parseFloat(a.height);
       const m = a.transform.match(/matrix\(([^)]+)\)/)?.[1].split(",").map(Number) ?? [1, 0, 0, 1, 0, 0];
@@ -153,7 +159,7 @@ const MEASURE = `(() => {
     }
     over.push(A.n + " x " + B.n);
   }
-  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over };
+  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose };
 })()`;
 
 interface Taps {
@@ -161,6 +167,8 @@ interface Taps {
   controls: number;
   small: string[];
   over: string[];
+  /** Controls whose box hangs from something round them, not from themselves. */
+  loose: string[];
 }
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -245,7 +253,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   });
 
   for (const [what, route, press] of ROUTES) {
-    it(`${what}: no wider than the window, every control a 44 px box, no two boxes overlapping`, async () => {
+    it(`${what}: no wider than the window, every control a 44 px box of its own, no two boxes overlapping`, async () => {
       await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
       if (press) {
         for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar")`)) && Date.now() < end; await pause(100));
@@ -263,6 +271,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.wide).toBe(0);
       expect(m!.small).toEqual([]);
       expect(m!.over).toEqual([]);
-    }, 40_000);
+      expect(m!.loose).toEqual([]);
+    }, 60_000);
   }
 });

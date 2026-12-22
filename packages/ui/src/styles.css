@@ -5023,6 +5023,19 @@ a.health {
   overflow-y: auto;
   padding: var(--sheet-x, 1.1rem);
 }
+/* A phone's drawer is a sheet from the foot (kit .kos-sheet): the window's width, as tall as it holds, clear of the status bar over it. */
+@media (max-width: 640px) {
+  .drawer-backdrop { align-items: flex-end; }
+  .drawer.kos-sheet {
+    width: 100%;
+    height: auto;
+    max-height: calc(100% - var(--safe-top, 0px) - 0.75rem);
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+    transform-origin: 50% 100%;
+  }
+  .drawer.kos-sheet > .drawer-body { min-height: 0; }
+}
 /* A foot pinned inside the body: a field scrolled to (by a tab, or as the
    keyboard on screen comes up) stops above it rather than behind it. */
 .drawer-body:has(.sheet-foot--inline) { scroll-padding-bottom: calc(var(--control-h) + 2rem); }
@@ -5206,10 +5219,6 @@ a.health {
 .mem-rows.is-settling .list-row-end .list-row-time { visibility: visible !important; }
 /* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
 .mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
-/* While rows are chosen, their verbs stay in reach under the bar as the list scrolls. */
-/* Its top tucked a pixel under the bar's, so no sliver of the list shows between them. */
-.mem .list-bulk { position: sticky; top: 47px; z-index: 5; }
-@media (max-width: 860px) { .mem .list-bulk { top: 51px; } }
 /* The row under the bar starts clear of it, the switch and the chips whole on a fresh load. */
 .mem .list-filter-bar { margin-top: 0; padding-top: 4px; }
 /* A claim's tags in its pane, compact on a phone as the chips over the list are. */
@@ -5560,6 +5569,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 /* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
 .ops-page--full:has(.page-bar) { padding-top: 0; }
+/* The page bar's height, for what sits under it (a list's BulkBar, the toasts on a phone): 48 at a desk and on a phone, 52 between. */
+:root { --page-bar-h: 48px; }
 /* The phone bar shows only below the width where the sidebar fits. */
 .phonebar { display: none; }
 .side-backdrop { display: none; }
@@ -5568,7 +5579,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
      its longest unbreakable line, and one long command or claim widened
      every page past the phone. */
   .app { grid-template-columns: minmax(0, 1fr); }
-  :root { --page-gutter: 1rem; --page-top: 0.75rem; --phonebar-h: 3.25rem; }
+  :root { --page-gutter: 1rem; --page-top: 0.75rem; --phonebar-h: 3.25rem; --page-bar-h: 52px; --top-bar-h: var(--phonebar-h); }
   .ops-page { padding-bottom: 2rem; }
   .ops-page--full { height: calc(100dvh - var(--phonebar-h)); padding-top: 0.5rem; padding-inline: var(--page-gutter); }
   /* The page fills what the phone bar leaves, no more: at 100vh under the bar's
@@ -5594,7 +5605,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   }
   .phonebar .brand { flex: 1; }
   /* One bar on a phone: a page with a bar of its own takes the phone bar's place, its menu button in the bar's lead. */
-  :root:has(.ops-page .page-bar) { --phonebar-h: 0px; }
+  :root:has(.ops-page .page-bar) { --phonebar-h: 0px; --top-bar-h: var(--page-bar-h); }
   .app:has(.ops-page .page-bar) .phonebar { display: none; }
   .phonebar-menu {
     position: relative;
@@ -7218,6 +7229,10 @@ html.has-presenter { overflow: hidden; }
 @container artifact-view (max-width: 56rem) {
   .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr); }
   .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: 70; max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }
+}
+/* A phone's comments are a sheet from the foot (kit .kos-sheet), edge to edge, over the home indicator's strip. */
+@media (max-width: 640px) {
+  .artifact-notes-panel.kos-sheet { inset: auto 0 0; border-width: 1px 0 0; padding: 1.1rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
 }
 .versions-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .versions-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
