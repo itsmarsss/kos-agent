@@ -281,6 +281,7 @@ export function SkillsAdd({ onInstalled }: { onInstalled: () => void }): ReactEl
           >
             <input
               className="kos-input"
+              type="search"
               placeholder="Collections on GitHub: marketing, science, writing…"
               value={query}
               autoFocus
@@ -616,6 +617,7 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
           >
             <input
               className="kos-input"
+              type="search"
               placeholder="github, postgres, slack…"
               value={q}
               autoFocus

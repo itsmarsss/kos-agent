@@ -147,7 +147,7 @@ describe("dragToShut", () => {
     expect(dim.style.filter).toBe("");
   });
 
-  it("still shuts on a pull after a search was typed, and not once a part of it says it changed", () => {
+  it("still shuts on a pull after a search was typed, and not once anything else changed", () => {
     const { sheet, body } = sheetWith();
     const search = document.createElement("input");
     search.type = "search";
@@ -162,9 +162,11 @@ describe("dragToShut", () => {
     search.dispatchEvent(new Event("input", { bubbles: true }));
     pull();
     expect(shut).toHaveBeenCalledOnce();
-    const picker = document.createElement("div");
-    picker.dataset["changed"] = "";
-    body.append(picker);
+    // A box ticked, as a chip, a switch or a pick says with markChanged.
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    body.append(box);
+    box.dispatchEvent(new Event("change", { bubbles: true }));
     pull();
     expect(shut).toHaveBeenCalledOnce();
   });

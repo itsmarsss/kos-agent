@@ -27,8 +27,13 @@ export function shutsOnRelease(pulled: number, speed: number, height: number): b
 }
 
 const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
-/** What words are typed into, a search left out: a filter typed is no change to keep. */
-const TEXT = ":is(input:not([type]), input:is([type='text'], [type='email'], [type='url'], [type='tel'], [type='number'], [type='password']), textarea, [contenteditable]:not([contenteditable='false'])):not([role='searchbox'])";
+/** A filter typed, not a change to keep. */
+const SEARCH = "input[type='search'], [role='searchbox']";
+
+/** Says a control in a sheet changed what it holds, as a native field's own input and change events do: the sheet then keeps it from a pull (`dragToShut`). */
+export function markChanged(control: Element | null): void {
+  control?.dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 /** Every box from `from` up to `top` that scrolls up and down and has more than it shows. */
 function scrollersOf(from: Element | null, top: HTMLElement, win: Window): HTMLElement[] {
@@ -51,10 +56,12 @@ const REFUSED_MS = 300;
  * `onShut` runs as it is let go far or fast enough, and the sheet's owner
  * stops the pull as it shuts (the returned stop); one still pulling a
  * moment on was not shut, and is put back. Once it has been changed, a
- * pull never shuts it: a change goes only by its ×. Changed is words typed
- * into a text field of it (not a search), or a part of it that marks
- * itself `data-changed` (a picker, a list of its own). What dims the page
- * under it (`dim`) lightens as it goes down.
+ * pull never shuts it: a change goes only by its ×. Changed is any input
+ * or change in it but a search's: a field typed into, a box ticked, a
+ * select's pick, and a control of the kit's own (chips, a switch, a place,
+ * the dashboard's Select) says so with `markChanged`. A part that keeps a
+ * change of its own another way marks itself `data-changed`. What dims the
+ * page under it (`dim`) lightens as it goes down.
  */
 export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => HTMLElement | null, win: Window = window): () => void {
   let from: { x: number; y: number; scrollers: HTMLElement[] } | null = null;
@@ -124,7 +131,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     if (now) sheet.style.transition = "";
   };
   const wrote = (e: Event): void => {
-    if (e.target instanceof Element && e.target.matches(TEXT)) typed = true;
+    if (!(e.target instanceof Element && e.target.matches(SEARCH))) typed = true;
   };
   const settled = (e: TransitionEvent): void => {
     if (e.target === sheet && e.propertyName === "translate") sheet.style.transition = "";
@@ -137,6 +144,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
   sheet.addEventListener("touchcancel", up);
   sheet.addEventListener("transitionend", settled);
   sheet.addEventListener("input", wrote);
+  sheet.addEventListener("change", wrote);
   return () => {
     stopped = true;
     sheet.removeEventListener("touchstart", down);
@@ -145,6 +153,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     sheet.removeEventListener("touchcancel", up);
     sheet.removeEventListener("transitionend", settled);
     sheet.removeEventListener("input", wrote);
+    sheet.removeEventListener("change", wrote);
   };
 }
 
