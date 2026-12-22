@@ -86,6 +86,11 @@ describe("preparing a build", () => {
       expect(auth.env).toEqual({ USER: "me" });
     });
 
+    it("signs in from the host's own home when KOS_CLAUDE_HOME is unset or empty", () => {
+      expect(credentials("/scope", { HOME: "/tmp/scratch/home", USER: "me" }).home).toBe("/tmp/scratch/home");
+      expect(credentials("/scope", { HOME: "/tmp/scratch/home", KOS_CLAUDE_HOME: "", USER: "me" }).home).toBe("/tmp/scratch/home");
+    });
+
     it("never passes anything else from the owner's shell", () => {
       const auth = credentials("/scope", {
         ANTHROPIC_API_KEY: "sk-x",
