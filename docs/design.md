@@ -291,23 +291,60 @@ fingertip does not scale with the density setting.
   tile's corner, its 44 box over a corner of the picture, not half of it.
   A tap flashes nothing of the engine's own (`--tap-highlight`); the press
   is the answer.
-- **A finger's box, not a finger's pill.** On a phone (under 640 px) a
-  44 target is not drawn 44: a button is drawn 36 and a chip, the
-  composer's model, mode and memory and its Send 32, each with a 44 box
-  round it that nothing draws (`::after` in `touch.css`); an icon button
+- **A finger's box, not a finger's pill.** One rule in `touch.css`, not a
+  list of classes: every button, link, `[role=button]`, summary and
+  checkbox's label under a coarse pointer has a 44 box centred on it that
+  nothing draws (`::after`, in `:where()` so a control placed absolutely
+  keeps its place); drawn 44 or more, the box is itself. Left out are only
+  what draws with its own `::after` and a row's or a card's whole-area
+  press. A card that clips its corners (a settings card) clips with a
+  margin (`overflow: clip`, `overflow-clip-margin`) so the boxes at its
+  edge are whole. A state that redraws a control sets `background-color`,
+  never the `background` shorthand, which reset the clip a switch's or an
+  ×'s clear ring is drawn with and drew it as a 58 by 44 blob. On a phone
+  (under 640 px) a 44 target is not drawn 44: a button is drawn 36 and a
+  chip, the composer's model, mode and memory and its Send 32, each in its
+  44 box; an icon button
   draws no pill, so it stays its own 44 box and neighbours' boxes meet
   rather than overlap (the composer's are 8 apart), and two rows of
   compact controls are 12 apart for the same reason. No box reaches past
   the window (the shell clips, and a pane's own tools reach in from its
   edge); a control drawn over a larger one (a card's menu, a row's lead,
   the composer's row over its field) is on top where they share a strip.
-  `phonetaps.chrome.test.ts` walks the pages at 390 for all of it. Something that clips its words (a model's name) lets the box
+  `phonetaps.chrome.test.ts` walks the pages, two drawers among them,
+  at 390 for all of it, and that every box hangs from its own control. Something that clips its words (a model's name) lets the box
   out and cuts the words inside; a strip that scrolls sideways makes room
   for the boxes and takes it back by as much margin. Fields and rows keep
   their 44. A choice of a few in a menu (how long Auto lasts) is one
   segmented control on one line.
 - **Fields.** Every field's words are at least 16, or iOS zooms the page in
   on focus and leaves it there. The one `!important` in the sheets.
+- **A long press.** On something to tap (a button, a tab, a list's row,
+  the menu's links) it opens no callout and selects nothing; words keep
+  both.
+- **The page holds still.** No pull to refresh and no rubber band on the
+  page (`overscroll-behavior-y: none`): KOS updates live. While any sheet
+  is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
+  drawer, the document does not scroll at all: every sheet opens a layer
+  (`layers.ts`), and the layers hold one counted lock (`scrollLock.ts`),
+  which puts the page back exactly where it was as the last one shuts. A
+  sheet's scrollers and the thread end where they end rather than carry a
+  swipe on into what is behind (`overscroll-behavior: contain`), and a
+  backdrop takes no swipe (`touch-action: none`). `overlays.chrome.test.ts`
+  swipes a drawer and a sheet and holds the page to it.
+- **Sheets from the foot.** On a phone a drawer, recall, a chat's comments
+  and Quick Look are one kind of sheet (`.kos-sheet`, `sheetDrag.ts`):
+  rounded at its top, a grabber over its head, its foot clear of the home
+  indicator. It rises from the window's edge, and a finger pulling it down
+  from anywhere on it (while what is under the finger is scrolled to its
+  top, never from a field) moves it with the finger; let go a third of its
+  height or 120 px down, or with a flick, it shuts, else it settles back.
+  The menu drawer comes out from the left edge with the finger
+  (`watchEdgeSwipe`), and goes back to it the same way. Back shuts each of them and
+  leaves the page where it was (`useBackCloses`): a drawer opened by its
+  address (a schedule's) shuts as the address stops naming it. A drawer
+  under a finger does not put the focus in its first field, which would
+  raise the keyboard over half of it unasked; a tap does.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
   message's actions (on a phone the last message's, and a tapped one's:
   Chat), a claim's Pin, Edit and Forget (Forget set apart). A
@@ -336,7 +373,14 @@ fingertip does not scale with the density setting.
   the left edge (`watchEdgeSwipe`) and shuts by a swipe back to it, and
   holds Refresh as a row of its own (the pages update live, so there is no
   pull to refresh); notes come in under the bar, off what is pinned to the
-  bottom; a page's tabs wrap to a second line; Settings picks its section
+  bottom, under whichever bar is at the top (`--top-bar-h`: the page's bar
+  where it takes the phone bar's place, `--page-bar-h` tall); a list's
+  BulkBar sticks under the page bar (`--page-bar-h`), opaque, so its verbs
+  stay in reach as the rows scroll; what hangs from the window's height
+  (the drawers, a list's sheet, the chat list) keeps its head off the
+  status bar and its foot off the home indicator; a tapped row keeps its
+  time (a row's actions take the time's place only under a pointer that
+  hovers); a page's tabs wrap to a second line; Settings picks its section
   from a list rather than a strip of fifteen; Back lands where you were on
   a page that reads its data again (`keepScroll`), and a reload with
   settings not yet saved asks first;
@@ -361,10 +405,14 @@ fingertip does not scale with the density setting.
   and leaves with a fade and an 8 px rise (`rise`), the ones under it moving
   up at once.
 - Content arrives with a fade and an 8 px rise; something that floats (a
-  menu, a popover, a sheet) with a fade and a scale from 0.98.
+  menu, a popover, a sheet) with a fade and a scale from 0.98. A phone's
+  sheet from the foot rises from the window's edge on the spring and goes
+  back down it (`fromFoot`), never fading; a finger moves it by its
+  `translate`, apart from the transform its animation writes.
 - Nothing waits on an animation to finish; reduced motion turns them off:
   motion's own through `MotionConfig reducedMotion="user"` at each app's
   root, and every CSS animation and transition by one rule in `kit.css`.
+  A sheet is there at once and, let go short, is back at once.
 
 ## Words
 
