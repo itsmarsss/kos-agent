@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { NotFound, PageBar } from "@kos/kit";
 
 import { api } from "./api.js";
 import { isGone } from "./found.js";
 import { Finder } from "./finder/Finder.js";
-import { useHashParam } from "./hashparams.js";
+import { hashParam, useHashParam } from "./hashparams.js";
 import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
 import { previousHash, replaceHash } from "./navhistory.js";
@@ -41,13 +41,31 @@ function shutFile(folder: string): void {
   else replaceHash(hrefFor({ name: "files", ...(folder === "." ? {} : { path: folder }) }));
 }
 
+/**
+ * The file the file view is open on, or null: the path, while the address
+ * opens it (`?open=1` on the address that names it), and still while the page
+ * holds the path it was opened for. The page's path follows the address a
+ * render apart from its query, either way round; on Back, for that render,
+ * the file read as chosen and came up in Quick Look over its folder, or the
+ * folder read as opened and stayed so.
+ */
+export function stillOpened(was: string | null, path: string, hash: string): string | null {
+  const at = parseRoute(hash);
+  if (hashParam(hash, "open") === "1" && at.name === "files" && (at.path ?? ".") === path) return path;
+  return was === path ? was : null;
+}
+
 export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactElement {
   /** The address as a folder, and the file in it it names, once known. */
   const [at, setAt] = useState<{ folder: string; focus?: string } | { gone: string } | null>(null);
   /** The line a search found in the file (`?line=` on the address). */
   const [line] = useHashParam("line");
-  /** Whether the file the address names is opened (`?open=1`), not only chosen and looked at. */
-  const [open] = useHashParam("open");
+  // Drawn again as the query changes (`?open=1`), which is read with the path below.
+  useHashParam("open");
+  /** The file opened (`?open=1`) in the file view, not only chosen and looked at. */
+  const openedFor = useRef<string | null>(null);
+  openedFor.current = stillOpened(openedFor.current, path, window.location.hash);
+  const opened = openedFor.current !== null;
   useEffect(() => {
     let cancelled = false;
     if (path === ".") {
@@ -79,16 +97,16 @@ export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactE
   const shown = Number(line);
   return (
     <>
-      {/* The file only while the address still names it: read for an address since left (the file view shut to its folder), it would open Quick Look on the way out. */}
+      {/* The file only while the address still names it: read for an address since left (the file view shut to its folder), it would open Quick Look on the way out. Opened, it is the address's at once, not once the file is read: a Back before then left the file view up over its folder. */}
       <Finder
         page
         path={at.folder}
-        {...(at.focus && at.focus === path ? (open === "1" ? { opened: at.focus } : { focus: at.focus }) : {})}
+        {...(opened ? { opened: path } : at.focus && at.focus === path ? { focus: at.focus } : {})}
         {...(at.focus && Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {})}
         onNavigate={(to, opening) => {
           if (opening) window.location.hash = openedFileHref(to);
           // The file view put away: back to the folder it was opened over, never a new entry that Back would open it again from.
-          else if (open === "1") shutFile(to);
+          else if (opened) shutFile(to);
           else onOpen(to);
         }}
         {...(onAsk ? { onAsk } : {})}
