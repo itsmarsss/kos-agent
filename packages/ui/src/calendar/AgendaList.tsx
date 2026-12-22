@@ -54,20 +54,32 @@ export function AgendaList({
   const upTo = shown.findIndex((d) => (rows += d.entries.length) > budget);
   const visible = upTo < 0 ? shown : shown.slice(0, Math.max(1, upTo + 1));
   const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const hasMore = visible.length < shown.length;
+  // Near the list's end, in whatever box scrolls it (the page, or a pane), the next days are drawn.
   useEffect(() => {
     const el = end.current;
     if (!hasMore || !el || typeof IntersectionObserver === "undefined") return undefined;
-    const seen = new IntersectionObserver((at) => at.some((e) => e.isIntersecting) && more(), { rootMargin: "800px 0px" });
+    const seen = new IntersectionObserver((at) => at.some((e) => e.isIntersecting) && setDrawn({ from: days[0], rows: budget + ROWS_AT_ONCE }), { root: scrollerOf(el), rootMargin: "800px 0px" });
     seen.observe(el);
     return () => seen.disconnect();
+  }, [hasMore, budget, days]);
+  /** Later days pressed: the focus goes to the first row it drew, not to the page as the button goes. */
+  const nextRow = useRef<string | null>(null);
+  const later = (): void => {
+    nextRow.current = shown[visible.length]?.entries[0]?.key ?? null;
+    more();
+  };
+  useEffect(() => {
+    if (!nextRow.current) return;
+    focusRow(list.current, nextRow.current);
+    nextRow.current = null;
   });
   /** Days whose folded runs the owner opened. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const open = useRef(onOpen);
   open.current = onOpen;
   const press = useCallback((item: CalendarItem) => open.current(item), []);
-  const list = useRef<HTMLDivElement>(null);
   const unfold = useCallback((key: string, first: string | undefined) => {
     setOpened((was) => new Set(was).add(key));
     // The fold's row goes: the focus goes to the first row it held.
@@ -89,13 +101,22 @@ export function AgendaList({
       ))}
       {hasMore && (
         <div ref={end} className="cal-agenda-end">
-          <button type="button" className="btn btn--sm" onClick={more}>
+          <button type="button" className="btn btn--sm" onClick={later}>
             Later days
           </button>
         </div>
       )}
     </div>
   );
+}
+
+/** The box an element scrolls in: its nearest ancestor that scrolls, or none for the window. */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const { overflowY } = getComputedStyle(at);
+    if ((overflowY === "auto" || overflowY === "scroll") && at.scrollHeight > at.clientHeight) return at;
+  }
+  return null;
 }
 
 /** A row of the list by its id, found among the list's own rows (an id may hold any character). */

@@ -500,6 +500,9 @@ describe("a calendar with many schedules", () => {
     expect(screen.getAllByRole("button", { name: /^Schedule 0, .*3 runs that day/ }).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Later days" }));
     expect(groups()).toBeGreaterThan(first);
+    // The focus goes to the first row drawn, in the first new day.
+    const firstNew = container.querySelectorAll(".cal-agenda .list-rows-section")[first]!;
+    await waitFor(() => expect(firstNew.contains(document.activeElement)).toBe(true));
     // A day's other schedules open from their fold.
     fireEvent.click(screen.getAllByRole("button", { name: /^195 more runs of 65 schedules/ })[0]!);
     expect(screen.getAllByRole("button", { name: /^Schedule 69, / }).length).toBeGreaterThan(0);
