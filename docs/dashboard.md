@@ -110,9 +110,30 @@ In a chat:
   sentences, bullets and headings only where a reply has parts, no
   preamble and no em dashes. An em dash it writes anyway is rewritten on
   the way out, outside code, as the pause it stood for.
-- **Configure** sets the chat's brief (standing instructions, added to the
-  system prompt for this chat only) and which tools it may use. A scoped
-  chat is told its own limits so it says "not here" rather than improvising.
+- **Configure**, in the chat's ⋯ (and `/tools`), opens a sheet from the
+  right, from the foot on a phone, the same for a chat, a project's chat
+  and a blob's thread. Six sections, each head saying what is in force
+  and offering Reset while that is not the default: Name; Model (on an
+  engine with models of its own, this chat's model and how hard it thinks,
+  over the default; on the API loop the one model every chat runs on,
+  shown, with the way to Settings, Models); Mode (Ask or Auto, how long
+  Auto lasts, Start sessions too); Brief (standing instructions, added to
+  the system prompt for this chat only); Tools (Everything, None, or a
+  switch per group, a group partly on saying how many, each family under
+  Tool families); Defaults (what is set here, and Reset all). A scoped
+  chat is told its own limits so it says "not here" rather than
+  improvising.
+  It is one draft: nothing is written until Save. The foot says what a
+  save will change ("Mode: Auto · 1 hour; Tools: 4 of 9 groups"), and the
+  button reads Allow and save when the change lets the chat do more (a
+  tool family added, Auto set or lengthened). A save that fails says
+  which part it stopped at; what was written before it is kept, what lets
+  the chat do more is written last. A changed draft is asked about before
+  it is left (the ×, Cancel, Escape, Back), and on a phone a pull does not
+  shut it. What changes elsewhere meanwhile (a mode set in the composer)
+  shows in whatever was not touched here. The name is also the page bar's
+  Rename, and the model and mode the composer's chips, which set theirs
+  at once.
 - `@` references a project, page, file, schedule, chat, site or blob.
 - `#` names a channel on your Discord server, written as Discord writes
   it (`#leetcode`): the picker offers the channels, the chip opens the

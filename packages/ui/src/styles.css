@@ -3362,7 +3362,8 @@ li:hover .chats-more,
 .chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
 .chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
-  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); padding-right: 2px; }
+  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); }
+  .chatcfg .setting-row:has(.switch) { padding-right: 2px; }
   /* What it will change on a line of its own over the buttons, which keep their row. */
   .chatcfg-foot .sheet-foot { flex-wrap: wrap; }
   .chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }

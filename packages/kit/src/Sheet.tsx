@@ -46,7 +46,7 @@ export interface SheetFootProps {
   held?: string;
   /**
    * Drawn at the end of the sheet's body by a form that keeps its own state
-   * (a chat's settings, a blob's file): the same foot, stuck to the bottom
+   * (a blob's file, a schedule): the same foot, stuck to the bottom
    * of the body as it scrolls, edge to edge as the sheet's own foot is.
    */
   inline?: boolean;

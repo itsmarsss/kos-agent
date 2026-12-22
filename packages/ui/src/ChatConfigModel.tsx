@@ -67,8 +67,7 @@ export function ModelFields({ read, pick, onChange, onSettings }: ModelFieldsPro
   if (read.kind === "reading") return <Skeleton width="60%" height="1.875rem" />;
   if (read.kind === "route") {
     return (
-      <SettingRow label="Every chat" field="Model">
-        <span className="setting-value">{read.name || "None picked"}</span>
+      <SettingRow label="One model for every chat" field="Model">
         {settings}
       </SettingRow>
     );
