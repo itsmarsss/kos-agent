@@ -27,7 +27,7 @@ describe("where a secret may be used", () => {
   it("says one used nowhere is not in use, and what to do", () => {
     const none = secret("a", "Wi-Fi");
     expect(inUse(none)).toBe(false);
-    expect(whereWords(none.use)).toBe("Not in use: say where it goes");
+    expect(whereWords(none.use)).toBe("Not in use");
   });
 });
 
@@ -70,6 +70,8 @@ describe("a change that widens what a secret may do", () => {
     expect(placesAdded(one, none)).toEqual([]);
     expect(placeChangeWords(none, one)).toBe("may now be used on portal.example.com");
     expect(placeChangeWords(one, none)).toBe("no longer on portal.example.com");
+    // How a key is sent is said beside a change of hosts, not only alone.
+    expect(placeChangeWords({ ...none, http: { hosts: [] } }, { ...none, http: { hosts: ["api.example.com"], as: "basic" } })).toBe("may now be used on api.example.com; sent as basic auth");
   });
 
   it("is unattended, every chat, a chat added, or a looser ask; the reverse of each is not", () => {

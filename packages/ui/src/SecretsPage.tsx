@@ -151,7 +151,15 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     },
   });
 
-  const changed = useCallback((next: SecretSummary) => setSecrets((was) => withSecret(was ?? [], next)), []);
+  // An answer older than what the page holds (two saves crossing) is not drawn over the newer.
+  const changed = useCallback(
+    (next: SecretSummary) =>
+      setSecrets((was) => {
+        const held = was?.find((s) => s.handle === next.handle)?.version;
+        return held !== undefined && next.version !== undefined && held > next.version ? was : withSecret(was ?? [], next);
+      }),
+    [],
+  );
   /**
    * A change made from the version it was made over. Refused as stale (the
    * secret changed since, in another tab, the CLI, an approval's grant), the
@@ -234,7 +242,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       meta={[
         s.hint && <span className="kos-mono">{hintWords(s.hint)}</span>,
         inUse(s) ? whereWords(s.use) : <span className="secret-unused">{whereWords(s.use)}</span>,
-        s.source === "env" && "From the env file",
+        s.source === "env" && "env file",
       ]}
       {...(s.lastUsedAt ? { time: <When at={s.lastUsedAt} /> } : {})}
       open={s.handle === shown}
@@ -265,6 +273,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               onClose={close}
               onChanged={changed}
               patch={patch}
+              reread={refresh}
               onDeleted={deleted}
               leaving={leaving}
             />
@@ -287,14 +296,14 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
           )}
           {status?.state === "locked" && (
             <EmptyState
-              title="The vault is locked"
+              title="Vault locked"
               action={
                 <button type="button" className="btn btn--primary" onClick={() => setCardOpen(true)}>
                   {opensByPassphrase(status) ? "Unlock" : "Why it is locked"}
                 </button>
               }
             >
-              KOS cannot fill a password, card or key until it is open. Chats that need one wait and ask.
+              Nothing fills until it opens.
             </EmptyState>
           )}
           {state === "loading" && <RowsLoading label="Secrets" />}
@@ -307,7 +316,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
                 </button>
               }
             >
-              Logins, cards and keys KOS fills in for you without ever seeing them.
+              Logins, cards and keys KOS fills without seeing.
             </EmptyState>
           )}
           {state === "no-match" && (
@@ -362,7 +371,6 @@ function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => vo
     return {
       status: { tone: "live", word: short ? "Open" : "Vault open", opensDetails: true },
       details: {
-        about: "KOS fills these in without ever seeing them: a value goes from the vault to the page it is typed into.",
         facts: [{ label: "Opens", value: unlocksWords(status) }, { label: "Hidden", value: scrubbedWords(status.scrubbed) }, elsewhere],
       },
     };
@@ -370,7 +378,7 @@ function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => vo
   return {
     status: { tone: "needs", word: short ? "Locked" : "Vault locked", opensDetails: true },
     details: {
-      about: "KOS cannot fill a password, card or key until it is open. Until then KOS hides these values in what it writes by matching their shape, not the exact text. Names stay hidden while locked: they are encrypted with the vault.",
+      about: "Names stay hidden until it opens.",
       facts: [{ label: "Opens", value: unlocksWords(status) }, elsewhere],
       children: <UnlockForm status={status} onDone={onUnlocked} />,
     },
@@ -381,7 +389,6 @@ function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => vo
 function UnlockForm({ status, onDone }: { status: VaultStatus; onDone: (s: VaultStatus) => void }): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const mac = status.devices?.[0]?.name;
   const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -411,7 +418,6 @@ function UnlockForm({ status, onDone }: { status: VaultStatus; onDone: (s: Vault
       {status.atLogin && <p className="secret-warn">{status.atLogin}</p>}
       {opensByPassphrase(status) && (
         <form aria-label="Unlock the vault" data-autofocus="" onSubmit={(e) => void submit(e)} autoComplete="off">
-          {mac && <p className="hint">KOS for Mac on {mac} opens the vault when it connects; until then, or if it cannot, type the passphrase.</p>}
           <div className="secret-reveal-row">
             <SecretField label="Passphrase" name="passphrase" />
             <button type="submit" className="btn btn--primary" disabled={busy}>
@@ -441,7 +447,7 @@ function SetupCard({ onDone }: { onDone: (s: VaultStatus) => void }): ReactEleme
     setBusy(true);
     try {
       const made = await secretsApi.init(passphrase);
-      toast.success("Vault made", { description: passphrase ? "It locks after each start until you type the passphrase." : "A key file opens it when KOS starts." });
+      toast.success("Vault made");
       onDone(made);
     } catch (err) {
       setError(refusal(err));
@@ -452,9 +458,7 @@ function SetupCard({ onDone }: { onDone: (s: VaultStatus) => void }): ReactEleme
   return (
     <Card title="Set up the vault">
       <form className="secret-gate-form" onSubmit={(e) => void submit(e)} autoComplete="off">
-        <p className="hint">
-          Secrets are kept encrypted on this computer, outside the workspace. Without a passphrase, a key file beside the vault opens it when KOS starts. With one, there is no key file: the vault stays locked after each start until you type it, and a forgotten passphrase loses every secret.
-        </p>
+        <p className="hint">With a passphrase it locks after each start; forget it and the secrets are gone.</p>
         <div className="secret-gate-row">
           <SecretField label="Passphrase (optional)" name="passphrase" newPassword />
           <SecretField label="Type it again" name="again" newPassword />

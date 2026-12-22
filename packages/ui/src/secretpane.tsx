@@ -31,6 +31,8 @@ export interface SecretPaneProps {
    * read it again before the refusal comes back.
    */
   patch: (handle: string, change: Partial<Omit<SecretDraft, "kind">>, expected: number | undefined) => Promise<SecretSummary>;
+  /** Read the secrets again (after a refusal as stale whose own re-read failed). */
+  reread: () => Promise<void>;
   onDeleted: (handle: string) => void;
   /**
    * Where the pane says whether leaving it loses something: the page asks it
@@ -53,7 +55,7 @@ export function SecretPane(props: SecretPaneProps): ReactElement {
   return <ViewPane {...props} onEdit={() => setEditing(true)} />;
 }
 
-function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted, onEdit, patch, leaving }: SecretPaneProps & { onEdit: () => void }): ReactElement {
+function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted, onEdit, patch, leaving, reread }: SecretPaneProps & { onEdit: () => void }): ReactElement {
   const env = secret.source === "env";
   const where = useRef<HTMLDivElement>(null);
   // One that KOS may use nowhere opens on where it may: what it lacks.
@@ -65,7 +67,7 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
     void secretsApi.remove(secret.handle).then(
       () => {
         onDeleted(secret.handle);
-        toast.success(`Deleted ${secret.label}`, { description: "KOS can no longer use it." });
+        toast.success(`Deleted ${secret.label}`);
       },
       (err: unknown) => toast.error(refusal(err)),
     );
@@ -86,17 +88,18 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
       backLabel="Secrets"
       onClose={onClose}
       {...(env
-        ? { desc: `Set in the env file as ${secret.handle}. Change it where KOS is started; it cannot be changed here.` }
+        ? { desc: `Set in the env file as ${secret.handle}.` }
         : {
             headActs: (
-              <IconButton tone="bare" label="Edit its label and values" onClick={onEdit}>
+              // Through the same question as shutting the pane: changes to where and when are not left unsaid.
+              <IconButton tone="bare" label="Edit its label and values" onClick={() => leaving.current?.(onEdit) || onEdit()}>
                 <EditIcon size={14} />
               </IconButton>
             ),
             danger: (
               <>
-                <span>Delete takes it out of the vault for good.</span>
-                <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${secret.label}? KOS can no longer use it, and this cannot be undone.`} onConfirm={remove} />
+                <span>Removes it for good.</span>
+                <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${secret.label}? This cannot be undone.`} onConfirm={remove} />
               </>
             ),
           })}
@@ -112,7 +115,7 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
             <EnvWhere use={secret.use} />
           </PaneSection>
         ) : (
-          <AccessForm secret={secret} conversations={conversations} patch={patch} leaving={leaving} />
+          <AccessForm secret={secret} conversations={conversations} patch={patch} leaving={leaving} reread={reread} />
         )}
       </div>
       {!env && (secret.policy.ask === "site" || secret.policy.grants.length > 0) && <Grants secret={secret} onChanged={onChanged} />}
@@ -145,7 +148,7 @@ function keptWords(secret: SecretSummary, field: SecretFieldName): string {
 /** An env secret's places, as the env file sets them: read here. */
 function EnvWhere({ use }: { use: SecretUse }): ReactElement {
   const hosts = use.http.hosts;
-  return hosts.length ? <Facts facts={[{ label: "API hosts", value: hosts.join(", ") }]} /> : <EmptyState variant="inline">Nowhere yet: the env file names its hosts.</EmptyState>;
+  return hosts.length ? <Facts facts={[{ label: "API hosts", value: hosts.join(", ") }]} /> : <EmptyState variant="inline">None.</EmptyState>;
 }
 
 const ruleOf = (s: SecretSummary): AskPolicy => ({ ask: s.policy.ask, unattended: s.policy.unattended, chats: s.policy.chats });
@@ -165,23 +168,48 @@ function accessWords(label: string, before: SecretSummary, use: SecretUse, rule:
  * changed elsewhere since is refused, read again, and said, the owner's
  * changes kept to save again over it.
  */
-function AccessForm({ secret, conversations, patch, leaving }: { secret: SecretSummary; conversations: readonly { id: string; title: string }[] } & Pick<SecretPaneProps, "patch" | "leaving">): ReactElement {
-  /** The secret these changes are made over: the one opened, or as read again after a refusal. */
+function AccessForm({ secret, conversations, patch, leaving, reread }: { secret: SecretSummary; conversations: readonly { id: string; title: string }[] } & Pick<SecretPaneProps, "patch" | "leaving" | "reread">): ReactElement {
+  /** The secret these changes are made over: the one opened, or as it came to be since. */
   const [base, setBase] = useState(secret);
   const [use, setUse] = useState(secret.use);
   const [rule, setRule] = useState(ruleOf(secret));
   const [saving, setSaving] = useState(false);
   const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = !same(use, base.use) || !same(rule, ruleOf(base));
   const widens = placesAdded(base.use, use).length > 0 || askWidens(ruleOf(base), rule);
-  // A change made elsewhere (a site revoked, a save of this one) is taken in while nothing here waits to be saved.
+  /**
+   * The secret as it is now taken in. Nothing waiting, the form follows it.
+   * With changes waiting, what the owner did not touch follows it and what
+   * they changed stays theirs; a change elsewhere to where or when (not a
+   * site revoked here, nor a version alone) is said.
+   */
+  const rebase = (fresh: SecretSummary): void => {
+    setUnread(false);
+    if (!dirty) {
+      setBase(fresh);
+      setUse(fresh.use);
+      setRule(ruleOf(fresh));
+      return;
+    }
+    const was = ruleOf(base);
+    const there = same(base.use, fresh.use) && same(was, ruleOf(fresh)) ? null : accessWords(secret.label, base, fresh.use, ruleOf(fresh)).slice(secret.label.length + 2);
+    if (there) setElsewhere(`Changed elsewhere: ${there}. Your changes are kept.`);
+    if (same(use, base.use)) setUse(fresh.use);
+    setRule({
+      ask: rule.ask === was.ask ? fresh.policy.ask : rule.ask,
+      unattended: rule.unattended === was.unattended ? fresh.policy.unattended : rule.unattended,
+      chats: same(rule.chats, was.chats) ? fresh.policy.chats : rule.chats,
+    });
+    setBase(fresh);
+  };
+  const latestRebase = useRef(rebase);
+  latestRebase.current = rebase;
+  // A change made elsewhere (a site revoked here, another tab, a save of this one) comes in as a newer version.
   useEffect(() => {
-    if (dirty || secret.version === base.version) return;
-    setBase(secret);
-    setUse(secret.use);
-    setRule(ruleOf(secret));
-  }, [secret, base.version, dirty]);
+    if (secret.version !== undefined && base.version !== undefined && secret.version > base.version) latestRebase.current(secret);
+  }, [secret, base.version]);
   const reset = (): void => {
     setUse(base.use);
     setRule(ruleOf(base));
@@ -202,20 +230,10 @@ function AccessForm({ secret, conversations, patch, leaving }: { secret: SecretS
       setElsewhere(null);
       toast.success(said);
     } catch (err) {
-      if (err instanceof SecretsError && err.status === 409 && err.fresh) {
-        // Changed elsewhere since it was opened: the owner's changes stay, made over the secret as it is now.
-        const fresh = err.fresh;
-        const there = same(base.use, fresh.use) && same(ruleOf(base), ruleOf(fresh)) ? "its label or values" : accessWords(secret.label, base, fresh.use, ruleOf(fresh)).slice(secret.label.length + 2);
-        setElsewhere(`Changed elsewhere since you opened it: ${there}. Your changes are kept; save again to apply them over it.`);
-        // What the owner did not touch follows the secret as it is now; what they changed stays theirs.
-        if (same(use, base.use)) setUse(fresh.use);
-        const was = ruleOf(base);
-        setRule({
-          ask: rule.ask === was.ask ? fresh.policy.ask : rule.ask,
-          unattended: rule.unattended === was.unattended ? fresh.policy.unattended : rule.unattended,
-          chats: same(rule.chats, was.chats) ? fresh.policy.chats : rule.chats,
-        });
-        setBase(fresh);
+      if (err instanceof SecretsError && err.status === 409) {
+        // Changed elsewhere since it was opened: made over the secret as it is now, or, not read again, said so with a retry.
+        if (err.fresh) rebase(err.fresh);
+        else setUnread(true);
       } else setError(refusal(err));
     } finally {
       setSaving(false);
@@ -225,14 +243,22 @@ function AccessForm({ secret, conversations, patch, leaving }: { secret: SecretS
     <>
       {guard.prompt}
       <PaneSection label="Where KOS may use it">
-        <WhereFields kind={secret.kind} use={use} onChange={setUse} />
+        <WhereFields kind={secret.kind} use={use} disabled={saving} onChange={setUse} />
       </PaneSection>
       <PaneSection label="When to ask">
-        <AskFields kind={secret.kind} policy={rule} conversations={conversations} onChange={setRule} />
+        <AskFields kind={secret.kind} policy={rule} conversations={conversations} disabled={saving} onChange={setRule} />
       </PaneSection>
-      {(dirty || elsewhere || error) && (
+      {(dirty || elsewhere || error || unread) && (
         <div className={`secret-access-save${widens ? " is-wider" : ""}`} role="group" aria-label="Save where and when">
           {elsewhere && <p className="secret-warn">{elsewhere}</p>}
+          {unread && (
+            <p className="secret-warn">
+              Changed elsewhere; reading it again failed.{" "}
+              <button type="button" className="link" onClick={() => void reread()}>
+                Retry reading
+              </button>
+            </p>
+          )}
           {dirty && <p className="secret-allow-words">{accessWords(secret.label, base, use, rule)}</p>}
           {error && (
             <p className="field-error" role="alert">
@@ -244,7 +270,7 @@ function AccessForm({ secret, conversations, patch, leaving }: { secret: SecretS
               <button type="button" className="btn btn--sm" disabled={saving} onClick={reset}>
                 Cancel
               </button>
-              <button type="button" className="btn btn--sm btn--primary" disabled={saving} onClick={() => void save()}>
+              <button type="button" className="btn btn--sm btn--primary" disabled={saving || unread} onClick={() => void save()}>
                 {widens ? "Allow and save" : "Save"}
               </button>
             </div>
@@ -282,7 +308,7 @@ function useDiscardGuard(leaving: SecretPaneProps["leaving"], dirty: () => boole
   }, [then]);
   const prompt = then && (
     <div className="secret-allow" role="alertdialog" aria-label="Discard the changes">
-      <p className="secret-allow-words">Discard what you changed? The secret stays as it is kept.</p>
+      <p className="secret-allow-words">Discard your changes?</p>
       <div className="secret-allow-acts">
         <button ref={keep} type="button" className="btn btn--sm" onClick={() => setThen(null)}>
           Keep editing
@@ -393,7 +419,7 @@ function EditPane({ secret, taken, onClose, onDone, leaving, patch }: SecretPane
           </Field>
         </PaneSection>
         <PaneSection label="Values">
-          <p className="hint secret-section-hint">What is kept is never shown here. A blank field keeps it; type to replace it.</p>
+          <p className="hint secret-section-hint">Blank keeps the value.</p>
           <ValueFields kind={secret.kind} kept={secret} missing={false} />
         </PaneSection>
         {error && (
@@ -419,7 +445,7 @@ function Grants({ secret, onChanged }: { secret: SecretSummary; onChanged: (s: S
   return (
     <PaneSection label="Remembered sites">
       {secret.policy.grants.length === 0 ? (
-        <EmptyState variant="inline">None yet. A yes you ask KOS to remember shows here.</EmptyState>
+        <EmptyState variant="inline">None yet.</EmptyState>
       ) : (
         <ul className="secret-lines">
           {secret.policy.grants.map((g) => (

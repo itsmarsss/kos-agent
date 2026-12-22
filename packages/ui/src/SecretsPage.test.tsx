@@ -102,8 +102,8 @@ describe("the Secrets page", () => {
     page();
     fireEvent.click(await screen.findByRole("button", { name: "Vault open" }));
     const card = screen.getByRole("dialog", { name: "About Secrets" });
-    expect(card.textContent).toContain("On its own when KOS starts");
-    expect(card.textContent).toContain("3 times since KOS started");
+    expect(card.textContent).toContain("On its own at start");
+    expect(card.textContent).toContain("3 since start");
     expect(within(card).getByRole("link", { name: "Settings, Security" }).getAttribute("href")).toBe("#/settings/security");
     // Vault management is Settings', not the page's.
     expect(screen.queryByText("Wipe vault")).toBeNull();
@@ -114,9 +114,8 @@ describe("the Secrets page", () => {
     serve("locked", {}, { slots: ["passphrase"] });
     page();
     const card = await screen.findByRole("dialog", { name: "About Secrets" });
-    expect(screen.getByText("The vault is locked")).toBeTruthy();
-    expect(card.textContent).toMatch(/by matching their shape, not the exact text/);
-    expect(card.textContent).toContain("Names stay hidden while locked: they are encrypted with the vault.");
+    expect(screen.getByText("Vault locked", { selector: ".empty-title" })).toBeTruthy();
+    expect(card.textContent).toContain("Names stay hidden until it opens.");
     expect((screen.getByRole("button", { name: "New secret" }) as HTMLButtonElement).disabled).toBe(true);
     expect(await screen.findByText("Example API")).toBeTruthy();
     expect(screen.queryByText("Rogers Mill portal")).toBeNull();
@@ -153,11 +152,10 @@ describe("the Secrets page", () => {
     expect(await screen.findByText(/Too many tries/)).toBeTruthy();
   });
 
-  it("says when the vault is locked that the Mac opens it, and why it did not", async () => {
+  it("says when the vault is locked why KOS for Mac did not open it", async () => {
     serve("locked", {}, { slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], atLogin: "KOS for Mac did not open the vault (Studio Mac: the device is offline); the passphrase still opens it" });
     page();
     const card = await screen.findByRole("dialog", { name: "About Secrets" });
-    expect(card.textContent).toMatch(/KOS for Mac on Studio Mac opens the vault when it connects/);
     expect(card.textContent).toMatch(/the device is offline/);
   });
 
@@ -168,7 +166,7 @@ describe("the Secrets page", () => {
     expect(row.textContent).toContain("••••••••");
     expect(row.textContent).toContain("portal.example.com");
     const none = screen.getByText("Wi-Fi at the shop").closest("li")!;
-    expect(none.querySelector(".secret-unused")?.textContent).toBe("Not in use: say where it goes");
+    expect(none.querySelector(".secret-unused")?.textContent).toBe("Not in use");
     expect(screen.getByRole("list", { name: "From the env file" }).textContent).toContain("Example API");
     expect(document.body.innerHTML).not.toContain("test-not-real-0001");
   });
@@ -276,13 +274,68 @@ describe("the Secrets page", () => {
     const pane = await openRow("Rogers Mill portal");
     fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
     fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
-    expect(await within(pane).findByText(/Changed elsewhere since you opened it: may now be used on com.example.mail/)).toBeTruthy();
+    expect(await within(pane).findByText(/Changed elsewhere: may now be used on com.example.mail/)).toBeTruthy();
     expect(patched()[0]!.body).toMatchObject({ expected: 3 });
     // The owner's change is still there, to save over the secret as it is now.
     expect(within(pane).getByRole("button", { name: "Every time" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(patched()).toHaveLength(2));
     expect(patched()[1]!.body).toMatchObject({ expected: 4, use: { apps: ["com.example.mail"] }, policy: { ask: "always" } });
+  });
+
+  it("brings back a place removed elsewhere while the owner edits places, as something to Allow and save", async () => {
+    let refuse = true;
+    const opened = { ...login, version: 3, use: { ...login.use, apps: ["com.example.old"] } };
+    // Elsewhere, portal.example.com was taken away.
+    const elsewhere = { ...opened, version: 4, use: { ...opened.use, web: { origins: [], frames: [] } } };
+    serve("ready", {
+      "GET /api/secrets": () => ({ secrets: [refuse ? opened : elsewhere, wifi, env] }),
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
+        if (refuse) {
+          refuse = false;
+          throw new Error("409");
+        }
+        return { ...elsewhere, version: 5, use: (body as { use: SecretSummary["use"] }).use };
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Remove com.example.old" }));
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    expect(await within(pane).findByText(/Changed elsewhere: no longer on portal.example.com/)).toBeTruthy();
+    // The owner's form still has portal.example.com: over the secret as it is now, that is a widening.
+    expect(saveRow(pane).textContent).toContain("may now be used on portal.example.com");
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Allow and save" }));
+    await waitFor(() => expect(patched()).toHaveLength(2));
+    expect(patched()[1]!.body).toMatchObject({ expected: 4 });
+  });
+
+  it("takes a site revoked in the same pane into the form, with no word of a change elsewhere", async () => {
+    const opened = { ...login, version: 3 };
+    serve("ready", {
+      "GET /api/secrets": () => ({ secrets: [opened, wifi, env] }),
+      "DELETE /api/secrets/rogers-mill-9xq1/grants/https%3A%2F%2Fportal.example.com": () => ({ ...opened, version: 4, policy: { ...opened.policy, grants: [] } }),
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => ({ ...opened, version: 5, policy: { ...opened.policy, ...(body as { policy: object }).policy } }),
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
+    fireEvent.click(within(pane).getByText("Revoke"));
+    await within(pane).findByText(/None yet/);
+    expect(within(pane).queryByText(/Changed elsewhere/)).toBeNull();
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patched()).toHaveLength(1));
+    expect(patched()[0]!.body).toMatchObject({ expected: 4, policy: { ask: "always", grants: [] } });
+  });
+
+  it("asks before the Edit pencil leaves changes to where and when unsaved", async () => {
+    serve("ready");
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
+    fireEvent.click(within(pane).getByRole("button", { name: "Edit its label and values" }));
+    expect(await within(pane).findByRole("alertdialog", { name: "Discard the changes" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Edit Rogers Mill portal" })).toBeNull();
   });
 
   it("edits the values in the pane, sending only what was typed, and keeps it typed through a refused save", async () => {
@@ -379,7 +432,7 @@ describe("the Secrets page", () => {
     page();
     fireEvent.click(await screen.findByRole("button", { name: "New secret" }));
     fireEvent.click(await screen.findByRole("button", { name: "API key" }));
-    expect(screen.getByText(/With no host, KOS can't send this key anywhere/)).toBeTruthy();
+    expect(screen.getByText(/No host: the key can't be sent/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Once per site" })).toBeNull();
   });
 
@@ -395,7 +448,7 @@ describe("the Secrets page", () => {
     serve("ready");
     page();
     const pane = await openRow("Example API");
-    expect(within(pane).getByText(/it cannot be changed here/)).toBeTruthy();
+    expect(within(pane).getByText(/Set in the env file as EXAMPLE_KEY/)).toBeTruthy();
     expect(within(pane).queryByRole("button", { name: /Edit/ })).toBeNull();
     expect(within(pane).queryByText("Delete")).toBeNull();
     expect(within(pane).queryByText("Reveal")).toBeNull();

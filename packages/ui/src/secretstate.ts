@@ -31,7 +31,7 @@ export function inUse(secret: Pick<SecretSummary, "use">): boolean {
 /** Where a secret may be used, as its row says it: the first place and how many more. */
 export function whereWords(use: SecretUse): string {
   const places = placesOf(use);
-  if (places.length === 0) return "Not in use: say where it goes";
+  if (places.length === 0) return "Not in use";
   return places.length === 1 ? places[0]! : `${places[0]} and ${places.length - 1} more`;
 }
 
@@ -65,13 +65,13 @@ export function withSecret(secrets: readonly SecretSummary[], next: SecretSummar
 /** How the vault opens, in words: each way in, the passphrase named as the way back. */
 export function unlocksWords(status: VaultStatus): string {
   const macs = (status.devices ?? []).map((d) => d.name);
-  if (macs.length) return `At login, by KOS for Mac on ${macs.join(" or ")}; the passphrase is the way back in`;
-  return status.slots.includes("passphrase") ? "When you type the passphrase" : "On its own when KOS starts";
+  if (macs.length) return `At login on ${macs.join(" or ")}, or by passphrase`;
+  return status.slots.includes("passphrase") ? "By passphrase" : "On its own at start";
 }
 
 /** What the scrubber has blanked out of what KOS wrote since it started. */
 export function scrubbedWords(scrubbed: number): string {
-  return scrubbed === 0 ? "No secret has turned up since KOS started" : `${scrubbed} ${scrubbed === 1 ? "time" : "times"} since KOS started`;
+  return scrubbed === 0 ? "None since start" : `${scrubbed} since start`;
 }
 
 /** Whether the owner can open a locked vault from here: it waits for a passphrase, and nothing else is wrong. */
@@ -102,7 +102,7 @@ export function placeChangeWords(before: SecretUse, next: SecretUse): string {
   const added = placesAdded(before, next);
   const gone = placesAdded(next, before);
   const parts = [...(added.length ? [`may now be used on ${added.join(", ")}`] : []), ...(gone.length ? [`no longer on ${gone.join(", ")}`] : [])];
-  if (parts.length === 0 && before.http.as !== next.http.as) parts.push(`sent as ${next.http.as === "basic" ? "basic auth" : "a bearer token"}`);
+  if ((before.http.as ?? "bearer") !== (next.http.as ?? "bearer")) parts.push(`sent as ${next.http.as === "basic" ? "basic auth" : "a bearer token"}`);
   return parts.join("; ") || "where it may be used saved";
 }
 
