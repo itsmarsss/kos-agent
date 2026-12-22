@@ -31,7 +31,7 @@ import { useHashParam } from "./hashparams.js";
 import { hrefFor } from "./routes.js";
 import { SecretPane } from "./secretpane.js";
 import { KIND_LOOK, MISMATCH, typedTwice } from "./secretparts.js";
-import { refusal, secretsApi } from "./secrets.js";
+import { refusal, secretsApi, SecretsError } from "./secrets.js";
 import { SecretSheet } from "./SecretSheet.js";
 import { inUse, KIND_FILTERS, kindCounts, opensByPassphrase, scrubbedWords, secretShown, unlocksWords, whereWords, withSecret, type KindFilter } from "./secretstate.js";
 
@@ -151,7 +151,36 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     },
   });
 
-  const changed = useCallback((next: SecretSummary) => setSecrets((was) => withSecret(was ?? [], next)), []);
+  /** The secrets as last read or answered, for a change sent after another and an Undo from a pane since shut. */
+  const held = useRef<SecretSummary[] | null>(null);
+  held.current = secrets;
+  const changed = useCallback((next: SecretSummary) => {
+    held.current = withSecret(held.current ?? [], next);
+    setSecrets((was) => withSecret(was ?? [], next));
+  }, []);
+  const read = useCallback((handle: string) => held.current?.find((s) => s.handle === handle), []);
+  /**
+   * One change at a time, each from the version the page holds once the one
+   * before it is answered. One refused as stale (the secret changed since,
+   * in another tab or by an approval) has the page read again and says so.
+   */
+  const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const patch = useCallback(
+    async (handle: string, change: Parameters<typeof secretsApi.update>[1]): Promise<SecretSummary> => {
+      const sent = writes.current.then(() => secretsApi.update(handle, change, read(handle)?.version));
+      writes.current = sent.catch(() => undefined);
+      try {
+        const saved = await sent;
+        changed(saved);
+        return saved;
+      } catch (err) {
+        if (!(err instanceof SecretsError) || err.status !== 409) throw err;
+        void refresh();
+        throw new Error(`${refusal(err)}. It is read again; nothing was changed.`);
+      }
+    },
+    [read, changed, refresh],
+  );
   const deleted = useCallback(
     (handle: string) => {
       const at = ids.indexOf(handle);
@@ -240,6 +269,8 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               taken={all.filter((s) => s.source === "vault" && s.handle !== open.handle).map((s) => s.label)}
               onClose={close}
               onChanged={changed}
+              patch={patch}
+              read={read}
               onDeleted={deleted}
               leaving={leaving}
             />

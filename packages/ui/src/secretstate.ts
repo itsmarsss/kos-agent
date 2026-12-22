@@ -126,3 +126,52 @@ export function askChangeWords(before: AskRule, next: AskRule): string {
   }
   return parts.join("; ") || "when KOS asks saved";
 }
+
+/** A list with one change's own adds taken back and its own removals put back, onto what it holds now. */
+function listUndone(kept: readonly string[], before: readonly string[], after: readonly string[]): string[] {
+  const added = new Set(after.filter((x) => !before.includes(x)));
+  const removed = before.filter((x) => !after.includes(x) && !kept.includes(x));
+  return [...kept.filter((x) => !added.has(x)), ...removed];
+}
+
+/** Each of a SecretUse's lists, through `fn`; the rest from `kept`. */
+function eachList(kept: SecretUse, fn: (pick: (u: SecretUse) => string[]) => string[]): SecretUse {
+  return {
+    ...kept,
+    web: { origins: fn((u) => u.web.origins), frames: fn((u) => u.web.frames) },
+    apps: fn((u) => u.apps),
+    http: { ...kept.http, hosts: fn((u) => u.http.hosts) },
+  };
+}
+
+/** Undoing one change of places onto where it may be used now: that change's places alone, never one changed since. */
+export function placesUndone(kept: SecretUse, before: SecretUse, after: SecretUse): SecretUse {
+  const out = eachList(kept, (pick) => listUndone(pick(kept), pick(before), pick(after)));
+  if (before.http.as !== after.http.as) {
+    const { as: _as, ...http } = out.http;
+    return { ...out, http: before.http.as ? { ...http, as: before.http.as } : http };
+  }
+  return out;
+}
+
+/** A second change of places while the first waits for Allow: the first's new places kept in it. */
+export function placesMerged(waiting: SecretUse, next: SecretUse, before: SecretUse): SecretUse {
+  return eachList(next, (pick) => [...new Set([...pick(next), ...pick(waiting).filter((x) => !pick(before).includes(x))])]);
+}
+
+const RULE_FIELDS = ["ask", "unattended", "chats"] as const;
+const sameField = (a: AskRule, b: AskRule, f: (typeof RULE_FIELDS)[number]): boolean => JSON.stringify(a[f]) === JSON.stringify(b[f]);
+
+/** Undoing one change of when KOS asks: the fields it touched put back, the rest as they are now. */
+export function askUndone(kept: AskRule, before: AskRule, after: AskRule): AskRule {
+  const out = { ...kept };
+  for (const f of RULE_FIELDS) if (!sameField(before, after, f)) Object.assign(out, { [f]: before[f] });
+  return out;
+}
+
+/** A second change of when KOS asks while the first waits: the first's fields kept where the second left them. */
+export function askMerged(waiting: AskRule, next: AskRule, before: AskRule): AskRule {
+  const out = { ...next };
+  for (const f of RULE_FIELDS) if (!sameField(waiting, before, f) && sameField(next, before, f)) Object.assign(out, { [f]: waiting[f] });
+  return out;
+}

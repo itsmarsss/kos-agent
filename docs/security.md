@@ -921,15 +921,24 @@ card) and the vault's management moved to Settings, Security. What holds:
   more (a site, frame, host or app added; "Use it when you're not there"
   turned on; every chat, or a chat added; a looser ask, every time to once
   per request or per site) waits for an inline "Allow it?" with Allow and
-  Cancel; an Undo that would widen again asks the same, and with the
-  pane closed it writes nothing and says to open the secret. A question
-  waiting is dropped by any later change or a new value from the host, and
-  Allow writes only while what is kept is what it was asked over, so it
-  never puts back a place taken away since. A change that narrows is sent
-  at once with Undo, an Undo that narrows even after the pane is closed. Each toast names the change and the
-  secret ("Rogers Mill portal: may now be used when you're not there").
+  Cancel. A second widening while one waits is asked about with it. A
+  waiting question is dropped by a narrowing or a new value from the host;
+  Allow writes only while the secret is as it was asked over, and says
+  "Changed since you asked; nothing was allowed" otherwise. A change that
+  narrows is sent at once with Undo. Each toast names the secret and the
+  change ("Rogers Mill portal: may now be used when you're not there").
   The rule is `askWidens` and `placesAdded` (`secretstate.ts`), through
   `useInstantSetting`'s `widens` and `asking`.
+- **An Undo is its own change alone.** It is put onto the secret as the
+  page holds it now (`placesUndone`, `askUndone`), not the whole value its
+  pane last saw: undoing "added X" takes X away and nothing else, so a
+  toast from a pane since shut never puts back a place taken away in a
+  later one. An Undo that widens asks in a live pane; with the pane shut it
+  writes nothing and says to open the secret.
+- **A stale write is refused.** Each change carries the version the page
+  read (`expected`), sent one at a time; the host answers 409 once the
+  secret has changed since (another tab, an approval's grant), and the page
+  reads it again and says nothing was changed.
 - **A failed unlock keeps the passphrase, selected.** It stays for a retry
   (KOS restarting, say) and is selected, so typing again replaces it rather
   than adding to it; it is cleared once the vault opens. The card puts the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SecretSummary } from "@kos/shared";
 
-import { askChangeWords, askWidens, inUse, kindCounts, opensByPassphrase, placeChangeWords, placesAdded, placesOf, secretShown, whereWords, withSecret, type AskRule } from "./secretstate.js";
+import { askChangeWords, askMerged, askUndone, askWidens, placesMerged, placesUndone, inUse, kindCounts, opensByPassphrase, placeChangeWords, placesAdded, placesOf, secretShown, whereWords, withSecret, type AskRule } from "./secretstate.js";
 
 const secret = (handle: string, label: string, over: Partial<SecretSummary> = {}): SecretSummary => ({
   handle,
@@ -88,5 +88,27 @@ describe("a change that widens what a secret may do", () => {
     }
     expect(askChangeWords({ ...tight, unattended: true }, tight)).toBe("only when you're here");
     expect(askWidens(tight, { ...tight, chats: [] })).toBe(false);
+  });
+});
+
+describe("an Undo as its own change", () => {
+  const use = (origins: string[], apps: string[] = []) => ({ web: { origins, frames: [] }, apps, http: { hosts: [] } });
+
+  it("takes back only the places it added and puts back only those it removed, onto the places now", () => {
+    // Added x over [a]; a has been taken away since: undoing takes x away and leaves a gone.
+    expect(placesUndone(use(["https://x"]), use(["https://a"]), use(["https://a", "https://x"])).web.origins).toEqual([]);
+    // Removed a from [a, b]; c added since: undoing puts a back beside c.
+    expect(placesUndone(use(["https://b", "https://c"]), use(["https://a", "https://b"]), use(["https://b"])).web.origins).toEqual(["https://b", "https://c", "https://a"]);
+  });
+
+  it("puts back only the fields of when KOS asks that its change touched", () => {
+    const kept: AskRule = { ask: "turn", unattended: false, chats: ["a"] };
+    expect(askUndone(kept, { ask: "always", unattended: true, chats: ["a"] }, { ask: "always", unattended: false, chats: ["a"] })).toEqual({ ask: "turn", unattended: true, chats: ["a"] });
+  });
+
+  it("asks a second widening together with the first", () => {
+    expect(placesMerged(use(["https://a", "https://x"]), use(["https://a", "https://y"]), use(["https://a"])).web.origins).toEqual(["https://a", "https://y", "https://x"]);
+    const before: AskRule = { ask: "always", unattended: false, chats: null };
+    expect(askMerged({ ...before, unattended: true }, { ...before, ask: "turn" }, before)).toEqual({ ask: "turn", unattended: true, chats: null });
   });
 });

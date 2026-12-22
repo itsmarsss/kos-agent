@@ -58,7 +58,8 @@ export const secretsApi = {
   unlock: (passphrase: string) => call<VaultStatus>("POST", "/api/secrets/unlock", { passphrase }),
   list: () => call<{ secrets: SecretSummary[] }>("GET", "/api/secrets").then((r) => r.secrets),
   create: (draft: SecretDraft) => call<{ handle: string }>("POST", "/api/secrets", draft),
-  update: (handle: string, patch: Partial<Omit<SecretDraft, "kind">>) => call<SecretSummary>("PATCH", at(handle), patch),
+  /** `expected`: the version it was changed from; the host refuses it (409) once the secret has changed since. */
+  update: (handle: string, patch: Partial<Omit<SecretDraft, "kind">>, expected?: number) => call<SecretSummary>("PATCH", at(handle), expected === undefined ? patch : { ...patch, expected }),
   remove: (handle: string) => call<{ ok: true }>("DELETE", at(handle)),
   revokeGrant: (handle: string, origin: string) => call<SecretSummary>("DELETE", `${at(handle)}/grants/${encodeURIComponent(origin)}`),
   uses: (handle: string, limit = 50) => call<{ uses: SecretUseRow[] }>("GET", `${at(handle)}/uses?limit=${limit}`).then((r) => r.uses),

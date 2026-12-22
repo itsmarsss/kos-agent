@@ -271,6 +271,52 @@ describe("the Secrets page", () => {
     expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
   });
 
+  it("undoes an old toast's own change onto the secret as it is now, never putting back a place taken away since", async () => {
+    let now: SecretSummary = login;
+    const bodies: { use: SecretSummary["use"] }[] = [];
+    serve("ready", {
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
+        const b = body as { use: SecretSummary["use"] };
+        bodies.push(b);
+        now = { ...now, use: b.use };
+        return now;
+      },
+    });
+    page();
+    let pane = await openRow("Rogers Mill portal");
+    const add = within(pane).getByLabelText("Add to Sites");
+    fireEvent.change(add, { target: { value: "https://other.example.com" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    fireEvent.click(within(await within(pane).findByRole("group", { name: "Allow this change" })).getByRole("button", { name: "Allow" }));
+    await toastSays("Rogers Mill portal: may now be used on other.example.com");
+    // The pane shut and opened again; portal.example.com taken away there.
+    fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
+    pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    // The first toast's Undo takes other.example.com away, and nothing else: portal.example.com stays gone, unasked.
+    const first = screen.getByText("Rogers Mill portal: may now be used on other.example.com").closest(".kos-toast") as HTMLElement;
+    fireEvent.click(within(first).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]!.use.web.origins).toEqual([]);
+    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
+  });
+
+  it("sends the version it read, and on a refusal as stale reads the list again and says nothing was changed", async () => {
+    serve("ready", {
+      "GET /api/secrets": () => ({ secrets: [{ ...login, version: 4 }, wifi, env] }),
+      "PATCH /api/secrets/rogers-mill-9xq1": () => {
+        throw new Error("409");
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ expected: 4 }));
+    await toastSays("It is read again; nothing was changed.");
+    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.path === "/api/secrets")).toHaveLength(2));
+  });
+
   it("takes a place away at once, and asks before its Undo puts it back", async () => {
     const bodies: unknown[] = [];
     serve("ready", {

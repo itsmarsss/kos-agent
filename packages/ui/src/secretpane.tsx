@@ -5,8 +5,8 @@ import { checkName, type SecretFieldName, type SecretSummary, type SecretUse, ty
 import { fieldErrorOf } from "./api.js";
 import { ConfirmButton } from "./kit.js";
 import { AskFields, MAIN, SecretMark, sentUse, ValueFields, WhereFields, type AskPolicy } from "./secretparts.js";
-import { FIELD_LABEL, KINDS, refusal, secretsApi, SURFACE_WORDS, valuesOf } from "./secrets.js";
-import { askChangeWords, askWidens, inUse, placeChangeWords, placesAdded } from "./secretstate.js";
+import { FIELD_LABEL, KINDS, refusal, secretsApi, SURFACE_WORDS, valuesOf, type SecretDraft } from "./secrets.js";
+import { askChangeWords, askMerged, askUndone, askWidens, inUse, placeChangeWords, placesAdded, placesMerged, placesUndone } from "./secretstate.js";
 
 /** How long a revealed value stays on screen. */
 export const REVEAL_MS = 30_000;
@@ -23,8 +23,12 @@ export interface SecretPaneProps {
   /** The labels other secrets have. */
   taken: readonly string[];
   onClose: () => void;
-  /** The host's answer to a change: the one state the row, the pane and the page read. */
+  /** The host's answer to a change made elsewhere (a grant revoked): the one state the row, the pane and the page read. */
   onChanged: (secret: SecretSummary) => void;
+  /** A change sent from what the page read last, one at a time; the page keeps the answer. Refused once the secret changed since. */
+  patch: (handle: string, change: Partial<Omit<SecretDraft, "kind">>) => Promise<SecretSummary>;
+  /** The secret as the page holds it now: what an Undo from an earlier pane is put onto. */
+  read: (handle: string) => SecretSummary | undefined;
   onDeleted: (handle: string) => void;
   /**
    * Where the pane says whether leaving it loses something: the page asks it
@@ -47,7 +51,7 @@ export function SecretPane(props: SecretPaneProps): ReactElement {
   return <ViewPane {...props} onEdit={() => setEditing(true)} />;
 }
 
-function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted, onEdit }: SecretPaneProps & { onEdit: () => void }): ReactElement {
+function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted, onEdit, patch, read }: SecretPaneProps & { onEdit: () => void }): ReactElement {
   const env = secret.source === "env";
   const where = useRef<HTMLDivElement>(null);
   // One that KOS may use nowhere opens on where it may: what it lacks.
@@ -102,12 +106,12 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
       </PaneSection>
       <div ref={where} className="secret-pane-where">
         <PaneSection label="Where KOS may use it">
-          {env ? <EnvWhere use={secret.use} /> : <InstantWhere secret={secret} onChanged={onChanged} />}
+          {env ? <EnvWhere use={secret.use} /> : <InstantWhere secret={secret} patch={patch} read={read} />}
         </PaneSection>
       </div>
       {!env && (
         <PaneSection label="When to ask">
-          <InstantAsk secret={secret} conversations={conversations} onChanged={onChanged} />
+          <InstantAsk secret={secret} conversations={conversations} patch={patch} read={read} />
         </PaneSection>
       )}
       {!env && (secret.policy.ask === "site" || secret.policy.grants.length > 0) && <Grants secret={secret} onChanged={onChanged} />}
@@ -160,18 +164,20 @@ function AllowLine({ words, asking }: { words: string; asking: { allow: () => vo
   );
 }
 
-function InstantWhere({ secret, onChanged }: { secret: SecretSummary; onChanged: (s: SecretSummary) => void }): ReactElement {
+type Writes = Pick<SecretPaneProps, "patch" | "read">;
+
+function InstantWhere({ secret, patch, read }: { secret: SecretSummary } & Writes): ReactElement {
   const control = useInstantSetting<SecretUse>({
     value: secret.use,
-    save: (use) =>
-      secretsApi.update(secret.handle, { use: sentUse(secret.kind, use) }).then((saved) => {
-        onChanged(saved);
-        return saved.use;
-      }),
+    save: (use) => patch(secret.handle, { use: sentUse(secret.kind, use) }).then((saved) => saved.use),
     words: (kept, _asked, before) => `${secret.label}: ${placeChangeWords(before, kept)}`,
     // A place added lets KOS fill it somewhere new: asked first. One taken away is at once, with Undo.
     widens: (next, before) => placesAdded(before, next).length > 0,
     gone: `Open ${secret.label} to allow it again`,
+    // An Undo is its own change alone, onto the secret as it is now: a toast from a pane since shut never puts back what was taken away there.
+    current: () => read(secret.handle)?.use ?? secret.use,
+    undo: placesUndone,
+    merge: placesMerged,
     same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   const { asking } = control;
@@ -183,21 +189,20 @@ function InstantWhere({ secret, onChanged }: { secret: SecretSummary; onChanged:
   );
 }
 
-function InstantAsk({ secret, conversations, onChanged }: { secret: SecretSummary; conversations: readonly { id: string; title: string }[]; onChanged: (s: SecretSummary) => void }): ReactElement {
-  // The grants as last read, sent back as they are: a change of when to ask keeps the sites remembered.
-  const grants = useRef(secret.policy.grants);
-  grants.current = secret.policy.grants;
+const ruleOf = (s: SecretSummary): AskPolicy => ({ ask: s.policy.ask, unattended: s.policy.unattended, chats: s.policy.chats });
+
+function InstantAsk({ secret, conversations, patch, read }: { secret: SecretSummary; conversations: readonly { id: string; title: string }[] } & Writes): ReactElement {
   const control = useInstantSetting<AskPolicy>({
-    value: { ask: secret.policy.ask, unattended: secret.policy.unattended, chats: secret.policy.chats },
-    save: (policy) =>
-      secretsApi.update(secret.handle, { policy: { ...policy, grants: grants.current } }).then((saved) => {
-        onChanged(saved);
-        return { ask: saved.policy.ask, unattended: saved.policy.unattended, chats: saved.policy.chats };
-      }),
+    value: ruleOf(secret),
+    // The grants as the page holds them now, sent back as they are: a change of when to ask keeps the sites remembered.
+    save: (policy) => patch(secret.handle, { policy: { ...policy, grants: (read(secret.handle) ?? secret).policy.grants } }).then(ruleOf),
     words: (kept, _asked, before) => `${secret.label}: ${askChangeWords(before, kept)}`,
     // Unattended, more chats, or a looser ask lets KOS use it with less said: asked first. A tighter one is at once.
     widens: (next, before) => askWidens(before, next),
     gone: `Open ${secret.label} to allow it again`,
+    current: () => ruleOf(read(secret.handle) ?? secret),
+    undo: askUndone,
+    merge: askMerged,
     same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
   const { asking } = control;
@@ -210,7 +215,7 @@ function InstantAsk({ secret, conversations, onChanged }: { secret: SecretSummar
 }
 
 /** Its label and values, changed in the pane's place: a blank value keeps what is kept. */
-function EditPane({ secret, taken, onClose, onChanged, onDone, leaving }: SecretPaneProps & { onDone: () => void }): ReactElement {
+function EditPane({ secret, taken, onClose, onDone, leaving, patch }: SecretPaneProps & { onDone: () => void }): ReactElement {
   const [label, setLabel] = useState(secret.label);
   /** What waits on the owner's word to throw the changes away: shutting the pane, another row, Cancel. */
   const [discarding, setDiscarding] = useState<(() => void) | null>(null);
@@ -251,9 +256,8 @@ function EditPane({ secret, taken, onClose, onChanged, onDone, leaving }: Secret
     setSaving(true);
     setError(null);
     try {
-      const saved = await secretsApi.update(secret.handle, { label: label.trim(), ...(Object.keys(values).length ? { values } : {}) });
+      const saved = await patch(secret.handle, { label: label.trim(), ...(Object.keys(values).length ? { values } : {}) });
       clearSecretValues(box);
-      onChanged(saved);
       const changed = Object.keys(values).length;
       toast.success(`Saved ${saved.label}`, { description: changed ? `${changed} ${changed === 1 ? "value" : "values"} replaced.` : "Its values are as they were." });
       onDone();
