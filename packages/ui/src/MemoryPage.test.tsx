@@ -236,6 +236,20 @@ describe("the Memory page", () => {
     expect(save).toHaveBeenCalledWith("bakery.hours.weekend", { tags: ["bakery"] }, "project:bakery");
   });
 
+  it("on touch, chooses from a tap on a row's lead once claims are chosen", async () => {
+    await page();
+    const leadOf = (words: string): HTMLElement => rowOf(words)!.querySelector<HTMLElement>("button.list-row-lead")!;
+    fireEvent.pointerDown(leadOf("Butter and milk"), { pointerType: "mouse" });
+    fireEvent.click(leadOf("Butter and milk"));
+    expect(screen.getByRole("toolbar", { name: "1 claim chosen" })).toBeTruthy();
+    fireEvent.pointerDown(leadOf("Toronto"), { pointerType: "touch" });
+    fireEvent.click(leadOf("Toronto"));
+    expect(screen.getByRole("toolbar", { name: "2 claims chosen" })).toBeTruthy();
+    fireEvent.pointerDown(mainOf("Toronto"), { pointerType: "touch" });
+    fireEvent.click(mainOf("Toronto"));
+    expect(screen.getByRole("toolbar", { name: "1 claim chosen" })).toBeTruthy();
+  });
+
   it("chooses every row with Cmd+A from the list, never from the search box", async () => {
     await page();
     const search = screen.getByRole("searchbox", { name: "Search what KOS knows" });

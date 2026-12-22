@@ -372,6 +372,22 @@ describe("asks chosen together", () => {
     expect(screen.getByRole("toolbar", { name: "1 ask chosen" })).toBeTruthy();
   });
 
+  it("on touch, a tap on a lead chooses once asks are chosen, and opens before", () => {
+    render(page(props()));
+    const leads = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("button.list-row-lead")];
+    const fingerOn = (el: HTMLElement): void => {
+      fireEvent.pointerDown(el, { pointerType: "touch" });
+      fireEvent.click(el);
+    };
+    fireEvent.pointerDown(leads()[0]!, { pointerType: "mouse" });
+    fireEvent.click(leads()[0]!);
+    expect(screen.getByRole("toolbar", { name: "1 ask chosen" })).toBeTruthy();
+    fingerOn(leads()[1]!);
+    expect(screen.getByRole("toolbar", { name: "2 asks chosen" })).toBeTruthy();
+    fingerOn(leads()[1]!);
+    expect(screen.getByRole("toolbar", { name: "1 ask chosen" })).toBeTruthy();
+  });
+
   it("are denied each on its own, the toast saying how many were and why the rest were not, and those stay chosen", async () => {
     const onChanged = vi.fn();
     const deny = vi.spyOn(api, "deny").mockImplementation(async (id: number) => {

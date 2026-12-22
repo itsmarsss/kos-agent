@@ -660,6 +660,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
                     titles={titles}
                     open={id === shown}
                     chosen={choice.chosen.has(id)}
+                    choosing={choice.chosen.size > 0}
                     current={id === keyAt}
                     editing={inline?.id === id ? inline.value : null}
                     stale={inline?.id === id && staleEdit}
@@ -742,6 +743,8 @@ interface ClaimRowProps {
   titles: ReadonlyMap<string, string>;
   open: boolean;
   chosen: boolean;
+  /** Claims are chosen: a finger's tap chooses rather than opens. */
+  choosing: boolean;
   current: boolean;
   /** The words being typed, while it is edited in place. */
   editing: string | null;
@@ -776,7 +779,7 @@ function metaOf(f: FactRow, subject: Subject, names: ReadonlyMap<string, string>
   ];
 }
 
-const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, open, chosen, current, editing, stale, busy, acts, onChoose }: ClaimRowProps): ReactElement {
+const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, open, chosen, choosing, current, editing, stale, busy, acts, onChoose }: ClaimRowProps): ReactElement {
   const lead = leadOf(f);
   const name = lineOf(f.value, 120);
   return (
@@ -804,6 +807,7 @@ const ClaimRow = memo(function ClaimRow({ id, fact: f, subject, names, titles, o
       }
       open={open}
       chosen={chosen}
+      choosing={choosing}
       current={current}
       onOpen={acts.open}
       onFocus={acts.focus}
