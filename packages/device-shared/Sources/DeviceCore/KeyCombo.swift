@@ -118,7 +118,7 @@ public struct KeyCombo: Equatable, Sendable {
     }
   }
 
-  private static let modifierNames: [String: Modifiers] = [
+  static let modifierNames: [String: Modifiers] = [
     "cmd": .command, "command": .command, "meta": .command, "super": .command, "win": .command, "windows": .command,
     "shift": .shift,
     "ctrl": .control, "control": .control,
@@ -141,7 +141,7 @@ public struct KeyCombo: Equatable, Sendable {
     "_": "-", "+": "=", "{": "[", "}": "]", "|": "\\", ":": ";", "\"": "'", "<": ",", ">": ".", "?": "/", "~": "`",
   ]
 
-  private static let namedCodes: [String: UInt16] = [
+  static let namedCodes: [String: UInt16] = [
     "return": 36, "enter": 36, "ret": 36, "kpenter": 76,
     "tab": 48, "space": 49, "spacebar": 49,
     "escape": 53, "esc": 53,
