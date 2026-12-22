@@ -27,6 +27,9 @@ A full run takes about ten minutes. Start it with `nohup` and read its log.
   coloured text, so a picture weighs what a real screen's does (about 200 KB).
   Clicks, keys and scrolls go to that page, so the model reads and acts on
   something real.
+  A look answers with the page's element index too, as KOS for Mac indexes
+  a window (`scripts/lib/domscreen.mjs`), and actions take refs. `--pictures`
+  makes it a Mac that sends pictures alone, to compare the two.
   - `computer10`, `computer20`: a setup wizard of 10 or 20 steps, each showing
     a code to type before Next. It cannot be done without looking each time.
     Done when the page says so and the answer has the final code.

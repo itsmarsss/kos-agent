@@ -2,7 +2,7 @@
 // How fast KOS works on a screen, in a tab, and through a long document.
 //
 //   node scripts/bench/screen.mjs --kos http://127.0.0.1:4417 --workspace <ws> --label main \
-//     [--tasks computer10,computer20,watch,chrome,context] [--ext packages/browser-extension/dist] [--out bench-out]
+//     [--tasks computer10,computer20,watch,chrome,context] [--ext packages/browser-extension/dist] [--out bench-out] [--pictures]
 //   node scripts/bench/screen.mjs --compare bench-out/main.json bench-out/branch.json
 //
 // Point it at a scratch KOS, never the owner's: it pairs a fake computer
@@ -16,6 +16,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { domScreen } from "../lib/domscreen.mjs";
 import { launchHeadless } from "../lib/headless.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -36,6 +37,8 @@ if (args.compare) {
 const KOS = args.kos ?? "http://127.0.0.1:4417";
 const WORKSPACE = args.workspace;
 const LABEL = args.label ?? "run";
+/** --pictures: the Bench Mac sends pictures alone, as a KOS for Mac from before the element index, to compare against. */
+const PICTURES_ONLY = args.pictures === "true";
 const OUT = resolve(args.out ?? "bench-out");
 const TASKS = (args.tasks ?? "computer10,computer20,watch,chrome,context").split(",");
 const W = 1024;
@@ -209,6 +212,12 @@ async function fakeMac() {
   const ws = new WebSocket(`${KOS.replace(/^http/, "ws")}${SOCKET_PATH}`);
   const mouse = async (type, x, y, extra = {}) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1, ...extra }, screen.session);
   const KEYS = { return: ["Enter", 13], enter: ["Enter", 13], tab: ["Tab", 9], escape: ["Escape", 27], backspace: ["Backspace", 8], space: [" ", 32] };
+  const press = async (x, y, n = 1) => {
+    await mouse("mousePressed", x, y, { clickCount: n });
+    await mouse("mouseReleased", x, y, { clickCount: n });
+  };
+  // The page in words, as KOS for Mac indexes a window: looks answer with it, and actions may name a ref.
+  const words = await domScreen({ root: ROOT, evaluate: (expr) => evaluate(screen.session, expr), click: press, insert: (text) => send("Input.insertText", { text }, screen.session) });
   const handle = async (method, p) => {
     switch (method) {
       case "session.begin": {
@@ -218,22 +227,27 @@ async function fakeMac() {
         return { granted: true, until: Date.now() + 30 * 60_000, space: { width: size.w, height: size.h } };
       }
       case "screen.capture": {
-        const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 80 }, screen.session);
-        bytes.push(data.length);
-        return { image: data, mediaType: "image/jpeg", width: size.w, height: size.h, cursor: { x: 0, y: 0 }, app: { name: "Bench Desk", bundle: "dev.kos.bench" } };
+        const shot = async () => (await send("Page.captureScreenshot", { format: "jpeg", quality: 80 }, screen.session)).data;
+        const seen = p.index ? await words.look(p, { width: size.w, height: size.h }, shot) : { image: await shot() };
+        // Only a picture that is sent costs every later step.
+        bytes.push(seen.image?.length ?? 0);
+        return { ...seen, mediaType: "image/jpeg", width: size.w, height: size.h, cursor: { x: 0, y: 0 }, app: { name: "Bench Desk", bundle: "dev.kos.bench" } };
       }
-      case "pointer.click":
-        for (let n = 1; n <= (p.count ?? 1); n++) {
-          await mouse("mousePressed", p.x, p.y, { clickCount: n });
-          await mouse("mouseReleased", p.x, p.y, { clickCount: n });
-        }
-        return { cursor: { x: p.x, y: p.y } };
+      case "element.act":
+        return { cursor: await words.act(p) };
+      case "pointer.click": {
+        const at = await words.point(p);
+        for (let n = 1; n <= (p.count ?? 1); n++) await press(at.x, at.y, n);
+        return { cursor: at };
+      }
       case "pointer.move":
         await mouse("mouseMoved", p.x, p.y);
         return { cursor: { x: p.x, y: p.y } };
-      case "pointer.scroll":
-        await mouse("mouseWheel", p.x, p.y, { deltaX: (p.dx ?? 0) * 40, deltaY: (p.dy ?? 0) * 40 });
-        return { cursor: { x: p.x, y: p.y } };
+      case "pointer.scroll": {
+        const at = await words.point(p);
+        await mouse("mouseWheel", at.x, at.y, { deltaX: (p.dx ?? 0) * 40, deltaY: (p.dy ?? 0) * 40 });
+        return { cursor: at };
+      }
       case "keys.type":
         await send("Input.insertText", { text: p.text }, screen.session);
         return {};
@@ -249,14 +263,14 @@ async function fakeMac() {
   ws.onmessage = async (e) => {
     const m = JSON.parse(e.data);
     if (m.t === "challenge") {
-      ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL_VERSION, device: id, nonce: mine, signature: signText(key, deviceProof(m.nonce, id)), app: { version: "0.1.0", platform: "macos", os: "26.4" }, consent: "device", permissions: { screen: true, input: true }, displays: [{ id: 1, width: W, height: H, scale: 1, main: true }] }));
+      ws.send(JSON.stringify({ t: "hello", protocol: PROTOCOL_VERSION, device: id, nonce: mine, signature: signText(key, deviceProof(m.nonce, id)), app: { version: "0.1.0", platform: "macos", os: "26.4" }, consent: "device", permissions: { screen: true, input: true }, displays: [{ id: 1, width: W, height: H, scale: 1, main: true }], ...(PICTURES_ONLY ? {} : { index: words.version }) }));
     } else if (m.t === "call") {
       const t = Date.now();
       try {
         const result = await handle(m.method, m.params ?? {});
         ws.send(JSON.stringify({ t: "reply", id: m.id, ok: true, result }));
       } catch (err) {
-        ws.send(JSON.stringify({ t: "reply", id: m.id, ok: false, error: { code: "internal", message: String(err) } }));
+        ws.send(JSON.stringify({ t: "reply", id: m.id, ok: false, error: { code: err.code ?? "internal", message: String(err.message ?? err) } }));
       }
       calls.push({ method: m.method, at: t, ms: Date.now() - t });
     }

@@ -1,0 +1,186 @@
+// A page as a stand-in Mac's screen, for the fake Macs of the bench and the evals: a look answers with the page's
+// element index, and an action may name what it acts on by ref, as KOS for Mac does (docs/computer.md, The element
+// index). The page is read here; what is listed, trimmed and capped is packages/computer's DomScreen, the one the
+// tests' fake device uses.
+
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+
+/**
+ * Reads the page it runs in as DomScreen's nodes, in reading order. Sent to the page as its own source, so it uses
+ * nothing outside itself. Each element is numbered once, and found again by its number by `domDo`. What is not
+ * drawn (display none, visibility hidden, aria-hidden) is not read, so a window blanked for a picture is blank here.
+ */
+function readDom() {
+  const keys = (window.__kosKeys ??= new WeakMap());
+  const found = (window.__kosNodes ??= new Map());
+  const out = [];
+  const keyOf = (el) => {
+    let key = keys.get(el);
+    if (key === undefined) {
+      key = window.__kosNext = (window.__kosNext ?? 0) + 1;
+      keys.set(el, key);
+    }
+    found.set(key, new WeakRef(el));
+    return key;
+  };
+  const boxOf = (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
+  const dialogOf = (el) => {
+    const dialog = el.closest("dialog[open], [role=dialog], [role=alertdialog]");
+    if (!dialog) return undefined;
+    return dialog.getAttribute("aria-label") ?? dialog.querySelector("h1, h2, h3")?.textContent?.trim() ?? "dialog";
+  };
+  const CONTROLS = "button, a[href], input, textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=radio], [role=switch], [role=option], [role=textbox], [role=combobox]";
+  const nameOf = (el) => {
+    const aria = el.getAttribute("aria-label");
+    if (aria) return aria;
+    const label = el.labels?.[0]?.textContent?.trim();
+    if (label) return label;
+    if (el.tagName === "INPUT" && (el.type === "submit" || el.type === "button" || el.type === "reset")) return el.value;
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return el.placeholder || el.getAttribute("name") || "";
+    return (el.textContent ?? "").trim();
+  };
+  const walk = (el) => {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || el.getAttribute("aria-hidden") === "true") return;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "script" || tag === "style" || tag === "noscript") return;
+    const dialog = dialogOf(el);
+    const control = el.matches(CONTROLS);
+    if (control || /^(h[1-6]|canvas|video|iframe|embed|object)$/.test(tag)) {
+      const type = el.getAttribute("type")?.toLowerCase();
+      const role = el.getAttribute("role") ?? undefined;
+      const submits = el.form && (tag === "button" || tag === "input") && (type ?? (tag === "button" ? "submit" : "")) === "submit" && el.form.querySelector("button:not([type]), button[type=submit], input[type=submit]") === el;
+      out.push({
+        key: keyOf(el),
+        tag,
+        ...(type ? { type } : {}),
+        ...(role ? { role } : {}),
+        name: nameOf(el),
+        // A password field's value never leaves the page.
+        ...(control && typeof el.value === "string" && type !== "password" ? { value: tag === "select" ? (el.selectedOptions[0]?.textContent ?? "") : el.value } : {}),
+        ...(el.disabled === true || el.getAttribute("aria-disabled") === "true" ? { disabled: true } : {}),
+        ...(document.activeElement === el ? { focused: true } : {}),
+        ...(type === "checkbox" || type === "radio" ? { checked: el.checked } : el.hasAttribute("aria-checked") ? { checked: el.getAttribute("aria-checked") === "true" } : {}),
+        ...(el.getAttribute("aria-selected") === "true" ? { selected: true } : {}),
+        ...(el.hasAttribute("aria-expanded") ? { expanded: el.getAttribute("aria-expanded") === "true" } : {}),
+        ...(submits ? { submits: true } : {}),
+        ...(dialog ? { dialog } : {}),
+        box: boxOf(el.getBoundingClientRect()),
+      });
+      // A control's own words are its name; a field's and a heading's are not read again under it.
+      if (control || /^h[1-6]$/.test(tag)) return;
+    }
+    for (const child of el.childNodes) {
+      if (child.nodeType === 1) walk(child);
+      // A label's words are its field's name, said there.
+      else if (child.nodeType === 3 && child.textContent?.trim() && !el.closest("label")?.control) {
+        const range = document.createRange();
+        range.selectNodeContents(child);
+        out.push({ key: 0, tag: "#text", name: child.textContent.trim(), ...(dialog ? { dialog } : {}), box: boxOf(range.getBoundingClientRect()) });
+      }
+    }
+  };
+  if (document.body) walk(document.body);
+  return out;
+}
+
+/**
+ * Does one thing to an element `readDom` numbered, in the page: brings it into view and says where it is (`spot`),
+ * gives it the keyboard (`focus`), replaces what a field holds (`set`), or picks a select's option by its words
+ * (`pick`). Answers its box, or null once it has left the page or has no such option.
+ */
+function domDo(key, what, text) {
+  const el = window.__kosNodes?.get(key)?.deref();
+  if (!el?.isConnected) return null;
+  el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (what === "focus" || what === "set") el.focus();
+  if (what === "set") {
+    // Through the element's own setter, so a page that watches its fields hears the change.
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, text);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  if (what === "pick") {
+    const wanted = String(text).trim().toLowerCase();
+    const option = [...(el.options ?? [])].find((o) => o.textContent.trim().toLowerCase() === wanted);
+    if (!option) return null;
+    el.value = option.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  const r = el.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+}
+
+const refused = (code, message) => Object.assign(new Error(message), { code });
+
+/**
+ * A page's screen for one fake Mac. `evaluate(expression)` runs in the page and answers by value; `click(x, y)`
+ * and `insert(text)` are the fake's own pointer and keys.
+ */
+export async function domScreen({ root, evaluate, click, insert }) {
+  const { DomScreen, stillIs } = await import(join(root, "packages/computer/dist/dom.fixture.js"));
+  const { INDEX_VERSION } = await import(join(root, "packages/computer/dist/protocol.js"));
+  const screen = new DomScreen();
+  const page = (what, ...args) => evaluate(`(${what})(${args.map((a) => JSON.stringify(a)).join(", ")})`);
+
+  /** The element a ref names, where it is now; stale once the last look no longer lists it or it is not what was judged. */
+  const spot = async (p, what = "spot", text) => {
+    const node = typeof p.ref === "string" ? screen.nodeOf(p.ref) : undefined;
+    if (!node) throw refused("stale", `@${p.ref} is no longer on the screen.`);
+    if (!stillIs(node, p.expect)) throw refused("stale", `@${p.ref} is not what it was when you looked.`);
+    if ((what === "set" || what === "type") && node.type === "password") throw refused("secure_input", "A password field. KOS does not type there.");
+    const box = await page(domDo, node.key, what === "type" ? "focus" : what, text);
+    if (!box) throw refused("stale", what === "pick" ? `@${p.ref} shows no item “${text}”.` : `@${p.ref} is no longer on the screen.`);
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  };
+
+  return {
+    /** What the hello says of the index. */
+    version: INDEX_VERSION,
+    /**
+     * What a look adds when KOS asked for the index: the words, a fingerprint of picture and words, and the picture
+     * where it was asked for every time or the index is thin. `shot` takes the picture; `hidden` says the app in
+     * front is hidden, and then nothing is listed.
+     */
+    async look(p, size, shot, hidden = false) {
+      const image = p.picture === "never" ? undefined : await shot();
+      const index = hidden ? { elements: [], total: 0, thin: true, hidden: true } : screen.index(await page(readDom), size);
+      const digest = image === undefined ? undefined : createHash("sha256").update(image).update(JSON.stringify(index)).digest("hex").slice(0, 32);
+      const sent = image !== undefined && (p.picture !== "thin" || index.thin === true);
+      return { ...(sent ? { image } : {}), ...(digest ? { digest } : {}), index };
+    },
+    /** Where a pointer call lands: the middle of the element its ref names, or the point it gave. */
+    async point(p) {
+      return typeof p.ref === "string" ? spot(p) : { x: p.x, y: p.y };
+    },
+    /** element.act, done on the page. */
+    async act(p) {
+      const text = typeof p.text === "string" ? p.text : "";
+      switch (p.do) {
+        case "press": {
+          const at = await spot(p);
+          await click(at.x, at.y);
+          return at;
+        }
+        case "focus":
+        case "show":
+          return spot(p, p.do === "focus" ? "focus" : "spot");
+        case "set":
+          return spot(p, "set", text);
+        case "type": {
+          const at = await spot(p, "type");
+          await insert(text);
+          return at;
+        }
+        case "pick":
+          if (typeof p.ref !== "string") throw refused("bad_request", `There is no menu item “${p.item}” in the app in front.`);
+          return spot(p, "pick", p.item);
+        default:
+          throw refused("bad_request", `element.act does not know ${p.do}.`);
+      }
+    },
+  };
+}
