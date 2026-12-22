@@ -14,9 +14,17 @@ const HOME = "[data-focus-home]";
  * runs, so "what opened it" is the element that focus came from.
  */
 let cameFrom: HTMLElement | null = null;
+/** Whether the last thing the owner did was a key, not a press: a sheet opened by a press puts its focus in without the ring. */
+let byKeys = false;
 if (typeof document !== "undefined") {
   document.addEventListener("focusin", (e) => {
     cameFrom = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null;
+  }, true);
+  document.addEventListener("keydown", () => {
+    byKeys = true;
+  }, true);
+  document.addEventListener("pointerdown", () => {
+    byKeys = false;
   }, true);
 }
 
@@ -81,7 +89,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       const still = wait && coarse();
       if (el.contains(at) && !(still && at instanceof HTMLElement && at.matches(EDITABLE))) return;
       const first = still ? undefined : (tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0]);
-      if (first) first.focus();
+      if (first) first.focus({ focusVisible: byKeys } as FocusOptions);
       else {
         if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
         // The sheet holding the focus itself is no control: no ring for it, however it was opened (kit.css).
