@@ -131,9 +131,8 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
   }
 
   const summaryOf = (meta: SecretMeta, last: Map<string, number>): SecretSummary => {
-    const { version: _version, ...rest } = meta;
     const at = last.get(meta.handle);
-    return { ...rest, ...(at !== undefined ? { lastUsedAt: at } : {}), source: "vault" };
+    return { ...meta, ...(at !== undefined ? { lastUsedAt: at } : {}), source: "vault" };
   };
 
   const envSummary = (name: string, last: Map<string, number>): SecretSummary => {
@@ -289,6 +288,11 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
       if (!isEnv(handle) && vault.status().state !== "ready") return fail(409, vault.status().problem ?? "the vault is not open");
       if (isEnv(handle) && !vault.get(handle)) return fail(423, "a secret from the env file is changed in the env file, not here");
       if (method === "PATCH") {
+        // A change made from what was read: refused once the secret has changed since, so an old page never writes over a newer one.
+        if (body.expected !== undefined) {
+          const now = vault.get(handle);
+          if (now && now.version !== body.expected) return fail(409, `${now.label} changed since it was read`);
+        }
         if (body.label !== undefined && vault.get(handle)) {
           const refused = labelRefused(vault, text(body.label) ?? "", handle);
           if (refused) return refused;

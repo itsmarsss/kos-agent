@@ -684,7 +684,7 @@ in `packages/shared/src/secrets.ts`.
 | `POST /api/secrets/devices/remove` | `{slot, passphrase}` | `VaultStatus`: the slot gone, the data key rotated |
 | `GET /api/secrets` | | `{secrets: SecretSummary[]}`, env `KOS_SECRET_*` as `source: "env"` |
 | `POST /api/secrets` | `{label, kind, values, use?, policy?}` | `{handle}` |
-| `PATCH /api/secrets/:handle` | `{label?, values?, use?, policy?}` | `SecretSummary`; an empty value is unchanged |
+| `PATCH /api/secrets/:handle` | `{label?, values?, use?, policy?, expected?}` | `SecretSummary`; an empty value is unchanged; 409 when `expected` is not the secret's `version` (changed since it was read) |
 | `DELETE /api/secrets/:handle` | | `{ok: true}`, the data key rotated |
 | `DELETE /api/secrets/:handle/grants/:origin` | | `SecretSummary` |
 | `GET /api/secrets/:handle/uses?limit=50` | | `{uses: SecretUseRow[]}` |

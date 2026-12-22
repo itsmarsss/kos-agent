@@ -181,6 +181,19 @@ describe("secrets routes", () => {
   });
 });
 
+describe("a change made from what was read", () => {
+  it("is refused once the secret has changed since, and kept when it has not", async () => {
+    await call("POST", "/api/secrets/init", {});
+    const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
+    const read = ((await call("GET", "/api/secrets")).body as { secrets: { handle: string; version: number }[] }).secrets.find((s) => s.handle === handle)!;
+    const first = await call("PATCH", `/api/secrets/${handle}`, { label: "First", expected: read.version });
+    expect(first.body).toMatchObject({ label: "First", version: read.version + 1 });
+    const stale = await call("PATCH", `/api/secrets/${handle}`, { label: "Second", expected: read.version });
+    expect(stale.status).toBe(409);
+    expect(((await call("GET", "/api/secrets")).body as { secrets: { handle: string; label: string }[] }).secrets.find((s) => s.handle === handle)!.label).toBe("First");
+  });
+});
+
 describe("changing the vault's key", () => {
   it("takes the passphrase when the vault has one, a try against the unlock budget", async () => {
     await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
