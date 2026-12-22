@@ -51,7 +51,8 @@ export function shares(amounts: readonly number[]): number[] {
   const exact = amounts.map((a) => (a / whole) * 100);
   const out = exact.map(Math.floor);
   const order = exact.map((e, i) => [e - Math.floor(e), i] as const).sort((a, b) => b[0] - a[0]);
-  for (let k = 0; k < 100 - out.reduce((a, b) => a + b, 0); k += 1) out[order[k]![1]]! += 1;
+  const left = 100 - out.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < left; k += 1) out[order[k]![1]]! += 1;
   return out;
 }
 

@@ -55,7 +55,8 @@ describe("the models, in the page's order", () => {
 
   it("shares out a whole in whole percentages that add up to 100", () => {
     expect(shares([1, 1, 1])).toEqual([34, 33, 33]);
-    expect(shares([68.2, 29.6, 2.1, 0.1]).reduce((a, b) => a + b, 0)).toBe(100);
+    expect(shares([67.6, 29.6, 2.6, 0.2])).toEqual([68, 30, 2, 0]);
+    expect(shares([9.88, 4.32, 0.38, 0.02]).reduce((a, b) => a + b, 0)).toBe(100);
   });
 });
 
