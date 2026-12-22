@@ -34,11 +34,24 @@ export function leavingCopy(el: HTMLElement): { copy: HTMLElement; scrolls: Arra
   from.forEach((e, i) => {
     const twin = to[i]!;
     if (e.scrollTop > 0) scrolls.push([twin, e.scrollTop]);
-    if (e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) (twin as HTMLTextAreaElement | HTMLInputElement).value = e.value;
+    if (e instanceof HTMLInputElement && twin instanceof HTMLInputElement) {
+      // A radio in the copy has a group of its own, or checking it would uncheck the original.
+      if (twin.type === "radio" && twin.name) twin.name = `${twin.name}-leaving`;
+      if (twin.type === "checkbox" || twin.type === "radio") twin.checked = e.checked;
+      // A file field's value is the browser's to set, and not one to copy.
+      else if (twin.type !== "file") twin.value = e.value;
+    } else if (e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement) {
+      (twin as HTMLTextAreaElement | HTMLSelectElement).value = e.value;
+    }
     if (e.matches(HEAVY)) {
+      // Its room, placed as it was: its classes, and where and how it sat.
       const r = e.getBoundingClientRect();
+      const was = getComputedStyle(e);
       const room = document.createElement("div");
-      room.style.cssText = `width: ${r.width}px; height: ${r.height}px`;
+      room.className = e.getAttribute("class") ?? "";
+      for (const p of ["position", "top", "right", "bottom", "left", "display", "margin"] as const) room.style[p] = was[p];
+      room.style.width = `${r.width}px`;
+      room.style.height = `${r.height}px`;
       twin.replaceWith(room);
     }
   });

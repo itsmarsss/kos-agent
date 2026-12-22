@@ -28,6 +28,29 @@ describe("the leaving copy of a chat", () => {
     expect(copy.querySelector("textarea")!.value).toBe("half a sentence");
     expect(copy.querySelector("iframe, canvas")).toBeNull();
   });
+
+  it("keeps a heavy part's room as it sat, and its choices without touching the original's", () => {
+    const el = document.createElement("section");
+    el.innerHTML = `<iframe class="artifact-frame" style="position: absolute; top: 4px; display: block"></iframe><input type="radio" name="mode" value="a"><input type="radio" name="mode" value="b"><input type="checkbox"><select><option>one</option><option>two</option></select><input type="file">`;
+    document.body.append(el);
+    const [, b] = el.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    b!.checked = true;
+    el.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked = true;
+    el.querySelector("select")!.value = "two";
+    const { copy } = leavingCopy(el);
+    document.body.append(copy);
+    const room = copy.querySelector(".artifact-frame") as HTMLElement;
+    expect(room.tagName).toBe("DIV");
+    expect([room.style.position, room.style.top, room.style.display]).toEqual(["absolute", "4px", "block"]);
+    const radios = copy.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    expect(radios[1]!.checked).toBe(true);
+    expect(radios[1]!.name).not.toBe("mode");
+    expect(b!.checked).toBe(true);
+    expect(copy.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+    expect(copy.querySelector("select")!.value).toBe("two");
+    el.remove();
+    copy.remove();
+  });
 });
 
 function Stack({ shown }: { shown: boolean }): ReactElement {
