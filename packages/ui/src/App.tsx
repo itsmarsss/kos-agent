@@ -961,7 +961,8 @@ export function App(): React.ReactElement {
                 void runCronNow(id, job?.name ?? `cron #${id}`);
               }}
               onToggle={(id, enabled) => {
-                setEditingCron(null);
+                // Shut through its address too: none left behind to name a schedule that is off, or gone.
+                closeCron();
                 void api
                   .setCronEnabled(id, enabled)
                   .then(() => refresh())
@@ -970,7 +971,8 @@ export function App(): React.ReactElement {
                   );
               }}
               onDelete={(id) => {
-                setEditingCron(null);
+                // Shut through its address too: none left behind to name a schedule that is off, or gone.
+                closeCron();
                 void api
                   .deleteCron(id)
                   .then(() => {
@@ -1381,7 +1383,8 @@ export function App(): React.ReactElement {
         calendarOn={calendarOn === true}
         // The address says which job is open, so it can be sent or come back to; closing the drawer takes it back off.
         onOpen={(job) => {
-          setEditingCron({ job });
+          // Opened by its address, as a link to it is: Back and its × go back to the list through it.
+          setEditingCron({ job, fromRoute: true });
           window.location.hash = hrefFor({ name: "crons", job: String(job.id) });
         }}
         onNew={() => setEditingCron({})}

@@ -147,6 +147,18 @@ function ByAddress(): ReactElement {
   );
 }
 
+/** The schedule list's row, which opens the drawer by its address (App's onOpen). */
+function ByRow(): ReactElement {
+  return (
+    <>
+      <button type="button" onClick={() => (location.hash = "#/schedule/backup")}>
+        Backup row
+      </button>
+      <ByAddress />
+    </>
+  );
+}
+
 /** A new blob's drawer: its × goes back to the list's address (AgentsPage). */
 function NewBlob(): ReactElement {
   const open = useHash() === "#/blobs/new";
@@ -188,10 +200,32 @@ describe("a drawer the address opens", () => {
 
   it("is left by one Back, and a second goes one page further", async () => {
     await visit("#/home", "#/schedule", "#/schedule/backup");
+    const entries = history.length;
     render(<ByAddress />);
     await settle();
     expect(screen.getByRole("dialog", { name: "Backup" })).toBeTruthy();
+    // No entry of its own: the address's is the one Back leaves.
+    expect(history.length).toBe(entries);
     await back();
+    expect(location.hash).toBe("#/schedule");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await back();
+    expect(location.hash).toBe("#/home");
+  });
+
+  it("opened from its row, is left by one Back, and its × goes back to the list too", async () => {
+    await visit("#/home", "#/schedule");
+    render(<ByRow />);
+    fireEvent.click(screen.getByRole("button", { name: "Backup row" }));
+    await settle();
+    expect(screen.getByRole("dialog", { name: "Backup" })).toBeTruthy();
+    await back();
+    expect(location.hash).toBe("#/schedule");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Backup row" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await settle();
     expect(location.hash).toBe("#/schedule");
     expect(screen.queryByRole("dialog")).toBeNull();
     await back();
