@@ -8137,6 +8137,8 @@ img.ov-shape { object-fit: fill; }
 .cal-block.is-short { flex-direction: row; align-items: center; gap: 0.3rem; padding-block: 0; }
 .cal-block.is-editable { cursor: grab; }
 .cal-block.is-dragging { z-index: 4; cursor: grabbing; box-shadow: var(--float); opacity: 0.92; }
+/* A finger rests on an item to pick it up: no callout or words picked up under it meanwhile. */
+@media (hover: none) { .cal-block { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
 .cal-block-grow { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
 /* What may not be dragged says so under a held press: Google's events and schedules' runs are changed where they live. */
 .cal-block:not(.is-editable):active, .cal-bar:not(.is-editable):active, .cal-chip:not(.is-editable):active { cursor: not-allowed; }
@@ -8350,6 +8352,9 @@ img.ov-shape { object-fit: fill; }
   .cal-dayhead-num { width: 1.6rem; height: 1.6rem; font-size: var(--text-md); }
   .cal-view--week .cal-block .cal-item-when { display: none; }
   .cal-view--week .cal-block { padding-inline: 3px; }
+  /* A finger's box round a short item, 44 tall and drawn by nothing, as every small target's; its end's handle stays on top of it. */
+  .cal-block::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tap, 44px)); transform: translateY(-50%); }
+  .cal-block-grow { z-index: 1; }
   .cal-month-grid { grid-auto-rows: minmax(3.6rem, auto); }
   .cal-month-head span { padding-inline: 0.25rem; text-align: center; }
   .cal-more-word { display: none; }

@@ -207,6 +207,21 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     expect(await value("window.changes")).toEqual([]);
   });
 
+  it("picks a block up with a finger that rests on it, then moves it with the finger while the grid holds still", async () => {
+    await value("window.changes = []");
+    await value(`document.querySelector(".cal-grid-scroll").scrollTop = 2 * 48`);
+    const at = await block("Gym");
+    const before = await value<number>(`document.querySelector(".cal-grid-scroll").scrollTop`);
+    const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", at.x, at.y);
+    await pause(700);
+    for (let i = 1; i <= 8; i += 1) await touch("touchMove", at.x, at.y + (48 * i) / 8);
+    await touch("touchEnd", at.x, at.y + 48);
+    await pause(100);
+    expect(await value("window.changes")).toEqual([["gym", "move", 60]]);
+    expect(await value<number>(`document.querySelector(".cal-grid-scroll").scrollTop`)).toBe(before);
+  });
+
   it("fits a phone's width with every part inside the window, not only no sideways scroll", async () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await pause(100);
