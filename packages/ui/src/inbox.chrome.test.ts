@@ -221,4 +221,31 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Inbox"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
   });
+
+  it("on a narrow window, chooses an ask without moving the list, under a finger and a mouse", async () => {
+    for (const finger of [false, true]) {
+      await raw("Emulation.setTouchEmulationEnabled", finger ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+      try {
+        await open(375, 667);
+        expect(await value<boolean>(`matchMedia("(pointer: coarse)").matches`)).toBe(finger);
+        const top = `document.querySelector(".list-row").getBoundingClientRect().top`;
+        const before = await value<number>(top);
+        await value(`document.querySelector('[data-row-id="ask:32"] button.list-row-lead').click(), true`);
+        await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+        await pause(100);
+        expect(await value<number>(top)).toBe(before);
+        // The bar inside the filters' cell, on the chips' line under the tabs.
+        const cell = (await rect(".inbox-filters"))!;
+        const bulk = (await rect(".list-bulk"))!;
+        const tabs = (await rect(".inbox-filters .list-pages"))!;
+        expect(bulk.bottom).toBeLessThanOrEqual(cell.bottom);
+        expect(bulk.top).toBeGreaterThanOrEqual(tabs.bottom);
+        await value(`document.querySelector('.list-bulk button[aria-label="Clear the choice"]').click(), true`);
+        await until(`!document.querySelector(".list-bulk")`, "the choice cleared");
+        expect(await value<number>(top)).toBe(before);
+      } finally {
+        await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+      }
+    }
+  }, 60_000);
 });
