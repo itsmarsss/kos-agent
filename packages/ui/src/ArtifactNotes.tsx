@@ -1,6 +1,6 @@
-import { CloseIcon, IconButton, When } from "@kos/kit";
+import { CloseIcon, IconButton, useSheetDrag, useSheetMode, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api, type AnchorPlace, type ArtifactNote, type NoteWritten } from "./api.js";
 import { ConfirmButton } from "./kit.js";
@@ -62,6 +62,11 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   const [waiting, setWaiting] = useState<Record<number, Waiting>>({});
   /** Comments KOS has not answered in NOTE_WAIT_MS: said so, and no longer timed. */
   const [late, setLate] = useState<ReadonlyMap<number, number>>(new Map());
+
+  // On a phone the panel is a sheet from the foot, which a finger pulls down to shut.
+  const panel = useRef<HTMLElement>(null);
+  const sheet = useSheetMode();
+  useSheetDrag(panel, sheet, onClose);
 
   const load = useCallback((): void => {
     api
@@ -135,7 +140,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
 
   const shown = showResolved ? [...open, ...resolved] : open;
   return (
-    <aside className="artifact-notes-panel" aria-label="Comments">
+    <aside ref={panel} className={sheet ? "artifact-notes-panel kos-sheet kos-sheet--rise" : "artifact-notes-panel"} aria-label="Comments">
       <header className="artifact-notes-head">
         <h2>
           Comments{open.length ? <span className="artifact-notes-count">{open.length}</span> : null}

@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, When } from "@kos/kit";
+import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, When } from "@kos/kit";
 
 import type { TurnRecall as Recall } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { useEdgeFade } from "./edgefade.js";
 import { canonicalScope, describeScope } from "./claims.js";
 import { hrefFor } from "./routes.js";
@@ -275,6 +276,9 @@ function RecallPanel({
   const [sheet] = useState(() => media("(max-width: 640px)"));
   const [touch] = useState(() => sheet || media("(pointer: coarse)"));
   useFocusTrap(pop, sheet);
+  // As every phone's sheet: Back shuts it, and a finger pulls it down to.
+  useBackCloses(sheet, onClose);
+  useSheetDrag(pop, sheet, onClose);
   const style = usePlacement(anchor);
   const fade = useEdgeFade<HTMLDivElement>(undefined, "y");
   const scroller = useOverlayScroll(fade);
@@ -325,7 +329,7 @@ function RecallPanel({
   return (
     <>
       <div className="recall-scrim" aria-hidden="true" />
-      <div className="kos-pop recall-pop" ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
+      <div className={`kos-pop recall-pop${sheet ? " kos-sheet kos-sheet--rise" : ""}`} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
         <header className="recall-head">
           <div className="recall-head-top">
             <h2 className="recall-title" id={titleId}>

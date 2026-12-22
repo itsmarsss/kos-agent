@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { scrollLocked } from "@kos/kit";
 
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
+import { startHistory } from "./navhistory.js";
 
 afterEach(cleanup);
 
@@ -72,5 +75,51 @@ describe("a sheet whose field takes the focus as it mounts", () => {
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     await frame();
     expect(document.activeElement).toBe(opener);
+  });
+});
+
+/** The window answering `(pointer: coarse)` and `(max-width: 640px)` as a phone's does, or not. */
+function asPhone(on: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: on && /coarse|max-width/.test(query), media: query, addEventListener() {}, removeEventListener() {} }));
+}
+
+describe("the drawer under a finger", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("waits for a tap before a field takes the focus, so the keyboard does not come up unasked", async () => {
+    asPhone(true);
+    render(<Autofocused />);
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+    await frame();
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "New" }));
+    // A sheet from the foot, which a finger pulls down.
+    expect(screen.getByRole("dialog", { name: "New" }).classList.contains("kos-sheet")).toBe(true);
+  });
+
+  it("holds the page behind still while it is open", async () => {
+    asPhone(false);
+    render(<Page sheet="drawer" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await frame();
+    expect(scrollLocked()).toBe(true);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await frame();
+    expect(scrollLocked()).toBe(false);
+  });
+
+  it("shuts on Back and leaves the page where it was", async () => {
+    asPhone(false);
+    history.replaceState(null, "", "#/schedule");
+    const stop = startHistory(window);
+    render(<Page sheet="drawer" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    await frame();
+    expect(screen.getByRole("dialog", { name: "Sheet" })).toBeTruthy();
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    history.back();
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
+    expect(window.location.hash).toBe("#/schedule");
+    stop();
   });
 });

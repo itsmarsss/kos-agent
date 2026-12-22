@@ -211,11 +211,19 @@ export function App(): React.ReactElement {
   // A schedule linked to by name (#/schedule/<name>, where an @schedule:
   // chip points) opens its drawer once the jobs are known, so a chat or a
   // blob can refer to a job and the owner lands on it rather than the list.
+  // Opened so, it shuts as the address stops naming the job (Back, a link elsewhere).
+  const cronFromRoute = useRef(false);
   useEffect(() => {
-    if (route.name !== "crons" || !route.job) return;
+    if (route.name !== "crons" || !route.job) {
+      if (cronFromRoute.current) setEditingCron(null);
+      cronFromRoute.current = false;
+      return;
+    }
     const want = route.job.trim().toLowerCase();
     const job = crons.find((c) => c.name.toLowerCase() === want || String(c.id) === want);
-    if (job) setEditingCron({ job });
+    if (!job) return;
+    cronFromRoute.current = true;
+    setEditingCron({ job });
   }, [route, crons]);
   // New schedule from the palette: the Schedule page with `?new` on its address.
   useCreateParam(() => setEditingCron({}), route.name === "crons");
