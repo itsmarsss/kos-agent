@@ -110,7 +110,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
       onShut();
       // A sheet whose close was refused (still held here a moment on) goes back; one on its way out is left to go from where the finger let it.
       win.setTimeout(() => {
-        if (!stopped) settle(true);
+        if (!stopped) settle(still());
       }, REFUSED_MS);
       return;
     }
