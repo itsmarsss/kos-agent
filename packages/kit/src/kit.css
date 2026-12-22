@@ -1463,6 +1463,16 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   .card:not(.kblock) { padding-inline: 0; }
   .card:not(.kblock) + .card:not(.kblock) { border-top: 1px solid var(--line); }
   .empty { padding-inline: 0; }
+
+  /* The BulkBar: a bar the window's width under the page bar, on the page's ground with a hairline under it, not a box floating over the rows. */
+  .list-bulk {
+    margin-inline: calc(-1 * var(--page-gutter, 0px));
+    padding-inline: var(--page-gutter, 12px) calc(var(--page-gutter, 12px) - 4px);
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--bg);
+  }
 }
 
 /* A month to pick a day from (MonthPicker): its name between its arrows, then seven columns of days. */
