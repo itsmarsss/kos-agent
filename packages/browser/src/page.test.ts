@@ -343,24 +343,68 @@ describe("the time a page is given after a click that asks the server something"
   const sent = (page: Page, id: string): void => page.handle({ method: "Network.requestWillBeSent", params: { requestId: id, type: "Fetch", request: { url: "https://shop.example/api/report" } } });
   const heard = (page: Page, method: string, id: string, afterMs: number): void => void setTimeout(() => page.handle({ method: `Network.${method}`, params: { requestId: id } }), afterMs);
 
-  it("is over once a response began and went quiet, saying the page may still be loading; an address the page is seen to leave unread says nothing the next time", async () => {
+  it("is over once a response began and went quiet, saying the page may still be loading, until the page is seen to leave that address's answers unread", async () => {
     const click = clicker();
-    const first = await click((page) => {
-      sent(page, "1");
-      heard(page, "responseReceived", "1", 20);
-    });
+    const begun = (id: string) => (page: Page) => {
+      sent(page, id);
+      heard(page, "responseReceived", id, 20);
+    };
+    const first = await click(begun("1"));
     // The headers, the moment for more of it to come, then the time to draw what it brought: far short of the 2.5 s an open request is given.
     expect(first.ms).toBeGreaterThanOrEqual(250);
     expect(first.ms).toBeLessThan(1_200);
-    // A body not read and one slow to come look the same from here, so the first is not called settled.
+    // A body not read and one slow to come look the same from here, so it is not called settled; nor is the next, however long the first has sat.
     expect(first.text).toContain("still be loading");
     await new Promise((r) => setTimeout(r, 1_100));
-    const second = await click((page) => {
-      sent(page, "2");
-      heard(page, "responseReceived", "2", 20);
+    expect((await click(begun("2"))).text).toContain("still be loading");
+    // Three begun and none ended: the page does not read them, and one more says nothing of loading.
+    const third = await click(begun("3"));
+    expect(third.ms).toBeLessThan(1_200);
+    expect(third.text).not.toContain("still be loading");
+    expect((await click(begun("4"))).text).not.toContain("still be loading");
+  });
+
+  it("goes on saying so for an address whose answer was only slow once: one endpoint for everything is not taken for a report left unread", async () => {
+    const click = clicker();
+    const slow = (id: string, endsMs: number) => (page: Page) => {
+      page.handle({ method: "Network.requestWillBeSent", params: { requestId: id, type: "Fetch", request: { url: "https://shop.example/graphql" } } });
+      heard(page, "responseReceived", id, 20);
+      heard(page, "loadingFinished", id, endsMs);
+    };
+    expect((await click(slow("1", 900))).text).toContain("still be loading");
+    await new Promise((r) => setTimeout(r, 1_300));
+    // The same path, slow again a while later: said again.
+    expect((await click(slow("2", 900))).text).toContain("still be loading");
+    await new Promise((r) => setTimeout(r, 700));
+    // And quick this time: whole before the step ends, so nothing to say.
+    expect((await click(slow("3", 40))).text).not.toContain("still be loading");
+  });
+
+  it("takes an address for one left unread when a later answer from it comes whole while an earlier one is still open, and forgets that with the document", async () => {
+    const click = clicker();
+    const made: { page?: Page } = {};
+    await click((page) => {
+      made.page = page;
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 20);
     });
-    expect(second.ms).toBeLessThan(1_200);
-    expect(second.text).not.toContain("still be loading");
+    await click((page) => {
+      sent(page, "2");
+      heard(page, "responseReceived", "2", 10);
+      heard(page, "loadingFinished", "2", 20);
+    });
+    const third = await click((page) => {
+      sent(page, "3");
+      heard(page, "responseReceived", "3", 20);
+    });
+    expect(third.text).not.toContain("still be loading");
+    // Another document: what the last one did with its answers says nothing of this one.
+    made.page!.handle({ method: "Page.frameNavigated", params: { frame: { id: "F", url: "https://shop.example/next" } } });
+    const fresh = await click((page) => {
+      sent(page, "4");
+      heard(page, "responseReceived", "4", 20);
+    });
+    expect(fresh.text).toContain("still be loading");
   });
 
   it("says the page may still be loading when a body's pieces come slower than it waits for them, or its headers come long before it", async () => {

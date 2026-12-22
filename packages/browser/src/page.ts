@@ -185,8 +185,8 @@ const STALE_REQUEST_MS = 3_000;
  * forgotten, a beacon by fetch), and the page has had its answer.
  */
 const BODY_QUIET_MS = 250;
-/** A response begun and still open this long after it was last heard from is one the page left unread. */
-const UNREAD_AFTER_MS = 1_000;
+/** Responses to one address begun and open at once, at which the page is taken to leave them unread. */
+const UNREAD_OPEN = 3;
 /** One open from before the action holds it only this long from its start. */
 const EARLIER_STALE_MS = 1_000;
 /**
@@ -458,8 +458,10 @@ export class Page {
   private loading = false;
   /** Requests the page's answer may wait on: when each started, and the address it went to, less its query. */
   private readonly inflight = new Map<string, { at: number; pattern: string; heard?: number }>();
-  /** Addresses whose response this page has been seen to leave unread (learnUnread). */
+  /** Addresses whose responses this document has been seen to leave unread (learnUnread); forgotten with the document. */
   private readonly unread = new Set<string>();
+  /** When the document the tab holds came: what an earlier one asked for and left open says nothing of this one. */
+  private documentAt = -Infinity;
   /** Set when the last step ended with a response still coming: the document it was on, and its clock when the page was last seen. */
   private late: { loader: string; seen: number | undefined } | undefined;
   /** Requests ended lately: when each started and ended, and its address, for giving the page time to show its answer. */
@@ -597,7 +599,9 @@ export class Page {
         const frame = p["frame"] as { id?: string; parentId?: string; url?: string } | undefined;
         if (frame?.id) this.forgetWorld(frame.id);
         if (frame?.id && !frame.parentId) {
-          // A new document: the frames of other processes it holds are read afresh.
+          // A new document: the frames of other processes it holds are read afresh, and what the last one left unread is not held against it.
+          this.unread.clear();
+          this.documentAt = this.now();
           this.vias.clear();
           this.holders.clear();
           this.mainFrame = frame.id;
@@ -657,6 +661,8 @@ export class Page {
         const request = this.inflight.get(id);
         if (!request) break;
         this.inflight.delete(id);
+        // A later answer from an address has come whole while an earlier one, begun, is still open: the page did not read that one.
+        if (event.method === "Network.loadingFinished" && [...this.inflight.values()].some((r) => r.pattern === request.pattern && r.heard !== undefined && r.at < request.at && r.at >= this.documentAt)) this.leftUnread(request.pattern);
         this.ended.push({ at: request.at, pattern: request.pattern, end: this.now() });
         if (this.ended.length > ENDED_MAX) this.ended.shift();
         break;
@@ -1466,7 +1472,6 @@ export class Page {
    * a navigation was already waited for; `floor` is the least time given.
    */
   private async settle(before: string, since: number, navigated = false, floor = 0): Promise<void> {
-    this.learnUnread();
     await this.settling(before, since, navigated, floor);
     await this.stepEnded(before, since);
   }
@@ -1474,36 +1479,40 @@ export class Page {
   /**
    * What a step that has ended says of a page not done with it, and keeps
    * for the next. A navigation begun and not yet arrived, or a response the
-   * step set off that has begun and not ended (and is not of a kind this
-   * page has left unread before): the page may still be loading, and says
+   * step set off that has begun and not ended (and is not to an address
+   * this document leaves unread): the page may still be loading, and says
    * so. With such a response open, when the page was last seen is kept, so
    * a ref aimed at after the page has changed again is sent back for a
    * fresh look (`element`).
    */
   private async stepEnded(before: string, since: number): Promise<void> {
     const arriving = this.loading && this.life.loader === before && this.loadStarted >= since;
-    const begun = this.begunOpen(since);
+    this.learnUnread();
+    const begun = this.begunOpen(since).length > 0;
     if ((arriving || begun) && !this.heard.some((n) => n.text === STILL_LOADING)) this.note(STILL_LOADING);
     this.late = begun ? { loader: this.life.loader, seen: await this.pageClock() } : undefined;
   }
 
-  /** Whether a response the action `since` set off has begun and not ended, of an address this page has not been seen to leave unread. */
-  private begunOpen(since: number): boolean {
+  /** The requests the action `since` set off whose response has begun and not ended, of addresses this document has not been seen to leave unread. */
+  private begunOpen(since: number): string[] {
     const t = this.now();
-    for (const { at, pattern, heard } of this.inflight.values()) {
-      if (at >= since && heard !== undefined && t - at < STALE_REQUEST_MS && !this.unread.has(pattern) && !this.polled(pattern, since, t)) return true;
-    }
-    return false;
+    return [...this.inflight].flatMap(([id, { at, pattern, heard }]) => (at >= since && heard !== undefined && t - at < STALE_REQUEST_MS && !this.unread.has(pattern) && !this.polled(pattern, since, t) ? [id] : []));
   }
 
-  /** Addresses whose response began and was then left open: the page sends there and does not read the answer, so one more such says nothing of loading. */
+  /**
+   * Addresses the page sends to and does not read the answer of, so one more
+   * such says nothing of loading: an address with several responses begun
+   * and left open at once. A body that is only slow ends, and is not this.
+   */
   private learnUnread(): void {
-    const t = this.now();
-    for (const { pattern, heard } of this.inflight.values()) {
-      if (heard === undefined || t - heard < UNREAD_AFTER_MS || this.unread.has(pattern)) continue;
-      this.unread.add(pattern);
-      if (this.unread.size > PATTERNS_MAX) this.unread.delete(this.unread.values().next().value!);
-    }
+    const open = new Map<string, number>();
+    for (const { at, pattern, heard } of this.inflight.values()) if (heard !== undefined && at >= this.documentAt) open.set(pattern, (open.get(pattern) ?? 0) + 1);
+    for (const [pattern, count] of open) if (count >= UNREAD_OPEN) this.leftUnread(pattern);
+  }
+
+  private leftUnread(pattern: string): void {
+    this.unread.add(pattern);
+    if (this.unread.size > PATTERNS_MAX) this.unread.delete(this.unread.values().next().value!);
   }
 
   /** The main document's own clock, in KOS's world, as its changes are dated (inpage.domQuiet); nothing where it cannot be asked. */
