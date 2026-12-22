@@ -8,6 +8,7 @@ import { useHashParam } from "./hashparams.js";
 
 import { SecretSheet, type SecretSheetMode } from "./SecretSheet.js";
 import { KINDS, refusal, secretsApi, whereWords } from "./secrets.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * Secrets: the passwords, cards and keys KOS uses without seeing them.
@@ -221,7 +222,7 @@ function UnlockCard({ status, onDone }: { status: VaultStatus; onDone: (s: Vault
         {waits && status.atLogin && <p className="secret-warn">{status.atLogin}</p>}
         {waits && (
           <div className="secret-gate-row">
-            <SecretField label="Passphrase" name="passphrase" autoFocus />
+            <SecretField label="Passphrase" name="passphrase" autoFocus={!isCoarse()} />
             <button type="submit" className="btn btn--primary" disabled={busy}>
               Unlock
             </button>
@@ -322,7 +323,7 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
         >
           <p className="hint">From now on the vault opens whenever KOS for Mac on this computer connects while you are logged in, with nothing typed. Type the passphrase to say so.</p>
           <div className="secret-gate-row">
-            <SecretField label="Passphrase" name="passphrase" autoFocus />
+            <SecretField label="Passphrase" name="passphrase" autoFocus={!isCoarse()} />
           </div>
           <div className="secret-vault-acts secret-confirm-acts">
             <button type="button" className="btn" onClick={() => setOpen(null)}>
@@ -348,7 +349,7 @@ function VaultCard({ status, onChanged }: { status: VaultStatus; onChanged: (s: 
         >
           <p className="hint">After this the vault waits for the passphrase after each start. The vault gets a new key, so this Mac opens no copy of it either.</p>
           <div className="secret-gate-row">
-            <SecretField label="Passphrase" name="passphrase" autoFocus />
+            <SecretField label="Passphrase" name="passphrase" autoFocus={!isCoarse()} />
           </div>
           <div className="secret-vault-acts secret-confirm-acts">
             <button type="button" className="btn" onClick={() => setOpen(null)}>

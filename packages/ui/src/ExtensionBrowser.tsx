@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { api, type CatalogMcp, type CatalogMcpListing, type CatalogSkills, type RepoHit } from "./api.js";
 import { Chips, EmptyState } from "@kos/kit";
 import { skillSummary } from "./skillviews.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * Adding skills and MCP servers from Settings.
@@ -209,7 +210,7 @@ export function SkillsAdd({ onInstalled }: { onInstalled: () => void }): ReactEl
                 className="kos-input"
                 placeholder="owner/repo or owner/repo/path"
                 value={other}
-                autoFocus
+                autoFocus={!isCoarse()}
                 onChange={(e) => setOther(e.target.value)}
               />
               <button type="submit" className="btn btn--sm" disabled={loading || !other.trim()}>
@@ -284,7 +285,7 @@ export function SkillsAdd({ onInstalled }: { onInstalled: () => void }): ReactEl
               type="search"
               placeholder="Collections on GitHub: marketing, science, writing…"
               value={query}
-              autoFocus
+              autoFocus={!isCoarse()}
               onChange={(e) => setQuery(e.target.value)}
             />
             <button type="submit" className="btn btn--sm" disabled={searching || !query.trim()}>
@@ -338,7 +339,7 @@ export function SkillsAdd({ onInstalled }: { onInstalled: () => void }): ReactEl
             className="kos-input"
             placeholder="A git URL, a GitHub folder URL, or a folder path"
             value={url}
-            autoFocus
+            autoFocus={!isCoarse()}
             onChange={(e) => setUrl(e.target.value)}
           />
           <input
@@ -620,7 +621,7 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
               type="search"
               placeholder="github, postgres, slack…"
               value={q}
-              autoFocus
+              autoFocus={!isCoarse()}
               onChange={(e) => setQ(e.target.value)}
             />
             <button type="submit" className="btn btn--sm" disabled={loading || !q.trim()}>
@@ -654,7 +655,7 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
               className="kos-input ext-name"
               placeholder="Name, e.g. browser"
               value={draft.name}
-              autoFocus
+              autoFocus={!isCoarse()}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
             />
             <input
