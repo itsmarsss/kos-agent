@@ -8,6 +8,7 @@ final class ScreenTree: TreeAccess, @unchecked Sendable {
   /// so one that hangs must not spend the look; an action may open a sheet before it answers.
   private static let timeout: Float = 0.15
   private static let actionTimeout: Float = 1
+  private static let system = AXUIElementCreateSystemWide()
 
   /// What `facts` reads of an element, in one message to its app. Never its value.
   private static let read: [String] = [
@@ -69,9 +70,18 @@ final class ScreenTree: TreeAccess, @unchecked Sendable {
     return (names as? [String])?.contains(kAXPressAction) == true
   }
 
-  /// Taken when the app says so, and when it did not answer in time: a press that opens a sheet or a menu is not
-  /// answered until that closes, and pressing again by a click would press twice.
-  func press(_ element: AXUIElement) -> Bool {
+  func element(at point: Point) -> AXUIElement? {
+    var found: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(Self.system, Float(point.x), Float(point.y), &found) == .success else { return nil }
+    return found.map(timed)
+  }
+
+  func pid(of element: AXUIElement) -> Int32? {
+    var pid: pid_t = 0
+    return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+  }
+
+  func press(_ element: AXUIElement) -> ActOutcome {
     perform(kAXPressAction, on: element)
   }
 
@@ -85,15 +95,20 @@ final class ScreenTree: TreeAccess, @unchecked Sendable {
     return AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFString) == .success
   }
 
-  func show(_ element: AXUIElement) -> Bool {
+  func show(_ element: AXUIElement) -> ActOutcome {
     perform("AXScrollToVisible", on: element)
   }
 
-  private func perform(_ action: String, on element: AXUIElement) -> Bool {
+  /// An app that does not answer in time is said so, not counted as done or as refused: a press that opens a sheet
+  /// or a menu is not answered until that closes, and an app that is hung may still do it later.
+  private func perform(_ action: String, on element: AXUIElement) -> ActOutcome {
     AXUIElementSetMessagingTimeout(element, Self.actionTimeout)
     defer { AXUIElementSetMessagingTimeout(element, Self.timeout) }
-    let result = AXUIElementPerformAction(element, action as CFString)
-    return result == .success || result == .cannotComplete
+    switch AXUIElementPerformAction(element, action as CFString) {
+    case .success: return .taken
+    case .cannotComplete: return .unanswered
+    default: return .refused
+    }
   }
 
   /// The words of the element that labels another, when it is a line of text.

@@ -420,14 +420,20 @@ final class DeviceController {
       let p = try call.params(CaptureParams.self)
       let session = try authorize(p.session, from: origin, needs: .screen)
       let picture = try await look(session, p)
-      if p.region == nil { sessions.looked() }
+      // A look KOS made only to judge a step (no picture, nothing shown to the model) is not the look after the owner scrolled.
+      if p.region == nil, p.picture != .never { sessions.looked() }
       return picture
 
     case .elementAct:
       let p = try call.params(ElementActParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
-      try await elementAct(p, in: session)
-      return cursor(in: session)
+      let confirmed = try await elementAct(p, in: session)
+      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !confirmed)
+
+    case .elementAt:
+      let p = try call.params(ElementAtParams.self)
+      let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
+      return try await elementAt(p, in: session)
 
     case .pointerMove:
       let p = try call.params(MoveParams.self)
@@ -443,12 +449,12 @@ final class DeviceController {
       let count = p.count ?? 1
       guard (1...3).contains(count) else { throw DeviceError.badRequest("count must be 1, 2 or 3.") }
       let modifiers = try KeyCombo.modifiers(named: p.modifiers ?? [])
-      let target = try place(p.x, p.y, ref: p.ref, expect: p.expect, in: session)
+      let (target, verify) = try await place(p.x, p.y, ref: p.ref, expect: p.expect, in: session)
       let button = p.button ?? .left
       // While a field KOS typed a secret into has focus: one plain click in it, and no menu item off the short list.
       try secrets.refuseClick(at: Point(target), button: button, count: count, modifiers: modifiers, pid: Targets.frontmost()?.processIdentifier)
       await overlay.clear([target])
-      try await throughOwnWindows(at: [target]) { [injector] in try await injector.click(at: target, button: button, count: count, modifiers: modifiers) }
+      try await throughOwnWindows(at: [target], verify: verify) { [injector] in try await injector.click(at: target, button: button, count: count, modifiers: modifiers) }
       overlay.ripple(at: target)
       return cursor(in: session)
 
@@ -468,9 +474,9 @@ final class DeviceController {
       guard p.dx.isFinite, p.dy.isFinite, abs(p.dx) <= Limits.scrollLines, abs(p.dy) <= Limits.scrollLines else {
         throw DeviceError.badRequest("dx and dy are lines, at most \(Int(Limits.scrollLines)) either way.")
       }
-      let target = try place(p.x, p.y, ref: p.ref, expect: p.expect, in: session)
+      let (target, verify) = try await place(p.x, p.y, ref: p.ref, expect: p.expect, in: session)
       await overlay.clear([target])
-      try await throughOwnWindows(at: [target]) { [injector] in try await injector.scroll(at: target, dx: Int(p.dx.rounded()), dy: Int(p.dy.rounded())) }
+      try await throughOwnWindows(at: [target], verify: verify) { [injector] in try await injector.scroll(at: target, dx: Int(p.dx.rounded()), dy: Int(p.dy.rounded())) }
       return cursor(in: session)
 
     case .keysType:
@@ -481,6 +487,7 @@ final class DeviceController {
       }
       try await refuseKeys()
       try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
+      try await checkKeys(p.expect, in: session)
       try await injector.type(Typing.steps(for: p.text))
       return cursor(in: session)
 
@@ -497,6 +504,7 @@ final class DeviceController {
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)
       try await refuseKeys(secureAllowed: movesOn)
+      try await checkKeys(p.expect, in: session)
       try await injector.press(combo, times: times)
       return cursor(in: session)
 
@@ -590,7 +598,8 @@ final class DeviceController {
   /// A look: the picture, and for a KOS that reads the element index, the window in front in words with it. The
   /// picture is taken first, so the words are of the screen once it settled; with `never` none is taken at all.
   private func look(_ session: LiveSession, _ p: CaptureParams) async throws -> CaptureResult {
-    guard let version = p.index, version >= IndexVersion.current, p.region == nil else {
+    // The index is answered in the version asked for; one this app does not know gets the picture alone.
+    guard let version = p.index, (1...IndexVersion.current).contains(version), p.region == nil else {
       return try await capture(session, region: p.region, settle: p.settle)
     }
     let wish = p.picture ?? .always
@@ -604,13 +613,18 @@ final class DeviceController {
       shot = try await capture(session, region: nil, settle: p.settle)
     }
     let index: ScreenIndex
-    switch try front(of: sessions.live ?? session) {
+    switch try front(of: sessions.live.flatMap { $0.id == session.id ? $0 : nil } ?? session) {
     case .own: index = .nothing
     case .hidden: index = .hiddenApp
     case .app(let scene):
       // Away from the main thread: an app slow to answer does not hold this Mac's windows, nor the owner's Stop.
       let indexer = indexer
       index = await Task.detached(priority: .userInitiated) { indexer.look(scene) }.value
+      // The session ended while the window was read: its refs go with it, and nothing of the screen is answered.
+      guard sessions.live?.id == session.id else {
+        indexer.forget()
+        throw DeviceError(.noSession, "The session ended.")
+      }
     }
     return shot.indexed(index, picture: wish)
   }
@@ -651,21 +665,32 @@ final class DeviceController {
     }
   }
 
-  /// The element a ref names, as it is now and still what KOS judged it to be; never one on KOS's own dashboard or
-  /// a browser extension's page.
-  private func element(_ ref: String, expect: ExpectedElement?, in session: LiveSession) throws -> IndexTarget<AXUIElement> {
+  /// The element a ref names, as it is now, in the app checked just now, and still what KOS judged it to be; never
+  /// one on KOS's own dashboard or a browser extension's page.
+  private func element(_ ref: String, expect: ExpectedElement?, in session: LiveSession) async throws -> (target: IndexTarget<AXUIElement>, scene: IndexScene<AXUIElement>) {
     let scene = try actScene(session)
-    let target = try indexer.target(ref, expect: expect, in: scene)
+    let target = try await offMain(session) { [indexer] in try indexer.target(ref, expect: expect, in: scene) }
     let browser = Browsers.contains(NSRunningApplication(processIdentifier: scene.pid)?.bundleIdentifier)
     try secrets.refuseOwnPage(of: target.element, hosts: ownHosts, browser: browser)
-    return target
+    return (target, scene)
   }
 
-  /// Where a pointer action lands: the point given, or the middle of the element a ref names.
-  private func place(_ x: Double?, _ y: Double?, ref: String?, expect: ExpectedElement?, in session: LiveSession) throws -> CGPoint {
-    if let ref { return try centre(of: try element(ref, expect: expect, in: session)) }
+  /// A pointer action's place and what must still be true there once KOS for Mac's own windows let the pointer
+  /// through: for a ref, the element's middle, uncovered; for a point KOS judged, what it judged to be there.
+  private func place(_ x: Double?, _ y: Double?, ref: String?, expect: ExpectedElement?, in session: LiveSession) async throws -> (point: CGPoint, verify: @Sendable () throws -> Void) {
+    if let ref {
+      let target = try await element(ref, expect: expect, in: session).target
+      return (try centre(of: target), { [indexer] in try Self.requireUncovered(target, indexer) })
+    }
     guard let x, let y else { throw DeviceError.badRequest("Give x and y, or a ref from your last look.") }
-    return try globalPoint(x, y, in: session)
+    let point = try globalPoint(x, y, in: session)
+    guard let expect else { return (point, {}) }
+    // With KOS for Mac itself or a hidden app in front nothing is listed anywhere: only "nothing" can be what was judged.
+    guard case .app(let scene) = try front(of: session) else {
+      guard expect == .nothingListed else { throw DeviceError(.stale, "What is at that point is not what it was when you looked.") }
+      return (point, {})
+    }
+    return (point, { [indexer] in try indexer.check(point: Point(point), expect: expect, in: scene) })
   }
 
   private func centre(of target: IndexTarget<AXUIElement>) throws -> CGPoint {
@@ -675,71 +700,112 @@ final class DeviceController {
     return centre.cg
   }
 
-  /// Something done to the element a ref names. Through Accessibility where the app takes it, since that needs no
-  /// pointer and does not miss; by a click at its middle or by the keys where it does not, held to every rule a
-  /// click and the keys are. A password field, and a field KOS typed a secret into, is pressed and focused but
-  /// never set or typed into: keys.secret is the only way in.
-  private func elementAct(_ p: ElementActParams, in session: LiveSession) async throws {
+  private nonisolated static func requireUncovered(_ target: IndexTarget<AXUIElement>, _ indexer: ScreenIndexer<ScreenTree>) throws {
+    guard indexer.uncovered(target) else {
+      throw DeviceError(.stale, "\(target.said) is under something else now, or has moved. Look again.")
+    }
+  }
+
+  /// A key KOS judged by what had the keyboard and what Return would press: pressed only while both still hold.
+  private func checkKeys(_ expect: ExpectedKeys?, in session: LiveSession) async throws {
+    guard let expect, case .app(let scene) = try front(of: session) else { return }
+    try await offMain(session) { [indexer] in try indexer.check(keys: expect, in: scene) }
+  }
+
+  /// What the index would list at a point, for KOS to judge a click there by before it sends it. Asked as the click
+  /// will be: past KOS for Mac's own windows.
+  private func elementAt(_ p: ElementAtParams, in session: LiveSession) async throws -> ElementAtResult {
+    let point = try globalPoint(p.x, p.y, in: session)
+    guard case .app(let scene) = try front(of: session) else { return ElementAtResult(element: nil) }
+    return try await passingOwnWindows {
+      ElementAtResult(element: try await self.offMain(session) { [indexer = self.indexer] in indexer.at(Point(point), in: scene) })
+    }
+  }
+
+  /// Something done to the element a ref names; false when the app was asked and had not answered. Through
+  /// Accessibility where the app takes it, since that needs no pointer and does not miss; by a click at its middle
+  /// or by the keys where it does not, held to every rule a click and the keys are. A password field, and a field
+  /// KOS typed a secret into, is pressed and focused but never set or typed into: keys.secret is the only way in.
+  private func elementAct(_ p: ElementActParams, in session: LiveSession) async throws -> Bool {
     if let stopped = interruption(for: session.id) { throw stopped }
     guard let ref = p.ref else {
       guard p.do == .pick else { throw DeviceError.badRequest("\(p.do.rawValue) needs a ref from your last look.") }
       return try await pickFromMenuBar(p.item, in: session)
     }
-    let target = try element(ref, expect: p.expect, in: session)
+    let (target, scene) = try await element(ref, expect: p.expect, in: session)
     guard target.enabled else { throw DeviceError.badRequest("\(target.said) is disabled.") }
+    let hands = ElementHands(tree)
     switch p.do {
     case .press:
-      try await press(target)
+      return try await press(target, in: session)
     case .focus:
-      try await focus(target)
+      try await focus(target, pid: scene.pid, in: session)
+      return true
     case .show:
-      guard await offMain({ [tree] in tree.show(target.element) }) else {
-        throw DeviceError.badRequest("\(target.said) cannot be scrolled to by its ref here. Scroll the screen instead.")
+      switch try await offMain(session, { hands.show(target) }) {
+      case .done: return true
+      case .unconfirmed: return false
+      case .byHand: throw DeviceError.badRequest("\(target.said) cannot be scrolled to by its ref here. Scroll the screen instead.")
       }
     case .set:
       let text = try target.taking(p.text)
-      if await offMain({ [tree] in tree.setValue(text, of: target.element) }) { return }
-      // An app that takes no value set from outside has it typed over what the field holds.
-      try await focus(target)
-      try await refuseKeys()
-      try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
+      if try await offMain(session, { hands.set(text, in: target) }) { return true }
+      // An app that takes no value set from outside has it typed over what the field holds, once the field has the keyboard.
+      try await typing(into: target, pid: scene.pid, in: session)
       try await injector.press(KeyCombo.parse("cmd+a"), times: 1)
       try await injector.type(Typing.steps(for: text))
+      return true
     case .type:
       let text = try target.taking(p.text)
-      try await focus(target)
-      try await refuseKeys()
-      try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
+      try await typing(into: target, pid: scene.pid, in: session)
       try await injector.type(Typing.steps(for: text))
+      return true
     case .pick:
-      try await pick(p.item, from: target, in: session)
+      return try await pick(p.item, from: target, pid: scene.pid, in: session)
     }
   }
 
   /// A press by the element's own action. While a field KOS typed a secret into has focus it is a click instead,
   /// which is held to what may be clicked meanwhile.
-  private func press(_ target: IndexTarget<AXUIElement>) async throws {
-    if !secrets.typedHasFocus(pid: Targets.frontmost()?.processIdentifier), tree.canPress(target.element) {
+  private func press(_ target: IndexTarget<AXUIElement>, in session: LiveSession) async throws -> Bool {
+    if !secrets.typedHasFocus(pid: Targets.frontmost()?.processIdentifier) {
       if let centre = target.centre?.cg { overlay.pointer(at: centre) }
-      if await offMain({ [tree] in tree.press(target.element) }) {
+      switch try await offMain(session, { [tree] in ElementHands(tree).press(target) }) {
+      case .done:
         if let centre = target.centre?.cg { overlay.ripple(at: centre) }
-        return
+        return true
+      case .unconfirmed:
+        return false
+      case .byHand:
+        break
       }
     }
     try await click(target)
+    return true
   }
 
-  private func focus(_ target: IndexTarget<AXUIElement>) async throws {
-    if await offMain({ [tree] in tree.focus(target.element) }) { return }
+  private func focus(_ target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws {
+    if try await offMain(session, { [tree] in ElementHands(tree).focus(target, pid: pid) }) { return }
     try await click(target)
   }
 
-  /// One plain click at the element's middle, as pointer.click makes it.
+  /// The keyboard put in a field and confirmed there, with every rule the keys are held to, before anything is typed:
+  /// an app may say yes to a focus it did not move, and what is typed would then land in whatever has it.
+  private func typing(into target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws {
+    try await focus(target, pid: pid, in: session)
+    try await refuseKeys()
+    try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
+    try await offMain(session) { [tree] in try ElementHands(tree).requireFocus(target, pid: pid) }
+  }
+
+  /// One plain click at the element's middle, as pointer.click makes it, once it is seen to be what is there.
   private func click(_ target: IndexTarget<AXUIElement>) async throws {
     let centre = try centre(of: target)
     try secrets.refuseClick(at: Point(centre), button: .left, count: 1, modifiers: [], pid: Targets.frontmost()?.processIdentifier)
     await overlay.clear([centre])
-    try await throughOwnWindows(at: [centre]) { [injector] in try await injector.click(at: centre, button: .left, count: 1, modifiers: []) }
+    try await throughOwnWindows(at: [centre], verify: { [indexer] in try Self.requireUncovered(target, indexer) }) { [injector] in
+      try await injector.click(at: centre, button: .left, count: 1, modifiers: [])
+    }
     overlay.ripple(at: centre)
   }
 
@@ -747,44 +813,51 @@ final class DeviceController {
   private static let menuWait = 6
 
   /// An item of the menu an element opens (a pop-up, a menu button): pressed open, then the item picked by name.
-  private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, in session: LiveSession) async throws {
+  private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> Bool {
     let names = MenuPath.names(item ?? "")
     guard !names.isEmpty else { throw DeviceError.badRequest("Name the item to pick, as it reads in the menu.") }
-    let scene = try actScene(session)
-    try await press(target)
+    // The press that opens a menu is often not answered until the menu closes: the menu is looked for either way.
+    _ = try await press(target, in: session)
     for _ in 0..<Self.menuWait {
       try await Task.sleep(for: Settle.beat * 3)
-      if let stopped = interruption(for: session.id) { throw stopped }
-      let roots = [target.element] + MenuPath.menus(under: tree.application(scene.pid), tree)
-      guard let found = roots.lazy.compactMap({ [tree] in MenuPath.find(names, under: $0, tree) }).first else { continue }
-      guard found.facts.enabled else { throw DeviceError.badRequest("“\(names.joined(separator: " > "))” is disabled.") }
-      _ = await offMain { [tree] in tree.press(found.element) }
-      return
+      let found = try await offMain(session) { [tree] in
+        ([target.element] + MenuPath.menus(under: tree.application(pid), tree)).lazy.compactMap { MenuPath.find(names, under: $0, tree) }.first
+      }
+      guard let found else { continue }
+      guard found.facts.enabled else { throw DeviceError.badRequest("That item of \(target.said) is disabled.") }
+      return try await offMain(session) { [tree] in try ElementHands(tree).pick(found.element) } == .done
     }
-    throw DeviceError(.stale, "\(target.said) shows no item “\(names.joined(separator: " > "))”. Its menu may be open: look again.")
+    throw DeviceError(.stale, "\(target.said) shows no such item. Its menu may be open: look again.")
   }
 
-  /// An item of the app's menu bar by its path, "File > Save As…". Never from the Apple menu, which is the Mac's own;
-  /// never while a field KOS typed a secret into has focus, when a menu could carry its text away.
-  private func pickFromMenuBar(_ item: String?, in session: LiveSession) async throws {
+  /// An item of the app's menu bar by its path, "File > Save As…". Never in a session given one window, which the
+  /// menu bar is outside of; never from the Apple menu, which is the Mac's own; never while a field KOS typed a
+  /// secret into has focus, when a menu could carry its text away.
+  private func pickFromMenuBar(_ item: String?, in session: LiveSession) async throws -> Bool {
     let names = MenuPath.names(item ?? "")
     guard !names.isEmpty else { throw DeviceError.badRequest("Name the menu item by its path, as in File > Save.") }
+    if case .window = session.target {
+      throw DeviceError(.target, "This session was given one window, and the menu bar is outside it. Use the window's own controls.")
+    }
     if MenuPath.isSystem(names) { throw DeviceError(.target, "The Apple menu is this Mac's own; KOS picks nothing from it.") }
     let scene = try actScene(session)
     if secrets.typedHasFocus(pid: Targets.frontmost()?.processIdentifier) {
       throw DeviceError(.secretField, "KOS typed a secret into the field with focus; it picks no menu item meanwhile.")
     }
-    let path = names.joined(separator: " > ")
-    guard let bar = tree.element(kAXMenuBarAttribute, of: tree.application(scene.pid)), let found = MenuPath.find(names, under: bar, tree) else {
-      throw DeviceError.badRequest("There is no menu item “\(path)” in the app in front.")
+    let found = try await offMain(session) { [tree] in
+      tree.element(kAXMenuBarAttribute, of: tree.application(scene.pid)).flatMap { MenuPath.find(names, under: $0, tree) }
     }
-    guard found.facts.enabled else { throw DeviceError.badRequest("“\(path)” is disabled.") }
-    _ = await offMain { [tree] in tree.press(found.element) }
+    guard let found else { throw DeviceError.badRequest("There is no such menu item in the app in front.") }
+    guard found.facts.enabled else { throw DeviceError.badRequest("That menu item is disabled.") }
+    return try await offMain(session) { [tree] in try ElementHands(tree).pick(found.element) } == .done
   }
 
-  /// An Accessibility action made away from the main thread: an app may not answer until the sheet it opens closes.
-  private func offMain(_ act: @escaping @Sendable () -> Bool) async -> Bool {
-    await Task.detached(priority: .userInitiated, operation: act).value
+  /// Accessibility asked away from the main thread, so an app slow to answer holds neither this Mac's windows nor the
+  /// owner's Stop; and the session checked again after, since either may have come meanwhile.
+  private func offMain<T>(_ session: LiveSession, _ work: @escaping @Sendable () throws -> T) async throws -> T {
+    let result = await Task.detached(priority: .userInitiated) { Result { try work() } }.value
+    if let stopped = interruption(for: session.id) { throw stopped }
+    return try result.get()
   }
 
   /// A yes or no set from inside a closure, read after it.
@@ -850,7 +923,18 @@ final class DeviceController {
   /// Counted, so one call ending never lets the windows back while another is still passing through; and limited in
   /// time, so a call that hangs never leaves the chat window letting clicks through. Each point the action presses
   /// at is checked once they let it through, so only what is under them counts.
-  private func throughOwnWindows(at points: [CGPoint], _ act: @escaping @Sendable () async throws -> Void) async throws {
+  /// `verify`: what must still be true of what is under the point (what KOS judged to be there), asked once the
+  /// windows let the pointer through, away from the main thread.
+  private func throughOwnWindows(at points: [CGPoint], verify: @escaping @Sendable () throws -> Void = {}, _ act: @escaping @Sendable () async throws -> Void) async throws {
+    try await passingOwnWindows {
+      for point in points { try self.refuseLanding(at: point) }
+      try await Task.detached(priority: .userInitiated, operation: verify).value
+      try await Deadline.run(seconds: Self.pointerLimit, timedOut: { DeviceError(.internal, "The pointer did not finish in time.") }, act)
+    }
+  }
+
+  /// Runs `work` while KOS for Mac's own windows let the pointer through, and what is asked about a point sees past them.
+  private func passingOwnWindows<T>(_ work: () async throws -> T) async throws -> T {
     passingThrough += 1
     if passingThrough == 1 {
       overlay.letThrough(true)
@@ -863,8 +947,7 @@ final class DeviceController {
         letThrough?(false)
       }
     }
-    for point in points { try refuseLanding(at: point) }
-    try await Deadline.run(seconds: Self.pointerLimit, timedOut: { DeviceError(.internal, "The pointer did not finish in time.") }, act)
+    return try await work()
   }
 
   /// Whether KOS for Mac itself has the keyboard or the screen's attention: one of its windows is key or modal, it is
