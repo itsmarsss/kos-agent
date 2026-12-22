@@ -159,12 +159,17 @@ export function daysOf<T extends Dated>(item: T, zone: string): { first: Day; la
 /** Items by each day shown, in the feed's order. */
 export function itemsByDay<T extends Dated>(items: readonly T[], days: readonly Day[], zone: string): Map<Day, T[]> {
   const byDay = new Map<Day, T[]>(days.map((d) => [d, []]));
+  // Each item's first day and start read once: a month of many schedules is thousands of items, each sorted against many.
+  const firsts = new Map<T, Day>();
+  const starts = new Map<T, number>();
   for (const item of items) {
     const { first, last } = daysOf(item, zone);
+    firsts.set(item, first);
+    starts.set(item, Date.parse(item.start));
     for (const day of days) if (daysBetween(first, day) >= 0 && daysBetween(day, last) >= 0) byDay.get(day)!.push(item);
   }
   // On each day, what lasts all day first, then what goes on from the day before, then by the clock.
-  const rank = (item: T, day: Day): number => (item.allDay ? 0 : daysOf(item, zone).first !== day ? 1 : 2);
-  for (const [day, list] of byDay) list.sort((a, b) => rank(a, day) - rank(b, day) || Date.parse(a.start) - Date.parse(b.start));
+  const rank = (item: T, day: Day): number => (item.allDay ? 0 : firsts.get(item) !== day ? 1 : 2);
+  for (const [day, list] of byDay) list.sort((a, b) => rank(a, day) - rank(b, day) || starts.get(a)! - starts.get(b)!);
   return byDay;
 }

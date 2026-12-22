@@ -297,10 +297,10 @@
     height: var(--control-h-sm);
   }
   /* In :where(), so a control placed absolutely keeps its place: it is the box for its ::after either way. */
-  :where(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .list-page, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
+  :where(.btn, .chips button, .status-chip--opens, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .list-page, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button) {
     position: relative;
   }
-  :is(.btn, .chips button, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .list-page, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
+  :is(.btn, .chips button, .status-chip--opens, .mode-chip button, .mode-menu-spans button, .icon-btn:not(.icon-btn--bare), button.list-row-lead, .list-page, .sheet-composer-bar :is(.sel-button, .recall-chip, .send), :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button)::after {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -313,8 +313,8 @@
   .sheet-composer-bar :is(.sel-button, .recall-chip) {
     overflow: visible;
   }
-  /* A list's filters and the calendar's sources: one row that scrolls sideways, not two. */
-  :is(.list-filter-bar, .cal-legend) > .chips {
+  /* A list's filters: one row that scrolls sideways, not two. */
+  .list-filter-bar > .chips {
     flex: 1 1 100%;
     flex-wrap: nowrap;
     min-width: 0;
@@ -322,13 +322,9 @@
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
-  :is(.list-filter-bar, .cal-legend) > .chips > button {
+  .list-filter-bar > .chips > button {
     flex: none;
     white-space: nowrap;
-  }
-  /* The accounts' line under the sources: its link's box clear of theirs. */
-  .cal-legend {
-    row-gap: 1.5rem;
   }
   /* A status tile's detail wraps rather than clip its link's box. */
   .status-tile-detail {
@@ -336,10 +332,14 @@
     overflow: visible;
   }
   /* A strip that scrolls sideways clips what overhangs it: room for the boxes, taken back by as much margin. */
-  :is(.list-filter-bar, .cal-legend) > .chips,
+  .list-filter-bar > .chips,
   .chips--scroll {
     padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
     margin-block: calc((var(--control-h-sm) - var(--tap)) / 2);
+  }
+  /* The calendar's accounts at the row's tail: room for their boxes in the row, so none reaches into the week strip under it. */
+  .cal-page .list-filter-tail {
+    padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
   }
   /* The composer's row: bare glyphs a finger wide and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. Over the field, so the field does not take the top of their boxes. */
   .composer-box .sheet-composer-bar {

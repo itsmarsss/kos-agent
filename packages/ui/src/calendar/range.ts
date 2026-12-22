@@ -61,9 +61,9 @@ export function rangeOf(view: CalView, anchor: Day, narrow = false): ViewRange {
   return { from, to, days };
 }
 
-/** The anchor one step back (-1) or on (1): a day, a week, a month, or the list's length. */
+/** The anchor one step back (-1) or on (1): a day, a week, a month, or the list's length; a phone's list a week, as its week strip does. */
 export function stepAnchor(view: CalView, anchor: Day, dir: -1 | 1, narrow = false): Day {
-  const step = { day: () => addDays(anchor, dir), week: () => addDays(anchor, (narrow ? NARROW_WEEK_DAYS : 7) * dir), month: () => addMonths(anchor, dir), agenda: () => addDays(anchor, AGENDA_DAYS * dir) };
+  const step = { day: () => addDays(anchor, dir), week: () => addDays(anchor, (narrow ? NARROW_WEEK_DAYS : 7) * dir), month: () => addMonths(anchor, dir), agenda: () => addDays(anchor, (narrow ? 7 : AGENDA_DAYS) * dir) };
   return clampDay(step[view]());
 }
 
@@ -106,10 +106,10 @@ function withoutYears(parts: Intl.DateTimeRangeFormatPart[]): string {
   return parts.filter((_, i) => !drop.has(i)).map((p) => p.value).join("");
 }
 
-/** The span in the fewest words, for a phone's bar: "Dec 16", "Dec 14 – 20", "Dec 2026". */
+/** The span in the fewest words, for a phone's bar: "Dec 16", "Dec 14 – 20", "Dec 2026"; a phone's list its month, its week strip saying the days. */
 export function shortTitleOf(view: CalView, anchor: Day, narrow = false): string {
   const range = rangeOf(view, anchor, narrow);
-  switch (view) {
+  switch (view === "agenda" && narrow ? "month" : view) {
     case "day":
       return fmt("short-day", { day: "numeric", month: "short" }).format(dateOf(anchor));
     case "month":
