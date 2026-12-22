@@ -513,14 +513,19 @@ function useStuck(bar: RefObject<HTMLElement | null>): boolean {
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
-    // The box that scrolls it is found on each read: a phone's row page moves from floating over its list to the window's.
+    // The page's own scroller, while it scrolls: a phone's row page floats in a box of its own only while it moves, and is the window's at rest.
+    const own = scrollerOf(el);
     const read = (): void => {
-      const scroller = scrollerOf(el);
-      setStuck((scroller ? scroller.scrollTop : window.scrollY) > 0);
+      const box = own && own.isConnected && /auto|scroll/.test(getComputedStyle(own).overflowY) ? own : null;
+      setStuck((box ? box.scrollTop : window.scrollY) > 0);
     };
     read();
-    window.addEventListener("scroll", read, { passive: true, capture: true });
-    return () => window.removeEventListener("scroll", read, { capture: true });
+    own?.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("scroll", read, { passive: true });
+    return () => {
+      own?.removeEventListener("scroll", read);
+      window.removeEventListener("scroll", read);
+    };
   }, [bar]);
   return stuck;
 }
