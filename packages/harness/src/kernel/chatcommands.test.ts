@@ -74,8 +74,8 @@ describe("parseChatCommand", () => {
 
 describe("resolveConversation", () => {
   const list = [
-    { id: "a", title: "Budget review", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null },
-    { id: "b", title: "Shoot plan", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null },
+    { id: "a", title: "Budget review", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null, settingsVersion: 0 },
+    { id: "b", title: "Shoot plan", userId: "o", channel: null, createdAt: 0, updatedAt: 0, archived: false, brief: null, toolAllow: null, projectSlug: null, role: null, readAt: null, titledBy: null, settingsVersion: 0 },
   ];
 
   it("prefers the listed position", () => {

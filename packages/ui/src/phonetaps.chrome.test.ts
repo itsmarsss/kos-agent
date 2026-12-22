@@ -37,6 +37,26 @@ const CLOCK = `(() => {
   globalThis.Date = Pinned;
 })();`;
 
+/**
+ * Opens a chat's Configure sheet from its ⋯ and does `then` in it. A sheet
+ * scrolls, and a control its foot cuts through is a box under 44 by where
+ * the scroll happens to stop, not by how it is drawn: the body is moved
+ * (`way` 1 down, -1 up) until the foot cuts through none.
+ */
+const CONFIGURE = `async (then, way) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector('.page-bar [aria-label="More"]')?.click();
+  await wait(300);
+  [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Configure"))?.click();
+  await wait(150);
+  then();
+  await wait(100);
+  const body = document.querySelector(".chatcfg-drawer .drawer-body");
+  const foot = body.getBoundingClientRect().bottom;
+  const cut = [...body.querySelectorAll('button, [role="switch"]')].map((e) => e.getBoundingClientRect()).find((r) => r.top - 6 < foot && r.bottom + 6 > foot);
+  if (cut) body.scrollTop += way > 0 ? cut.bottom + 8 - foot : cut.top - 8 - foot;
+}`;
+
 const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a blob's pane", "/blobs", `document.querySelector('[data-row-id="recap"] [data-row-main]')?.click()`],
@@ -48,6 +68,8 @@ const ROUTES: Array<[string, string, string?]> = [
   ["the vault's card", "/secrets", `document.querySelector(".page-bar .status-chip--opens")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+  ["a chat's Configure sheet", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .chips button")].find((e) => e.textContent === "Auto")?.click(), 1)`],
+  ["the sheet's tools", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .list-pane-section")].find((e) => e.getAttribute("aria-label") === "Tools")?.scrollIntoView({ block: "start" }), -1)`],
   ["a panel's All over its first row", "/home", `document.querySelector('[aria-label="All of Chats"]')?.scrollIntoView({ block: "center" })`],
   ["the Overview's rows", "/home", `[...document.querySelectorAll(".panel-row")].at(-1)?.scrollIntoView({ block: "center" })`],
   ["a schedule's drawer", "/schedule/kos.backup"],

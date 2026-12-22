@@ -87,6 +87,56 @@ describe("ConversationStore", () => {
     expect(upgraded.get(made.id)?.readAt).toBe(made.updatedAt);
   });
 
+  it("gives a workspace from before settings had a version the column, every chat at 0, its rows kept", () => {
+    const made = store.create({ userId: "owner", title: "Old", brief: "Say less.", toolAllow: ["files"] });
+    ws.db.exec(`ALTER TABLE conversations DROP COLUMN settings_version`);
+    expect((ws.db.prepare(`PRAGMA table_info(conversations)`).all() as { name: string }[]).some((c) => c.name === "settings_version")).toBe(false);
+    const upgraded = new ConversationStore(ws.db, () => clock);
+    expect(upgraded.get(made.id)).toMatchObject({ title: "Old", brief: "Say less.", toolAllow: ["files"], settingsVersion: 0 });
+    // Opened again, the column is there and is left alone.
+    upgraded.rename(made.id, "New");
+    expect(new ConversationStore(ws.db, () => clock).get(made.id)?.settingsVersion).toBe(1);
+  });
+
+  it("moves a chat's settings version on every write to its name, brief or scope, and on no other", () => {
+    const id = store.create({ userId: "owner" }).id;
+    const version = (): number => store.get(id)!.settingsVersion;
+    expect(version()).toBe(0);
+    store.rename(id, "Named");
+    expect(version()).toBe(1);
+    store.configure(id, { brief: "Short answers." });
+    store.configure(id, { toolAllow: [] });
+    expect(version()).toBe(3);
+    store.setBrief(id, "Shorter.");
+    expect(version()).toBe(4);
+    store.bumpSettings(id);
+    expect(version()).toBe(5);
+    // Reading it, a message in it, archiving and moving it are not settings.
+    store.markRead(id);
+    store.touch(id, "hello");
+    store.setArchived(id, true);
+    store.moveToProject(id, "garden");
+    expect(version()).toBe(5);
+    // A title adopted from the first message is a write to the name.
+    const fresh = store.create({ userId: "owner" }).id;
+    store.touch(fresh, "Plan the garden");
+    expect(store.get(fresh)!.settingsVersion).toBe(1);
+    store.touch(fresh, "and again");
+    expect(store.get(fresh)!.settingsVersion).toBe(1);
+  });
+
+  it("writes several changes as one, or on a throw none of them", () => {
+    const id = store.create({ userId: "owner", title: "Kept" }).id;
+    expect(() =>
+      store.atomically(() => {
+        store.rename(id, "Half");
+        store.configure(id, { toolAllow: [] });
+        throw new Error("refused late");
+      }),
+    ).toThrow("refused late");
+    expect(store.get(id)).toMatchObject({ title: "Kept", toolAllow: null, settingsVersion: 0 });
+  });
+
   it("moves a conversation into a project and out again", () => {
     const made = store.create({ userId: "owner", title: "Fix: Nightly" });
     expect(store.moveToProject(made.id, "maintenance")?.projectSlug).toBe("maintenance");

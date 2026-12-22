@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentEditor } from "./AgentEditor.js";
-import { groupsOf, ToolPicker } from "./ToolPicker.js";
+import { groupsOf, scopeWords, ToolPicker, type ToolsRead } from "./ToolPicker.js";
 
 const TOOLS = [
   { name: "files.read", description: "" },
@@ -83,14 +83,49 @@ describe("the tool picker", () => {
     ]);
   });
 
-  it("switches a whole group off from the full toolkit, and shows the families only under Advanced", () => {
+  const read = (over: Partial<ToolsRead> = {}): ToolsRead => ({ tools: TOOLS, failed: false, retry: () => undefined, ...over });
+
+  it("says a scope in a word or two", () => {
+    const families = ["browser", "files", "memory", "mcp", "search"];
+    expect(scopeWords(null, families)).toBe("Everything");
+    expect(scopeWords([], families)).toBe("None");
+    expect(scopeWords(["files", "memory"], families)).toBe("2 of 4 groups");
+  });
+
+  it("switches a whole group off from the full toolkit, and shows the families only under Tool families", () => {
     const onChange = vi.fn();
-    render(<ToolPicker tools={TOOLS} allow={null} onChange={onChange} />);
+    render(<ToolPicker read={read()} allow={null} onChange={onChange} />);
     expect(screen.queryByText("files")).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Files and folders" }));
     expect(onChange).toHaveBeenCalledWith(["browser", "mcp", "memory"]);
-    fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Tool families" }));
     expect(screen.getByText("files")).toBeTruthy();
     expect(screen.getByText("Read a file, List files")).toBeTruthy();
+  });
+
+  it("offers the two named scopes, the one in force pressed, and says a group that is partly on", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ToolPicker read={read()} allow={null} onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "Everything" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    rerender(<ToolPicker read={read()} allow={["files"]} onChange={onChange} />);
+    expect(screen.getByRole("button", { name: "Everything" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "None" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Files and folders" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("holds the rows' room while the tools are read, and offers a retry when the read fails", () => {
+    const retry = vi.fn();
+    const { rerender } = render(<ToolPicker read={read({ tools: null })} allow={null} onChange={() => undefined} />);
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByLabelText("Reading the tools").getAttribute("aria-busy")).toBe("true");
+    rerender(<ToolPicker read={read({ tools: null, failed: true, retry })} allow={null} onChange={() => undefined} />);
+    expect(screen.getByRole("alert").textContent).toContain("The tools could not be read.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
   });
 });

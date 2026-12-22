@@ -3335,29 +3335,47 @@ li:hover .chats-more,
 }
 
 
-/* —— per-chat configuration —— */
-.chatcfg {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  padding: 0.9rem 1rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel-2);
+/* —— a chat's Configure sheet (ChatConfig.tsx) ——
+   A drawer of sections, each the pane's (a small caps label, what is in
+   force at its right), hairlines between them and none round them. */
+.drawer.chatcfg-drawer { width: min(30rem, 100vw); }
+.chatcfg-drawer > .drawer-body { padding: 0; }
+/* Its fields as one set, held while a save is on its way: a fieldset drawn as nothing. */
+.chatcfg-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.chatcfg-fields:disabled { opacity: 0.6; }
+.chatcfg .list-pane-section:last-child { border-bottom: 0; }
+.chatcfg .list-pane-section-head { justify-content: flex-start; min-height: var(--control-h-sm); }
+.chatcfg .list-pane-section-head > .label { flex: none; }
+/* What is in force, cut before it crowds the label; Reset keeps its width. */
+.chatcfg-now { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; flex: 1; min-width: 0; }
+.chatcfg-now-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
+.chatcfg-now > .btn { flex: none; margin-right: -0.5rem; }
+/* A setting's row inside a section, which is its inset already. */
+.chatcfg .setting-row { padding-inline: 0; padding-block: 0.15rem; min-height: var(--control-h); }
+.chatcfg .setting-row + .setting-row { border-top: 0; }
+.chatcfg-hint { margin: 0; }
+.chatcfg-link { align-self: flex-start; font-size: var(--text-sm); }
+.chatcfg-brief { resize: vertical; min-height: 5rem; line-height: 1.45; }
+/* A name the host will not change: read, not typed into. */
+.chatcfg .kos-input:read-only { color: var(--muted); background: var(--panel-2); }
+.chatcfg .kos-input:read-only:focus { border-color: var(--line-strong); box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px; }
+.chatcfg-defaults { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--control-h); }
+.chatcfg-defaults-words { min-width: 0; color: var(--muted); font-size: var(--text-base); overflow-wrap: anywhere; }
+/* The foot: why a save failed over it, and what a save will change beside its buttons. */
+.chatcfg-foot { border-top: 1px solid var(--line); }
+.chatcfg-foot > .sheet-foot { border-top: 0; }
+.chatcfg-error { margin: 0; padding: 0.6rem var(--sheet-x, 1.1rem) 0; }
+/* What changed elsewhere under the draft: a warning to read before the next press, on the warn's tint. */
+.chatcfg-elsewhere { margin: 0.6rem var(--sheet-x, 1.1rem) 0; padding: 0.45rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }
+/* What a save will change on a line of its own over the buttons, which keep their row: it names each thing added, and runs long. */
+.chatcfg-foot .sheet-foot { flex-wrap: wrap; }
+.chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
+.chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }
+.chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); }
+  .chatcfg .setting-row:has(.switch) { padding-right: 2px; }
 }
-.chatcfg-textarea {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  padding: 0.5rem 0.6rem;
-  font: inherit;
-  font-size: var(--text-lg);
-  resize: vertical;
-}
-.chatcfg-textarea:focus { outline: none; border-color: var(--accent); }
-.chatcfg-tools { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-
-.chatcfg-reset { align-self: flex-start; padding-left: 0; }
 
 /* —— modal —— */
 .modal-backdrop {
@@ -3394,11 +3412,8 @@ li:hover .chats-more,
    otherwise, so a tall body pushed the footer off the screen instead of
    scrolling. */
 .modal-body { overflow-y: auto; min-height: 0; padding: 1rem var(--sheet-x, 1.1rem) var(--sheet-x, 1.1rem); }
-/* Except where the content already brings its own. */
-.modal-body .chatcfg { border-bottom: 0; background: transparent; padding: 0; }
 .modal-body > .settings { padding: 0; }
 
-.chatcfg-presets { display: flex; gap: 0.3rem; margin-top: 0.2rem; }
 
 /* A queued call is not a failure and not a success; it is waiting on you. */
 .toolcall.is-queued { border-color: rgba(230, 184, 77, 0.45); }
@@ -4664,29 +4679,28 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .insp-facts dt { color: var(--faint); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; }
 .insp-facts dd { margin: 0.1rem 0 0; font-size: var(--text-base); overflow-wrap: anywhere; }
 
-/* Choosing a scope: what each family lets the chat do, not just its name. */
+/* Choosing a scope: a group to a row, its switch at the right, as every setting's. */
 .toolpick {
   display: flex;
   flex-direction: column;
-  max-height: 17rem;
-  overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   background: var(--bg);
 }
-/* A switch row: the words at the left, the switch at the right, as every setting's. */
 .toolpick-row {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.5rem 0.7rem;
+  min-height: var(--tap, 2.75rem);
+  box-sizing: border-box;
+  padding: 0.3rem 0.7rem;
   border-bottom: 1px solid var(--line);
 }
 .toolpick-row:last-child { border-bottom: 0; }
 .toolpick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .toolpick-name { font-family: var(--mono); font-size: var(--text-base); }
 .toolpick-row:not(.is-on) .toolpick-name { color: var(--faint); }
-.toolpick-name--plain { font-family: inherit; font-weight: 600; }
+.toolpick-name--plain { flex: 1; min-width: 0; font-family: inherit; font-weight: 500; }
 .toolpick-tools {
   color: var(--faint);
   font-size: var(--text-sm);
@@ -6551,10 +6565,15 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .face-editor-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 1.6rem; }
 /* The Files page shows the preview window's body in place: the page's width, the page's height. */
 
-.toolpick-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
-/* On a phone the blob's form scrolls as one: its tools grow to their length rather than a box inside it that holds the thumb. */
-@media (max-width: 640px) { .agent-editor .toolpick { max-height: none; overflow: visible; } }
-.toolpick-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.toolpick-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
+.toolpick-wrap > .sched-toggle { align-self: flex-start; }
+.toolpick-failed { margin: 0; }
+/* On a phone the rows run flush in their sheet: no box, hairlines from the words. */
+@media (max-width: 640px) {
+  .toolpick { border: 0; border-radius: 0; background: none; }
+  /* 2 px at the row's end: a switch's 44 px box, 12 past its drawing, stays inside a sheet whose sides are 10. */
+  .toolpick-row { padding-inline: 0 2px; }
+}
 /* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
 @media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
 
