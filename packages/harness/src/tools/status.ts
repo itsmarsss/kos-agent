@@ -214,7 +214,8 @@ export function createStatusModule(deps: StatusToolDeps): KosModule {
           description:
             "KOS's own health over the last hours (24 unless said, at most 168): runs by kind with how many went ok and how many failed, " +
             "each failed scheduled job with its id, name, time and the first line of its error; pending approvals, how many and the oldest one's tool and age; " +
-            "and tokens per provider:model with the estimated cost at the owner's rates (null for a model with no rate), plus a total. " +
+            "and tokens per provider:model with its cost, priced call by call: the provider's own figure where it gave one, else the owner's rate; " +
+            "a call with neither is counted in unpricedCalls and left out of costUSD (null for a model with no call priced), so a total with unpricedCalls above 0 is partial. " +
             "Use it for anything about failed runs, waiting approvals or what KOS has spent; KOS's own tables are not reachable through sql.",
           inputSchema: {
             type: "object",
