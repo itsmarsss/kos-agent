@@ -213,3 +213,14 @@ export function ratesFrom(kept: Readonly<Record<string, ModelRate>>, drafts: Rea
   }
   return out;
 }
+
+/** Whether two sets of rates say the same, whatever order their keys came in. */
+export function sameRates(a: Readonly<Record<string, ModelRate>>, b: Readonly<Record<string, ModelRate>>): boolean {
+  const flat = (r: Readonly<Record<string, ModelRate>>): string =>
+    JSON.stringify(
+      Object.keys(r)
+        .sort()
+        .map((k) => [k, Object.entries(r[k]!).sort(([x], [y]) => x.localeCompare(y))]),
+    );
+  return flat(a) === flat(b);
+}

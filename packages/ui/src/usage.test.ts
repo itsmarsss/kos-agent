@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ModelSpend, SpendRead } from "./api.js";
-import { chartOf, changeWords, draftState, headline, jobCostWords, measureOf, rankModels, rateModels, ratesFrom, slotOf, unpricedWords } from "./usage.js";
+import { chartOf, changeWords, draftState, headline, jobCostWords, measureOf, rankModels, rateModels, ratesFrom, sameRates, slotOf, unpricedWords } from "./usage.js";
 
 const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, ...over });
 
@@ -94,6 +94,11 @@ describe("rates as typed", () => {
       expect(draftState(d)).toBe("partial");
       expect(ratesFrom(kept, { "openai:large": d })).toEqual(kept);
     }
+  });
+
+  it("knows a set of rates typed back as it was, whatever the order of its keys", () => {
+    expect(sameRates(ratesFrom(kept, { "openai:large": { input: "3", output: "15", window: "200000" } }), kept)).toBe(true);
+    expect(sameRates(ratesFrom(kept, { "openai:large": { input: "3", output: "14", window: "200000" } }), kept)).toBe(false);
   });
 
   it("lists the models that ran, then those with a rate kept", () => {

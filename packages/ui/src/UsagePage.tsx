@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 
 import { api, type ModelRate, type SpendRead } from "./api.js";
 import { SpendPanel } from "./SpendPanel.js";
-import { draftOf, draftState, measureOf, RANGES, rankModels, rateModels, ratesFrom, type Range, type RateDraft, type RateModel } from "./usage.js";
+import { draftOf, draftState, measureOf, RANGES, rankModels, rateModels, ratesFrom, sameRates, type Range, type RateDraft, type RateModel } from "./usage.js";
 
 /** How long typing rests before a rate is saved. */
 const SAVE_MS = 600;
@@ -102,9 +102,12 @@ function RatesPane({ models, kept, onSaved, onClose }: { models: readonly RateMo
     const next = pending.current;
     if (!next) return;
     pending.current = null;
+    const rates = ratesFrom(latest.current.kept, next);
+    // Half typed changes nothing kept, so nothing is written.
+    if (sameRates(rates, latest.current.kept)) return;
     const mine = ++saves.current;
     setStatus("saving");
-    api.saveRates(ratesFrom(latest.current.kept, next)).then(
+    api.saveRates(rates).then(
       () => {
         if (mine === saves.current) setStatus("saved");
         latest.current.onSaved();
