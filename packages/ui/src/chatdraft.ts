@@ -78,14 +78,24 @@ export function modeWords(mode: DraftMode, now: number): string {
   return mode.span === "kept" ? modeLabel(modeOf(mode, now), now) : SPAN_WORDS[mode.span];
 }
 
+type AutoMode = Extract<DraftMode, { mode: "auto" }>;
+
+/** When a span that ends by the clock ends. */
+const clockEnd = (mode: AutoMode, now: number): number => (mode.span === "kept" ? (mode.until ?? 0) : (untilOf(mode.span as "1h" | "8h", now) as number));
+
 /**
- * When Auto would end, to tell a longer span from a shorter one: this task
- * before any clock time, until off after them all.
+ * Whether Auto as `next` may last longer than as `was`. Until off is longer
+ * than anything, and nothing is longer than it. Two clock times are told
+ * apart by when they end. This task against a clock time cannot be told: a
+ * task may outlast the hour or end in a minute, so either way round it may
+ * last longer, and is not counted as shorter.
  */
-function autoEnd(mode: Extract<DraftMode, { mode: "auto" }>, now: number): number {
-  if (mode.span === "off") return Number.POSITIVE_INFINITY;
-  if (mode.span === "task") return 0;
-  return mode.span === "kept" ? (mode.until ?? 0) : (untilOf(mode.span, now) as number);
+function lastsLonger(was: AutoMode, next: AutoMode, now: number): boolean {
+  if (was.span === next.span && was.until === next.until) return false;
+  if (was.span === "off") return false;
+  if (next.span === "off") return true;
+  if (was.span === "task" || next.span === "task") return true;
+  return clockEnd(next, now) > clockEnd(was, now);
 }
 
 const sameList = (a: readonly string[] | null, b: readonly string[] | null): boolean => (a === null || b === null ? a === b : a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n"));
@@ -127,10 +137,11 @@ export interface ConfigSay {
 
 /**
  * Each thing a save would let the chat do that it may not now, in words:
- * tool groups or families added, Auto set, Auto lasting longer, sessions
- * started too. None, and the save only narrows or changes words: a shorter
- * span, sessions off, tools taken away, a name, a brief, a model. A save
- * with any says Allow.
+ * tool groups or families added, Auto set, Auto that may last longer
+ * (`lastsLonger`), sessions started too. None, and the save only narrows or
+ * changes words: a clock time sooner than the one before, anything after
+ * until off, sessions off, tools taken away, a name, a brief, a model. A
+ * save with any says Allow.
  */
 export function widenings(base: ConfigDraft, draft: ConfigDraft, say: Pick<ConfigSay, "adds">, now: number): string[] {
   const out: string[] = [];
@@ -142,7 +153,7 @@ export function widenings(base: ConfigDraft, draft: ConfigDraft, say: Pick<Confi
   }
   if (draft.mode.mode === "auto") {
     if (base.mode.mode === "ask") out.push("Auto");
-    else if (autoEnd(draft.mode, now) > autoEnd(base.mode, now)) out.push("longer");
+    else if (lastsLonger(base.mode, draft.mode, now)) out.push("may last longer");
     if (draft.mode.sessions && !(base.mode.mode === "auto" && base.mode.sessions)) out.push(AUTO_SESSIONS.label);
   }
   return out;
@@ -153,14 +164,14 @@ export function widens(base: ConfigDraft, draft: ConfigDraft, now: number): bool
   return widenings(base, draft, { adds: () => [] }, now).length > 0;
 }
 
-/** The mode a save would set, with what of it is more than before: "Auto · 8 hours (longer), Start sessions too". */
+/** The mode a save would set, with what of it is more than before: "Auto · 8 hours (may last longer), Start sessions too". */
 function modeChangeWords(base: ConfigDraft, draft: ConfigDraft, now: number): string {
   const { mode } = draft;
   if (mode.mode === "ask") return "Ask";
-  const longer = base.mode.mode === "auto" && autoEnd(mode, now) > autoEnd(base.mode, now);
+  const longer = base.mode.mode === "auto" && lastsLonger(base.mode, mode, now);
   const was = base.mode.mode === "auto" && base.mode.sessions;
   const sessions = mode.sessions ? `, ${AUTO_SESSIONS.label}` : was ? ", no sessions" : "";
-  return `${modeWords(mode, now)}${longer ? " (longer)" : ""}${sessions}`;
+  return `${modeWords(mode, now)}${longer ? " (may last longer)" : ""}${sessions}`;
 }
 
 /** What a Save would change, in a line, each thing it adds named: "Name: Flour order; Mode: Auto · 1 hour; Tools: 5 of 9 groups, adds Run code". */

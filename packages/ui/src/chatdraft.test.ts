@@ -93,11 +93,17 @@ describe("what lets a chat do more", () => {
     expect(widenings(base, inAuto(auto("task")), say, NOW)).toEqual(["Auto"]);
     expect(widenings(base, inAuto(auto("1h", true)), say, NOW)).toEqual(["Auto", "Start sessions too"]);
     const hour = inAuto(auto("kept", false, NOW + HOUR));
-    expect(widenings(hour, inAuto(auto("8h")), say, NOW)).toEqual(["longer"]);
-    expect(widenings(hour, inAuto(auto("off")), say, NOW)).toEqual(["longer"]);
+    expect(widenings(hour, inAuto(auto("8h")), say, NOW)).toEqual(["may last longer"]);
+    expect(widenings(hour, inAuto(auto("off")), say, NOW)).toEqual(["may last longer"]);
     expect(widenings(hour, inAuto(auto("kept", true, NOW + HOUR)), say, NOW)).toEqual(["Start sessions too"]);
-    // Shorter, or the same with less: no Allow.
-    expect(widens(hour, inAuto(auto("task")), NOW)).toBe(false);
+    // This task against a clock time cannot be told apart: a task may outlast the hour. Either way round asks.
+    expect(widenings(hour, inAuto(auto("task")), say, NOW)).toEqual(["may last longer"]);
+    expect(widenings(inAuto(auto("task")), inAuto(auto("1h")), say, NOW)).toEqual(["may last longer"]);
+    expect(widens(inAuto(auto("kept", false, NOW + 600_000)), inAuto(auto("task")), NOW)).toBe(true);
+    expect(widens(inAuto(auto("task")), inAuto(auto("off")), NOW)).toBe(true);
+    expect(widens(inAuto(auto("task")), inAuto(auto("task")), NOW)).toBe(false);
+    // Clearly shorter, or the same with less: no Allow.
+    expect(widens(inAuto(auto("off")), inAuto(auto("task")), NOW)).toBe(false);
     expect(widens(inAuto(auto("off")), inAuto(auto("8h")), NOW)).toBe(false);
     expect(widens(inAuto(auto("off", true)), inAuto(auto("off")), NOW)).toBe(false);
     expect(widens(inAuto(auto("kept", false, NOW + 2 * HOUR)), inAuto(auto("1h")), NOW)).toBe(false);
@@ -119,7 +125,8 @@ describe("what lets a chat do more", () => {
     const on = inAuto(auto("off"));
     expect(changeWords(on, inAuto(auto("off", true)), say, NOW)).toBe("Mode: Auto · until off, Start sessions too");
     expect(changeWords(inAuto(auto("off", true)), on, say, NOW)).toBe("Mode: Auto · until off, no sessions");
-    expect(changeWords(inAuto(auto("kept", false, NOW + HOUR)), inAuto(auto("8h")), say, NOW)).toBe("Mode: Auto · 8 hours (longer)");
+    expect(changeWords(inAuto(auto("kept", false, NOW + HOUR)), inAuto(auto("8h")), say, NOW)).toBe("Mode: Auto · 8 hours (may last longer)");
+    expect(changeWords(inAuto(auto("kept", false, NOW + HOUR)), inAuto(auto("task")), say, NOW)).toBe("Mode: Auto · this task (may last longer)");
     // A family inside a group already on: the count of groups does not move, the line does.
     const some = { ...base, tools: ["files", "http", "shell"] };
     expect(changeWords(some, { ...some, tools: ["files", "http", "shell", "danger"] }, say, NOW)).toBe("Tools: 3 of 4 groups, adds danger in Run code");
