@@ -147,6 +147,28 @@ describe("dragToShut", () => {
     expect(dim.style.filter).toBe("");
   });
 
+  it("still shuts on a pull after a search was typed, and not once a part of it says it changed", () => {
+    const { sheet, body } = sheetWith();
+    const search = document.createElement("input");
+    search.type = "search";
+    body.append(search);
+    const shut = vi.fn();
+    dragToShut(sheet, shut);
+    const pull = (): void => {
+      body.dispatchEvent(touch("touchstart", 100, 0));
+      body.dispatchEvent(touch("touchmove", 400, 100));
+      body.dispatchEvent(touch("touchend", 400, 120));
+    };
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    pull();
+    expect(shut).toHaveBeenCalledOnce();
+    const picker = document.createElement("div");
+    picker.dataset["changed"] = "";
+    body.append(picker);
+    pull();
+    expect(shut).toHaveBeenCalledOnce();
+  });
+
   it("never pulls from a field", () => {
     const shut = vi.fn();
     const { sheet, field } = sheetWith();

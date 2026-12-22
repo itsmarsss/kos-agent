@@ -27,6 +27,8 @@ export function shutsOnRelease(pulled: number, speed: number, height: number): b
 }
 
 const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+/** What words are typed into, a search left out: a filter typed is no change to keep. */
+const TEXT = ":is(input:not([type]), input:is([type='text'], [type='email'], [type='url'], [type='tel'], [type='number'], [type='password']), textarea, [contenteditable]:not([contenteditable='false'])):not([role='searchbox'])";
 
 /** Every box from `from` up to `top` that scrolls up and down and has more than it shows. */
 function scrollersOf(from: Element | null, top: HTMLElement, win: Window): HTMLElement[] {
@@ -48,9 +50,11 @@ const REFUSED_MS = 300;
  * by its `translate` (free of the transform a sheet's own animation writes);
  * `onShut` runs as it is let go far or fast enough, and the sheet's owner
  * stops the pull as it shuts (the returned stop); one still pulling a
- * moment on was not shut, and is put back. Once something has been typed
- * in it, a pull never shuts it: what was typed goes only by its ×. What
- * dims the page under it (`dim`) lightens as it goes down.
+ * moment on was not shut, and is put back. Once it has been changed, a
+ * pull never shuts it: a change goes only by its ×. Changed is words typed
+ * into a text field of it (not a search), or a part of it that marks
+ * itself `data-changed` (a picker, a list of its own). What dims the page
+ * under it (`dim`) lightens as it goes down.
  */
 export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => HTMLElement | null, win: Window = window): () => void {
   let from: { x: number; y: number; scrollers: HTMLElement[] } | null = null;
@@ -60,6 +64,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
   let pulled = 0;
   let stopped = false;
   let typed = false;
+  const changed = (): boolean => typed || sheet.querySelector("[data-changed]") !== null;
   const still = (): boolean => typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const down = (e: TouchEvent): void => {
@@ -101,7 +106,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     from = null;
     pulling = false;
     if (!was) return;
-    if (!typed && shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
+    if (!changed() && shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
       onShut();
       // A sheet whose close was refused (still held here a moment on) goes back; one on its way out is left to go from where the finger let it.
       win.setTimeout(() => {
@@ -118,8 +123,8 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     if (shade) shade.style.filter = "";
     if (now) sheet.style.transition = "";
   };
-  const wrote = (): void => {
-    typed = true;
+  const wrote = (e: Event): void => {
+    if (e.target instanceof Element && e.target.matches(TEXT)) typed = true;
   };
   const settled = (e: TransitionEvent): void => {
     if (e.target === sheet && e.propertyName === "translate") sheet.style.transition = "";
