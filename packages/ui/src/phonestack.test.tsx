@@ -57,4 +57,11 @@ describe("Back from a phone's chat", () => {
     expect(document.querySelector(".chats-view.is-leaving")).not.toBeNull();
     copies.mockRestore();
   });
+
+  it("leaves the slide to Safari when Safari slides the page itself", () => {
+    const view = render(<Stack shown />);
+    step(true);
+    act(() => view.rerender(<Stack shown={false} />));
+    expect(document.querySelector(".chats-view.is-leaving")).toBeNull();
+  });
 });

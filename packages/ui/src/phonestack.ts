@@ -62,7 +62,8 @@ export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean,
 
   // Taken first, in the capture phase, before anything that reads the new
   // address has drawn it: once a step, at its popstate, or at its hashchange
-  // where no popstate came.
+  // where no popstate came. Not where the browser slides the page itself
+  // (Safari's swipe back), which would be a second slide over its own.
   useEffect(() => {
     if (!on) return undefined;
     /** The address a popstate already answered for: its hashchange, after it, takes nothing. */
@@ -75,7 +76,8 @@ export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean,
       }
       answered = e.type === "popstate" ? hash : null;
       const el = layer.current;
-      leaving.current = el && was.current && !still() && closesNow.current(hash) ? leavingCopy(el) : null;
+      const theirs = (e as PopStateEvent).hasUAVisualTransition === true;
+      leaving.current = el && was.current && !theirs && !still() && closesNow.current(hash) ? leavingCopy(el) : null;
     };
     window.addEventListener("popstate", take, true);
     window.addEventListener("hashchange", take, true);
