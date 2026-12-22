@@ -274,7 +274,10 @@ they touch, three passes of each build in turn, the build before them
 | scroll | 3/3, 6.5 s, 2 calls | 3/3, 6.5 s, 2 calls |
 | **these six** | 18/18, 72.6 s | 18/18, 72.3 s |
 
-Nothing measurable. The same passes ran with the eval's side-panel reload
+Nothing measurable. Nor from the re-audit's two leftovers (the stale-ref
+mark kept until the next look; an address taken for one left unread only on
+evidence) with main merged in: one pass of each in turn, 6/6 both, 69.7 s
+before and 70.4 s after. The first passes ran with the eval's side-panel reload
 after New chat taken out: New chat said in a chat that had had a turn left
 the panel on the old one, showing it as working, because a command's answer
 was shown only in the chat it was said in (`packages/computer/src/panel.ts`,
