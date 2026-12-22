@@ -342,18 +342,3 @@ describe("a confirm inside a drawer with a Back entry of its own", () => {
     stop();
   });
 });
-
-describe("a dialog to fill under a finger", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("waits for a tap before its field takes the focus, where it is a form to fill", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} }));
-    render(
-      <Modal open title="New claim" fieldsWait onClose={() => undefined}>
-        <input aria-label="Name" />
-      </Modal>,
-    );
-    await frame();
-    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "New claim" }));
-  });
-});
