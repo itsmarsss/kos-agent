@@ -70,6 +70,8 @@ export async function fakeMac({ root, kos, chrome, deskUrl, hidden = ["1Password
       }
       case "element.act":
         return { cursor: await words.act(p) };
+      case "element.at":
+        return words.at(p, hidden.includes(front));
       case "pointer.click": {
         const at = await words.point(p);
         for (let n = 1; n <= (p.count ?? 1); n++) await click(at.x, at.y, n, p.button ?? "left");
@@ -89,9 +91,11 @@ export async function fakeMac({ root, kos, chrome, deskUrl, hidden = ["1Password
         return { cursor: at };
       }
       case "keys.type":
+        await words.keys(p);
         await chrome.send("Input.insertText", { text: p.text }, screen.session);
         return {};
       case "keys.press":
+        await words.keys(p);
         for (let i = 0; i < Math.max(1, p.repeat ?? 1); i++) await press(p.keys);
         return {};
       case "session.end":

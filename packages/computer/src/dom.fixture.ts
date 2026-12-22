@@ -152,10 +152,10 @@ export function standing(nodes: readonly DomNode[]): { focused?: IndexTarget; de
   return { ...(focused ? { focused } : {}), ...(submits ? { default: submits } : {}) };
 }
 
-/** The control a page draws at a point: the last drawn there, as a click would land; undefined for none. */
+/** The control a page draws at a point: the last drawn there, whatever words it holds; undefined for none. */
 export function controlAt(nodes: readonly DomNode[], p: Point): IndexTarget | undefined {
-  const hit = nodes.filter((n) => p.x >= n.box.x && p.y >= n.box.y && p.x < n.box.x + n.box.width && p.y < n.box.y + n.box.height).at(-1);
-  return hit ? controlOf(hit) : undefined;
+  const under = nodes.filter((n) => p.x >= n.box.x && p.y >= n.box.y && p.x < n.box.x + n.box.width && p.y < n.box.y + n.box.height);
+  return under.map(controlOf).filter(Boolean).at(-1);
 }
 
 /** Whether two accounts of a control agree; `none` is the account of nothing being there. */

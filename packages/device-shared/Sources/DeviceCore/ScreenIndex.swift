@@ -39,13 +39,12 @@ public struct ScreenIndex: Encodable, Equatable, Sendable {
   /// The app in front is hidden from KOS: nothing of it is listed.
   public let hidden: Bool?
   /// What has the keyboard, and the button Return presses, as a key is checked against them (`keys.press` `expect`):
-  /// said apart from the list, since either may be something the list left out.
-  public let focused: ExpectedElement?
-  public let `default`: ExpectedElement?
+  /// said apart from the list, since either may be something the list left out. None where no window was read.
+  public let keys: ExpectedKeys?
 
   public init(
     elements: [IndexedElement], total: Int, window: String? = nil, menus: [String]? = nil, cut: Bool? = nil, thin: Bool? = nil, hidden: Bool? = nil,
-    focused: ExpectedElement? = nil, default standing: ExpectedElement? = nil
+    keys: ExpectedKeys? = nil
   ) {
     self.elements = elements
     self.total = total
@@ -54,8 +53,7 @@ public struct ScreenIndex: Encodable, Equatable, Sendable {
     self.cut = cut
     self.thin = thin
     self.hidden = hidden
-    self.focused = focused
-    self.default = standing
+    self.keys = keys
   }
 
   /// Nothing listed, and the picture to go with it: KOS for Mac itself in front, or an app that could not be read.
@@ -158,7 +156,7 @@ public struct ExpectedElement: Codable, Equatable, Sendable {
 
 /// What KOS judged a key to act on when it asked: what had the keyboard, and the button Return presses. The device
 /// presses the key only while both still are that; a member left out means there was none.
-public struct ExpectedKeys: Decodable, Equatable, Sendable {
+public struct ExpectedKeys: Codable, Equatable, Sendable {
   public let focused: ExpectedElement?
   public let `default`: ExpectedElement?
 

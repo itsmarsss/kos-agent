@@ -121,7 +121,7 @@ const refused = (code, message) => Object.assign(new Error(message), { code });
  * and `insert(text)` are the fake's own pointer and keys.
  */
 export async function domScreen({ root, evaluate, click, insert }) {
-  const { DomScreen, stillIs } = await import(join(root, "packages/computer/dist/dom.fixture.js"));
+  const { DomScreen, controlAt, sameControl, standing, stillIs } = await import(join(root, "packages/computer/dist/dom.fixture.js"));
   const { INDEX_VERSION } = await import(join(root, "packages/computer/dist/protocol.js"));
   const screen = new DomScreen();
   const page = (what, ...args) => evaluate(`(${what})(${args.map((a) => JSON.stringify(a)).join(", ")})`);
@@ -152,9 +152,26 @@ export async function domScreen({ root, evaluate, click, insert }) {
       const sent = image !== undefined && (p.picture !== "thin" || index.thin === true);
       return { ...(sent ? { image } : {}), ...(digest ? { digest } : {}), index };
     },
-    /** Where a pointer call lands: the middle of the element its ref names, or the point it gave. */
+    /**
+     * Where a pointer call lands: the middle of the element its ref names, or the point it gave, which is stale
+     * once what KOS judged to be there (`expect`) is not what is.
+     */
     async point(p) {
-      return typeof p.ref === "string" ? spot(p) : { x: p.x, y: p.y };
+      if (typeof p.ref === "string") return spot(p);
+      if (p.expect && !sameControl(controlAt(await page(readDom), p), p.expect)) throw refused("stale", "What is at that point is not what it was when you looked.");
+      return { x: p.x, y: p.y };
+    },
+    /** element.at: the control the index would list at a point; none on a hidden app. */
+    async at(p, hidden = false) {
+      const element = hidden ? undefined : controlAt(await page(readDom), p);
+      return element ? { element } : {};
+    },
+    /** Keys KOS judged by what had the keyboard (`expect`): stale once that is somewhere else, or Return presses another button. */
+    async keys(p) {
+      if (!p.expect) return;
+      const now = standing(await page(readDom));
+      const same = sameControl(now.focused, p.expect.focused ?? { role: "none" }) && sameControl(now.default, p.expect.default ?? { role: "none" });
+      if (!same) throw refused("stale", "The keyboard is not where it was when you looked, or Return now presses something else.");
     },
     /** element.act, done on the page. */
     async act(p) {

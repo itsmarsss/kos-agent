@@ -235,6 +235,8 @@ async function fakeMac() {
       }
       case "element.act":
         return { cursor: await words.act(p) };
+      case "element.at":
+        return words.at(p);
       case "pointer.click": {
         const at = await words.point(p);
         for (let n = 1; n <= (p.count ?? 1); n++) await press(at.x, at.y, n);
@@ -249,9 +251,11 @@ async function fakeMac() {
         return { cursor: at };
       }
       case "keys.type":
+        await words.keys(p);
         await send("Input.insertText", { text: p.text }, screen.session);
         return {};
       case "keys.press": {
+        await words.keys(p);
         const k = KEYS[String(p.keys).toLowerCase()];
         if (k) for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k[0], code: k[0], windowsVirtualKeyCode: k[1], ...(type === "keyDown" && k[0] === "Enter" ? { text: "\r" } : {}) }, screen.session);
         return {};

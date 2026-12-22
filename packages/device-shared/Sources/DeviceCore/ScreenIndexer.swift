@@ -157,7 +157,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     let thin = draft.controls < budget.thinControls || (area > 0 && draft.opaque >= budget.opaqueShare * area)
     return ScreenIndex(
       elements: elements, total: draft.total, window: title.flatMap { $0.isEmpty ? nil : $0 }, menus: menus.titles.isEmpty ? nil : menus.titles,
-      cut: draft.cut ? true : nil, thin: thin ? true : nil, focused: standing.focused, default: standing.default)
+      cut: draft.cut ? true : nil, thin: thin ? true : nil, keys: standing)
   }
 
   /// Where an element sits, as the index says it.

@@ -503,9 +503,8 @@ struct ScreenIndexTests {
     tree.named[0]?["AXFocusedUIElement"] = 11
     let indexer = ScreenIndexer(tree)
     let index = indexer.look(scene())
-    #expect(index.focused == ExpectedElement(role: "textbox", name: "Message"))
-    #expect(index.default == ExpectedElement(role: "button", name: "Send"))
-    #expect(indexer.standing(in: scene()) == ExpectedKeys(focused: index.focused, default: index.default))
+    #expect(index.keys == ExpectedKeys(focused: ExpectedElement(role: "textbox", name: "Message"), default: ExpectedElement(role: "button", name: "Send")))
+    #expect(indexer.standing(in: scene()) == index.keys)
     tree.add(40, under: 1, ElementFacts(role: "AXSheet", frame: at(300, 200, 400, 200)))
     tree.add(42, under: 40, ElementFacts(role: "AXButton", title: "Delete", frame: at(320, 340)))
     tree.named[40]?["AXDefaultButton"] = 42
@@ -712,6 +711,9 @@ struct ScreenIndexTests {
     #expect(json?["thin"] == nil)
     #expect(Set(elements?[3].keys.map { $0 } ?? []) == ["ref", "role", "name", "states", "frame"])
     #expect(Set(elements?[5].keys.map { $0 } ?? []) == ["role", "name"])
+    // What Return presses is said apart from the list, even when it is nothing.
+    #expect((json?["keys"] as? [String: Any])?["default"] as? [String: String] == ["role": "button", "name": "Send"])
+    #expect((json?["keys"] as? [String: Any])?["focused"] == nil)
     let call = try JSONDecoder().decode(ElementActParams.self, from: Data(#"{"session":"s","ref":"e4","do":"press","expect":{"role":"button","name":"Send"}}"#.utf8))
     #expect(call.do == .press)
     #expect(call.expect == ExpectedElement(role: "button", name: "Send"))
