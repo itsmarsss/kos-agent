@@ -10,15 +10,22 @@ import { toast, type ToastHandle } from "./Toast.js";
  * What the server answers is what is shown: it clamps a number to its
  * range, so the toast says what was kept, not what was typed. Write-only
  * secrets, flows and the danger zone are not instant; they keep their own
- * explicit action.
+ * explicit action. A change that widens what something may do (a secret's
+ * places, when it may run unattended) is asked about first (`confirm`),
+ * an Undo that widens again as well; narrowing stays instant.
  */
 export interface InstantSetting<T> {
   /** The value as last read from where it is kept. */
   value: T;
   /** Writes one; resolves to what is kept, or to nothing when that is what was sent. */
   save: (next: T) => Promise<T | void>;
-  /** The toast's title for what was kept: "Theme set to Dark". `asked` differs when it was clamped. */
-  words: (kept: T, asked: T) => string;
+  /** The toast's title for what was kept: "Theme set to Dark". `asked` differs when it was clamped; `before` is what it was, so the words can name the change. */
+  words: (kept: T, asked: T, before: T) => string;
+  /**
+   * Asked before a write, an Undo's included: true takes the write over, to
+   * be sent by `go` once the owner says yes (a widening's confirm), or never.
+   */
+  confirm?: (next: T, before: T, go: () => void) => boolean;
   /** A quieter line under the title: "Used from the next message". */
   note?: (kept: T) => string | undefined;
   /** Told what is kept now, after a change and after an undo, to carry it into the page's own state. */
@@ -36,7 +43,7 @@ export interface InstantControl<T> {
   busy: boolean;
 }
 
-export function useInstantSetting<T>({ value, save, words, note, onKept, same = Object.is }: InstantSetting<T>): InstantControl<T> {
+export function useInstantSetting<T>({ value, save, words, note, onKept, same = Object.is, confirm }: InstantSetting<T>): InstantControl<T> {
   const [shown, setShown] = useState(value);
   const [synced, setSynced] = useState(value);
   const [busy, setBusy] = useState(false);
@@ -59,8 +66,8 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
       kept.current = value;
     }
   }
-  const latest = useRef({ save, words, note, onKept, same });
-  latest.current = { save, words, note, onKept, same };
+  const latest = useRef({ save, words, note, onKept, same, confirm });
+  latest.current = { save, words, note, onKept, same, confirm };
 
   const write = useCallback((next: T, before: T, undoing: boolean, said?: ToastHandle): void => {
     const { save: store, words: say, note: line, onKept: tell } = latest.current;
@@ -92,15 +99,21 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
         const description = line?.(now);
         const options = description ? { description } : {};
         if (undoing) {
-          toast.success(`Put back: ${say(now, next)}`, options);
+          toast.success(`Put back: ${say(now, next, before)}`, options);
           return;
         }
-        const handle: ToastHandle = toast.success(say(now, next), {
+        const handle: ToastHandle = toast.success(say(now, next, before), {
           ...options,
           action: {
             label: "Undo",
             // Only while what it set is still what is kept: a change since is the owner's, and stays.
-            run: () => (latest.current.same(kept.current, now) ? write(before, now, true, handle) : undefined),
+            run: () => {
+              if (!latest.current.same(kept.current, now)) return;
+              const go = (): void => {
+                if (latest.current.same(kept.current, now)) write(before, now, true, handle);
+              };
+              if (!latest.current.confirm?.(before, now, go)) go();
+            },
           },
         });
         live.current = handle;
@@ -122,6 +135,10 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
     (next: T): void => {
       const before = kept.current;
       if (latest.current.same(next, before)) {
+        setShown(before);
+        return;
+      }
+      if (latest.current.confirm?.(next, before, () => write(next, kept.current, false))) {
         setShown(before);
         return;
       }

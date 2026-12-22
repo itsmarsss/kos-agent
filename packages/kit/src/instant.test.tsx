@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useInstantSetting } from "./instant.js";
@@ -167,5 +167,64 @@ describe("an instant setting", () => {
     await act(async () => answers[0]!(20));
     await settle();
     expect(shown()).toBe("30");
+  });
+});
+
+/** A limit where raising it widens what may happen: a raise waits for Allow, a cut is written at once. */
+function Limit({ save }: { save: (n: number) => Promise<number | void> }): ReactElement {
+  const [asked, setAsked] = useState<{ go: () => void } | null>(null);
+  const limit = useInstantSetting({
+    value: 10,
+    save,
+    words: (kept, _asked, before) => `Limit ${kept > before ? "raised" : "cut"} to ${kept}`,
+    confirm: (next, before, go) => {
+      if (next <= before) return false;
+      setAsked({ go });
+      return true;
+    },
+  });
+  return (
+    <>
+      <output aria-label="Limit">{limit.value}</output>
+      <button type="button" onClick={() => limit.set(20)}>Raise</button>
+      <button type="button" onClick={() => limit.set(5)}>Cut</button>
+      {asked && (
+        <button type="button" onClick={() => (asked.go(), setAsked(null))}>
+          Allow
+        </button>
+      )}
+      <ToastHost />
+    </>
+  );
+}
+
+describe("an instant setting that widens", () => {
+  it("writes a widening only once it is allowed, and names the change", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Limit save={save} />);
+    fireEvent.click(screen.getByText("Raise"));
+    await settle();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Limit").textContent).toBe("10");
+    fireEvent.click(screen.getByText("Allow"));
+    await settle();
+    expect(save).toHaveBeenCalledWith(20);
+    expect(screen.getByText("Limit raised to 20")).toBeTruthy();
+  });
+
+  it("writes a narrowing at once, and asks before an Undo that widens again", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Limit save={save} />);
+    fireEvent.click(screen.getByText("Cut"));
+    await settle();
+    expect(save).toHaveBeenCalledWith(5);
+    expect(screen.getByText("Limit cut to 5")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Allow"));
+    await settle();
+    expect(save).toHaveBeenLastCalledWith(10);
+    expect(screen.getByText("Put back: Limit raised to 10")).toBeTruthy();
   });
 });
