@@ -1438,8 +1438,10 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 
   .list-rows:not(.list-rows--bare) { margin-inline: calc(-1 * var(--page-gutter, 0px)); overflow: visible; }
   .list-rows:not(.list-rows--bare) > .list-row { --rule-from: var(--page-gutter, 0px); padding-inline: var(--page-gutter, 12px); }
-  /* Past the lead, however wide a list draws it (--lead-w: Calendar's list leads with its times). */
-  .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead) { --rule-from: calc(var(--page-gutter, 0px) + var(--lead-w, 32px) + 12px); }
+  /* Past the lead, however wide a list draws it and however far from its words (--lead-w, --lead-gap: Calendar's list leads with its times, Memory's with a small mark). */
+  .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead) { --rule-from: calc(var(--page-gutter, 0px) + var(--lead-w, 32px) + var(--lead-gap, 12px)); }
+  /* A group's head on the page's edge, as its rows' leads are. */
+  .list-rows-section > .group-head { padding-inline: 0; }
   /* The hairline from the words to the gutter, drawn as the row's ground image: its fill (a hover, the open one) is a colour, and keeps it. */
   .list-rows:not(.list-rows--bare) > .list-row + .list-row {
     border-top: 0;
