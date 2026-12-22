@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Drawer } from "./Drawer.js";
+import { ConfirmButton } from "./kit.js";
 import { Modal } from "./Modal.js";
 import { closeTo, startHistory } from "./navhistory.js";
 
@@ -255,5 +256,31 @@ describe("a drawer the address opens", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await back();
     expect(location.hash).toBe("#/home");
+  });
+});
+
+describe("a question over a drawer", () => {
+  it("is shut by one Back, the drawer under it left open", async () => {
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/schedule");
+    const stop = startHistory(window);
+    function Asking(): ReactElement {
+      return (
+        <Drawer open title="Backup" onClose={() => undefined}>
+          <ConfirmButton label="Delete" text="It goes." onConfirm={() => undefined} />
+        </Drawer>
+      );
+    }
+    render(<Asking />);
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(screen.getByText("It goes.")).toBeTruthy();
+    history.back();
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    expect(screen.queryByText("It goes.")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Backup" })).toBeTruthy();
+    stop();
   });
 });
