@@ -225,7 +225,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
       window.standardWindowButton(button)?.isHidden = true
     }
-    window.title = "KOS for Mac"
+    window.title = Variant.appName
     window.isMovableByWindowBackground = true
     window.backgroundColor = NSColor(Theme.bg)
     window.isReleasedWhenClosed = false

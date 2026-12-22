@@ -28,6 +28,19 @@ idle, as long as your signing key (below) is set up; until it is, the window
 says an update is ready and how to set the key up, and Settings, Devices in
 KOS offers Update anyway.
 
+A second copy to try a branch beside the app you use:
+
+```sh
+KOS_DEVICE_VARIANT=Test ./scripts/bundle.sh   # builds build/KOS for Mac Test.app
+```
+
+It has its own bundle identifier (`com.itsmarsss.kos-device.test`), so its
+own settings and its own rows under Privacy & Security; its own Keychain
+service ("KOS Device Test"), so its own pairings and vault key; and its own
+link scheme, so a pairing link never opens it: paste the link into its
+window. It is always signed ad hoc and `--install` refuses it. ⌥⌘K and the
+talk shortcut are one per Mac, so whichever copy opened first has them.
+
 `scripts/test.sh` is `swift test`, pointed at the Testing framework when only
 the Command Line Tools are installed. With `KOS_SNAPSHOT_DIR` set, each window
 state is also written there as a PNG.

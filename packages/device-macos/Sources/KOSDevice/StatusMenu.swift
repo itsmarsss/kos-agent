@@ -137,7 +137,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
     menu.addItem(action(now.kos.isEmpty ? "Pair with KOS…" : "Open KOS for Mac…", #selector(open)))
     menu.addItem(.separator())
-    menu.addItem(NSMenuItem(title: "Quit KOS for Mac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    menu.addItem(NSMenuItem(title: "Quit \(Variant.appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
   }
 
   /// A line that dropped or was taken, which Try now dials again.

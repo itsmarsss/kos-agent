@@ -8,8 +8,7 @@ import Security
 /// its one pairing under another account; it is moved into the list the
 /// first time it is read.
 enum PairingStore {
-  // The Keychain item keeps the app's first name, so the pairings made under it are found.
-  private static let service = "KOS Device"
+  private static let service = Variant.keychainService
   private static let account = "pairings"
   /// Where the one pairing lived before a device could pair with several KOS.
   private static let legacyAccount = "pairing"
@@ -65,7 +64,7 @@ enum PairingStore {
       var item = query(account)
       item[kSecValueData as String] = data
       item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-      item[kSecAttrLabel as String] = "KOS Device pairings"
+      item[kSecAttrLabel as String] = "\(service) pairings"
       status = SecItemAdd(item as CFDictionary, nil)
     }
     guard status == errSecSuccess else {
