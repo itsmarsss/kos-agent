@@ -935,9 +935,13 @@ card) and the vault's management moved to Settings, Security. What holds:
   an approval's grant or another process (the CLI) is caught (409). The
   pane keeps the owner's changes, rebased onto what it reads again, says
   what changed elsewhere, and lets them save again; if that read fails it
-  says so and offers Retry reading, Save held until it is read. A site
-  revoked in the same pane is taken in without a word. `expected` that is
-  not a whole number is refused (400).
+  says so and offers Retry reading, Save held until it is read. Refused
+  as stale, the pane always says something changed elsewhere, naming a
+  change to where or when, else "its label, values or remembered sites".
+  A newer version that comes in without a refusal (a site revoked in the
+  same pane, or a grant added elsewhere, which the remembered sites list
+  then shows) is taken in without a word unless where or when changed.
+  `expected` that is not a whole number is refused (400).
 - **A failed unlock keeps the passphrase, selected.** It stays for a retry
   (KOS restarting, say) and is selected, so typing again replaces it rather
   than adding to it; it is cleared once the vault opens. The card puts the
