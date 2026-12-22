@@ -188,6 +188,8 @@ describe("the calendar page", () => {
     const card = screen.getByRole("dialog", { name: /^About/ });
     expect(within(card).getByText("December 2026")).toBeTruthy();
     expect(card.querySelector("input")).toBeNull();
+    // The focus opens on the day the span is on, so the arrows work at once.
+    expect(document.activeElement?.getAttribute("data-day")).toBe("2026-12-03");
     fireEvent.click(within(card).getByRole("button", { name: /December 16, 2026/ }));
     await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-14", to: "2026-12-21" }), expect.anything()));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -371,7 +373,7 @@ describe("the calendar on a phone", () => {
     expect(screen.getByRole("group", { name: /^Week of Monday, December 7, 2026/ })).toBeTruthy();
   });
 
-  it("swaps the list for three days in one tap, and keeps the layers in the bar's menu", async () => {
+  it("swaps the list for three days in one tap, and keeps the layers behind the bar's menu", async () => {
     const calendar = vi.spyOn(api, "calendar").mockResolvedValue(feed([standup, lecture]));
     render(<CalendarPage onOpenRun={() => undefined} />);
     await waitFor(() => expect(row(/^Standup/)).toBeTruthy());
@@ -381,7 +383,8 @@ describe("the calendar on a phone", () => {
     expect(screen.queryByRole("group", { name: /^Week of/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Show list" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const school = screen.getByRole("menuitemcheckbox", { name: "School" });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show the layers" }));
+    const school = within(screen.getByRole("group", { name: "What is shown" })).getByRole("button", { name: "School" });
     fireEvent.click(school);
     await waitFor(() => expect(document.querySelector('[aria-label^="Lecture"]')).toBeNull());
   });

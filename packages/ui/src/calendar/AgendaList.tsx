@@ -16,7 +16,7 @@ import { clockOf, dayWords, type Day } from "./time.js";
  * The days as a list, each day that has something under its name: the
  * phone's calendar, and the desk's when a week of hours is too much. Each
  * item is the list kit's Row: when it starts as the lead, the title (its
- * hover card on it), and a faint line of where it is from, how long, and
+ * hover card on the whole row), and a faint line of where it is from, how long, and
  * where, all of it plain text; a run's outcome at the trail.
  *
  * Light with many schedules: a schedule's runs on a day are one row, a
@@ -133,11 +133,15 @@ const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }
       bareLead
       lead={<span className="cal-agenda-when">{startWords(item, day, zone)}</span>}
       title={
-        <ItemHover item={item} zone={zone}>
+        <>
           <span className="cal-agenda-title">
             <ItemTitle item={item} />
           </span>
-        </ItemHover>
+          {/* The card's anchor: the whole row under the pointer, inside its button so a press is the row's and keyboard focus on the row opens it. */}
+          <ItemHover item={item} zone={zone}>
+            <span className="cal-agenda-hover" aria-hidden="true" />
+          </ItemHover>
+        </>
       }
       meta={entry.kind === "item" ? metaOf(item, zone) : runsMeta(entry.items, zone)}
       {...(state ? { status: <StatusPill state={state} /> } : {})}

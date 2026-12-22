@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, When } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, type ListToggles, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, When } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
 import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type CalendarScope, type LocalEventFields } from "../api.js";
@@ -119,6 +119,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [quick, setQuick] = useState<QuickDraft | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  /** On a phone, the layers' row under the bar, asked for from its menu. */
+  const [layersShown, setLayersShown] = useState(false);
   /** Read just now: Read again rests a moment, so a few presses are not a few reads of every account. */
   const [resting, setResting] = useState(false);
   const shown = useRef(range);
@@ -416,6 +418,24 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     });
   const legend = legendOf(feed);
   const notice = accountNotice(feed);
+  const layerToggles: ListToggles = {
+    label: "What is shown",
+    onToggle: (key) => (key === DONE_RUNS ? setEveryRun((v) => !v) : toggle(key)),
+    options: [
+      ...legend.map((s) => ({
+        id: s.key,
+        on: !hidden.has(s.key),
+        title: s.hint,
+        label: (
+          <>
+            <SourceDot source={s.source} color={s.color} />
+            {capped(s.label)}
+          </>
+        ),
+      })),
+      { id: DONE_RUNS, label: "Done runs", on: everyRun, disabled: hidden.has("cron"), title: "Past runs that went well; failed ones are always shown" },
+    ],
+  };
   /** The other of a phone's two views, one tap away in its bar: the list and three days. */
   const phoneOther: CalView = view === "agenda" ? "week" : "agenda";
 
@@ -451,8 +471,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           ...VIEWS.map((v, i) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: !narrow, divided: i === 0 })),
           ...(narrow
             ? [
-                ...legend.map((s, i) => ({ id: `layer:${s.key}`, label: capped(s.label), act: () => toggle(s.key), checked: !hidden.has(s.key), toggle: true, divided: i === 0 })),
-                { label: "Done runs", act: () => setEveryRun((v) => !v), checked: everyRun, toggle: true, disabled: hidden.has("cron") },
+                { label: layersShown ? "Hide the layers" : "Show the layers", act: () => setLayersShown((v) => !v), divided: true },
                 ...(notice?.kind === "fine" || notice?.kind === "trouble" ? [{ label: "Read your accounts again", act: refreshAccounts, disabled: refreshing || resting, divided: true }] : []),
               ]
             : []),
@@ -460,7 +479,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         ]}
         actions={
           narrow ? (
-            <IconButton label={`Show ${viewWords(phoneOther, narrow).toLowerCase()}`} onClick={() => setView(phoneOther)}>
+            <IconButton className="cal-view-switch" label={`Show ${viewWords(phoneOther, narrow).toLowerCase()}`} onClick={() => setView(phoneOther)}>
               {phoneOther === "agenda" ? <ListIcon /> : <ColumnsIcon />}
             </IconButton>
           ) : (
@@ -478,29 +497,11 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
         }
       />
       {/* A phone keeps the layers in the bar's menu: its one row under the bar is an account that asks for the owner. */}
-      {narrow ? (
-        notice && notice.kind !== "fine" && <FilterBar tail={<AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} />} />
-      ) : (
+      {/* A phone keeps the layers behind the bar's menu: its row under the bar is the layers once asked for, or an account that asks for the owner. */}
+      {(!narrow || layersShown || (notice && notice.kind !== "fine")) && (
         <FilterBar
-          toggles={{
-            label: "What is shown",
-            onToggle: (key) => (key === DONE_RUNS ? setEveryRun((v) => !v) : toggle(key)),
-            options: [
-              ...legend.map((s) => ({
-                id: s.key,
-                on: !hidden.has(s.key),
-                title: s.hint,
-                label: (
-                  <>
-                    <SourceDot source={s.source} color={s.color} />
-                    {capped(s.label)}
-                  </>
-                ),
-              })),
-              { id: DONE_RUNS, label: "Done runs", on: everyRun, disabled: hidden.has("cron"), title: "Past runs that went well; failed ones are always shown" },
-            ],
-          }}
-          {...(notice ? { tail: <AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} /> } : {})}
+          {...(!narrow || layersShown ? { toggles: layerToggles } : {})}
+          {...(notice && (!narrow || notice.kind !== "fine") ? { tail: <AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} /> } : {})}
         />
       )}
       {error && (

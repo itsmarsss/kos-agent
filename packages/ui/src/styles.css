@@ -8032,6 +8032,15 @@ img.ov-shape { object-fit: fill; }
 /* The layers in the filter row: each one's dot before its name. */
 .cal-page .list-filter-bar { margin: 0; }
 .cal-page .list-filter-bar .chips button { display: inline-flex; align-items: center; gap: 0.4rem; }
+/* At a desk the layers wrap rather than scroll under the accounts' chip; the chip takes a row of its own when it must. */
+@media (min-width: 641px) {
+  .cal-page .list-filter-bar { flex-wrap: wrap; row-gap: 6px; }
+  .cal-page .list-filter-bar > .chips--scroll { flex: 0 1 auto; flex-wrap: wrap; overflow: visible; contain: none; }
+}
+/* Below a wide desk the bar keeps the span whole: Calendar is the sidebar's, so its crumb goes. */
+@media (max-width: 1100px) { .cal-bar-head .crumbs { display: none; } }
+/* On the narrowest phones the span keeps its room: the one-tap view switch is in the menu with the rest. */
+@media (max-width: 340px) { .cal-view-switch { display: none; } }
 /* Alone in the row (a phone, whose layers are in the menu), the accounts start it. */
 .cal-page .list-filter-tail:only-child { margin-left: 0; }
 /* The accounts at the row's tail: a warn chip and where to act, or when they were read and Read again. */
@@ -8233,11 +8242,15 @@ img.ov-shape { object-fit: fill; }
 
 /* The list: days with something on them, each a group of the list kit's rows, when it starts as the lead. */
 .cal-agenda { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: 4.5rem; justify-items: start; }
-.cal-agenda-when { color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: 4.5rem; height: auto; justify-items: start; }
+/* "Until 6:00 AM" breaks after Until rather than running into the title. */
+.cal-agenda-when { color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; line-height: 1.25; }
 /* Over the row's press area, so the pointer resting on the title opens its card. */
-.cal-agenda-title { position: relative; z-index: 1; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cal-agenda-from { display: inline-flex; align-items: center; gap: 0.35rem; }
+.cal-agenda-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Over the whole row and its press area, so the pointer anywhere on the row opens its card; a press still lands on the row. */
+.cal-agenda-hover { position: absolute; inset: 0; z-index: 1; }
+/* Inline, so the meta line's ellipsis can cut into it. */
+.cal-agenda-from .cal-dot { display: inline-block; margin-right: 0.35rem; vertical-align: 0.05em; }
 .cal-agenda-row.is-failed .cal-agenda-from .cal-dot { background: var(--danger); }
 
 /* A phone's week over its list: seven days a column each, the list's day raised and today in the accent. */
