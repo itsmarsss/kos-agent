@@ -190,6 +190,22 @@ describe("changing the vault's key", () => {
     expect(audited.filter((a) => a.tool === "secrets.rotate").map((a) => a.isError)).toEqual([true, true, false]);
     expect(JSON.stringify(audited)).not.toMatch(/the vault passphrase|not the one/);
   }, 30_000);
+
+  it("spends its tries from unlock's budget, and is refused past it, audited", async () => {
+    await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
+    for (let i = 0; i < 4; i++) expect((await call("POST", "/api/secrets/rotate", { passphrase: `wrong ${i}` })).status).toBe(400);
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(200);
+    expect((await call("POST", "/api/secrets/rotate", { passphrase: "the vault passphrase" })).status).toBe(429);
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(429);
+    expect(audited.filter((a) => a.tool === "secrets.rotate").at(-1)).toMatchObject({ result: "refused: too many tries", isError: true });
+  }, 30_000);
+
+  it("says a vault that is not open has no key to change, spending no try", async () => {
+    await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
+    routes = secretsRoutes({ vault: new Vault({ dir: join(root, "secrets") }), secrets: new SecretsRegistry(), uses, audit: (e) => audited.push(e) });
+    for (let i = 0; i < 6; i++) expect((await call("POST", "/api/secrets/rotate", { passphrase: "the vault passphrase" })).status).toBe(409);
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(200);
+  }, 30_000);
 });
 
 describe("secrets routes on a vault that is not open", () => {

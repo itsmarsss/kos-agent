@@ -255,8 +255,13 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
       if (method === "POST" && name === "devices") return addDevice(body);
       if (method === "POST" && name === "rotate") {
         // Re-sealing every secret is the owner's to say, as a wipe is: the passphrase where there is one, a try against the unlock budget.
+        // A vault that is not open has no key to change: said before a try is spent on it.
+        if (vault.status().state !== "ready") return fail(409, vault.status().problem ?? "the vault is not open");
         if (vault.hasPassphrase()) {
-          if (!admitUnlock()) return tooManyTries();
+          if (!admitUnlock()) {
+            deps.audit({ tool: "secrets.rotate", args: { what: "data key" }, result: "refused: too many tries", isError: true });
+            return tooManyTries();
+          }
           if (!(await vault.checkPassphrase(text(body.passphrase) ?? ""))) {
             deps.audit({ tool: "secrets.rotate", args: { what: "data key" }, result: "refused: not the passphrase", isError: true });
             return fail(400, "that is not the vault's passphrase");
