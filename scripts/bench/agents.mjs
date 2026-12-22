@@ -114,8 +114,10 @@ function recorded(chat, t0) {
   const tools = sql(host.workspace, `select tool, substr(args, 1, 600) as args, is_error as isError, created_at as at from audit_log where conversation_id = '${id}' and created_at >= ${t0} order by id`);
   return {
     models: [...new Set(usage.map((u) => u.model))],
-    input: usage.reduce((n, u) => n + u.input + u.written, 0),
+    // KOS counts a prompt whole: what was read from the cache and what was written to it are parts of `input`.
+    input: usage.reduce((n, u) => n + u.input, 0),
     cached: usage.reduce((n, u) => n + u.cached, 0),
+    written: usage.reduce((n, u) => n + u.written, 0),
     output: usage.reduce((n, u) => n + u.output, 0),
     steps: tools.map((t) => ({ at: (t.at - t0) / 1000, tool: t.tool, what: brief(t.args), ...(t.isError ? { error: true } : {}) })),
   };

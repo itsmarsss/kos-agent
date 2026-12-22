@@ -63,7 +63,7 @@ export function trace(files, { tasks, runners } = {}) {
       const end = r.wall === null ? [] : [`  ${r.wall.toFixed(1).padStart(6)} s  +${(r.wall - (r.steps.at(-1)?.at ?? 0)).toFixed(1).padStart(4)}  ${r.ok ? "answer" : "end"}`];
       const d = deviceTime(r);
       const device = d ? [`  device: ${d.bursts} tool calls took ${d.toolS.toFixed(1)} s in all; ${d.pictures} pictures, ${d.pictureKb.toFixed(0)} KB each (base64)`] : [];
-      return [`${r.runner} ${r.task} ${r.n}: ${r.ok ? "pass" : `FAIL (${r.why})`}, ${fmt(r.wall, 1)} s, ${k(r.input)} in, ${k(r.cached)} cached, ${k(r.output)} out`, ...lines, ...end, ...device].join("\n");
+      return [`${r.runner} ${r.task} ${r.n}: ${r.ok ? "pass" : `FAIL (${r.why})`}, ${fmt(r.wall, 1)} s, ${k(r.input)} in (${k(r.cached)} cached), ${k(r.output)} out`, ...lines, ...end, ...device].join("\n");
     })
     .join("\n\n");
 }
@@ -81,7 +81,7 @@ export function report(files) {
     const walls = cells.filter((s) => s.passed).map((s) => s.wall);
     return `${cells.reduce((n, s) => n + s.passed, 0)}/${cells.reduce((n, s) => n + s.runs, 0)}, ${fmt(walls.reduce((n, w) => n + w, 0), 0)} s over ${walls.length} tasks passed`;
   });
-  const cost = tasks.map((t) => `| ${t} | ${runners.map((r) => cell(t, r)).map((s) => (s.runs ? `${fmt(s.tools)} tools, ${k(s.input)} in, ${k(s.cached)} cached, ${k(s.output)} out` : "not run")).join(" | ")} |`);
+  const cost = tasks.map((t) => `| ${t} | ${runners.map((r) => cell(t, r)).map((s) => (s.runs ? `${fmt(s.tools)} tools${s.input === null ? "" : `, ${k(s.input)} in (${k(s.cached)} cached), ${k(s.output)} out`}` : "not run")).join(" | ")} |`);
   const failures = tasks.flatMap((t) => runners.flatMap((r) => cell(t, r).why.map((why) => `- ${t}, ${r}: ${why}`)));
   const models = runners.map((r) => `- ${r}: ${[...new Set(runs.filter((x) => x.runner === r).flatMap((x) => x.models ?? (x.model ? [x.model] : [])))].join(", ") || "not recorded"}`);
   return [
@@ -91,7 +91,7 @@ export function report(files) {
     ...time,
     `| **all** | ${totals.join(" | ")} |`,
     "",
-    "### Median tool calls and tokens (uncached in, cached in, out; where recorded)",
+    "### Median tool calls, and tokens over the whole turn where recorded (prompt, of which read from cache; output)",
     "",
     ...head(runners),
     ...cost,

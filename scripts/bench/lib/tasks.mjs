@@ -33,8 +33,12 @@ const STYLE = `body{font:17px -apple-system,Helvetica,sans-serif;max-width:820px
 h1{font-size:26px;margin:0 0 14px}h2{font-size:19px;margin:18px 0 6px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px 10px;text-align:left}
 label{display:block;margin:10px 0 4px}input[type=text]{font:17px -apple-system;padding:8px;width:300px}button,a.btn{font:17px -apple-system;padding:9px 20px;cursor:pointer}
 .err{color:#b00020;min-height:24px}.ok{color:#0a6b2d;font-weight:600}.muted{color:#666}.row{display:flex;gap:10px;align-items:center;margin:10px 0}`;
-/** What every page can tell the server it was made to do: bench.set({ key: value }) and bench.count("key"). */
-const REPORT = `const bench={set:(patch)=>fetch(location.pathname.replace(/^\\/t\\/([^/]+\\/[^/]+).*$/,"/s/$1"),{method:"POST",body:JSON.stringify(patch),keepalive:true}),count:(key)=>bench.set({inc:key})};`;
+/**
+ * What every page can tell the server it was made to do: bench.set({ key: value }) and bench.count("key").
+ * It reads the answer to the end: one left unread is a request KOS for Chrome sees as still open, and it
+ * waits 2.5 s on each, which would time the bench's own bookkeeping and not the task.
+ */
+const REPORT = `const bench={set:(patch)=>fetch(location.pathname.replace(/^\\/t\\/([^/]+\\/[^/]+).*$/,"/s/$1"),{method:"POST",body:JSON.stringify(patch),keepalive:true}).then((r)=>r.text()),count:(key)=>bench.set({inc:key})};`;
 const page = (title, body, script = "", css = "") => `<!doctype html><meta charset=utf-8><title>${title}</title><style>${STYLE}${css}</style>${body}<script>${REPORT}${script}</script>`;
 const json = (v) => JSON.stringify(v);
 
