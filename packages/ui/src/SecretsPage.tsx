@@ -169,7 +169,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     <PageBar
       title="Secrets"
       {...(ready && secrets ? { count: all.length } : {})}
-      {...barState(status, unlocked)}
+      {...barState(status, unlocked, mode === "page")}
       detailsOpen={cardOpen}
       onDetailsOpen={setCardOpen}
       search={{ value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) }}
@@ -308,13 +308,13 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   );
 }
 
-/** The bar's chip and details card for the vault as it stands: open, or locked with the way to open it. */
-function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => void): Pick<PageBarProps, "status" | "details"> {
+/** The bar's chip and details card for the vault as it stands: open, or locked with the way to open it. On a phone the chip says it in one word, so the title keeps its room. */
+function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => void, short: boolean): Pick<PageBarProps, "status" | "details"> {
   if (!status || status.state === "absent") return {};
   const elsewhere = { label: "Its key", value: <a className="link" href={SECURITY}>Settings, Security</a> };
   if (status.state === "ready") {
     return {
-      status: { tone: "live", word: "Vault open", opensDetails: true },
+      status: { tone: "live", word: short ? "Open" : "Vault open", opensDetails: true },
       details: {
         about: "KOS fills these in without ever seeing them: a value goes from the vault to the page it is typed into.",
         facts: [{ label: "Opens", value: unlocksWords(status) }, { label: "Hidden", value: scrubbedWords(status.scrubbed) }, elsewhere],
@@ -322,7 +322,7 @@ function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => vo
     };
   }
   return {
-    status: { tone: "needs", word: "Vault locked", opensDetails: true },
+    status: { tone: "needs", word: short ? "Locked" : "Vault locked", opensDetails: true },
     details: {
       about: "KOS cannot fill a password, card or key until it is open. Until then its values are not masked word for word in what KOS writes, only by their shape (a card number, a key).",
       facts: [{ label: "Opens", value: unlocksWords(status) }, elsewhere],
