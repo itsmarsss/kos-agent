@@ -1240,6 +1240,9 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 /* Rows in a pane or a card: inside its content box, their highlight that box and rounded, their text and time 8 px in from both sides. */
 .list-rows--bare > .list-row { padding-inline: 8px; margin-inline: 0; }
 .list-rows--bare > .list-row:has(> button.list-row-main) { border-radius: var(--r-sm); }
+/* Their hairlines straight across, not bent round the highlight's corners: drawn apart from the row's border. */
+.list-rows--bare > .list-row + .list-row { border-top: 0; }
+.list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { content: ""; position: absolute; top: 0; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none; }
 .list-rows--bare .list-row-tile { width: 20px; height: 20px; background: none; }
 .list-rows--bare > .list-row.is-open::before { display: none; }
 .list-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; max-width: 1000px; }
@@ -1294,6 +1297,15 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 .list-pane-bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 8px; padding: 10px var(--page-gutter, 12px) calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
 .list-pane-bottom > * { flex: 1; }
 .list-pane-bottom .btn { width: 100%; height: 44px; }
+/* The page pushed over its list and taken back off it (PagePush.ts): at rest it is the window's, floating only while it moves,
+   drawn where it rests (the layout's box) over the list, which is not to be pressed under it. */
+/* Its own box for margins, so the page measured floating starts where it rests: the list's bar's pull upward stays inside it. */
+.list-layout--page { display: flow-root; }
+.list-over { display: contents; }
+.list-over.is-floating { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: -1px 0 0 var(--line), -16px 0 40px rgba(0, 0, 0, 0.14); will-change: transform; }
+/* Placed by its margin, not the layer's padding, which would hold its sticky bar that far under the window's top. */
+.list-over.is-floating > .list-pane--page { flex: 1 0 auto; width: var(--over-width, 100%); margin: var(--over-top, 0px) 0 0 var(--over-left, 0px); }
+.list-layout.is-pushing .list-under { will-change: transform; pointer-events: none; }
 
 /* Edited in place: the form takes the words' and the trail's place, on the row's own tint. */
 .list-row-edit { grid-column: span 2; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 0; }
@@ -1306,6 +1318,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 /* A list being read: its rows' shapes in the group's frame. */
 .list-rows--loading .list-row:hover { background: none; }
 .list-row-skel-lead { display: block; width: 30px; height: 30px; border-radius: 50%; }
+.list-row-skel { display: flex; align-items: center; }
 .list-row-skel-line { display: block; width: 40%; height: 12px; border-radius: var(--r-xs); }
 .list-row-skel-line--meta { width: 65%; height: 10px; }
 /* A filter with nothing under it, quieter than the rest until chosen. */
@@ -1322,7 +1335,8 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 .list-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .list-page[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 @media (max-width: 640px) {
-  .list-filter-bar--pages { flex-wrap: wrap; row-gap: 8px; }
+  /* The tabs at the bar's top whatever is under them, so a tab with no filters (Builds) does not sit lower than one with them. */
+  .list-filter-bar--pages { flex-wrap: wrap; row-gap: 8px; align-content: flex-start; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
   .list-filter-bar--pages .list-page { flex: 1; justify-content: center; }
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */

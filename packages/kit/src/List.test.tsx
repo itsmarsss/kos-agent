@@ -134,6 +134,17 @@ describe("RowGroup", () => {
 });
 
 describe("RowFold", () => {
+  it("holds the room of the rows being read, so nothing moves when they come", () => {
+    const { container, rerender } = render(<ul><RowFold id="r1-steps" label="Reading the steps" reading={3} /></ul>);
+    const list = screen.getByRole("list", { name: "Reading the steps" });
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    expect(list.querySelectorAll(".list-row--compact[aria-hidden='true']").length).toBe(3);
+    const fold = container.querySelector("#r1-steps");
+    rerender(<ul><RowFold id="r1-steps" label="Steps"><Row id="s1" title="Read a file" size="compact" /></RowFold></ul>);
+    expect(container.querySelector("#r1-steps")).toBe(fold);
+    expect(screen.getByRole("list", { name: "Steps" }).getAttribute("aria-busy")).toBeNull();
+  });
+
   it("opens what a row holds from its chevron, which says whether it is open and what it shows", () => {
     const onToggle = vi.fn();
     const draw = (open: boolean): ReactElement => (

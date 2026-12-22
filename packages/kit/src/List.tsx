@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { EASE } from "@kos/shared";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
+import { motionStill } from "./still.js";
 
 /**
  * One row, one list, one bar over it: the pieces every list page is drawn
@@ -189,30 +191,62 @@ export function RowGroup({ title, count, action, label, bare = false, children }
 /**
  * What a row holds, under it while it is unfolded: its own small rows
  * (compact, words rather than buttons unless they open something), set in
- * to the row's title. The row's `fold` names this by `id`.
+ * to the row's title. The row's `fold` names this by `id`. It opens on the
+ * one ease, from nothing to its height; while what it holds is read
+ * (`reading`, how many rows will come), it holds their room, so nothing
+ * moves when they come.
  */
-export function RowFold({ id, label, children }: { id: string; label: string; children: ReactNode }): ReactElement {
+export function RowFold({ id, label, reading, children }: { id: string; label: string; reading?: number; children?: ReactNode }): ReactElement {
+  const box = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof el.animate !== "function" || motionStill()) return;
+    el.style.overflow = "hidden";
+    const opening = el.animate([{ height: "0px", opacity: 0 }, { height: `${el.offsetHeight}px`, opacity: 1 }], { duration: EASE.duration * 1000, easing: `cubic-bezier(${EASE.curve.join(", ")})` });
+    const done = (): void => void (el.style.overflow = "");
+    opening.finished.then(done, done);
+    return () => opening.cancel();
+  }, []);
   return (
-    <li className="list-row-fold" id={id}>
-      <ul className="list-rows list-rows--bare list-rows--fold" aria-label={label}>
-        {children}
+    <li className="list-row-fold" id={id} ref={box}>
+      <ul className="list-rows list-rows--bare list-rows--fold" aria-label={label} {...(reading !== undefined ? { "aria-busy": true } : {})}>
+        {reading !== undefined
+          ? Array.from({ length: Math.max(1, reading) }, (_, i) => (
+              <li key={i} className="list-row list-row--compact" aria-hidden="true">
+                <span className="list-row-lead" />
+                <span className="list-row-main list-row-main--still">
+                  <SkeletonLine className="list-row-title" />
+                </span>
+              </li>
+            ))
+          : children}
       </ul>
     </li>
   );
 }
 
-/** A list being read: its group's frame with a few rows' skeletons at the rows' own height, so nothing moves when they come. */
-export function RowsLoading({ rows = 3, label = "Loading" }: { rows?: number; label?: string }): ReactElement {
+/** A skeleton in a row's line, as tall as the line's words would be: a space in its type holds the height. */
+function SkeletonLine({ className, meta = false }: { className: string; meta?: boolean }): ReactElement {
   return (
-    <ul className="list-rows list-rows--loading" aria-label={label} aria-busy="true">
+    <span className={`${className} list-row-skel`}>
+      <span className={`skeleton list-row-skel-line${meta ? " list-row-skel-line--meta" : ""}`} />
+      {"\u00a0"}
+    </span>
+  );
+}
+
+/** A list being read: its group's frame with a few rows' skeletons at the rows' own height, so nothing moves when they come. */
+export function RowsLoading({ rows = 3, label = "Loading", bare = false }: { rows?: number; label?: string; bare?: boolean }): ReactElement {
+  return (
+    <ul className={`list-rows list-rows--loading${bare ? " list-rows--bare" : ""}`} aria-label={label} aria-busy="true">
       {Array.from({ length: rows }, (_, i) => (
         <li key={i} className="list-row list-row--two" aria-hidden="true">
           <span className="list-row-lead">
             <span className="skeleton list-row-skel-lead" />
           </span>
           <span className="list-row-main list-row-main--still">
-            <span className="skeleton list-row-skel-line" />
-            <span className="skeleton list-row-skel-line list-row-skel-line--meta" />
+            <SkeletonLine className="list-row-title" />
+            <SkeletonLine className="list-row-meta" meta />
           </span>
         </li>
       ))}

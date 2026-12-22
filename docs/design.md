@@ -360,6 +360,12 @@ fingertip does not scale with the density setting.
   (`pageArrive`), so a switch never shows an empty frame. An approval arrives
   and leaves with a fade and an 8 px rise (`rise`), the ones under it moving
   up at once.
+- A row's page on a phone is pushed in from the right over its list on the
+  spring, from the frame after the tap, and taken back off to the right by
+  Back; a finger pulling it from the window's left edge moves it, and lets
+  go to shut it or to put it back. A page's tabs (Runs' History, Schedules
+  and Builds) stay still as the tab changes; a fold opens from nothing to
+  its height, holding the room of what is still being read.
 - Content arrives with a fade and an 8 px rise; something that floats (a
   menu, a popover, a sheet) with a fade and a scale from 0.98.
 - Nothing waits on an animation to finish; reduced motion turns them off:

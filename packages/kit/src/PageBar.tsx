@@ -513,12 +513,14 @@ function useStuck(bar: RefObject<HTMLElement | null>): boolean {
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
-    const scroller = scrollerOf(el);
-    const target: HTMLElement | Window = scroller ?? window;
-    const read = (): void => setStuck((scroller ? scroller.scrollTop : window.scrollY) > 0);
+    // The box that scrolls it is found on each read: a phone's row page moves from floating over its list to the window's.
+    const read = (): void => {
+      const scroller = scrollerOf(el);
+      setStuck((scroller ? scroller.scrollTop : window.scrollY) > 0);
+    };
     read();
-    target.addEventListener("scroll", read, { passive: true });
-    return () => target.removeEventListener("scroll", read);
+    window.addEventListener("scroll", read, { passive: true, capture: true });
+    return () => window.removeEventListener("scroll", read, { capture: true });
   }, [bar]);
   return stuck;
 }

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { sheetOpen } from "./layers.js";
 import { PageBar, type OverflowItem, type StatusTone } from "./PageBar.js";
+import { PagePushContext, usePagePush } from "./PagePush.js";
 import { PaneHead } from "./PageParts.js";
 import { useFocusTrap } from "./useFocusTrap.js";
 
@@ -70,22 +71,42 @@ export interface ListLayoutProps {
 
 /**
  * A list page's frame: the bar, the one row under it, the list, and the pane
- * beside it, over it, or in its place, by the window's width.
+ * beside it, over it, or in its place, by the window's width. On a phone the
+ * pane is pushed over the list as a page and taken back off it (`usePagePush`).
  */
 export function ListLayout({ bar, filter, pane, mode: given, className, children }: ListLayoutProps): ReactElement {
   const fromWindow = usePaneMode();
   const mode = given ?? fromWindow;
   const open = pane !== undefined && pane !== null && pane !== false;
-  const cls = ["list-layout", `list-layout--${mode}`, open && "has-pane", className].filter(Boolean).join(" ");
-  if (mode === "page" && open) {
+  const push = usePagePush(mode === "page", open, pane);
+  if (mode === "page") {
+    const { stage } = push;
+    const moving = stage !== "list" && stage !== "page";
+    const cls = ["list-layout", "list-layout--page", stage === "page" && "has-pane", moving && "is-pushing", className].filter(Boolean).join(" ");
     return (
-      <div className={cls}>
-        <PaneModeContext.Provider value={mode}>{pane}</PaneModeContext.Provider>
+      <div className={cls} ref={push.root}>
+        {stage !== "page" && (
+          <div className="list-under" ref={push.under} {...(moving ? { inert: true, "aria-hidden": true } : {})}>
+            {bar}
+            {filter}
+            <div className="list-split">
+              <div className="list-col">{children}</div>
+            </div>
+          </div>
+        )}
+        {stage !== "list" && (
+          <div className={`list-over${moving ? " is-floating" : ""}`} ref={push.over}>
+            <PagePushContext.Provider value={push.close}>
+              <PaneModeContext.Provider value={mode}>{push.pane}</PaneModeContext.Provider>
+            </PagePushContext.Provider>
+          </div>
+        )}
       </div>
     );
   }
+  const cls = ["list-layout", `list-layout--${mode}`, open && "has-pane", className].filter(Boolean).join(" ");
   return (
-    <div className={cls}>
+    <div className={cls} ref={push.root}>
       {bar}
       {filter}
       <div className="list-split">
@@ -131,6 +152,15 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   useFocusTrap(box, mode === "sheet", { onEscape: props.onClose });
   const top = usePaneTop(box, mode === "beside");
   usePageEscape(mode === "page", props.onClose);
+  // A pull from the window's edge shuts the page as its back does.
+  const pushClose = useContext(PagePushContext);
+  useEffect(() => {
+    if (mode !== "page" || !pushClose) return;
+    pushClose.current = props.onClose;
+    return () => {
+      if (pushClose.current === props.onClose) pushClose.current = null;
+    };
+  }, [mode, pushClose, props.onClose]);
 
   // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
   const head = (

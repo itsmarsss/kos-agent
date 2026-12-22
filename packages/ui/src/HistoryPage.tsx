@@ -84,6 +84,8 @@ export interface HistoryPageProps {
 
 /** Steps a folded-open row shows under it; the rest are in its pane. */
 const FOLD_STEPS = 5;
+/** How many step rows a pane holds room for while its steps are read. */
+const PANE_STEPS_HELD = 8;
 /** How long the words searched for settle before the host is asked. */
 const SEARCH_SETTLE_MS = 250;
 
@@ -372,7 +374,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
                       <LooseRow key={item.id} view={item.view} open={item.id === shown} folded={open} current={item.id === keyAt} narrow={narrow} acts={acts} />
                     );
                   const label = item.kind === "run" ? item.view.name : LOOSE_WORDS[item.view.origin];
-                  return open ? [row, <StepsFold key={`${item.id}-steps`} id={item.id} label={label} steps={steps.of(item.id)} acts={acts} />] : [row];
+                  return open ? [row, <StepsFold key={`${item.id}-steps`} id={item.id} label={label} count={countOf(item)} steps={steps.of(item.id)} acts={acts} />] : [row];
                 })}
               </RowGroup>
             );
@@ -505,12 +507,12 @@ function StepRow({ step: s, size = "compact", onOpen }: { step: TimelineStep; si
 const foldIdOf = (id: string): string => `steps-${id.replace(/[^a-z0-9-]/gi, "-")}`;
 
 /** A row's first steps, under it; the rest are in its pane. */
-function StepsFold({ id, label, steps, acts }: { id: string; label: string; steps: Steps | undefined; acts: RowActs }): ReactElement {
+function StepsFold({ id, label, count, steps, acts }: { id: string; label: string; count: number; steps: Steps | undefined; acts: RowActs }): ReactElement {
+  // While they are read, the room of the rows that will come: the first few, and the line for the rest.
+  if (steps === undefined || steps === "loading") return <RowFold id={foldIdOf(id)} label={`Reading the steps of ${label}`} reading={Math.min(count, FOLD_STEPS) + (count > FOLD_STEPS ? 1 : 0)} />;
   return (
     <RowFold id={foldIdOf(id)} label={`Steps of ${label}`}>
-      {steps === undefined || steps === "loading" ? (
-        <Row id={`${id}-reading`} size="compact" title="Reading its steps…" />
-      ) : steps === "failed" ? (
+      {steps === "failed" ? (
         <Row id={`${id}-unread`} size="compact" title="Its steps could not be read" />
       ) : (
         <>
@@ -560,7 +562,8 @@ const LooseRow = memo(function LooseRow({ view: v, open, folded, current, narrow
 
 /** The steps of a list's pane, a failed one with its words, and how many more there are past those read. */
 function PaneSteps({ steps, count, onOpenStep, more }: { steps: Steps | undefined; count: number; onOpenStep: (id: number) => void; more: (n: number) => string }): ReactElement {
-  if (steps === undefined || steps === "loading") return <RowsLoading rows={Math.min(3, count)} label="Steps" />;
+  // While they are read, the room of the first screenful of them, in their own frame, so the section does not grow under the eye.
+  if (steps === undefined || steps === "loading") return <div className="runs-steps"><RowsLoading rows={Math.min(PANE_STEPS_HELD, count)} label="Steps" bare /></div>;
   if (steps === "failed") return <EmptyState variant="inline">Its steps could not be read.</EmptyState>;
   return (
     <div className="runs-steps">

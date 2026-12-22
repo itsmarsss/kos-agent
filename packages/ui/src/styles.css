@@ -5210,8 +5210,8 @@ a.health {
 /* Its top tucked a pixel under the bar's, so no sliver of the list shows between them. */
 .mem .list-bulk { position: sticky; top: 47px; z-index: 5; }
 @media (max-width: 860px) { .mem .list-bulk { top: 51px; } }
-/* The row under the bar starts clear of it, the switch and the chips whole on a fresh load. */
-.mem .list-filter-bar { margin-top: 0; padding-top: 4px; }
+/* The bar is the list layout's, not the stack's: it keeps every list's gap under it, the filters 8 below as on every list page. */
+.mem .list-layout { --stack: 0px; }
 /* A claim's tags in its pane, compact on a phone as the chips over the list are. */
 .list-facts .chips button { min-height: 0; height: 26px; padding-block: 0; }
 /* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
@@ -6524,7 +6524,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .agents-rows { display: flex; flex-direction: column; gap: 18px; }
 /* Runs: History's days and Schedules' groups, a run's project in its meta, its steps folded under it, its failure quoted. */
 .runs-rows { display: flex; flex-direction: column; gap: 18px; }
-@media (max-width: 640px) { .runs-rows { gap: 14px; } }
+/* On a phone, groups as far apart as every phone list's (and Blobs'). */
+@media (max-width: 640px) { .runs-rows, .agents-rows { gap: var(--stack-gap, 14px); } }
 .runs-project-bit { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
 .runs-project-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; flex: none; }
 .runs-project .sel-button { height: var(--control-h-sm); box-sizing: border-box; }
@@ -6546,11 +6547,12 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .runs-ask-again-what { margin: 0; color: var(--text); font-size: var(--text-base); }
 .runs-ask-again-what .runs-step-detail { margin-left: 6px; }
 .runs-ask-again-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-/* The pane's steps: separators across the whole width, no rounded ends; a step's words wrap rather than cut. */
-.runs-steps .list-rows--bare > .list-row { border-radius: 0; }
-.runs-steps .list-row-title { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+/* The pane's steps: every one what it did over what to, so a short one and a long one are drawn alike; the words wrap rather than cut. */
+.runs-steps .list-row-title { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; }
 .runs-steps .list-row-title:has(> .runs-step-detail) > .list-row-title-text { max-width: none; }
-.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; font-size: var(--text-sm); }
+.runs-steps .list-row-main { padding-block: 8px; }
+.runs-steps .list-row-lead, .runs-steps .list-row-trail { align-self: start; margin-top: 9px; }
 /* Busy but still where the focus is: aria-disabled keeps the button focusable, unlike disabled. */
 .btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 /* A step's words before what it was done to: the target gives way first. */
