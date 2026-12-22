@@ -270,7 +270,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     const bar = await rect(".list-filter-bar");
     expect(Math.round(bar!.height)).toBeLessThanOrEqual(110);
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").click()`);
-    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     expect(await value<string>(`document.querySelector(".list-pane--page .mem-whole")?.textContent ?? ""`)).toBe("Butter and milk come from Valley Dairy; order by Thursday noon.");
     const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(await value<number>("innerHeight"));

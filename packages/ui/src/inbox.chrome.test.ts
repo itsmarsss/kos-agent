@@ -207,7 +207,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
-    await until(`!!document.querySelector(".list-pane--page .kos-ask")`, "the ask as the page");
+    await until(`!!document.querySelector(".list-pane--page .kos-ask") && !document.querySelector(".list-over.is-floating")`, "the ask as the page");
     // The name once, in the bar.
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
     // The name once, in the bar: the card's raw line is left to its Details.
