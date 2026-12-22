@@ -171,7 +171,7 @@ const AgendaRow = memo(function AgendaRow({ entry, day, zone, onOpen, onUnfold }
           </ItemHover>
         </>
       }
-      meta={entry.kind === "item" ? metaOf(item, zone) : runsMeta(entry.items, zone)}
+      meta={entry.kind === "item" ? metaOf(item, zone) : runsMeta(entry.items, day, zone)}
       {...(state ? { status: <StatusPill state={state} /> } : {})}
       onOpen={() => onOpen(item)}
     />
@@ -197,8 +197,8 @@ function worstState(items: readonly CalendarItem[]): State | undefined {
 }
 
 /** A schedule's runs that day: where from, and how many from when to when. */
-function runsMeta(items: readonly CalendarItem[], zone: string): ReactNode[] {
-  const first = clockOf(Date.parse(items[0]!.start), zone);
+function runsMeta(items: readonly CalendarItem[], day: Day, zone: string): ReactNode[] {
+  const first = startWords(items[0]!, day, zone);
   const last = clockOf(Date.parse(items[items.length - 1]!.start), zone);
   return [
     <span key="from" className="cal-agenda-from">
