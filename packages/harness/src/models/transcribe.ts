@@ -22,10 +22,10 @@ export interface SpeechAudio {
   type: string;
 }
 
-/** What a provider heard, and what it says that used, where it counts in tokens. */
+/** What a provider heard, and what it says that used: tokens, or the seconds of audio where it bills by those. */
 export interface Transcript {
   text: string;
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: { inputTokens: number; outputTokens: number } | { audioSeconds: number };
 }
 
 /** The longest recording taken: about a quarter of an hour of speech as a browser records it, far past the two minutes a device records. */
@@ -38,6 +38,11 @@ export function transcribeRouteOf(text: string): TranscribeRoute | undefined {
   const provider = text.slice(0, cut).trim();
   const model = text.slice(cut + 1).trim();
   return provider && model && !/\s/.test(provider) ? { provider, model } : undefined;
+}
+
+/** The route KOS_TRANSCRIBE_MODEL names, when it names one. */
+export function environmentTranscribeRoute(env: NodeJS.ProcessEnv = process.env): TranscribeRoute | undefined {
+  return transcribeRouteOf(env["KOS_TRANSCRIBE_MODEL"] ?? "");
 }
 
 /** What settings keep once the owner turned speech to text off: it stays off, whatever the environment names. */
@@ -58,7 +63,7 @@ export function readTranscribeRoute(raw: unknown, env: NodeJS.ProcessEnv = proce
     const route = transcribeRouteOf(`${kept.provider}:${kept.model}`);
     return route && { route, from: "settings" };
   }
-  const route = transcribeRouteOf(env["KOS_TRANSCRIBE_MODEL"] ?? "");
+  const route = environmentTranscribeRoute(env);
   return route && { route, from: "environment" };
 }
 

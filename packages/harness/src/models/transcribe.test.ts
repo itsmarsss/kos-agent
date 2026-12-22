@@ -45,6 +45,12 @@ describe("the transcribe route", () => {
     router.onUsage = (event) => void used.push(event);
     await router.transcribe({ provider: "hears", model: "whisper" }, audio);
     expect(used).toEqual([{ task: "transcribe", provider: "hears", model: "whisper", inputTokens: 40, outputTokens: 4 }]);
+    // A provider that bills by the second says the seconds, and no tokens are made up for them.
+    const timed: Provider = { name: "timed", keyName: "timed", generate: async () => answer, transcribe: async () => ({ text: "hello", usage: { audioSeconds: 7.5 } }) };
+    const other = new ModelRouter([talks, timed], routing, new SecretsRegistry({ talks: "sk-t", timed: "sk-d" }));
+    other.onUsage = (event) => void used.push(event);
+    await other.transcribe({ provider: "timed", model: "whisper-1" }, audio);
+    expect(used[1]).toEqual({ task: "transcribe", provider: "timed", model: "whisper-1", inputTokens: 0, outputTokens: 0, audioSeconds: 7.5 });
   });
 
   it("asks the named provider with its own key, and no other", async () => {

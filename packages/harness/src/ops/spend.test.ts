@@ -68,6 +68,13 @@ describe("what KOS has spent", () => {
       expect(byModel()).toEqual([]);
     });
 
+    it("keeps a transcription billed by the second as seconds, unpriced", () => {
+      usage({ task: "transcribe", model: "whisper-1", inputTokens: 0, outputTokens: 0, audioSeconds: 7.5 });
+      const slices = spend.slices(0, Number.MAX_SAFE_INTEGER);
+      expect(slices).toMatchObject([{ model: "whisper-1", audioSeconds: 7.5, calls: 1, priced: false }]);
+      expect(sumSpend(slices, {})).toMatchObject({ calls: 1, unpricedCalls: 1 });
+    });
+
     it("keeps usage with no conversation to attribute it to", () => {
       usage({ conversationId: null, task: "cheap" });
       expect(byModel()[0]?.calls).toBe(1);
@@ -132,7 +139,7 @@ describe("what KOS has spent", () => {
       expect(costOf(total, {})).toBeUndefined();
     });
 
-    const slice = (over: Partial<UsageSlice> = {}): UsageSlice => ({ provider: "openai", model: "gpt-5.6-terra", at: 0, priced: false, inputTokens: 1_000_000, outputTokens: 500_000, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, calls: 3, ...over });
+    const slice = (over: Partial<UsageSlice> = {}): UsageSlice => ({ provider: "openai", model: "gpt-5.6-terra", at: 0, priced: false, inputTokens: 1_000_000, outputTokens: 500_000, cacheReadTokens: 0, cacheCreationTokens: 0, audioSeconds: 0, reportedCostUSD: 0, calls: 3, ...over });
     const rates = parseRates({ "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 2 } });
 
     it("adds up the priced calls, counts the unpriced ones apart, and never takes them as free", () => {

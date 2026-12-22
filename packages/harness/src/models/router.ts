@@ -127,6 +127,8 @@ export class ModelRouter {
     outputTokens: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    /** Seconds of audio heard, where the provider bills a transcription by them. */
+    audioSeconds?: number;
   }) => void;
 
   /** The table before the owner chose anything: fixed, or read from the keys there are at each call. */
@@ -246,7 +248,7 @@ export class ModelRouter {
     const apiKey = provider.optionalKey ? (this.secrets.get(provider.keyName) ?? "") : this.secrets.require(provider.keyName);
     const heard = await provider.transcribe(audio, route.model, apiKey, signal);
     try {
-      if (heard.usage) this.onUsage?.({ task: "transcribe", provider: route.provider, model: route.model, ...heard.usage });
+      if (heard.usage) this.onUsage?.({ task: "transcribe", provider: route.provider, model: route.model, inputTokens: 0, outputTokens: 0, ...heard.usage });
     } catch {
       // Accounting never fails a transcription that succeeded.
     }

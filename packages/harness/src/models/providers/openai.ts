@@ -267,8 +267,9 @@ function nameOf(type: string): string {
 export async function transcribeWith(client: OpenAI, audio: SpeechAudio, model: string, signal?: AbortSignal): Promise<Transcript> {
   const file = await toFile(audio.bytes, nameOf(audio.type), { type: audio.type });
   const heard = await client.audio.transcriptions.create({ file, model }, ...(signal ? [{ signal }] : []));
-  // A model billed by the token says how many; one billed by the second says no tokens, and none are made up for it.
-  const used = heard.usage?.type === "tokens" ? { usage: { inputTokens: heard.usage.input_tokens, outputTokens: heard.usage.output_tokens } } : {};
+  // A model billed by the token says how many; one billed by the second says the seconds, and no tokens are made up for it.
+  const said = heard.usage;
+  const used = said?.type === "tokens" ? { usage: { inputTokens: said.input_tokens, outputTokens: said.output_tokens } } : said?.type === "duration" ? { usage: { audioSeconds: said.seconds } } : {};
   return { text: heard.text.trim(), ...used };
 }
 
