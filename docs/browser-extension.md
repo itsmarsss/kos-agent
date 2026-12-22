@@ -243,9 +243,13 @@ Voice shows them): **Open the side panel** (suggested Alt+Shift+K) and
 **Talk to KOS** (suggested Alt+Shift+Space), which opens the panel if it is
 closed and presses the microphone. Chrome tells an extension when a
 shortcut goes down and never when it comes up, so the shortcut is press and
-press, not hold; holding is the button's. A modifier key alone (Shift, Alt,
-Control, Command) on a tab KOS works in no longer counts as taking it over,
-so pressing the shortcut there does not pause the session before you speak.
+press, not hold; holding is the button's. Pressed on a tab KOS works in, the
+shortcut's keys take the tab over as any key of yours does, a lone Shift
+included. When the talk command then fires and those keys, within the two
+seconds before it, were all you pressed there, that is given back (the
+session goes on, or a pause your voice held stays the voice's), and
+speaking pauses it as it does from the button. Any other key or a click
+among them, and the pause stays yours (`talkchord.ts`).
 
 **What listens.** Chrome has no speech recognition that stays on your
 computer, so there are two, and with neither there is no microphone at all:

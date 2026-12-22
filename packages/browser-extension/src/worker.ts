@@ -22,6 +22,7 @@ import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, hel
 import { Session, type EndReason, type PageInput } from "./session.js";
 import { DEFAULTS, SENT_THEME_KEY, asksFirst, isHidden, readChosen, readSettings, siteOf, storedOf, themeOf, type Chosen, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voice.js";
+import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
 
 /**
@@ -134,8 +135,6 @@ const PAGE_TEXT = 60_000;
 const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
 /** What a panel asks its KOS for, passed on as it is: the chats to switch to, a switch, the models, a model. */
 const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", mentions: "chat.mentions", voice: "voice.ask" };
-/** The keys that only modify another. Alone they do nothing to a page, and the talk shortcut begins with them. */
-const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
 /** How long a talk shortcut pressed before the side panel was open waits for it. */
 const TALK_WAITS_MS = 5_000;
 
@@ -149,6 +148,10 @@ const handFrames = new HandFrames((target, method, params) => chrome.debugger.se
 /** The pause a session is under while the owner speaks to KOS in a panel, and the panel they speak in. */
 const voiceHold = new VoiceHold();
 let speakingIn: Panel | undefined;
+/** What the owner's hand on a KOS tab took, while it may yet turn out to be the talk shortcut's keys. */
+const talkKeys = new ChordHand();
+/** The talk shortcut as last pressed, and when: a key of it that reaches the page just after is the command's. */
+let talked = { shortcut: "", at: 0 };
 /** The talk shortcut pressed in a window whose side panel was not open yet, and when. */
 let talkAsked: { window: number; at: number } | undefined;
 
@@ -1463,16 +1466,27 @@ async function fromOverlay(tab: number, world: number, payload: string, frame?: 
     case "input": {
       // The owner may scroll a KOS tab freely, if they said so.
       if (settings.takeover === "clicksAndKeys" && message["type"] === "wheel") return;
-      // A modifier alone is not a hand on the page: what it modifies is, and the talk shortcut is theirs to press here.
-      if (message["type"] === "keydown" && MODIFIER_KEYS.has(str(message["key"]))) return;
       if (!session) return;
       const now = Date.now();
+      const code = message["type"] === "keydown" ? str(message["code"]) : undefined;
+      // The talk shortcut was just pressed, and this is a key of it reaching the page late: the command, not their hand.
+      if (code !== undefined && now - talked.at <= LATE_MS && chordHas(talked.shortcut, code)) return;
       const input = await inTab(tab, world, frame, message as unknown as PageInput);
       if (!session) return;
-      // Paused for their voice, and now their hand is on the page: the pause is theirs to hand back.
-      if (session.paused) return session.isOwners(input, now) ? voiceHold.ownerTookOver() : undefined;
-      // A click or a key takes over at once; a scroll just after they allowed it or handed it back is their hand still letting go.
-      if (session.takesOver(input, now)) await pause();
+      if (session.paused) {
+        if (!session.isOwners(input, now)) return;
+        // Paused for their voice, and now their hand is on the page: the pause is theirs to hand back.
+        if (voiceHold.holding) {
+          voiceHold.ownerTookOver();
+          talkKeys.began("hold", code, now);
+        } else talkKeys.more(code);
+        return;
+      }
+      // A click or a key takes over at once, a modifier alone too; a scroll just after they allowed it or handed it back is their hand still letting go.
+      if (session.takesOver(input, now)) {
+        talkKeys.began("pause", code, now);
+        await pause();
+      }
       return;
     }
     case "place": {
@@ -1488,10 +1502,10 @@ async function fromOverlay(tab: number, world: number, payload: string, frame?: 
       await chrome.storage.session.set({ bar: barPlace });
       return paint();
     case "take":
-      voiceHold.ownerTookOver();
+      ownHand();
       return pause();
     case "handback":
-      voiceHold.ownerTookOver();
+      ownHand();
       return resume();
     case "stop":
       return stopByOwner();
@@ -1950,10 +1964,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return;
     }
     case "take":
-      voiceHold.ownerTookOver();
+      ownHand();
       return pause();
     case "handback":
-      voiceHold.ownerTookOver();
+      ownHand();
       return resume();
     case "speaking":
       return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel);
@@ -1986,6 +2000,27 @@ async function voiceEnded(panel: Panel): Promise<void> {
   if (speakingIn !== panel) return;
   speakingIn = undefined;
   if (voiceHold.ended() && worksFor(panel)) await resume();
+}
+
+/** Take over or Hand back, pressed: the pause is the owner's own, no voice's and no shortcut's. */
+function ownHand(): void {
+  voiceHold.ownerTookOver();
+  talkKeys.clear();
+}
+
+/**
+ * The talk shortcut was pressed. Its keys, on a tab KOS works in, took the
+ * tab over as any key of the owner's does; when they were all that was
+ * pressed, that is given back: the session goes on, or the pause their
+ * voice held is the voice's again. Then speaking pauses it, as it does.
+ */
+async function talkPressed(): Promise<void> {
+  const all = await chrome.commands.getAll();
+  const shortcut = all.find((c) => c.name === "talk")?.shortcut ?? "";
+  talked = { shortcut, at: Date.now() };
+  const took = talkKeys.undo(shortcut, talked.at);
+  if (took === "hold" && session?.paused) voiceHold.began(true);
+  else if (took === "pause") await resume();
 }
 
 /** The talk shortcut, in a window: its panel listens, or will as soon as it is open. */
@@ -2270,7 +2305,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
   const window = tab?.windowId;
   if (window === undefined || (command !== "open-panel" && command !== "talk")) return;
   void chrome.sidePanel.open({ windowId: window }).catch((err: unknown) => note(`side panel not opened by its shortcut: ${err instanceof Error ? err.message : String(err)}`));
-  if (command === "talk") talkIn(window);
+  if (command === "talk") void talkPressed().then(() => talkIn(window));
 });
 
 // Awake: connected if paired, and checked every minute in case the worker slept.

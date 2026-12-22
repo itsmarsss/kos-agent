@@ -1219,6 +1219,46 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await until(() => count("session.resumed") > resumed + 1);
     expect(count("session.resumed")).toBe(resumed + 2);
     expect(sends().at(-1)).toBe("use the blue one instead");
+    // A key of the owner's on the tab KOS works in is their hand, a lone Shift too: the session pauses and stays theirs.
+    const worked = ((await call("tabs.list", { session: "v1" }))["result"] as { tabs: { id: string; url: string }[] }).tabs[0]!;
+    const tab = await devtools.attach((u) => u === worked.url);
+    // KOS looks at the tab once, so it is at work there and its overlay hears the owner's hand.
+    expect(await call("cdp.send", { session: "v1", tab: worked.id, method: "Runtime.evaluate", params: { expression: "1" } })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && !(await devtools.evaluate(tab, "!!document.querySelector('kos-overlay')")); i++) await until(() => false, 100);
+    const key = (name: string, code: string, vk: number): Promise<unknown> => devtools.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code, windowsVirtualKeyCode: vk }, tab);
+    await devtools.send("Page.bringToFront", {}, tab);
+    await key("Shift", "ShiftLeft", 16);
+    await until(() => count("session.paused") > paused + 2);
+    expect(count("session.paused")).toBe(paused + 3);
+    await until(() => false, 600);
+    expect(count("session.resumed")).toBe(resumed + 2);
+    await shown(".working--held");
+    await devtools.evaluate(panel, "document.querySelector('.working--held .btn').click()");
+    await until(() => count("session.resumed") > resumed + 2);
+    // The talk shortcut's own keys pause it as any key does; the command, once it fires, gives that back, and speaking pauses it for the voice.
+    const worker = String(((await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string }[] }).targetInfos.find((t) => t.type === "service_worker")?.targetId);
+    const background = String((await devtools.send("Target.attachToTarget", { targetId: worker, flatten: true }))["sessionId"]);
+    const windowId = await devtools.evaluate(panel, "chrome.windows.getCurrent().then((w) => w.id)");
+    expect(await devtools.evaluate(background, `chrome.commands.getAll().then((all) => all.find((c) => c.name === "talk").shortcut)`)).toMatch(/Space$/);
+    await key("Alt", "AltLeft", 18);
+    await key("Shift", "ShiftLeft", 16);
+    await until(() => count("session.paused") > paused + 3);
+    expect(count("session.paused")).toBe(paused + 4);
+    await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
+    await until(() => count("session.paused") > paused + 4);
+    expect(count("session.resumed")).toBe(resumed + 4);
+    await shown(".heard");
+    await say("and the green one too");
+    // Pressed again to send, its keys on the page once more: the voice's pause is still the voice's, and the words hand it back.
+    await key("Alt", "AltLeft", 18);
+    await key("Shift", "ShiftLeft", 16);
+    await until(() => false, 300);
+    await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
+    await until(() => count("session.resumed") > resumed + 4);
+    expect(sends().at(-1)).toBe("and the green one too");
+    expect(count("session.paused")).toBe(paused + 5);
+    expect(count("session.resumed")).toBe(resumed + 5);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
     // Stop, said whole, is the Stop button: the turn and the session end, and the word is not sent to KOS as a message.
     const stops = count("chat.stop");
     await devtools.evaluate(panel, `${mic}.click()`);
@@ -1227,13 +1267,10 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, `${mic}.click()`);
     await until(() => count("chat.stop") > stops);
     expect(count("chat.stop")).toBe(stops + 1);
-    expect(sends().at(-1)).toBe("use the blue one instead");
+    expect(sends().at(-1)).toBe("and the green one too");
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
 
     // The talk shortcut is a press of the button, in its window's panel.
-    const worker = String(((await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string }[] }).targetInfos.find((t) => t.type === "service_worker")?.targetId);
-    const background = String((await devtools.send("Target.attachToTarget", { targetId: worker, flatten: true }))["sessionId"]);
-    const windowId = await devtools.evaluate(panel, "chrome.windows.getCurrent().then((w) => w.id)");
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
     await shown(".heard");
     await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
