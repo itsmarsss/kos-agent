@@ -33,6 +33,7 @@ export function NewClaim({ open, onClose, onMade }: { open: boolean; onClose: ()
       open={open}
       title="New claim"
       size="sm"
+      fieldsWait
       onClose={onClose}
       footer={
         <SheetFoot
