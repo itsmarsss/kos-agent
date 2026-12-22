@@ -5524,19 +5524,22 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .inbox-filters > * { grid-area: 1 / 1; min-width: 0; }
 .inbox-filters > [inert] { visibility: hidden; }
 .inbox-filters > .list-bulk { align-self: start; }
-@media (max-width: 640px) {
-  /* A phone's filter row is two lines, the tabs over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
-  .inbox-filters > [inert] { visibility: visible; }
-  .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
-  .inbox-filters > [inert] .list-pages { opacity: 0.5; }
-  .inbox-filters > .list-bulk { align-self: end; }
-  /* The page scrolls, not a box inside it. */
-  .inbox-pane-whole { max-height: none; overflow: visible; }
-}
 /* The bar's own cell is the filters' (78 px), too short to stick in: the cell sticks instead, while it holds the bar, under the page bar as the kit's bar does (the bar's own 4 px pull up taken back, a pixel tucked). */
 .inbox-filters:has(> .list-bulk) { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px); z-index: 5; pointer-events: none; }
 /* The stuck cell takes no press of its own (its hidden filters' room lies over the rows); its bar does. */
 .inbox-filters > .list-bulk { position: static; pointer-events: auto; }
+@media (max-width: 640px) {
+  /* A phone's filter row is two lines, the tabs (30 px) over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
+  .inbox-filters > [inert] { visibility: visible; }
+  .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
+  .inbox-filters > [inert] .list-pages { opacity: 0.5; }
+  .inbox-filters { --tabs-line: calc(30px + 8px); }
+  .inbox-filters > .list-bulk { margin-top: calc(var(--tabs-line) - 4px); }
+  /* Stuck, the tabs go up under the page bar and the bar sits where it does on a desk. */
+  .inbox-filters:has(> .list-bulk) { top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px - var(--tabs-line)); }
+  /* The page scrolls, not a box inside it. */
+  .inbox-pane-whole { max-height: none; overflow: visible; }
+}
 
 /* —— runs: three pages, one strip —— */
 
