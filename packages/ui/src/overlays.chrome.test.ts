@@ -142,6 +142,20 @@ describe.skipIf(!CHROME)("what is over the page under a finger at 390 px, in a r
     expect(await value<number>("scrollY")).toBe(300);
   }, 60_000);
 
+  it("keeps the Inbox's BulkBar under the page bar as the list scrolls, on a small phone", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/inbox` });
+    await until(`document.querySelectorAll("button.list-row-lead").length > 1`);
+    await value(`([...document.querySelectorAll("button.list-row-lead")].slice(0, 2).forEach((b) => b.click()), true)`);
+    await until(`!!document.querySelector(".list-bulk")`);
+    await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); scrollTo(0, 400); return true; })()`);
+    await pause(300);
+    const at = await value<{ bar: number; bulk: number; pos: string }>(`({ bar: document.querySelector(".page-bar").getBoundingClientRect().bottom, bulk: document.querySelector(".list-bulk").getBoundingClientRect().top, pos: getComputedStyle(document.querySelector(".inbox-filters")).position })`);
+    expect(at.pos).toBe("sticky");
+    expect(at.bulk - at.bar).toBe(-1);
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  }, 60_000);
+
   it("holds the thread still under a sheet from the foot", async () => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/primary%3Aowner` });
     await until(`!!document.querySelector(".recall-chip")`);
