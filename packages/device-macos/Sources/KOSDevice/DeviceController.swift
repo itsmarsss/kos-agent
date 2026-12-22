@@ -27,6 +27,11 @@ final class DeviceController {
   var faceOf: (String) -> FaceLook = { _ in .kos }
   /// The owner stopped the session or the ask, by the KOS and the chat it was for: that chat's turn stops too.
   var onOwnerStop: ((String, String?) -> Void)?
+  /// The owner's own hand took the Mac, or pressed the bar's Pause.
+  var onOwnerHand: (() -> Void)?
+  /// The key the owner holds to talk, and whether KOS for Mac holds it: held, it is theirs to KOS and never their
+  /// hand taking over; held or not, KOS never presses it.
+  var talkKey: () -> TalkKey.Binding = { .none }
   /// KOS for Mac's own windows beyond the overlay (the chat), stepping aside for KOS's pointer: true while it acts.
   var letThrough: ((Bool) -> Void)?
   /// KOS for Mac's own windows give up the keyboard, so what KOS types lands in the app it works in.
@@ -75,10 +80,12 @@ final class DeviceController {
     injector.onPointer = { [weak overlay] point in overlay?.pointer(at: point) }
     injector.onKeys = { [weak overlay] in overlay?.typing() }
     injector.quick = { [weak settings] in settings?.pace == .quick }
-    owner.onOwnerInput = { [weak self] in self?.pause() }
+    owner.onOwnerInput = { [weak self] in self?.ownerPaused() }
+    owner.onDoubleEscape = { [weak self] in self?.stop() }
+    owner.talkKey = { [weak self] in self?.talkKey().exempt }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
-    overlay.onPause = { [weak self] in self?.pause() }
+    overlay.onPause = { [weak self] in self?.ownerPaused() }
     overlay.onResume = { [weak self] in self?.resume() }
     overlay.onStop = { [weak self] in self?.stop() }
     overlay.onExtend = { [weak self] in self?.extend() }
@@ -357,6 +364,13 @@ final class DeviceController {
 
   // MARK: The owner
 
+  /// The owner's own hand, or the bar's Pause: said even of a session paused already, since a pause their voice
+  /// made (the chat's) is theirs to hand back from now on.
+  private func ownerPaused() {
+    onOwnerHand?()
+    pause()
+  }
+
   func pause() {
     guard let id = sessions.pause() else { return }
     Log.session.notice("paused: the owner took over")
@@ -499,7 +513,7 @@ final class DeviceController {
       guard (1...Limits.pressRepeats).contains(times) else {
         throw DeviceError.badRequest("repeat must be from 1 to \(Limits.pressRepeats).")
       }
-      if let refusal = OwnKeys.refusal(combo) { throw refusal }
+      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo) { throw refusal }
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)

@@ -387,6 +387,34 @@ describe("connectChannel", () => {
     expect(kernel.approvals.get(action.id)?.status).toBe("pending");
   });
 
+  it("counts a transcription under the chat the recording was for", async () => {
+    const under: (string | undefined)[] = [];
+    await boot({
+      ...stub([]),
+      canTranscribe: () => true,
+      transcribe: async () => {
+        under.push(kernel.callerConversationId);
+        return "hello";
+      },
+    });
+    kernel.setTranscribeRoute("openai:whisper-1");
+    expect(await kernel.transcribe({ bytes: new Uint8Array([1]), type: "audio/webm" }, undefined, "chrome:owner")).toBe("hello");
+    expect(under).toEqual(["chrome:owner"]);
+  });
+
+  it("reads no command in words a device heard, and keeps the mark on the message", async () => {
+    await boot(stub([]));
+    const owner = kernel.profile.ownerId;
+    await kernel.handleChannelTurn({ text: "hello", userId: owner, channel: "mac" });
+    const res = await kernel.handleChannelTurn({ text: "/mode auto", userId: owner, channel: "mac", spoken: true });
+    expect(res.isCommand).toBe(false);
+    expect(kernel.chatMode(res.conversationId).mode).toBe("ask");
+    const said = kernel.sessions.get(res.conversationId).filter((m) => m.role === "user");
+    expect(said.map((m) => [m.origin?.via, m.origin?.spoken])).toEqual([["mac", undefined], ["mac", true]]);
+    // Typed, the same words are the command.
+    expect((await kernel.handleChannelTurn({ text: "/mode auto", userId: owner, channel: "mac" })).isCommand).toBe(true);
+  });
+
   it("names the deciding device only for a paired device's panel; a chat surface's press names none and still decides", async () => {
     await boot(stub(riskyScript()));
     const approve = vi.spyOn(kernel, "approve");

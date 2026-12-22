@@ -1386,6 +1386,83 @@ VSCodium, Cursor and Windsurf it is never turned on: their selection comes
 in only when their tree is already on (a screen reader, or the owner's own
 setting), and otherwise nothing comes in, with no hint.
 
+### Voice
+
+The chat window's microphone turns what the owner says into their next
+message. It is one machine on every device (`VoiceModel` in device-shared;
+`voice.ts` in KOS for Chrome, held to it by a test): idle, asking leave to
+listen, listening with the words so far in the field, finishing, or
+unavailable, with why. Three ways in:
+
+- **a press** of the button listens; a pause in speaking, or a second
+  press, sends;
+- **the talk shortcut, held**, listens for as long as it is held and sends
+  on release, whatever the pauses. It works in any app and brings the chat
+  window up without taking the keyboard. ⌃Space until the owner chooses
+  another in Settings, Voice, and only if nothing else has it (macOS's own
+  input-source shortcut, when that is on, keeps it); a chosen key that
+  macOS or another app holds is said so in Settings, and is then not KOS's:
+  pressed, it is the owner's hand like any key. A shortcut every app uses
+  (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
+  presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
+- **hands-free** (the repeat button beside the microphone while it
+  listens) listens again after each thing said, until turned off, the
+  window leaves the screen, or nobody has spoken for about a minute.
+  There is no wake word.
+
+**Never unseen.** The microphone is open only while something on screen
+says so. Anything that takes the chat window off the screen, or the
+screen from the owner, ends the listening, hands-free included: the cross,
+the window stepping aside for a session, KOS for Mac hidden, the display
+or the Mac asleep, the screen locked or its saver up, another user
+switched to (`ListeningGuard`). While a session runs the window sits under
+what KOS works in, so the session's bar carries a microphone for as long
+as the chat's is open.
+
+The words are the owner's message and nothing else: nothing is sent, and
+nothing acted on, until they have finished. The cross drops what was heard.
+A message is all they can be. `chat.send` says the words were heard
+(`"voice": true`), KOS reads no chat command in such a message and keeps
+the mark with it, and the device drops a leading slash besides: no
+`/approve`, `/mode` or `/halt` can be spoken, and an approval, a session's
+ask and Auto are answered by a press, never by voice. A microphone hears
+the room, and what the computer plays; hands-free is off until turned on
+for that reason, and while KOS works the device it takes only Stop ([security.md](security.md), Findings log, device voice).
+
+**Where the words are made.** On the Mac and the iPhone, by Apple's Speech
+framework, on the device (`requiresOnDeviceRecognition`). Where the device
+cannot recognise its language itself, it does not listen and says so,
+until the owner turns on "Apple's servers for speech" in the device's
+settings; off is the default. KOS is never sent audio from either. The first use asks for Microphone and
+Speech Recognition; refused, the composer says "Microphone access is off"
+with a button to the right pane of System Settings. KOS for Chrome differs,
+since Chrome has no recognizer that keeps audio on the computer
+([browser-extension.md](browser-extension.md), Talking to KOS).
+
+**While KOS works the device.** Speaking is the owner's hand: from the
+press or the key (hands-free, from their first word) the session of the
+chat they speak in pauses, `session.paused` as for a click, and the step in
+flight is not followed by another. Their words go as `chat.send`, which a
+running turn takes in at its next step, and then the session is handed back
+(`session.resumed`). A click or a key of theirs meanwhile makes the pause
+theirs, handed back only by them, as ever. Another chat's session is left
+alone. Hands-free is narrower while any session is live on the device,
+this chat's or another's: it takes only Stop, pauses nothing for anything
+else it hears, and says "Say Stop, or hold to talk". What it hears during
+a session is dropped as it is heard, so it is not sent when the session
+ends before the pause does. The talk key held, or the microphone button
+pressed, sends words as before, from a listening begun afresh: nothing
+hands-free had heard goes with them. When the session ends hands-free
+turns off, for the owner to turn on again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
+"abort"), is the Stop button while something is going, and is not sent;
+"stop scrolling and open the other one" is steering, and is.
+
+**Escape twice.** While KOS has the Mac, Escape pressed twice within a
+second stops the session, from any app. The first press pauses it, as any
+key does.
+
+There is no voice out on the Mac or in Chrome: KOS answers in text.
+
 ### Events
 
 Device: `{ "t": "event", "name": "session.paused", "data": { "session": "...", "reason": "owner" } }`

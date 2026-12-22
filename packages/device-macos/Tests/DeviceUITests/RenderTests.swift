@@ -353,6 +353,55 @@ struct RenderTests {
     #expect(model.hint == nil)
   }
 
+  /// The microphone in the box: idle; listening, what is heard where what is typed stands; hands-free on while KOS
+  /// works; and refused, with the way to allow it.
+  @Test func chatWindowVoice() async throws {
+    let model = ChatModel()
+    model.paired = true
+    model.link = .connected
+    model.beside = "Keynote"
+    model.besideTitle = "Q3 review.key"
+    model.models(.init(current: "gpt-5.5", choices: ["gpt-5.5", "gpt-5.4-mini"]))
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")])
+    let speech = RenderSpeech()
+    let voice = VoiceModel(recognizer: speech)
+    func draw(_ name: String) throws -> CGSize {
+      try render(name, ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
+    }
+    _ = try draw("chat-voice-idle")
+    voice.press()
+    for _ in 0..<40 { await Task.yield() }
+    #expect(voice.state == .listening)
+    _ = try draw("chat-voice-listening-empty")
+    speech.heard?("Now make the chart on slide three", false)
+    _ = try draw("chat-voice-listening")
+    // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
+    voice.setHandsFree(true)
+    let lines: [ChatModel.Line] = [.you("Tidy the title slide", files: []), .kos("Done: the title is centred."), .you("Restyle the chart", files: [])]
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: lines)
+    model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
+    #expect(model.busy)
+    _ = try draw("chat-voice-hands-free-working")
+    // KOS working this Mac for the chat: hands-free takes only Stop, and the box says so.
+    speech.heard?("", false)
+    model.session = .working
+    voice.setSession(true)
+    #expect(voice.stopOnly)
+    _ = try draw("chat-voice-stop-only")
+    model.session = nil
+    // The session over, hands-free is off: the owner turns it on again.
+    voice.setSession(false)
+    #expect(!voice.handsFree)
+    voice.cancel()
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: lines + [.kos("The chart matches the deck now.")])
+    #expect(!model.busy)
+    speech.access = .denied
+    voice.press()
+    for _ in 0..<40 { await Task.yield() }
+    #expect(voice.denied)
+    _ = try draw("chat-voice-denied")
+  }
+
   /// Paired, connected and granted, nothing open: the state the Chrome popup is compared with.
   @Test func homeWhenConnected() throws {
     let model = home {
@@ -415,6 +464,7 @@ struct RenderTests {
       $0.longestMinutes = 120
       $0.openAtLogin = .needsApproval
       $0.theme = .light
+      $0.talkKey = "⌃Space"
     }
     _ = try render("settings", HomeView(model: model), height: HomeView.height)
     _ = try render("settings-full", HomeView(model: model), height: 1300)
@@ -506,6 +556,10 @@ struct RenderTests {
     model.paused = true
     let size = try render("bar-paused", SessionBar(model: model))
     #expect(size.height == SessionBar.height + 28)
+    // The chat's microphone open during the session: the bar carries it, at the same height.
+    model.paused = false
+    model.listening = true
+    #expect(try render("bar-listening", SessionBar(model: model)).height == size.height)
   }
 
   @Test func sessionBarAtAStepAndWaiting() throws {
@@ -558,5 +612,24 @@ struct RenderTests {
     .padding(24)
     .background(Theme.bg)
     _ = try render("toasts", gallery)
+  }
+}
+
+/// A microphone a render speaks into.
+@MainActor
+final class RenderSpeech: SpeechRecognizer {
+  var access: SpeechAccess = .allowed
+  var heard: ((String, Bool) -> Void)?
+  func requestAccess() async -> SpeechAccess { access }
+  func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
+  func finish() {}
+  func cancel() {}
+}
+
+extension ChatView {
+  /// The chat as most renders draw it: with a microphone nobody presses.
+  @MainActor
+  init(model: ChatModel, modeMenu: Bool = false) {
+    self.init(model: model, voice: VoiceModel(recognizer: NoSpeech("No microphone in a render")), modeMenu: modeMenu)
   }
 }

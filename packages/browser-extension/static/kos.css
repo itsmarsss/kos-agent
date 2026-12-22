@@ -334,6 +334,14 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 
 /* What the owner selected on the page, going with their words. */
 .composer-foot .send { flex: none; margin-left: auto; }
+/* The microphone, with hands-free and the cross while it listens, beside Send. */
+.voice-controls { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+.voice-controls + .send { margin-left: 0; }
+/* What is heard, in the box's place and on its line. */
+.heard { display: flex; align-items: center; gap: 8px; min-height: calc(15px * 1.45 + 10px); font-size: 15px; line-height: 1.45; }
+.heard-words { min-width: 0; overflow-wrap: anywhere; }
+.heard-words--waiting { color: var(--faint); }
+.voice-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
 /* In a narrow panel the model's name is cut, never its caret or the chips after it. */
 .model svg, .composer-foot .mode-chip { flex: none; }
 /* The model, as a quiet chip that opens Chrome's own list. */

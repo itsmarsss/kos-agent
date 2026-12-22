@@ -55,6 +55,8 @@ export interface PendingFlags {
   /** What the owner quoted with the words, kept with them when they run. */
   quote?: Quote;
   roomTalk?: string;
+  /** Heard by a device's microphone: kept with the words when they run. */
+  spoken?: boolean;
   via?: string;
   from?: MessageFrom;
   /** The chats this work passed through, so a replayed handoff cannot pass it on forever. */

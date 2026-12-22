@@ -10,7 +10,7 @@ struct VoiceTests {
   private func voice(_ given: ScriptedSpeech? = nil) -> (VoiceModel, ScriptedSpeech, Sleeps, Said) {
     let speech = given ?? ScriptedSpeech()
     let sleeps = Sleeps()
-    let model = VoiceModel(recognizer: speech, pause: .seconds(1.6), settle: .seconds(1.5), sleep: sleeps.sleep)
+    let model = VoiceModel(recognizer: speech, words: .phone, pause: .seconds(1.6), settle: .seconds(1.5), sleep: sleeps.sleep)
     let said = Said()
     model.send = { said.words.append($0) }
     return (model, speech, sleeps, said)
@@ -101,7 +101,7 @@ struct VoiceTests {
   }
 
   @Test func noRecognitionHereSaysWhy() async throws {
-    let none = VoiceModel(recognizer: NoSpeech())
+    let none = VoiceModel(recognizer: NoSpeech.phone)
     none.press()
     try await until("unavailable") { none.state == .unavailable("Voice is the iPhone's. Type here instead.") }
   }

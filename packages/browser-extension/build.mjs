@@ -54,10 +54,10 @@ await build({
   minify: true,
   logLevel: "warning",
 });
-// What a page reports of the owner's selection, and the theme each page of the extension wears before its first paint:
-// classic scripts, each in a scope of its own, so putting one in twice is harmless.
+// What a page reports of the owner's selection, the theme each page of the extension wears before its first paint,
+// and the page that asks for the microphone: classic scripts, each in a scope of its own, so putting one in twice is harmless.
 await build({
-  entryPoints: [join(root, "src", "selection.ts"), join(root, "src", "theme.ts")],
+  entryPoints: [join(root, "src", "selection.ts"), join(root, "src", "theme.ts"), join(root, "src", "mic.ts")],
   outdir: dist,
   bundle: true,
   format: "iife",

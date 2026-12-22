@@ -22,6 +22,7 @@ import { DashboardRelay, type PanelDashboard } from "./dashboard.js";
 import { loggable, type DeviceHub, type DeviceKind } from "./hub.js";
 import { AttachmentInbox, attachmentBudget } from "./inbox.js";
 import type { DeviceEvent, PanelMessage, PanelMethod } from "./protocol.js";
+import { VoiceDesk, type PanelVoice, type VoiceMethod } from "./voice.js";
 
 /**
  * A chat drawn on a paired device, as a surface KOS talks on: the side
@@ -125,6 +126,8 @@ export interface PanelDeps {
   artifacts?: PanelArtifacts;
   /** The dashboard's own handler: a phone's pages ask the routes it may (KOS for iPhone), a Mac's calendar the calendar's alone (KOS for Mac); none, and its asks go unanswered. */
   dashboard?: PanelDashboard;
+  /** Speech to text for a device that sends recordings (KOS for Chrome); none, and its asks are answered as off. */
+  voice?: PanelVoice;
   /** The audit log, where what a device does through the dashboard's routes is written as that device's. */
   audit?(entry: AuditEntry): void;
   /** The host's log, where each panel's words and Stops are said as they arrive (never the words themselves); the console's error stream unless given. */
@@ -221,6 +224,8 @@ export class DevicePanel implements ChannelAdapter {
   private readonly opening = new Map<string, Record<string, unknown> | undefined>();
   /** The dashboard's routes a device asks: a phone's pages, or KOS for Mac's calendar; none for any other panel. */
   private readonly relay: DashboardRelay | undefined;
+  /** The owner's speech from a device that records it (voice.ts). */
+  private readonly voice: VoiceDesk;
 
   constructor(
     private readonly place: PanelPlace,
@@ -228,6 +233,7 @@ export class DevicePanel implements ChannelAdapter {
   ) {
     this.name = place.name;
     this.reader = deps.artifacts ? new ArtifactReader(deps.artifacts) : undefined;
+    this.voice = new VoiceDesk(deps.voice, (line) => (this.deps.log ?? ((l: string) => console.error(l)))(`${this.name}: ${line}`));
     const scope = place.kind === "phone" ? "phone" : place.kind === "computer" ? "calendar" : undefined;
     this.relay =
       deps.dashboard && scope
@@ -401,7 +407,7 @@ export class DevicePanel implements ChannelAdapter {
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
     const status = async (params: Record<string, unknown>): Promise<void> => void (await this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params })));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
-    await status({ taken: true, command: Boolean(parseChatCommand(msg.text)) });
+    await status({ taken: true, command: !msg.spoken && Boolean(parseChatCommand(msg.text)) });
     return {
       update: (story) => status({ story }),
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
@@ -648,6 +654,20 @@ export class DevicePanel implements ChannelAdapter {
       case "chat.open":
         void this.opened(device);
         return;
+      case "voice.ask":
+        void this.tell(device, "chat.voice", { transcribe: this.voice.ready() });
+        return;
+      case "voice.transcribe":
+        // Never the words, nor the audio: only that a recording came, and how it went.
+        void this.voice
+          .heard(device, data, this.deps.current()?.id)
+          .then((answer) => {
+            if (!answer) return;
+            this.said(device, `voice.transcribe: ${typeof answer["text"] === "string" ? `${answer["text"].length} chars heard` : `refused, ${String(answer["error"])}`}`);
+            return this.tell(device, "chat.heard", answer);
+          })
+          .catch((err: unknown) => this.said(device, `voice.transcribe was not answered: ${err instanceof Error ? err.message : String(err)}`));
+        return;
       case "chat.attach":
         this.inbox.part(device, data);
         return;
@@ -676,6 +696,8 @@ export class DevicePanel implements ChannelAdapter {
           ...(besideTaint(data["beside"]) ? { contextTaint: besideTaint(data["beside"])! } : {}),
           ...(quote ? { quote } : {}),
           ...(files.length ? { attachments: files } : {}),
+          // Heard, not typed: KOS reads no command in it, and keeps the mark with the message.
+          ...(data["voice"] === true ? { spoken: true as const } : {}),
         });
         return;
       }
@@ -832,7 +854,7 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /** Said to a device, which shows it if its panel is open; one that is off is not told. */
-  private async tell(device: string, method: PanelMethod, params: Record<string, unknown>, timeoutMs?: number): Promise<boolean> {
+  private async tell(device: string, method: PanelMethod | VoiceMethod, params: Record<string, unknown>, timeoutMs?: number): Promise<boolean> {
     if (!this.hub) return false;
     try {
       await this.hub.request(device, method, params, timeoutMs);

@@ -126,6 +126,8 @@ export interface InboundMessage {
    * already running, rather than holding them until that turn ends.
    */
   contextRides?: true;
+  /** The words were heard by a device's microphone, not typed: never a command, and marked so on the message kept. */
+  spoken?: true;
   /** The context quotes text the owner did not write (a tab's title, a reply to someone else): the turn it starts is tainted with it. */
   contextTaint?: TaintSource;
   /** What the owner quoted with the words (text selected on a page) and where from: kept with the message, never as their words. */

@@ -13,8 +13,10 @@ final class ChatWindow: NSPanel {
   var onKey: (() -> Void)?
   /// The window gave the keyboard up, to another app the owner may select in.
   var onResign: (() -> Void)?
+  /// The window left the screen, however it did: nothing listens behind a window that is not there.
+  var onHide: (() -> Void)?
 
-  init(model: ChatModel) {
+  init(model: ChatModel, voice: VoiceModel) {
     super.init(
       contentRect: NSRect(origin: .zero, size: ChatView.size),
       styleMask: [.nonactivatingPanel, .titled, .closable, .resizable, .fullSizeContentView],
@@ -30,7 +32,7 @@ final class ChatWindow: NSPanel {
     becomesKeyOnlyIfNeeded = false
     isReleasedWhenClosed = false
     backgroundColor = NSColor(Theme.bg)
-    contentView = NSHostingView(rootView: ChatView(model: model).kosWindowVisibility())
+    contentView = NSHostingView(rootView: ChatView(model: model, voice: voice).kosWindowVisibility())
     minSize = ChatView.smallest
     setFrameAutosaveName(Self.place)
     if !setFrameUsingName(Self.place), let screen = NSScreen.main {
@@ -50,6 +52,21 @@ final class ChatWindow: NSPanel {
   override func resignKey() {
     super.resignKey()
     onResign?()
+  }
+
+  override func orderOut(_ sender: Any?) {
+    super.orderOut(sender)
+    onHide?()
+  }
+
+  override func close() {
+    super.close()
+    onHide?()
+  }
+
+  override func miniaturize(_ sender: Any?) {
+    super.miniaturize(sender)
+    onHide?()
   }
 
   func present() {

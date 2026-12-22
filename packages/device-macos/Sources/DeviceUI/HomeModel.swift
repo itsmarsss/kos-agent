@@ -197,8 +197,11 @@ public struct HomeActions {
   public var openLoginItems: () -> Void = {}
   public var setConnectWhenOpened: (Bool) -> Void = { _ in }
   public var setTakeover: (Takeover) -> Void = { _ in }
+  /// The key held to talk; none clears it.
+  public var setTalkKey: (KeyCombo?) -> Void = { _ in }
   public var setPace: (Pace) -> Void = { _ in }
   public var setSounds: (Bool) -> Void = { _ in }
+  public var setSpeechServers: (Bool) -> Void = { _ in }
   public var setTimeInMenuBar: (Bool) -> Void = { _ in }
   public var setTheme: (ThemeChoice) -> Void = { _ in }
   /// This run's log onto the clipboard, to send.
@@ -252,6 +255,12 @@ public final class HomeModel: ObservableObject {
   @Published public var openAtLogin: LoginState = .off
   @Published public var connectWhenOpened = true
   @Published public var takeover: Takeover = .standard
+  /// The key held to talk, as a Mac writes it; none when there is none.
+  @Published public var talkKey: String?
+  /// Another app has that key, so it does nothing here.
+  @Published public var talkKeyTaken = false
+  /// Apple's servers may turn the owner's voice to words where this Mac cannot itself.
+  @Published public var speechServers = false
   @Published public var pace: Pace = .shown
   @Published public var sounds = true
   @Published public var timeInMenuBar = true

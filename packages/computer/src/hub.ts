@@ -6,6 +6,7 @@ import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
+import type { VoiceMethod } from "./voice.js";
 import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
@@ -785,7 +786,7 @@ export class DeviceHub {
    * a Chrome's, a Mac's clipboard. The device's answer, or its refusal;
    * offline when it is not on.
    */
-  async request(deviceId: string, method: PanelMethod | "clipboard.read", params: Record<string, unknown>, timeoutMs = PANEL_TIMEOUT_MS): Promise<Record<string, unknown>> {
+  async request(deviceId: string, method: PanelMethod | VoiceMethod | "clipboard.read", params: Record<string, unknown>, timeoutMs = PANEL_TIMEOUT_MS): Promise<Record<string, unknown>> {
     // Showing the chat goes on under the kill switch; reading a page or a clipboard does not.
     if ((method === "page.read" || method === "clipboard.read") && this.deps.halted()) throw new DeviceError("halted", "KOS is halted by the kill switch");
     const link = this.links.get(deviceId);

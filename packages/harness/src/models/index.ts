@@ -34,4 +34,5 @@ export {
   type ModelSettings,
   type TaskModelSetting,
 } from "./settings.js";
+export { readTranscribeRoute, transcribeRouteOf, SPEECH_AUDIO_BYTES, TRANSCRIBE_KEY, TRANSCRIBE_OFF, type SpeechAudio, type TranscribeRoute, type TranscribeSource, type Transcript } from "./transcribe.js";
 export { HttpClassifier, LlmClassifier, parseClassification, type Classifier, type ClassifyRequest, type Classification } from "./classify.js";

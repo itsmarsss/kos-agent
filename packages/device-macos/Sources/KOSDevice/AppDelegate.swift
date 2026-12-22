@@ -2,6 +2,7 @@ import AppKit
 import DeviceCore
 import DeviceLink
 import DeviceUI
+import Speech
 
 /// Wires the pieces: the pairings, a line to each KOS, the controller that answers them, and the menu.
 ///
@@ -17,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var home = HomeWindow(settings: settings)
   /// Set at launch, before any window, so the first one opens in the owner's theme.
   private var appearance: AppearanceModel?
-  private let chat = ChatController()
+  private lazy var chat = ChatController(recognizer: SystemSpeechRecognizer(servers: { [unowned self] in settings.speechServers }))
   /// The dashboard's routes, asked of the KOS the chat talks to over its line: the calendar's (docs/calendar.md).
   private lazy var dashboard = Dashboard(subsystem: Log.subsystem)
   private lazy var calendar = CalendarModel(dashboard: dashboard, span: .week)
@@ -27,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The KOS the chat window talks to: chosen once, and kept while it is paired.
   private var chatKOS: String?
   private var chatKey: HotKey?
+  /// The key held to talk as it stands, what was kept when it was bound, and the registration while KOS for Mac holds one.
+  private var talkKey: (binding: TalkKey.Binding, kept: String?, key: HotKey?) = (.none, nil, nil)
+  private var talkBound = false
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
   /// The line to each, by its device id.
@@ -61,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     appearance = AppearanceModel(choice: settings.theme)
     settings.onChange = { [unowned self] in
       appearance?.choice = settings.theme
+      bindTalkKey()
       reportStateIfChanged()
       home.refreshSystem()
       changed()
@@ -88,6 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setSounds = { [unowned self] in settings.sounds = $0 }
     model.actions.setTimeInMenuBar = { [unowned self] in settings.timeInMenuBar = $0 }
     model.actions.setTheme = { [unowned self] in settings.theme = $0 }
+    model.actions.setTalkKey = { [unowned self] in settings.talkKey = $0?.text }
+    model.actions.setSpeechServers = { [unowned self] in settings.speechServers = $0 }
     model.actions.setOpenAtLogin = { [unowned self] on in
       if let refused = LaunchAtLogin.set(on) { alert("macOS did not change it.", refused) }
       home.refreshSystem()
@@ -119,6 +126,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.typedFields = { [unowned self] in controller.typedFields }
     chat.model.handBack = { [unowned self] in controller.resume() }
     chat.model.stop = { [unowned self] in stopChat() }
+    chat.pause = { [unowned self] in controller.pause() }
+    chat.stopSaid = { [unowned self] in stopBySaying() }
+    chat.voice.allow = { Self.openVoiceSettings() }
+    controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
+    controller.talkKey = { [unowned self] in talkKey.binding }
+    chat.onListening = { [unowned self] on in overlay.setListening(on) }
     controller.letThrough = { [unowned self] on in chat.letThrough(on) }
     controller.yieldKeys = { [unowned self] in await chat.yieldKeys() }
     controller.ownMenuOpen = { [unowned self] in menu.isOpen }
@@ -146,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onCalendar = { [unowned self] in openCalendar(nil) }
     chatKey = HotKey(code: HotKey.chat.code, modifiers: HotKey.chat.modifiers) { [unowned self] in chat.toggle() }
     if chatKey == nil { Log.app.error("⌥⌘K is taken by another app; the chat window opens from the menu") }
+    bindTalkKey()
     menu.onPause = { [unowned self] in controller.pause() }
     menu.onResume = { [unowned self] in controller.resume() }
     menu.onStop = { [unowned self] in stopFromMenu() }
@@ -175,6 +189,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// Opened again while it runs (Finder, Spotlight, `open`): the window, as Open in the menu gives it.
+  /// A macOS shortcut turned on, or another app's given up, since the talk key was bound shows the next time
+  /// KOS for Mac comes to the front: the key is asked for again.
+  func applicationDidBecomeActive(_ notification: Notification) {
+    guard !chat.voice.active else { return }
+    talkBound = false
+    bindTalkKey()
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     home.show()
     return true
@@ -466,6 +488,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     } else {
       chat.tellStop()
     }
+  }
+
+  /// Stop, said aloud, is the menu's Stop. With nothing going there is nothing to stop, and the word goes to KOS.
+  private func stopBySaying() -> Bool {
+    guard controller.live != nil || controller.asking != nil || chat.model.busy else { return false }
+    stopFromMenu()
+    return true
+  }
+
+  /// The key held to talk follows the owner's setting: registered when it changes, given back when they clear it.
+  /// One they chose that macOS or another app has is said in Settings, and is not KOS's (TalkKey.bind); the
+  /// standard, taken, is quietly none.
+  private func bindTalkKey() {
+    let kept = settings.talkKey
+    guard !talkBound || kept != talkKey.kept else { return }
+    talkBound = true
+    talkKey.key?.release()
+    var key: HotKey?
+    let binding = TalkKey.bind(kept: kept, systemHas: HotKey.takenBySystem) { [unowned self] combo in
+      key = HotKey(combo, pressed: { [unowned self] in chat.talk(down: true) }, released: { [unowned self] in chat.talk(down: false) })
+      return key != nil
+    }
+    talkKey = (binding, kept, key)
+    if binding.taken { Log.app.error("the key held to talk is taken by macOS or another app") }
+    home.model.talkKey = binding.combo?.label
+    home.model.talkKeyTaken = binding.taken
+  }
+
+  /// Where the owner allows the microphone and speech recognition: whichever of the two they refused.
+  private static func openVoiceSettings() {
+    let pane = SFSpeechRecognizer.authorizationStatus() == .denied ? "Privacy_SpeechRecognition" : "Privacy_Microphone"
+    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
   }
 
   /// The menu's Stop: the session on this Mac and the window chat's turn, whichever are going.

@@ -925,6 +925,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
         ...(event.cacheWriteTokens
           ? { cacheCreationTokens: event.cacheWriteTokens }
           : {}),
+        ...(event.audioSeconds ? { audioSeconds: event.audioSeconds } : {}),
       });
     };
   }

@@ -29,6 +29,12 @@ public final class Phone: ObservableObject {
 
   /// The KOS this phone is paired with, none before it is.
   @Published public private(set) var paired: Pairing?
+  /// Apple's servers may turn the owner's voice to words where this iPhone cannot itself: off until they say so.
+  @Published public var speechServers = false {
+    didSet { preferences.setValue(speechServers, Self.speechServersKey) }
+  }
+  /// Where that choice is kept, for the recognizer to read.
+  public static let speechServersKey = "speechOnAppleServers"
   /// The dashboard's theme as that KOS last sent it, kept from the last launch until it sends again.
   @Published public private(set) var theme: DashboardTheme?
   /// Said over the pairing screen when the saved pairing could not be read or kept.
@@ -94,13 +100,14 @@ public final class Phone: ObservableObject {
     self.haptics = haptics
     self.preferences = preferences
     self.timing = timing
-    voice = VoiceModel(recognizer: recognizer, sleep: timing.sleep)
+    voice = VoiceModel(recognizer: recognizer, words: .phone, sleep: timing.sleep)
     artifacts = ArtifactShelf(sleep: timing.sleep)
     board = Board(haptics: haptics, sleep: timing.sleep)
     reader = ReplyReader(speaker: speaker, preferences: preferences)
     pairing = PairingFlow(pairer: pairer, name: name)
     push = PushModel(notifier: notifier)
     theme = preferences.value(KeptTheme.self, Keys.theme)?.theme
+    speechServers = preferences.value(Bool.self, Self.speechServersKey) ?? false
     if let face = preferences.value(FaceDrawing.self, Keys.face) { chat.face = FaceLook(face) }
     wire()
   }
@@ -349,7 +356,7 @@ public final class Phone: ObservableObject {
       guard let self, self.chat.online else { return }
       self.tell(.push(token))
     }
-    chat.send = { [weak self] text, _ in self?.say(text) }
+    chat.send = { [weak self] text, _, spoken in self?.say(text, spoken: spoken) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
     chat.decide = { [weak self] id, approved, remember, code in
       self?.glance.settled(id)
@@ -382,7 +389,7 @@ public final class Phone: ObservableObject {
     glance.askKOS = { [weak self] in self?.tell(.glance) }
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
-    voice.send = { [weak self] words in self?.chat.say(words) }
+    voice.send = { [weak self] words in self?.chat.sayHeard(words) }
     // The owner's voice wins: a reply being read stops for it.
     voice.willListen = { [weak self] in self?.reader.stop() }
     // A turn ending changes what is running: the glance is asked again.
@@ -482,7 +489,7 @@ public final class Phone: ObservableObject {
 
   /// The owner's words, with the files the box showed going with them sent ahead in parts. Words that named none
   /// (spoken ones, a command) go alone, and the files wait in the box.
-  private func say(_ text: String) {
+  private func say(_ text: String, spoken: Bool) {
     let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take()
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: file.name, mediaType: file.mediaType, bytes: file.bytes) { tell(.attach(part)) }
@@ -490,7 +497,7 @@ public final class Phone: ObservableObject {
     taking?.cancel()
     // KOS says it has the words at once, once they are all sent: the wait starts when the last of them has gone, so
     // a slow upload is not taken for a KOS that cannot talk here.
-    tell(.send(text: text, beside: .none, files: files.map(\.id))) { [weak self] in self?.waitToBeTaken() }
+    tell(.send(text: text, beside: .none, files: files.map(\.id), voice: spoken)) { [weak self] in self?.waitToBeTaken() }
   }
 
   private func waitToBeTaken() {

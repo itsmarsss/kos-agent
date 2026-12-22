@@ -1,0 +1,153 @@
+import Foundation
+import Testing
+
+@testable import DeviceCore
+
+@Suite("Voice rules")
+struct VoiceRulesTests {
+  @Test func stopSaidWholeIsTheDevicesStop() {
+    for said in ["Stop", "stop.", "Stop it!", "KOS, stop", "hey KOS stop that", "Okay, cancel that please", "halt", "Abort"] {
+      #expect(VoiceCommand.isStop(said), "\(said)")
+    }
+  }
+
+  @Test func wordsThatOnlyHoldAStopAreForKOS() {
+    for said in ["", "stop scrolling and open the other one", "do not stop", "cancel my two o'clock", "the bus stop", "kos", "please"] {
+      #expect(!VoiceCommand.isStop(said), "\(said)")
+    }
+  }
+
+  @Test func whatIsHeardIsNeverACommandOfTheChats() {
+    #expect(VoiceCommand.plain("/approve") == "approve")
+    #expect(VoiceCommand.plain("  // mode auto ") == "mode auto")
+    #expect(VoiceCommand.plain("open /etc/hosts") == "open /etc/hosts")
+    #expect(VoiceCommand.plain(" / ") == "")
+    // Everything KOS trims before it looks for a command goes too: a byte order mark, a no-break space.
+    #expect(VoiceCommand.plain("\u{FEFF}/approve") == "approve")
+    #expect(VoiceCommand.plain("\u{00A0}\u{FEFF} /halt\u{FEFF} ") == "halt")
+  }
+
+  @Test func speakingPausesASessionAtWorkAndHandsItBack() {
+    var hold = VoiceHold()
+    let paused = hold.began(working: true)
+    #expect(paused && hold.holding)
+    let handedBack = hold.ended()
+    // Handed back once: nothing more to give.
+    let again = hold.ended()
+    #expect(handedBack && !again)
+  }
+
+  @Test func speakingWithNothingAtWorkPausesNothing() {
+    var hold = VoiceHold()
+    let paused = hold.began(working: false)
+    let handedBack = hold.ended()
+    #expect(!paused && !handedBack)
+  }
+
+  @Test func theOwnersHandMeanwhileKeepsThePause() {
+    var hold = VoiceHold()
+    _ = hold.began(working: true)
+    hold.ownerTookOver()
+    let handedBack = hold.ended()
+    #expect(!handedBack)
+  }
+
+  /// Each key, as (escape, seconds after the first), and whether it was the second of a pair.
+  private func pairs(_ keys: [(Bool, TimeInterval)]) -> [Bool] {
+    let t = Date(timeIntervalSince1970: 1_800_000_000)
+    var escape = DoubleEscape()
+    return keys.map { escape.pressed(escape: $0.0, at: t.addingTimeInterval($0.1)) }
+  }
+
+  @Test func escapeTwiceWithinASecondStops() {
+    // The pair is spent: a third is a first.
+    #expect(pairs([(true, 0), (true, 0.6), (true, 0.8)]) == [false, true, false])
+  }
+
+  @Test func escapeTwiceSlowlyOrAroundAnotherKeyDoesNot() {
+    #expect(pairs([(true, 0), (true, 1.4)]) == [false, false])
+    #expect(pairs([(true, 0), (false, 0.2), (true, 0.4)]) == [false, false, false])
+  }
+
+  @Test func theTalkKeyIsTheStandardUntilTheOwnerChoosesOrClears() throws {
+    #expect(TalkKey.resolve(kept: nil, standardFree: true) == TalkKey.standard)
+    // Something else has Control+Space: no key, rather than one that does nothing.
+    #expect(TalkKey.resolve(kept: nil, standardFree: false) == nil)
+    #expect(TalkKey.resolve(kept: "", standardFree: true) == nil)
+    #expect(TalkKey.resolve(kept: "alt+cmd+j", standardFree: false) == KeyCombo(code: 38, modifiers: [.option, .command]))
+    #expect(TalkKey.resolve(kept: "not a key", standardFree: true) == nil)
+  }
+
+  @Test func aShortcutIsKeptAsItReadsBackAndShownAsAMacWritesIt() throws {
+    for combo in [TalkKey.standard, KeyCombo(code: 38, modifiers: [.option, .command]), KeyCombo(code: 96), KeyCombo(code: 123, modifiers: [.control, .shift])] {
+      let text = try #require(combo.text)
+      let read = try KeyCombo.parse(text)
+      #expect(read.code == combo.code && read.modifiers == combo.modifiers, "\(text)")
+    }
+    #expect(TalkKey.standard.text == "ctrl+space")
+    #expect(TalkKey.standard.label == "⌃Space")
+    #expect(KeyCombo(code: 40, modifiers: [.option, .command]).label == "⌥⌘K")
+    #expect(KeyCombo(code: 96).label == "F5")
+  }
+
+  @Test func aShortcutEveryAppUsesIsNeverTheTalkKey() throws {
+    for keys in ["cmd+c", "cmd+v", "cmd+q", "cmd+tab", "cmd+space", "cmd+shift+4", "cmd+opt+escape", "ctrl+cmd+q", "cmd+opt+k"] {
+      let combo = try KeyCombo.parse(keys)
+      #expect(TalkKey.isCommon(combo), "\(keys)")
+      #expect(TalkKey.recorded(code: combo.code, modifiers: combo.modifiers) == .ignore, "\(keys)")
+      // One kept by an older build is dropped, not registered.
+      #expect(TalkKey.resolve(kept: keys, standardFree: true) == nil, "\(keys)")
+    }
+    for keys in ["ctrl+space", "alt+cmd+j", "f5", "ctrl+shift+left"] {
+      #expect(!TalkKey.isCommon(try KeyCombo.parse(keys)), "\(keys)")
+    }
+  }
+
+  @Test func theTalkKeyIsKOSsOnlyWhileItHoldsIt() {
+    let j = KeyCombo(code: 38, modifiers: [.option, .command])
+    var asked: [KeyCombo] = []
+    let register: (Bool) -> (KeyCombo) -> Bool = { gives in { asked.append($0); return gives } }
+    // The standard, free: held, and not the owner's hand.
+    let standard = TalkKey.bind(kept: nil, systemHas: { _ in false }, register: register(true))
+    #expect(standard == TalkKey.Binding(combo: TalkKey.standard, held: true))
+    #expect(standard.exempt == TalkKey.standard && !standard.taken)
+    // The standard, macOS's or another app's: quietly none.
+    #expect(TalkKey.bind(kept: nil, systemHas: { $0 == TalkKey.standard }, register: register(true)) == .none)
+    #expect(TalkKey.bind(kept: nil, systemHas: { _ in false }, register: register(false)) == .none)
+    // Chosen, and another app has it: said as taken, and pressed it is the owner's hand like any key.
+    let lost = TalkKey.bind(kept: "alt+cmd+j", systemHas: { _ in false }, register: register(false))
+    #expect(lost.combo == j && lost.taken && lost.exempt == nil)
+    // Chosen, and a macOS shortcut has it: registering would succeed and never fire, so it is not asked for.
+    asked = []
+    let system = TalkKey.bind(kept: "alt+cmd+j", systemHas: { $0 == j }, register: register(true))
+    #expect(system.taken && system.exempt == nil && asked.isEmpty)
+    // Chosen and had.
+    let mine = TalkKey.bind(kept: "alt+cmd+j", systemHas: { _ in false }, register: register(true))
+    #expect(mine.exempt == j && !mine.taken)
+    // Cleared: none, and nothing asked of macOS.
+    asked = []
+    #expect(TalkKey.bind(kept: "", systemHas: { _ in false }, register: register(true)) == .none)
+    #expect(asked.isEmpty)
+  }
+
+  @Test func kosNeverPressesTheKeyTheOwnerHoldsToTalk() throws {
+    let j = KeyCombo(code: 38, modifiers: [.option, .command])
+    #expect(OwnKeys.refusal(try KeyCombo.parse("ctrl+space"), talk: TalkKey.standard) != nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("alt+cmd+j"), talk: j) != nil)
+    // Held by KOS for Mac or not, it is refused: the binding's combination is what is given.
+    #expect(OwnKeys.refusal(try KeyCombo.parse("alt+cmd+j"), talk: TalkKey.Binding(combo: j, held: false).combo) != nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("ctrl+space"), talk: j) == nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("ctrl+space"), talk: nil) == nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("space"), talk: TalkKey.standard) == nil)
+  }
+
+  @Test func recordingTakesOnlyAShortcutThatWorksEverywhere() {
+    #expect(TalkKey.recorded(code: 53, modifiers: []) == .cancel)
+    // A bare letter, or one with Shift alone, would be taken from everything typed.
+    #expect(TalkKey.recorded(code: 0, modifiers: []) == .ignore)
+    #expect(TalkKey.recorded(code: 0, modifiers: .shift) == .ignore)
+    #expect(TalkKey.recorded(code: 49, modifiers: [.control, .numericPad]) == .keep(TalkKey.standard))
+    #expect(TalkKey.recorded(code: 96, modifiers: []) == .keep(KeyCombo(code: 96)))
+    #expect(TalkKey.recorded(code: 53, modifiers: .command) == .keep(KeyCombo(code: 53, modifiers: .command)))
+  }
+}
