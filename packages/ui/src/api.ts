@@ -2528,10 +2528,6 @@ export const api = {
     if (body.reason && typeof body.error === "string") throw new ChatSettingsError({ error: body.error, reason: body.reason, ...(body.part ? { part: body.part } : {}), ...(body.settings ? { settings: body.settings } : {}) });
     throw new Error(typeof body.error === "string" && body.error.trim() ? body.error : `KOS answered ${res.status}`);
   },
-  configureConversation: (
-    id: string,
-    config: { brief?: string | null; toolAllow?: string[] | null },
-  ) => post<Conversation>("/api/conversations/configure", { id, ...config }),
   newConversation: (title?: string, projectSlug?: string) =>
     post<Conversation>("/api/conversations/new", {
       ...(title ? { title } : {}),

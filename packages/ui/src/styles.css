@@ -3367,14 +3367,14 @@ li:hover .chats-more,
 .chatcfg-error { margin: 0; padding: 0.6rem var(--sheet-x, 1.1rem) 0; }
 /* What changed elsewhere under the draft: a warning to read before the next press, on the warn's tint. */
 .chatcfg-elsewhere { margin: 0.6rem var(--sheet-x, 1.1rem) 0; padding: 0.45rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }
+/* What a save will change on a line of its own over the buttons, which keep their row: it names each thing added, and runs long. */
+.chatcfg-foot .sheet-foot { flex-wrap: wrap; }
 .chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
+.chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }
 .chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .chatcfg .setting-row { min-height: var(--tap, 2.75rem); }
   .chatcfg .setting-row:has(.switch) { padding-right: 2px; }
-  /* What it will change on a line of its own over the buttons, which keep their row. */
-  .chatcfg-foot .sheet-foot { flex-wrap: wrap; }
-  .chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }
 }
 
 /* —— modal —— */

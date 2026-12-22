@@ -229,10 +229,10 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     expect(await note()).toBe("Tools: 4 of 10 groups, adds Run code");
     expect(await value<boolean>(`!!${SHEET}.querySelector("form[data-changed]")`)).toBe(true);
     expect(await value<number>(`window.posts.length`)).toBe(0);
-    // The foot holds its place: the buttons are at the sheet's own foot, the note beside them on one line.
-    const foot = await value<{ bottom: number; note: number; save: number; h: number }>(`(() => { const f = ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect(); const mid = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }; return { bottom: f.bottom, note: mid(${SHEET}.querySelector(".sheet-foot-note")), save: mid(${within("Allow and save")}), h: innerHeight }; })()`);
+    // The foot holds its place: the buttons at the sheet's own foot, what a save will change on a line of its own over them.
+    const foot = await value<{ bottom: number; note: number; save: number; h: number }>(`(() => { const f = ${SHEET}.querySelector(".sheet-foot").getBoundingClientRect(); return { bottom: f.bottom, note: ${SHEET}.querySelector(".sheet-foot-note").getBoundingClientRect().bottom, save: ${within("Allow and save")}.getBoundingClientRect().top, h: innerHeight }; })()`);
     expect(Math.round(foot.bottom)).toBe(foot.h);
-    expect(Math.abs(foot.note - foot.save)).toBeLessThan(2);
+    expect(foot.note).toBeLessThanOrEqual(foot.save + 1);
 
     // Escape asks about the draft; Escape again shuts only the question.
     await key("Escape");
