@@ -62,8 +62,8 @@ const places = new Map<string, unknown>();
 let stepPast: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
-/** Overlays with an address of their own left by a link while open: their entries stay, for Back to bring them back. */
-const kept = new Set<number>();
+/** The overlays' entries an open overlay holds: one shown and not held (shut by Back, left by a link) is free to be taken up again. */
+const held = new Set<number>();
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const at = (p: number, r = run): string => `${r}|${p}`;
@@ -212,7 +212,7 @@ export function startHistory(w: Window = window): () => void {
     places.clear();
     listeners.clear();
     layers.clear();
-    kept.clear();
+    held.clear();
   };
 }
 
@@ -299,6 +299,7 @@ export function pushLayer(): number {
   const w = win ?? window;
   const layer = pos + 1;
   layers.add(layer);
+  held.add(layer);
   w.history.pushState({ kosLayer: layer }, "");
   return layer;
 }
@@ -307,25 +308,27 @@ export function pushLayer(): number {
 export function dropLayer(layer: number): void {
   const w = win ?? window;
   layers.delete(layer);
-  kept.delete(layer);
+  held.delete(layer);
   if (pos === layer) w.history.back();
 }
 
 /**
- * The overlay at `layer` was left by a link while open (a run's page, then
- * its chat): its entry stays an overlay's, not stepped over, so Back lands
- * on it and the page under it opens it again from its address (`adoptLayer`).
+ * The overlay at `layer` no longer holds its entry, which stays an overlay's
+ * (not stepped over): it was shut by Back, or left by a link while open (a
+ * run's page, then its chat). Back or Forward onto it lands there, and the
+ * page opening the overlay again from the entry's address takes it up
+ * (`adoptLayer`) rather than making another over it.
  */
-export function keepLayer(layer: number): void {
-  kept.add(layer);
+export function releaseLayer(layer: number): void {
+  held.delete(layer);
 }
 
-/** The entry shown, when it is a kept overlay's: the overlay opening again takes it rather than making another over it. */
+/** The entry shown, when it is an overlay's that nothing holds: taken up by the overlay opening on it. */
 export function adoptLayer(): number | null {
   const w = win ?? window;
   const here = stampOf(w.history.state).kosLayer;
-  if (here === undefined || here !== pos || !kept.has(here)) return null;
-  kept.delete(here);
+  if (here === undefined || here !== pos || held.has(here)) return null;
+  held.add(here);
   layers.add(here);
   return here;
 }

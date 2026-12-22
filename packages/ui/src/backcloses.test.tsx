@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import { Fragment, StrictMode, useRef, useState, type ReactElement } from "react";
+import { Fragment, StrictMode, useEffect, useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useBackCloses } from "./backcloses.js";
 import { useStickToBottom } from "./composer.js";
-import { position, startHistory } from "./navhistory.js";
+import { position, replaceHash, startHistory } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange, a let-go) run. */
 const settle = (): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, 30)));
@@ -258,5 +258,50 @@ describe("an overlay with an address of its own", () => {
     history.back();
     await settle();
     expect(position()).toBe(start);
+  });
+});
+
+/** An overlay its address opens (`?o=1` on the entry over the page's), as a run's page is by `?run=`. */
+function Addressed(): ReactElement {
+  const says = (): boolean => window.location.hash.endsWith("?o=1");
+  const [open, setOpen] = useState(says);
+  useEffect(() => {
+    const read = (): void => setOpen(says());
+    window.addEventListener("hashchange", read);
+    window.addEventListener("popstate", read);
+    return () => {
+      window.removeEventListener("hashchange", read);
+      window.removeEventListener("popstate", read);
+    };
+  }, []);
+  useBackCloses(open, () => setOpen(false), { keep: true });
+  useEffect(() => {
+    const href = open ? "#/chats/a?o=1" : "#/chats/a";
+    if (window.location.hash !== href) replaceHash(href);
+  }, [open]);
+  openIt = () => setOpen(true);
+  return <p>{open ? "open" : "shut"}</p>;
+}
+
+describe("an overlay its address opens", () => {
+  it("comes back on Forward after Back on its own entry, not on another made over it", async () => {
+    const view = render(<Addressed />);
+    const start = position();
+    act(() => openIt());
+    await settle();
+    expect(position()).toBe(start + 1);
+    const entries = history.length;
+    history.back();
+    await settle();
+    expect(view.getByText("shut")).toBeTruthy();
+    history.forward();
+    await settle();
+    expect(view.getByText("open")).toBeTruthy();
+    expect(position()).toBe(start + 1);
+    expect(history.length).toBe(entries);
+    history.back();
+    await settle();
+    expect(position()).toBe(start);
+    expect(view.getByText("shut")).toBeTruthy();
   });
 });

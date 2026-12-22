@@ -206,6 +206,20 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
           expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
         };
         for (const how of ["back", "back", "escape", "history", "back"] as const) await shut(how);
+        // Back, then Forward, then Back: the run comes back on its own entry, not one more made over it.
+        await tap(ROWS, 2);
+        await until(SETTLED_PAGE, "the run's page");
+        const entries = await value<number>("history.length");
+        await value("history.back()");
+        await until(SETTLED_LIST, "the list on Back");
+        await value("history.forward()");
+        await until(SETTLED_PAGE, "the run's page on Forward");
+        expect(await value("location.hash")).toBe("#/history?run=3");
+        expect(await value("history.length")).toBe(entries);
+        await value("history.back()");
+        await until(SETTLED_LIST, "the list on Back again");
+        await pause(400);
+        expect(await value("location.hash")).toBe("#/history");
         // A link to a run opens it, and Back from it is the plain list.
         await value(`location.hash = "#/history?run=5"`);
         await until(SETTLED_PAGE, "the linked run");
@@ -312,8 +326,17 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await value("history.back()");
         await until(SETTLED_PAGE, "the blob's page again");
         expect(await value("location.hash")).toBe("#/blobs?open=recap");
+        const entries = await value<number>("history.length");
         await value("history.back()");
         await until(SETTLED_LIST, "the list");
+        expect(await value("location.hash")).toBe("#/blobs");
+        // Forward brings the blob's page back on its own entry, and Back leaves it again.
+        await value("history.forward()");
+        await until(SETTLED_PAGE, "the blob's page on Forward");
+        expect(await value("location.hash")).toBe("#/blobs?open=recap");
+        expect(await value("history.length")).toBe(entries);
+        await value("history.back()");
+        await until(SETTLED_LIST, "the list again");
         expect(await value("location.hash")).toBe("#/blobs");
       }, 60_000);
     });
