@@ -23,6 +23,7 @@ export type Step =
   | { uncheck: string }
   | { scroll: string }
   | { wait: number | WaitFor }
+  | { read: { scope?: string } }
   | { dialog: { accept: boolean; text?: string } };
 
 /**
@@ -45,10 +46,10 @@ export type WaitFor = ({ text: string } | { selector: string } | { gone: string 
 /** The longest one wait for something on the page takes. */
 export const WAIT_FOR_MS = 15_000;
 
-export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag", "hover", "fill", "type", "press", "set", "select", "check", "uncheck", "scroll", "wait", "dialog"] as const;
+export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag", "hover", "fill", "type", "press", "set", "select", "check", "uncheck", "scroll", "wait", "read", "dialog"] as const;
 
 /** Steps that only look or move about: they run without asking. The rest act on the page. */
-const READING_STEPS: ReadonlySet<string> = new Set(["open", "go", "hover", "scroll", "wait", "dialog"]);
+const READING_STEPS: ReadonlySet<string> = new Set(["open", "go", "hover", "scroll", "wait", "read", "dialog"]);
 
 /** The longest a step may wait. */
 export const WAIT_MAX_MS = 30_000;
@@ -154,6 +155,13 @@ export function parseStep(raw: unknown, at: number): Step {
         if (typeof v === "string" && v.trim()) return { wait: { [kind]: v.trim() } as { text: string } };
       }
       throw new Error(`${where}: wait wants milliseconds, {text}, {selector} or {gone}`);
+    }
+    case "read": {
+      // A step is checked when the call is and again as the run takes it: one already checked reads the same.
+      if (value === true || (record && record["scope"] === undefined)) return { read: {} };
+      const scope = typeof value === "string" ? value : record?.["scope"];
+      if (typeof scope !== "string" || !scope.trim()) throw new Error(`${where}: read wants true for the page's text, or a CSS selector for one part of it`);
+      return { read: { scope: scope.trim() } };
     }
     case "dialog": {
       if (value === "accept" || value === "dismiss") return { dialog: { accept: value === "accept" } };

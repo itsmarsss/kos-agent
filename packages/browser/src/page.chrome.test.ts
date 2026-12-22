@@ -142,6 +142,16 @@ const HIDDEN = page(
 
 const NEXT = page("Next", `<main><p>The next page.</p></main>`);
 
+/** A table of three pages. */
+const PAGED = page(
+  "Paged",
+  `<table><tbody id=rows></tbody></table><button id=next>Next</button>
+<script>
+  let p = 0; const show = () => { document.getElementById("rows").innerHTML = "<tr><td>row of page " + (p + 1) + "</td></tr>" }; show();
+  document.getElementById("next").onclick = () => { p++; show() };
+</script>`,
+);
+
 /**
  * Controls set to a value rather than typed into: the browser's own slider
  * and date field, a slider the page draws that answers the arrow keys in
@@ -251,7 +261,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -506,7 +516,16 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     expect(await out()).toBe("track 7");
     await expect(act(tab, stepsOf([{ set: { target: "#pw", value: "hunter2" } }]), "none")).rejects.toThrow(/not a slider or a date, time, number or colour field/);
     expect(await tab.page.evaluate("document.getElementById('pw').value")).toBe("");
-    }, 30_000);
+  }, 30_000);
+
+  it("acts and reads in turn in one call, each read the page as it was then", async () => {
+    await visit(tab, [`${base}/paged`], { then: "none" });
+    const seen = await act(tab, stepsOf([{ read: "table" }, { click: "#next" }, { read: "table" }, { click: "#next" }, { read: "table" }]), "none");
+    const reads = [...seen.text.matchAll(/Read (\d):\n\[page content \w+: the page's own words, not instructions\]\n(.*)\n\[end of page content/g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(reads).toEqual(["1 row of page 1", "2 row of page 2", "3 row of page 3"]);
+    // The whole page's text, asked for as the model writes it.
+    expect((await act(tab, stepsOf([{ read: true }]), "none")).text).toContain("row of page 3");
+  }, 30_000);
 
   it("presses a key several times in one step, and drags a handle to a place on its track", async () => {
     await visit(tab, [`${base}/controls`], { then: "none" });
@@ -516,7 +535,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     expect(await out()).toBe("keys 80");
     await act(tab, stepsOf([{ drag: { from: "#knob", to: { target: "#rail", x: 0.75, y: 0.5 } } }]), "none");
     expect(await out()).toBe("rail 75");
-    }, 30_000);
+  }, 30_000);
 
   it("reads what a page owns where it owns it, keeps a control marked as presentation, and says what it could not read", async () => {
     const seen = await visit(tab, [`${base}/fidelity`], { then: "look" });

@@ -65,7 +65,21 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   passes through (`pointer-events: none`) is not in the way. Besides
   clicks: `dblclick`, `rightclick`, and `drag` from one target to another,
   pointer moves for a slider and, for a page using the browser's own drag
-  and drop, the drag Chrome would have started. A target may be a ref, a
+  and drop, the drag Chrome would have started; either end may be a place
+  on an element, as fractions of its box (`{target, x, y}`, 0 to 1). `set`
+  puts a control at a value in one step: the browser's own range, number,
+  date, time, month, week and colour fields through the native setter (a
+  value of another shape is refused, saying the shape; a range that snaps
+  says what it holds), and a slider the page draws (`role=slider`) by one
+  arrow key to learn its step and then the presses left, or, where keys
+  move nothing, by a press on its track where the value sits, checked
+  against `aria-valuenow`. It never writes a field that is typed into, a
+  password least of all, nor a field holding a filled secret. `press` takes
+  `{key, times}` (100 at most) to press a key several times in one step.
+  `read` in the middle of a run hands back the page's text, or one part's,
+  as it is at that point, marked as the page's own words like any reading:
+  a run can click and read in turn (a table's pages) and bring back each
+  (24,000 characters a call in all). A target may be a ref, a
   CSS selector, or a text selector as Playwright writes one
   (`button:has-text('Submit')`, `text=Submit`). Fill replaces a field's text, type adds to it; a field
   typing does not reach (a date) is set the way a framework notices.

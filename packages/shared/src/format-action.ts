@@ -401,6 +401,8 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
       return words(v === "reload" ? "Reload the page" : `Go ${fmtVal(v)}`);
     case "wait":
       return typeof field("text") === "string" ? withTyped("Wait for ", field("text")) : words("Wait");
+    case "read":
+      return words(typeof v === "string" ? `Read ${truncate(v, 40)}` : "Read the page");
     case "dialog":
       return words(v === "accept" ? "Accept the dialog" : "Dismiss the dialog");
     case "":

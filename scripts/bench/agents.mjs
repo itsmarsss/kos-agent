@@ -22,7 +22,7 @@ import { chromePanel } from "../evals/lib/panel.mjs";
 import { benchMac } from "./lib/mac.mjs";
 import { report, trace } from "./lib/report.mjs";
 import { startSite } from "./lib/site.mjs";
-import { TASKS } from "./lib/tasks.mjs";
+import { EXTRAS, TASKS } from "./lib/tasks.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -64,7 +64,8 @@ if (args.serve) {
 // ---------------------------------------------------------------- a scratch KOS
 
 const RUNNERS = (args.runners ?? "chrome,mac").split(",");
-const WANTED = TASKS.filter((t) => !args.tasks || args.tasks.split(",").includes(t.name));
+// The twelve, or the ones named: a task beside the twelve (EXTRAS) runs only when named.
+const WANTED = args.tasks ? [...TASKS, ...EXTRAS].filter((t) => args.tasks.split(",").includes(t.name)) : TASKS;
 const RUNS = Number(args.runs ?? 3);
 const PORT = Number(args.port ?? 4441);
 if (!args.dir) throw new Error("--dir is a scratch folder for this run's KOS: its workspace, its HOME and its log");

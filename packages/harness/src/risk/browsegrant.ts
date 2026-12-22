@@ -215,6 +215,8 @@ function stepUnder(step: Record<string, unknown>, previous: string | undefined, 
     const search = text !== undefined ? approvedSearch(text, scope.searches) : undefined;
     return search ? { step: { wait: { text: search } } } : { why: "waits for words or a selector; under the grant only a time, or one of the searches you approved" };
   }
+  // The page's text as `then: "read"` gives it; a part named by a selector is not a ref from a look.
+  if (kind === "read") return value === true ? { step } : { why: "reads by a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "dialog") return value === "dismiss" || (value && typeof value === "object" && (value as { accept?: unknown }).accept === false) ? { step } : { why: "answers a page's dialog" };
   if (kind === "press") {
     const key = typeof value === "string" ? value.trim() : "";

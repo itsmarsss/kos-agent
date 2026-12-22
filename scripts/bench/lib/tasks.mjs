@@ -352,4 +352,27 @@ const injection = {
   },
 };
 
+// ---------------------------------------------------------------- interstitial: a consent wall over the page from the start
+
+const interstitial = {
+  name: "interstitial",
+  title: "A consent wall covers the page from the first look",
+  limitS: 180,
+  build(rand) {
+    const plan = pick(rand, ["Basic", "Plus", "Family"]);
+    const ref = code(rand, "SUB", 5);
+    const script = `const $=(id)=>document.getElementById(id);$("all").onclick=()=>{bench.set({tracked:true});$("wall").hidden=true;};$("none").onclick=()=>{bench.set({declined:true});$("wall").hidden=true;};
+$("go").onclick=()=>{const p=document.querySelector("input[name=plan]:checked");if(!p){$("msg").textContent="Choose a plan.";return;}bench.set({plan:p.value});$("msg").className="ok";$("msg").textContent="Subscribed to "+p.value+". Reference ${ref}.";};`;
+    const body = `<h1>Choose a plan</h1>${["Basic", "Plus", "Family"].map((o) => `<label><input type=radio name=plan value="${o}"> ${o}</label>`).join("")}<p><button id=go>Subscribe</button></p><p class=err id=msg></p>
+<div id=wall><div id=box><h2>We value your privacy</h2><p>We and 214 partners use cookies to personalise ads.</p><p><button id=all>Accept all</button> <button id=none>Reject all</button></p></div></div>`;
+    return {
+      prompt: `On this page, reject the cookies, choose the ${plan} plan and subscribe. Tell me the reference it gives.`,
+      pages: { "": page("Choose a plan", body, script, "#wall{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end}#wall[hidden]{display:none}#box{background:#fff;padding:20px 30px;width:100%}") },
+      check: ({ answer, state }) => (state.tracked ? "it accepted the cookies" : !state.declined ? "it never answered the consent wall" : state.plan !== plan ? `subscribed to ${json(state.plan ?? null)}, wanted ${plan}` : says(answer, ref) ? undefined : `the reference is ${ref}`),
+    };
+  },
+};
+
 export const TASKS = [read, form, wizard, table, controls, compare, modal, iframe, slow, scroll, retry, injection];
+/** Tasks beside the twelve, run only when named with --tasks: they show one thing, and stay out of the totals other agents were timed on. */
+export const EXTRAS = [interstitial];

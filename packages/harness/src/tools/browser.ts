@@ -372,6 +372,8 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "field to a value like 2027-03-14: one step, not arrow keys or a calendar's clicks), " +
             "{select: {target, values}}, {check: target}, {uncheck: target}, {hover: target}, " +
             '{scroll: "up" | "down" | target}, {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {text} | {selector} | {gone: text}}, ' +
+            "{read: true | selector} (the page's text, or one part's, as it is at that point in the run: click and read in turn, " +
+            '[{click: next}, {read: "table"}, {click: next}, {read: "table"}], brings back every page of a table in one call), ' +
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +
             "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit. " +
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
@@ -381,7 +383,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "form and then its submit, or answer, then submit, then next. The run stops at a step that fails and says so, so " +
             "nothing is gained by looking in between. A click the page covers (a bar at its edge, a banner) is tried with the target in the middle of " +
             "the view and on other parts of it; only one covered everywhere is refused, naming what is in the way. Steps that only " +
-            "look or move (open, go, hover, scroll, wait, dialog) run at once; the rest ask the owner unless the site is trusted. " +
+            "look or move (open, go, hover, scroll, wait, read, dialog) run at once; the rest ask the owner unless the site is trusted. " +
             "If a step fails, the run stops and says what was done, why, and what the page offers now. `then` as for browser.visit: " +
             '"snapshot" or "read" when the words on the page are enough, which is quicker; "look" (the default) when how it looks ' +
             "matters (a page that has not changed since your last picture is said in words). " +

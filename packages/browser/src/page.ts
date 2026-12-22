@@ -1049,6 +1049,7 @@ export class Page {
     }
     if ("scroll" in step) return this.scroll(step.scroll);
     if ("wait" in step) return this.wait(step.wait);
+    if ("read" in step) return this.read(step.read.scope);
     this.answer = step.dialog;
     return `will ${step.dialog.accept ? "accept" : "dismiss"} the next dialog`;
   }

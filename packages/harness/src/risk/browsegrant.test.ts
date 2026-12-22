@@ -99,6 +99,9 @@ describe("a browsing grant, by the text a step types", () => {
     // A key pressed several times, a control set and a drag are no part of navigating: each asks, and none runs if it gets as far as the page.
     expect(asks(act([{ press: { key: "Enter", times: 3 } }]))).toBe("presses keys that can press a control");
     expect(asks(act([{ set: { target: "@e1", value: "70" } }]))).toBe("does more than navigate");
+    // The page's text in the middle of a run is a look; a part of it named by a selector is not a ref.
+    expect(asks(act([{ scroll: "down" }, { read: true }]))).toBe("");
+    expect(asks(act([{ read: "#account" }]))).toBe("reads by a selector; under the grant a step aims at a ref from the last look");
     expect(asks(act([{ drag: { from: "@e1", to: { target: "@e2", x: 0.8, y: 0.5 } } }]))).toBe("does more than navigate");
     expect(asks(act([{ press: "Enter" }]))).toBe("presses Enter other than right after typing a search");
     for (const name of ["", "Place bid", "Add to cart", "Sign in", "Follow", "Save"]) expect(asks(act([{ click: "@e1" }], "www.indigo.ca", { e1: { role: "button", name } })), name || "(unnamed)").not.toBe("");

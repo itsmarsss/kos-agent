@@ -28,6 +28,17 @@ describe("a run of steps", () => {
     expect(() => parseStep({ set: { target: "@e3" } }, 0)).toThrow(/set wants \{target, value\}/);
     expect(touchesPage({ actions: [{ set: { target: "@e3", value: 70 } }] })).toBe(true);
     expect(touchesPage({ actions: [{ press: { key: "ArrowRight", times: 3 } }] })).toBe(true);
+    // A read in the middle of a run: the page's text, or one part's. It only reads, so a run of moves and reads asks nobody.
+    expect(parseStep({ read: true }, 0)).toEqual({ read: {} });
+    expect(parseStep({ read: " table " }, 0)).toEqual({ read: { scope: "table" } });
+    expect(() => parseStep({ read: false }, 0)).toThrow(/read wants true/);
+    // A run checks its steps as the call did: every step reads the same once checked.
+    for (const raw of [{ read: true }, { read: "table" }, { press: { key: "ArrowRight", times: 3 } }, { set: { target: "@e1", value: 5 } }, { drag: { from: "@e1", to: { target: "@e2", x: 0.2 } } }, { wait: 500 }, { wait: { text: "Done" } }, { select: { target: "@e1", value: "a" } }]) {
+      const once = parseStep(raw, 0);
+      expect(parseStep(once, 0)).toEqual(once);
+    }
+    expect(touchesPage({ actions: [{ scroll: "down" }, { read: true }] })).toBe(false);
+    expect(touchesPage({ actions: [{ click: "@e1" }, { read: true }] })).toBe(true);
     expect(parseStep({ fill: { target: "#q", text: "shoes" } }, 0)).toEqual({ fill: { target: "#q", text: "shoes" } });
     expect(parseStep({ fill: { selector: "#q", text: "" } }, 0)).toEqual({ fill: { target: "#q", text: "" } });
     expect(parseStep({ select: { target: "@e2", value: "Toronto" } }, 0)).toEqual({ select: { target: "@e2", values: ["Toronto"] } });

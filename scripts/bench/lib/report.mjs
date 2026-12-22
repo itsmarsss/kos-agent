@@ -1,6 +1,6 @@
 // Runs into a table: per task and runner, how often it passed and the median time, tool calls and tokens.
 
-import { TASKS } from "./tasks.mjs";
+import { EXTRAS, TASKS } from "./tasks.mjs";
 
 const median = (xs) => {
   const s = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
@@ -73,7 +73,7 @@ export function report(files) {
   const runs = files.flatMap((f) => f.runs);
   const runners = [...new Set(runs.map((r) => r.runner))];
   const cell = (task, runner) => summarize(runs.filter((r) => r.task === task && r.runner === runner));
-  const tasks = TASKS.map((t) => t.name).filter((t) => runs.some((r) => r.task === t));
+  const tasks = [...TASKS, ...EXTRAS].map((t) => t.name).filter((t) => runs.some((r) => r.task === t));
   const head = (cols) => [`| Task | ${cols.join(" | ")} |`, `| --- | ${cols.map(() => "---").join(" | ")} |`];
   const time = tasks.map((t) => `| ${t} | ${runners.map((r) => cell(t, r)).map((s) => (s.runs ? `${s.passed}/${s.runs}, ${fmt(s.wall, 1)} s` : "not run")).join(" | ")} |`);
   const totals = runners.map((r) => {
