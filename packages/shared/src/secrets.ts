@@ -64,6 +64,8 @@ export interface SecretSummary {
   lastUsedAt?: number;
   /** `env`: a KOS_SECRET_* from the host's env file, shown read-only. */
   source: "vault" | "env";
+  /** One more on each change to it: a PATCH that names the one it read (`expected`) is refused once it has changed since. Absent from an older host. */
+  version?: number;
 }
 
 export type SecretSurface = "kos-browser" | "chrome" | "mac" | "http";

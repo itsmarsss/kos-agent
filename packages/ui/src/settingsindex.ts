@@ -212,9 +212,12 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "security", label: "Sites KOS may reach", words: "allowed hosts fetch network" },
   { tab: "security", label: "Remembered approvals", words: "permissions always rules revoke" },
   { tab: "security", label: "Vault", words: "secrets passwords logins cards keys unlock" },
+  { tab: "security", label: "Vault key", words: "vault rotate encrypt secrets" },
+  { tab: "security", label: "Vault passphrase", words: "vault passphrase password lock secrets" },
   { tab: "security", label: "Unlock at login", words: "vault kos for mac keychain", scope: "mac-host", onVm: "explain" },
   { tab: "security", label: "Sign out every other browser", words: "danger sessions revoke all" },
   { tab: "security", label: "Revoke every remembered approval", words: "danger permissions all" },
+  { tab: "security", label: "Wipe vault", words: "danger vault secrets erase delete all" },
 
   { tab: "extensions", sub: "skills", label: "Skills", words: "skill prompt script installed remove update which filter project kind state" },
   { tab: "extensions", sub: "skills", label: "Add a skill", words: "install skill catalogue github" },

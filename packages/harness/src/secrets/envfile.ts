@@ -170,15 +170,19 @@ function quote(value: string): string {
   return /[\s"'#]/.test(value) ? JSON.stringify(value) : value;
 }
 
+/** At or under this length a value shows no characters at all: four of a short one is too much of it. The vault's API key hint keeps the same floor. */
+export const MASK_FLOOR = 12;
+
 /**
  * Enough of a secret to tell two apart, and not enough to use.
  *
  * The last four characters, which is the convention every provider's own
- * dashboard uses, so it reads as the same key you are looking at there.
+ * dashboard uses, so it reads as the same key you are looking at there;
+ * none of a value of `MASK_FLOOR` characters or fewer.
  */
 export function maskSecret(value: string | undefined): string | null {
   if (!value) return null;
-  if (value.length <= 4) return "••••";
+  if (value.length <= MASK_FLOOR) return "••••";
   return `••••${value.slice(-4)}`;
 }
 

@@ -893,6 +893,78 @@ The dashboard installed on a phone (docs/pwa.md), and what it adds:
 | The service worker's scope and cache | Scope `/`, registered only from the built dashboard over a secure origin, never in a frame. It caches the build's fingerprinted files, icons and offline page, one version at a time; never `/api`, the live socket, files, artifacts, another origin, or the page itself, which carries the write key and is `no-store`; a missing built file is a 404, and nothing served as HTML or `no-store` is kept. Held to it by a unit test of its routing and handlers and by a Chrome test reading every cache. |
 | Sign-in in the app | The token is held per tab; a Home Screen app keeps signing in only with the remembered browser's cookie, its own jar apart from Safari's. A subscription made from a remembered session goes when the session is revoked. |
 
+## The Secrets page
+
+The page moved onto the list kit (rows, a pane, the bar's chip and details
+card) and the vault's management moved to Settings, Security. What holds:
+
+- **No value is drawn.** A row, the pane, a toast, an aria label and the
+  bar say a secret by its label, its hint (the host's `hintOf`: a card's
+  last four, a key's last four past 12 characters, dots for a password)
+  and its places. A value reaches the page only from a reveal, written
+  into one element for 30 s and wiped, never into state, a URL, a toast
+  or the clipboard. Tests feed a GET that wrongly carries a value and check
+  the page never shows it.
+- **Fields are write-only.** Values are typed into `SecretField`s, read
+  from the form on save and cleared once it is through; a refused save
+  keeps them for the retry. The pane's edit sends only the fields typed.
+- **Locked means nothing needs the vault works.** New secret is off, the
+  list holds only the env file's secrets, and the page says why with
+  Unlock. Vault labels stay encrypted while it is locked, so the design's
+  "names only while locked" is not drawn: showing them would need the
+  labels kept in the clear.
+- **Every guard stays.** The unlock and passphrase try budget, the step-up
+  on reveal and Wipe, `wipe` typed to confirm, the owner-only routes and a
+  secret ask decided only by its button are unchanged; the moves are in
+  the dashboard only.
+- **Access is saved by Save, never at once.** Where a secret may be used
+  and when KOS asks are one form in its pane: changes stay in the form
+  until Save, which says what it changes ("Rogers Mill portal: may now be
+  used on shop.example.com; may now be used when you're not there"). When
+  anything widens (a site, frame, host or app added; unattended on; every
+  chat or a chat added; a looser ask) the button reads "Allow and save".
+  Cancel puts the form back; leaving the pane with changes asks Keep
+  editing or Discard. Four rounds of review found edge cases in saving
+  access instantly with widening confirms and Undo (a stale value written
+  back after a refusal, an old toast's Undo across panes), so access
+  follows the kit's rule for secrets: an explicit action, no instant save,
+  no Undo. The rule is `askWidens` and `placesAdded` (`secretstate.ts`).
+- **A stale write is refused under the vault's lock.** Each PATCH carries
+  the version the pane read (`expected`); the vault checks it inside its
+  file lock, after reading the file again, so a change from another tab,
+  an approval's grant or another process (the CLI) is caught (409). The
+  pane keeps the owner's changes, rebased onto what it reads again, says
+  what changed elsewhere, and lets them save again; if that read fails it
+  says so and offers Retry reading, Save held until it is read. Refused
+  as stale, the pane always says something changed elsewhere, naming a
+  change to where or when, else "its label, values or remembered sites".
+  A newer version that comes in without a refusal (a site revoked in the
+  same pane, or a grant added elsewhere, which the remembered sites list
+  then shows) is taken in without a word unless where or when changed.
+  `expected` that is not a whole number is refused (400).
+- **A failed unlock keeps the passphrase, selected.** It stays for a retry
+  (KOS restarting, say) and is selected, so typing again replaces it rather
+  than adding to it; it is cleared once the vault opens. The card puts the
+  focus in it on a locked first load.
+- **Password managers are kept off on purpose.** Every secret field says
+  `autocomplete="new-password"` or off and carries the managers' ignore
+  marks: the vault's passphrase and a secret's values are not the owner's
+  login to this site, and a manager offering to save or fill them would
+  copy them out of the vault.
+- **Keys never fire while typing.** The list's keys skip fields, editable
+  text, IME composition and dialogs (the details card is one), so a
+  passphrase typed in the card or a site typed in the pane never moves or
+  opens a row.
+
+Gaps, ranked:
+
+1. A label is the owner's words but shown in full; a label typed as a
+   value by mistake would be on screen. The name check caps it at 80
+   characters; nothing tells a label from a value.
+2. There is no Lock now: the vault has no lock route, and locking would
+   take away the keys KOS itself runs on mid-turn. Restarting KOS locks a
+   passphrase vault.
+
 ## The Inbox's keys
 
 The Inbox decides asks from the keyboard (`InboxPage.tsx`, the rule in

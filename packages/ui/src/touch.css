@@ -376,6 +376,17 @@
     flex: none;
     white-space: nowrap;
   }
+  /* A switch at a pane's right edge: its finger's box reaches past the pane's inset by what that inset lacks, so the row gives it that room; each row a finger high, so two switches' boxes never meet. */
+  .secret-switch {
+    min-height: var(--tap);
+    padding-right: max(0px, calc((var(--tap) - 20px) / 2 - var(--card-pad-x, 16px)));
+  }
+  /* A place in an OriginList wraps rather than clip its ×'s box. */
+  .origin-items .tag {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   /* A status tile's detail wraps rather than clip its link's box. */
   .status-tile-detail {
     white-space: normal;

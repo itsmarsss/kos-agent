@@ -50,7 +50,7 @@ describe("KOS's copies onto the clipboard from a page", () => {
   });
 
   it("never copy a secret's value: no page that reads one writes the clipboard", () => {
-    expect(files.some((f) => f.path === "ui/src/SecretSheet.tsx" && SECRET_VALUE.test(f.text))).toBe(true);
+    expect(files.some((f) => f.path === "ui/src/secretpane.tsx" && SECRET_VALUE.test(f.text))).toBe(true);
     expect(writers.filter((f) => SECRET_VALUE.test(f.text)).map((f) => f.path)).toEqual([]);
   });
 });

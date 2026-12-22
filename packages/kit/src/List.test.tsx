@@ -346,6 +346,21 @@ describe("useListKeys", () => {
     expect(state()).toBe("a|-|");
   });
 
+  it("marks the row a key moved to, for its ring after a press, and lets the mark go with the focus", () => {
+    render(<Keyed />);
+    for (const _ of [1, 2, 3]) press("j");
+    const added = vi.spyOn(HTMLElement.prototype, "addEventListener");
+    press("j");
+    press("j");
+    // The keys stayed on the last row: its mark has its listener already, not one more a press.
+    expect(added.mock.calls.filter(([type]) => type === "blur")).toHaveLength(0);
+    added.mockRestore();
+    const row = document.activeElement as HTMLElement;
+    expect(row.hasAttribute("data-keyed")).toBe(true);
+    row.blur();
+    expect(row.hasAttribute("data-keyed")).toBe(false);
+  });
+
   it("opens with Enter, previews with Space, and Escape shuts the pane before it clears the choice", () => {
     const onPreview = vi.fn();
     render(<Keyed onPreview={onPreview} />);

@@ -79,6 +79,21 @@ describe("a confirmation beside the button", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("over a button at the window's foot, keeps clear of the button by the height it is drawn at", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const rect = (top: number, height: number, left = 300, width = 80): DOMRect => ({ top, bottom: top + height, left, right: left + width, width, height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      // The pop is drawn taller than the 96 px it was guessed at.
+      return this.getAttribute("role") === "alertdialog" ? rect(0, 140, 0, 280) : rect(innerHeight - 40, 30);
+    });
+    render(<ConfirmButton label="Delete" text="It goes; there is no undo." onConfirm={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const top = parseFloat(screen.getByRole("alertdialog").style.top);
+    expect(top + 140).toBeLessThanOrEqual(innerHeight - 40 - 6);
+    expect(top).toBeGreaterThanOrEqual(8);
+    spy.mockRestore();
+  });
+
   it("can be a symbol, named by its label", () => {
     render(<ConfirmButton label="Forget city" icon={<svg data-testid="x" />} text="It goes." onConfirm={() => {}} />);
     const button = screen.getByRole("button", { name: "Forget city" });
