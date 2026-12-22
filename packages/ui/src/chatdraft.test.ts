@@ -112,6 +112,8 @@ describe("what lets a chat do more", () => {
     expect(changeWords(base, { title: "Flour", brief: "", tools: null, model: {}, mode: auto("1h") }, say, NOW)).toBe("Name: Flour; Model: Default; Mode: Auto · 1 hour; Brief removed; Tools: Everything, adds search in Files and folders, browser in The web, Memory, Run code");
     expect(changeWords({ ...base, brief: "" }, { ...base, brief: "New" }, say, NOW)).toBe("Brief added");
     expect(changeWords(base, { ...base, brief: "Other" }, say, NOW)).toBe("Brief changed");
+    // A name emptied on the way to another is not said as "Name: ".
+    expect(changeWords(base, { ...base, title: " ", brief: "Other" }, say, NOW)).toBe("Brief changed");
     expect(changeWords(base, inAuto(auto("off")), say, NOW)).toBe("Mode: Auto · until off");
     // Sessions switched on over an Auto already there: said.
     const on = inAuto(auto("off"));

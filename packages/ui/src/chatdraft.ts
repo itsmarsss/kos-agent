@@ -170,13 +170,14 @@ export function changeWords(base: ConfigDraft, draft: ConfigDraft, say: ConfigSa
     return named.length ? `, ${named[0]}` : "";
   };
   const words: Record<ConfigPart, () => string> = {
-    title: () => `Name: ${draft.title.trim()}`,
+    // An emptied name is no change to say: the field says it needs one, and Save is held.
+    title: () => (draft.title.trim() ? `Name: ${draft.title.trim()}` : ""),
     brief: () => (draft.brief.trim() === "" ? "Brief removed" : base.brief.trim() === "" ? "Brief added" : "Brief changed"),
     tools: () => `Tools: ${say.tools(draft.tools)}${adds()}`,
     model: () => `Model: ${say.model(draft.model)}`,
     mode: () => `Mode: ${modeChangeWords(base, draft, now)}`,
   };
-  return changedParts(base, draft).map((p) => words[p]()).join("; ");
+  return changedParts(base, draft).map((p) => words[p]()).filter(Boolean).join("; ");
 }
 
 /** The change a Save sends: only the parts that differ, Auto's end counted from `now`. */
