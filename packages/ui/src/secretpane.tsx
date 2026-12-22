@@ -32,7 +32,7 @@ export interface SecretPaneProps {
    */
   patch: (handle: string, change: Partial<Omit<SecretDraft, "kind">>, expected: number | undefined) => Promise<SecretSummary>;
   /** Read the secrets again (after a refusal as stale whose own re-read failed). */
-  reread: () => Promise<void>;
+  reread: () => Promise<boolean>;
   onDeleted: (handle: string) => void;
   /**
    * Where the pane says whether leaving it loses something: the page asks it
@@ -176,27 +176,33 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
   const [saving, setSaving] = useState(false);
   const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [unread, setUnread] = useState(false);
+  const [retryFailed, setRetryFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = !same(use, base.use) || !same(rule, ruleOf(base));
   const widens = placesAdded(base.use, use).length > 0 || askWidens(ruleOf(base), rule);
   /**
    * The secret as it is now taken in. Nothing waiting, the form follows it.
    * With changes waiting, what the owner did not touch follows it and what
-   * they changed stays theirs; a change elsewhere to where or when (not a
-   * site revoked here, nor a version alone) is said.
+   * they changed stays theirs; a change elsewhere to where or when is said.
+   * Refused as stale (`refused`), something is always said; taken in by the
+   * effect (a site revoked here, a grant added elsewhere that the list of
+   * remembered sites shows), only a change to where or when is.
    */
-  const rebase = (fresh: SecretSummary): void => {
+  const rebase = (fresh: SecretSummary, from: SecretSummary = base, refused = false): void => {
     setUnread(false);
+    setRetryFailed(false);
     if (!dirty) {
       setBase(fresh);
       setUse(fresh.use);
       setRule(ruleOf(fresh));
       return;
     }
-    const was = ruleOf(base);
-    const there = same(base.use, fresh.use) && same(was, ruleOf(fresh)) ? null : accessWords(secret.label, base, fresh.use, ruleOf(fresh)).slice(secret.label.length + 2);
+    const was = ruleOf(from);
+    const there = same(from.use, fresh.use) && same(was, ruleOf(fresh)) ? null : accessWords(secret.label, from, fresh.use, ruleOf(fresh)).slice(secret.label.length + 2);
     if (there) setElsewhere(`Changed elsewhere: ${there}. Your changes are kept.`);
-    if (same(use, base.use)) setUse(fresh.use);
+    else if (refused) setElsewhere("Changed elsewhere: its label, values or remembered sites. Your changes are kept.");
+    else setElsewhere(null);
+    if (same(use, from.use)) setUse(fresh.use);
     setRule({
       ask: rule.ask === was.ask ? fresh.policy.ask : rule.ask,
       unattended: rule.unattended === was.unattended ? fresh.policy.unattended : rule.unattended,
@@ -222,6 +228,8 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
     setSaving(true);
     setError(null);
     const said = accessWords(secret.label, base, use, rule);
+    // What the change was made over, for what to say if it is refused: the page may take the fresh one in first.
+    const sentOver = base;
     try {
       const saved = await patch(secret.handle, { use: sentUse(secret.kind, use), policy: { ...rule, grants: base.policy.grants } }, base.version);
       setBase(saved);
@@ -232,7 +240,7 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
     } catch (err) {
       if (err instanceof SecretsError && err.status === 409) {
         // Changed elsewhere since it was opened: made over the secret as it is now, or, not read again, said so with a retry.
-        if (err.fresh) rebase(err.fresh);
+        if (err.fresh) rebase(err.fresh, sentOver, true);
         else setUnread(true);
       } else setError(refusal(err));
     } finally {
@@ -254,9 +262,10 @@ function AccessForm({ secret, conversations, patch, leaving, reread }: { secret:
           {unread && (
             <p className="secret-warn">
               Changed elsewhere; reading it again failed.{" "}
-              <button type="button" className="link" onClick={() => void reread()}>
+              <button type="button" className="link" onClick={() => void reread().then((ok) => setRetryFailed(!ok))}>
                 Retry reading
               </button>
+              {retryFailed && " It failed again."}
             </p>
           )}
           {dirty && <p className="secret-allow-words">{accessWords(secret.label, base, use, rule)}</p>}

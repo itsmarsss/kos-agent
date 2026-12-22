@@ -62,14 +62,17 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
 
-  const refresh = useCallback(async (): Promise<void> => {
+  /** The vault and its secrets read again; says whether it could be. */
+  const refresh = useCallback(async (): Promise<boolean> => {
     try {
       const s = await secretsApi.status();
       setStatus(s);
       setSecrets(await secretsApi.list());
       setError(null);
+      return true;
     } catch (err) {
       setError(refusal(err));
+      return false;
     }
   }, []);
   useEffect(() => {

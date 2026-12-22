@@ -310,6 +310,46 @@ describe("the Secrets page", () => {
     expect(patched()[1]!.body).toMatchObject({ expected: 4 });
   });
 
+  it("refused as stale for a remembered site added elsewhere, still says it changed elsewhere", async () => {
+    let refuse = true;
+    const opened = { ...login, version: 3, policy: { ...login.policy, grants: [] } };
+    const elsewhere = { ...opened, version: 4, policy: { ...opened.policy, grants: [{ origin: "https://portal.example.com", at: Date.now() }] } };
+    serve("ready", {
+      "GET /api/secrets": () => ({ secrets: [refuse ? opened : elsewhere, wifi, env] }),
+      "PATCH /api/secrets/rogers-mill-9xq1": () => {
+        refuse = false;
+        throw new Error("409");
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    expect(await within(pane).findByText("Changed elsewhere: its label, values or remembered sites. Your changes are kept.")).toBeTruthy();
+  });
+
+  it("says when reading again after a refusal fails, and again when Retry reading fails", async () => {
+    let reads = 0;
+    serve("ready", {
+      "GET /api/secrets": () => {
+        reads += 1;
+        if (reads > 1) throw new Error("500");
+        return { secrets: [{ ...login, version: 3 }, wifi, env] };
+      },
+      "PATCH /api/secrets/rogers-mill-9xq1": () => {
+        throw new Error("409");
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    expect(await within(pane).findByText(/reading it again failed/)).toBeTruthy();
+    expect((within(saveRow(pane)).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(pane).getByRole("button", { name: "Retry reading" }));
+    expect(await within(pane).findByText(/It failed again/)).toBeTruthy();
+  });
+
   it("takes a site revoked in the same pane into the form, with no word of a change elsewhere", async () => {
     const opened = { ...login, version: 3 };
     serve("ready", {
