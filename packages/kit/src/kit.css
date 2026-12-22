@@ -1400,13 +1400,13 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 
 /* Sub-pages first in the filter row: one segmented row of links, the page shown raised. */
 .list-pages { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel-2); }
-.list-page { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: var(--r-sm); color: var(--muted); font-size: var(--text-sm); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.list-page { display: inline-flex; align-items: center; height: var(--list-page-h, 26px); padding: 0 10px; border-radius: var(--r-sm); color: var(--muted); font-size: var(--text-sm); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .list-page:hover { color: var(--text); }
 .list-page:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .list-page[aria-current="page"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
 @media (max-width: 640px) {
   /* The tabs at the bar's top whatever is under them, so a tab with no filters (Builds) does not sit lower than one with them. */
-  .list-filter-bar--pages { flex-wrap: wrap; row-gap: 8px; align-content: flex-start; }
+  .list-filter-bar--pages { flex-wrap: wrap; row-gap: var(--filter-row-gap, 8px); align-content: flex-start; }
   .list-filter-bar--pages > .list-pages { flex: 1 1 100%; }
   .list-filter-bar--pages .list-page { flex: 1; justify-content: center; }
   /* Under the sub-pages, the filters stay one row that scrolls sideways, not a second and third row of boxes. */

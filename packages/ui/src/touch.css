@@ -299,6 +299,8 @@
   :root {
     --control-h: 2.25rem;
     --control-h-sm: 2rem;
+    /* The gap between wrapped rows of compact controls (below), for what lines up with a second row (the Inbox's bulk bar). */
+    --filter-row-gap: calc(var(--tap) - var(--control-h-sm));
   }
   .chips button,
   .mode-chip button,
@@ -313,7 +315,7 @@
   }
   /* Compact controls wrapped to a second row: their boxes meet, not overlap. */
   :is(.chips, .artifacts-bar, .list-filter-bar, .setting-ctl) {
-    row-gap: calc(var(--tap) - var(--control-h-sm));
+    row-gap: var(--filter-row-gap);
   }
   /* A page's title is a press (its details): a finger's height in the bar. */
   .page-bar-title-btn {

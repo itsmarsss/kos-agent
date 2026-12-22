@@ -5529,11 +5529,12 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* The stuck cell takes no press of its own (its hidden filters' room lies over the rows); its bar does. */
 .inbox-filters > .list-bulk { position: static; pointer-events: auto; }
 @media (max-width: 640px) {
-  /* A phone's filter row is two lines, the tabs (30 px) over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
+  /* A phone's filter row is two lines, the tabs over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
   .inbox-filters > [inert] { visibility: visible; }
   .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
   .inbox-filters > [inert] .list-pages { opacity: 0.5; }
-  .inbox-filters { --tabs-line: calc(30px + 8px); }
+  /* The tabs' line (a tab and the segment's 2 px round it) and the gap under it, as the kit draws them at this density. */
+  .inbox-filters { --tabs-line: calc(var(--list-page-h, 26px) + 4px + var(--filter-row-gap, 8px)); }
   .inbox-filters > .list-bulk { margin-top: calc(var(--tabs-line) - 4px); }
   /* Stuck, the tabs go up under the page bar and the bar sits where it does on a desk. */
   .inbox-filters:has(> .list-bulk) { top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px - var(--tabs-line)); }
