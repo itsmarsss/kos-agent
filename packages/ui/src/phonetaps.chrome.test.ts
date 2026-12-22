@@ -146,8 +146,13 @@ const MEASURE = `(() => {
     if (box.r - box.l >= 1 && box.b - box.t >= 1) boxes.push(box);
   }
   const field = (x) => ["INPUT", "TEXTAREA", "SELECT"].includes(x.e.tagName);
-  // Part of words (touch.css): a link or a chip in a message, a paragraph, a list or a table is its words' size, with no box round it to overlap.
-  const prose = (x) => x.e.matches('.chip-ref, .md a, :is(p, li, td, th, dd, blockquote) > a:not([class])');
+  // Part of words: a plain link written in text (no look of its own, drawn inline), or a link or chip set in a line of words, is its words' size, with no box round it to overlap. A styled link (a setting's Open) or a chip standing alone is a control.
+  const prose = (x) => {
+    const display = getComputedStyle(x.e).display;
+    if (!display.startsWith("inline")) return false;
+    if (x.e.tagName === "A" && !x.e.getAttribute("class") && display === "inline") return true;
+    return [...(x.e.parentElement?.childNodes ?? [])].some((n) => n.nodeType === 3 && n.textContent.trim() !== "");
+  };
   const boxed = boxes.filter((x) => prose(x) && getComputedStyle(x.e, "::after").content !== "none").map((x) => x.n);
   const small = boxes.filter((x) => !field(x) && !prose(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
   const compact = (x) => x.r - x.l <= 120 && x.b - x.t <= 60;
