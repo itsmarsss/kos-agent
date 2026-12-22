@@ -156,6 +156,15 @@
     overflow: clip;
     overflow-clip-margin: calc((var(--tap) - 20px) / 2);
   }
+  /* Clipped with a margin, the card no longer rounds what fills its ends (a head's, a note's or a foot's ground): each rounds its own. */
+  .settings-card > :first-child {
+    border-top-left-radius: calc(var(--r-lg) - 1px);
+    border-top-right-radius: calc(var(--r-lg) - 1px);
+  }
+  .settings-card > :last-child {
+    border-bottom-left-radius: calc(var(--r-lg) - 1px);
+    border-bottom-right-radius: calc(var(--r-lg) - 1px);
+  }
 
   /* A switch, a disclosure chevron and a link in a line are a finger's box
      themselves, drawn as before inside it: a clear border round the switch's
