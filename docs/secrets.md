@@ -684,7 +684,7 @@ in `packages/shared/src/secrets.ts`.
 | `POST /api/secrets/devices/remove` | `{slot, passphrase}` | `VaultStatus`: the slot gone, the data key rotated |
 | `GET /api/secrets` | | `{secrets: SecretSummary[]}`, env `KOS_SECRET_*` as `source: "env"` |
 | `POST /api/secrets` | `{label, kind, values, use?, policy?}` | `{handle}` |
-| `PATCH /api/secrets/:handle` | `{label?, values?, use?, policy?, expected?}` | `SecretSummary`; an empty value is unchanged; 409 when `expected` is not the secret's `version` (changed since it was read) |
+| `PATCH /api/secrets/:handle` | `{label?, values?, use?, policy?, expected?}` | `SecretSummary`; an empty value is unchanged; 409 when `expected` is not the secret's `version` (changed since it was read), checked under the vault's file lock |
 | `DELETE /api/secrets/:handle` | | `{ok: true}`, the data key rotated |
 | `DELETE /api/secrets/:handle/grants/:origin` | | `SecretSummary` |
 | `GET /api/secrets/:handle/uses?limit=50` | | `{uses: SecretUseRow[]}` |
@@ -729,8 +729,10 @@ the vault opens and, while it is locked, takes the passphrase; a locked
 first load opens the card. A row a secret shows its label, its hint, where
 it may be used and when it was last; a row opens its pane (`secretpane.tsx`):
 each field as its hint, Reveal behind the step-up, where it may be used and
-when KOS asks (each change saved at once, with Undo), the remembered sites,
-the last uses, and Delete behind a confirm. Edit in the pane's head changes
+when KOS asks (one form, saved by Save, which reads Allow and save when the
+change lets KOS do more; a save from a stale read is refused and the pane
+says what changed), the remembered sites, the last uses, and Delete behind
+a confirm. Edit in the pane's head changes
 the label and values, blank meaning unchanged. A new secret is the sheet
 (`SecretSheet.tsx`), also opened from a secret request and the composer.
 While the vault is locked the list holds the env file's secrets alone: the

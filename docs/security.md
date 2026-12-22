@@ -917,28 +917,24 @@ card) and the vault's management moved to Settings, Security. What holds:
   on reveal and Wipe, `wipe` typed to confirm, the owner-only routes and a
   secret ask decided only by its button are unchanged; the moves are in
   the dashboard only.
-- **Widening asks first.** In a secret's pane, a change that lets it do
-  more (a site, frame, host or app added; "Use it when you're not there"
-  turned on; every chat, or a chat added; a looser ask, every time to once
-  per request or per site) waits for an inline "Allow it?" with Allow and
-  Cancel. A second widening while one waits is asked about with it. A
-  waiting question is dropped by a narrowing or a new value from the host;
-  Allow writes only while the secret is as it was asked over, and says
-  "Changed since you asked; nothing was allowed" otherwise. A change that
-  narrows is sent at once with Undo. Each toast names the secret and the
-  change ("Rogers Mill portal: may now be used when you're not there").
-  The rule is `askWidens` and `placesAdded` (`secretstate.ts`), through
-  `useInstantSetting`'s `widens` and `asking`.
-- **An Undo is its own change alone.** It is put onto the secret as the
-  page holds it now (`placesUndone`, `askUndone`), not the whole value its
-  pane last saw: undoing "added X" takes X away and nothing else, so a
-  toast from a pane since shut never puts back a place taken away in a
-  later one. An Undo that widens asks in a live pane; with the pane shut it
-  writes nothing and says to open the secret.
-- **A stale write is refused.** Each change carries the version the page
-  read (`expected`), sent one at a time; the host answers 409 once the
-  secret has changed since (another tab, an approval's grant), and the page
-  reads it again and says nothing was changed.
+- **Access is saved by Save, never at once.** Where a secret may be used
+  and when KOS asks are one form in its pane: changes stay in the form
+  until Save, which says what it changes ("Rogers Mill portal: may now be
+  used on shop.example.com; may now be used when you're not there"). When
+  anything widens (a site, frame, host or app added; unattended on; every
+  chat or a chat added; a looser ask) the button reads "Allow and save".
+  Cancel puts the form back; leaving the pane with changes asks Keep
+  editing or Discard. Four rounds of review found edge cases in saving
+  access instantly with widening confirms and Undo (a stale value written
+  back after a refusal, an old toast's Undo across panes), so access
+  follows the kit's rule for secrets: an explicit action, no instant save,
+  no Undo. The rule is `askWidens` and `placesAdded` (`secretstate.ts`).
+- **A stale write is refused under the vault's lock.** Each PATCH carries
+  the version the pane read (`expected`); the vault checks it inside its
+  file lock, after reading the file again, so a change from another tab,
+  an approval's grant or another process (the CLI) is caught (409). The
+  pane keeps the owner's changes, rebased onto what it reads again, says
+  what changed elsewhere, and lets them save again.
 - **A failed unlock keeps the passphrase, selected.** It stays for a retry
   (KOS restarting, say) and is selected, so typing again replaces it rather
   than adding to it; it is cleared once the vault opens. The card puts the
