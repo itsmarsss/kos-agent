@@ -140,6 +140,13 @@
     -webkit-user-select: none;
     user-select: none;
   }
+  /* Words inside a row stay words: a field typed into (a claim's inline edit), and a claim's own text in Memory's rows, which a finger may want to copy. */
+  :is(input, textarea, [contenteditable]:not([contenteditable="false"])),
+  .mem-rows .list-row-main {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
   /* No box reaches past the page: one past the window's edge widened it, which then panned, and one under a full page's foot made it scroll by its overhang. */
   .app {
     overflow: clip;

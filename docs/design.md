@@ -321,7 +321,8 @@ fingertip does not scale with the density setting.
   on focus and leaves it there. The one `!important` in the sheets.
 - **A long press.** On something to tap (a button, a tab, a list's row,
   the menu's links) it opens no callout and selects nothing; words keep
-  both.
+  both: a field, even one inside a row, and a claim's text in Memory's
+  rows.
 - **The page holds still.** No pull to refresh and no rubber band on the
   page (`overscroll-behavior-y: none`): KOS updates live. While any sheet
   is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
