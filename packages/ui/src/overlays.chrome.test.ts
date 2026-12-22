@@ -142,6 +142,27 @@ describe.skipIf(!CHROME)("what is over the page under a finger at 390 px, in a r
     expect(await value<number>("scrollY")).toBe(300);
   }, 60_000);
 
+  it("lightens only the dim as a finger pulls a sheet down, the sheet itself whole", async () => {
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/schedule` });
+    await until(`!!document.querySelector(".page-bar")`);
+    await value(`([...document.querySelectorAll("button")].find((b) => /New schedule/.test(b.getAttribute("aria-label") ?? b.textContent ?? "")).click(), true)`);
+    await until(`!!document.querySelector(".drawer.kos-sheet")`);
+    await pause(500);
+    const head = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".drawer .sheet-head").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: head.x, y: head.y }] });
+    for (let d = 10; d <= 140; d += 10) await raw("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: head.x, y: head.y + d }] });
+    await pause(100);
+    // The sheet and everything it hangs in draw at full strength; the dim alone is lighter.
+    const seen = await value<{ sheet: string[]; dim: string }>(`(() => {
+      const sheet = [];
+      for (let e = document.querySelector(".drawer"); e && e !== document.documentElement; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.opacity !== "1" || cs.filter !== "none") sheet.push(e.className + " " + cs.opacity + " " + cs.filter); }
+      return { sheet, dim: getComputedStyle(document.querySelector(".drawer-dim")).filter };
+    })()`);
+    await raw("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    expect(seen.sheet).toEqual([]);
+    expect(seen.dim).toMatch(/^opacity\(0\.\d+\)$/);
+  }, 60_000);
+
   it("keeps the Inbox's BulkBar under the page bar as the list scrolls, on a small phone", async () => {
     await raw("Emulation.setDeviceMetricsOverride", { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/inbox` });

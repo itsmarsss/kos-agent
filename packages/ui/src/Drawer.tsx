@@ -5,6 +5,9 @@ import { ease, float, fromFoot, SheetHead, spring, useFocusTrap, useSheetDrag, u
 
 import { useBackCloses } from "./backcloses.js";
 
+/** The dim over the page: a fade in and out, on its own layer. */
+const DIM = { hidden: { opacity: 0 }, show: { opacity: 1 } };
+
 /**
  * A panel that slides in from the right.
  *
@@ -63,15 +66,9 @@ export function Drawer({
   return (
     <AnimatePresence>
       {open && (
-        <m.div
-          ref={dim}
-          className="drawer-backdrop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={ease}
-          onClick={onClose}
-        >
+        /* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */
+        <m.div className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
+          <m.div ref={dim} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
           <m.aside
             ref={box}
             className={["drawer", wide && "drawer--wide", sheet && "kos-sheet", className].filter(Boolean).join(" ")}
